@@ -444,7 +444,7 @@ const pageRawSchedulingPropertyRestrictions = ['globalThis', 'window', 'global']
 );
 
 const pageUseEffectMessage =
-  'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks.';
+  'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks (use useAsyncAction for abortable single-flight or latest-wins async actions).';
 
 // Existing direct React effect references are capped per file. Reduce the cap with removals.
 const legacyPageUseEffectLimits = {
