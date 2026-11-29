@@ -158,4 +158,30 @@ describe('useProviderModelCheck', () => {
     act(() => renderer?.update(<Probe apiKeys={apiKeys} selectedApiKeyId="removed" />));
     expect(modelCheck?.selectedApiKey?.id).toBe('a');
   });
+
+  test('ignores rapid synchronous double-taps while a check is already running', async () => {
+    let finish!: (value: unknown) => void;
+    mockCheckHealth.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = modelCheck!.startCheck();
+      second = modelCheck!.startCheck();
+    });
+    expect(modelCheck?.isChecking).toBe(true);
+    expect(mockCheckHealth).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finish([{ latency: 90, model, status: 'success' }]);
+      await Promise.all([first, second]);
+    });
+    expect(modelCheck?.isChecking).toBe(false);
+    expect(modelCheck?.modelStatus).toMatchObject({ status: 'success', latency: 90 });
+  });
 });

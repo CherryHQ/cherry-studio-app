@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import * as asyncAction from '@/frontend/utils/asyncAction';
 import { ModelPullTimeoutError } from '@/shared/contracts';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
@@ -145,5 +146,78 @@ describe('useProviderModelPull', () => {
     await load();
 
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  it('keeps the preview cleared when another pull starts as the first one releases the lock', async () => {
+    mockPull
+      .mockResolvedValueOnce({ preview: { added: [newModel], missing: [] }, status: 'changes' })
+      .mockResolvedValueOnce({ status: 'up-to-date' });
+    const createMachine = jest.spyOn(asyncAction, 'createAsyncActionMachine');
+    mount();
+    const machine = createMachine.mock.results[0]?.value;
+    createMachine.mockRestore();
+    if (!machine) throw new Error('The async action machine was not created.');
+
+    let replacement: Promise<ProviderModelPullLoadResult> | undefined;
+    const unsubscribe = machine.subscribe(() => {
+      if (machine.getState().status !== 'idle') return;
+      unsubscribe();
+      replacement = current().loadPullPreview();
+    });
+
+    await act(async () => {
+      expect(await current().loadPullPreview()).toBe('ready');
+      expect(await replacement).toBe('empty');
+    });
+    expect(current().preview).toBeNull();
+  });
+
+  it('aborts an earlier pull when loadPullPreview is invoked again and applies the latest preview', async () => {
+    let firstSignal!: AbortSignal;
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+
+    mockPull
+      .mockImplementationOnce((_providerId, signal: AbortSignal) => {
+        firstSignal = signal;
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    mount();
+
+    let firstPromise!: Promise<ProviderModelPullLoadResult>;
+    let secondPromise!: Promise<ProviderModelPullLoadResult>;
+    act(() => {
+      firstPromise = current().loadPullPreview();
+    });
+    expect(current().isPreviewLoading).toBe(true);
+
+    act(() => {
+      secondPromise = current().loadPullPreview();
+    });
+    expect(firstSignal.aborted).toBe(true);
+    expect(current().isPreviewLoading).toBe(true);
+
+    await act(async () => {
+      resolveFirst({ preview: { added: [], missing: [] }, status: 'changes' });
+      expect(await firstPromise).toBe('cancelled');
+    });
+    expect(current().isPreviewLoading).toBe(true);
+    expect(current().preview).toBeNull();
+
+    await act(async () => {
+      resolveSecond({ preview: { added: [newModel], missing: [] }, status: 'changes' });
+      expect(await secondPromise).toBe('ready');
+    });
+    expect(current().isPreviewLoading).toBe(false);
+    expect(current().preview).toEqual({ added: [newModel], missing: [] });
   });
 });
