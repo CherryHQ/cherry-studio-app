@@ -1,10 +1,11 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
 import type { TFunction } from 'i18next';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { SshError, type SshErrorCode } from '@/shared/data/types/ssh';
 
 const errorKeys = {
@@ -59,34 +60,35 @@ export function useSshTarget(contextId: string | undefined) {
 export function useSshAction() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [busy, setBusy] = useState(false);
-  const current = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
+  const {
+    isRunning: busy,
+    run: runAction,
+    abort,
+    activate,
+    deactivate,
+  } = useAsyncAction({ autoActivate: false });
+
   useFocusEffect(
     useCallback(() => {
-      mounted.current = true;
-      setBusy(current.current !== null);
+      activate();
       return () => {
-        mounted.current = false;
-        current.current?.abort();
+        deactivate({ release: 'settled' });
       };
-    }, []),
+    }, [activate, deactivate]),
   );
+
+  const cancel = useCallback(() => {
+    abort();
+  }, [abort]);
+
   async function run<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
-    if (!mounted.current || current.current) return;
-    const controller = new AbortController();
-    current.current = controller;
-    setBusy(true);
-    try {
-      const result = await action(controller.signal);
-      return mounted.current ? result : undefined;
-    } catch (error) {
-      if (mounted.current && !controller.signal.aborted)
-        toast.show({ label: sshErrorLabel(error, t), variant: 'danger' });
-    } finally {
-      current.current = null;
-      if (mounted.current) setBusy(false);
+    const outcome = await runAction(({ signal }) => action(signal));
+    if (outcome.status === 'completed') return outcome.value;
+    if (outcome.status === 'failed') {
+      toast.show({ label: sshErrorLabel(outcome.error, t), variant: 'danger' });
     }
+    return undefined;
   }
-  return { busy, run, cancel: () => current.current?.abort() };
+
+  return { busy, run, cancel };
 }
