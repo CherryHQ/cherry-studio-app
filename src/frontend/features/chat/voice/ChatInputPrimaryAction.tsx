@@ -1,8 +1,8 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import { Composer, Spinner } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { easing } from '@cherrystudio/ui/motion';
-import * as Haptics from 'expo-haptics';
 import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -74,10 +74,6 @@ function DictationButton({ state, level, start, stop }: Dictation) {
   const scale = useSharedValue(1);
   const glyphColor = useResolveClassNames('text-background').color;
 
-  useEffect(() => {
-    if (state === 'listening') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [state]);
-
   // Motion: while listening, the disc breathes with the input level so speaking is visibly heard.
   // It follows each level sample and settles to full size when dictation ends; with reduced motion
   // it stays still and the finish glyph alone marks listening.
@@ -98,7 +94,7 @@ function DictationButton({ state, level, start, stop }: Dictation) {
       disabled={state === 'starting' || state === 'finishing'}
       onPress={() => {
         if (isActive) {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          haptics.light();
           stop();
         } else {
           void start();
