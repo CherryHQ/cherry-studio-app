@@ -57,7 +57,7 @@ clean install.
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 88
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 90
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -65,6 +65,7 @@ block leaves when upstream ships an equivalent.
 
 | Block | Kind | Source | Upstream | Remove when |
 | --- | --- | --- | --- | --- |
+| Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.1.1 sends the full selection and its HTML in one clipboard transaction | Upstream retries an oversized rich copy as plain text and keeps the selection on failure |
 | Android input null and long-press guards | Bug fix | #973, #1015 | 1.1.1 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
 | Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
