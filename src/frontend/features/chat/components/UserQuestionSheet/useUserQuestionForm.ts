@@ -48,11 +48,10 @@ export function useUserQuestionForm({
 }: UserQuestionFormProps) {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState(() => new Map<string, AnswerDraft>());
-  const [applied, setApplied] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const appliedRef = useRef(false);
-  const { getState, isActive, isRunning, run } = useAsyncAction();
-  const busy = isRunning || applied;
+  const { getState, isActive, run } = useAsyncAction();
   const question = questions[index];
   const answer = answers.get(question.id) ?? emptyAnswer;
   const locked = disabled || busy;
@@ -124,16 +123,18 @@ export function useUserQuestionForm({
     });
     await run(async ({ isCurrent }) => {
       setAnswers(drafts);
+      setBusy(true);
       setFailed(false);
       try {
         const outcome = await onRespond(response);
+        if (!isCurrent()) return;
         // An applied request stays locked until its owner removes the form.
-        if (outcome === 'applied' && isCurrent()) {
-          appliedRef.current = true;
-          setApplied(true);
-        }
+        if (outcome === 'applied') appliedRef.current = true;
+        else setBusy(false);
       } catch {
-        if (isCurrent()) setFailed(true);
+        if (!isCurrent()) return;
+        setBusy(false);
+        setFailed(true);
       }
     });
   }
