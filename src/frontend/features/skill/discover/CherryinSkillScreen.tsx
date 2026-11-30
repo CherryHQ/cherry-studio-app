@@ -7,11 +7,12 @@ import {
 } from '@cherrystudio/ui/components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { CherryinSkillLibraryDetail } from '@/shared/contracts/skillMarketplace';
@@ -48,12 +49,18 @@ function CherryinSkill({ id }: { id: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [failures, setFailures] = useState<Record<string, SkillsErrorCode>>({});
   const [operationError, setOperationError] = useState<SkillsErrorCode | null>(null);
-  const [busy, setBusy] = useState(false);
   const [visibleMembers, setVisibleMembers] = useState(20);
-  const pending = useRef(false);
-  const operation = useRef<AbortController | null>(null);
+  const {
+    isRunning: busy,
+    run: runSkillAction,
+    activate,
+    deactivate,
+  } = useAsyncAction({
+    autoActivate: false,
+  });
+  const queryKey = ['skills', 'cherryin-detail', id] as const;
   const detail = useQuery({
-    queryKey: ['skills', 'cherryin-detail', id],
+    queryKey,
     queryFn: ({ signal }) => skills.getCherryin(id, signal),
     enabled: Boolean(id),
     retry: false,
@@ -62,9 +69,10 @@ function CherryinSkill({ id }: { id: string }) {
   const refetch = detail.refetch;
   useFocusEffect(
     useCallback(() => {
+      activate();
       if (id) void refetch();
-      return () => operation.current?.abort();
-    }, [id, refetch]),
+      return () => deactivate({ release: 'settled' });
+    }, [activate, deactivate, id, refetch]),
   );
 
   const data = detail.data;
@@ -84,6 +92,7 @@ function CherryinSkill({ id }: { id: string }) {
       checked.push(await skills.inspect(candidate.candidateId, signal));
       await yieldToRuntime();
     }
+    signal.throwIfAborted();
     setInspections(checked);
     return checked;
   }
@@ -92,7 +101,7 @@ function CherryinSkill({ id }: { id: string }) {
     const failed: Record<string, SkillsErrorCode> = {};
     const installed = new Map<string, string>();
     for (const item of items) {
-      signal.throwIfAborted();
+      if (signal.aborted) break;
       try {
         const skill = await skills.install({ candidateId: item.candidate.candidateId }, signal);
         installed.set(item.candidate.candidateId, skill.id);
@@ -102,37 +111,37 @@ function CherryinSkill({ id }: { id: string }) {
           next.delete(item.candidate.candidateId);
           return next;
         });
-        const entryPath = parseCherryinSkillUrl(item.candidate.source.url ?? '')?.entryPath;
-        if (entryPath)
-          queryClient.setQueryData<CherryinSkillLibraryDetail>(
-            ['skills', 'cherryin-detail', id],
-            (current) =>
-              current
-                ? {
-                    ...current,
-                    installed: [
-                      ...current.installed.filter((entry) => entry.entryPath !== entryPath),
-                      { skillId: skill.id, name: skill.name, entryPath },
-                    ],
-                  }
-                : current,
+        const entryPath = parseCherryinSkillUrl(skill.sourceUrl ?? '')?.entryPath;
+        if (entryPath) {
+          // A commit can win the abort race. Discard any detail read started before it.
+          await queryClient.cancelQueries({ queryKey, exact: true });
+          queryClient.setQueryData<CherryinSkillLibraryDetail>(queryKey, (current) =>
+            current
+              ? {
+                  ...current,
+                  installed: [
+                    ...current.installed.filter((entry) => entry.entryPath !== entryPath),
+                    { skillId: skill.id, name: skill.name, entryPath },
+                  ],
+                }
+              : current,
           );
+        }
       } catch (error) {
-        signal.throwIfAborted();
+        if (signal.aborted) break;
         failed[item.candidate.candidateId] = errorCode(error);
       }
     }
+    void queryClient.invalidateQueries({ queryKey, exact: true });
     if (signal.aborted) return;
     setFailures(failed);
     if (Object.values(failed).includes('candidate-expired')) {
       setOperationError('candidate-expired');
       setInspections(null);
       setSelected(new Set());
-      void refetch();
       return;
     }
     setSelected(new Set(Object.keys(failed)));
-    void refetch();
     if (items.length === 1 && installed.size === 1 && !isCollection) {
       toast.show({ label: t('skills.toast.installed'), variant: 'success' });
       router.replace({
@@ -151,42 +160,35 @@ function CherryinSkill({ id }: { id: string }) {
   }
 
   async function act() {
-    if (pending.current) return;
-    pending.current = true;
-    const controller = new AbortController();
-    operation.current = controller;
-    setBusy(true);
-    setOperationError(null);
-    try {
-      const checked = inspections ?? (await prepare(controller.signal));
+    const outcome = await runSkillAction(async ({ signal }) => {
+      setOperationError(null);
+      const checked = inspections ?? (await prepare(signal));
+      signal.throwIfAborted();
       if (checked.length === 1 && !isCollection) {
         const item = checked[0]!;
         const installedId = isInstalled(item);
         if (installedId) {
           router.push({ pathname: '/skills/[skillId]', params: { skillId: installedId } });
-        } else if (item.package) await install([item], controller.signal);
+        } else if (item.package) {
+          await install([item], signal);
+        }
       } else if (inspections) {
         await install(
           checked.filter(
             (item) =>
               selected.has(item.candidate.candidateId) && item.package && !isInstalled(item),
           ),
-          controller.signal,
+          signal,
         );
       }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        const code = errorCode(error);
-        setOperationError(code);
-        if (code === 'candidate-expired') {
-          setInspections(null);
-          setSelected(new Set());
-        }
+    });
+    if (outcome.status === 'failed') {
+      const code = errorCode(outcome.error);
+      setOperationError(code);
+      if (code === 'candidate-expired') {
+        setInspections(null);
+        setSelected(new Set());
       }
-    } finally {
-      operation.current = null;
-      pending.current = false;
-      setBusy(false);
     }
   }
 

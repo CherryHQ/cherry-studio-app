@@ -1,5 +1,7 @@
 import { type Href, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
 import { useProviderApiServiceSheetClose } from '../../../apiService';
 import { useProviderSetup } from '../../../hooks/useProviderSetup';
@@ -20,32 +22,21 @@ export function useProviderModelTask({
 }) {
   const router = useRouter();
   const { completeSetup } = useProviderSetup();
-  const [isEnabling, setIsEnabling] = useState(false);
   const [hasSavedModels, setHasSavedModels] = useState(false);
-  const enablePending = useRef(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const { isRunning: isEnabling, run, getState, isActive } = useAsyncAction();
   const { allowNavigation, closeWithoutPrompt, requestClose } = useProviderApiServiceSheetClose({
     hasUnsavedChanges: hasUnsavedChanges && !hasSavedModels,
     isSaving: isSaving || isEnabling,
   });
 
   async function completeFlow() {
-    if (enablePending.current) return;
+    if (getState().status === 'running') return;
     if (shouldEnableProvider) {
-      enablePending.current = true;
-      setIsEnabling(true);
-      const enabled = await completeSetup(provider.id);
-      enablePending.current = false;
-      if (!active.current) return;
-      setIsEnabling(false);
-      if (!enabled) return;
+      const outcome = await run(() => completeSetup(provider.id));
+      if (outcome.status === 'failed') throw outcome.error;
+      if (outcome.status !== 'completed' || !outcome.value) return;
     }
+    if (!isActive()) return;
     beforeNavigate?.();
     if (returnTo) {
       allowNavigation();
@@ -56,7 +47,7 @@ export function useProviderModelTask({
   }
 
   async function completeAfterSave() {
-    if (!active.current) return;
+    if (!isActive()) return;
     setHasSavedModels(true);
     await completeFlow();
   }

@@ -444,7 +444,7 @@ const pageRawSchedulingPropertyRestrictions = ['globalThis', 'window', 'global']
 );
 
 const pageUseEffectMessage =
-  'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks.';
+  'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks (use useAsyncAction for abortable single-flight or latest-wins async actions).';
 
 // Existing direct React effect references are capped per file. Reduce the cap with removals.
 const legacyPageUseEffectLimits = {
@@ -474,7 +474,6 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/chat/runtime/useLocalConversation.ts': 1,
   'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 4,
   'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
-  'src/frontend/features/chat/share/useShareChat.ts': 1,
   'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx': 2,
   'src/frontend/features/drawings/templates/components/TemplateStage.tsx': 2,
   'src/frontend/features/files/FileViewerScreen.tsx': 1,
@@ -492,7 +491,6 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx': 1,
   'src/frontend/features/paintings/hooks/usePaintingFocusReference.ts': 1,
   'src/frontend/features/plugin/builtinTool/apiService/components/WebSearchApiServiceCommitInput.tsx': 3,
-  'src/frontend/features/plugin/builtinTool/apiService/hooks/useWebSearchProviderCheck.ts': 1,
   'src/frontend/features/plugin/detail/connect/CredentialConnect.tsx': 1,
   'src/frontend/features/plugin/detail/connect/PluginCallbackScreen.tsx': 1,
   'src/frontend/features/plugin/detail/connect/useInteractiveConnect.ts': 1,
@@ -511,15 +509,10 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/settings/provider/components/ProviderConfiguration/hooks/useSavedProviderConfiguration.ts': 1,
   'src/frontend/features/settings/provider/detail/ProviderDetailScreen.tsx': 1,
   'src/frontend/features/settings/provider/detail/modelAdd/components/ProviderModelSyncTask.tsx': 1,
-  'src/frontend/features/settings/provider/detail/modelAdd/hooks/useProviderModelTask.ts': 1,
-  'src/frontend/features/settings/provider/hooks/useProviderSetup.ts': 1,
-  'src/frontend/features/settings/provider/models/hooks/useProviderModelCheck.ts': 1,
-  'src/frontend/features/settings/provider/models/hooks/useProviderModelPull.ts': 1,
   'src/frontend/features/shareDestination/ShareDestinationScreen.tsx': 1,
   'src/frontend/features/sharing/ShareScreen.tsx': 1,
   'src/frontend/features/sharing/components/DocumentPagePreview.tsx': 1,
-  'src/frontend/features/sharing/components/DocumentShareSheet.tsx': 1,
-  'src/frontend/features/sharing/components/FileShareSheet.tsx': 2,
+  'src/frontend/features/sharing/components/FileShareSheet.tsx': 1,
   'src/frontend/features/sharing/hooks/useDocumentExportHtmlCapture.ts': 1,
   'src/frontend/features/sharing/hooks/useDocumentExportPreview.ts': 1,
   'src/frontend/features/sharing/hooks/useHtmlConversion.tsx': 1,

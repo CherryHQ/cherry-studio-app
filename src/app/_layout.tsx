@@ -41,6 +41,7 @@ import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/obser
 import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
 import { APP_SEARCH_TRANSITION_DURATION_MS } from '@/frontend/appShell/search';
+import { MarkdownClipboardFeedback } from '@/frontend/appShell/sharing';
 import { SshAuthenticationDialog } from '@/frontend/appShell/ssh';
 import {
   StartupChatInputMeasurement,
@@ -91,6 +92,7 @@ function RootLayout() {
                                         <BackgroundActivityBridge />
                                         <CloudAmdReturnBridge />
                                         <LanguagePreferenceObserver />
+                                        <MarkdownClipboardFeedback />
                                         <UuRemoteCallbackBridge />
                                         {/* Before the navigator, so opaque screens cover the renderer page. */}
                                         <MermaidRendererHost />
@@ -166,6 +168,7 @@ function DeferredPostReadyTrigger() {
 
 function RootStack() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const isAndroid = Platform.OS === 'android';
 
   return (
     <Stack
@@ -196,7 +199,10 @@ function RootStack() {
         options={{
           animation: 'fade_from_bottom',
           animationDuration: APP_SEARCH_TRANSITION_DURATION_MS,
+          contentStyle: isAndroid ? { backgroundColor } : undefined,
           headerShown: false,
+          // Keep the source fragment attached during Android search round trips.
+          presentation: isAndroid ? 'transparentModal' : 'card',
         }}
       />
       <Stack.Screen

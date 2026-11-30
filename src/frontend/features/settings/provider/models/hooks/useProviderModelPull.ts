@@ -1,9 +1,10 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import {
   ModelPullError,
   ModelPullTimeoutError,
@@ -29,41 +30,35 @@ export function useProviderModelPull({ providerId }: { providerId: string }) {
   const { toast } = useToast();
   const models = useBackendModule('models');
   const queryClient = useQueryClient();
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [preview, setPreview] = useState<ProviderModelPullPreview | null>(null);
-  const request = useRef<AbortController | null>(null);
-  const cancelPull = useCallback(() => {
-    request.current?.abort();
-    request.current = null;
-  }, []);
-  useEffect(() => cancelPull, [cancelPull]);
+  const {
+    isRunning: isPreviewLoading,
+    run,
+    cancel: cancelPull,
+  } = useAsyncAction({ mode: 'replace', resetKey: providerId });
 
   const loadPullPreview = useCallback(async (): Promise<ProviderModelPullLoadResult> => {
     if (!providerId) return 'failed';
-    cancelPull();
-    const controller = new AbortController();
-    request.current = controller;
-    setPreview(null);
-    setIsPreviewLoading(true);
-    try {
-      const result = await models.pull(providerId, controller.signal);
-      if (controller.signal.aborted) return 'cancelled';
-      if (result.status === 'up-to-date') return 'empty';
-      setPreview(result.preview);
-      return 'ready';
-    } catch (error) {
-      if (controller.signal.aborted) return 'cancelled';
-      if (error instanceof ModelPullTimeoutError) return 'timedOut';
-      if (error instanceof ModelPullError) return error.reason;
-      if (error instanceof ProviderSetupError && error.reason !== 'no-models') return error.reason;
-      return 'failed';
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setIsPreviewLoading(false);
+    const outcome = await run(async ({ signal, isCurrent }) => {
+      setPreview(null);
+      const result = await models.pull(providerId, signal);
+      if (result.status === 'changes' && isCurrent()) {
+        setPreview(result.preview);
       }
+      return result;
+    });
+    if (outcome.status === 'cancelled' || outcome.status === 'ignored') {
+      return 'cancelled';
     }
-  }, [cancelPull, models, providerId]);
+    if (outcome.status === 'completed') {
+      return outcome.value.status === 'up-to-date' ? 'empty' : 'ready';
+    }
+    const error = outcome.error;
+    if (error instanceof ModelPullTimeoutError) return 'timedOut';
+    if (error instanceof ModelPullError) return error.reason;
+    if (error instanceof ProviderSetupError && error.reason !== 'no-models') return error.reason;
+    return 'failed';
+  }, [models, providerId, run]);
 
   const applyModelChange = useCallback(
     async ({ toAdd = [], toRemove = [] }: { toAdd?: Model[]; toRemove?: UniqueModelId[] }) => {

@@ -36,6 +36,10 @@ caller-preserving sign-in/setup return flows.
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,
   verifying the avatar arc matches the remaining percentage on `testID:sidebar-plan-badge`, and returning via back gesture / Android
   hardware back.
+- Android conversation search: run
+  [sidebar-search-round-trip.yaml](../../.maestro/flows/sidebar-search-round-trip.yaml) from the
+  local chat screen in a compact window. It opens and dismisses search 12 times and checks that
+  each dismissal returns to the drawer.
 
 ## Observable Acceptance
 

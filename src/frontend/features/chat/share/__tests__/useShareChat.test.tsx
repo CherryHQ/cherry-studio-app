@@ -1,4 +1,5 @@
 import { createRef, type Ref, useImperativeHandle } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { TranscriptSnapshot } from '@/frontend/appShell/conversation';
@@ -153,4 +154,102 @@ test('does not open the export after preparation was cancelled', async () => {
   await act(async () => finish({ messages: [message('answer', 'assistant')] }));
   expect(mockOpen).not.toHaveBeenCalled();
   expect(ref.current!.isSharing).toBe(false);
+});
+
+test('switching target aborts old share without letting stale settlement clear new isSharing', async () => {
+  let finishFirst!: (value: TranscriptSnapshot) => void;
+  let finishSecond!: (value: TranscriptSnapshot) => void;
+  let firstSignal!: AbortSignal;
+  mockPrepare
+    .mockImplementationOnce((_ids, signal) => {
+      firstSignal = signal;
+      return new Promise((resolve) => {
+        finishFirst = resolve;
+      });
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSecond = resolve;
+        }),
+    );
+
+  const nextTarget: ChatShareTarget = {
+    ...target,
+    ref: { source: { kind: 'local' }, sessionId: 'session-2' },
+  };
+  const ref = createRef<ShareChat>();
+  await act(async () => {
+    renderer = create(<Probe ref={ref} />);
+  });
+  act(() => ref.current!.shareChat(['answer']));
+  expect(ref.current!.isSharing).toBe(true);
+
+  act(() => renderer!.update(<Probe ref={ref} shareTarget={nextTarget} />));
+  expect(firstSignal.aborted).toBe(true);
+  expect(ref.current!.isSharing).toBe(false);
+
+  act(() => ref.current!.shareChat(['question']));
+  expect(ref.current!.isSharing).toBe(true);
+
+  await act(async () => finishFirst({ messages: [message('answer', 'assistant')] }));
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(ref.current!.isSharing).toBe(true);
+
+  await act(async () => finishSecond({ messages: [message('question', 'user')] }));
+  expect(mockOpen).toHaveBeenCalledTimes(1);
+  expect(ref.current!.isSharing).toBe(false);
+});
+
+test('backgrounding cancels preparing shares but keeps presenting shares open', async () => {
+  let appStateListener: ((state: AppStateStatus) => void) | undefined;
+  const subscribeSpy = jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((_event, listener) => {
+      appStateListener = listener as (state: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+  try {
+    let finishPrepare!: (value: TranscriptSnapshot) => void;
+    let finishModal!: (value: 'closed') => void;
+    let prepareSignal!: AbortSignal;
+    mockPrepare.mockImplementationOnce((_ids, signal) => {
+      prepareSignal = signal;
+      return new Promise((resolve) => {
+        finishPrepare = resolve;
+      });
+    });
+    mockOpen.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishModal = resolve;
+        }),
+    );
+
+    const ref = createRef<ShareChat>();
+    await act(async () => {
+      renderer = create(<Probe ref={ref} />);
+    });
+
+    act(() => ref.current!.shareChat(['answer']));
+    expect(ref.current!.isSharing).toBe(true);
+    act(() => appStateListener?.('background'));
+    expect(prepareSignal.aborted).toBe(true);
+    expect(ref.current!.isSharing).toBe(false);
+
+    mockPrepare.mockResolvedValueOnce({ messages: [message('answer', 'assistant')] });
+    await act(async () => ref.current!.shareChat(['answer']));
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(ref.current!.isSharing).toBe(true);
+
+    act(() => appStateListener?.('background'));
+    act(() => ref.current!.cancelShare());
+    expect(ref.current!.isSharing).toBe(true);
+
+    await act(async () => finishModal('closed'));
+    expect(ref.current!.isSharing).toBe(false);
+    void finishPrepare;
+  } finally {
+    subscribeSpy.mockRestore();
+  }
 });

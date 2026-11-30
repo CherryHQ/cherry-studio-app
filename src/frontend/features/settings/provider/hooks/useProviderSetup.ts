@@ -1,10 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { ProviderSetupError } from '@/shared/contracts';
 
 export type ProviderSetupIntent = 'enable' | 'sync';
@@ -17,15 +17,7 @@ export function useProviderSetup() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { alert } = useAlert();
-  const pending = useRef(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const [isPreparing, setIsPreparing] = useState(false);
+  const { isRunning: isPreparing, run } = useAsyncAction();
 
   async function completeSetup(providerId: string): Promise<boolean> {
     try {
@@ -60,12 +52,9 @@ export function useProviderSetup() {
     replace = false,
     beforeNavigate?: () => void,
   ): Promise<void> {
-    if (pending.current) return;
-    pending.current = true;
-    setIsPreparing(true);
-    try {
+    const outcome = await run(async ({ isCurrent }) => {
       const status = await providers.getSetupStatus(providerId);
-      if (!active.current) return;
+      if (!isCurrent()) return;
       const navigate = (href: Href) => {
         beforeNavigate?.();
         if (replace) router.replace(href);
@@ -81,7 +70,7 @@ export function useProviderSetup() {
           params: { providerId, providerName: status.provider.name, returnTo, intent, issue },
         });
       } else if (intent === 'enable' && status.hasModels) {
-        if ((await completeSetup(providerId)) && active.current) {
+        if ((await completeSetup(providerId)) && isCurrent()) {
           beforeNavigate?.();
           router.dismissTo(returnTo as Href);
         }
@@ -97,11 +86,9 @@ export function useProviderSetup() {
           },
         });
       }
-    } catch {
+    });
+    if (outcome.status === 'failed') {
       toast.show({ label: t('settings.provider.setup.loadFailed'), variant: 'danger' });
-    } finally {
-      pending.current = false;
-      if (active.current) setIsPreparing(false);
     }
   }
 
