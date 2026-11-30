@@ -3,11 +3,15 @@ import { useTranslation } from 'react-i18next';
 
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { useAgentsApi } from '@/frontend/hooks/agent';
+import { formatSshTarget } from '@/frontend/hooks/ssh';
+import type { SshProfile } from '@/shared/data/types/ssh';
 
 export function SshAgentPicker({
+  profile,
   onClose,
   onSelect,
 }: {
+  profile: SshProfile;
   onClose: () => void;
   onSelect: (agentId: string) => void;
 }) {
@@ -16,6 +20,7 @@ export function SshAgentPicker({
   const available = agents.agents.filter((agent) => agent.mode === 'standard');
   return (
     <AgentPickerSheet
+      description={`${formatSshTarget(profile, t)}\n${t('ssh.permissions.chatNotice')}`}
       catalog={{
         items: available.map((agent) => ({
           ...agent,
