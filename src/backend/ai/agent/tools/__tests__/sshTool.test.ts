@@ -15,8 +15,8 @@ const target: SshTarget = {
     fingerprint: 'SHA256:key',
     isEnabled: true,
     remoteDirectory: '/srv/project',
+    autoApprove: { statusQueries: true, fileReads: true },
   },
-  grant: null,
 };
 const ssh: SshToolAccess = {
   isAvailable: () => true,
@@ -52,16 +52,13 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('requires explicit approval by default even under global automatic approval', () => {
+test('binds SSH approvals to this selection even under global automatic approval', () => {
   const tool = createSshTool(ssh, 'conversation', target);
-  expect(tool.approval).toBe('ask');
-  expect(tool.autoApprovalEligible).toBe(false);
-  expect(
-    createSshTool(ssh, 'conversation', {
-      ...target,
-      grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: 123 },
-    }).approval,
-  ).toBe('auto');
+  expect(tool).toMatchObject({
+    approval: 'auto',
+    autoApprovalEligible: false,
+    executionSettingsKey: target.selectionId,
+  });
 });
 
 test('cannot substitute a target or a revision after approval', async () => {
@@ -113,20 +110,34 @@ test.each([
   'env uname',
   'uname > result',
   'cat README',
-])('asks for approval under a grant for %s', (command) => {
-  const tool = createSshTool(ssh, 'conversation', {
-    ...target,
-    grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: Date.now() + 3600000 },
-  });
+  'ls -l /etc',
+  'ls -R',
+  'systemctl restart api',
+  'systemctl status --all',
+  'systemctl is-active api && uptime',
+])('asks for approval for %s', (command) => {
+  const tool = createSshTool(ssh, 'conversation', target);
   expect(tool.requiresApproval!({ command })).toBe(true);
 });
 
-test('limits the grant to fixed diagnostics without stdin or a different directory', () => {
-  const tool = createSshTool(ssh, 'conversation', {
-    ...target,
-    grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: Date.now() + 3600000 },
-  });
-  expect(tool.requiresApproval!({ command: 'uname -a' })).toBe(false);
+test.each([
+  'pwd',
+  'whoami',
+  'id',
+  'uptime',
+  'uname -a',
+  'df -h',
+  'free -m',
+  'ls -la',
+  'systemctl --no-pager status api',
+  'systemctl is-active api',
+  'systemctl status api.service',
+])('runs the status query %s without approval', (command) => {
+  expect(createSshTool(ssh, 'conversation', target).requiresApproval!({ command })).toBe(false);
+});
+
+test('checks stdin and working directory and shows the full command for approval', () => {
+  const tool = createSshTool(ssh, 'conversation', target);
   expect(tool.requiresApproval!({ command: 'uname -a', stdin: 'rm x' })).toBe(true);
   expect(tool.requiresApproval!({ command: 'uname -a', cwd: '/tmp' })).toBe(true);
   expect(tool.approvalInput!({ command: 'bash -s', stdin: 'echo first\necho last' })).toEqual({

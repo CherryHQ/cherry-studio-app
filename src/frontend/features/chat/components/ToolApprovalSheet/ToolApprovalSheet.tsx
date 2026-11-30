@@ -24,13 +24,11 @@ export type PendingToolApproval = {
   displayName: string;
   toolName?: string;
   sshCommand?: boolean;
-  canGrantSshDiagnostics?: boolean;
 };
 
 export type ToolApprovalRespondInput = {
   approvalId: string;
   approved: boolean;
-  sshDiagnosticsGrant?: true;
 };
 
 type ToolApprovalSheetProps = {
@@ -57,7 +55,6 @@ export function ToolApprovalSheet({
   const [response, setResponse] = useState({
     approvalId: approvals[0]?.approvalId,
     isSubmitting: false,
-    allowSshDiagnostics: false,
   });
   const submitting = useRef(new Set<string>());
   if (approvals[0] && approvals[0] !== lastApproval) {
@@ -67,7 +64,6 @@ export function ToolApprovalSheet({
     setResponse({
       approvalId: approvals[0].approvalId,
       isSubmitting: false,
-      allowSshDiagnostics: false,
     });
   }
   const approval = approvals[0] ?? lastApproval;
@@ -98,13 +94,7 @@ export function ToolApprovalSheet({
     submitting.current.add(approvalId);
     setResponse((current) => ({ ...current, isSubmitting: true }));
     try {
-      await onRespond({
-        approvalId,
-        approved,
-        ...(approved && approval.canGrantSshDiagnostics && response.allowSshDiagnostics
-          ? { sshDiagnosticsGrant: true as const }
-          : {}),
-      });
+      await onRespond({ approvalId, approved });
     } finally {
       submitting.current.delete(approvalId);
       setResponse((current) =>
@@ -146,20 +136,6 @@ export function ToolApprovalSheet({
         showsVerticalScrollIndicator={false}
       >
         <ToolApprovalContent approval={approval} />
-        {approval.canGrantSshDiagnostics ? (
-          <Section
-            footer={t(response.allowSshDiagnostics ? 'ssh.grant.onApproval' : 'ssh.grant.ask')}
-          >
-            <Section.SwitchItem
-              label={t('ssh.grant.title')}
-              disabled={!canDecide}
-              value={response.allowSshDiagnostics}
-              onValueChange={(allowSshDiagnostics) =>
-                setResponse((current) => ({ ...current, allowSshDiagnostics }))
-              }
-            />
-          </Section>
-        ) : null}
         {children}
       </ScrollView>
     </BottomSheet>

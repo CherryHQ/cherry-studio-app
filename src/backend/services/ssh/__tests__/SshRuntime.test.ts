@@ -146,12 +146,20 @@ test('rolls back a replacement secret if the MMKV write fails', async () => {
   expect(await new SshProfileService(profileStorage).list()).toEqual([profile]);
 });
 
-test('invalidates a frozen AI target when its profile changes', async () => {
+test('changing read permissions invalidates active access and later edits preserve the choices', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
-  await runtime.setGrant('conversation', runtime.getTarget('conversation')!, 'diagnostics');
   const target = (await runtime.resolveAgentTarget('conversation'))!;
-  await runtime.save({ profile: input.profile, previous: profile });
+  const autoApprove = { statusQueries: false, fileReads: true };
+  const updated = await runtime.save({
+    profile: { ...input.profile, autoApprove },
+    previous: profile,
+  });
+  const renamed = await runtime.save({
+    profile: { ...input.profile, name: 'Renamed' },
+    previous: updated,
+  });
+  expect(renamed.autoApprove).toEqual(autoApprove);
   expect(runtime.getTarget('conversation')).toBeNull();
   native.run.mockClear();
   await expect(
@@ -165,13 +173,13 @@ test('invalidates a frozen AI target when its profile changes', async () => {
   expect(native.run).not.toHaveBeenCalled();
 });
 
-test('recovers the first-send target after restart only on confirmation and with no grant', async () => {
+test('recovers the first-send target after restart only on confirmation', async () => {
   const profile = await trusted();
   const draftId = mockRandomUUID();
   const sessionId = mockRandomUUID();
   await runtime.selectTarget(`draft:${draftId}`, profile);
   await runtime.attachDraftTarget(draftId, sessionId);
-  const previous = await runtime.setGrant(sessionId, runtime.getTarget(sessionId)!, 'diagnostics');
+  const previous = runtime.getTarget(sessionId)!;
   await runtime._doStop();
   runtime = new SshRuntime(
     {} as DbService,
@@ -185,7 +193,7 @@ test('recovers the first-send target after restart only on confirmation and with
   expect(await runtime.resolveAgentTarget(sessionId)).toBeNull();
   await runtime.decideRememberedTarget(sessionId, profile, 'restore');
   const target = await runtime.resolveAgentTarget(sessionId);
-  expect(target).toMatchObject({ profile, grant: null });
+  expect(target?.profile).toEqual(profile);
   expect(target?.selectionId).not.toBe(previous.selectionId);
   expect(native.run).not.toHaveBeenCalled();
 });
@@ -221,35 +229,21 @@ test('forgetting a remembered target leaves SSH unavailable and removes the stor
   expect(new SshProfileService(profileStorage).getRememberedTarget(sessionId)).toBeUndefined();
 });
 
-test('rechecks grant expiry after an asynchronous credential read', async () => {
+test('retains a live selection after an hour until the user clears it', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
-  await runtime.setGrant('conversation', runtime.getTarget('conversation')!, 'diagnostics');
-  const target = (await runtime.resolveAgentTarget('conversation'))!;
-  let read!: () => void;
-  const reading = new Promise<void>((resolve) => {
-    read = resolve;
-  });
-  let release!: (value: string) => void;
-  const secret = new Promise<string>((resolve) => {
-    release = resolve;
-  });
-  jest.mocked(SecureStore.getItemAsync).mockImplementationOnce(() => {
-    read();
-    return secret;
-  });
-  native.run.mockClear();
-  const execution = runtime.executeForAgent(
-    'conversation',
-    target,
-    { command: 'echo expired' },
-    new AbortController().signal,
-  );
-  await reading;
-  jest.spyOn(Date, 'now').mockReturnValue(target.grant!.expiresAt + 1);
-  release(JSON.stringify(input.credential));
-  await expect(execution).rejects.toMatchObject({ code: 'changed' });
-  expect(native.run).not.toHaveBeenCalled();
+  const target = runtime.getTarget('conversation')!;
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 3600000);
+  expect(await runtime.resolveAgentTarget('conversation')).toEqual(target);
+  await runtime.selectTarget('conversation', null);
+  await expect(
+    runtime.filesForAgent(
+      'conversation',
+      target,
+      { operation: 'list', path: '.' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'changed' });
 });
 
 test('revocation cancels an admitted command without replaying it or claiming it never ran', async () => {
@@ -285,7 +279,7 @@ test('revocation cancels an admitted command without replaying it or claiming it
   expect(native.run).toHaveBeenCalledTimes(1);
 });
 
-test('reselecting the same host does not revive an old command or grant confirmation', async () => {
+test('reselecting the same host does not revive an old command approval', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
   const previous = runtime.getTarget('conversation')!;
@@ -300,40 +294,7 @@ test('reselecting the same host does not revive an old command or grant confirma
       new AbortController().signal,
     ),
   ).rejects.toMatchObject({ code: 'changed' });
-  await expect(runtime.setGrant('conversation', previous, 'diagnostics')).rejects.toMatchObject({
-    code: 'changed',
-  });
-  expect(runtime.getTarget('conversation')?.grant).toBeNull();
   expect(native.run).not.toHaveBeenCalled();
-});
-
-test('enabling diagnostics preserves the pending explicit approval, while revoking retires it', async () => {
-  const profile = await trusted();
-  await runtime.selectTarget('conversation', profile);
-  const pendingTarget = runtime.getTarget('conversation')!;
-  await runtime.setGrant('conversation', pendingTarget, 'diagnostics');
-  const granted = runtime.getTarget('conversation')!;
-  expect(granted.selectionId).toBe(pendingTarget.selectionId);
-  expect(pendingTarget.grant).toBeNull();
-  native.run.mockClear();
-  await runtime.executeForAgent(
-    'conversation',
-    pendingTarget,
-    { command: 'pwd' },
-    new AbortController().signal,
-  );
-  expect(native.run).toHaveBeenCalledTimes(1);
-  await runtime.setGrant('conversation', granted, null);
-  expect(runtime.getTarget('conversation')!.selectionId).not.toBe(pendingTarget.selectionId);
-  await expect(
-    runtime.executeForAgent(
-      'conversation',
-      pendingTarget,
-      { command: 'pwd' },
-      new AbortController().signal,
-    ),
-  ).rejects.toMatchObject({ code: 'changed' });
-  expect(native.run).toHaveBeenCalledTimes(1);
 });
 
 test('disabling a connection invalidates its bindings and rejects command admission', async () => {
@@ -352,26 +313,6 @@ test('disabling a connection invalidates its bindings and rejects command admiss
   await expect(
     runtime.execute(disabled, { command: 'pwd' }, new AbortController().signal),
   ).rejects.toMatchObject({ code: 'disabled' });
-  expect(native.run).not.toHaveBeenCalled();
-});
-
-test('grant expiry also retires a command captured before diagnostics were enabled', async () => {
-  const profile = await trusted();
-  await runtime.selectTarget('conversation', profile);
-  const pendingTarget = runtime.getTarget('conversation')!;
-  await runtime.setGrant('conversation', pendingTarget, 'diagnostics');
-  const granted = runtime.getTarget('conversation')!;
-  jest.spyOn(Date, 'now').mockReturnValue(granted.grant!.expiresAt + 1);
-  expect((await runtime.resolveAgentTarget('conversation'))?.grant).toBeNull();
-  native.run.mockClear();
-  await expect(
-    runtime.executeForAgent(
-      'conversation',
-      pendingTarget,
-      { command: 'pwd' },
-      new AbortController().signal,
-    ),
-  ).rejects.toMatchObject({ code: 'changed' });
   expect(native.run).not.toHaveBeenCalled();
 });
 
@@ -682,82 +623,41 @@ test('a failed download publication cannot claim the transfer never started', as
   ).rejects.toMatchObject({ code: 'local-file', state: 'unknown' });
 });
 
-test('pins selected reads to the canonical entry and rejects results after a path change or revocation', async () => {
+test('discards a late file read when the chat disconnects', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
-  const target = await runtime.setGrant('conversation', runtime.getTarget('conversation')!, {
-    directory: '/srv/logs',
-    files: ['app.log'],
+  const target = runtime.getTarget('conversation')!;
+  const started = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<string>();
+  native.run.mockImplementationOnce(async () => {
+    started.resolve();
+    return finished.promise;
   });
-  const read = () =>
-    runtime.filesForAgent(
-      'conversation',
-      target,
-      { operation: 'read', path: 'app.log' },
-      new AbortController().signal,
-    );
-  native.run.mockResolvedValue(
+  const read = runtime.filesForAgent(
+    'conversation',
+    target,
+    { operation: 'read', path: 'logs/app.log' },
+    new AbortController().signal,
+  );
+  await started.promise;
+  await runtime.selectTarget('conversation', null);
+  finished.resolve(
     JSON.stringify({
       ...JSON.parse(outcome('completed')),
-      path: btoa('/srv/logs/different'),
-      content: btoa('private'),
+      path: btoa('/srv/logs/app.log'),
+      content: btoa('late reply'),
     }),
   );
-  await expect(read()).rejects.toMatchObject({ code: 'path' });
-  expect(native.run.mock.calls.at(-1)?.[1]).toMatchObject({ expectedPath: '/srv/logs/app.log' });
-  await runtime.setGrant('conversation', target, null);
-  native.run.mockClear();
-  await expect(read()).rejects.toMatchObject({ code: 'changed' });
-  expect(native.run).not.toHaveBeenCalled();
+  await expect(read).rejects.toMatchObject({ code: 'changed' });
 });
 
-test('rolling back an older grant cannot revoke a newer authorization', async () => {
-  const profile = await trusted();
-  await runtime.selectTarget('conversation', profile);
-  const pendingTarget = runtime.getTarget('conversation')!;
-  const granted = await runtime.setGrant('conversation', pendingTarget, 'diagnostics');
-  const replacement = await runtime.setGrant('conversation', granted, 'diagnostics');
-  await expect(runtime.setGrant('conversation', granted, null)).rejects.toMatchObject({
-    code: 'changed',
-  });
-  expect(runtime.getTarget('conversation')).toEqual(replacement);
-});
-
-test('can replace and revoke an expired grant before its expiry timer fires', async () => {
-  const profile = await trusted();
-  await runtime.selectTarget('conversation', profile);
-  const granted = await runtime.setGrant('conversation', runtime.getTarget('conversation')!, {
-    directory: '/srv/logs',
-    files: ['app.log'],
-  });
-  const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(granted.grant!.expiresAt + 1);
-  const renewed = await runtime.setGrant('conversation', granted, 'diagnostics');
-  expect(renewed.selectionId).not.toBe(granted.selectionId);
-  expect(renewed.grant?.scope).toBe('diagnostics');
-  await expect(runtime.setGrant('conversation', granted, null)).rejects.toMatchObject({
-    code: 'changed',
-  });
-  nowSpy.mockReturnValue(renewed.grant!.expiresAt + 1);
-  const revoked = await runtime.setGrant('conversation', renewed, null);
-  expect(revoked.grant).toBeNull();
-  expect(revoked.selectionId).not.toBe(renewed.selectionId);
-  expect(runtime.getTarget('conversation')?.grant).toBeNull();
-  await expect(runtime.setGrant('conversation', renewed, null)).rejects.toMatchObject({
-    code: 'changed',
-  });
-});
-
-test('retains a draft file grant across a failed send before clearing on send success', async () => {
+test('retains a draft selection across a failed send before clearing on send success', async () => {
   const profile = await trusted();
   const draftId = mockRandomUUID();
   const firstSessionId = mockRandomUUID();
   const secondSessionId = mockRandomUUID();
   await runtime.selectTarget(`draft:${draftId}`, profile);
-  const draftTarget = await runtime.setGrant(
-    `draft:${draftId}`,
-    runtime.getTarget(`draft:${draftId}`)!,
-    { directory: '/srv/logs', files: ['app.log'] },
-  );
+  const draftTarget = runtime.getTarget(`draft:${draftId}`)!;
   await runtime.attachDraftTarget(draftId, firstSessionId);
   expect(runtime.getTarget(`draft:${draftId}`)).toEqual(draftTarget);
   await runtime.selectTarget(firstSessionId, null);
@@ -765,10 +665,7 @@ test('retains a draft file grant across a failed send before clearing on send su
   await runtime.attachDraftTarget(draftId, secondSessionId);
   await runtime.selectTarget(`draft:${draftId}`, null);
   expect(runtime.getTarget(`draft:${draftId}`)).toBeNull();
-  expect((await runtime.resolveAgentTarget(secondSessionId))?.grant?.scope).toEqual({
-    directory: '/srv/logs',
-    files: ['app.log'],
-  });
+  expect(await runtime.resolveAgentTarget(secondSessionId)).toEqual(draftTarget);
 });
 
 const reusedFailure = (state = 'not-started') =>
@@ -828,7 +725,7 @@ test('does not reconnect repeatedly after a second pre-command failure', async (
   expect(native.run).toHaveBeenCalledTimes(2);
 });
 
-test('forgetSession revokes the live target even when removing the remembered binding fails', async () => {
+test('clearing the selected server revokes the live target even when removing the remembered binding fails', async () => {
   const profile = await trusted();
   const sessionId = mockRandomUUID();
   await runtime.selectTarget(sessionId, profile);
@@ -836,83 +733,73 @@ test('forgetSession revokes the live target even when removing the remembered bi
     throw new Error('Storage unavailable');
   });
 
-  await expect(runtime.forgetSession(sessionId)).rejects.toMatchObject({ code: 'storage' });
+  await expect(runtime.selectTarget(sessionId, null)).rejects.toMatchObject({ code: 'storage' });
   expect(runtime.getTarget(sessionId)).toBeNull();
 });
 
-test('forgetSession clears in-memory target, grant timer, MMKV binding, and 64-slot capacity', async () => {
-  jest.useFakeTimers();
-  try {
-    const profile = await trusted();
-    const sessionId = mockRandomUUID();
-    const listener = jest.fn();
-    const unsubscribe = runtime.subscribeTargets(listener);
+test('forgetSession clears in-memory target, MMKV binding, and 64-slot capacity', async () => {
+  const profile = await trusted();
+  const sessionId = mockRandomUUID();
+  const listener = jest.fn();
+  const unsubscribe = runtime.subscribeTargets(listener);
 
-    for (let index = 0; index < 63; index++) {
-      await runtime.selectTarget(`session-${index}`, profile);
-    }
-    await runtime.selectTarget(sessionId, profile);
-    await runtime.setGrant(sessionId, runtime.getTarget(sessionId)!, 'diagnostics');
-    await expect(runtime.selectTarget('overflow-session', profile)).rejects.toMatchObject({
-      code: 'busy',
-    });
-
-    listener.mockClear();
-    await runtime.forgetSession(sessionId);
-
-    expect(runtime.getTarget(sessionId)).toBeNull();
-    expect(await runtime.getRememberedTarget(sessionId)).toBeNull();
-    expect(new SshProfileService(profileStorage).getRememberedTarget(sessionId)).toBeUndefined();
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    // Freed slot allows binding a new session, and expired grant timer does not resurrect anything.
-    jest.runAllTimers();
-    expect(runtime.getTarget(sessionId)).toBeNull();
-    await runtime.selectTarget('overflow-session', profile);
-    expect(runtime.getTarget('overflow-session')?.profile.id).toBe(profile.id);
-
-    // Repeating forgetSession for missing/invalid IDs is a quiet no-op.
-    listener.mockClear();
-    await expect(runtime.forgetSession(sessionId)).resolves.toBeUndefined();
-    await expect(runtime.forgetSession('')).resolves.toBeUndefined();
-    await expect(runtime.forgetSession('x'.repeat(201))).resolves.toBeUndefined();
-    expect(listener).not.toHaveBeenCalled();
-
-    unsubscribe();
-
-    // Also cancels active transfers for the deleted session.
-    jest.useRealTimers();
-    const activeSessionId = 'overflow-session';
-    jest.mocked(createSshStagingFile).mockReturnValue({
-      file: { uri: 'file:///forget-stage' } as ReturnType<typeof createSshStagingFile>['file'],
-      path: '/forget-stage',
-      dispose: jest.fn(),
-    });
-    let started!: () => void;
-    let complete!: (value: string) => void;
-    const starting = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    native.run.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          complete = resolve;
-          started();
-        }),
-    );
-    const pendingTransfer = runtime.downloadForAgent(
-      activeSessionId,
-      runtime.getTarget(activeSessionId)!,
-      'report.txt',
-      null,
-      new AbortController().signal,
-    );
-    await starting;
-    await runtime.forgetSession(activeSessionId);
-    complete(outcome('completed'));
-    await expect(pendingTransfer).rejects.toThrow();
-    expect(importSshDownload).not.toHaveBeenCalled();
-  } finally {
-    jest.useRealTimers();
+  for (let index = 0; index < 63; index++) {
+    await runtime.selectTarget(`session-${index}`, profile);
   }
+  await runtime.selectTarget(sessionId, profile);
+  await expect(runtime.selectTarget('overflow-session', profile)).rejects.toMatchObject({
+    code: 'busy',
+  });
+
+  listener.mockClear();
+  await runtime.forgetSession(sessionId);
+
+  expect(runtime.getTarget(sessionId)).toBeNull();
+  expect(await runtime.getRememberedTarget(sessionId)).toBeNull();
+  expect(new SshProfileService(profileStorage).getRememberedTarget(sessionId)).toBeUndefined();
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  await runtime.selectTarget('overflow-session', profile);
+  expect(runtime.getTarget('overflow-session')?.profile.id).toBe(profile.id);
+
+  // Repeating forgetSession for missing/invalid IDs is a quiet no-op.
+  listener.mockClear();
+  await expect(runtime.forgetSession(sessionId)).resolves.toBeUndefined();
+  await expect(runtime.forgetSession('')).resolves.toBeUndefined();
+  await expect(runtime.forgetSession('x'.repeat(201))).resolves.toBeUndefined();
+  expect(listener).not.toHaveBeenCalled();
+
+  unsubscribe();
+
+  // Also cancels active transfers for the deleted session.
+  const activeSessionId = 'overflow-session';
+  jest.mocked(createSshStagingFile).mockReturnValue({
+    file: { uri: 'file:///forget-stage' } as ReturnType<typeof createSshStagingFile>['file'],
+    path: '/forget-stage',
+    dispose: jest.fn(),
+  });
+  let started!: () => void;
+  let complete!: (value: string) => void;
+  const starting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  native.run.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+        started();
+      }),
+  );
+  const pendingTransfer = runtime.downloadForAgent(
+    activeSessionId,
+    runtime.getTarget(activeSessionId)!,
+    'report.txt',
+    null,
+    new AbortController().signal,
+  );
+  await starting;
+  await runtime.forgetSession(activeSessionId);
+  complete(outcome('completed'));
+  await expect(pendingTransfer).rejects.toThrow();
+  expect(importSshDownload).not.toHaveBeenCalled();
 });

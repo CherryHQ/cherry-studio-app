@@ -38,7 +38,7 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
-import { sshErrorLabel } from '@/frontend/hooks/ssh';
+import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
@@ -805,8 +805,9 @@ function TextChatInput({
               {t('ssh.restoreTarget.description', { name: restoreSshTarget.profile.name })}
             </Text>
             <Text className="font-mono text-sm text-foreground">
-              {`${restoreSshTarget.profile.username}@${restoreSshTarget.profile.host}:${restoreSshTarget.profile.port}`}
+              {formatSshTarget(restoreSshTarget.profile, t)}
             </Text>
+            <Text className="text-sm text-muted-foreground">{t('ssh.readAccess')}</Text>
           </View>
           <View className="gap-2">
             <Button onPress={() => restoreSshTarget.decide('restore')}>

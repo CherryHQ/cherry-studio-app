@@ -1,4 +1,4 @@
-import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -72,9 +72,6 @@ jest.mock('@cherrystudio/ui/components', () => {
         {children}
       </MockView>
     );
-  };
-  MockSection.SwitchItem = function MockSwitchItem(props: object) {
-    return <MockView {...props} />;
   };
 
   function MockBottomSheet({
@@ -178,26 +175,21 @@ describe('ToolApprovalSheet', () => {
   }
 
   test.each([true, false])(
-    'shows the pending grant accurately and attaches it only when approved=%s',
+    'reviews the exact SSH operation before responding with approved=%s',
     async (approved) => {
+      const command = 'systemctl restart api';
       const { onRespond } = render({
         approvals: [
           makeApproval({
             sshCommand: true,
-            canGrantSshDiagnostics: true,
-            input: { command: 'pwd', target: 'user@host', cwd: '.', stdin: '' },
+            input: { command, target: 'user@host', cwd: '.', stdin: '' },
           }),
         ],
       });
-      expect(renderer.root.findByType(Section).props.footer).toBe('ssh.grant.ask');
-      act(() => renderer.root.findByType(Section.SwitchItem).props.onValueChange(true));
-      expect(renderer.root.findByType(Section).props.footer).toBe('ssh.grant.onApproval');
+      expect(renderedTexts()).toContain(command);
+      expect(renderedTexts()).toContain('user@host');
       await press(approved ? approveLabel : denyLabel);
-      expect(onRespond).toHaveBeenCalledWith({
-        approvalId: 'approval-1',
-        approved,
-        ...(approved ? { sshDiagnosticsGrant: true } : {}),
-      });
+      expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved });
     },
   );
 

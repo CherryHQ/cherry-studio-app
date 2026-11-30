@@ -140,13 +140,13 @@ function describe(
  * mode.
  */
 export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
-  describe('ssh_execute', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_list_files', 'ask', {
+  describe('ssh_execute', 'auto', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
+  describe('ssh_list_files', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_read_file', 'ask', {
+  describe('ssh_read_file', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],

@@ -107,9 +107,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
 - In standard mode, the plus menu also offers SSH when the native runtime is available. Its
   covering sheet uses the tools menu's input-replacement path and only selects saved servers, inserting an inline
   mention without sending a message or executing a command. Saved connections, trust, credentials
-  and the remote file browser belong to Plugins > SSH. There is no separate target pill or
-  management/grant control in the picker. The one-hour diagnostics grant is offered when approving
-  a command and remains scoped to the current conversation and connection.
+  and the remote file browser belong to Plugins > SSH. The picker identifies the target account and
+  directory and discloses model access to that directory. The selected SSH profile controls whether
+  status queries and file reads need approval.
 - Sidebar → Skills → More → Add in Chat opens a fresh draft with a built-in `find-skills` inline
   reference, using the same rich editor presentation as plugin references. Deleting it cancels the
   installation intent. The shared chat composer handoff seeds the draft. The user supplies a task or

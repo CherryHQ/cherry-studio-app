@@ -5,8 +5,12 @@ const text = (max: number) =>
     .string()
     .max(max)
     .refine((value) => !value.includes('\0'));
+export const DEFAULT_SSH_AUTO_APPROVE = { statusQueries: true, fileReads: true };
+const SshAutoApproveSchema = z.strictObject({ statusQueries: z.boolean(), fileReads: z.boolean() });
+
 export const SshProfileFieldsSchema = z.object({
   isEnabled: z.boolean().default(true),
+  autoApprove: SshAutoApproveSchema.default(DEFAULT_SSH_AUTO_APPROVE),
   name: text(100).trim().min(1),
   host: text(253)
     .trim()
@@ -45,7 +49,7 @@ export const SshCredentialSchema = z.discriminatedUnion('authMethod', [
 ]);
 export type SshCredential = z.infer<typeof SshCredentialSchema>;
 export const SaveSshProfileSchema = z.object({
-  profile: SshProfileFieldsSchema,
+  profile: SshProfileFieldsSchema.extend({ autoApprove: SshAutoApproveSchema.optional() }),
   previous: SshReferenceSchema.optional(),
   credential: SshCredentialSchema.optional(),
 });
@@ -165,33 +169,8 @@ export type SshCommandResult = {
 };
 export type SshOutput = { stream: 'stdout' | 'stderr'; text: string };
 
-/** The user selects regular files from one SFTP directory listing on the device. */
-export const SshReadScopeSchema = z.object({
-  directory: SshFilePathSchema.refine((path) => path.startsWith('/')),
-  files: z
-    .array(SshFilePathSchema.refine((name) => name !== '.' && name !== '..' && !name.includes('/')))
-    .max(500),
-});
-export type SshGrantScope = 'diagnostics' | z.infer<typeof SshReadScopeSchema>;
-
-/** Local, ephemeral conversation binding. It does not survive process restarts. */
+/** A user-selected conversation binding. Restarting the app requires a fresh selection. */
 export type SshTarget = {
-  /** A fresh identity for each selection or authorization revocation. */
   selectionId: string;
   profile: SshProfile;
-  grant: { id: string; expiresAt: number; scope: SshGrantScope } | null;
 };
-
-/** The grant only names the listed directory and the exact leaf names selected by the user. */
-export function grantedSshReadPath(
-  target: SshTarget,
-  operation: string,
-  path: string,
-): string | undefined {
-  const grant = target.grant;
-  if (!grant || grant.expiresAt <= Date.now() || grant.scope === 'diagnostics') return;
-  const { directory, files } = grant.scope;
-  if (operation === 'list' && path === '.') return directory;
-  if (operation === 'read' && files.includes(path))
-    return directory.replace(/\/$/, '') + '/' + path;
-}

@@ -4,6 +4,7 @@ import {
   Button,
   ContentState,
   Input,
+  Section,
   Switch,
   Tabs,
   TextField,
@@ -22,6 +23,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useSshAction, useSshProfiles } from '@/frontend/hooks/ssh';
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import {
+  DEFAULT_SSH_AUTO_APPROVE,
   SaveSshProfileSchema,
   type SaveSshProfile,
   type SshProfile,
@@ -70,6 +72,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [port, setPort] = useState(String(profile?.port ?? 22));
   const [username, setUsername] = useState(profile?.username ?? '');
   const [remoteDirectory, setRemoteDirectory] = useState(profile?.remoteDirectory ?? '.');
+  const [autoApprove, setAutoApprove] = useState(profile?.autoApprove ?? DEFAULT_SSH_AUTO_APPROVE);
   const [authMethod, setAuthMethod] = useState(profile?.authMethod ?? 'password');
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -84,6 +87,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     host.trim() !== profile.host ||
     Number(port) !== profile.port ||
     username.trim() !== profile.username ||
+    autoApprove.statusQueries !== profile.autoApprove.statusQueries ||
+    autoApprove.fileReads !== profile.autoApprove.fileReads ||
     (remoteDirectory.trim() || '.') !== profile.remoteDirectory;
   const canConnect = Boolean(
     profile?.isEnabled && profile.fingerprint && ssh.isAvailable() && !hasChanges && !action.busy,
@@ -98,6 +103,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         port: Number(port),
         username,
         authMethod,
+        autoApprove,
         remoteDirectory: remoteDirectory.trim() || '.',
       },
       ...(profile ? { previous: profile } : {}),
@@ -393,6 +399,24 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             </>
           ) : null}
         </View>
+        <Section title={t('ssh.permissions.title')} footer={t('ssh.permissions.notice')}>
+          <Section.SwitchItem
+            label={t('ssh.permissions.statusQueries')}
+            value={autoApprove.statusQueries}
+            disabled={action.busy}
+            onValueChange={(statusQueries) =>
+              setAutoApprove((current) => ({ ...current, statusQueries }))
+            }
+            testID="ssh-auto-approve-status"
+          />
+          <Section.SwitchItem
+            label={t('ssh.permissions.fileReads')}
+            value={autoApprove.fileReads}
+            disabled={action.busy}
+            onValueChange={(fileReads) => setAutoApprove((current) => ({ ...current, fileReads }))}
+            testID="ssh-auto-approve-files"
+          />
+        </Section>
         {profile ? (
           <FormField label={t('ssh.fingerprint')}>
             <Text selectable className="font-mono text-sm text-muted-foreground">
@@ -431,6 +455,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         ) : null}
         {pickAgent && profile ? (
           <SshAgentPicker
+            profile={profile}
             onClose={() => setPickAgent(false)}
             onSelect={(agentId) => void openWithAi(agentId)}
           />
