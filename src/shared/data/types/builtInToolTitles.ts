@@ -16,6 +16,7 @@ export type BuiltInToolTitleName = BuiltInToolCapabilityId | HostToolName;
 
 /** Title keys shared by the chat transcript and background activity surfaces. */
 export const BUILT_IN_TOOL_TITLE_KEYS = {
+  ssh_list_connections: 'ssh.listConnections',
   ssh_execute: 'ssh.command.run',
   ssh_list_files: 'ssh.files.list',
   ssh_read_file: 'ssh.files.read',

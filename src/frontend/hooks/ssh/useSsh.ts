@@ -6,9 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import { SshError, type SshErrorCode } from '@/shared/data/types/ssh';
+import { SshError, type SshErrorCode, type SshProfile } from '@/shared/data/types/ssh';
 
 const errorKeys = {
+  'ai-permission': 'ssh.error.aiPermission',
   disabled: 'ssh.error.disabled',
   unavailable: 'ssh.error.unavailable',
   'invalid-input': 'ssh.error.invalidInput',
@@ -39,6 +40,12 @@ const errorKeys = {
 export function sshErrorLabel(error: unknown, t: TFunction): string {
   return t(errorKeys[error instanceof SshError ? error.code : 'connection']);
 }
+export function formatSshTarget(profile: SshProfile, t: TFunction): string {
+  const directory =
+    profile.remoteDirectory === '.' ? t('ssh.accountDirectory') : profile.remoteDirectory;
+  return `${profile.username}@${profile.host}:${profile.port} · ${directory}`;
+}
+
 export function useSshProfiles() {
   return useQuery('/ssh-profiles');
 }
