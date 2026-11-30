@@ -1,6 +1,7 @@
 import type { ListToolsResult } from '@modelcontextprotocol/client';
 
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import { PluginError } from '@/shared/contracts/plugins';
 
 import type { PluginClient, PluginClientContext } from '../../pluginDefinition';
@@ -126,7 +127,7 @@ export async function createWecomClient(context: PluginClientContext): Promise<P
           });
         }
         try {
-          const result = await waitForCaller(discovering, signal);
+          const result = await raceAbort(discovering, signal);
           signal.throwIfAborted();
           return result;
         } catch (error) {
@@ -183,19 +184,4 @@ export async function createWecomClient(context: PluginClientContext): Promise<P
       await discovering?.catch(() => undefined);
     },
   };
-}
-
-function waitForCaller<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      signal.removeEventListener('abort', abort);
-      reject(new PluginError('cancelled', 'Wecom discovery cancelled.'));
-    };
-    if (signal.aborted) {
-      abort();
-      return;
-    }
-    signal.addEventListener('abort', abort, { once: true });
-    void operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
-  });
 }
