@@ -7,8 +7,7 @@ import {
   usePersistedConversationReconciliation,
 } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
-import { useApiClient, useBackendModule } from '@/frontend/data';
-import { useSshTarget } from '@/frontend/hooks/ssh';
+import { useApiClient } from '@/frontend/data';
 import type { AgentContextUsage, AgentMessagePart } from '@/shared/contracts/agent';
 
 import { mergeAgentMessageViews } from './agentMessageProjection';
@@ -56,8 +55,6 @@ export function useLocalConversation(input: {
 } {
   const { sessionId, title, navigation } = input;
   const apiClient = useApiClient();
-  const ssh = useBackendModule('ssh');
-  const sshTarget = useSshTarget(sessionId);
   const { client, onSessionChanged } = useAgentChatClient();
   const state = useAgentSessionState(sessionId);
   const window = useAgentMessageHistoryWindow(sessionId, navigation, {
@@ -72,24 +69,23 @@ export function useLocalConversation(input: {
   const [owned, setOwned] = useState(() => ({
     sessionId,
     client,
-    ssh,
     projector: sessionId
-      ? createLocalConversationProjector({ client, sessionId, onSessionChanged, ssh })
+      ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined,
   }));
   let projector = owned.projector;
-  if (owned.sessionId !== sessionId || owned.client !== client || owned.ssh !== ssh) {
+  if (owned.sessionId !== sessionId || owned.client !== client) {
     projector = sessionId
-      ? createLocalConversationProjector({ client, sessionId, onSessionChanged, ssh })
+      ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined;
-    setOwned({ sessionId, client, ssh, projector });
+    setOwned({ sessionId, client, projector });
   }
   const { messages: history } = window;
   usePersistedConversationReconciliation(client, sessionId, history, state.liveMessages);
   const snapshot = useMemo<ConversationSnapshot>(
     () =>
       projector
-        ? projector.snapshot(state, title, sshTarget)
+        ? projector.snapshot(state, title)
         : {
             title: title ?? '',
             freshness: { state: 'loading' },
@@ -97,7 +93,7 @@ export function useLocalConversation(input: {
             executions: [],
             interactions: [],
           },
-    [projector, state, title, sshTarget],
+    [projector, state, title],
   );
   const historyMessages = useMemo(
     () => (projector ? projector.history(history, state) : []),

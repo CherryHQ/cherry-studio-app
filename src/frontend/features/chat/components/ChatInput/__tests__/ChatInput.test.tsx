@@ -69,6 +69,11 @@ const mockControls = {
 };
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
+  name: 'Router',
+  username: 'operator',
+  host: 'router.local',
+  port: 22,
+  remoteDirectory: '/srv/logs',
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
@@ -117,7 +122,10 @@ jest.mock('@/frontend/hooks/plugin', () => ({
   usePluginCatalog: () => ({}),
   usePluginConnections: () => ({}),
 }));
-jest.mock('@/frontend/hooks/ssh', () => ({ sshErrorLabel: () => 'ssh.error.connection' }));
+jest.mock('@/frontend/hooks/ssh', () => ({
+  ...jest.requireActual('@/frontend/hooks/ssh'),
+  sshErrorLabel: () => 'ssh.error.connection',
+}));
 jest.mock('@/frontend/components/Composer', () => ({
   useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
   useComposerDraftModelHandoff: jest.requireActual(
@@ -345,6 +353,8 @@ test('one SSH restore confirmation lets the original message use the selected ta
   });
   expect(mockSend).not.toHaveBeenCalled();
   const dialog = renderer.root.findByType('Dialog' as never);
+  expect(dialog.findByProps({ children: 'operator@router.local:22 · /srv/logs' })).toBeDefined();
+  expect(dialog.findByProps({ children: 'ssh.permissions.chatNotice' })).toBeDefined();
   expect(dialog.findAllByType('Button' as never)).toHaveLength(2);
   const confirm = dialog.findByProps({ children: 'ssh.restoreTarget.confirm' });
   await act(async () => {

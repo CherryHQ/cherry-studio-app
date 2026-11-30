@@ -145,7 +145,9 @@ export function createRemoteConversationSession(
     key: refs.issue('resource', value),
     read: async (signal) => {
       const result = await read(signal, (signal) => source.readResource(value, signal));
-      return result.kind === 'text' ? { ...result, complete: true } : result;
+      return result.kind === 'text' || result.kind === 'json'
+        ? { ...result, complete: true }
+        : result;
     },
   });
   // Unchanged messages keep their rows so the list re-renders only what moved. Live views keep

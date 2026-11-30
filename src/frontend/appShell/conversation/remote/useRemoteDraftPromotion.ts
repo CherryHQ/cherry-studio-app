@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
 
-import type { ConversationRef } from '../contracts';
+import type { RemoteDraftHandoff } from './remoteContracts';
 
 /** Releases the staged draft only after navigation accepts its newly created conversation. */
 export function useRemoteDraftPromotion(
-  pending: { conversation: ConversationRef; release(): void } | undefined,
+  pending: (RemoteDraftHandoff & { release(): void }) | undefined,
   alreadyOpen: boolean,
-  open?: (ref: ConversationRef) => boolean,
+  open?: (handoff: RemoteDraftHandoff) => boolean,
 ) {
   useEffect(() => {
-    if (!alreadyOpen && pending && open?.(pending.conversation)) pending.release();
+    if (!alreadyOpen && pending && open?.(pending)) pending.release();
   }, [alreadyOpen, open, pending]);
 }

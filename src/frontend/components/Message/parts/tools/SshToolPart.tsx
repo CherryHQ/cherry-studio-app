@@ -47,7 +47,7 @@ export function SshToolPart({ part }: { part: ToolMessagePart }) {
     >
       <MessageDetailText
         title={t('chat.tool.output')}
-        value={outputText || t('ssh.approval.empty')}
+        value={outputText || t('ssh.command.emptyOutput')}
         variant="code"
       />
       {typeof input.command === 'string' ? (
