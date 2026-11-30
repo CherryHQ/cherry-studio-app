@@ -1,4 +1,7 @@
+import { Directory, File } from 'expo-file-system';
+
 import { captureMemoryPaths } from '../backup';
+import { replaceMemoryFile } from '../managedMemoryStorage';
 import { memoryStorage } from '../memoryStorage';
 
 const mockFiles = new Map<string, string>();
@@ -57,6 +60,7 @@ jest.mock('expo-file-system', () => {
       return mockFiles.get(this.uri)!;
     }
     write(content: string | Uint8Array) {
+      this.assertFilenameFits();
       mockFiles.set(
         this.uri,
         typeof content === 'string' ? content : new TextDecoder().decode(content),
@@ -65,7 +69,11 @@ jest.mock('expo-file-system', () => {
     delete() {
       mockFiles.delete(this.uri);
     }
+    private assertFilenameFits() {
+      if (new TextEncoder().encode(this.name).length > 255) throw new Error('File name too long');
+    }
     async move(destination: File) {
+      destination.assertFilenameFits();
       if (mockState.failPublication && this.uri.endsWith('.pending'))
         throw new Error('Interrupted move');
       if (destination.exists) throw new Error('Destination already exists');
@@ -103,4 +111,22 @@ test('recovers the previous revision after interruption and includes it in porta
   await memoryStorage.replace(id, 'user', 'New committed decision');
   expect(await memoryStorage.read(id, 'user')).toBe('New committed decision');
   expect([...mockFiles.keys()]).toEqual([`file:///store/Data/Agents/${id}/USER.md`]);
+});
+
+test('creates and updates Chinese topic filenames within the portable byte limit', async () => {
+  const directory = new Directory('file:///store', 'Data', 'Memory', '.memories');
+  const name = '记'.repeat(81); // 246 UTF-8 bytes with .md, 255 with the recovery suffix.
+  const filename = new File(directory, name + '.md');
+  const encoder = new TextEncoder();
+  const assertCurrent = () => undefined;
+
+  await replaceMemoryFile(filename, encoder.encode('First'), assertCurrent);
+  await replaceMemoryFile(filename, encoder.encode('Second'), assertCurrent);
+  expect([...mockFiles.entries()]).toEqual([[filename.uri, 'Second']]);
+
+  const oversized = new File(directory, name + '忆.md');
+  await expect(
+    replaceMemoryFile(oversized, encoder.encode('Too long'), assertCurrent),
+  ).rejects.toMatchObject({ code: 'limit' });
+  expect([...mockFiles.entries()]).toEqual([[filename.uri, 'Second']]);
 });

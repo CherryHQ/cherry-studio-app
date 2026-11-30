@@ -7,6 +7,8 @@ import { storageDirectory } from '@/backend/data/storage/storagePaths';
 import { AgentIdSchema } from '@/shared/data/types/agent';
 import { sha256Hex } from '@/shared/utils/sha256';
 
+const MAX_MEMORY_FILENAME_BYTES = 255 - '.previous'.length;
+
 /** Logical roots are owned by the service, never accepted as model paths. */
 export function managedMemoryRoot(base: Directory, root: string): Directory {
   if (root === 'shared') return new Directory(base, 'Data', 'Memory');
@@ -41,9 +43,15 @@ export function recoverableMemoryFile(file: File): File {
 
 export async function replaceMemoryFile(file: File, bytes: Uint8Array, assertCurrent: () => void) {
   storageMutationGate.assertWritable();
+  if (new TextEncoder().encode(file.name).length > MAX_MEMORY_FILENAME_BYTES)
+    throw new MemoryError(
+      'limit',
+      `Memory filenames can contain at most ${MAX_MEMORY_FILENAME_BYTES} UTF-8 bytes`,
+    );
+
   file.parentDirectory.create({ intermediates: true, idempotent: true });
   const previous = new File(file.uri + '.previous');
-  const staged = new File(file.parentDirectory, '.' + file.name + '.' + randomUUID() + '.pending');
+  const staged = new File(file.parentDirectory, '.' + randomUUID() + '.pending');
   try {
     await staged.write(bytes);
     assertCurrent();
