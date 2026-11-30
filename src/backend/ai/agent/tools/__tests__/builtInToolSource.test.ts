@@ -173,7 +173,7 @@ describe('createSystemCapabilitySource', () => {
       });
   });
 
-  test('exposes SSH only for a selected target and preserves only its explicit scoped grant', async () => {
+  test('exposes only the SSH tools enabled on the selected connection, without approvals', async () => {
     let target: SshTarget | null = null;
     const ssh: NonNullable<SystemCapabilityServices['ssh']> = {
       isAvailable: () => true,
@@ -198,43 +198,33 @@ describe('createSystemCapabilitySource', () => {
         fingerprint: 'SHA256:key',
         isEnabled: true,
         remoteDirectory: '/srv/project',
-      },
-      grant: null,
-    };
-    const command = (tools: readonly RuntimeTool[]) =>
-      tools.find((tool) => tool.providerName === 'ssh_execute');
-    expect(command(await resolve({}, options))).toMatchObject({
-      approval: 'ask',
-      autoApprovalEligible: false,
-    });
-    target = {
-      ...target,
-      grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: Date.now() + 3600000 },
-    };
-    expect(command(await resolve({}, options))).toMatchObject({
-      approval: 'auto',
-      autoApprovalEligible: false,
-    });
-    const fileTools = (await resolve({}, options)).filter(
-      (tool) => tool.providerName.startsWith('ssh_') && tool.providerName !== 'ssh_execute',
-    );
-    expect(fileTools).toHaveLength(5);
-    for (const tool of fileTools)
-      expect(tool).toMatchObject({ approval: 'ask', autoApprovalEligible: false });
-    target = {
-      ...target,
-      grant: {
-        id: 'files',
-        expiresAt: Date.now() + 60000,
-        scope: { directory: '/srv/project', files: ['app.log'] },
+        aiPermissions: { read: true, writeAndExecute: false },
       },
     };
-    const scoped = await resolve({}, options);
-    expect(command(scoped)?.approval).toBe('ask');
-    const read = scoped.find((item) => item.providerName === 'ssh_read_file')!;
-    expect(read.approval).toBe('auto');
-    expect(read.requiresApproval!({ path: 'other' })).toBe(true);
-    expect(read.requiresApproval!({ path: 'app.log' })).toBe(false);
+    for (const read of [false, true]) {
+      for (const writeAndExecute of [false, true]) {
+        target = {
+          ...target,
+          profile: { ...target.profile, aiPermissions: { read, writeAndExecute } },
+        };
+        const tools = (await resolve({}, options)).filter((tool) =>
+          tool.providerName.startsWith('ssh_'),
+        );
+        expect(tools.map((tool) => tool.providerName)).toEqual([
+          ...(read || writeAndExecute ? ['ssh_execute'] : []),
+          ...(read ? ['ssh_list_files', 'ssh_read_file'] : []),
+          ...(writeAndExecute ? ['ssh_write_file', 'ssh_download_file', 'ssh_upload_file'] : []),
+        ]);
+        for (const tool of tools) {
+          expect(tool).toMatchObject({
+            approval: 'auto',
+            executionSettingsKey: target.selectionId,
+            autoApprovalEligible: false,
+          });
+          expect(tool.requiresApproval).toBeUndefined();
+        }
+      }
+    }
     expect(capabilityIds(await resolve({}, { ssh }))).not.toContain('ssh_execute');
   });
 
