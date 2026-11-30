@@ -166,6 +166,7 @@ function DeferredPostReadyTrigger() {
 
 function RootStack() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const isAndroid = Platform.OS === 'android';
 
   return (
     <Stack
@@ -196,7 +197,10 @@ function RootStack() {
         options={{
           animation: 'fade_from_bottom',
           animationDuration: APP_SEARCH_TRANSITION_DURATION_MS,
+          contentStyle: isAndroid ? { backgroundColor } : undefined,
           headerShown: false,
+          // Keep the source fragment attached during Android search round trips.
+          presentation: isAndroid ? 'transparentModal' : 'card',
         }}
       />
       <Stack.Screen
