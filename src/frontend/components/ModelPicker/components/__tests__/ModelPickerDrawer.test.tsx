@@ -5,6 +5,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME, type CloudState } from '@/shared/contracts/cloud';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import { createUniqueModelId } from '@/shared/data/types/model';
+import {
+  DEFAULT_API_FEATURES,
+  DEFAULT_PROVIDER_SETTINGS,
+  type Provider,
+} from '@/shared/data/types/provider';
 
 import type { ModelPickerGroup, ModelPickerModelItem } from '../../utils/modelPickerData';
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
@@ -75,6 +81,15 @@ let mockSheetProps:
 let mockOnSizeChange: ((size: BottomSheetSize) => void) | undefined;
 let mockFilterItems: { id: string; onPress: () => void }[] = [];
 const chosenModelId = 'provider::chosen';
+const localProvider: Provider = {
+  apiFeatures: DEFAULT_API_FEATURES,
+  apiKeys: [],
+  authType: 'api-key',
+  id: 'provider',
+  isEnabled: true,
+  name: 'Provider',
+  settings: DEFAULT_PROVIDER_SETTINGS,
+};
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
@@ -386,20 +401,9 @@ describe('ModelPickerDrawer', () => {
   test('distinguishes filtered emptiness and clears both the query and capability condition', () => {
     mockGroups = [
       {
-        items: [
-          {
-            key: 'text-model',
-            modelId: 'provider::text-model',
-            model: {
-              capabilities: [],
-              modelId: 'text-model',
-              name: 'Text model',
-              providerId: 'provider',
-            },
-          } as never,
-        ],
+        items: [localModel('text-model', 'Text model')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -438,7 +442,7 @@ describe('ModelPickerDrawer', () => {
       {
         items: [localModel('compatible'), localModel('incompatible')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -471,7 +475,7 @@ describe('ModelPickerDrawer', () => {
       {
         items: [localModel('pooled'), localModel('other')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -586,10 +590,21 @@ describe('ModelPickerDrawer', () => {
   });
 });
 
-function localModel(key: string) {
+function localModel(key: string, name = key): ModelPickerModelItem {
+  const id = createUniqueModelId(localProvider.id, key);
   return {
     key,
-    modelId: `provider::${key}`,
-    model: { modelId: key, name: key, providerId: 'provider', capabilities: [] },
-  } as ModelPickerModelItem;
+    modelId: id,
+    model: {
+      id,
+      modelId: key,
+      name,
+      providerId: localProvider.id,
+      capabilities: [],
+      isEnabled: true,
+      isHidden: false,
+      supportsStreaming: true,
+    },
+    provider: localProvider,
+  };
 }
