@@ -7,13 +7,10 @@ import type { AgentSessionChatState } from '../AgentSessionChatClient';
 import type { AgentMessageHistoryWindow } from '../useAgentMessageHistoryWindow';
 import { useLocalConversation } from '../useLocalConversation';
 
-const mockSsh = { getTarget: () => null };
 const mockApi = { get: jest.fn() };
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => mockSsh,
   useApiClient: () => mockApi,
 }));
-jest.mock('@/frontend/hooks/ssh', () => ({ useSshTarget: () => null }));
 
 const mockReconcile = jest.fn();
 const mockClient = {

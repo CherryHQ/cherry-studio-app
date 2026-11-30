@@ -1,4 +1,5 @@
 export {
+  formatSshTarget,
   sshErrorLabel,
   useSshAction,
   useSshAuthentication,

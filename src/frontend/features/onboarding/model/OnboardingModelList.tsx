@@ -5,7 +5,7 @@ import { View } from 'react-native';
 
 import { useInlineSearch } from '@/frontend/components/InlineSearch';
 import {
-  buildModelPickerListItems,
+  buildLocalModelPickerList,
   ModelPickerList,
   type ModelPickerGroup,
 } from '@/frontend/components/ModelPicker';
@@ -44,6 +44,12 @@ export function OnboardingModelList({
     return items.length > 0 ? [{ items, key: provider.id, provider, title: provider.name }] : [];
   });
 
+  const picker = buildLocalModelPickerList(groups, {
+    onSelect: (item) => onSelect(item.model),
+    showBadges: true,
+    t,
+  });
+
   return (
     <View className="min-h-0 flex-1 gap-2" testID="onboarding-model-list">
       <View className="px-6">
@@ -63,10 +69,8 @@ export function OnboardingModelList({
         disabled={disabled}
         emptyText={t('onboarding.model.noResults')}
         isOpen
-        listItems={buildModelPickerListItems(groups)}
-        onSelect={(item) => onSelect(item.model)}
+        {...picker}
         selectedModelId={selectedId ?? null}
-        showBadges
       />
     </View>
   );
