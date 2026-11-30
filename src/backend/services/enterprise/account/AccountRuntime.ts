@@ -1,8 +1,8 @@
-import {
+import type {
+  AccountsPortal,
   AccountsPortalError,
-  type AccountsPortal,
-  type AuthState,
-  type ProfileChoice,
+  AuthState,
+  ProfileChoice,
 } from '@cherryinternal/accounts-portal/client';
 import { loggerService } from '@logger';
 import * as z from 'zod';
@@ -48,6 +48,11 @@ type Portal = Pick<
   | 'signOut'
 >;
 
+type SignInRedirects = {
+  callback?: { url: string; result: Promise<boolean> };
+  routed: boolean;
+};
+
 export interface AccountRuntimeOptions {
   /** Restored registration, if this installation has already opened a cloud login. */
   portal: Portal | null;
@@ -81,12 +86,16 @@ export interface AccountRuntimeOptions {
   reload(): Promise<void>;
 }
 
+function isPortalError(error: unknown): error is AccountsPortalError {
+  return error instanceof Error && error.name === 'AccountsPortalError';
+}
+
 /** Whether the server refused the session, as opposed to being unreachable. */
 function isAuthenticationRejection(error: unknown): boolean {
   if (error instanceof AccountError) return error.code === 'rejected';
   if (isHttpError(error)) return error.status === 401 || error.status === 403;
-  if (error instanceof Error && error.name === 'AccountsPortalError') {
-    const { code, status } = error as Error & { code: string; status: number };
+  if (isPortalError(error)) {
+    const { code, status } = error;
     return code === 'signed_out' || code === 'no_profile' || status === 401 || status === 403;
   }
   return false;
@@ -105,8 +114,7 @@ export class AccountRuntime implements AccountModule {
   private privateRefresh: Promise<string> | undefined;
   private credentialRevision = 0;
   private isPrivateSessionClosed = false;
-  private callback: { url: string; result: Promise<boolean> } | undefined;
-  private redirectRouted = false;
+  private redirects: SignInRedirects = { routed: false };
   private sessionRevision = 0;
   private isCloudSessionClosing = false;
 
@@ -178,8 +186,8 @@ export class AccountRuntime implements AccountModule {
       session?._tag === 'signedIn' || (identity && 'issuer' in identity && this.portal);
     const portal = pinned ? this.requirePortal() : await this.options.preparePortal();
     if (this.portal !== portal) this.observePortal(portal);
-    this.callback = undefined;
-    this.redirectRouted = false;
+    const redirects = { routed: false };
+    this.redirects = redirects;
     const { url, redirectUri } = await portal.beginSignIn({
       forceLogin:
         (changeAccount && portal.getState()._tag === 'signedIn') ||
@@ -188,37 +196,42 @@ export class AccountRuntime implements AccountModule {
     });
     const result = await this.options.openBrowser(url, redirectUri);
     if (!result) return false;
-    const stayed = await this.finishRedirect(result);
+    const stayed = await this.finishRedirect(redirects, result);
     // Android may also route the callback. That screen owns navigation in that case.
-    return stayed && !this.redirectRouted;
+    return stayed && !redirects.routed;
   }
 
-  readonly receiveRedirect = (url: string): Promise<boolean> => this.finishRedirect(url, true);
+  readonly receiveRedirect = (url: string): Promise<boolean> =>
+    this.finishRedirect(this.redirects, url, true);
 
-  private async finishRedirect(url: string, routed = false): Promise<boolean> {
-    const previous = this.callback;
-    if (previous && previous.url !== url) {
+  private async finishRedirect(
+    redirects: SignInRedirects,
+    url: string,
+    routed = false,
+  ): Promise<boolean> {
+    if (redirects !== this.redirects) throw new AccountError('rejected');
+    while (redirects.callback && redirects.callback.url !== url) {
+      const previous = redirects.callback;
       // The SDK leaves the pending sign-in intact when a different attempt's state arrives.
       const stale = await previous.result.then(
         () => false,
-        (error: unknown) => error instanceof AccountsPortalError && error.code === 'state_mismatch',
+        (error: unknown) => isPortalError(error) && error.code === 'state_mismatch',
       );
-      if (!stale || !this.callback) throw new AccountError('rejected');
-      if (this.callback === previous) this.callback = undefined;
+      if (!stale || redirects !== this.redirects) throw new AccountError('rejected');
+      if (redirects.callback === previous) delete redirects.callback;
     }
-    if (this.callback) {
-      if (this.callback.url !== url) throw new AccountError('rejected');
-      this.redirectRouted ||= routed;
-      return this.callback.result;
+    if (redirects.callback) {
+      redirects.routed ||= routed;
+      return redirects.callback.result;
     }
-    this.redirectRouted = routed;
+    redirects.routed = routed;
     const ownsBusy = !this.state.isBusy;
     if (ownsBusy) this.update({ isBusy: true });
     const result = this.completeCloudSignIn(url).finally(() => {
       if (ownsBusy) this.update({ isBusy: false });
     });
     // Keep the result until another sign-in starts; a late browser/deep-link duplicate is consumed once.
-    this.callback = { url, result };
+    redirects.callback = { url, result };
     return result;
   }
 
@@ -289,12 +302,14 @@ export class AccountRuntime implements AccountModule {
       if (error instanceof AccountError) throw error;
       if (isAuthenticationRejection(error)) throw new AccountError('rejected', { cause: error });
       if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
+      if (isPortalError(error) && error.code === 'invalid_response')
+        throw new AccountError('response', { cause: error });
       throw error;
     }
   }
 
   readonly signOut = async () => {
-    this.callback = undefined;
+    this.redirects = { routed: false };
     await this.busy(async () => {
       this.sessionRevision++;
       if (this.state.privateAddress) {
@@ -741,9 +756,5 @@ export class AccountRuntime implements AccountModule {
 function isConnectionFailure(error: unknown): boolean {
   if (isHttpError(error))
     return error.kind === 'network' || error.kind === 'timeout' || error.kind === 'http';
-  return (
-    error instanceof Error &&
-    error.name === 'AccountsPortalError' &&
-    (error as Error & { code: string }).code === 'network_error'
-  );
+  return isPortalError(error) && error.code === 'network_error';
 }

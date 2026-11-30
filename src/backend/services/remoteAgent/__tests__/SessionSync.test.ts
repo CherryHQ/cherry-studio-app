@@ -38,7 +38,7 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
   let subscription = 0;
   let notify: (notification: DesktopNotification) => void = () => {};
   const order: string[] = [];
-  const request = jest.fn(async (method: string, params: any) => {
+  const request = jest.fn(async (method: string, params: any, _signal?: AbortSignal) => {
     order.push(method);
     switch (method) {
       case 'agent.sessions.subscribe':
@@ -69,6 +69,9 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
   const sync = new SessionSync(
     's',
     {
+      disconnect: jest.fn(),
+      closeSubscription: (subscriptionId, signal) =>
+        request('agent.subscriptions.close', { subscriptionId }, signal),
       request: request as AgentRequest,
       readContent,
       onNotification: (listener) => {
@@ -122,7 +125,7 @@ it('installs a desktop checkpoint before activating and applies events before AC
   expect(test.request).toHaveBeenCalledWith(
     'agent.sessions.subscribe',
     { sessionId: 's' },
-    expect.anything(),
+    expect.any(AbortSignal),
   );
   expect(test.order.indexOf('publish:0:false')).toBeLessThan(
     test.order.indexOf('agent.subscriptions.activate'),
@@ -379,7 +382,7 @@ it('rebuilds after restart from the latest desktop checkpoint including terminal
   expect(restarted.request).toHaveBeenCalledWith(
     'agent.sessions.subscribe',
     { sessionId: 's' },
-    expect.anything(),
+    expect.any(AbortSignal),
   );
   expect(restarted.sync.current).toMatchObject({
     cursor: state.cursor,
@@ -463,7 +466,7 @@ it('uses the desktop checkpoint cursor and ignores duplicate and retired-subscri
   expect(test.request).toHaveBeenCalledWith(
     'agent.sessions.subscribe',
     { sessionId: 's' },
-    expect.anything(),
+    expect.any(AbortSignal),
   );
   test.notify(batch('1'));
   test.notify(batch('2', 'old-subscription'));
@@ -492,11 +495,29 @@ it.each(['gap', 'epoch', 'reset'])('re-prepares without a cursor after %s', asyn
   expect(test.request).toHaveBeenCalledWith(
     'agent.subscriptions.close',
     { subscriptionId: 'sub-1' },
-    expect.anything(),
+    expect.any(AbortSignal),
   );
   expect(test.sync.current?.cursor.seq).toBe('0');
   test.sync.stop();
   await test.sync.drain();
+});
+
+it('does not close a retired subscription twice after a checkpoint reset fails', async () => {
+  const test = setup();
+  await test.sync.start();
+  const failure = new Error('Desktop rejected close');
+  test.request.mockRejectedValueOnce(failure);
+  test.notify({
+    method: 'agent.subscriptions.resetRequired',
+    params: { subscriptionId: 'sub-1', reason: 'RESET_REQUIRED' },
+  });
+  await settle();
+  expect(test.failed).toHaveBeenCalledWith(failure);
+  test.sync.stop();
+  await test.sync.drain();
+  expect(
+    test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+  ).toHaveLength(1);
 });
 
 it('rejects replay without a local baseline instead of granting current actions', async () => {
@@ -570,4 +591,33 @@ it('does not install or activate a checkpoint that finishes after suspension', a
   expect(
     test.request.mock.calls.some(([method]) => method === 'agent.subscriptions.activate'),
   ).toBe(false);
+});
+
+it('closes the desktop subscription when its reply arrives after observation stops', async () => {
+  const test = setup();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params, signal?: AbortSignal) => {
+    if (method === 'agent.sessions.subscribe') await wait;
+    signal?.throwIfAborted();
+    return request(method, params);
+  });
+  const started = test.sync.start();
+  await settle();
+  test.sync.stop();
+  release();
+  await expect(started).rejects.toMatchObject({ name: 'AbortError' });
+  await test.sync.drain();
+  expect(test.request.mock.calls.map(([method]) => method)).toEqual([
+    'agent.sessions.subscribe',
+    'agent.subscriptions.close',
+  ]);
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.subscriptions.close',
+    { subscriptionId: 'sub-1' },
+    expect.any(AbortSignal),
+  );
 });

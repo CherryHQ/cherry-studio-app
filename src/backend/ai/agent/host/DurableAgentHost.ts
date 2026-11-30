@@ -2147,6 +2147,7 @@ export class DurableAgentHost implements AgentProtocol {
     const session = await this.requireSession(sessionId);
     // Several lanes run when one question has several answers; the first active one leads.
     const running = states.filter((state) => state.active);
+    const turnIds = new Set(running.map((candidate) => candidate.active!.identity.turnId));
     const state = running[0] ?? states[0];
     const view = state?.active ? this.projectTurn(state.active) : undefined;
     const snapshot = AgentSessionSnapshotSchema.parse({
@@ -2195,7 +2196,6 @@ export class DurableAgentHost implements AgentProtocol {
       snapshot.contextUsages = this.contextUsages(sessionId);
       // Settled history omits an entire turn while any answer runs. Restore its completed
       // siblings too. Subscribe before the read so terminal events during it cannot be lost.
-      const turnIds = new Set(running.map((candidate) => candidate.active!.identity.turnId));
       const rows = await Promise.all(
         [...turnIds].map((turnId) => this.store.listTurnMessages(sessionId, turnId)),
       );
@@ -2789,7 +2789,8 @@ export class DurableAgentHost implements AgentProtocol {
     const { sessionId } = turn.identity;
     const operation = (this.settlements.get(sessionId) ?? Promise.resolve())
       .then(async () => {
-        await this.persistTurn(turn);
+        // Pi has already settled and will not deliver this result again to the live observer.
+        await this.persistTurn(turn).catch(() => this.persistTurn(turn));
         const execution = this.sessionExecutions.get(sessionId);
         if (execution && turn.status === 'completed') execution.completed = true;
         await this.presentSettled(turn);

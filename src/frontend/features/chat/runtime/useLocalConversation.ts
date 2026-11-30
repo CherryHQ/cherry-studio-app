@@ -5,9 +5,10 @@ import type {
   ConversationMessage,
   ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
+import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useSshTarget } from '@/frontend/hooks/ssh';
-import type { AgentContextUsage } from '@/shared/contracts/agent';
+import type { AgentContextUsage, AgentMessagePart } from '@/shared/contracts/agent';
 
 import { mergeAgentMessageViews } from './agentMessageProjection';
 import { useAgentChatClient, useAgentSessionState } from './ChatProvider';
@@ -25,6 +26,17 @@ import {
   useAgentMessageHistoryWindow,
 } from './useAgentMessageHistoryWindow';
 
+const EMPTY_RESOURCE_MESSAGES: readonly MessageListItem[] = [];
+
+function hasLiveResourcePart(part: AgentMessagePart) {
+  return (
+    part.type === 'file' ||
+    (part.type === 'dynamic-tool' &&
+      part.toolRef.source === 'builtin' &&
+      part.toolRef.capabilityId === 'desktop_dispatch_task')
+  );
+}
+
 /**
  * The local chat's read model: client state projected to a snapshot, the Session-keyed history
  * window, and the two merged by message id. No observation is opened here; the client subscribes
@@ -37,6 +49,7 @@ export function useLocalConversation(input: {
 }): {
   snapshot: ConversationSnapshot;
   messages: readonly ConversationMessage[];
+  liveResourceMessages: readonly MessageListItem[];
   messageWindow: ConversationHistoryView;
   contextUsages?: readonly AgentContextUsage[];
 } {
@@ -117,6 +130,18 @@ export function useLocalConversation(input: {
     if (window.hasNewerMessages) return historyMessages;
     return branchMessages.map((message) => projector.message(message, state));
   }, [projector, branchMessages, historyMessages, state, window.hasNewerMessages]);
+  // The drawer follows the selected live branch even while the transcript shows an older page.
+  const liveResourceMessages = useMemo(() => {
+    if (!projector || !state.liveMessages.length) return EMPTY_RESOURCE_MESSAGES;
+    const liveIds = new Set(state.liveMessages.map(({ id }) => id));
+    const items = branchMessages
+      .filter(
+        ({ id, role, parts }) =>
+          role === 'assistant' && liveIds.has(id) && parts.some(hasLiveResourcePart),
+      )
+      .map((message) => projector.message(message, state).display);
+    return items.length ? items : EMPTY_RESOURCE_MESSAGES;
+  }, [branchMessages, projector, state]);
   const citationReader = useMemo(
     () => (sessionId ? createLocalCitationReader(apiClient, sessionId) : undefined),
     [apiClient, sessionId],
@@ -137,6 +162,7 @@ export function useLocalConversation(input: {
   return {
     snapshot,
     messages,
+    liveResourceMessages,
     messageWindow,
     contextUsages: state.status === 'ready' ? state.contextUsages : undefined,
   };
