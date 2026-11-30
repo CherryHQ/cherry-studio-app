@@ -29,6 +29,7 @@ jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
 jest.mock('@/frontend/appShell/conversation/remote', () => ({ useRemoteModels: jest.fn() }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ...jest.requireActual('@/frontend/components/ModelPicker/components/ModelPickerSheet'),
+  ...jest.requireActual('@/frontend/components/ModelPicker/utils/modelPickerListItems'),
   ModelPickerList: jest.fn(() => null),
 }));
 jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
@@ -78,10 +79,7 @@ function render(props: Partial<ComponentProps<typeof RemoteModelPicker>> = {}) {
   });
 }
 function list() {
-  return screen.root.findByType(ModelPickerList).props as Extract<
-    ComponentProps<typeof ModelPickerList>,
-    { onChoose(key: string): void }
-  >;
+  return screen.root.findByType(ModelPickerList).props as ComponentProps<typeof ModelPickerList>;
 }
 beforeEach(() => {
   jest.clearAllMocks();
@@ -97,8 +95,8 @@ afterEach(() => act(() => screen.unmount()));
 
 test('uses desktop identity across providers and overlapping pages, and applies a single choice immediately', () => {
   render({ selected: second });
-  const { listItems, selectedModelId, onChoose, onEndReached } = list();
-  const choices = listItems.filter((item) => item.type === 'choice');
+  const { listItems, selectedModelId, onPressRow, onEndReached } = list();
+  const choices = listItems.filter((item) => item.type === 'model');
   expect(choices.map((item) => item.name)).toEqual([
     'remoteAgent.followAgentModel',
     'Chat',
@@ -108,9 +106,9 @@ test('uses desktop identity across providers and overlapping pages, and applies 
     ['First', 'Second'],
   );
   expect(selectedModelId).toBe(choices[2].key);
-  act(() => onChoose(choices[2].key));
+  act(() => onPressRow(choices[2].key));
   expect(select).toHaveBeenLastCalledWith(second);
-  act(() => onChoose(choices[0].key));
+  act(() => onPressRow(choices[0].key));
   expect(select).toHaveBeenLastCalledWith(undefined);
   act(() => onEndReached?.());
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
@@ -134,16 +132,16 @@ test('recovery keeps selection provisional until Resend and drops it on close', 
     screen = create(view(true));
   });
   const key = list().listItems.find(
-    (item) => item.type === 'choice' && item.model?.providerId === 'b',
+    (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
   )!.key;
-  act(() => list().onChoose(key));
+  act(() => list().onPressRow(key));
   expect(select).not.toHaveBeenCalled();
   act(() => screen.root.findByType(BottomSheet).props.onClose());
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, '', false);
   expect(select).not.toHaveBeenCalled();
   act(() => screen.update(view(true)));
   expect(list().selectedModelId).not.toBe(key);
-  act(() => list().onChoose(key));
+  act(() => list().onPressRow(key));
   act(() => screen.root.findByType(Button).props.onPress());
   expect(select).toHaveBeenCalledWith(second);
 });
@@ -180,9 +178,9 @@ test('remote composer retains the full-height picker through closing while its n
   expect(sheet.props.size).toBe('full');
   const picker = list();
   const row = picker.listItems.find(
-    (item) => item.type === 'choice' && item.model?.providerId === 'b',
+    (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
   )!;
-  act(() => picker.onChoose(row.key));
+  act(() => picker.onPressRow(row.key));
   expect(screen.root.findByType(BottomSheet)).toBe(sheet);
   expect(sheet.props.open).toBe(false);
   act(() => sheet.props.onClosed());

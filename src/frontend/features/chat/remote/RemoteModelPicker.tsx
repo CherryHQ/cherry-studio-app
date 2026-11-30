@@ -8,10 +8,10 @@ import type { AgentRef } from '@/frontend/appShell/conversation';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
+  buildModelPickerListItems,
   ModelPickerList,
   ModelPickerSearch,
   ModelPickerSheet,
-  type ModelPickerChoiceListItem,
 } from '@/frontend/components/ModelPicker';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
@@ -58,36 +58,45 @@ export function RemoteModelPicker({
         else groups.set(option.providerId, [option]);
       }
     }
-    const rows: ModelPickerChoiceListItem[] = [];
-    if (!query)
-      rows.push({
-        type: 'choice',
-        key: FOLLOW_DEFAULT_KEY,
-        name: t('remoteAgent.followAgentModel'),
-        description: defaultModelName ?? undefined,
-        model:
-          defaultModelIdentity && defaultModelName
-            ? { ...defaultModelIdentity, name: defaultModelName }
-            : undefined,
-      });
-    for (const [providerId, items] of groups) {
-      const title = items[0]!.providerName;
-      rows.push({
-        type: 'groupHeader',
-        key: 'header:' + providerId,
-        title,
-        isFirstGroup: rows.length === 0,
-        provider: { id: providerId, name: title, builtinOnly: true },
-      });
-      for (const model of items)
-        rows.push({
-          type: 'choice',
-          key: choiceKey(model),
-          name: model.name,
-          description: model.name === model.modelId ? undefined : model.modelId,
-          model,
-        });
-    }
+    const rows = buildModelPickerListItems(
+      Array.from(groups, ([providerId, items]) => {
+        const title = items[0]!.providerName;
+        return {
+          key: providerId,
+          title,
+          provider: { id: providerId, name: title, builtinOnly: true },
+          items: items.map((model) => {
+            const key = choiceKey(model);
+            return {
+              key,
+              selectionId: key,
+              name: model.name,
+              description: model.name === model.modelId ? undefined : model.modelId,
+              avatar: { model, builtinOnly: true },
+            };
+          }),
+        };
+      }),
+      {
+        leading: query
+          ? []
+          : [
+              {
+                key: FOLLOW_DEFAULT_KEY,
+                selectionId: FOLLOW_DEFAULT_KEY,
+                name: t('remoteAgent.followAgentModel'),
+                description: defaultModelName ?? undefined,
+                avatar:
+                  defaultModelIdentity && defaultModelName
+                    ? {
+                        model: { ...defaultModelIdentity, name: defaultModelName },
+                        builtinOnly: true,
+                      }
+                    : undefined,
+              },
+            ],
+      },
+    );
     return { options, rows };
   }, [defaultModelIdentity, defaultModelName, pages, query, t]);
   const choice = confirmLabel ? replacement : selected;
@@ -140,7 +149,7 @@ export function RemoteModelPicker({
             <ModelPickerList
               listItems={rows}
               selectedModelId={choice ? choiceKey(choice) : FOLLOW_DEFAULT_KEY}
-              onChoose={choose}
+              onPressRow={choose}
               onEndReached={loadMore}
               bottomInset={bottom}
               isOpen={open}

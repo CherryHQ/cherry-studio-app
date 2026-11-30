@@ -1,4 +1,4 @@
-import type { ModelPickerDisplayItem, ModelPickerListItem } from './modelPickerListItems';
+import type { ModelPickerListItem } from './modelPickerListItems';
 
 // The sheet shows roughly ten model rows at once. Below this point regular
 // scrolling is clearer than adding a second navigation control.
@@ -19,7 +19,7 @@ export type ModelPickerFastScrollNavigation = {
 
 /** Builds one direct LegendList target per provider without changing list order. */
 export function buildModelPickerFastScrollNavigation(
-  listItems: readonly ModelPickerDisplayItem[],
+  listItems: readonly ModelPickerListItem[],
 ): ModelPickerFastScrollNavigation {
   const anchors: ModelPickerFastScrollAnchor[] = [];
   const anchorIndexByListIndex: number[] = [];

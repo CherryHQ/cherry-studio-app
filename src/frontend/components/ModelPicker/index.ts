@@ -9,6 +9,7 @@ export { ModelSearchControls } from './components/ModelSearchControls/ModelSearc
 export { useModelPickerData } from './hooks/useModelPickerData';
 export { useModelSettingSelections } from './hooks/useModelSettingSelections';
 export { type ModelPickerGroup, type ModelPickerModelItem } from './utils/modelPickerData';
+export { buildLocalModelPickerList } from './utils/buildLocalModelPickerList';
 export { buildModelPickerListItems } from './utils/modelPickerListItems';
 export {
   getNextModelSelection,
@@ -23,4 +24,3 @@ export {
   type ModelTypeFilter,
 } from './utils/modelTypeFilter';
 export { ModelPickerSheet, ModelPickerSearch } from './components/ModelPickerSheet';
-export type { ModelPickerChoiceListItem } from './utils/modelPickerListItems';

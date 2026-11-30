@@ -19,14 +19,15 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 
 import { useModelPickerData } from '../hooks/useModelPickerData';
+import { buildLocalModelPickerList } from '../utils/buildLocalModelPickerList';
 import {
   MODEL_PICKER_BADGES,
+  modelPickerBadgeLabelKeys,
   matchesModelPickerBadges,
   type ModelPickerBadge,
 } from '../utils/modelPickerBadges';
 import { addCloudOffers, EMPTY_CHERRY_AI_GROUP } from '../utils/modelPickerCloudOffers';
 import type { ModelPickerModelItem } from '../utils/modelPickerData';
-import { buildModelPickerListItems } from '../utils/modelPickerListItems';
 import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
@@ -300,13 +301,6 @@ function ModelPickerDrawerContent({
     !hasActiveFilters &&
     !displayGroups.some((group) => group.provider.id === CLOUD_PROVIDER_ID) &&
     matchesSearchKeywords(keywords, [CLOUD_PROVIDER_NAME, amdName]);
-  const listItems = useMemo(
-    () =>
-      buildModelPickerListItems(
-        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
-      ),
-    [displayGroups, showCherryAiEntry],
-  );
   const showCloudEntry =
     showCherryAiEntry ||
     (canOfferCherryAi && (cloudState.phase === 'error' || cloudState.guestCatalog === 'error'));
@@ -334,6 +328,29 @@ function ModelPickerDrawerContent({
       onClose,
       returnTo,
       signInAgain,
+    ],
+  );
+  const picker = useMemo(
+    () =>
+      buildLocalModelPickerList(
+        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
+        {
+          onSelect,
+          onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
+          cloudHeader: cherryAiEntry,
+          showBadges,
+          t,
+        },
+      ),
+    [
+      canOfferCherryAi,
+      cherryAiEntry,
+      displayGroups,
+      onSelect,
+      pressCloudOffer,
+      showBadges,
+      showCherryAiEntry,
+      t,
     ],
   );
   const waitingForCatalog = isLoading || (!hasLoadedCatalog && !error);
@@ -400,7 +417,7 @@ function ModelPickerDrawerContent({
         ) : null}
       </ModelPickerSearch>
       <View className="min-h-0 flex-1">
-        {!waitingForCatalog && error && listItems.length === 0 ? (
+        {!waitingForCatalog && error && picker.listItems.length === 0 ? (
           <View className="flex-1 justify-center px-6 py-8">
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
@@ -410,7 +427,6 @@ function ModelPickerDrawerContent({
         ) : (
           <ModelPickerList
             bottomInset={bottomInset}
-            cherryAiEntry={cherryAiEntry}
             emptyAction={emptyAction}
             emptyIcon={
               hasLoadedCatalog ? (
@@ -427,22 +443,14 @@ function ModelPickerDrawerContent({
             }
             isLoading={waitingForCatalog}
             isOpen={open}
-            listItems={listItems}
+            {...picker}
             loadingText={t('settings.provider.models.loading')}
-            onCloudOffer={canOfferCherryAi ? pressCloudOffer : undefined}
-            onSelect={onSelect}
             maxSelectedCount={multiSelect?.maxCount}
             selectedModelIds={multiSelect?.selectedModelIds}
             selectedModelId={selectedModelId}
-            showBadges={showBadges}
           />
         )}
       </View>
     </View>
   );
 }
-
-const modelPickerBadgeLabelKeys = {
-  free: 'models.capability.free',
-  vision: 'models.capability.imageRecognition',
-} as const satisfies Record<ModelPickerBadge, string>;
