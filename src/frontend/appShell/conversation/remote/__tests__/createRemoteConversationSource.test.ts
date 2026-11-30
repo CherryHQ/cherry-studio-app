@@ -531,21 +531,12 @@ it('offers a system workspace only when advertised and sends an explicit selecti
   test.source.dispose();
 });
 
-test('selected catalog metadata does not observe history or expose unsupported row mutations', async () => {
+test('listing sessions does not observe history or expose unsupported row actions', async () => {
   const { source, remote } = fixture();
-  const ref = { source: source.ref, sessionId: 's' };
-  expect(await source.catalog.readSession!(ref, signal())).toMatchObject({
-    agentId: 'a',
-    title: 'Conversation',
-  });
+  const page = await source.catalog.listSessions({}, undefined, signal());
+  expect(page.items).toMatchObject([{ agentId: 'a', title: 'Conversation' }]);
   expect(remote.observe).not.toHaveBeenCalled();
-  expect(source.catalog.previewSession?.(ref)).toBeUndefined();
-  await expect(
-    source.catalog.readSession!(
-      { source: { kind: 'desktop', connectionId: 'other' }, sessionId: 's' },
-      signal(),
-    ),
-  ).rejects.toMatchObject({ failure: { code: 'invalid-input' } });
+  expect(source.catalog.previewSession?.(page.items[0]!.ref)).toBeUndefined();
   source.dispose();
 });
 

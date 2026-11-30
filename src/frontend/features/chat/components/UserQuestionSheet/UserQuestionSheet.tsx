@@ -8,6 +8,7 @@ import { KeyboardController } from 'react-native-keyboard-controller';
 import { useResolveClassNames } from 'uniwind';
 
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
+import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 
 import { type UserQuestionFormProps, useUserQuestionForm } from './useUserQuestionForm';
 
@@ -190,40 +191,7 @@ export function UserQuestionSheet({
           </View>
         ) : null}
         {form.question.textChanges?.map((change) => (
-          <View key={change.before} className="gap-3">
-            <Text className="font-medium text-sm text-foreground" selectable>
-              {change.reason}
-            </Text>
-            <View className="overflow-hidden rounded-xl border border-border-subtle">
-              <View className="gap-1.5 bg-secondary p-3">
-                <Text className="font-medium text-xs text-muted-foreground" selectable>
-                  {t('chat.question.before')}
-                </Text>
-                <Text className="text-sm text-foreground" selectable>
-                  {change.before}
-                </Text>
-              </View>
-              {change.after ? (
-                <View className="gap-1.5 border-t border-border-subtle bg-success-subtle p-3">
-                  <Text className="font-medium text-xs text-success-subtle-foreground" selectable>
-                    {t('chat.question.after')}
-                  </Text>
-                  <Text className="text-sm text-success-subtle-foreground" selectable>
-                    {change.after}
-                  </Text>
-                </View>
-              ) : (
-                <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-3 py-2.5">
-                  <Text className="font-medium text-xs text-muted-foreground" selectable>
-                    {t('chat.question.after')}
-                  </Text>
-                  <Text className="font-medium text-sm text-foreground" selectable>
-                    {t('chat.question.removed')}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
+          <TextChangePreview key={change.before} change={change} t={t} />
         ))}
         {form.answer.skipped ? (
           <Text className="text-foreground-tertiary text-sm">{t('chat.question.skipped')}</Text>

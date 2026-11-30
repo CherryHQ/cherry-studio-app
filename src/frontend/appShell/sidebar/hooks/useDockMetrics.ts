@@ -1,7 +1,6 @@
 import { getComposerActionCenterOffset } from '@cherrystudio/ui/components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useChatDockFooterHeight } from '@/frontend/appShell/layout';
 import { appSidebar } from '@/frontend/utils/constants';
 
 /**
@@ -16,7 +15,6 @@ import { appSidebar } from '@/frontend/utils/constants';
  */
 export function useDockMetrics() {
   const insets = useSafeAreaInsets();
-  const footerHeight = useChatDockFooterHeight();
   const buttonRadius = appSidebar.dockHeight / 2;
 
   return {
@@ -25,6 +23,6 @@ export function useDockMetrics() {
     /** Inset from the sidebar's trailing edge. */
     insetEnd: appSidebar.dockMinInset,
     /** Aligns the dock's button centers with the composer's bottom action row. */
-    bottomPadding: getComposerActionCenterOffset(insets.bottom) + footerHeight - buttonRadius,
+    bottomPadding: getComposerActionCenterOffset(insets.bottom) - buttonRadius,
   };
 }
