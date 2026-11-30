@@ -1,8 +1,7 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AppSearchPage, AppSearchRequest } from '@/frontend/appShell/search';
-
+import type { AppSearchPage, AppSearchRequest } from '../types';
 import { useAppSearchResults } from '../useAppSearchResults';
 
 type Request = AppSearchRequest<unknown, unknown, unknown>;

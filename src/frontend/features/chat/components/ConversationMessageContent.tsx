@@ -8,7 +8,11 @@ import {
 import { useEffect, useState, type PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { ConversationMessage, ResourceValue } from '@/frontend/appShell/conversation';
+import {
+  type ConversationMessage,
+  type ResourceValue,
+  useConversationResourceValue,
+} from '@/frontend/appShell/conversation';
 import {
   openTemporaryFilePreview,
   prepareTemporaryFilePreview,
@@ -21,7 +25,6 @@ import {
 } from '@/frontend/components/Message';
 import { filenameExtension } from '@/shared/data/types/file';
 
-import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import { getConversationToolTitle } from './conversationToolTitle';
 
 export function ConversationMessageContent({

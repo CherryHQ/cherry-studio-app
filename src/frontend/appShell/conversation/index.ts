@@ -51,3 +51,4 @@ export {
   useConversationSummary,
   useConversationWorkspaces,
 } from './useConversationCatalog';
+export { useConversationResourceValue } from './useConversationResourceValue';

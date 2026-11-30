@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { AppSearchGroup, AppSearchPage, AppSearchRequest } from '@/frontend/appShell/search';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
+
+import type { AppSearchGroup, AppSearchPage, AppSearchRequest } from './types';
 
 type SearchPhase = 'idle' | 'loading' | 'ready' | 'error';
 type StoredSearchRequest = AppSearchRequest<unknown, unknown, unknown>;

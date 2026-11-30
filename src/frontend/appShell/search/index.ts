@@ -17,3 +17,5 @@ export type {
   AppSearchRequest,
 } from './types';
 export { useAppSearch } from './useAppSearch';
+export { useAppSearchResults } from './useAppSearchResults';
+export { useAppSearchRoute } from './useAppSearchRoute';
