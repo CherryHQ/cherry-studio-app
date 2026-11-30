@@ -36,8 +36,8 @@ jest.mock('@/frontend/hooks/file', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values: { seconds?: number; count?: number } = {}) =>
-      key === 'chat.process.duration'
-        ? `用时 ${values.seconds}秒`
+      key === 'chat.process.elapsed'
+        ? `${values.seconds} 秒`
         : values.count === undefined
           ? key
           : `${key}:${values.count}`,
@@ -103,8 +103,11 @@ describe('ProcessGroupPart', () => {
 
       act(() => renderer!.update(draw([call('first'), call('second')], 'pending')));
       expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(2);
-      expect(renderer!.root.findAllByType('MessagePartProcess')).toHaveLength(0);
+      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
       act(() => renderer!.update(draw([call('first'), call('second')], status)));
+      expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
+        'chat.process.toolCalls:2',
+      );
       expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
         isProcessOpen,
       );
@@ -133,7 +136,7 @@ describe('ProcessGroupPart', () => {
       act(() => {
         renderer = create(draw('pending'));
       });
-      expect(renderer!.root.findAllByType('MessagePartProcess')).toHaveLength(0);
+      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
       expect(renderer!.root.findByType('MessagePartRenderer').props.part).toBe(reasoning);
 
       act(() => renderer!.update(draw('success')));
@@ -326,7 +329,9 @@ describe('ProcessGroupPart', () => {
         />,
       );
     });
-    expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe('chat.process.title');
+    expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
+      'chat.process.processed',
+    );
   });
 
   test('uses runtime timing and excludes overlapping approval waits', () => {
@@ -377,7 +382,8 @@ describe('ProcessGroupPart', () => {
 
     expect(renderer!.root.findByType('MessagePartProcess').props).toMatchObject({
       state: 'complete',
-      title: '用时 14秒',
+      title: 'chat.process.processed',
+      statusText: '14 秒',
     });
     expect(renderer!.root.findByType('MessagePartRenderer').props.isStreaming).toBe(false);
   });

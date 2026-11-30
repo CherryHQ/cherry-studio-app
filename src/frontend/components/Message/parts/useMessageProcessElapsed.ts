@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
 
-import { useMessageListLiveTailVisible } from '../../list/MessageListLiveTailContext';
+import { useMessageListLiveTailVisible } from '../list/MessageListLiveTailContext';
 
 const ELAPSED_STEP_MS = 1_000;
 
@@ -18,8 +18,8 @@ function computeNextTickDelayMs(startedAt: number, now: number) {
   return Math.max(1, Math.ceil(ELAPSED_STEP_MS - (elapsedMs % ELAPSED_STEP_MS)));
 }
 
-/** Only the visible activity row ticks; provider messages and process details never do. */
-export function useToolElapsed(startedAt: number | undefined, isRunning: boolean) {
+/** Only the visible process header ticks. */
+export function useMessageProcessElapsed(startedAt: number | undefined, isRunning: boolean) {
   const { t } = useTranslation();
   const visible = useMessageListLiveTailVisible(isRunning);
   const [now, setNow] = useState(Date.now);
@@ -53,6 +53,6 @@ export function useToolElapsed(startedAt: number | undefined, isRunning: boolean
   }, [isRunning, visible, startedAt]);
 
   return isRunning && startedAt !== undefined && Number.isFinite(startedAt)
-    ? t('chat.tool.elapsed', { seconds: computeElapsedSeconds(startedAt, now) })
+    ? t('chat.process.elapsed', { seconds: computeElapsedSeconds(startedAt, now) })
     : undefined;
 }

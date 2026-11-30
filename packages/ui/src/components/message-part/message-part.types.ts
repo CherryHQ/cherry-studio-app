@@ -32,7 +32,8 @@ export type MessagePartProcessProps = {
   /** Runs before a reader-initiated inline disclosure toggle. */
   onDisclosureToggle?: () => void;
   state: 'complete' | 'running';
-  statusText?: string;
+  /** A running process can supply a self-updating elapsed-time label. */
+  statusText?: ReactNode;
   statusTone?: MessagePartTone;
   title: string;
   testID?: string;
@@ -40,6 +41,8 @@ export type MessagePartProcessProps = {
 
 export type MessagePartToolGroupProps = {
   children: ReactNode;
+  icon?: ComponentType<LucideIconProps>;
+  imageSource?: ImageSource | number;
   /** Optional controlled state retained by the message across process folding. */
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
