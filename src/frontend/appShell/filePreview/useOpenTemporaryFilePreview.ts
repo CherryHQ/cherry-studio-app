@@ -5,7 +5,7 @@ import { openTemporaryFilePreview } from './temporaryFilePreview';
 
 /** Transfers ready bytes to a viewer, or releases them if the opening request was retired. */
 export function useOpenTemporaryFilePreview(
-  file: { uri: string; name: string; mediaType: string } | undefined,
+  file: { uri: string; name: string; mediaType?: string } | undefined,
   enabled: boolean,
   onOpened: () => void,
   onError: () => void,
