@@ -50,6 +50,7 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
+    useAnimatedReaction: jest.fn(),
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: unknown) => {
