@@ -11,10 +11,11 @@ def stageHermesSymbols = tasks.register("stageReleaseHermesSymbols", Sync) {
             }
         }.files.singleFile
     }
-    def architectures = providers.gradleProperty("reactNativeArchitectures").getOrElse("*").tokenize(",")
+    def architectures = providers.gradleProperty("reactNativeArchitectures").getOrElse("")
+        .tokenize(",").collect { it.trim() }.findAll { it }
     from(zipTree(hermesAar)) {
-        architectures.each { abi ->
-            include "prefab/modules/hermesvm/libs/android.${abi.trim()}/libhermesvm.so"
+        (architectures ?: ["*"]).each { abi ->
+            include "prefab/modules/hermesvm/libs/android.${abi}/libhermesvm.so"
         }
     }
     includeEmptyDirs = false
