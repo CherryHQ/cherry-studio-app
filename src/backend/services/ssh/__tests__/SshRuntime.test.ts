@@ -56,7 +56,6 @@ let runtime: SshRuntime;
 let secrets: Map<string, string>;
 const native: jest.Mocked<SshNative> = {
   resultVersion: 2,
-  supportsPinnedReadPaths: true,
   prepare: jest.fn(),
   cancel: jest.fn(),
   run: jest.fn(),
