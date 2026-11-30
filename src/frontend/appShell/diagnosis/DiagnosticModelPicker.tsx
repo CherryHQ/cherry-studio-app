@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import {
-  buildModelPickerListItems,
+  buildLocalModelPickerList,
   ModelPickerList,
   useModelPickerData,
   type ModelPickerModelItem,
@@ -42,9 +42,9 @@ function DiagnosticModelList({
     modelType: 'text',
     searchText: deferredSearch,
   });
-  const listItems = useMemo(
+  const picker = useMemo(
     () =>
-      buildModelPickerListItems(
+      buildLocalModelPickerList(
         groups.flatMap((group) => {
           if (group.provider.id === unavailableProviderId) return [];
           const items = group.items.filter(
@@ -54,8 +54,9 @@ function DiagnosticModelList({
           );
           return items.length ? [{ ...group, items }] : [];
         }),
+        { onSelect, t },
       ),
-    [groups, unavailableModelId, unavailableProviderId],
+    [groups, onSelect, t, unavailableModelId, unavailableProviderId],
   );
 
   return (
@@ -82,8 +83,7 @@ function DiagnosticModelList({
         emptyText={t(deferredSearch.trim() ? 'modelPicker.empty' : 'diagnosis.noAnalysisModels')}
         isLoading={isLoading}
         isOpen
-        listItems={listItems}
-        onSelect={onSelect}
+        {...picker}
         selectedModelId={selectedModelId}
       />
     </View>

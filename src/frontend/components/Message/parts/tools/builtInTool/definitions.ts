@@ -12,6 +12,7 @@ export type BuiltInToolIconName =
   | 'web';
 
 export const builtInToolIconNames = {
+  ssh_list_connections: 'fileText',
   ssh_execute: 'code',
   ssh_list_files: 'fileText',
   ssh_read_file: 'fileText',

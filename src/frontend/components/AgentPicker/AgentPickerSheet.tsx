@@ -27,6 +27,7 @@ export type AgentPickerSheetProps = {
   currentAgentId?: string;
   catalog: AgentPickerCatalog;
   emptyState?: ReactNode;
+  description?: string;
   onSelect(agentId: string): void;
   onEdit?(agentId: string): void;
   onCreate?(): void;
@@ -40,6 +41,7 @@ export function AgentPickerSheet({
   currentAgentId,
   catalog,
   emptyState,
+  description,
   onSelect,
   onEdit,
   onCreate,
@@ -88,6 +90,9 @@ export function AgentPickerSheet({
         contentContainerClassName="px-4 pt-2 pb-4"
         showsVerticalScrollIndicator={false}
       >
+        {description ? (
+          <Text className="px-3 pb-3 text-sm text-muted-foreground">{description}</Text>
+        ) : null}
         {isLoading ? (
           <ContentState.Loading title={t('agent.list.loading')} />
         ) : isError ? (
