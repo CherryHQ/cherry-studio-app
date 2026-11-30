@@ -4,6 +4,7 @@ import {
   type PropsWithChildren,
   type RefObject,
   use,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -22,7 +23,7 @@ import {
   useIsChatShareSelecting,
 } from './chatShareSelection';
 
-type RowRefs = Map<string, RefObject<ViewInstance | null>>;
+type RowRefs = Map<string, ViewInstance>;
 const RowsContext = createContext<RowRefs | null>(null);
 const EDGE_HEIGHT = 64;
 const SCROLL_SPEED = 600;
@@ -32,19 +33,18 @@ type SelectionActions = Pick<
   'selectMessages' | 'toggleMessage'
 >;
 
-export function useChatShareDragRow(
-  id: string,
-  ref: RefObject<ViewInstance | null>,
-  enabled: boolean,
-) {
+export function useChatShareDragRow(id: string, enabled: boolean) {
   const rows = use(RowsContext);
-  useEffect(() => {
-    if (!rows || !enabled) return;
-    rows.set(id, ref);
-    return () => {
-      rows.delete(id);
-    };
-  }, [enabled, id, ref, rows]);
+  return useCallback(
+    (row: ViewInstance | null) => {
+      if (!rows || !enabled || !row) return;
+      rows.set(id, row);
+      return () => {
+        if (rows.get(id) === row) rows.delete(id);
+      };
+    },
+    [enabled, id, rows],
+  );
 }
 
 /** Only the checkbox column claims a pan. Body scrolling and stationary selection stay native. */
@@ -161,14 +161,12 @@ function createDragSelectionController(
   const measureRows = () =>
     Promise.all(
       [...rows].map(
-        ([id, ref]) =>
+        ([id, row]) =>
           new Promise<MeasuredRow | undefined>((resolve) => {
-            if (!ref.current) {
-              resolve(undefined);
-              return;
-            }
-            ref.current.measureInWindow((_x, top, _width, height) =>
-              resolve(height > 0 ? { id, top, bottom: top + height } : undefined),
+            row.measureInWindow((_x, top, _width, height) =>
+              resolve(
+                height > 0 && rows.get(id) === row ? { id, top, bottom: top + height } : undefined,
+              ),
             );
           }),
       ),
