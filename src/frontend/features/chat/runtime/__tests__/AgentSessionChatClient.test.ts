@@ -1414,6 +1414,49 @@ describe('AgentSessionChatClient', () => {
     },
   );
 
+  test('reobserves a terminal turn when an unrelated live answer still looks active', async () => {
+    const assistant = assistantMessage();
+    const sibling = { ...assistant, id: 'assistant-2' };
+    const turn: AgentTurnView = {
+      assistantMessageId: assistant.id,
+      endedAt: null,
+      error: null,
+      id: assistant.turnId!,
+      sessionId: assistant.sessionId,
+      startedAt: assistant.createdAt,
+      status: 'running',
+    };
+    let current: AgentSessionSnapshot = {
+      ...snapshot(),
+      activeTurn: turn,
+      streamingMessage: assistant,
+      additionalMessages: [sibling],
+    };
+    let publish!: (event: AgentEvent) => void;
+    const protocol = protocolWithObservation(async (_id, listener) => {
+      publish = listener;
+      return { snapshot: current, unsubscribe() {} };
+    });
+    const client = new AgentSessionChatClient(protocol);
+    const release = client.subscribe(assistant.sessionId, () => {});
+    try {
+      await client.observe(assistant.sessionId);
+      current = snapshot();
+      publish({ type: 'message.finalized', message: { ...assistant, status: 'success' } });
+      publish({
+        type: 'turn.updated',
+        turn: { ...turn, status: 'completed', endedAt: assistant.updatedAt },
+      });
+      await Promise.resolve();
+      await client.observe(assistant.sessionId);
+      expect(isAgentSessionBusy(client.getState(assistant.sessionId))).toBe(false);
+      expect(protocol.observeSession).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      client.dispose();
+    }
+  });
+
   test('drops terminal live copies once the durable transcript contains the same versions', async () => {
     let listener: ((event: AgentEvent) => void) | undefined;
     const protocol = protocolWithObservation(async (_sessionId, nextListener) => {

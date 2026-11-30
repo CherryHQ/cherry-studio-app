@@ -15,6 +15,7 @@ import type {
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentActions } from '../RemoteAgentActions';
+import { RemoteAgentRuntime } from '../RemoteAgentRuntime';
 import { RemoteAgentScope, type RemoteBackgroundExecution } from '../RemoteAgentScope';
 import { integrity } from '../remoteContent';
 import { RemoteSessionReadCache } from '../RemoteSessionReadCache';
@@ -103,6 +104,7 @@ function fixture(
     agentUploadsVersion: 1,
     agentUploadChecksum: 'sha256',
     request,
+    close: jest.fn(),
     onNotification: (listener: (notification: DesktopNotification) => void) => {
       notifications.add(listener);
       return () => notifications.delete(listener);
@@ -133,14 +135,15 @@ function fixture(
     getAllKeys: () => [...values.keys()],
     remove: (key) => values.delete(key),
   });
+  const connections = {
+    retain: jest.fn(async () => lease),
+    prewarmAgent: jest.fn(),
+    revoke: jest.fn(),
+    subscribeInvalidation: () => () => undefined,
+  };
   const source = new RemoteAgentScope(
     lease,
-    {
-      retain: jest.fn(),
-      prewarmAgent: jest.fn(),
-      revoke: jest.fn(),
-      subscribeInvalidation: () => () => undefined,
-    },
+    connections,
     journal,
     cache,
     background,
@@ -150,6 +153,7 @@ function fixture(
   return {
     source,
     connection,
+    connections,
     request,
     projection,
     lease,
@@ -462,66 +466,204 @@ it('retains an active desktop execution after its screen leaves and releases dem
   await test.source.drain();
 });
 
-it('allows a new observer on the same desktop connection after background completion releases the scope', async () => {
-  const test = backgroundFixture();
-  const idle = { ...test.projection.session, idleRevision: '2' };
-  test.projection.session = {
-    ...test.projection.session,
-    idleRevision: undefined,
-    activeExecutionId: 'e',
-  };
-  test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
-  let subscribed = false;
+function holdSubscription(
+  test: ReturnType<typeof fixture>,
+  heldMethod: 'agent.sessions.subscribe' | 'agent.subscriptions.close',
+) {
+  const held = Promise.withResolvers<void>();
+  const conflicts = jest.fn();
   const request = test.request.getMockImplementation()!;
+  let subscribed = false;
   test.request.mockImplementation(async (method, params) => {
     if (method === 'agent.sessions.subscribe') {
-      if (subscribed)
+      if (subscribed) {
+        conflicts();
         throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Subscription already open' });
+      }
       subscribed = true;
-    } else if (method === 'agent.subscriptions.close') {
-      subscribed = false;
     }
+    if (method === heldMethod) await held.promise;
+    if (method === 'agent.subscriptions.close') subscribed = false;
     return request(method, params);
   });
+  return { release: held.resolve, conflicts };
+}
+
+it.each(['accepted send', 'conflicting send'] as const)(
+  'waits for the previous desktop subscription to close after %s',
+  async (send) => {
+    const test = fixture();
+    const hold = holdSubscription(test, 'agent.subscriptions.close');
+    const request = test.request.getMockImplementation()!;
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.messages.send') {
+        if (send === 'conflicting send')
+          throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Session changed' });
+        const receipt = (await request(method, params)) as object;
+        return { ...receipt, status: 'applied' };
+      }
+      if (method === 'agent.sessions.get') return { session: test.projection.session };
+      return request(method, params);
+    });
+    let snapshot: RemoteSessionSnapshot | undefined;
+    test.source.observe('s', (value) => {
+      snapshot = value;
+    });
+    try {
+      await settle();
+      await test.source.send(snapshot!.sendTarget!, 'Work');
+      await settle();
+      expect(
+        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+      ).toHaveLength(1);
+      expect(snapshot?.sendTarget).toBeUndefined();
+      hold.release();
+      await settle();
+      expect(hold.conflicts).not.toHaveBeenCalled();
+      expect(snapshot?.current).toBe(true);
+      expect(
+        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.activate'),
+      ).toHaveLength(2);
+    } finally {
+      hold.release();
+      test.source.dispose();
+      await test.source.drain();
+    }
+  },
+);
+
+it('waits for an abandoned subscribe reply and close before observing the same session again', async () => {
+  const test = fixture();
+  const hold = holdSubscription(test, 'agent.sessions.subscribe');
   const unobserve = test.source.observe('s', () => {});
-  await settle();
-  unobserve();
-  test.source.subscribeExecution(() => {
-    if (!test.source.hasPendingExecution()) queueMicrotask(() => test.source.dispose());
-  });
-
-  test.notify({
-    method: 'agent.events',
-    params: {
-      sessionId: 's',
-      subscriptionId: 'sub',
-      streamEpoch: 'epoch',
-      events: [
-        {
-          seq: '1',
-          kind: 'execution.updated',
-          payload: {
-            executionId: 'e',
-            status: 'completed',
-            durable: true,
-            messageId: 'm',
-            history: { historyRevision: '1', messageRevision: '1' },
-          },
-        },
-        { seq: '2', kind: 'session.updated', payload: idle },
-      ],
-    },
-  });
-  await settle();
-  await test.source.drain();
-
-  expect(test.lease.release).toHaveBeenCalledTimes(1);
-  await expect(test.request('agent.sessions.subscribe', { sessionId: 's' })).resolves.toMatchObject(
-    {
-      mode: 'checkpoint',
-    },
-  );
+  try {
+    await settle();
+    unobserve();
+    const publish = jest.fn();
+    test.source.observe('s', publish);
+    await settle();
+    hold.release();
+    await settle();
+    expect(hold.conflicts).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ current: true }));
+  } finally {
+    hold.release();
+    test.source.dispose();
+    await test.source.drain();
+  }
 });
+
+it('reopens a runtime scope on the same desktop connection while its prior subscription closes', async () => {
+  const test = fixture();
+  const hold = holdSubscription(test, 'agent.subscriptions.close');
+  const runtime = new RemoteAgentRuntime();
+  runtime.configure({ connections: test.connections, journal: test.journal });
+  await runtime._doInit();
+  try {
+    const signal = new AbortController().signal;
+    const first = await runtime.open('pc', signal);
+    first.observe('s', () => {});
+    await settle();
+    first.dispose();
+    const second = await runtime.open('pc', signal);
+    const publish = jest.fn();
+    second.observe('s', publish);
+    await settle();
+    hold.release();
+    await settle();
+    expect(test.connections.retain).toHaveBeenCalledTimes(2);
+    expect(hold.conflicts).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ current: true }));
+  } finally {
+    hold.release();
+    test.source.dispose();
+    await runtime._doStop();
+    await runtime._doDestroy();
+  }
+});
+
+it.each(['UPGRADE_REQUIRED', 'FORBIDDEN', 'GRANT_REVOKED'] as const)(
+  'ignores a late %s subscribe rejection after scope disposal',
+  async (reason) => {
+    const test = fixture();
+    const subscribe = Promise.withResolvers<never>();
+    test.request.mockImplementationOnce(() => subscribe.promise);
+    const notify = jest.fn();
+    test.source.subscribeState(notify);
+    test.source.observe('s', () => {});
+    await settle();
+    test.source.dispose();
+    subscribe.reject(new RemoteFailureError({ reason, message: 'Desktop rejected subscribe' }));
+    await test.source.drain();
+    expect(test.source.getState().reason).toBeUndefined();
+    expect(notify).not.toHaveBeenCalled();
+    expect(test.connections.revoke).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['agent.sessions.subscribe', 'agent.subscriptions.close'] as const)(
+  'stops the real remote runtime when %s never returns on an open desktop connection',
+  async (method) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const test = fixture();
+    const hold = holdSubscription(test, method);
+    const runtime = new RemoteAgentRuntime();
+    runtime.configure({ connections: test.connections, journal: test.journal });
+    await runtime._doInit();
+    const stopped = jest.fn();
+    let stop: Promise<void> | undefined;
+    try {
+      const source = await runtime.open('pc', new AbortController().signal);
+      source.observe('s', () => {});
+      await settle();
+      stop = runtime._doStop().then(stopped);
+      await jest.advanceTimersByTimeAsync(4500);
+      expect(test.request.mock.calls.some(([name]) => name === method)).toBe(true);
+      expect(stopped).toHaveBeenCalledTimes(1);
+      expect(test.connection.close).toHaveBeenCalledTimes(1);
+    } finally {
+      hold.release();
+      await stop;
+      test.source.dispose();
+      await runtime._doDestroy();
+      jest.useRealTimers();
+    }
+  },
+);
+
+it.each(['UPGRADE_REQUIRED', 'FORBIDDEN', 'GRANT_REVOKED'] as const)(
+  'ends background tracking when a checkpoint reset close returns %s',
+  async (reason) => {
+    const test = backgroundFixture();
+    test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+    const unobserve = test.source.observe('s', () => {});
+    await settle();
+    unobserve();
+    expect(test.source.hasPendingExecution()).toBe(true);
+    const request = test.request.getMockImplementation()!;
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.subscriptions.close')
+        throw new RemoteFailureError({ reason, message: 'Desktop rejected close' });
+      return request(method, params);
+    });
+    try {
+      test.notify({
+        method: 'agent.subscriptions.resetRequired',
+        params: { subscriptionId: 'sub', reason: 'RESET_REQUIRED' },
+      });
+      await settle();
+      if (reason === 'UPGRADE_REQUIRED') {
+        expect(test.source.getState().reason).toBe('upgrade-required');
+      } else {
+        expect(test.connections.revoke).toHaveBeenCalledWith('pc', 'agent', 'grant');
+      }
+      expect(test.source.hasPendingExecution()).toBe(false);
+    } finally {
+      test.source.dispose();
+      await test.source.drain();
+    }
+  },
+);
 
 it('revocation of phone protection does not cancel or resubmit the desktop execution', async () => {
   const test = backgroundFixture();

@@ -38,7 +38,7 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
   let subscription = 0;
   let notify: (notification: DesktopNotification) => void = () => {};
   const order: string[] = [];
-  const request = jest.fn(async (method: string, params: any) => {
+  const request = jest.fn(async (method: string, params: any, _signal?: AbortSignal) => {
     order.push(method);
     switch (method) {
       case 'agent.sessions.subscribe':
@@ -69,8 +69,9 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
   const sync = new SessionSync(
     's',
     {
-      closeSubscription: (subscriptionId) =>
-        request('agent.subscriptions.close', { subscriptionId }),
+      disconnect: jest.fn(),
+      closeSubscription: (subscriptionId, signal) =>
+        request('agent.subscriptions.close', { subscriptionId }, signal),
       request: request as AgentRequest,
       readContent,
       onNotification: (listener) => {
@@ -121,7 +122,11 @@ function batch(seq = '1', subscriptionId = 'sub-1', streamEpoch = 'epoch') {
 it('installs a desktop checkpoint before activating and applies events before ACK', async () => {
   const test = setup();
   await test.sync.start();
-  expect(test.request).toHaveBeenCalledWith('agent.sessions.subscribe', { sessionId: 's' });
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.sessions.subscribe',
+    { sessionId: 's' },
+    expect.any(AbortSignal),
+  );
   expect(test.order.indexOf('publish:0:false')).toBeLessThan(
     test.order.indexOf('agent.subscriptions.activate'),
   );
@@ -374,7 +379,11 @@ it('rebuilds after restart from the latest desktop checkpoint including terminal
   expect(restarted.publish).not.toHaveBeenCalled();
   release();
   await starting;
-  expect(restarted.request).toHaveBeenCalledWith('agent.sessions.subscribe', { sessionId: 's' });
+  expect(restarted.request).toHaveBeenCalledWith(
+    'agent.sessions.subscribe',
+    { sessionId: 's' },
+    expect.any(AbortSignal),
+  );
   expect(restarted.sync.current).toMatchObject({
     cursor: state.cursor,
     session: { title: 'Changed on PC' },
@@ -454,7 +463,11 @@ it('uses the desktop checkpoint cursor and ignores duplicate and retired-subscri
   state.cursor.seq = '1';
   const test = setup(state);
   await test.sync.start();
-  expect(test.request).toHaveBeenCalledWith('agent.sessions.subscribe', { sessionId: 's' });
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.sessions.subscribe',
+    { sessionId: 's' },
+    expect.any(AbortSignal),
+  );
   test.notify(batch('1'));
   test.notify(batch('2', 'old-subscription'));
   await settle();
@@ -479,12 +492,32 @@ it.each(['gap', 'epoch', 'reset'])('re-prepares without a cursor after %s', asyn
   expect(
     test.request.mock.calls.findLast(([method]) => method === 'agent.sessions.subscribe')?.[1],
   ).toEqual({ sessionId: 's' });
-  expect(test.request).toHaveBeenCalledWith('agent.subscriptions.close', {
-    subscriptionId: 'sub-1',
-  });
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.subscriptions.close',
+    { subscriptionId: 'sub-1' },
+    expect.any(AbortSignal),
+  );
   expect(test.sync.current?.cursor.seq).toBe('0');
   test.sync.stop();
   await test.sync.drain();
+});
+
+it('does not close a retired subscription twice after a checkpoint reset fails', async () => {
+  const test = setup();
+  await test.sync.start();
+  const failure = new Error('Desktop rejected close');
+  test.request.mockRejectedValueOnce(failure);
+  test.notify({
+    method: 'agent.subscriptions.resetRequired',
+    params: { subscriptionId: 'sub-1', reason: 'RESET_REQUIRED' },
+  });
+  await settle();
+  expect(test.failed).toHaveBeenCalledWith(failure);
+  test.sync.stop();
+  await test.sync.drain();
+  expect(
+    test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+  ).toHaveLength(1);
 });
 
 it('rejects replay without a local baseline instead of granting current actions', async () => {
@@ -582,7 +615,9 @@ it('closes the desktop subscription when its reply arrives after observation sto
     'agent.sessions.subscribe',
     'agent.subscriptions.close',
   ]);
-  expect(test.request).toHaveBeenCalledWith('agent.subscriptions.close', {
-    subscriptionId: 'sub-1',
-  });
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.subscriptions.close',
+    { subscriptionId: 'sub-1' },
+    expect.any(AbortSignal),
+  );
 });

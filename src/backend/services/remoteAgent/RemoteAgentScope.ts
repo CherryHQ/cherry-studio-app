@@ -31,6 +31,7 @@ import {
 } from '@/backend/services/desktopConnections/remoteErrors';
 import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import type {
   RemoteAgentSource,
   RemoteHistoryIndexItem,
@@ -103,7 +104,7 @@ type Observation = {
   previousTerminalId?: string;
   backgroundInteractionKey?: string;
   listeners: Set<(snapshot: RemoteSessionSnapshot) => void>;
-  sync?: SessionSync;
+  subscription?: { connection: DesktopSession; sync: SessionSync };
   snapshot?: RemoteSessionSnapshot;
   projection?: AgentProjection;
   /** Session summary read from desktop storage by a conflict resync. */
@@ -136,6 +137,8 @@ const targetSchema = z.object({
   kind: z.string(),
   params: z.record(z.string(), z.string()),
 });
+// A replacement scope can reuse the same connection before the retired scope drains.
+const subscriptionCleanups = new WeakMap<DesktopSession, Map<string, Promise<void>>>();
 
 /** Agent-domain observation and command owner. The manager alone owns channel lifecycle. */
 export class RemoteAgentScope implements RemoteAgentSource {
@@ -636,6 +639,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const signal = linked?.signal ?? this.lease.signal;
     try {
       const session = await this.ready(signal);
+      this.assertActive();
+      signal.throwIfAborted();
       const preupload = session.agentAttachmentSelections === true;
       const attachments = preupload && session.agentUploadsVersion === 1;
       if (this.state.attachments !== attachments || this.state.preupload !== preupload) {
@@ -655,18 +660,20 @@ export class RemoteAgentScope implements RemoteAgentSource {
     session: DesktopSession,
     method: M,
     params: AgentParams<M>,
-    signal?: AbortSignal,
+    signal: AbortSignal,
   ) {
     this.assertActive();
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     try {
-      const value = await this.track(session.request(method, params as DesktopParams<M>, signal));
-      if (signal) {
-        this.assertActive();
-        signal.throwIfAborted();
-      }
+      const value = await this.track(
+        raceAbort(session.request(method, params as DesktopParams<M>, signal), signal),
+      );
+      // A subscribe reply can still supply the ID needed by a stopped observer's cleanup.
+      if (method !== 'agent.sessions.subscribe') this.assertActive();
+      signal.throwIfAborted();
       return value;
     } catch (error) {
+      if (this.stopped || this.lease.signal.aborted || signal.aborted) throw error;
       // A lost reply is not a desktop verdict: the command stays uncertain and is recovered by receipt.
       if (error instanceof RemoteTransportError || error instanceof DesktopUnreachableError)
         throw new RemoteAgentError('CONNECTION_LOST', true, error.message);
@@ -1298,14 +1305,15 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const observation = this.trackExecution(sessionId);
     observation.admittedExecutionId = executionId;
     this.stopObservation(observation);
+    this.withdrawTargets(sessionId, observation);
     this.startObservation(sessionId, observation);
-    this.notifyLiveListeners(sessionId);
+    if (!observation.snapshot) this.notifyLiveListeners(sessionId);
   }
 
   private startObservation(sessionId: string, observation: Observation) {
     if (
       this.stopped ||
-      observation.sync ||
+      observation.subscription ||
       this.state.status !== 'ready' ||
       (!observation.tracking && !observation.listeners.size)
     )
@@ -1314,7 +1322,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.lease.ready(this.lease.signal).then((session) => {
         if (
           this.stopped ||
-          observation.sync ||
+          observation.subscription ||
           this.observations.get(sessionId) !== observation ||
           this.state.status !== 'ready' ||
           (!observation.tracking && !observation.listeners.size)
@@ -1323,21 +1331,26 @@ export class RemoteAgentScope implements RemoteAgentSource {
         const sync = new SessionSync(
           sessionId,
           {
-            request: (method, params, signal) => this.call(session, method, params, signal),
+            request: (method, params, signal) =>
+              this.call(session, method, params, signal ?? this.lease.signal),
+            disconnect: () => session.close(),
             // The connection can outlive this scope and still hold its subscriptions.
-            closeSubscription: (subscriptionId) =>
-              session.request('agent.subscriptions.close', { subscriptionId }),
+            closeSubscription: (subscriptionId, signal) =>
+              raceAbort(
+                session.request('agent.subscriptions.close', { subscriptionId }, signal),
+                signal,
+              ),
             onNotification: session.onNotification.bind(session),
             readContent: (ref, signal) => this.content(sessionId, ref, signal),
           },
           (projection, current) => {
-            if (this.lease.signal.aborted || observation.sync !== sync) return;
+            if (this.lease.signal.aborted || observation.subscription?.sync !== sync) return;
             if (current) observation.retries = 0;
             if (current) observation.awaitingCheckpoint = false;
             this.publishObservation(sessionId, observation, projection, current);
           },
           (error) => {
-            if (observation.sync !== sync) return;
+            if (observation.subscription?.sync !== sync) return;
             this.stopObservation(observation);
             const sessionUnavailable =
               error instanceof RemoteAgentError &&
@@ -1356,6 +1369,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             }
             if (
               !this.stopped &&
+              !sessionUnavailable &&
               this.state.status === 'ready' &&
               (observation.tracking || observation.listeners.size)
             ) {
@@ -1368,17 +1382,29 @@ export class RemoteAgentScope implements RemoteAgentSource {
             }
           },
         );
-        observation.sync = sync;
-        return this.track(sync.start());
+        observation.subscription = { connection: session, sync };
+        return this.track(sync.start(subscriptionCleanups.get(session)?.get(sessionId)));
       }),
     ).catch(() => undefined);
   }
   private stopObservation(observation: Observation) {
     clearTimeout(observation.retryTimer);
-    const sync = observation.sync;
-    observation.sync = undefined;
-    sync?.stop();
-    if (sync) this.track(sync.drain());
+    const active = observation.subscription;
+    observation.subscription = undefined;
+    if (!active) return;
+    const { connection, sync } = active;
+    sync.stop();
+    const cleanup = this.track(sync.drain());
+    let cleanups = subscriptionCleanups.get(connection);
+    if (!cleanups) {
+      cleanups = new Map();
+      subscriptionCleanups.set(connection, cleanups);
+    }
+    const { sessionId } = sync;
+    cleanups.set(sessionId, cleanup);
+    void cleanup.then(() => {
+      if (cleanups.get(sessionId) === cleanup) cleanups.delete(sessionId);
+    });
   }
   private target(value: string, kind: 'send' | 'cancel' | 'respond') {
     this.assertActive();
