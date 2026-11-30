@@ -27,6 +27,7 @@ export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): (
 export type ConversationFailure = {
   code:
     | 'target-unavailable'
+    | 'model-unavailable'
     | 'invalid-input'
     | 'conflict'
     | 'not-found'
@@ -238,6 +239,7 @@ export type AgentSummary = {
   name: string;
   configuration: 'available' | 'unavailable' | 'unknown';
   modelName?: string | null;
+  modelIdentity?: { providerId: string; modelId: string };
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
