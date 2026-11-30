@@ -23,6 +23,7 @@ import {
   useComposerState,
 } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 
 import { ChatInputAccessories, ChatInputSurface } from '../components/ChatInput';
 import { toAgentInputParts } from '../components/ChatInput/utils/agentInputParts';
@@ -65,17 +66,15 @@ export function RemoteComposer({
   const { runInputReplacement } = useComposerPresentationActions();
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const [choosingExecution, setChoosingExecution] = useState(false);
-  useEffect(() => {
-    if (
-      snapshot.workspaceKind !== 'system' &&
-      snapshot.workspaceId &&
-      !selectedWorkspace &&
-      workspaces.hasNextPage &&
-      !workspaces.isFetchingNextPage &&
-      !workspaces.isError
-    )
-      void workspaces.fetchNextPage();
-  }, [snapshot.workspaceId, snapshot.workspaceKind, selectedWorkspace, workspaces]);
+  useAutoLoadNextPage({
+    needsMore:
+      snapshot.workspaceKind !== 'system' && Boolean(snapshot.workspaceId) && !selectedWorkspace,
+    hasNextPage: workspaces.hasNextPage,
+    isFetching: workspaces.isFetchingNextPage,
+    hasError: workspaces.isError,
+    progress: workspaces.data,
+    fetchNextPage: workspaces.fetchNextPage,
+  });
   const created = draft.state?.created;
   useEffect(() => {
     if (!session && created && onSessionCreated?.(created.conversation)) created.release();

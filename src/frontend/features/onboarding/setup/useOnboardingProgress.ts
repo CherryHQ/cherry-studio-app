@@ -31,25 +31,28 @@ export function useOnboardingProgress() {
       };
     }, []),
   );
-  const advance = async (next: OnboardingStatus) => {
-    const outcome = await run(async ({ isCurrent }) => {
-      setSaveFailed(false);
-      try {
-        await save(
-          { status: next, ...(next === 'login' ? { guidanceSeen: true } : {}) },
-          { optimistic: false },
-        );
-        return true;
-      } catch {
-        if (isCurrent()) {
-          setSaveFailed(true);
-          toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
+  const advance = useCallback(
+    async (next: OnboardingStatus) => {
+      const outcome = await run(async ({ isCurrent }) => {
+        setSaveFailed(false);
+        try {
+          await save(
+            { status: next, ...(next === 'login' ? { guidanceSeen: true } : {}) },
+            { optimistic: false },
+          );
+          return true;
+        } catch {
+          if (isCurrent()) {
+            setSaveFailed(true);
+            toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
+          }
+          return false;
         }
-        return false;
-      }
-    });
-    return outcome.status === 'completed' && outcome.value;
-  };
+      });
+      return outcome.status === 'completed' && outcome.value;
+    },
+    [run, save, t, toast],
+  );
   const skip = async () => {
     if ((await advance('skipped')) && isActive() && focused.current) router.replace('/');
   };
