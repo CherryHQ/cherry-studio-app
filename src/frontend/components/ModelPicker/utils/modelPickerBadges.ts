@@ -7,6 +7,11 @@ import type { Model } from '@/shared/data/types/model';
 export const MODEL_PICKER_BADGES = ['free', 'vision'] as const;
 
 export type ModelPickerBadge = (typeof MODEL_PICKER_BADGES)[number];
+
+export const modelPickerBadgeLabelKeys = {
+  free: 'models.capability.free',
+  vision: 'models.capability.imageRecognition',
+} as const satisfies Record<ModelPickerBadge, string>;
 export type ModelBadgeSource = Pick<
   Model,
   'apiModelId' | 'modelId' | 'name' | 'presetModelId' | 'providerId'

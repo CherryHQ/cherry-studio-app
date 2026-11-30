@@ -9,7 +9,7 @@ import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-nati
 import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
-import { useSshAction, useSshProfiles, useSshTarget } from '@/frontend/hooks/ssh';
+import { formatSshTarget, useSshAction, useSshProfiles, useSshTarget } from '@/frontend/hooks/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
 import {
@@ -18,7 +18,6 @@ import {
   readSshMentions,
   removeSshMentions,
 } from '../utils/sshMentions';
-import { SshFileReadGrant } from './SshFileReadGrant';
 
 export function ChatInputSshSheet({
   contextId,
@@ -129,15 +128,21 @@ export function ChatInputSshSheet({
           ) : null}
         </View>
       ) : null}
+      {profiles.data?.length ? (
+        <Text className="px-3 py-2 text-sm text-muted-foreground">
+          {t('ssh.permissions.chatNotice')}
+        </Text>
+      ) : null}
       {profiles.data?.map((profile, index) => {
         const selected = target?.profile.id === profile.id;
+        const endpoint = formatSshTarget(profile, t);
         const disabled = action.busy || !profile.isEnabled || !profile.fingerprint;
         return (
           <Pressable
             key={profile.id}
             ref={index === 0 ? initialFocusRef : undefined}
             accessibilityRole="button"
-            accessibilityLabel={profile.name}
+            accessibilityLabel={`${profile.name} · ${endpoint}`}
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50"
@@ -149,21 +154,18 @@ export function ChatInputSshSheet({
               <Text className="text-base text-foreground" numberOfLines={2}>
                 {profile.name}
               </Text>
-              <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+              <Text className="text-sm text-muted-foreground">
                 {!profile.isEnabled
                   ? t('ssh.disabled')
                   : !profile.fingerprint
                     ? t('ssh.untrusted')
-                    : `${profile.username}@${profile.host}:${profile.port}`}
+                    : endpoint}
               </Text>
             </View>
             {selected ? <CheckIcon className="size-5 text-primary" /> : null}
           </Pressable>
         );
       })}
-      {open && target && contextId && (target.grant || ssh.supportsFileReadGrants()) ? (
-        <SshFileReadGrant key={target.selectionId} target={target} contextId={contextId} />
-      ) : null}
     </ScrollView>
   );
   return (

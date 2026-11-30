@@ -53,7 +53,7 @@ suffix.
   in Data API. Its private Expo transport rejects redirects and keeps the deadline active through
   response-body consumption.
 - `ssh` owns native SSH command admission, host identity trust, device-only credentials, temporary
-  conversation grants and cleanup. Profile reads remain in Data API. See
+  conversation target selection and cleanup. Profile reads remain in Data API. See
   [SSH connections](../../../docs/references/ssh.md) for boundaries and limits.
 - `analytics` owns anonymous product reporting through `@cherrystudio/analytics-client`. Its client
   exists only while data collection is consented under the current privacy policy, so revoking
