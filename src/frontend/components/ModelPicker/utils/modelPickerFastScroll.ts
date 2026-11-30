@@ -35,11 +35,11 @@ export function buildModelPickerFastScrollNavigation(
         provider: item.provider,
       });
       anchorIndex += 1;
-    } else {
+    } else if (anchorIndex >= 0) {
       modelCount += 1;
     }
 
-    anchorIndexByListIndex.push(anchorIndex);
+    anchorIndexByListIndex.push(Math.max(0, anchorIndex));
   }
 
   return { anchorIndexByListIndex, anchors, modelCount };
