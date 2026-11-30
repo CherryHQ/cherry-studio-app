@@ -2,10 +2,12 @@ import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
-import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
+import {
+  type ConversationSnapshot,
+  useConversationResourceValue,
+} from '@/frontend/appShell/conversation';
 import { useQuery } from '@/frontend/data';
 
-import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import { ToolApprovalSheet, type ToolApprovalRespondInput } from './ToolApprovalSheet';
 
 /**

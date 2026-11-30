@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId } from 'react';
 
-import type { ResourceRead, ResourceValue } from '@/frontend/appShell/conversation';
+import type { ResourceRead, ResourceValue } from './contracts';
 
 /**
  * Inline values render immediately. Deferred desktop content is read by this consumer only while

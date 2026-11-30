@@ -50,3 +50,4 @@ export {
   useConversationAgentStatus,
   useConversationWorkspaces,
 } from './useConversationCatalog';
+export { useConversationResourceValue } from './useConversationResourceValue';

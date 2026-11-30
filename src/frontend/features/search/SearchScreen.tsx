@@ -1,13 +1,10 @@
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useRef } from 'react';
 
 import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import {
-  cancelScheduledAppSearchFinish,
-  finishAppSearchSession,
-  getAppSearchSession,
-  scheduleAppSearchFinish,
   selectAppSearchItem,
+  useAppSearchRoute,
   type AppSearchRequest,
 } from '@/frontend/appShell/search';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -15,42 +12,10 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { AppSearchPanel } from './AppSearchPanel';
 
 type StoredSearchRequest = AppSearchRequest<unknown, unknown, unknown>;
-type AppSearchNavigation = {
-  addListener: (
-    event: 'transitionEnd',
-    listener: (event: { data: { closing: boolean } }) => void,
-  ) => () => void;
-};
-
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ searchSessionId?: string | string[] }>();
   const searchSessionId = getSingleRouteParam(params.searchSessionId);
-  const session = getAppSearchSession(searchSessionId);
-  const router = useRouter();
-  const navigation = useNavigation<AppSearchNavigation>();
-
-  useEffect(() => {
-    if (!searchSessionId || !session) {
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/');
-      }
-      return;
-    }
-
-    cancelScheduledAppSearchFinish(searchSessionId);
-    const unsubscribe = navigation.addListener('transitionEnd', (event) => {
-      if (event.data.closing) {
-        finishAppSearchSession(searchSessionId);
-      }
-    });
-
-    return () => {
-      unsubscribe();
-      scheduleAppSearchFinish(searchSessionId);
-    };
-  }, [navigation, router, searchSessionId, session]);
+  const session = useAppSearchRoute(searchSessionId);
 
   if (!searchSessionId || !session) {
     return null;
