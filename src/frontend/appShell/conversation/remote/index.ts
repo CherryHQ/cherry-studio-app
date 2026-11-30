@@ -21,3 +21,4 @@ export {
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
+export { readRemoteDraft, useRemoteDraftPersistence } from './useRemoteDraftPersistence';

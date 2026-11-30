@@ -10,6 +10,7 @@ import {
   ConversationReadError,
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
+import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -31,7 +32,6 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
-import { useConversationFeedbackHint } from './hooks/useConversationFeedbackHint';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';

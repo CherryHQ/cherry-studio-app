@@ -71,7 +71,7 @@ jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 
-jest.mock('../hooks/useConversationFeedbackHint', () => ({
+jest.mock('@/frontend/appShell/feedback', () => ({
   useConversationFeedbackHint: jest.fn(),
 }));
 jest.mock('../hooks/useConversationFeedback', () => ({

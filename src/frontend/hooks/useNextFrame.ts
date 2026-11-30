@@ -10,6 +10,7 @@ export interface NextFrameScheduler {
  * and cancelling automatically on unmount.
  */
 export function useNextFrame(): NextFrameScheduler {
+  const active = useRef(true);
   const frameRef = useRef<number | undefined>(undefined);
 
   const cancel = useCallback(() => {
@@ -21,6 +22,7 @@ export function useNextFrame(): NextFrameScheduler {
 
   const schedule = useCallback(
     (callback: () => void) => {
+      if (!active.current) return;
       cancel();
       frameRef.current = requestAnimationFrame(() => {
         frameRef.current = undefined;
@@ -30,7 +32,13 @@ export function useNextFrame(): NextFrameScheduler {
     [cancel],
   );
 
-  useEffect(() => cancel, [cancel]);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      cancel();
+    };
+  }, [cancel]);
 
   return { schedule, cancel };
 }

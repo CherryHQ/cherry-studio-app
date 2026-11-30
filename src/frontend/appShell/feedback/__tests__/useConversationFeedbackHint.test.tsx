@@ -9,7 +9,7 @@ const mockHint = { show: jest.fn(), hide: jest.fn() };
 let mockFocused = true;
 let mockBottomOffset = 100;
 const bottomOffset = { get: () => mockBottomOffset } as SharedValue<number>;
-jest.mock('@/frontend/appShell/feedback', () => ({ useFeedbackHint: () => mockHint }));
+jest.mock('../FeedbackHintProvider', () => ({ useFeedbackHint: () => mockHint }));
 jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
 let renderer: ReactTestRenderer;
 const NO_RUNS: ConversationSnapshot['executions'] = [];

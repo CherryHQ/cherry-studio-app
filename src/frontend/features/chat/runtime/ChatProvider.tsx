@@ -12,13 +12,16 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { AppState } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
-import type { ConversationImageResult } from '@/frontend/appShell/conversation';
+import {
+  type ConversationImageResult,
+  useConversationClientLifecycle,
+} from '@/frontend/appShell/conversation';
 import { chatHref, chatRouteParams } from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
   AgentProtocolError,
@@ -80,7 +83,11 @@ export function ChatProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const router = useRouter();
-  const [navigation] = useState(() => createChatNavigation({ pathname, router }));
+  const openSession = useCommittedCallback((sessionId: string) => {
+    const target = { kind: 'session' as const, sessionId };
+    if (pathname === '/') router.setParams(chatRouteParams(target));
+    else router.replace(chatHref(target));
+  });
   const [composers] = useState(() => new ChatComposers());
   const [draftHandoff] = useState(createAgentChatDraftHandoffState);
   const onSessionChanged = useCallback(
@@ -104,24 +111,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
       }),
   );
 
-  useEffect(() => {
-    navigation.update({ pathname, router });
-  }, [navigation, pathname, router]);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background') {
-        client.pauseObservedSessions();
-      } else if (nextState === 'active') {
-        void client.resumeObservedSessions();
-      }
-    });
-    if (AppState.currentState === 'background') {
-      client.pauseObservedSessions();
-    }
-
-    return () => subscription.remove();
-  }, [client]);
-  useEffect(() => () => client.dispose(), [client]);
+  useConversationClientLifecycle(client);
 
   const sendMessage = useCallback(
     async ({
@@ -141,14 +131,14 @@ export function ChatProvider({ children }: PropsWithChildren) {
           ...(sessionModelId ? { sessionModelId } : {}),
         });
         if (isCurrent()) {
-          draftHandoff.handoffToSession({ agentId, sessionId: session.id }, navigation.openSession);
+          draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });
         return;
       }
       await client.submitMessage(submission);
     },
-    [client, draftHandoff, navigation, queryClient],
+    [client, draftHandoff, openSession, queryClient],
   );
   const value = useMemo(
     () => ({
@@ -169,25 +159,6 @@ export function ChatProvider({ children }: PropsWithChildren) {
       </ToolInputPreviewProvider>
     </AgentChatContext>
   );
-}
-
-function createChatNavigation(input: { pathname: string; router: ReturnType<typeof useRouter> }) {
-  let navigation = input;
-
-  return {
-    openSession: (sessionId: string) => {
-      const target = { kind: 'session' as const, sessionId };
-      if (navigation.pathname === '/') {
-        navigation.router.setParams(chatRouteParams(target));
-        return;
-      }
-
-      navigation.router.replace(chatHref(target));
-    },
-    update: (nextNavigation: typeof input) => {
-      navigation = nextNavigation;
-    },
-  };
 }
 
 function useAgentChatContext() {

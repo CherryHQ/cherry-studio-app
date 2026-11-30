@@ -35,3 +35,6 @@ export { useComposerSendError } from './hooks/useComposerSendError';
 export { ComposerDismissArea } from './components/ComposerDismissArea';
 
 export { getComposerExtraBottomOffset } from './utils/composerDockOffset';
+export { useComposerHandoffAppend } from './hooks/useComposerHandoffAppend';
+export { useComposerEvents } from './hooks/useComposerEvents';
+export { useComposerKeyboardInterruption } from './hooks/useComposerKeyboardInterruption';
