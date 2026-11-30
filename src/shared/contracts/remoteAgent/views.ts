@@ -1,4 +1,4 @@
-import type { AgentMessagePart } from '@/shared/contracts/agent';
+import type { AgentMessagePart, JsonValue } from '@/shared/contracts/agent';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -185,6 +185,7 @@ export type RemoteSessionSnapshot = {
 export type RemoteResourceValue =
   | { kind: 'question'; questions: readonly InteractionQuestion[] }
   | { kind: 'text'; text: string }
+  | { kind: 'json'; value: JsonValue }
   | { kind: 'file'; uri: string; name: string; mediaType?: string; byteLength?: string }
   | { kind: 'metadata'; name: string; mediaType?: string; byteLength?: string };
 export type RemotePage<T> = { items: readonly T[]; next?: string };

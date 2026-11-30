@@ -32,6 +32,7 @@ import {
 import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import type { JsonValue } from '@/shared/contracts/agent';
 import type {
   RemoteAgentSource,
   RemoteHistoryIndexItem,
@@ -1012,7 +1013,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
           })),
         };
       }
-      return { kind: 'text', text };
+      try {
+        return { kind: 'json', value: JSON.parse(text) as JsonValue };
+      } catch {
+        throw new RemoteAgentError('PROTOCOL_ERROR');
+      }
     }
     const part = value.part;
     if (part.kind === 'data' && part.name === 'file') {
