@@ -214,6 +214,49 @@ describe('AccountRuntime', () => {
     expect(options.reload).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts the browser return when a stale routed callback fails its state check', async () => {
+    const { runtime, options } = setup(signedIn('cloud'));
+    options.portal.completeSignIn.mockRejectedValueOnce(
+      Object.assign(new Error('Stale callback'), {
+        name: 'AccountsPortalError',
+        code: 'state_mismatch',
+      }),
+    );
+    options.openBrowser.mockImplementationOnce(async () => {
+      await expect(runtime.receiveRedirect('cb://?state=old')).rejects.toMatchObject({
+        code: 'state_mismatch',
+      });
+      return 'cb://?state=current';
+    });
+
+    await expect(runtime.signIn()).resolves.toBe(true);
+    expect(options.portal.completeSignIn.mock.calls.map(([url]) => url)).toEqual([
+      'cb://?state=old',
+      'cb://?state=current',
+    ]);
+  });
+
+  it('keeps the current callback eligible while multiple stale deliveries are pending', async () => {
+    const { runtime, options } = setup(signedIn('cloud'));
+    const stale = Object.assign(new Error('Stale callback'), {
+      name: 'AccountsPortalError',
+      code: 'state_mismatch',
+    });
+    options.portal.completeSignIn.mockRejectedValueOnce(stale).mockRejectedValueOnce(stale);
+
+    const results = await Promise.allSettled([
+      runtime.receiveRedirect('cb://?state=old-first'),
+      runtime.receiveRedirect('cb://?state=old-second'),
+      runtime.receiveRedirect('cb://?state=current'),
+    ]);
+
+    expect(results).toEqual([
+      { status: 'rejected', reason: stale },
+      { status: 'rejected', reason: stale },
+      { status: 'fulfilled', value: true },
+    ]);
+  });
+
   it('lets the callback route own navigation when the live browser also receives the result', async () => {
     const { runtime, options } = setup(signedIn('cloud'));
     options.openBrowser.mockImplementationOnce(async () => {
@@ -222,6 +265,20 @@ describe('AccountRuntime', () => {
     });
     await expect(runtime.switchSpace()).resolves.toBe(false);
     expect(options.portal.completeSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('presents a malformed portal token response as an account response error', async () => {
+    const { runtime, options } = setup(signedIn('cloud'));
+    const cause = Object.assign(new Error('token response incomplete'), {
+      name: 'AccountsPortalError',
+      code: 'invalid_response',
+    });
+    options.portal.completeSignIn.mockRejectedValueOnce(cause);
+    await expect(runtime.receiveRedirect('cb://?code=1')).rejects.toMatchObject({
+      code: 'response',
+      cause,
+    });
+    expect(options.reload).not.toHaveBeenCalled();
   });
 
   it('rejects callbacks without a selected space instead of treating them as community', async () => {

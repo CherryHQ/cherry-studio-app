@@ -126,10 +126,79 @@ it('excludes live rows from an older search window and projects nothing without 
     renderer = create(<Probe sessionId="session" />);
   });
   expect(result.messages.map((row) => row.key)).toEqual(['older']);
+  expect(result.liveResourceMessages).toEqual([]);
+  const emptyResources = result.liveResourceMessages;
   act(() => renderer.update(<Probe />));
   expect(result.messages).toEqual([]);
   expect(result.snapshot.liveMessages).toEqual([]);
+  expect(result.liveResourceMessages).toBe(emptyResources);
   expect(mockReconcile).toHaveBeenCalledTimes(1);
+});
+
+it('keeps liveResourceMessages referentially empty for text streaming and projects file or remote dispatch turns', () => {
+  mockWindow = { ...mockWindow, hasNewerMessages: true };
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+  const emptyResources = result.liveResourceMessages;
+  expect(emptyResources).toEqual([]);
+
+  // Additional text-only streaming deltas preserve the shared empty reference.
+  mockState = {
+    ...mockState,
+    liveMessages: [
+      {
+        ...message('live', 'streaming'),
+        parts: [{ id: 'live-text', type: 'text', text: 'more tokens', state: 'streaming' }],
+      },
+    ],
+  };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(result.liveResourceMessages).toBe(emptyResources);
+
+  // Live file or desktop_dispatch_task parts are exposed even when viewing older history.
+  mockState = {
+    ...mockState,
+    liveMessages: [
+      {
+        ...message('live', 'streaming'),
+        parts: [
+          {
+            id: 'live-file',
+            type: 'file',
+            fileEntryId: 'artifact-1',
+            mediaType: 'image/png',
+            filename: 'chart.png',
+            purpose: 'artifact',
+          },
+        ],
+      },
+    ],
+  };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(result.liveResourceMessages.map((row) => row.id)).toEqual(['live']);
+
+  mockState = {
+    ...mockState,
+    liveMessages: [
+      {
+        ...message('live-dispatch', 'streaming'),
+        parts: [
+          {
+            id: 'live-dispatch-part',
+            type: 'dynamic-tool',
+            toolCallId: 'dispatch-call',
+            toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+            toolName: 'desktop_dispatch_task',
+            title: 'Dispatch task to desktop',
+            state: 'input-available',
+          },
+        ],
+      },
+    ],
+  };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(result.liveResourceMessages.map((row) => row.id)).toEqual(['live-dispatch']);
 });
 
 const citationMessage = (id: string): AgentMessageView => ({
