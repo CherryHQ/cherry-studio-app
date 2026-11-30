@@ -73,6 +73,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'reminder_update_item',
   'run_js',
   'transcribe_audio',
+  'ssh_list_connections',
   'ssh_execute',
   'ssh_list_files',
   'ssh_read_file',
@@ -140,23 +141,27 @@ function describe(
  * mode.
  */
 export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
-  describe('ssh_execute', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_list_files', 'ask', {
+  describe('ssh_list_connections', 'auto', { effect: 'read', platforms: ['ios', 'android'] }),
+  describe('ssh_execute', 'auto', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
+  describe('ssh_list_files', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_read_file', 'ask', {
+  describe('ssh_read_file', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_write_file', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_download_file', 'ask', {
+  describe('ssh_write_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_upload_file', 'ask', {
+  describe('ssh_download_file', 'auto', {
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
+  describe('ssh_upload_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
