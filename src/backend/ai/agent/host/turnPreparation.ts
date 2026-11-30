@@ -732,11 +732,13 @@ export async function prepareResolvedTurn(
   );
   // Parallel answers run side by side, so they only use tools declared read-only. Connected
   // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
-  // such as location or health data, and stays out.
+  // such as location or health data, and stays out. SSH is scoped to a single-model chat.
   if (scope.readOnlyTools)
     tools = tools.filter(
       (tool) =>
-        tool.effect === 'read' && (tool.ref.source !== 'builtin' || tool.approval === 'auto'),
+        tool.effect === 'read' &&
+        (tool.ref.source !== 'builtin' ||
+          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
     );
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
   if (pluginGuides.length > 0) {

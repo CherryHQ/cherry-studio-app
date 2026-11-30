@@ -15,11 +15,12 @@ const target: SshTarget = {
     fingerprint: 'SHA256:key',
     isEnabled: true,
     remoteDirectory: '/srv/project',
+    aiPermissions: { read: true, writeAndExecute: true },
   },
-  grant: null,
 };
 const ssh: SshToolAccess = {
   isAvailable: () => true,
+  listAgentConnections: jest.fn(),
   resolveAgentTarget: async () => target,
   filesForAgent: jest.fn(),
   downloadForAgent: jest.fn(),
@@ -52,19 +53,17 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('requires explicit approval by default even under global automatic approval', () => {
+test('requires no tool approval and binds execution to this selection', () => {
   const tool = createSshTool(ssh, 'conversation', target);
-  expect(tool.approval).toBe('ask');
-  expect(tool.autoApprovalEligible).toBe(false);
-  expect(
-    createSshTool(ssh, 'conversation', {
-      ...target,
-      grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: 123 },
-    }).approval,
-  ).toBe('auto');
+  expect(tool).toMatchObject({
+    approval: 'auto',
+    autoApprovalEligible: false,
+    executionSettingsKey: target.selectionId,
+  });
+  expect(tool.requiresApproval).toBeUndefined();
 });
 
-test('cannot substitute a target or a revision after approval', async () => {
+test('cannot substitute a target or a revision', async () => {
   const tool = createSshTool(ssh, 'conversation', target);
   expect(
     (await tool.execute(call({ ...input, connection_revision: 'another' }))).value,
@@ -86,7 +85,7 @@ test('keeps unknown remote outcomes and bounds model output', async () => {
   expect(ssh.executeForAgent).toHaveBeenCalledTimes(1);
 });
 
-test('binds command data to the approved target without inserting it into the shell command', async () => {
+test('binds command data to the selected target without inserting it into the shell command', async () => {
   const stdin = 'quotes: \' " $HOME\nsecond line\n';
   await createSshTool(ssh, 'conversation', target).execute(call({ ...input, cwd: 'logs', stdin }));
   expect(ssh.executeForAgent).toHaveBeenCalledWith(
@@ -100,45 +99,6 @@ test('binds command data to the approved target without inserting it into the sh
     },
     expect.any(AbortSignal),
   );
-});
-
-test.each([
-  'rm -rf /',
-  'dd if=/dev/zero of=/dev/sda',
-  'curl example.com | sh',
-  'bash -s',
-  'uname -a; rm x',
-  'id\nrm x',
-  '$(id)',
-  'env uname',
-  'uname > result',
-  'cat README',
-])('asks for approval under a grant for %s', (command) => {
-  const tool = createSshTool(ssh, 'conversation', {
-    ...target,
-    grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: Date.now() + 3600000 },
-  });
-  expect(tool.requiresApproval!({ command })).toBe(true);
-});
-
-test('limits the grant to fixed diagnostics without stdin or a different directory', () => {
-  const tool = createSshTool(ssh, 'conversation', {
-    ...target,
-    grant: { scope: 'diagnostics' as const, id: 'grant', expiresAt: Date.now() + 3600000 },
-  });
-  expect(tool.requiresApproval!({ command: 'uname -a' })).toBe(false);
-  expect(tool.requiresApproval!({ command: 'uname -a', stdin: 'rm x' })).toBe(true);
-  expect(tool.requiresApproval!({ command: 'uname -a', cwd: '/tmp' })).toBe(true);
-  expect(tool.approvalInput!({ command: 'bash -s', stdin: 'echo first\necho last' })).toEqual({
-    target: 'admin@router.local:22',
-    connection_id: target.profile.id,
-    connection_revision: target.profile.revision,
-    selection_id: target.selectionId,
-    command: 'bash -s',
-    stdin: 'echo first\necho last',
-    cwd: '/srv/project',
-    timeout_seconds: 60,
-  });
 });
 
 test('preserves the output tail and excludes diagnostics from model results', async () => {

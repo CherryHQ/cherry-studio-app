@@ -1,6 +1,5 @@
 import type { Provider } from '@/shared/data/types/provider';
 
-import type { ModelPickerModelItem } from '../modelPickerData';
 import {
   buildModelPickerFastScrollNavigation,
   modelPickerFastScrollIndexAtPosition,
@@ -38,6 +37,18 @@ describe('model picker fast scroll', () => {
     expect(navigation.modelCount).toBe(4);
   });
 
+  test('keeps the inherited default outside the model count and provider index', () => {
+    const pc = provider('pc', 'Desktop');
+    const navigation = buildModelPickerFastScrollNavigation([
+      { type: 'model', key: 'default', name: 'Follow default' },
+      header(pc),
+      { type: 'model', key: 'pc/chat', name: 'Chat' },
+    ]);
+    expect(navigation.modelCount).toBe(1);
+    expect(navigation.anchors.map((anchor) => anchor.listIndex)).toEqual([1]);
+    expect(navigation.anchorIndexByListIndex).toEqual([0, 0, 0]);
+  });
+
   test('maps inset rail positions to navigation entries and clamps overflow', () => {
     expect(modelPickerFastScrollIndexAtPosition(8, 116, 5, 8)).toBe(0);
     expect(modelPickerFastScrollIndexAtPosition(47, 116, 5, 8)).toBe(1);
@@ -68,16 +79,5 @@ function header(providerItem: Provider): ModelPickerListItem {
 }
 
 function model(modelId: string, name: string, providerItem: Provider): ModelPickerListItem {
-  const item = {
-    key: `${providerItem.id}:${modelId}`,
-    model: {
-      id: `${providerItem.id}::${modelId}`,
-      modelId,
-      name,
-    },
-    modelId: `${providerItem.id}::${modelId}`,
-    provider: providerItem,
-  } as ModelPickerModelItem;
-
-  return { item, key: item.key, type: 'model' };
+  return { key: providerItem.id + ':' + modelId, name, type: 'model' };
 }

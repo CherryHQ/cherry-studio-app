@@ -210,12 +210,7 @@ function ProfileButtonContent({
                   </View>
                 ) : null}
               </View>
-              <View
-                className={cn(
-                  'size-10 shrink-0 items-center justify-center rounded-full',
-                  selected && 'bg-secondary-active',
-                )}
-              >
+              <View className="size-10 shrink-0 items-center justify-center">
                 <SettingsIcon className="size-5 text-sidebar-foreground" />
               </View>
             </View>
