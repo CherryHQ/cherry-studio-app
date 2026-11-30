@@ -24,6 +24,7 @@ import { conversationHref } from '@/frontend/appShell/navigation/chat';
 import { ModelPickerDrawer, type ModelPickerModelItem } from '@/frontend/components/ModelPicker';
 import { useModelChoice } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import type { SpeechSourceRef } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -546,8 +547,7 @@ export function ChatMessageActionsProvider({
   const { value: copiedMessageId, show: showCopiedMessageId } = useTransientValue<string>(
     COPIED_FEEDBACK_DURATION_MS,
   );
-  const copyOperationIdRef = useRef(0);
-  const isMountedRef = useRef(true);
+  const { run: runCopy } = useAsyncAction({ mode: 'replace' });
 
   const copyAssistantMessage = useCallback(
     ({
@@ -555,29 +555,23 @@ export function ChatMessageActionsProvider({
       text,
       notifySuccess,
     }: Parameters<AssistantMessageActions['copyAssistantMessage']>[0]) => {
-      const copyOperationId = ++copyOperationIdRef.current;
-      void Clipboard.setStringAsync(text)
-        .then(() => {
-          if (!isMountedRef.current || copyOperationId !== copyOperationIdRef.current) {
-            return;
-          }
-
+      void runCopy(async ({ isCurrent }) => {
+        try {
+          await Clipboard.setStringAsync(text);
+          if (!isCurrent()) return;
           showCopiedMessageId(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
           }
-        })
-        .catch((error) => {
+        } catch (error) {
           logger.error('Copy assistant message failed', error as Error);
-
-          if (!isMountedRef.current || copyOperationId !== copyOperationIdRef.current) {
-            return;
+          if (isCurrent()) {
+            toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
           }
-
-          toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
-        });
+        }
+      });
     },
-    [showCopiedMessageId, t, toast],
+    [runCopy, showCopiedMessageId, t, toast],
   );
 
   const stateValue = useMemo(
@@ -638,15 +632,6 @@ export function ChatMessageActionsProvider({
       openToolbarManager,
     ],
   );
-
-  useEffect(() => {
-    isMountedRef.current = true;
-
-    return () => {
-      isMountedRef.current = false;
-      copyOperationIdRef.current += 1;
-    };
-  }, []);
 
   return (
     <AssistantMessageActionsStateContext value={stateValue}>
