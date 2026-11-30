@@ -1253,6 +1253,41 @@ it('keeps inline tool payloads out of frontend references and rejects another sc
   await Promise.all([first.source.drain(), other.source.drain()]);
 });
 
+it('reads the complete Codex approval arguments separately from its summary', async () => {
+  const test = fixture();
+  const input = { id: 'exec-1', command: 'git status --short', cwd: '/workspace' };
+  const text = JSON.stringify(input);
+  const interaction = {
+    interactionId: 'approval',
+    executionId: 'e',
+    toolCallId: input.id,
+    revision: '1',
+    status: 'pending' as const,
+    kind: 'decision' as const,
+    summary: 'Codex: Command {"id":"exec-1", …',
+    inputDigest: integrity.sha256(new TextEncoder().encode(text)),
+  };
+  test.projection.interactions.approval = interaction;
+  test.projection.executions.e = { executionId: 'e', status: 'awaiting-approval', durable: false };
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.interactions.get')
+      return { interaction: { ...interaction, input: { text } } };
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  const approval = snapshot!.interactions[0];
+  await expect(
+    test.source.readResource(approval.input, new AbortController().signal),
+  ).resolves.toEqual({ kind: 'json', value: input });
+  test.source.dispose();
+  await test.source.drain();
+});
+
 it('materializes a question only from its bound input revision and preserves the response target', async () => {
   const test = backgroundFixture();
   const input = {
