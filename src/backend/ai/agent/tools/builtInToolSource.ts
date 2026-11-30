@@ -88,7 +88,7 @@ import { createReadFileContentReader, createReadFileTool } from './readFileTool'
 import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
 import { createSshFileTools } from './sshFileTools';
-import { createSshTool, type SshToolAccess } from './sshTool';
+import { createSshListConnectionsTool, createSshTool, type SshToolAccess } from './sshTool';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
 import { createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
@@ -237,6 +237,8 @@ export function createSystemCapabilitySource(
         }
       }
       if (sessionId && services.ssh?.isAvailable()) {
+        const listConnections = createSshListConnectionsTool(services.ssh, sessionId);
+        catalog.set(listConnections.providerName, listConnections);
         const target = await services.ssh.resolveAgentTarget(sessionId);
         if (
           target &&

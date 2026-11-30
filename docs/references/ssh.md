@@ -25,7 +25,8 @@ stored only as plain text have no SSH display snapshot to restore.
   [native contract and source pin](../../modules/ssh/README.md).
 - `SshProfileService` owns durable profile configuration in a dedicated MMKV store under the
   active storage generation's `ssh/` directory, separate from disposable caches. `/ssh-profiles`
-  exposes only metadata. A profile revision changes on every edit and trust decision.
+  exposes only metadata. The connection revision changes when connection settings or host trust
+  change. Editing only AI permissions preserves that revision.
 - `SshRuntime` owns device-only SecureStore credentials, host-probe tokens, operation admission,
   conversation targets, authentication challenges, file-transfer lifetimes,
   native pool maintenance, cancellation and draining before database shutdown.
@@ -36,8 +37,11 @@ stored only as plain text have no SSH display snapshot to restore.
   the runtime's target-selection source. Screens do not access native sessions or stored secrets.
   The app-shell `ssh` presenter displays authentication questions and sends answers directly to the
   runtime; neither prompts nor answers become model inputs or transcript parts.
-- `ssh_execute` and the five SSH file tools are the AI consumers. Each turn captures the selection
-  identity and connection revision. The backend binds both to the tool and checks the current profile's
+- `ssh_list_connections` is available through on-demand tool search in standard chats, including
+  without a selected target. It reads saved connection names, enabled and host verification status,
+  current AI permissions and the chat's selection. It does not connect to a server or select it.
+- `ssh_execute` and the five SSH file tools are also discovered on demand. Each turn captures the
+  selection identity and connection revision. The backend binds both to the tool and checks the current profile's
   AI permissions before loading credentials. It checks the live binding again before starting native
   work. Invalid parameters return structured `invalid-input` results.
   Model output previews retain the head and tail within 16,000 characters per stream or file content;
@@ -91,10 +95,12 @@ sent to an unverified host. A changed host key uses destructive styling, shows t
 fingerprints side by side, and opens a separate destructive system confirmation before replacement.
 
 Selecting or restoring a server binds that profile to the chat. Each profile has two independent
-switches in **AI permissions**. Enabled operations run without a per-call confirmation. Disabled
+switches in **Permissions**. Enabled operations run without a per-call confirmation. Disabled
 operations are blocked. Each profile controls its own SSH tools independently of the Agent's
 approval mode. Profiles and backups saved before the switches existed use the same defaults as new
-profiles. Saving a profile edit changes its revision and clears the previous selection in all chats.
+profiles. Saving only AI permissions keeps the selected connection in each chat and refreshes its
+selection identity, so the next turn uses the saved permissions and previous tool calls cannot
+continue under the old authorization. Other edits clear the previous selections.
 
 - **Queries, directory listing, and file reads** defaults to enabled. It covers `pwd`, `whoami`,
   `id`, `uptime`, limited forms of `uname`, `df`, `free` and `ls`, and `systemctl status`, `is-active`,
@@ -106,8 +112,7 @@ profiles. Saving a profile edit changes its revision and clears the previous sel
   and custom working directories. The remote account's permissions govern shell commands. Those
   commands can read files the remote account can access, even when the read switch is off.
 
-Switching targets and editing, disabling or deleting the profile retire
-the affected selection and cancel its operations.
+Switching targets and editing, disabling or deleting the profile cancel affected operations.
 Browser and AI operations share a connection only through exclusive leases.
 
 The device remembers the most recent 64 explicit Session selections as profile

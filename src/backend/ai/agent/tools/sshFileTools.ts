@@ -92,6 +92,7 @@ export function createSshFileTools(
         textField: operation === 'write' ? 'content' : 'path',
       },
       approval: 'auto',
+      deferred: true,
       executionSettingsKey: target.selectionId,
       autoApprovalEligible: false,
       effect: operation === 'list' || operation === 'read' ? 'read' : 'write',

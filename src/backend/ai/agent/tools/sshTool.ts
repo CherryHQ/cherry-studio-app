@@ -9,12 +9,33 @@ import { toRuntimeInputSchema } from './runtimeToolSchema';
 export type SshToolAccess = Pick<
   SshRuntime,
   | 'isAvailable'
+  | 'listAgentConnections'
   | 'resolveAgentTarget'
   | 'executeForAgent'
   | 'filesForAgent'
   | 'downloadForAgent'
   | 'uploadForAgent'
 >;
+
+export function createSshListConnectionsTool(ssh: SshToolAccess, sessionId: string): RuntimeTool {
+  return {
+    ref: { source: 'builtin', capabilityId: 'ssh_list_connections' },
+    providerName: 'ssh_list_connections',
+    displayName: 'List SSH connections',
+    description:
+      'List saved SSH connections by name and report whether they are enabled, have a trusted host fingerprint, and are selected for this chat, along with their AI permissions. If no connection is selected, ask the user to choose one from the chat composer. If the required access is disabled, direct the user to the connection settings in Plugins. This tool only reads local configuration.',
+    inputSchema: toRuntimeInputSchema(z.strictObject({})),
+    approval: 'auto',
+    deferred: true,
+    effect: 'read',
+    async execute({ signal }) {
+      signal.throwIfAborted();
+      const connections = await ssh.listAgentConnections(sessionId);
+      signal.throwIfAborted();
+      return { value: { connections }, artifacts: [] };
+    },
+  };
+}
 
 export function createSshTool(
   ssh: SshToolAccess,
@@ -43,6 +64,7 @@ export function createSshTool(
     inputSchema: toRuntimeInputSchema(schema),
     inputPreview: { textField: 'command', nameField: 'target' },
     approval: 'auto',
+    deferred: true,
     executionSettingsKey: target.selectionId,
     autoApprovalEligible: false,
     effect: 'write',

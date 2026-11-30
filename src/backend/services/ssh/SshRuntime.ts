@@ -284,13 +284,14 @@ export class SshRuntime extends BaseService implements SshModule {
     void this.tail.catch(() => {});
     return result;
   }
-  private invalidate(profileId: string) {
+  private invalidate(profileId: string, replacement?: SshProfile) {
     for (const run of this.active) if (run.profileId === profileId) run.cancel();
     for (const run of this.transfers) if (run.profileId === profileId) run.cancel();
-    for (const [sessionId, target] of this.targets)
-      if (target.profile.id === profileId) {
-        this.targets.delete(sessionId);
-      }
+    for (const [sessionId, target] of this.targets) {
+      if (target.profile.id !== profileId) continue;
+      if (replacement) this.targets.set(sessionId, this.newTarget(replacement));
+      else this.targets.delete(sessionId);
+    }
     for (const [token, probe] of this.probes)
       if (probe.reference.id === profileId) this.probes.delete(token);
     this.notifyTargets();
@@ -312,8 +313,22 @@ export class SshRuntime extends BaseService implements SshModule {
         (old && old.authMethod !== profile.authMethod && !credential)
       )
         throw new SshError('credential');
+      const aiPermissions =
+        profile.aiPermissions ?? old?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS;
+      const isPermissionsOnlyEdit =
+        old &&
+        !credential &&
+        old.name === profile.name &&
+        old.host === profile.host &&
+        old.port === profile.port &&
+        old.username === profile.username &&
+        old.authMethod === profile.authMethod &&
+        old.remoteDirectory === profile.remoteDirectory &&
+        old.isEnabled === profile.isEnabled &&
+        (old.aiPermissions.read !== aiPermissions.read ||
+          old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
       const reference = credential ? randomUUID() : old!.credentialReference;
-      if (previous) {
+      if (previous && !isPermissionsOnlyEdit) {
         this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
@@ -329,9 +344,10 @@ export class SshRuntime extends BaseService implements SshModule {
         result = await this.profiles.save(
           {
             ...profile,
-            aiPermissions:
-              profile.aiPermissions ?? old?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS,
-            revision: randomUUID(),
+            aiPermissions,
+            // Remembered selections identify the connection. Old tool calls are fenced
+            // separately by the selection identity, which changes after the save.
+            revision: isPermissionsOnlyEdit ? old.revision : randomUUID(),
             credentialReference: reference,
             fingerprint:
               old?.host === profile.host && old.port === profile.port ? old.fingerprint : null,
@@ -341,6 +357,10 @@ export class SshRuntime extends BaseService implements SshModule {
       } catch (error) {
         if (credential) await this.removeSecret(reference);
         throw error instanceof SshError ? error : new SshError('storage');
+      }
+      if (isPermissionsOnlyEdit) {
+        this.invalidate(result.id, result);
+        getSshNative()?.closePool(poolKey(result));
       }
       if (credential && old) await this.removeSecret(old.credentialReference);
       this.changed();
@@ -513,6 +533,20 @@ export class SshRuntime extends BaseService implements SshModule {
         return null;
       }
       return target;
+    });
+  }
+
+  listAgentConnections(sessionId: string) {
+    return this.serialize(async () => {
+      const selected = this.targets.get(sessionId)?.profile;
+      const profiles = await this.profiles.list();
+      return profiles.map((profile) => ({
+        name: profile.name,
+        isEnabled: profile.isEnabled,
+        hostVerified: Boolean(profile.fingerprint),
+        aiPermissions: profile.aiPermissions,
+        selected: selected !== undefined && sameReference(selected, profile),
+      }));
     });
   }
 
