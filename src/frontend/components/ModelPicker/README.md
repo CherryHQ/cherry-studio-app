@@ -56,6 +56,13 @@ This module owns the model selection surface, model metadata UI, and model setti
   the shared picker keeps its existing inset by default.
   `density="compact"` pairs 24-point model artwork with compact model text and group labels for
   embedded flows; the standard picker retains its default row size.
+- `ModelPickerSheet` and `ModelPickerSearch` own the shared sheet heights, dismissal and search
+  interaction. Every catalog supplies the same display rows to `ModelPickerList`. It reports the
+  pressed row key through `onPressRow`; the caller resolves the model or action. A row's optional
+  selection ID associates it with the current selection. Account actions have a row key but no
+  selection ID, so they remain available at the multi-select limit. The local catalog adapter
+  supplies account offers and badges. Remote chat supplies the desktop catalog, including the
+  inherited Agent default and additional pages, and uses built-in artwork for remote providers.
 - `ModelPickerIcon` renders model identity used by picker consumers.
 - `ModelSearchControls` composes the shared controlled `InlineSearch`: native in the iOS header and
   embedded in the Android controls frame. The drawer's `chat` and `usage` variants add the two

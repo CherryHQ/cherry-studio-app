@@ -3,8 +3,19 @@ import { matchesSearchKeywords } from '@/frontend/utils/search';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 
 import { matchesModelPickerBadges, type ModelPickerBadge } from './modelPickerBadges';
-import type { ModelPickerGroup } from './modelPickerData';
-import type { ModelPickerOfferItem, ModelPickerDisplayGroup } from './modelPickerListItems';
+import type { ModelPickerGroup, ModelPickerModelItem } from './modelPickerData';
+
+type ModelPickerOfferItem = {
+  offer: CloudModelOffer;
+  isCloudFree: boolean;
+  key: string;
+  model: ReturnType<typeof toCloudModelPreview>;
+  provider: ModelPickerGroup['provider'];
+};
+
+export type LocalModelPickerGroup = Omit<ModelPickerGroup, 'items'> & {
+  items: readonly (ModelPickerModelItem | ModelPickerOfferItem)[];
+};
 
 export const EMPTY_CHERRY_AI_GROUP: ModelPickerGroup = {
   items: [],
@@ -20,7 +31,7 @@ export function addCloudOffers(
   keywords: readonly string[],
   selectedBadge: ModelPickerBadge | null,
   amdName: string,
-): readonly ModelPickerDisplayGroup[] {
+): readonly LocalModelPickerGroup[] {
   const locked: ModelPickerOfferItem[] = [];
   for (const offer of offers.values()) {
     if (!offer.reason) continue;
@@ -41,7 +52,6 @@ export function addCloudOffers(
       isCloudFree: offer.model.is_free,
       key: `${model.id}:provider`,
       model,
-      modelId: model.id,
       provider: EMPTY_CHERRY_AI_GROUP.provider,
     });
   }
@@ -53,7 +63,7 @@ export function addCloudOffers(
     }) ?? [];
   const items = [...locked, ...available];
   if (!group) return items.length ? [{ ...EMPTY_CHERRY_AI_GROUP, items }, ...groups] : groups;
-  return groups.flatMap<ModelPickerDisplayGroup>((item) =>
+  return groups.flatMap<LocalModelPickerGroup>((item) =>
     item !== group ? [item] : items.length ? [{ ...item, items }] : [],
   );
 }
