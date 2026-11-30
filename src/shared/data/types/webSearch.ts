@@ -167,9 +167,3 @@ export type WebSearchExecutionConfig = {
   maxResults: number;
   compression: WebSearchCompressionConfig;
 };
-
-export type WebSearchResolvedConfig = {
-  providers: WebSearchProvider[];
-  runtime: WebSearchExecutionConfig;
-  providerOverrides: WebSearchProviderOverrides;
-};
