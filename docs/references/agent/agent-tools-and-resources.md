@@ -198,7 +198,7 @@ functions: every target must still exist in the current authorized catalog.
 
 MCP capabilities and built-in tools marked `deferred` (managed-file read/write/edit, file-library and
 workspace tools, Skill creation/installation/adaptation, Office operations, Health, Reminders,
-Calendar, Location, image generation and Agent management) register as upstream `deferred`
+Calendar, Location, SSH, image generation and Agent management) register as upstream `deferred`
 tools. The system prompt's Tools On Demand section names each deferred built-in tool of the turn,
 because the model searches only for names it knows exist. Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model

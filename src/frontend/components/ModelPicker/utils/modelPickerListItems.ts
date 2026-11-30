@@ -1,67 +1,59 @@
-import type { CloudModelOffer, toCloudModelPreview } from '@/frontend/appShell/cloud';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import type { ComponentProps, ReactNode } from 'react';
 
-import type { ModelPickerGroup, ModelPickerModelItem } from './modelPickerData';
+import type { ModelAvatar } from '@/frontend/components/Avatar';
 
-export type ModelPickerOfferItem = {
-  offer: CloudModelOffer;
-  isCloudFree: boolean;
+import type { ModelPickerBadge } from './modelPickerBadges';
+
+export type ModelPickerOption = {
   key: string;
-  model: ReturnType<typeof toCloudModelPreview>;
-  modelId: UniqueModelId;
-  provider: ModelPickerGroup['provider'];
+  /** Rows with only an action, such as opening account setup, have no selection ID. */
+  selectionId?: string;
+  name: string;
+  description?: string;
+  avatar?: Pick<ComponentProps<typeof ModelAvatar>, 'model' | 'provider' | 'builtinOnly'>;
+  badges?: readonly ModelPickerBadge[];
+  disabled?: boolean;
+  trailing?: { content: ReactNode; label?: string };
 };
 
-export type ModelPickerRowItem = ModelPickerModelItem | ModelPickerOfferItem;
-export type ModelPickerDisplayGroup = Omit<ModelPickerGroup, 'items'> & {
-  items: ModelPickerRowItem[];
+export type ModelPickerListGroup = {
+  key: string;
+  title: string;
+  provider: { id: string; name: string; presetProviderId?: string; builtinOnly?: boolean };
+  content?: ReactNode;
+  items: readonly ModelPickerOption[];
 };
 
 export type ModelPickerListItem =
-  | {
-      isFirstGroup: boolean;
-      key: string;
-      provider: ModelPickerGroup['provider'];
-      title: string;
-      type: 'groupHeader';
-    }
-  | {
-      item: ModelPickerRowItem;
-      key: string;
-      type: 'model';
-    };
+  | (Omit<ModelPickerListGroup, 'items'> & { type: 'groupHeader'; isFirstGroup: boolean })
+  | (ModelPickerOption & { type: 'model' });
 
 export function buildModelPickerListItems(
-  groups: readonly ModelPickerDisplayGroup[],
-  limit = Number.POSITIVE_INFINITY,
+  groups: readonly ModelPickerListGroup[],
+  {
+    leading = [],
+    limit = Infinity,
+  }: { leading?: readonly ModelPickerOption[]; limit?: number } = {},
 ): ModelPickerListItem[] {
-  const listItems: ModelPickerListItem[] = [];
+  const listItems = leading.slice(0, limit).map<ModelPickerListItem>((item) => ({
+    ...item,
+    type: 'model',
+  }));
 
-  for (const [groupIndex, group] of groups.entries()) {
-    const remainingItemCount = limit - listItems.length;
-
-    if (remainingItemCount <= 0 || (remainingItemCount === 1 && group.items.length > 0)) {
-      break;
-    }
+  for (const { items, key, ...header } of groups) {
+    const remaining = limit - listItems.length;
+    if (remaining <= 0 || (remaining === 1 && items.length > 0)) break;
 
     listItems.push({
-      isFirstGroup: groupIndex === 0,
-      key: `header:${group.key}`,
-      provider: group.provider,
-      title: group.title,
+      ...header,
       type: 'groupHeader',
+      key: `header:${key}`,
+      isFirstGroup: listItems.length === 0,
     });
 
-    for (const item of group.items) {
-      if (listItems.length >= limit) {
-        break;
-      }
-
-      listItems.push({
-        item,
-        key: item.key,
-        type: 'model',
-      });
+    for (const item of items) {
+      if (listItems.length >= limit) break;
+      listItems.push({ ...item, type: 'model' });
     }
   }
 

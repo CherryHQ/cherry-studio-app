@@ -23,6 +23,7 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  remoteDraftKey,
   useConversation,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
@@ -318,7 +319,7 @@ function RemoteSession({
         target={target}
         agent={agent}
         agents={agents}
-        draftKey={`${source.draftScope}:${connectionId}:${identity}`}
+        draftKey={remoteDraftKey(source, identity)}
         identity={identity}
         header={ModalHeader}
         headerPlacement="inline"
