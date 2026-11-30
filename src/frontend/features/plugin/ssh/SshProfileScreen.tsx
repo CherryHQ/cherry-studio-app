@@ -317,7 +317,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={4096}
             />
-            <TextField.Description>{t('ssh.remoteDirectoryHint')}</TextField.Description>
           </FormField>
           <FormField label={t('ssh.authentication')} disabled={action.busy}>
             <Tabs<SshProfile['authMethod']>
@@ -334,7 +333,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 setPassphrase('');
               }}
             />
-            <TextField.Description>{t('ssh.credentialNotice')}</TextField.Description>
           </FormField>
           {profile && profile.authMethod === authMethod ? (
             <View className="flex-row items-center justify-between gap-4">
@@ -427,7 +425,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 testID="ssh-ai-permission-write"
               />
             </View>
-            <TextField.Description>{t('ssh.permissions.notice')}</TextField.Description>
           </FormField>
         </View>
         {profile ? (
