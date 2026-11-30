@@ -1,6 +1,6 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Button, Image } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -121,9 +121,12 @@ export function TemplateStage({
   const drag = useSharedValue(0);
   const useProgress = useSharedValue(0);
 
-  useEffect(() => {
-    if (!reducedMotion) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
-  }, [presence, reducedMotion]);
+  useAnimatedReaction(
+    () => reducedMotion,
+    (reduced) => {
+      if (!reduced) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
+    },
+  );
 
   const updateIndex = useCallback(
     (next: number) => setIndex(Math.max(0, Math.min(next, visibleTemplates.length - 1))),
