@@ -1,8 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
-
-import type { AgentChatDraftHandoff } from '../runtime/agentChatDraftHandoff';
+import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 
 export type ChatComposerSessionState = Readonly<{
   draftAgentId?: string;

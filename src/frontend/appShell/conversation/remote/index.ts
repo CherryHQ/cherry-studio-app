@@ -22,3 +22,6 @@ export { useConversationDraft } from './useConversationDraft';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
 export { readRemoteDraft, useRemoteDraftPersistence } from './useRemoteDraftPersistence';
+export { restoreRemoteInput } from './restoreRemoteInput';
+export { useRemoteDraftPromotion } from './useRemoteDraftPromotion';
+export { useRemoteDraftAttachmentRecovery } from './useRemoteDraftAttachmentRecovery';

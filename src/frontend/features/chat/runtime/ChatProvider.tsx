@@ -5,7 +5,6 @@ import {
   type PropsWithChildren,
   use,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,7 +17,13 @@ import {
   type ConversationImageResult,
   useConversationClientLifecycle,
 } from '@/frontend/appShell/conversation';
-import { chatHref, chatRouteParams } from '@/frontend/appShell/navigation/chat';
+import {
+  type AgentChatDraftHandoff,
+  createAgentChatDraftHandoffState,
+  useAgentChatDraftHandoffReceipt,
+  chatHref,
+  chatRouteParams,
+} from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -31,10 +36,6 @@ import {
 } from '@/shared/contracts/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
-import {
-  type AgentChatDraftHandoff,
-  createAgentChatDraftHandoffState,
-} from './agentChatDraftHandoff';
 import { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';
 import { createPendingChatMessages } from './agentMessageProjection';
 import {
@@ -234,13 +235,7 @@ export function useAgentChatDraftHandoff(
   const { completeDraftHandoff, getDraftHandoff } = useAgentChatContext();
   const handoff = getDraftHandoff(sessionId);
 
-  useEffect(() => {
-    if (handoff) {
-      completeDraftHandoff(handoff.sessionId);
-    }
-  }, [completeDraftHandoff, handoff]);
-
-  return handoff;
+  return useAgentChatDraftHandoffReceipt(handoff, completeDraftHandoff);
 }
 
 export function useAgentChatControls(

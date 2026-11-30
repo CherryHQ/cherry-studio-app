@@ -5,7 +5,7 @@ import {
   MessagePart,
   useToast,
 } from '@cherrystudio/ui/components';
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { useState, type PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -13,10 +13,7 @@ import {
   type ResourceValue,
   useConversationResourceValue,
 } from '@/frontend/appShell/conversation';
-import {
-  openTemporaryFilePreview,
-  prepareTemporaryFilePreview,
-} from '@/frontend/appShell/filePreview';
+import { useOpenTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { fileEntryPreviewKind } from '@/frontend/components/FileEntryPreview';
 import {
   MessageFileRendererProvider,
@@ -142,30 +139,15 @@ function ConversationAttachment({
     opened || kind === 'image' ? item.resource : undefined,
   );
   const file = result.data?.kind === 'file' ? result.data : undefined;
-  useEffect(() => {
-    if (!opened || !file) return;
-    const controller = new AbortController();
-    void prepareTemporaryFilePreview(
-      { uri: file.uri, filename: file.name, mediaType: file.mediaType },
-      controller.signal,
-    )
-      .then((preview) => {
-        if (controller.signal.aborted) {
-          preview.release();
-          return;
-        }
-        // The viewer retains its own bytes; closing the download sheet may release the source read.
-        openTemporaryFilePreview(preview);
-        setOpened(false);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-          setOpened(false);
-        }
-      });
-    return () => controller.abort();
-  }, [file, opened, t, toast]);
+  useOpenTemporaryFilePreview(
+    file,
+    opened,
+    () => setOpened(false),
+    () => {
+      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
+      setOpened(false);
+    },
+  );
   return (
     <>
       <FilePreview

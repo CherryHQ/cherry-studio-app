@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+
 export type AgentChatDraftHandoff = Readonly<{
   agentId: string;
   sessionId: string;
@@ -23,4 +25,15 @@ export function createAgentChatDraftHandoffState() {
       openSession(handoff.sessionId);
     },
   };
+}
+
+/** Acknowledge the handoff once its destination route has committed. */
+export function useAgentChatDraftHandoffReceipt(
+  handoff: AgentChatDraftHandoff | undefined,
+  complete: (sessionId: string) => void,
+) {
+  useEffect(() => {
+    if (handoff) complete(handoff.sessionId);
+  }, [complete, handoff]);
+  return handoff;
 }

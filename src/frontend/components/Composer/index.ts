@@ -38,3 +38,6 @@ export { getComposerExtraBottomOffset } from './utils/composerDockOffset';
 export { useComposerHandoffAppend } from './hooks/useComposerHandoffAppend';
 export { useComposerEvents } from './hooks/useComposerEvents';
 export { useComposerKeyboardInterruption } from './hooks/useComposerKeyboardInterruption';
+export { useComposerDraftModelHandoff } from './hooks/useComposerDraftModelHandoff';
+export { useComposerDeliveryReceipt } from './hooks/useComposerDeliveryReceipt';
+export { useChatInputReasoningEffortSelection } from './hooks/useChatInputReasoningEffortSelection';

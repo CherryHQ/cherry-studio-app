@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
@@ -11,6 +11,7 @@ import {
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -147,16 +148,7 @@ export function ChatWorkspace({
   );
   useEndReadingWithConversation(speechSource);
   const { t } = useTranslation();
-  useEffect(() => {
-    if (
-      pendingSend &&
-      pendingSend.messages.every((pending) =>
-        mergedMessages.some((message) => message.key === pending.id),
-      )
-    ) {
-      onPendingSendDisplayed(pendingSend.messages[0].id);
-    }
-  }, [mergedMessages, onPendingSendDisplayed, pendingSend]);
+  useComposerDeliveryReceipt(pendingSend, mergedMessages, onPendingSendDisplayed);
   const { editing } = useChatEditing();
   const projectedMessages = useMemo(() => {
     const projected = mergedMessages

@@ -1,8 +1,8 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, Dialog } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -16,9 +16,12 @@ import {
 import {
   ComposerAttachments,
   type ComposerSendPayload,
+  useChatInputReasoningEffortSelection,
+  useComposerDraftModelHandoff,
   useComposerActions,
   useComposerState,
 } from '@/frontend/components/Composer';
+import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
   McpAppContextNotice,
   toMcpAppContextText,
@@ -64,12 +67,10 @@ import { ChatInputQueue } from './components/ChatInputQueue';
 import { type ChatEditDraft, useChatEditDraft } from './hooks/useChatEditDraft';
 import { useChatInputModelPicker } from './hooks/useChatInputModelPicker';
 import { useChatInputReasoningEfforts } from './hooks/useChatInputReasoningEfforts';
-import { useChatInputReasoningEffortSelection } from './hooks/useChatInputReasoningEffortSelection';
 import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionModelSelection';
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
-import { getChatInputReasoningEffortSnapshot } from './utils/chatInputReasoning';
 import { deriveContextUsage } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
@@ -146,7 +147,6 @@ export function ChatInput({
     modelId: UniqueModelId;
     followsDefault: boolean;
   }>();
-  const submittedDraft = useRef<{ agentId: string; selection: typeof draftModel }>(undefined);
   // Parallel replies are a temporary composer choice, scoped to the mounted conversation.
   const [replySelection, setReplySelection] = useState<{
     agentId: string | undefined;
@@ -218,35 +218,14 @@ export function ChatInput({
     },
     [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId],
   );
-  const submitMessage = useCallback<typeof sendMessage>(
-    async (input) => {
-      if (sessionId || !agentId) return sendMessage(input);
-      const submitted = { agentId, selection: draftModel };
-      submittedDraft.current = submitted;
-      try {
-        return await sendMessage(input);
-      } catch (error) {
-        if (submittedDraft.current === submitted) submittedDraft.current = undefined;
-        throw error;
-      }
-    },
-    [agentId, draftModel, sendMessage, sessionId],
-  );
-  useEffect(() => {
-    const submitted = submittedDraft.current;
-    if (!sessionId || !submitted) return;
-    submittedDraft.current = undefined;
-    // The first reply has its own snapshot. Save a later pick on the Session it created.
-    if (
-      draftModel &&
-      draftModel.agentId === submitted.agentId &&
-      draftModel.agentId === agentId &&
-      draftModel !== submitted.selection &&
-      isModelAvailable(draftModel.modelId)
-    ) {
-      selectSessionModel(draftModel.modelId);
-    }
-  }, [agentId, draftModel, isModelAvailable, selectSessionModel, sessionId]);
+  const submitMessage = useComposerDraftModelHandoff({
+    agentId,
+    sessionId,
+    selection: draftModel,
+    send: sendMessage,
+    isAvailable: isModelAvailable,
+    saveSelection: selectSessionModel,
+  });
   const replyModels = useMemo(() => {
     if (!replySelection || replySelection.agentId !== agentId) return null;
     const available = replySelection.models.filter((id) => isModelAvailable(id));
@@ -544,9 +523,11 @@ function TextChatInput({
     sessionId,
     isSshAvailable && focused && !isParallel,
   );
-  useEffect(() => {
-    if (focused && cloudModel && !cloudAnswerMessage) openModelPicker();
-  }, [cloudAnswerMessage, cloudModel, focused, openModelPicker]);
+  useFocusEffect(
+    useCallback(() => {
+      if (cloudModel && !cloudAnswerMessage) openModelPicker();
+    }, [cloudAnswerMessage, cloudModel, openModelPicker]),
+  );
   const dismissPicker = () => {
     if (cloudModel && !cloudAnswerMessage) router.setParams({ cloudModel: undefined });
     closeModelPicker();

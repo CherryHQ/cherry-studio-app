@@ -14,8 +14,10 @@ const mockPreparePreview = jest.fn(async (_source: unknown, _signal: AbortSignal
 }));
 let mockSheetContent: ReactNode;
 
-jest.mock('@/frontend/appShell/filePreview', () => ({
+jest.mock('@/frontend/appShell/filePreview/temporaryFilePreview', () => ({
   openTemporaryFilePreview: (...args: unknown[]) => mockOpenPreview(...args),
+}));
+jest.mock('@/frontend/appShell/filePreview/prepareTemporaryFilePreview', () => ({
   prepareTemporaryFilePreview: (source: unknown, signal: AbortSignal) =>
     mockPreparePreview(source, signal),
 }));

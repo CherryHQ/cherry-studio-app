@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
+import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 
-import type { AgentChatDraftHandoff } from '../../runtime/agentChatDraftHandoff';
 import { type ChatComposerSessionState, useChatComposerSession } from '../useChatComposerSession';
 
 type ProbeProps = {
