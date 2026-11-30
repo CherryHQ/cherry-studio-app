@@ -19,6 +19,13 @@ cd cherry-studio-app
 pnpm install
 ```
 
+The install stores a native copy of `prek` in Git's common directory, so removing the worktree
+that installed the hooks leaves them usable. Older branches that run `prek install` can overwrite
+the shared hooks. Bring the installer change into long-lived branches. For a one-off install on
+an older branch, set `PREK_BINARY` for that command to the absolute `PREK` path shown in the
+updated repository's generated `pre-commit` hook. If an older installer already overwrote the
+hooks, run `pnpm run prepare` in an updated checkout with dependencies installed to restore them.
+
 ## Dependencies
 
 Installs never write patched or built package output back into the shared pnpm store
@@ -50,7 +57,7 @@ clean install.
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 87
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 90
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -67,12 +74,13 @@ block leaves when upstream ships an equivalent.
 | Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
 | Signed YAML scanner failure status after grammar restoration | Bug fix | #1586 | Tree-sitter YAML 0.7.1 returns `-1` through plain `char` | Upstream preserves signed failure statuses on unsigned-char targets |
 | Atomic link overlap replacement | Bug fix | #1402 | Not upstream | Upstream replaces overlapping atomic links |
+| iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.1.1 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
 | Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.1.1 | Upstream emits escaped Markdown link labels without changing literal prose |
 | iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.1.1 | Upstream fits nested display math |
 | Android 8.1 table and math accessibility | Bug fix | #1466 | Not fixed in 1.1.1 | Upstream supports API 27 accessibility |
 | Android display math retained during R8 shrinking | Bug fix | [Upstream #1042](https://github.com/software-mansion/enriched-markdown/issues/1042) | Backports [#1101](https://github.com/software-mansion/enriched-markdown/pull/1101); 1.1.1 still keeps the old class package | Upstream ships the `segments.MathContainerView` keep rule |
 | Inline math beside CJK text, resolved before emphasis (shared md4c) | Bug fix | #1837 | md4c requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream md4c delimits math at CJK neighbours and keeps math spans literal |
-| iOS asynchronous clipboard paste keeping Markdown | Bug fix | #1467, #1476 | Not fixed in 1.1.1 | Upstream reads the clipboard asynchronously |
+| iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.1.1 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |
 | Table scrolling | Bug fix | #606 | Not upstream | Upstream scrolls wide tables |
 | Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.1.1 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
 | iOS code text drawn only around the visible window | Bug fix | #1530 | Not fixed in 1.1.1; a full-size backing store leaves a code block of a few thousand lines blank | Upstream draws long code blocks without a full-size backing store |

@@ -296,8 +296,10 @@ Recommended shape:
 />
 ```
 
-Do not present app search as a route-level `formSheet`; it is a normal root stack card so entry,
-selection dismissal, and platform back gestures share one transition contract.
+App search uses a full-window root stack route. On Android it uses `transparentModal` with an opaque
+background so opening search keeps its source fragment attached. This avoids removing and attaching
+the drawer shell during repeated search transitions. iOS uses a stack card. Both platforms keep
+the same entry, selection dismissal, and system back contract.
 
 ## Component Sheet Boundary
 

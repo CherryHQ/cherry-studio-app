@@ -112,10 +112,11 @@ index 06fa054e9..65a7504ec 100644
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
-@@ -3,12 +3,14 @@
+@@ -3,12 +3,15 @@
  import android.content.ClipData
  import android.content.ClipboardManager
  import android.content.Context
++import android.content.ContextWrapper
 +import android.os.TransactionTooLargeException
  import android.text.Spannable
  import android.view.ActionMode
@@ -123,11 +124,11 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
  import android.view.MenuItem
  import android.view.ViewParent
  import android.widget.TextView
-+import com.facebook.react.uimanager.UIManagerHelper
++import com.facebook.react.bridge.ReactContext
  import com.swmansion.enriched.markdown.EnrichedMarkdown
  import com.swmansion.enriched.markdown.EnrichedMarkdownText
  import com.swmansion.enriched.markdown.spans.ImageSpan
-@@ -129,8 +131,11 @@
+@@ -129,8 +132,19 @@
  
        when (itemId) {
          android.R.id.copy -> {
@@ -136,12 +137,20 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
 +          if (textView.copyWithHTML()) {
 +            mode?.finish()
 +          } else {
-+            UIManagerHelper.getReactContext(textView).emitDeviceEvent("enrichedMarkdownClipboardWriteFailed")
++            var reactContext: Context? = textView.context
++            while (reactContext is ContextWrapper && reactContext !is ReactContext) {
++              val baseContext = reactContext.baseContext
++              if (baseContext === reactContext) break
++              reactContext = baseContext
++            }
++            if (reactContext is ReactContext && reactContext.hasActiveReactInstance()) {
++              reactContext.emitDeviceEvent("enrichedMarkdownClipboardWriteFailed")
++            }
 +          }
            return true
          }
  
-@@ -165,12 +170,12 @@
+@@ -165,12 +179,12 @@
    }
  
  /** Copies selection as both plain text and HTML with inline styles. */
@@ -158,7 +167,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
    val selectedText = spannable.subSequence(start, end)
    val plainText = selectedText.toString()
  
-@@ -179,22 +184,34 @@
+@@ -179,22 +193,34 @@
        ?: findParentMarkdownStyle()
    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
  
@@ -1237,7 +1246,13 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
    [super updateProps:props oldProps:oldProps];
  }
  
-@@ -1682,6 +1714,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
+@@ -733,4 +765,5 @@ - (void)replaceTextInRange:(NSRange)selection
+   [self updatePlaceholderVisibility];
++  [self updateEmptyBulletMarker];
+   [_inputEventEmitter emitOnChangeText];
+   [_inputEventEmitter emitOnChangeSelection];
+   [_inputEventEmitter emitFormattingChanged];
+@@ -1682,6 +1715,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
  - (void)handleTextChanged
  {
    if (_editSession.isComposing) {
@@ -1245,7 +1260,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      return;
    }
  
-@@ -1833,6 +1866,19 @@ - (void)manageSelectionBasedChanges
+@@ -1833,6 +1867,21 @@ - (void)manageSelectionBasedChanges
    }
  }
  
@@ -1264,6 +1279,8 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
 +
  - (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text
  {
++  // Programmatic replacements own the edit and publish their final formatted measurement.
++  if (_editSession.shouldSuppressFormatting) return YES;
    [_inputEventEmitter emitOnKeyPress:text];
 diff --git a/ios/input/InputStylePropsUtils.h b/ios/input/InputStylePropsUtils.h
 index 1d28946d1ec4e46fc0d502d35adec208645674ed..740f65a1046fb98308442b7bd1673d89d46fb5d2 100644
@@ -2544,7 +2561,7 @@ index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d
      updateAccessibilityLabel()
  
 diff --git a/ios/input/ENRMInputTextView.mm b/ios/input/ENRMInputTextView.mm
-index a5391c7e8..279bfec9d 100644
+index a5391c7e8..7def96c7b 100644
 --- a/ios/input/ENRMInputTextView.mm
 +++ b/ios/input/ENRMInputTextView.mm
 @@ -11,8 +11,71 @@
@@ -2619,7 +2636,7 @@ index a5391c7e8..279bfec9d 100644
  }
  
  - (void)copy:(id)sender
-@@ -40,33 +103,33 @@ - (void)cut:(id)sender
+@@ -40,33 +103,43 @@ - (void)cut:(id)sender
  
  - (void)paste:(id)sender
  {
@@ -2661,7 +2678,17 @@ index a5391c7e8..279bfec9d 100644
 +    if (text.length == 0 || !NSEqualRanges(textView.selectedRange, textView->_pasteSelection)) return;
 +    // External plain text is treated as markdown so pasted syntax formats instead of landing literal.
 +    if (textView.markdownTextInput != nil) {
-+      [textView.markdownTextInput pasteMarkdown:text];
++      // Markdown already specifies its punctuation. Keep native selection and undo for the replacement.
++      UITextSmartQuotesType quotes = textView.smartQuotesType;
++      UITextSmartDashesType dashes = textView.smartDashesType;
++      @try {
++        textView.smartQuotesType = UITextSmartQuotesTypeNo;
++        textView.smartDashesType = UITextSmartDashesTypeNo;
++        [textView.markdownTextInput pasteMarkdown:text];
++      } @finally {
++        textView.smartQuotesType = quotes;
++        textView.smartDashesType = dashes;
++      }
 +    } else {
 +      [textView replaceRange:textView.selectedTextRange withText:text];
 +    }
@@ -2676,7 +2703,7 @@ index a5391c7e8..279bfec9d 100644
    if (action == @selector(paste:)) {
      UIPasteboard *pasteboard = [UIPasteboard generalPasteboard];
      if (pasteboard.hasStrings || [pasteboard containsPasteboardTypes:@[ kENRMMarkdownPasteboardType ]]) {
-@@ -102,12 +165,27 @@ - (void)deleteBackward
+@@ -102,12 +175,27 @@ - (void)deleteBackward
  /// through the text-change delegate (see handleListKeyForReplacementRange:).
  - (NSArray<UIKeyCommand *> *)keyCommands
  {
@@ -3975,3 +4002,33 @@ diff --git a/cpp/md4c/md4c.c b/cpp/md4c/md4c.c
      if(ctx->parser.flags & MD_FLAG_HIGHLIGHT)
          emph_mark_types[n_emph_mark_types++] = _T('=');
      if(ctx->parser.flags & MD_FLAG_INSERT)
+diff --git a/ios/input/ENRMWordsUtils.mm b/ios/input/ENRMWordsUtils.mm
+--- a/ios/input/ENRMWordsUtils.mm
++++ b/ios/input/ENRMWordsUtils.mm
+@@ -31,21 +31,23 @@
+ + (NSArray<ENRMWordResult *> *)getAffectedWordsFromText:(NSString *)text modificationRange:(NSRange)range
+ {
+   NSUInteger textLength = text.length;
+-  if (textLength == 0) {
++  if (textLength == 0 || range.location == NSNotFound) {
+     return @[];
+   }
+ 
+   NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+   NSCharacterSet *nonWhitespace = [whitespace invertedSet];
+ 
+-  NSUInteger left = range.location;
++  // A replacement offset can belong to the pre-edit string. Detect words in the current text.
++  NSUInteger start = MIN(range.location, textLength);
++  NSUInteger left = start;
+   if (left > 0) {
+     NSRange searchRange = NSMakeRange(0, left);
+     NSRange whitespaceHit = [text rangeOfCharacterFromSet:whitespace options:NSBackwardsSearch range:searchRange];
+     left = (whitespaceHit.location != NSNotFound) ? NSMaxRange(whitespaceHit) : 0;
+   }
+ 
+-  NSUInteger right = MIN(range.location + range.length, textLength);
++  NSUInteger right = start + MIN(range.length, textLength - start);
+   if (right < textLength) {
+     NSRange searchRange = NSMakeRange(right, textLength - right);
+     NSRange whitespaceHit = [text rangeOfCharacterFromSet:whitespace options:0 range:searchRange];
