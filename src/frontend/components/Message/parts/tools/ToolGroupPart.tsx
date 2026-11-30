@@ -46,6 +46,13 @@ export function ToolGroupPart({
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const summary = deriveToolGroupSummary(tools);
   const isRunning = isStreaming && (isThinking || summary.state === 'running');
+  const firstTool = tools[0];
+  const sameToolCount =
+    firstTool &&
+    tools.length > 1 &&
+    tools.every((tool) => getToolName(tool) === getToolName(firstTool))
+      ? tools.length
+      : undefined;
   const activeTool = tools.findLast((part) => getToolDisplayState(part) === 'running');
   const nested = activeTool?.progress?.calls.findLast((call) => call.status === 'running');
   const nestedTitleKey = nested && getBuiltInToolTitleKey(nested.name);
@@ -63,15 +70,15 @@ export function ToolGroupPart({
         : activeTool?.executionState === 'pending'
           ? t('chat.tool.inputReady')
           : activeTool
-            ? getTitle(activeTool)
+            ? getTitle(activeTool, sameToolCount)
             : undefined;
   const awaitingTool = tools.findLast((part) => part.state === 'approval-requested');
   const ocrStatus = useReadFileOcrStatus(isStreaming ? activeTool : undefined);
   const transcriptionStatus = useAudioTranscriptionStatus(isStreaming ? activeTool : undefined);
-  const titles = [...new Set(tools.map(getTitle))];
+  const titles = [...new Set(tools.map((tool) => getTitle(tool)))];
   const completedActivity =
-    titles.length === 1
-      ? titles[0]
+    titles.length === 1 && firstTool
+      ? getTitle(firstTool, sameToolCount)
       : titles.length === 2
         ? t('chat.toolGroup.activities', { first: titles[0], second: titles[1] })
         : undefined;

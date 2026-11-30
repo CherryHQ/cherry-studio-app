@@ -124,6 +124,7 @@ export type RemoteMessagePart =
       kind: 'tool';
       name: string;
       callId: string;
+      commandPreview?: string;
       state: 'streaming' | 'input-ready' | 'completed' | 'failed';
       input?: RemoteResource;
       output?: RemoteResource;

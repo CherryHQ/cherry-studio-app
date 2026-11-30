@@ -178,9 +178,9 @@ Local and remote messages use the same grouping. One or two action titles descri
 larger mixtures use a neutral tool-activity title. Live activity labels remain visible for at least
 1.2 seconds while fast calls coalesce to the latest activity. Approval and error status changes
 bypass that delay. Pending approvals remain visible on tool groups. Individual tool rows retain
-their own failure and denial states; neither those states nor operation counts are promoted to the
-group or completed process. Opening a group mounts its single-line tool rows; only opening a remote
-tool's detail sheet reads its argument/result resources.
+their own failure and denial states. A group of repeated Codex commands shows the call count.
+Opening a group mounts its single-line tool rows. Remote Codex rows show a command preview when
+the input is already inline. Opening a remote tool's detail sheet reads its arguments and result.
 
 A manual inline disclosure toggle is a reading interaction. Before changing local disclosure state,
 the part adapter notifies the list scroll controller, which leaves live-edge following and cancels

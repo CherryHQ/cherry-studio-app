@@ -13,6 +13,7 @@ import type {
   RemoteSessionSnapshot,
   RemoteSessionView,
 } from '@/shared/contracts/remoteAgent';
+import { CODEX_COMMAND_TOOL_NAME, readCodexCommand } from '@/shared/utils/codexCommand';
 
 import { readPresentationPart } from './remotePresentation';
 
@@ -103,11 +104,18 @@ function projectTool(
   issueResource: ResourceIssuer,
 ): RemoteMessagePart {
   const key = first.toolCallId ?? first.partId;
+  const commandPreview =
+    first.toolName === CODEX_COMMAND_TOOL_NAME &&
+    input?.state === 'completed' &&
+    'text' in input.content
+      ? readCommandPreview(input.content.text)
+      : undefined;
   return {
     id: key,
     callId: key,
     kind: 'tool',
     name: first.toolName,
+    ...(commandPreview ? { commandPreview } : {}),
     state: output
       ? output.state
       : first.kind === 'tool-input' && first.state === 'completed'
@@ -117,6 +125,18 @@ function projectTool(
     ...(output ? { output: issueResource(sessionId, { kind: 'part', part: output }) } : {}),
   };
 }
+
+function readCommandPreview(text: string): string | undefined {
+  try {
+    const command = readCodexCommand(JSON.parse(text))?.trim();
+    if (!command) return undefined;
+    const lineBreak = command.indexOf('\n');
+    return lineBreak === -1 ? command : `${command.slice(0, lineBreak).trimEnd()} …`;
+  } catch {
+    return undefined;
+  }
+}
+
 export function projectMessage(
   sessionId: string,
   message: AgentMessageListItem,

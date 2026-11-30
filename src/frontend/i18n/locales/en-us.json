@@ -1850,6 +1850,8 @@
   "remoteAgent.tool.readNotebook": "Read notebook",
   "remoteAgent.tool.runAgent": "Run subagent",
   "remoteAgent.tool.runCommand": "Run command",
+  "remoteAgent.tool.runCommandCount_one": "{{count}} command",
+  "remoteAgent.tool.runCommandCount_other": "{{count}} commands",
   "remoteAgent.tool.searchFiles": "Search file contents",
   "remoteAgent.tool.sendMessage": "Send message",
   "remoteAgent.tool.updateGoal": "Update goal",

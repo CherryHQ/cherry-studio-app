@@ -20,9 +20,17 @@ import {
   ToolRendererProvider,
 } from '@/frontend/components/Message';
 import { filenameExtension } from '@/shared/data/types/file';
+import { CODEX_COMMAND_TOOL_NAME } from '@/shared/utils/codexCommand';
 
 import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import { getConversationToolTitle } from './conversationToolTitle';
+
+const commandStatusKeys = {
+  streaming: 'chat.tool.preparingInput',
+  'input-ready': 'chat.tool.running',
+  completed: 'session.status.completed',
+  failed: 'chat.tool.callError',
+} as const;
 
 export function ConversationMessageContent({
   children,
@@ -39,23 +47,28 @@ export function ConversationMessageContent({
   if (!tools) return children;
   return (
     <ToolRendererProvider
-      getToolTitle={(name) => getConversationToolTitle(name, t)}
+      getToolTitle={(name, count) => getConversationToolTitle(name, t, count)}
       renderTool={(part) => {
         const tool = tools.find((item) => item.key === part.toolCallId);
-        return tool ? (
+        if (!tool) return null;
+        const title = getConversationToolTitle(tool.title, t);
+        const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
+        const isRunning = isPending && messageState === 'streaming';
+        const statusText =
+          tool.title === CODEX_COMMAND_TOOL_NAME
+            ? t(isPending && !isRunning ? 'chat.tool.unfinished' : commandStatusKeys[tool.state])
+            : undefined;
+        return (
           <MessagePart.Tool
-            title={getConversationToolTitle(tool.title, t)}
-            state={
-              messageState === 'streaming' &&
-              (tool.state === 'streaming' || tool.state === 'input-ready')
-                ? 'running'
-                : 'complete'
-            }
+            title={part.title ?? title}
+            detailTitle={title}
+            state={isRunning ? 'running' : 'complete'}
+            statusText={statusText}
             statusTone={tool.state === 'failed' ? 'danger' : 'default'}
           >
             <ConversationToolDetail tool={tool} />
           </MessagePart.Tool>
-        ) : null;
+        );
       }}
     >
       <MessageFileRendererProvider

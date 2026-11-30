@@ -1832,6 +1832,7 @@
   "remoteAgent.tool.readNotebook": "ノートブックを読み込む",
   "remoteAgent.tool.runAgent": "サブエージェントを実行",
   "remoteAgent.tool.runCommand": "コマンドを実行",
+  "remoteAgent.tool.runCommandCount_other": "コマンドの実行（{{count}} 件）",
   "remoteAgent.tool.searchFiles": "ファイルの内容を検索",
   "remoteAgent.tool.sendMessage": "メッセージを送信",
   "remoteAgent.tool.updateGoal": "目標を更新",

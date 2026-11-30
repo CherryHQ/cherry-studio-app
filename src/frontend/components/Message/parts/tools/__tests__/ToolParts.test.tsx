@@ -862,6 +862,32 @@ function makeToolPart(overrides: Record<string, unknown>): ToolMessagePart {
   } as unknown as ToolMessagePart;
 }
 
+it('shows the literal command and output when a failed Codex result arrives as error text', async () => {
+  const command = 'printf "hello"\nexit 7';
+  const output = 'hello\n';
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <ReadOnlyToolContent
+        name="commandExecution"
+        input={{ command }}
+        output={JSON.stringify({ type: 'commandExecution', aggregatedOutput: output, exitCode: 7 })}
+        failed
+      />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => props.code),
+  ).toEqual([output, command]);
+  expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+    'ssh.command.exit',
+  );
+  await act(async () => renderer.unmount());
+});
+
 it('renders remote MCP text without activating local Apps from result metadata', async () => {
   mockMcpAppLauncher.mockClear();
   let renderer!: ReactTestRenderer;

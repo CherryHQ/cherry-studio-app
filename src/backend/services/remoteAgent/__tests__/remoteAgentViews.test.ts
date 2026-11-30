@@ -54,6 +54,46 @@ it('distinguishes completed tool arguments from a completed invocation and keeps
   });
   expect(projected.state).toBe('success');
 });
+
+it('uses inline Codex commands as previews and keeps referenced arguments deferred', () => {
+  const input = {
+    partId: 'input',
+    revision: '1',
+    kind: 'tool-input' as const,
+    toolName: 'commandExecution',
+    toolCallId: 'command-1',
+    state: 'completed' as const,
+  };
+  const view = projectMessage(
+    's',
+    message,
+    [
+      { ...input, content: { text: JSON.stringify({ command: 'printf "hi  there"\n pwd' }) } },
+      {
+        ...input,
+        partId: 'deferred',
+        toolCallId: 'command-2',
+        content: {
+          ref: {
+            contentId: 'c',
+            revision: '1',
+            byteLength: '4097',
+            mediaType: 'application/json',
+            sha256: '0'.repeat(64),
+          },
+        },
+      },
+    ],
+    issueResource,
+  );
+
+  expect(view.parts).toEqual([
+    expect.objectContaining({ callId: 'command-1', commandPreview: 'printf "hi  there" …' }),
+    expect.objectContaining({ callId: 'command-2', input: 'opaque-resource' }),
+  ]);
+  expect(view.parts[1]).not.toHaveProperty('commandPreview');
+});
+
 it('exposes desktop data-file parts as metadata without claiming downloadable bytes', () => {
   const projected = projectMessage(
     's',

@@ -5,6 +5,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
 import type { ToolMessagePart } from '../tools/toolPartState';
+import { ToolRendererProvider } from '../tools/ToolRendererContext';
 
 let mockAutoCollapseProcess = true;
 
@@ -184,6 +185,36 @@ describe('ProcessGroupPart', () => {
 
     act(() => renderer!.root.findByType('MessagePartToolGroup').props.onExpandedChange(false));
     expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
+  });
+
+  test('passes the count of repeated remote commands to one collapsed tool group', () => {
+    const parts = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
+      type: 'dynamic-tool',
+      toolName: 'commandExecution',
+      toolCallId,
+      state: 'output-available',
+      input: undefined,
+      output: undefined,
+    }));
+    act(() => {
+      renderer = create(
+        <ToolRendererProvider
+          getToolTitle={(name, count) => (count ? `${name}:${count}` : name)}
+          renderTool={() => null}
+        >
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={parts.map((part, index) => ({ part, index, key: part.toolCallId }))}
+            message={{ id: 'remote-reply', role: 'assistant', status: 'pending', data: { parts } }}
+            messageParts={parts}
+            renderMode="markdown"
+          />
+        </ToolRendererProvider>,
+      );
+    });
+    const group = renderer!.root.findByType('MessagePartToolGroup');
+    expect(group.props.title).toBe('commandExecution:2');
+    expect(group.props.expanded).toBe(false);
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {
