@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useMutation } from '@/frontend/data';
+import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import {
   dataApiCollectionFilters,
   removeItemsFromInfiniteData,
@@ -13,8 +14,6 @@ import {
 } from '@/frontend/data/utils/optimisticQueryUpdate';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { Provider } from '@/shared/data/types/provider';
-
-import { refreshProviderModelQueries } from '../models/utils/refreshProviderModelQueries';
 
 type ProviderListData = InfiniteData<CursorPaginationResponse<Provider>, string | undefined>;
 
