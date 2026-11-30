@@ -90,7 +90,7 @@ import { createSkillInventoryTool } from './skill/skillInventoryTool';
 import { createSshFileTools } from './sshFileTools';
 import { createSshListConnectionsTool, createSshTool, type SshToolAccess } from './sshTool';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
-import { createWebTools, type WebSearchToolDependencies } from './web';
+import { createDownloadFileTool, createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
 import { createWriteFileTool } from './writeFileTool';
 
@@ -396,6 +396,7 @@ function createCatalog(
     ...createLocationTools(deviceDeps),
     ...createWebTools({ webSearch: deps.webSearch }),
     createHttpRequestTool(),
+    createDownloadFileTool(fileAccess.folderId),
     createGenerateImageTool(
       {
         ...deps.painting,

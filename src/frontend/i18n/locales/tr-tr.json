@@ -392,6 +392,7 @@
   "chat.builtinTool.code.runJs": "JavaScript'i çalıştır",
   "chat.builtinTool.file.characters": "Karakterler",
   "chat.builtinTool.file.created": "Dosya oluşturuldu",
+  "chat.builtinTool.file.download": "Dosyayı indir",
   "chat.builtinTool.file.edit": "Dosyayı düzenle",
   "chat.builtinTool.file.edited": "Dosya düzenlendi",
   "chat.builtinTool.file.filename": "Dosya",

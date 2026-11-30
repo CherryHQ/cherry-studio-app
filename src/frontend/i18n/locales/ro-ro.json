@@ -394,6 +394,7 @@
   "chat.builtinTool.code.runJs": "Rulează JavaScript",
   "chat.builtinTool.file.characters": "Caractere",
   "chat.builtinTool.file.created": "Fișier creat",
+  "chat.builtinTool.file.download": "Descarcă fișierul",
   "chat.builtinTool.file.edit": "Editați fișierul",
   "chat.builtinTool.file.edited": "Fișier editat",
   "chat.builtinTool.file.filename": "Fișier",

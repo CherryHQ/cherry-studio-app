@@ -133,6 +133,7 @@ describe('createSystemCapabilitySource', () => {
       'ask_user_question',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',
@@ -149,6 +150,12 @@ describe('createSystemCapabilitySource', () => {
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
       autoApprovalEligible: true,
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'download_file')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'write',
       deferred: true,
     });
   });
@@ -449,6 +456,7 @@ describe('createSystemCapabilitySource', () => {
       'calendar_list_events',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',

@@ -390,6 +390,7 @@
   "chat.builtinTool.code.runJs": "執行 JavaScript",
   "chat.builtinTool.file.characters": "字元",
   "chat.builtinTool.file.created": "檔案已創建",
+  "chat.builtinTool.file.download": "下載檔案",
   "chat.builtinTool.file.edit": "編輯檔案",
   "chat.builtinTool.file.edited": "檔案已編輯",
   "chat.builtinTool.file.filename": "檔案",

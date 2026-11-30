@@ -274,6 +274,25 @@ describe('filePreviewStorage', () => {
       expect(testState.files.has(sourceUri)).toBe(false);
     });
 
+    it('discards an unreadable downloaded image before reporting a usable entry', async () => {
+      const error = new Error('Image cannot be decoded');
+      jest.mocked(Image.loadAsync).mockRejectedValueOnce(error);
+      jest.mocked(createInternalEntry).mockResolvedValueOnce(entry);
+
+      await expect(
+        createInternalEntryWithPreview(entries, {
+          data: Uint8Array.of(0xff, 0xd8, 0xff),
+          mediaType: entry.mediaType,
+          name: entry.filename,
+          provenance: 'imported',
+          source: 'bytes',
+        }),
+      ).rejects.toBe(error);
+
+      expect(entries.delete).toHaveBeenCalledWith(entry.id);
+      expect(testState.files.has(sourceUri)).toBe(false);
+    });
+
     it('keeps the original when the renderer can display it despite the thumbnail failure', async () => {
       const release = jest.fn();
       jest.mocked(Image.loadAsync).mockResolvedValueOnce({ release } as never);

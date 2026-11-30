@@ -51,6 +51,7 @@ export type CreateInternalEntryInput = FilePlacement &
         name?: string;
         source: 'base64';
       }
+    | { data: Uint8Array; mediaType: string; name: string; source: 'bytes' }
     | {
         /** UTF-8 text written verbatim. */
         data: string;
