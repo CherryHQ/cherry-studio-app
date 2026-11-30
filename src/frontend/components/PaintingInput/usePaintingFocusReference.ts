@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
 import type { FileEntryId } from '@/shared/data/types/file';
 
-import { createPaintingOutputAttachmentDraft } from '../utils/paintingOutputAttachment';
+import { createPaintingOutputAttachmentDraft } from './paintingOutputAttachment';
 
 const focusReferencePrefix = 'painting-focus:';
 

@@ -1,20 +1,20 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import {
   ModelPullError,
+  type ModelPullPreview,
   ModelPullTimeoutError,
   ProviderSetupError,
   type ProviderConfigurationIssue,
 } from '@/shared/contracts';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
-import type { ProviderModelPullPreview } from '../utils/providerModelPullPreview';
-import { refreshProviderModelQueries } from '../utils/refreshProviderModelQueries';
+import { refreshProviderModelQueries } from './refreshProviderModelQueries';
 
 export type ProviderModelPullLoadResult =
   | 'empty'
@@ -25,12 +25,19 @@ export type ProviderModelPullLoadResult =
   | ModelPullError['reason']
   | ProviderConfigurationIssue;
 
-export function useProviderModelPull({ providerId }: { providerId: string }) {
+export function useProviderModelPull({
+  providerId,
+  preload = false,
+}: {
+  providerId: string;
+  preload?: boolean;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const models = useBackendModule('models');
   const queryClient = useQueryClient();
-  const [preview, setPreview] = useState<ProviderModelPullPreview | null>(null);
+  const [preview, setPreview] = useState<ModelPullPreview | null>(null);
+  const [syncLoadResult, setSyncLoadResult] = useState<ProviderModelPullLoadResult>();
   const {
     isRunning: isPreviewLoading,
     run,
@@ -60,6 +67,20 @@ export function useProviderModelPull({ providerId }: { providerId: string }) {
     return 'failed';
   }, [models, providerId, run]);
 
+  const loadSyncPreview = useCallback(() => {
+    setSyncLoadResult(undefined);
+    void loadPullPreview().then((result) => {
+      if (result !== 'cancelled') setSyncLoadResult(result);
+    });
+  }, [loadPullPreview]);
+  useEffect(() => {
+    if (!preload) return;
+    void loadPullPreview().then((result) => {
+      if (result !== 'cancelled') setSyncLoadResult(result);
+    });
+    return cancelPull;
+  }, [cancelPull, loadPullPreview, preload]);
+
   const applyModelChange = useCallback(
     async ({ toAdd = [], toRemove = [] }: { toAdd?: Model[]; toRemove?: UniqueModelId[] }) => {
       if (toAdd.length === 0 && toRemove.length === 0) return false;
@@ -84,5 +105,13 @@ export function useProviderModelPull({ providerId }: { providerId: string }) {
     [models, providerId, queryClient, t, toast],
   );
 
-  return { applyModelChange, cancelPull, isPreviewLoading, loadPullPreview, preview };
+  return {
+    applyModelChange,
+    cancelPull,
+    isPreviewLoading,
+    loadPullPreview,
+    loadSyncPreview,
+    preview,
+    syncLoadResult,
+  };
 }
