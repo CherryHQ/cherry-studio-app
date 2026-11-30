@@ -248,7 +248,13 @@ describe('model picker data helpers', () => {
 
   test('builds list items up to the visible limit without a trailing empty group', () => {
     const groups = buildModelPickerGroups({ models, providers, searchText: '' });
-    const listItems = buildModelPickerListItems(groups, 3);
+    const listItems = buildModelPickerListItems(
+      groups.map((group) => ({
+        ...group,
+        items: group.items.map((item) => ({ key: item.key, name: item.model.name })),
+      })),
+      { limit: 3 },
+    );
 
     expect(listItems.map((item) => item.key)).toEqual([
       'header:provider:openai',

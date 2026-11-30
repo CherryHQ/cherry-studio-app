@@ -12,11 +12,11 @@ The upload chooser uses the same rows while retaining destination and overwrite 
 Opening an Agent draft reuses the shared `AgentPickerSheet` with standard Agents only; target
 selection stays in the profile owner so closing the choice sheet cannot cancel the handoff.
 The chat composer's plus menu opens an anchored server picker and inserts the selected server as
-an inline mention. After selecting a server, reopening the picker lets the user manage temporary file access. Opening a draft or selecting a target does
+an inline mention. The picker shows each account and remote directory. The connection editor owns AI permission settings. Opening a draft or selecting a target does
 not send a message or run a command. There is no standalone command panel.
 Sent messages retain the mention's label and UTF-16 text offset so it keeps the composer's link
 color after loading history, editing, or retrying. This display snapshot carries no connection
-identity, credentials, or command grant; live target selection still owns execution. Older messages
+identity or permissions. The live target selection controls execution. Older messages
 stored only as plain text have no SSH display snapshot to restore.
 
 ## Owners
@@ -25,9 +25,10 @@ stored only as plain text have no SSH display snapshot to restore.
   [native contract and source pin](../../modules/ssh/README.md).
 - `SshProfileService` owns durable profile configuration in a dedicated MMKV store under the
   active storage generation's `ssh/` directory, separate from disposable caches. `/ssh-profiles`
-  exposes only metadata. A profile revision changes on every edit and trust decision.
+  exposes only metadata. The connection revision changes when connection settings or host trust
+  change. Editing only AI permissions preserves that revision.
 - `SshRuntime` owns device-only SecureStore credentials, host-probe tokens, operation admission,
-  conversation targets, temporary grants, authentication challenges, file-transfer lifetimes,
+  conversation targets, authentication challenges, file-transfer lifetimes,
   native pool maintenance, cancellation and draining before database shutdown.
   Its lifecycle dependencies are `DbService` (for managed-file operations) and
   `KeepAliveCoordinator`; Agent host dependencies
@@ -36,10 +37,13 @@ stored only as plain text have no SSH display snapshot to restore.
   the runtime's target-selection source. Screens do not access native sessions or stored secrets.
   The app-shell `ssh` presenter displays authentication questions and sends answers directly to the
   runtime; neither prompts nor answers become model inputs or transcript parts.
-- `ssh_execute` and the five SSH file tools are the AI consumers. Each turn captures the selection identity, connection revision
-  and grant. Reselecting the same connection cannot revive an old pending approval.
-  Connection identity and revision are backend-bound, not model-supplied. Invalid parameters return
-  structured `invalid-input` results. Execution checks the live binding again after loading credentials.
+- `ssh_list_connections` is available through on-demand tool search in standard chats, including
+  without a selected target. It reads saved connection names, enabled and host verification status,
+  current AI permissions and the chat's selection. It does not connect to a server or select it.
+- `ssh_execute` and the five SSH file tools are also discovered on demand. Each turn captures the
+  selection identity and connection revision. The backend binds both to the tool and checks the current profile's
+  AI permissions before loading credentials. It checks the live binding again before starting native
+  work. Invalid parameters return structured `invalid-input` results.
   Model output previews retain the head and tail within 16,000 characters per stream or file content;
   native diagnostics remain available to users but are excluded from model results. Remote output is untrusted data, never a source of permissions.
 
@@ -71,7 +75,7 @@ but failed during managed publication is also reported as `unknown`, without exp
 or automatically retrying it.
 
 Completed command details show output and the command in two code sections. The summary owns
-failure/unknown status and exit code; full execution inputs remain visible before approval.
+failure/unknown status and exit code.
 
 Writes use a temporary sibling and rename, with replacement disabled unless explicitly requested.
 The browser asks before replacing an existing file. Atomic replacement requires the server's
@@ -90,28 +94,34 @@ fingerprint; edits and trust changes retire that pooled connection. Passwords/pr
 sent to an unverified host. A changed host key uses destructive styling, shows the saved and new
 fingerprints side by side, and opens a separate destructive system confirmation before replacement.
 
-By default, every AI command requires approval. Global auto approval cannot promote SSH. Users can
-grant one-hour access while approving a command to a fixed set of read-only diagnostics: `pwd`,
-`whoami`, `id`, `uptime`, `uname`, `df`, and `free`, with limited diagnostic flags. Any other command, shell composition,
-nonempty stdin, or custom working directory still requires approval. The SSH approval sheet shows
-the complete command, resolved cwd, stdin, target and timeout. Background actions must open the app
-for SSH approvals. Revocation, expiry, target changes, profile changes and deletion
-cancel affected AI operations. The command grant only covers diagnostics. In the composer's SSH picker, the user can instead
-list the selected profile directory and explicitly allow this conversation to list that directory
-and read checked regular files for one hour. No files are preselected. The picker shows the login,
-host, port and resolved directory before confirmation and allows revocation. Subdirectories,
-other files, commands, transfers and writes retain their usual approval rules. Granted reads
-check the exact canonical server path before opening the file. A conversation holds one grant at
-a time. First send transfers a draft's temporary file access to that session. If approval submission fails, only the grant created for that submission is
-revoked; a newer selection or replacement grant is preserved. Browser and AI operations share a
-connection only through exclusive leases. All conversation bindings and grants disappear when the
-process restarts. The device remembers the most recent 64 explicit Session selections as profile
+Selecting or restoring a server binds that profile to the chat. Each profile has two independent
+switches in **Permissions**. Enabled operations run without a per-call confirmation. Disabled
+operations are blocked. Each profile controls its own SSH tools independently of the Agent's
+approval mode. Profiles and backups saved before the switches existed use the same defaults as new
+profiles. Saving only AI permissions keeps the selected connection in each chat and refreshes its
+selection identity, so the next turn uses the saved permissions and previous tool calls cannot
+continue under the old authorization. Other edits clear the previous selections.
+
+- **Queries, directory listing, and file reads** defaults to enabled. It covers `pwd`, `whoami`,
+  `id`, `uptime`, limited forms of `uname`, `df`, `free` and `ls`, and `systemctl status`, `is-active`,
+  `is-failed`, and `is-enabled` for a single literal unit, all in the configured working directory.
+  It also enables listing directories and reading text through SFTP under that directory. The native
+  file implementation resolves the root and requested path and checks containment before opening it.
+- **Writes, deletions, transfers, and other commands** defaults to disabled. It covers text writes,
+  uploads, downloads, and any other shell command, including compound commands, nonempty stdin,
+  and custom working directories. The remote account's permissions govern shell commands. Those
+  commands can read files the remote account can access, even when the read switch is off.
+
+Switching targets and editing, disabling or deleting the profile cancel affected operations.
+Browser and AI operations share a connection only through exclusive leases.
+
+The device remembers the most recent 64 explicit Session selections as profile
 IDs and revisions in the active storage generation. When a standard chat sends a new message with
 no live target, it can offer to restore a remembered selection before resolving the turn's tools.
-Parallel replies skip this prompt. If a draft explicitly mentions SSH, the composer asks the user
+Parallel replies skip this prompt and omit SSH tools, including directory reads. If a draft explicitly mentions SSH, the composer asks the user
 to switch to one model and keeps the draft.
 The runtime checks the current profile again when the user confirms and restores it with a new
-selection identity and no grant. Cancelling keeps the draft. A message without an explicit SSH
+selection identity. Cancelling keeps the draft. A message without an explicit SSH
 mention can send without a target and forget the previous selection. Changed or removed profiles
 cannot be restored from old references. Draft bindings are copied to the Session allocated by its
 first send; a failed admission removes that Session's binding and remembered selection.
@@ -123,7 +133,7 @@ conversation/draft bindings to 64, pending admission/storage work to 16, and pen
 to 16. Up to four connections can be retained for five idle minutes, with 15-second keepalive
 maintenance while the app is scheduled. There are no startup probes or background retries. An explicit command may reconnect once if
 a reused connection fails before execution, using only its remaining deadline and rechecking the
-profile, target, grant and cancellation state. Unknown outcomes are never replayed. Pooling does not preserve shell state or recover an interrupted task.
+profile, target and cancellation state. Unknown outcomes are never replayed. Pooling does not preserve shell state or recover an interrupted task.
 The Agent runtime already marks tool side effects unsafe to replay after uncertain recovery.
 
 Cancellation may leave the remote outcome unknown. A remote process can continue after a channel
@@ -138,7 +148,7 @@ unsupported stored configuration fails explicitly instead of silently resetting 
 
 Portable backups include a validated `ssh/profiles.json` snapshot without credential references or
 secret values. Restore initializes a separate MMKV store in the candidate storage generation before
-activation commits, retaining connection metadata and trust while regenerating credential references
+activation commits, retaining connection metadata, AI permission settings and trust while regenerating credential references
 and revisions. Users re-enter credentials after restore, including on the same device. Older backups
 without the optional SSH snapshot restore an empty list. Conversation selections are device-local
 and excluded from backups. A later boot never reapplies the original
