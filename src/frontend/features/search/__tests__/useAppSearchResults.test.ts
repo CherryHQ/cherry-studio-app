@@ -8,7 +8,7 @@ import { useAppSearchResults } from '../useAppSearchResults';
 type Request = AppSearchRequest<unknown, unknown, unknown>;
 
 describe('search route requests', () => {
-  let renderer: ReactTestRenderer;
+  let renderer: ReactTestRenderer | undefined;
   let observed: ReturnType<typeof useAppSearchResults>;
   const search = jest.fn();
 
@@ -117,6 +117,22 @@ describe('search route requests', () => {
     await act(async () => observed.loadMore('messages'));
     expect(observed.groups[0].nextCursor).toBe('next');
     expect(observed.loadingGroupKey).toBeUndefined();
+  });
+
+  test('aborts an in-flight continuation when the search route leaves', async () => {
+    search.mockResolvedValueOnce({
+      groups: [{ key: 'messages', items: ['initial'], nextCursor: 'next' }],
+    });
+    await render();
+    await act(async () => observed.changeQuery('plan'));
+    const pending = deferred<AppSearchPage<unknown>>();
+    search.mockReturnValueOnce(pending.promise);
+    await act(async () => observed.loadMore('messages'));
+
+    await act(async () => renderer?.unmount());
+    renderer = undefined;
+    expect(search.mock.calls[1][0].signal.aborted).toBe(true);
+    await act(async () => pending.resolve({ groups: [] }));
   });
 });
 
