@@ -339,6 +339,8 @@ describe('turn preparation', () => {
       });
       harness.getSystemTools.mockResolvedValueOnce([
         { ...tool('builtin_read', 'auto'), effect: 'read' },
+        { ...tool('ssh_read_file', 'auto'), effect: 'read' },
+        { ...tool('ssh_list_files', 'auto'), effect: 'read' },
         { ...tool('builtin_gated_read', 'ask'), effect: 'read', autoApprovalEligible: false },
         { ...tool('builtin_write', 'auto'), effect: 'write' },
       ]);
