@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { prepareImageExport } from '@/frontend/appShell/fileExport';
-import { registerShareCleanup, retainShareOperation } from '@/frontend/appShell/sharing';
 import { useHtmlCapture } from '@/frontend/components/HtmlCapture';
 import { useBackendModule } from '@/frontend/data';
 import { readPngDimensions } from '@/frontend/utils/capturePng';
@@ -14,6 +13,7 @@ import {
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { ExportWatermark } from '@/shared/contracts/fileExport';
 
+import { registerShareCleanup, retainShareOperation } from '../../shareRequest';
 import { htmlConversionCaptureSource } from '../utils/htmlConversionCaptureSource';
 
 export function useHtmlConversion(requestId: string) {

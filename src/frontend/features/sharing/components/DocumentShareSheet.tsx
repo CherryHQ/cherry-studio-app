@@ -10,15 +10,17 @@ import {
   useSaveImagesToPhotos,
 } from '@/frontend/appShell/fileExport';
 import { getShareRequest, retainShareOperation } from '@/frontend/appShell/sharing';
+import {
+  DocumentPagePreview,
+  useDocumentExportHtmlCapture,
+  useDocumentExportPreview,
+} from '@/frontend/appShell/sharing/preview';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { ExportFormat, ExportPresentation } from '@/shared/contracts/documentExport';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
-import { useDocumentExportHtmlCapture } from '../hooks/useDocumentExportHtmlCapture';
-import { useDocumentExportPreview } from '../hooks/useDocumentExportPreview';
 import { useExportPresentation } from '../hooks/useExportPresentation';
 import { DocumentFilePreview } from './DocumentFilePreview';
-import { DocumentPagePreview } from './DocumentPagePreview';
 import { ShareFormatTabs } from './ShareFormatTabs';
 import { ShareSheet } from './ShareSheet';
 

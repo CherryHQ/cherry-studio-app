@@ -29,7 +29,7 @@ let mockFailCapture: (error: unknown) => void;
 jest.mock('@/frontend/appShell/fileExport', () => ({
   prepareImageExport: (...args: unknown[]) => mockPrepareImage(...args),
 }));
-jest.mock('@/frontend/appShell/sharing', () => ({
+jest.mock('../../../shareRequest', () => ({
   registerShareCleanup: (_id: string, cleanup: () => Promise<unknown>) =>
     mockCleanups.push(cleanup),
   retainShareOperation: (_id: string, operation: Promise<unknown>) => operation,
