@@ -19,6 +19,13 @@ cd cherry-studio-app
 pnpm install
 ```
 
+The install stores a native copy of `prek` in Git's common directory, so removing the worktree
+that installed the hooks leaves them usable. Older branches that run `prek install` can overwrite
+the shared hooks. Bring the installer change into long-lived branches. For a one-off install on
+an older branch, set `PREK_BINARY` for that command to the absolute `PREK` path shown in the
+updated repository's generated `pre-commit` hook. If an older installer already overwrote the
+hooks, run `pnpm run prepare` in an updated checkout with dependencies installed to restore them.
+
 ## Dependencies
 
 Installs never write patched or built package output back into the shared pnpm store
@@ -50,7 +57,7 @@ clean install.
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 87
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 88
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -66,6 +73,7 @@ block leaves when upstream ships an equivalent.
 | Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
 | Signed YAML scanner failure status after grammar restoration | Bug fix | #1586 | Tree-sitter YAML 0.7.1 returns `-1` through plain `char` | Upstream preserves signed failure statuses on unsigned-char targets |
 | Atomic link overlap replacement | Bug fix | #1402 | Not upstream | Upstream replaces overlapping atomic links |
+| iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.1.1 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
 | Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.1.1 | Upstream emits escaped Markdown link labels without changing literal prose |
 | iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.1.1 | Upstream fits nested display math |
 | Android 8.1 table and math accessibility | Bug fix | #1466 | Not fixed in 1.1.1 | Upstream supports API 27 accessibility |
