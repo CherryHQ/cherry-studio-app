@@ -807,7 +807,7 @@ function TextChatInput({
             <Text className="font-mono text-sm text-foreground">
               {formatSshTarget(restoreSshTarget.profile, t)}
             </Text>
-            <Text className="text-sm text-muted-foreground">{t('ssh.readAccess')}</Text>
+            <Text className="text-sm text-muted-foreground">{t('ssh.permissions.chatNotice')}</Text>
           </View>
           <View className="gap-2">
             <Button onPress={() => restoreSshTarget.decide('restore')}>

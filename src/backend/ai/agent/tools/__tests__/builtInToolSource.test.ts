@@ -173,7 +173,7 @@ describe('createSystemCapabilitySource', () => {
       });
   });
 
-  test('exposes SSH only for a selected target and auto-approves only scoped reads and status queries', async () => {
+  test('exposes only the SSH tools enabled on the selected connection, without approvals', async () => {
     let target: SshTarget | null = null;
     const ssh: NonNullable<SystemCapabilityServices['ssh']> = {
       isAvailable: () => true,
@@ -198,45 +198,31 @@ describe('createSystemCapabilitySource', () => {
         fingerprint: 'SHA256:key',
         isEnabled: true,
         remoteDirectory: '/srv/project',
-        autoApprove: { statusQueries: true, fileReads: true },
+        aiPermissions: { read: true, writeAndExecute: false },
       },
     };
-    const tools = (await resolve({}, options)).filter((tool) =>
-      tool.providerName.startsWith('ssh_'),
-    );
-    expect(Object.fromEntries(tools.map((tool) => [tool.providerName, tool.approval]))).toEqual({
-      ssh_execute: 'auto',
-      ssh_list_files: 'auto',
-      ssh_read_file: 'auto',
-      ssh_write_file: 'ask',
-      ssh_upload_file: 'ask',
-      ssh_download_file: 'ask',
-    });
-    for (const tool of tools)
-      expect(tool).toMatchObject({
-        executionSettingsKey: target.selectionId,
-        autoApprovalEligible: false,
-      });
-    const command = tools.find((tool) => tool.providerName === 'ssh_execute')!;
-    expect(command.requiresApproval!({ command: 'uptime' })).toBe(false);
-    expect(command.requiresApproval!({ command: 'systemctl restart api' })).toBe(true);
-    for (const statusQueries of [false, true]) {
-      for (const fileReads of [false, true]) {
+    for (const read of [false, true]) {
+      for (const writeAndExecute of [false, true]) {
         target = {
           ...target,
-          profile: { ...target.profile, autoApprove: { statusQueries, fileReads } },
+          profile: { ...target.profile, aiPermissions: { read, writeAndExecute } },
         };
-        const selected = await resolve({}, options);
-        const asks = (name: string, input: Record<string, string>) => {
-          const tool = selected.find((item) => item.providerName === name)!;
-          return tool.approval === 'ask' || Boolean(tool.requiresApproval?.(input));
-        };
-        expect(asks('ssh_execute', { command: 'df -h' })).toBe(!statusQueries);
-        expect(asks('ssh_execute', { command: 'ls -la' })).toBe(!fileReads);
-        expect(asks('ssh_list_files', { path: '.' })).toBe(!fileReads);
-        expect(asks('ssh_read_file', { path: 'logs/app.log' })).toBe(!fileReads);
-        expect(asks('ssh_execute', { command: 'systemctl restart api' })).toBe(true);
-        expect(asks('ssh_write_file', { path: 'app.conf' })).toBe(true);
+        const tools = (await resolve({}, options)).filter((tool) =>
+          tool.providerName.startsWith('ssh_'),
+        );
+        expect(tools.map((tool) => tool.providerName)).toEqual([
+          ...(read || writeAndExecute ? ['ssh_execute'] : []),
+          ...(read ? ['ssh_list_files', 'ssh_read_file'] : []),
+          ...(writeAndExecute ? ['ssh_write_file', 'ssh_download_file', 'ssh_upload_file'] : []),
+        ]);
+        for (const tool of tools) {
+          expect(tool).toMatchObject({
+            approval: 'auto',
+            executionSettingsKey: target.selectionId,
+            autoApprovalEligible: false,
+          });
+          expect(tool.requiresApproval).toBeUndefined();
+        }
       }
     }
     expect(capabilityIds(await resolve({}, { ssh }))).not.toContain('ssh_execute');

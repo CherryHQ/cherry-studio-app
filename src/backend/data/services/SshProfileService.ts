@@ -74,7 +74,7 @@ export function toSshProfile(row: SshProfileRecord): SshProfile {
     authMethod,
     fingerprint,
     remoteDirectory,
-    autoApprove,
+    aiPermissions,
     isEnabled,
   } = row;
   return {
@@ -87,7 +87,7 @@ export function toSshProfile(row: SshProfileRecord): SshProfile {
     authMethod,
     fingerprint,
     remoteDirectory,
-    autoApprove,
+    aiPermissions,
     isEnabled,
   };
 }

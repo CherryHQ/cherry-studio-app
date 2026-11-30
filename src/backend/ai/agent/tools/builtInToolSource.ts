@@ -238,7 +238,10 @@ export function createSystemCapabilitySource(
       }
       if (sessionId && services.ssh?.isAvailable()) {
         const target = await services.ssh.resolveAgentTarget(sessionId);
-        if (target) {
+        if (
+          target &&
+          (target.profile.aiPermissions.read || target.profile.aiPermissions.writeAndExecute)
+        ) {
           for (const tool of [
             createSshTool(services.ssh, sessionId, target),
             ...createSshFileTools(services.ssh, sessionId, target, fileAccess),

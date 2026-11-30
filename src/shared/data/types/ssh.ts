@@ -5,12 +5,12 @@ const text = (max: number) =>
     .string()
     .max(max)
     .refine((value) => !value.includes('\0'));
-export const DEFAULT_SSH_AUTO_APPROVE = { statusQueries: true, fileReads: true };
-const SshAutoApproveSchema = z.strictObject({ statusQueries: z.boolean(), fileReads: z.boolean() });
+export const DEFAULT_SSH_AI_PERMISSIONS = { read: true, writeAndExecute: false };
+const SshAiPermissionsSchema = z.strictObject({ read: z.boolean(), writeAndExecute: z.boolean() });
 
 export const SshProfileFieldsSchema = z.object({
   isEnabled: z.boolean().default(true),
-  autoApprove: SshAutoApproveSchema.default(DEFAULT_SSH_AUTO_APPROVE),
+  aiPermissions: SshAiPermissionsSchema.default(DEFAULT_SSH_AI_PERMISSIONS),
   name: text(100).trim().min(1),
   host: text(253)
     .trim()
@@ -49,7 +49,7 @@ export const SshCredentialSchema = z.discriminatedUnion('authMethod', [
 ]);
 export type SshCredential = z.infer<typeof SshCredentialSchema>;
 export const SaveSshProfileSchema = z.object({
-  profile: SshProfileFieldsSchema.extend({ autoApprove: SshAutoApproveSchema.optional() }),
+  profile: SshProfileFieldsSchema.extend({ aiPermissions: SshAiPermissionsSchema.optional() }),
   previous: SshReferenceSchema.optional(),
   credential: SshCredentialSchema.optional(),
 });
@@ -110,6 +110,7 @@ export type SshDiagnostics = {
 };
 
 export const SshErrorCodeSchema = z.enum([
+  'ai-permission',
   'disabled',
   'unavailable',
   'invalid-input',

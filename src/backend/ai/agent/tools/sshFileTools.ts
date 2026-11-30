@@ -75,24 +75,24 @@ export function createSshFileTools(
       schema: uploadSchema,
     },
   ] as const;
-  return definitions.map(
+  const enabledDefinitions = definitions.filter(({ operation }) =>
+    operation === 'list' || operation === 'read'
+      ? profile.aiPermissions.read
+      : profile.aiPermissions.writeAndExecute,
+  );
+  return enabledDefinitions.map(
     ({ name, operation, description, schema }): RuntimeTool => ({
       ref: { source: 'builtin', capabilityId: name },
       providerName: name,
       displayName: `SSH · ${destination}`,
       description,
       inputSchema: toRuntimeInputSchema(schema),
-      inputPreview: { nameField: 'target', textField: operation === 'write' ? 'content' : 'path' },
-      approval: operation === 'list' || operation === 'read' ? 'auto' : 'ask',
-      requiresApproval: () =>
-        !profile.autoApprove.fileReads || (operation !== 'list' && operation !== 'read'),
-      executionSettingsKey: target.selectionId,
-      approvalInput(input) {
-        const parsed = schema.safeParse(input);
-        return parsed.success
-          ? { ...parsed.data, target: destination, directory: profile.remoteDirectory }
-          : input;
+      inputPreview: {
+        nameField: 'target',
+        textField: operation === 'write' ? 'content' : 'path',
       },
+      approval: 'auto',
+      executionSettingsKey: target.selectionId,
       autoApprovalEligible: false,
       effect: operation === 'list' || operation === 'read' ? 'read' : 'write',
       failureGroup: `ssh:${profile.id}`,

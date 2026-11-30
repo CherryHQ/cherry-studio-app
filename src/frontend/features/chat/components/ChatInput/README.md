@@ -108,8 +108,8 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   covering sheet uses the tools menu's input-replacement path and only selects saved servers, inserting an inline
   mention without sending a message or executing a command. Saved connections, trust, credentials
   and the remote file browser belong to Plugins > SSH. The picker identifies the target account and
-  directory and discloses model access to that directory. The selected SSH profile controls whether
-  status queries and file reads need approval.
+  directory and explains that the selected SSH profile controls which operations the model may
+  execute directly.
 - Sidebar → Skills → More → Add in Chat opens a fresh draft with a built-in `find-skills` inline
   reference, using the same rich editor presentation as plugin references. Deleting it cancels the
   installation intent. The shared chat composer handoff seeds the draft. The user supplies a task or

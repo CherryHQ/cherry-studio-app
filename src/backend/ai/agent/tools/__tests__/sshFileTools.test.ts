@@ -17,7 +17,7 @@ const profile = {
   fingerprint: 'SHA256:key',
   isEnabled: true,
   remoteDirectory: '/srv/project',
-  autoApprove: { statusQueries: true, fileReads: true },
+  aiPermissions: { read: true, writeAndExecute: true },
 };
 const target: SshTarget = {
   profile,
@@ -150,16 +150,3 @@ test.each(['ssh_read_file', 'ssh_list_files'])(
     expect(ssh.filesForAgent).toHaveBeenCalledTimes(1);
   },
 );
-
-test('discloses the destination, replacement flag and proposed contents before a write', () => {
-  const write = tool('ssh_write_file');
-  expect(
-    write.approvalInput!({ path: 'app.conf', content: 'enabled=true', overwrite: true }),
-  ).toEqual({
-    target: 'user@server.example:22',
-    directory: '/srv/project',
-    path: 'app.conf',
-    content: 'enabled=true',
-    overwrite: true,
-  });
-});

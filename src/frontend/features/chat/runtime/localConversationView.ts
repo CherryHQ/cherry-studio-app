@@ -218,8 +218,6 @@ export function createLocalConversationProjector(input: {
       const turn = state.activeTurn;
       const interactions: ConversationInteraction[] = state.pendingApprovals.map((approval) => {
         const inputKey = JSON.stringify(approval.input);
-        const sshCommand =
-          approval.toolRef.source === 'builtin' && approval.toolRef.capabilityId === 'ssh_execute';
         const isHealth = isHealthToolRef(approval.toolRef);
         const inference = isHealth
           ? state.liveMessages.find(
@@ -234,7 +232,6 @@ export function createLocalConversationProjector(input: {
           toolName:
             approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
           state: 'pending',
-          sshCommand,
           ...(isHealth
             ? {
                 healthDataSharing: {

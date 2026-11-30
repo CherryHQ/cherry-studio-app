@@ -20,7 +20,7 @@ export function SshAgentPicker({
   const available = agents.agents.filter((agent) => agent.mode === 'standard');
   return (
     <AgentPickerSheet
-      description={`${formatSshTarget(profile, t)}\n${t('ssh.readAccess')}`}
+      description={`${formatSshTarget(profile, t)}\n${t('ssh.permissions.chatNotice')}`}
       catalog={{
         items: available.map((agent) => ({
           ...agent,

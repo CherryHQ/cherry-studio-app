@@ -43,7 +43,6 @@ export function ConversationApprovals({ snapshot }: { snapshot: ConversationSnap
                 approvalId: interaction.id,
                 displayName: interaction.title,
                 toolName: interaction.toolName,
-                sshCommand: interaction.sshCommand,
                 input: input.data?.kind === 'json' ? input.data.value : undefined,
               },
             ]

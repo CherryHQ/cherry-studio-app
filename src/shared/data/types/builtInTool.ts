@@ -151,12 +151,15 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_write_file', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_download_file', 'ask', {
+  describe('ssh_write_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_upload_file', 'ask', {
+  describe('ssh_download_file', 'auto', {
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
+  describe('ssh_upload_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),

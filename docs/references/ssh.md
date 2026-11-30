@@ -36,9 +36,10 @@ stored only as plain text have no SSH display snapshot to restore.
   the runtime's target-selection source. Screens do not access native sessions or stored secrets.
   The app-shell `ssh` presenter displays authentication questions and sends answers directly to the
   runtime; neither prompts nor answers become model inputs or transcript parts.
-- `ssh_execute` and the five SSH file tools are the AI consumers. Each turn captures the selection identity and connection revision. Reselecting the same connection cannot revive an old pending approval.
-  Connection identity and revision are backend-bound, not model-supplied. Invalid parameters return
-  structured `invalid-input` results. Execution checks the live binding again after loading credentials.
+- `ssh_execute` and the five SSH file tools are the AI consumers. Each turn captures the selection
+  identity and connection revision. The backend binds both to the tool and checks the current profile's
+  AI permissions before loading credentials. It checks the live binding again before starting native
+  work. Invalid parameters return structured `invalid-input` results.
   Model output previews retain the head and tail within 16,000 characters per stream or file content;
   native diagnostics remain available to users but are excluded from model results. Remote output is untrusted data, never a source of permissions.
 
@@ -70,7 +71,7 @@ but failed during managed publication is also reported as `unknown`, without exp
 or automatically retrying it.
 
 Completed command details show output and the command in two code sections. The summary owns
-failure/unknown status and exit code; full execution inputs remain visible before approval.
+failure/unknown status and exit code.
 
 Writes use a temporary sibling and rename, with replacement disabled unless explicitly requested.
 The browser asks before replacing an existing file. Atomic replacement requires the server's
@@ -90,25 +91,23 @@ sent to an unverified host. A changed host key uses destructive styling, shows t
 fingerprints side by side, and opens a separate destructive system confirmation before replacement.
 
 Selecting or restoring a server binds that profile to the chat. Each profile has two independent
-auto-approval switches in **AI permissions**. Both default to enabled, including for profiles and
-portable backups saved before the switches existed. Disabling a switch makes each operation in
-that category ask for confirmation. Saving any profile edit changes its revision and clears the
-previous selection in all chats.
+switches in **AI permissions**. Enabled operations run without a per-call confirmation. Disabled
+operations are blocked. Each profile controls its own SSH tools independently of the Agent's
+approval mode. Profiles and backups saved before the switches existed use the same defaults as new
+profiles. Saving a profile edit changes its revision and clears the previous selection in all chats.
 
-- **Server status** covers `pwd`, `whoami`, `id`, `uptime`, and limited forms of `uname`, `df`,
-  and `free` in the configured working directory. It also covers `systemctl status`, `is-active`,
-  `is-failed`, and `is-enabled` for a single literal unit.
-- **Directory listing and text reads** covers the SSH file tools under the configured directory
-  and limited forms of `ls` in that directory. The native file implementation resolves the root
-  and requested path on the server and checks containment before opening it.
-
-Other shell commands, compound commands, nonempty stdin, and custom working
-directories require approval for each invocation. The sheet shows the full command, target,
-directory, stdin and timeout. Writes and transfers also require approval, including downloads
-that create a managed local file. Global auto approval preserves these decisions.
+- **Queries, directory listing, and file reads** defaults to enabled. It covers `pwd`, `whoami`,
+  `id`, `uptime`, limited forms of `uname`, `df`, `free` and `ls`, and `systemctl status`, `is-active`,
+  `is-failed`, and `is-enabled` for a single literal unit, all in the configured working directory.
+  It also enables listing directories and reading text through SFTP under that directory. The native
+  file implementation resolves the root and requested path and checks containment before opening it.
+- **Writes, deletions, transfers, and other commands** defaults to disabled. It covers text writes,
+  uploads, downloads, and any other shell command, including compound commands, nonempty stdin,
+  and custom working directories. The remote account's permissions govern shell commands. Those
+  commands can read files the remote account can access, even when the read switch is off.
 
 Switching targets and editing, disabling or deleting the profile retire
-the affected selection and cancel its operations. SSH approvals stay bound to that selection.
+the affected selection and cancel its operations.
 Browser and AI operations share a connection only through exclusive leases.
 
 The device remembers the most recent 64 explicit Session selections as profile

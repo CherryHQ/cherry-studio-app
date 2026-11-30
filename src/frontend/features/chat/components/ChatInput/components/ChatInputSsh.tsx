@@ -129,7 +129,9 @@ export function ChatInputSshSheet({
         </View>
       ) : null}
       {profiles.data?.length ? (
-        <Text className="px-3 py-2 text-sm text-muted-foreground">{t('ssh.readAccess')}</Text>
+        <Text className="px-3 py-2 text-sm text-muted-foreground">
+          {t('ssh.permissions.chatNotice')}
+        </Text>
       ) : null}
       {profiles.data?.map((profile, index) => {
         const selected = target?.profile.id === profile.id;

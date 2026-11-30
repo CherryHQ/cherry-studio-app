@@ -19,7 +19,6 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/frontend/components/MessageDetail', () => {
   const { Text: MockText } = jest.requireActual('react-native');
   return {
-    MessageDetailText: ({ value }: { value: string }) => <MockText>{value}</MockText>,
     MessageDetailValue: ({ value }: { value: unknown }) => (
       <MockText>{value === undefined ? null : JSON.stringify(value)}</MockText>
     ),
@@ -173,25 +172,6 @@ describe('ToolApprovalSheet', () => {
 
     await act(async () => button.props.onPress());
   }
-
-  test.each([true, false])(
-    'reviews the exact SSH operation before responding with approved=%s',
-    async (approved) => {
-      const command = 'systemctl restart api';
-      const { onRespond } = render({
-        approvals: [
-          makeApproval({
-            sshCommand: true,
-            input: { command, target: 'user@host', cwd: '.', stdin: '' },
-          }),
-        ],
-      });
-      expect(renderedTexts()).toContain(command);
-      expect(renderedTexts()).toContain('user@host');
-      await press(approved ? approveLabel : denyLabel);
-      expect(onRespond).toHaveBeenCalledWith({ approvalId: 'approval-1', approved });
-    },
-  );
 
   function renderedTexts(): string[] {
     return renderer.root

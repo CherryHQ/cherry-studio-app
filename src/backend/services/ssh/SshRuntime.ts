@@ -27,7 +27,7 @@ import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { SshHostProbe, SshModule } from '@/shared/contracts/ssh';
 import {
-  DEFAULT_SSH_AUTO_APPROVE,
+  DEFAULT_SSH_AI_PERMISSIONS,
   SaveSshProfileSchema,
   SshCommandInputSchema,
   SshFileRequestSchema,
@@ -105,6 +105,40 @@ type ActiveRun = {
   settled: Promise<unknown>;
 };
 type AgentAccess = { sessionId: string; target: SshTarget };
+type SshOperation = Partial<
+  Pick<
+    SshNativeOptions,
+    | 'operation'
+    | 'command'
+    | 'cwd'
+    | 'stdin'
+    | 'path'
+    | 'localPath'
+    | 'content'
+    | 'overwrite'
+    | 'timeoutMs'
+  >
+>;
+const SYSTEM_QUERY =
+  /^(?:pwd|whoami|id|uptime|uname(?: -[asnrvm]+)?|df(?: -[hkPT]+)?|free(?: -[hkmgt]+)?)$/;
+const SERVICE_QUERY =
+  /^systemctl (?:--no-pager )?(?:is-active|is-failed|is-enabled|status) [A-Za-z0-9][A-Za-z0-9_.@-]*(?: --no-pager)?$/;
+const DIRECTORY_QUERY = /^ls(?: -[alh]+)?$/;
+
+function requiredAiPermission(operation: SshOperation, remoteDirectory: string) {
+  if (operation.operation === 'list' || operation.operation === 'read') return 'read';
+  const { command, cwd = remoteDirectory, stdin } = operation;
+  if (
+    operation.operation === 'exec' &&
+    command &&
+    !stdin &&
+    cwd === remoteDirectory &&
+    (SYSTEM_QUERY.test(command) || SERVICE_QUERY.test(command) || DIRECTORY_QUERY.test(command))
+  )
+    return 'read';
+  return 'writeAndExecute';
+}
+
 const decode = (value: string) => new TextDecoder().decode(toByteArray(value));
 const poolKey = (reference: SshReference) => `${reference.id}:${reference.revision}`;
 const AuthenticationEventSchema = z.object({
@@ -295,7 +329,8 @@ export class SshRuntime extends BaseService implements SshModule {
         result = await this.profiles.save(
           {
             ...profile,
-            autoApprove: profile.autoApprove ?? old?.autoApprove ?? DEFAULT_SSH_AUTO_APPROVE,
+            aiPermissions:
+              profile.aiPermissions ?? old?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS,
             revision: randomUUID(),
             credentialReference: reference,
             fingerprint:
@@ -773,20 +808,7 @@ export class SshRuntime extends BaseService implements SshModule {
 
   private async runOperation(
     reference: SshReference,
-    operation: Partial<
-      Pick<
-        SshNativeOptions,
-        | 'operation'
-        | 'command'
-        | 'cwd'
-        | 'stdin'
-        | 'path'
-        | 'localPath'
-        | 'content'
-        | 'overwrite'
-        | 'timeoutMs'
-      >
-    >,
+    operation: SshOperation,
     signal: AbortSignal,
     onOutput?: (output: SshOutput) => void,
     agent?: AgentAccess,
@@ -802,7 +824,11 @@ export class SshRuntime extends BaseService implements SshModule {
       const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
       if (!row.isEnabled) throw new SshError('disabled');
       if (!row.fingerprint) throw new SshError('host-key');
-      if (agent) this.assertAgentTarget(agent.sessionId, agent.target);
+      if (agent) {
+        this.assertAgentTarget(agent.sessionId, agent.target);
+        if (!row.aiPermissions[requiredAiPermission(operation, row.remoteDirectory)])
+          throw new SshError('ai-permission');
+      }
       // Same-target serialization prevents concurrent AI/manual changes interleaving.
       if ([...this.active].some((run) => run.profileId === row.id)) throw new SshError('busy');
       let credential: SshCredential;

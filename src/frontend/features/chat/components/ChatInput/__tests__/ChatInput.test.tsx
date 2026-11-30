@@ -351,7 +351,7 @@ test('one SSH restore confirmation lets the original message use the selected ta
   expect(mockSend).not.toHaveBeenCalled();
   const dialog = renderer.root.findByType('Dialog' as never);
   expect(dialog.findByProps({ children: 'operator@router.local:22 · /srv/logs' })).toBeDefined();
-  expect(dialog.findByProps({ children: 'ssh.readAccess' })).toBeDefined();
+  expect(dialog.findByProps({ children: 'ssh.permissions.chatNotice' })).toBeDefined();
   expect(dialog.findAllByType('Button' as never)).toHaveLength(2);
   const confirm = dialog.findByProps({ children: 'ssh.restoreTarget.confirm' });
   await act(async () => {

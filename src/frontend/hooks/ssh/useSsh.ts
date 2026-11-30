@@ -8,6 +8,7 @@ import { useBackendModule, useQuery } from '@/frontend/data';
 import { SshError, type SshErrorCode, type SshProfile } from '@/shared/data/types/ssh';
 
 const errorKeys = {
+  'ai-permission': 'ssh.error.aiPermission',
   disabled: 'ssh.error.disabled',
   unavailable: 'ssh.error.unavailable',
   'invalid-input': 'ssh.error.invalidInput',

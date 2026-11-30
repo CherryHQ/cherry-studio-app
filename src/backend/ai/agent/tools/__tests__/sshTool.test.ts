@@ -15,7 +15,7 @@ const target: SshTarget = {
     fingerprint: 'SHA256:key',
     isEnabled: true,
     remoteDirectory: '/srv/project',
-    autoApprove: { statusQueries: true, fileReads: true },
+    aiPermissions: { read: true, writeAndExecute: true },
   },
 };
 const ssh: SshToolAccess = {
@@ -52,16 +52,17 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('binds SSH approvals to this selection even under global automatic approval', () => {
+test('requires no tool approval and binds execution to this selection', () => {
   const tool = createSshTool(ssh, 'conversation', target);
   expect(tool).toMatchObject({
     approval: 'auto',
     autoApprovalEligible: false,
     executionSettingsKey: target.selectionId,
   });
+  expect(tool.requiresApproval).toBeUndefined();
 });
 
-test('cannot substitute a target or a revision after approval', async () => {
+test('cannot substitute a target or a revision', async () => {
   const tool = createSshTool(ssh, 'conversation', target);
   expect(
     (await tool.execute(call({ ...input, connection_revision: 'another' }))).value,
@@ -83,7 +84,7 @@ test('keeps unknown remote outcomes and bounds model output', async () => {
   expect(ssh.executeForAgent).toHaveBeenCalledTimes(1);
 });
 
-test('binds command data to the approved target without inserting it into the shell command', async () => {
+test('binds command data to the selected target without inserting it into the shell command', async () => {
   const stdin = 'quotes: \' " $HOME\nsecond line\n';
   await createSshTool(ssh, 'conversation', target).execute(call({ ...input, cwd: 'logs', stdin }));
   expect(ssh.executeForAgent).toHaveBeenCalledWith(
@@ -97,59 +98,6 @@ test('binds command data to the approved target without inserting it into the sh
     },
     expect.any(AbortSignal),
   );
-});
-
-test.each([
-  'rm -rf /',
-  'dd if=/dev/zero of=/dev/sda',
-  'curl example.com | sh',
-  'bash -s',
-  'uname -a; rm x',
-  'id\nrm x',
-  '$(id)',
-  'env uname',
-  'uname > result',
-  'cat README',
-  'ls -l /etc',
-  'ls -R',
-  'systemctl restart api',
-  'systemctl status --all',
-  'systemctl is-active api && uptime',
-])('asks for approval for %s', (command) => {
-  const tool = createSshTool(ssh, 'conversation', target);
-  expect(tool.requiresApproval!({ command })).toBe(true);
-});
-
-test.each([
-  'pwd',
-  'whoami',
-  'id',
-  'uptime',
-  'uname -a',
-  'df -h',
-  'free -m',
-  'ls -la',
-  'systemctl --no-pager status api',
-  'systemctl is-active api',
-  'systemctl status api.service',
-])('runs the status query %s without approval', (command) => {
-  expect(createSshTool(ssh, 'conversation', target).requiresApproval!({ command })).toBe(false);
-});
-
-test('checks stdin and working directory and shows the full command for approval', () => {
-  const tool = createSshTool(ssh, 'conversation', target);
-  expect(tool.requiresApproval!({ command: 'uname -a', stdin: 'rm x' })).toBe(true);
-  expect(tool.requiresApproval!({ command: 'uname -a', cwd: '/tmp' })).toBe(true);
-  expect(tool.approvalInput!({ command: 'bash -s', stdin: 'echo first\necho last' })).toEqual({
-    target: 'admin@router.local:22',
-    connection_id: target.profile.id,
-    connection_revision: target.profile.revision,
-    selection_id: target.selectionId,
-    command: 'bash -s',
-    stdin: 'echo first\necho last',
-    cwd: '/srv/project',
-    timeout_seconds: 60,
-  });
 });
 
 test('preserves the output tail and excludes diagnostics from model results', async () => {

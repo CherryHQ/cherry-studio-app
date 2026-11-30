@@ -97,8 +97,8 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-async function trusted(): Promise<SshProfile> {
-  const profile = await runtime.save(input);
+async function trusted(aiPermissions?: SshProfile['aiPermissions']): Promise<SshProfile> {
+  const profile = await runtime.save({ ...input, profile: { ...input.profile, aiPermissions } });
   const probe = await runtime.probe(profile, new AbortController().signal);
   return runtime.trust(probe.token);
 }
@@ -146,20 +146,20 @@ test('rolls back a replacement secret if the MMKV write fails', async () => {
   expect(await new SshProfileService(profileStorage).list()).toEqual([profile]);
 });
 
-test('changing read permissions invalidates active access and later edits preserve the choices', async () => {
+test('changing AI permissions invalidates active access and later edits preserve the choices', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
   const target = (await runtime.resolveAgentTarget('conversation'))!;
-  const autoApprove = { statusQueries: false, fileReads: true };
+  const aiPermissions = { read: false, writeAndExecute: true };
   const updated = await runtime.save({
-    profile: { ...input.profile, autoApprove },
+    profile: { ...input.profile, aiPermissions },
     previous: profile,
   });
   const renamed = await runtime.save({
     profile: { ...input.profile, name: 'Renamed' },
     previous: updated,
   });
-  expect(renamed.autoApprove).toEqual(autoApprove);
+  expect(renamed.aiPermissions).toEqual(aiPermissions);
   expect(runtime.getTarget('conversation')).toBeNull();
   native.run.mockClear();
   await expect(
@@ -172,6 +172,78 @@ test('changing read permissions invalidates active access and later edits preser
   ).rejects.toMatchObject({ code: 'changed' });
   expect(native.run).not.toHaveBeenCalled();
 });
+
+test.each([
+  { read: true, writeAndExecute: false },
+  { read: false, writeAndExecute: true },
+  { read: true, writeAndExecute: true },
+  { read: false, writeAndExecute: false },
+])(
+  'enforces connection AI permissions %j before reading SSH credentials',
+  async (aiPermissions) => {
+    const profile = await trusted(aiPermissions);
+    await runtime.selectTarget('conversation', profile);
+    const target = runtime.getTarget('conversation')!;
+    const signal = new AbortController().signal;
+    native.run.mockResolvedValue(outcome('completed'));
+
+    async function expectAdmission(operation: () => Promise<unknown>, isAllowed: boolean) {
+      native.run.mockClear();
+      jest.mocked(SecureStore.getItemAsync).mockClear();
+      const result = operation();
+      if (isAllowed) {
+        await result;
+        expect(native.run).toHaveBeenCalledTimes(1);
+      } else {
+        await expect(result).rejects.toMatchObject({ code: 'ai-permission' });
+        expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+        expect(native.run).not.toHaveBeenCalled();
+      }
+    }
+
+    for (const command of ['df -h', 'ls -la', 'systemctl is-active api']) {
+      await expectAdmission(
+        () => runtime.executeForAgent('conversation', target, { command }, signal),
+        aiPermissions.read,
+      );
+    }
+    for (const command of [
+      { command: 'systemctl restart api' },
+      { command: 'uptime && whoami' },
+      { command: 'uptime', cwd: '/tmp' },
+      { command: 'uptime', stdin: 'input' },
+    ]) {
+      await expectAdmission(
+        () => runtime.executeForAgent('conversation', target, command, signal),
+        aiPermissions.writeAndExecute,
+      );
+    }
+    await expectAdmission(
+      () => runtime.filesForAgent('conversation', target, { operation: 'list', path: '.' }, signal),
+      aiPermissions.read,
+    );
+    await expectAdmission(
+      () =>
+        runtime.filesForAgent(
+          'conversation',
+          target,
+          { operation: 'read', path: 'app.log' },
+          signal,
+        ),
+      aiPermissions.read,
+    );
+    await expectAdmission(
+      () =>
+        runtime.filesForAgent(
+          'conversation',
+          target,
+          { operation: 'write', path: 'notes.txt', content: 'text', overwrite: false },
+          signal,
+        ),
+      aiPermissions.writeAndExecute,
+    );
+  },
+);
 
 test('recovers the first-send target after restart only on confirmation', async () => {
   const profile = await trusted();
@@ -247,7 +319,7 @@ test('retains a live selection after an hour until the user clears it', async ()
 });
 
 test('revocation cancels an admitted command without replaying it or claiming it never ran', async () => {
-  const profile = await trusted();
+  const profile = await trusted({ read: true, writeAndExecute: true });
   await runtime.selectTarget('conversation', profile);
   const target = (await runtime.resolveAgentTarget('conversation'))!;
   let started!: () => void;
@@ -279,7 +351,7 @@ test('revocation cancels an admitted command without replaying it or claiming it
   expect(native.run).toHaveBeenCalledTimes(1);
 });
 
-test('reselecting the same host does not revive an old command approval', async () => {
+test('reselecting the same host does not revive a call bound to the old selection', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
   const previous = runtime.getTarget('conversation')!;
@@ -483,7 +555,7 @@ test('does not present binary remote bytes as editable text', async () => {
 });
 
 test('does not publish a late download after its conversation target is cleared', async () => {
-  const profile = await trusted();
+  const profile = await trusted({ read: true, writeAndExecute: true });
   await runtime.selectTarget('conversation', profile);
   const target = runtime.getTarget('conversation')!;
   const dispose = jest.fn();
@@ -738,7 +810,7 @@ test('clearing the selected server revokes the live target even when removing th
 });
 
 test('forgetSession clears in-memory target, MMKV binding, and 64-slot capacity', async () => {
-  const profile = await trusted();
+  const profile = await trusted({ read: true, writeAndExecute: true });
   const sessionId = mockRandomUUID();
   const listener = jest.fn();
   const unsubscribe = runtime.subscribeTargets(listener);

@@ -48,7 +48,7 @@ const input = () => ({
   authMethod: 'password' as const,
   isEnabled: true,
   remoteDirectory: '/projects',
-  autoApprove: { statusQueries: true, fileReads: true },
+  aiPermissions: { read: true, writeAndExecute: false },
   fingerprint: 'SHA256:trusted',
   credentialReference: mockRandomUUID(),
 });
@@ -110,19 +110,19 @@ test('keeps disabled connections disabled in persistent reads and portable backu
 test('loads legacy read permissions and preserves explicit choices in storage and backups', async () => {
   const saved = await service.save(input());
   const stored = JSON.parse(values.get('profiles')!);
-  delete stored.profiles[0].autoApprove;
+  delete stored.profiles[0].aiPermissions;
   values.set('profiles', JSON.stringify(stored));
-  expect((await service.list())[0]?.autoApprove).toEqual({ statusQueries: true, fileReads: true });
+  expect((await service.list())[0]?.aiPermissions).toEqual({ read: true, writeAndExecute: false });
   const { credentialReference: _credential, ...legacyBackup } = stored.profiles[0];
   expect(
     parseSshProfileBackup(JSON.stringify({ version: 1, profiles: [legacyBackup] })).profiles[0]
-      ?.autoApprove,
-  ).toEqual({ statusQueries: true, fileReads: true });
-  const autoApprove = { statusQueries: true, fileReads: false };
-  await service.save({ ...input(), autoApprove }, saved);
-  expect((await new SshProfileService(storage).list())[0]?.autoApprove).toEqual(autoApprove);
-  expect(parseSshProfileBackup(service.exportSnapshot()).profiles[0]?.autoApprove).toEqual(
-    autoApprove,
+      ?.aiPermissions,
+  ).toEqual({ read: true, writeAndExecute: false });
+  const aiPermissions = { read: false, writeAndExecute: true };
+  await service.save({ ...input(), aiPermissions }, saved);
+  expect((await new SshProfileService(storage).list())[0]?.aiPermissions).toEqual(aiPermissions);
+  expect(parseSshProfileBackup(service.exportSnapshot()).profiles[0]?.aiPermissions).toEqual(
+    aiPermissions,
   );
 });
 
