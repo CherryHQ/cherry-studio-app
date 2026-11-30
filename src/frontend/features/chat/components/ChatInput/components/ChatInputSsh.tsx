@@ -2,11 +2,15 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
 
-import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
+import {
+  useComposerActions,
+  useComposerMeta,
+  useComposerPickerSession,
+} from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
 import { formatSshTarget, useSshAction, useSshProfiles, useSshTarget } from '@/frontend/hooks/ssh';
@@ -42,36 +46,29 @@ export function ChatInputSshSheet({
   const target = useSshTarget(contextId);
   const action = useSshAction();
   const initialFocusRef = useRef<ViewInstance>(null);
-  const isOpen = useRef(open);
-  const menuGeneration = useRef(0);
-  const selectionAccepted = useRef(false);
+  const { admit, close: closeSession } = useComposerPickerSession({ open, scope: contextId });
   const [shouldRestoreFocus, setShouldRestoreFocus] = useState(true);
-  useEffect(() => {
-    menuGeneration.current++;
-    isOpen.current = open;
-    if (open) selectionAccepted.current = false;
-  }, [contextId, open]);
   useFocusEffect(
     useCallback(
       () => () => {
-        isOpen.current = false;
+        closeSession();
         setShouldRestoreFocus(false);
         onClose();
       },
-      [onClose],
+      [closeSession, onClose],
     ),
   );
 
   function close() {
-    isOpen.current = false;
+    closeSession();
     setShouldRestoreFocus(true);
     onClose();
   }
   async function select(profile: SshProfile) {
-    if (!contextId || !isOpen.current || selectionAccepted.current || action.busy) return;
-    selectionAccepted.current = true;
-    const selectionGeneration = menuGeneration.current;
-    const isCurrent = () => isOpen.current && menuGeneration.current === selectionGeneration;
+    if (!contextId || action.busy) return;
+    const selection = admit();
+    if (!selection) return;
+    const { isCurrent } = selection;
     const selected = await action.run(async (signal) => {
       const editor = inputRef.current;
       const draft = await editor?.getMarkdown();
@@ -101,10 +98,10 @@ export function ChatInputSshSheet({
       }
       return true;
     });
-    selectionAccepted.current = false;
+    selection.release();
     if (!selected || !isCurrent()) return;
     setShouldRestoreFocus(true);
-    isOpen.current = false;
+    closeSession();
     onSelect();
   }
   const content = (

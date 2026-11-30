@@ -5,7 +5,6 @@ import {
   type RefObject,
   use,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +13,7 @@ import { View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import type { MessageListHandle } from '@/frontend/components/Message';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { createFrameLoop } from '@/frontend/utils/scheduling';
 
 import {
@@ -95,37 +95,36 @@ function SelectionColumn({
   const { isSharing, isSelectingAll } = useChatShareSelectionState();
   const actions = useChatShareSelectionActions();
   const store = use(ChatShareSelectionStoreContext)!;
+  const blocked = isSharing || isSelectingAll;
+  const readControls = useCommittedCallback(() => ({ actions, topInset, bottomInset, blocked }));
   const [controller] = useState(() =>
-    createDragSelectionController(rows, viewport, listRef, store),
+    createDragSelectionController(rows, viewport, listRef, store, readControls),
   );
-  useEffect(() => {
-    controller.configure(actions, topInset, bottomInset);
-  }, [actions, bottomInset, controller, topInset]);
-  useEffect(() => () => controller.dispose(), [controller]);
-  useEffect(() => {
-    if (isSharing || isSelectingAll) controller.stop();
-  }, [controller, isSharing, isSelectingAll]);
+  const attach = useCallback(
+    (view: ViewInstance | null) => {
+      if (view) return controller.attach();
+    },
+    [controller],
+  );
   const gesture = useMemo(
     () =>
       Gesture.Race(
         Gesture.Pan()
-          .enabled(!isSharing && !isSelectingAll)
+          .enabled(!blocked)
           .maxPointers(1)
           .runOnJS(true)
           .onBegin(controller.begin)
           .onStart(controller.start)
           .onUpdate(controller.move)
           .onFinalize(controller.stop),
-        Gesture.Tap()
-          .enabled(!isSharing && !isSelectingAll)
-          .runOnJS(true)
-          .onEnd(controller.tap),
+        Gesture.Tap().enabled(!blocked).runOnJS(true).onEnd(controller.tap),
       ),
-    [controller, isSharing, isSelectingAll],
+    [blocked, controller],
   );
   return (
     <GestureDetector gesture={gesture}>
       <View
+        ref={attach}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         className="absolute w-10"
@@ -141,12 +140,15 @@ function createDragSelectionController(
   viewport: RefObject<ViewInstance | null>,
   listRef: RefObject<MessageListHandle | null>,
   store: NonNullable<ContextType<typeof ChatShareSelectionStoreContext>>,
+  readControls: () => {
+    actions: SelectionActions;
+    topInset: number;
+    bottomInset: number;
+    blocked: boolean;
+  },
 ) {
-  let actions: SelectionActions | undefined;
-  let topInset = 0,
-    bottomInset = 0,
-    startX = 0,
-    startY = 0;
+  let startX = 0;
+  let startY = 0;
   let drag:
     | {
         y: number;
@@ -157,7 +159,7 @@ function createDragSelectionController(
         time?: number;
       }
     | undefined;
-  let active = true;
+  let active = false;
   const measureRows = () =>
     Promise.all(
       [...rows].map(
@@ -174,8 +176,17 @@ function createDragSelectionController(
   const loop = createFrameLoop((time) => {
     const current = drag;
     if (!current) return;
+    if (readControls().blocked) {
+      stop();
+      return;
+    }
     return measureRows().then((measured) => {
       if (drag !== current) return;
+      const { actions, blocked } = readControls();
+      if (blocked) {
+        stop();
+        return;
+      }
       if (current.selected === undefined) {
         const start = measured.find(
           (row) => current.startY >= row.top && current.startY <= row.bottom,
@@ -193,7 +204,7 @@ function createDragSelectionController(
       );
       crossed.forEach((row) => current.visited.add(row.id));
       if (crossed.length)
-        actions?.selectMessages(
+        actions.selectMessages(
           crossed.map((row) => row.id),
           current.selected,
         );
@@ -203,6 +214,11 @@ function createDragSelectionController(
       current.time = time;
       viewport.current?.measureInWindow((_x, top, _width, height) => {
         if (drag !== current) return;
+        const { bottomInset, topInset, blocked } = readControls();
+        if (blocked) {
+          stop();
+          return;
+        }
         const upper = top + topInset,
           lower = top + height - bottomInset;
         const direction =
@@ -222,11 +238,12 @@ function createDragSelectionController(
     if (wasDragging) listRef.current?.endInteraction();
   };
   return {
-    configure(next: SelectionActions, top: number, bottom: number) {
-      actions = next;
-      topInset = top;
-      bottomInset = bottom;
+    attach() {
       active = true;
+      return () => {
+        active = false;
+        stop();
+      };
     },
     begin(event: { absoluteX: number; absoluteY: number }) {
       startX = event.absoluteX;
@@ -234,7 +251,12 @@ function createDragSelectionController(
     },
     start(event: { absoluteX: number; absoluteY: number }) {
       // Android resets translation on activation; absolute coordinates retain the native-slop movement.
-      if (Math.abs(event.absoluteX - startX) >= Math.abs(event.absoluteY - startY)) return;
+      if (
+        !active ||
+        readControls().blocked ||
+        Math.abs(event.absoluteX - startX) >= Math.abs(event.absoluteY - startY)
+      )
+        return;
       listRef.current?.beginInteraction();
       drag = { y: startY, previousY: startY, startY, visited: new Set() };
       loop.start();
@@ -243,18 +265,15 @@ function createDragSelectionController(
       if (drag) drag.y = event.absoluteY;
     },
     stop,
-    dispose() {
-      active = false;
-      stop();
-    },
     tap(event: { absoluteY: number }, success: boolean) {
-      if (!success) return;
+      if (!success || !active || readControls().blocked) return;
       void measureRows().then((measured) => {
-        if (!active) return;
+        const { actions, blocked } = readControls();
+        if (!active || blocked) return;
         const hit = measured.find(
           (row) => event.absoluteY >= row.top && event.absoluteY <= row.bottom,
         );
-        if (hit) actions?.toggleMessage(hit.id);
+        if (hit) actions.toggleMessage(hit.id);
       });
     },
   };

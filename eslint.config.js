@@ -445,60 +445,55 @@ const pageRawSchedulingPropertyRestrictions = ['globalThis', 'window', 'global']
 const pageUseEffectMessage =
   'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks (use useAsyncAction for abortable single-flight or latest-wins async actions).';
 
-// Existing direct React effect references are capped per file. Reduce the cap with removals.
-const legacyPageUseEffectLimits = {
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputPromptSheet.tsx': 2,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputSsh.tsx': 1,
-  'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx': 4,
-  'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 3,
-  'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
-};
+const isEffectProperty = (node, computed = false) =>
+  (computed || node?.type === 'Literal' ? node?.value : node?.name) === 'useEffect';
 
-const pageSchedulingPlugin = {
+const pageEffectPlugin = {
   rules: {
-    'use-effect-limit': {
-      meta: { schema: [{ type: 'object', additionalProperties: { type: 'integer' } }] },
+    'no-use-effect': {
+      meta: { schema: [] },
       create(context) {
         const { sourceCode } = context;
-        const filename = path.relative(projectRoot, context.filename).split(path.sep).join('/');
-        const limit = context.options[0][filename] ?? 0;
-        const imports = [];
+        const report = (node) => context.report({ node, message: pageUseEffectMessage });
         return {
           ImportDeclaration(node) {
-            if (node.source.value === 'react') imports.push(...node.specifiers);
-          },
-          'Program:exit'(program) {
-            const effects = [];
-            for (const specifier of imports) {
-              const [binding] = sourceCode.getDeclaredVariables(specifier);
-              if (!binding) continue;
-              const references = binding.references.map((reference) => reference.identifier);
+            if (node.source.value !== 'react') return;
+            for (const specifier of node.specifiers) {
               if (specifier.type === 'ImportSpecifier') {
-                if ((specifier.imported.name ?? specifier.imported.value) === 'useEffect') {
-                  effects.push(...(references.length === 0 ? [specifier] : references));
+                if (isEffectProperty(specifier.imported)) report(specifier);
+                continue;
+              }
+              const [binding] = sourceCode.getDeclaredVariables(specifier);
+              for (const { identifier } of binding?.references ?? []) {
+                const access = identifier.parent;
+                if (
+                  access.type === 'MemberExpression' &&
+                  access.object === identifier &&
+                  isEffectProperty(access.property, access.computed)
+                ) {
+                  report(access);
                 }
-              } else {
-                for (const reference of references) {
-                  const access = reference.parent;
+                const destructured =
+                  access.type === 'VariableDeclarator' && access.init === identifier
+                    ? access.id
+                    : access.type === 'AssignmentExpression' && access.right === identifier
+                      ? access.left
+                      : undefined;
+                if (destructured?.type !== 'ObjectPattern') continue;
+                for (const property of destructured.properties) {
                   if (
-                    access.type === 'MemberExpression' &&
-                    access.object === reference &&
-                    (access.computed ? access.property.value : access.property.name) === 'useEffect'
-                  ) {
-                    effects.push(access);
-                  }
+                    property.type === 'Property' &&
+                    isEffectProperty(property.key, property.computed)
+                  )
+                    report(property);
                 }
               }
             }
-            effects.sort((left, right) => left.range[0] - right.range[0]);
-            for (const node of effects.slice(limit)) {
-              context.report({ node, message: pageUseEffectMessage });
-            }
-            if (effects.length < limit) {
-              context.report({
-                node: program,
-                message: `Reduce the legacy useEffect limit for ${filename} from ${limit} to ${effects.length}.`,
-              });
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source?.value !== 'react') return;
+            for (const specifier of node.specifiers) {
+              if (isEffectProperty(specifier.local)) report(specifier);
             }
           },
         };
@@ -711,9 +706,9 @@ module.exports = defineConfig([
     name: 'page-use-effect-guardrail',
     files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
-    plugins: { 'cherry-page': pageSchedulingPlugin },
+    plugins: { 'cherry-page': pageEffectPlugin },
     rules: {
-      'cherry-page/use-effect-limit': ['error', legacyPageUseEffectLimits],
+      'cherry-page/no-use-effect': 'error',
     },
   },
   restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),

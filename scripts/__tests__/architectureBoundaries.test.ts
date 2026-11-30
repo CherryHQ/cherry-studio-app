@@ -279,11 +279,9 @@ describe('resolved architecture boundaries', () => {
       const [result] = await eslint.lintText(source, { filePath: path.join(root, filePath) });
       expect(result.fatalErrorCount).toBe(0);
       return result.messages.filter((message) =>
-        [
-          'cherry-page/use-effect-limit',
-          'no-restricted-imports',
-          'no-restricted-properties',
-        ].includes(message.ruleId ?? ''),
+        ['cherry-page/no-use-effect', 'no-restricted-imports', 'no-restricted-properties'].includes(
+          message.ruleId ?? '',
+        ),
       );
     }
 
@@ -301,7 +299,7 @@ describe('resolved architecture boundaries', () => {
       ['src/frontend/features/chat/probe.ts', "import 'heroui-native/toast';"],
       ['src/frontend/features/chat/probe.ts', "import '@/features/chat';"],
     ])(
-      'rejects new page useEffect and preserves existing restrictions in %s',
+      'rejects page useEffect and preserves existing restrictions in %s',
       async (filePath, source) => {
         expect(await pageEffectErrors(filePath, source)).not.toHaveLength(0);
       },
@@ -328,25 +326,16 @@ describe('resolved architecture boundaries', () => {
       expect(await pageEffectErrors(filePath, source)).toEqual([]);
     });
 
-    it('rejects an extra effect in a page with an existing allowance', async () => {
-      const filePath = 'src/frontend/features/chat/components/ChatInput/ChatInput.tsx';
-      const source = fs.readFileSync(path.join(root, filePath), 'utf8');
-      const extraEffect =
-        "\nimport { useEffect as syncEffect } from 'react';\nsyncEffect(() => {});";
-      const messages = await pageEffectErrors(filePath, source + extraEffect);
+    it.each([
+      "import { useEffect as syncEffect } from 'react'; export const ref = syncEffect;",
+      "import * as React from 'react'; export const ref = React['useEffect'];",
+      "import React from 'react'; const { useEffect: syncEffect } = React; export const ref = syncEffect;",
+      "export { useEffect as syncEffect } from 'react';",
+    ])('rejects React effect aliases in a page (%s)', async (source) => {
+      const messages = await pageEffectErrors('src/frontend/features/chat/probe.ts', source);
       expect(
-        messages.filter((message) => message.ruleId === 'cherry-page/use-effect-limit'),
+        messages.filter((message) => message.ruleId === 'cherry-page/no-use-effect'),
       ).toHaveLength(1);
-    });
-
-    it('keeps every legacy limit on an existing page', () => {
-      const guardrail = eslintConfig.find((entry) => entry.name === 'page-use-effect-guardrail');
-      const rule = guardrail?.rules?.['cherry-page/use-effect-limit'];
-      const limits = Array.isArray(rule) ? rule[1] : undefined;
-      expect(limits).toBeDefined();
-      expect(
-        Object.keys(limits ?? {}).filter((file) => !fs.existsSync(path.join(root, file))),
-      ).toEqual([]);
     });
   });
 
