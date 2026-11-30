@@ -120,11 +120,7 @@ export function TemplateStage({
   const presence = useSharedValue(reducedMotion ? 1 : 0);
   const drag = useSharedValue(0);
   const useProgress = useSharedValue(0);
-  const isOriginCurrent = useSharedValue(origin?.templateId === current?.id ? 1 : 0);
 
-  useEffect(() => {
-    isOriginCurrent.set(origin && current && origin.templateId === current.id ? 1 : 0);
-  }, [current, isOriginCurrent, origin]);
   useEffect(() => {
     if (!reducedMotion) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
   }, [presence, reducedMotion]);
@@ -195,20 +191,20 @@ export function TemplateStage({
       }
     });
 
-  const originGeometry = origin
-    ? {
-        scale: origin.width / cardWidth,
-        x: origin.x + origin.width / 2 - screenWidth / 2,
-        y: origin.y + origin.height / 2 - (cardTop + cardHeight / 2),
-      }
-    : undefined;
+  const fromOrigin =
+    origin && origin.templateId === current?.id
+      ? {
+          scale: origin.width / cardWidth,
+          x: origin.x + origin.width / 2 - screenWidth / 2,
+          y: origin.y + origin.height / 2 - (cardTop + cardHeight / 2),
+        }
+      : undefined;
   const useScale = useCardHeight / cardHeight;
   const useOffset = useCardTop + useCardHeight / 2 - (cardTop + cardHeight / 2);
   const groupStyle = useAnimatedStyle(() => {
     const p = presence.get();
     const u = useProgress.get();
     const d = drag.get();
-    const fromOrigin = originGeometry && isOriginCurrent.get() === 1 ? originGeometry : undefined;
     const startScale = fromOrigin ? fromOrigin.scale : 0.9;
     const dragScale = 1 - Math.min(d / screenHeight, 0.5) * 0.5;
     return {
