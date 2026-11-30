@@ -491,7 +491,6 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx': 1,
   'src/frontend/features/paintings/hooks/usePaintingFocusReference.ts': 1,
   'src/frontend/features/plugin/builtinTool/apiService/components/WebSearchApiServiceCommitInput.tsx': 3,
-  'src/frontend/features/plugin/builtinTool/apiService/hooks/useWebSearchProviderCheck.ts': 1,
   'src/frontend/features/plugin/detail/connect/CredentialConnect.tsx': 1,
   'src/frontend/features/plugin/detail/connect/PluginCallbackScreen.tsx': 1,
   'src/frontend/features/plugin/detail/connect/useInteractiveConnect.ts': 1,
