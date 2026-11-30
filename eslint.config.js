@@ -487,7 +487,7 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/plugin/mcpServer/McpOAuthCallbackScreen.tsx': 1,
   'src/frontend/features/remoteTask/RemoteTaskListScreen.tsx': 1,
   'src/frontend/features/search/SearchScreen.tsx': 1,
-  'src/frontend/features/search/useAppSearchResults.ts': 2,
+  'src/frontend/features/search/useAppSearchResults.ts': 1,
   'src/frontend/features/settings/DeviceConnectionsScreen/DeviceConnectionPairingScreen.tsx': 1,
   'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx': 1,
   'src/frontend/features/settings/provider/account/ProviderAccountCallbackScreen.tsx': 1,

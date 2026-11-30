@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AppSearchGroup, AppSearchPage, AppSearchRequest } from '@/frontend/appShell/search';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
 
 type SearchPhase = 'idle' | 'loading' | 'ready' | 'error';
@@ -17,7 +18,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
   const [reloadVersion, setReloadVersion] = useState(0);
   const requestNumberRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
-  const paginationAbortRef = useRef<AbortController | null>(null);
+  const { cancel: cancelPagination, run: runPagination } = useAsyncAction();
 
   useEffect(() => {
     const searchQuery = query.trim();
@@ -60,21 +61,12 @@ export function useAppSearchResults(request: StoredSearchRequest) {
 
   const resetResults = useCallback(() => {
     searchAbortRef.current?.abort();
-    paginationAbortRef.current?.abort();
-    paginationAbortRef.current = null;
+    cancelPagination();
     requestNumberRef.current += 1;
     setGroups([]);
     setNextCursor(undefined);
     setLoadingGroupKey(undefined);
-  }, []);
-  useEffect(
-    () => () => {
-      searchAbortRef.current?.abort();
-      paginationAbortRef.current?.abort();
-      paginationAbortRef.current = null;
-    },
-    [],
-  );
+  }, [cancelPagination]);
 
   const changeQuery = useCallback(
     (value: string) => {
@@ -103,36 +95,25 @@ export function useAppSearchResults(request: StoredSearchRequest) {
         groupKey === undefined
           ? nextCursor
           : groups.find((group) => group.key === groupKey)?.nextCursor;
-      if (!loadPage || !cursor || paginationAbortRef.current || phase !== 'ready') return;
+      if (!loadPage || !cursor || phase !== 'ready') return;
 
       const requestNumber = requestNumberRef.current;
-      const controller = new AbortController();
-      paginationAbortRef.current = controller;
-      setLoadingGroupKey(groupKey ?? null);
-      const input = { cursor, filters, groupKey, query: searchQuery, signal: controller.signal };
-      void Promise.resolve()
-        .then(() => {
-          controller.signal.throwIfAborted();
-          return loadPage(input);
-        })
-        .then(
-          (page) => {
-            if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return;
-            setGroups((current) => mergeSearchGroups(current, page, request.keyExtractor));
-            if (groupKey === undefined) setNextCursor(page.nextCursor);
-          },
-          () => {
-            // Keep the continuation available so its button can retry the same page.
-          },
-        )
-        .finally(() => {
-          if (paginationAbortRef.current === controller) {
-            paginationAbortRef.current = null;
-            setLoadingGroupKey(undefined);
-          }
-        });
+      void runPagination(async ({ signal, isCurrent }) => {
+        setLoadingGroupKey(groupKey ?? null);
+        try {
+          await Promise.resolve();
+          signal.throwIfAborted();
+          const page = await loadPage({ cursor, filters, groupKey, query: searchQuery, signal });
+          if (!isCurrent() || requestNumber !== requestNumberRef.current) return;
+          setGroups((current) => mergeSearchGroups(current, page, request.keyExtractor));
+          if (groupKey === undefined) setNextCursor(page.nextCursor);
+        } finally {
+          // A failed page keeps its cursor available for retry.
+          if (isCurrent()) setLoadingGroupKey(undefined);
+        }
+      });
     },
-    [filters, groups, nextCursor, phase, query, request],
+    [filters, groups, nextCursor, phase, query, request, runPagination],
   );
   const retry = useCallback(() => {
     resetResults();
