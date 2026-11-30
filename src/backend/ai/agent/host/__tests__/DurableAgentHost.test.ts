@@ -4034,6 +4034,64 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('settles a live local reply after a transient transcript write failure', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const finalize = jest.spyOn(state.store, 'finalizeAssistantMessage');
+    finalize.mockRejectedValueOnce(new Error('Write interrupted'));
+    const events: AgentEvent[] = [];
+    const onEvent = (event: AgentEvent) => events.push(event);
+    const observed = await state.host.observeSession(state.sessionId, onEvent);
+    try {
+      expect(observed.snapshot.activeTurn?.status).toBe('running');
+      state.emit({ ...turn, status: 'completed' });
+      await settle();
+      const persisted = await state.store.getMessage(state.sessionId, turn.assistantMessageId);
+      expect(persisted?.status).toBe('success');
+      expect(events.map((event) => event.type)).toEqual(
+        expect.arrayContaining(['message.finalized', 'turn.updated']),
+      );
+      expect(events.findLast((event) => event.type === 'turn.updated')).toMatchObject({
+        turn: { status: 'completed' },
+      });
+    } finally {
+      observed.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('finishes observing when a local turn settles while its snapshot reads stored context', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const read = state.store.getMessage.bind(state.store);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    jest.spyOn(state.store, 'getMessage').mockImplementationOnce(async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return read(...args);
+    });
+    const events: AgentEvent[] = [];
+    const opening = state.host.observeSession(state.sessionId, (event) => events.push(event));
+    try {
+      await entered.promise;
+      state.emit({ ...turn, status: 'completed' });
+      await settle();
+      release.resolve();
+      const observed = await opening;
+      observed.unsubscribe();
+      expect(observed.snapshot.activeTurn?.id).toBe(turn.identity.turnId);
+      expect(events.findLast((event) => event.type === 'turn.updated')).toMatchObject({
+        turn: { status: 'completed' },
+      });
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
   test.each([
     ['completed', 'ok'],
     ['failed', 'error'],

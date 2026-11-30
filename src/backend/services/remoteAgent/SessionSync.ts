@@ -10,12 +10,16 @@ import {
 } from '@cherrystudio/remote-protocol/agent';
 
 import type { DesktopNotification } from '@/backend/services/desktopConnections/DesktopSession';
+import { RemoteTransportError } from '@/backend/services/desktopConnections/remoteErrors';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 
 import { RemoteAgentError } from './RemoteAgentError';
 import { decodeContent, integrity, readContent, type AgentRequest } from './remoteContent';
 import { isPresentationData } from './remotePresentation';
 
 type Connection = {
+  disconnect(): void;
+  closeSubscription(subscriptionId: string, signal: AbortSignal): Promise<unknown>;
   readContent?: (ref: ContentRef, signal: AbortSignal) => Promise<Uint8Array>;
   request: AgentRequest;
   onNotification(listener: (notification: DesktopNotification) => void): () => void;
@@ -25,10 +29,12 @@ type Notification = ReturnType<typeof agentNotificationSchema.parse>;
 type ReadablePart = Extract<AgentPart, { kind: 'text' | 'reasoning' | 'data' }>;
 
 const PRESENT_INTERVAL_MS = 100;
+const SUBSCRIPTION_CLEANUP_MS = 2000;
 
 /** Rebuilds from a desktop checkpoint; projection and cursor live only for this subscription. */
 export class SessionSync {
   private readonly lifetime = new AbortController();
+  private readonly subscriptionReply = new AbortController();
   private tail: Promise<void> = Promise.resolve();
   private inbox: Notification[] = [];
   private ack?: { subscriptionId: string; cursor: AgentProjection['cursor'] };
@@ -53,7 +59,7 @@ export class SessionSync {
   get current() {
     return this.projection;
   }
-  start(): Promise<void> {
+  start(previousCleanup?: Promise<void>): Promise<void> {
     if (this.started) return this.started;
     this.unsubscribe = this.connection.onNotification((notification) => {
       if (!notification.method.startsWith('agent.')) return;
@@ -68,7 +74,11 @@ export class SessionSync {
       if (this.inbox.length === 1)
         void this.enqueue(() => this.applyInbox()).catch(() => undefined);
     });
-    this.started = this.enqueue(() => this.prepare());
+    this.started = this.enqueue(async () => {
+      if (previousCleanup) await previousCleanup;
+      this.lifetime.signal.throwIfAborted();
+      await this.prepare();
+    });
     return this.started;
   }
   /** Applies every batch that arrived meanwhile, then presents once; ACK tracks application, not rendering. */
@@ -189,21 +199,16 @@ export class SessionSync {
   }
   private async prepare(): Promise<void> {
     if (this.projection) this.publish(this.projection, false);
-    if (this.subscriptionId) {
-      const subscriptionId = this.subscriptionId;
-      this.subscriptionId = undefined;
-      await this.connection.request(
-        'agent.subscriptions.close',
-        { subscriptionId },
-        this.lifetime.signal,
-      );
-    }
-    const prepared = await this.connection.request(
-      'agent.sessions.subscribe',
-      { sessionId: this.sessionId },
-      this.lifetime.signal,
+    await this.closeSubscription();
+    this.lifetime.signal.throwIfAborted();
+    // Keep the reply during the cleanup window so the desktop subscription can be closed by ID.
+    const signal = this.subscriptionReply.signal;
+    const prepared = await this.waitForSubscription(
+      this.connection.request('agent.sessions.subscribe', { sessionId: this.sessionId }, signal),
+      signal,
     );
     this.subscriptionId = prepared.subscriptionId;
+    this.lifetime.signal.throwIfAborted();
     // There is no retained baseline to replay after a reconnect or reset.
     if (prepared.mode !== 'checkpoint') throw new RemoteAgentError('PROTOCOL_ERROR');
     this.interactionRevision = undefined;
@@ -315,17 +320,52 @@ export class SessionSync {
     }
     return value;
   }
+  private async waitForSubscription<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+    try {
+      return await request;
+    } catch (error) {
+      // With no verdict the desktop may still own the subscription. Disconnecting releases it.
+      if (
+        signal.aborted ||
+        error instanceof RemoteTransportError ||
+        (error instanceof RemoteAgentError && error.code === 'CONNECTION_LOST')
+      )
+        this.connection.disconnect();
+      throw error;
+    }
+  }
+  private async closeSubscription() {
+    const subscriptionId = this.subscriptionId;
+    this.subscriptionId = undefined;
+    if (!subscriptionId) return;
+    if (this.subscriptionReply.signal.aborted) {
+      this.connection.disconnect();
+      return;
+    }
+    const timeout = new AbortController();
+    const linked = linkAbortSignals([timeout.signal, this.subscriptionReply.signal]);
+    const timer = setTimeout(() => timeout.abort(), SUBSCRIPTION_CLEANUP_MS);
+    try {
+      const { signal } = linked;
+      const request = this.lifetime.signal.aborted
+        ? this.connection.closeSubscription(subscriptionId, signal)
+        : this.connection.request('agent.subscriptions.close', { subscriptionId }, signal);
+      await this.waitForSubscription(request, signal);
+    } finally {
+      clearTimeout(timer);
+      linked.dispose();
+    }
+  }
   stop() {
+    if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
     clearTimeout(this.presentTimer);
     this.unsubscribe?.();
-    const subscriptionId = this.subscriptionId;
-    this.subscriptionId = undefined;
-    if (subscriptionId)
-      this.tail = this.tail
-        .then(() => this.connection.request('agent.subscriptions.close', { subscriptionId }))
-        .then(() => undefined)
-        .catch(() => undefined);
+    const timer = setTimeout(() => this.subscriptionReply.abort(), SUBSCRIPTION_CLEANUP_MS);
+    this.tail = this.tail
+      .then(() => this.closeSubscription())
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timer));
   }
   async drain() {
     await this.tail;
