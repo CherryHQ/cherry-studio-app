@@ -4,6 +4,7 @@ import {
   Button,
   ContentState,
   Input,
+  Section,
   Switch,
   Tabs,
   TextField,
@@ -22,6 +23,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useSshAction, useSshProfiles } from '@/frontend/hooks/ssh';
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import {
+  DEFAULT_SSH_AI_PERMISSIONS,
   SaveSshProfileSchema,
   type SaveSshProfile,
   type SshProfile,
@@ -70,6 +72,9 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [port, setPort] = useState(String(profile?.port ?? 22));
   const [username, setUsername] = useState(profile?.username ?? '');
   const [remoteDirectory, setRemoteDirectory] = useState(profile?.remoteDirectory ?? '.');
+  const [aiPermissions, setAiPermissions] = useState(
+    profile?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS,
+  );
   const [authMethod, setAuthMethod] = useState(profile?.authMethod ?? 'password');
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -84,6 +89,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     host.trim() !== profile.host ||
     Number(port) !== profile.port ||
     username.trim() !== profile.username ||
+    aiPermissions.read !== profile.aiPermissions.read ||
+    aiPermissions.writeAndExecute !== profile.aiPermissions.writeAndExecute ||
     (remoteDirectory.trim() || '.') !== profile.remoteDirectory;
   const canConnect = Boolean(
     profile?.isEnabled && profile.fingerprint && ssh.isAvailable() && !hasChanges && !action.busy,
@@ -98,6 +105,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         port: Number(port),
         username,
         authMethod,
+        aiPermissions,
         remoteDirectory: remoteDirectory.trim() || '.',
       },
       ...(profile ? { previous: profile } : {}),
@@ -393,6 +401,24 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             </>
           ) : null}
         </View>
+        <Section title={t('ssh.permissions.title')} footer={t('ssh.permissions.notice')}>
+          <Section.SwitchItem
+            label={t('ssh.permissions.read')}
+            value={aiPermissions.read}
+            disabled={action.busy}
+            onValueChange={(read) => setAiPermissions((current) => ({ ...current, read }))}
+            testID="ssh-ai-permission-read"
+          />
+          <Section.SwitchItem
+            label={t('ssh.permissions.writeAndExecute')}
+            value={aiPermissions.writeAndExecute}
+            disabled={action.busy}
+            onValueChange={(writeAndExecute) =>
+              setAiPermissions((current) => ({ ...current, writeAndExecute }))
+            }
+            testID="ssh-ai-permission-write"
+          />
+        </Section>
         {profile ? (
           <FormField label={t('ssh.fingerprint')}>
             <Text selectable className="font-mono text-sm text-muted-foreground">
@@ -431,6 +457,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         ) : null}
         {pickAgent && profile ? (
           <SshAgentPicker
+            profile={profile}
             onClose={() => setPickAgent(false)}
             onSelect={(agentId) => void openWithAi(agentId)}
           />

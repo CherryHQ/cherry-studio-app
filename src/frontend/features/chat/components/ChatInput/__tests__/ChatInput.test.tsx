@@ -69,6 +69,11 @@ const mockControls = {
 };
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
+  name: 'Router',
+  username: 'operator',
+  host: 'router.local',
+  port: 22,
+  remoteDirectory: '/srv/logs',
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
@@ -116,7 +121,10 @@ jest.mock('@/frontend/hooks/plugin', () => ({
   usePluginCatalog: () => ({}),
   usePluginConnections: () => ({}),
 }));
-jest.mock('@/frontend/hooks/ssh', () => ({ sshErrorLabel: () => 'ssh.error.connection' }));
+jest.mock('@/frontend/hooks/ssh', () => ({
+  ...jest.requireActual('@/frontend/hooks/ssh'),
+  sshErrorLabel: () => 'ssh.error.connection',
+}));
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachments: () => null,
   useComposerActions: () => ({ setDraft: mockNoop }),
@@ -127,14 +135,32 @@ jest.mock('@/frontend/components/McpApp', () => ({
   useMcpAppConversation: () => undefined,
   McpAppContextNotice: () => null,
 }));
+const mockUseModelPickerDataCalls: unknown[] = [];
+const mockUseSelectedModelItemCalls: unknown[] = [];
+
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: () => ({
-    hasLoadedCatalog: mockHasLoadedCatalog,
-    getModelItem: (id: string | null) =>
-      id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
-        ? { ...mockModelItem, modelId: id, model: { id } }
-        : undefined,
-  }),
+  useModelPickerData: (options: unknown) => {
+    mockUseModelPickerDataCalls.push(options);
+    return {
+      hasLoadedCatalog: mockHasLoadedCatalog,
+      getModelItem: (id: string | null) =>
+        id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
+          ? { ...mockModelItem, modelId: id, model: { id } }
+          : undefined,
+    };
+  },
+  useSelectedModelItem: ({ enabled, modelId }: { enabled?: boolean; modelId: string | null }) => {
+    mockUseSelectedModelItemCalls.push({ enabled, modelId });
+    return {
+      error: undefined,
+      hasResolved: true,
+      isLoading: false,
+      item:
+        enabled !== false && modelId && (!mockHasLoadedCatalog || mockCatalogModels.has(modelId))
+          ? { ...mockModelItem, modelId, model: { id: modelId } }
+          : undefined,
+    };
+  },
   ModelPickerDrawer: () => null,
 }));
 jest.mock('@/shared/utils/modelPurpose', () => ({
@@ -203,6 +229,8 @@ beforeEach(() => {
   mockGetRememberedTarget.mockReset();
   mockDecideRememberedTarget.mockReset();
   mockDraft = '';
+  mockUseModelPickerDataCalls.length = 0;
+  mockUseSelectedModelItemCalls.length = 0;
   mockControls.canSend = true;
   mockControls.isBusy = false;
   mockEditMessage.mockResolvedValue(undefined);
@@ -322,6 +350,8 @@ test('one SSH restore confirmation lets the original message use the selected ta
   });
   expect(mockSend).not.toHaveBeenCalled();
   const dialog = renderer.root.findByType('Dialog' as never);
+  expect(dialog.findByProps({ children: 'operator@router.local:22 · /srv/logs' })).toBeDefined();
+  expect(dialog.findByProps({ children: 'ssh.permissions.chatNotice' })).toBeDefined();
   expect(dialog.findAllByType('Button' as never)).toHaveLength(2);
   const confirm = dialog.findByProps({ children: 'ssh.restoreTarget.confirm' });
   await act(async () => {
@@ -634,4 +664,15 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
     );
   });
   expect(renderer.root.findByType('TextSurface' as never).props.compactDisabled).toBe(false);
+});
+
+test('keeps full model catalog disabled on initial single-model mount until user changes draft or parallel models', async () => {
+  mockAgentModel = 'p::m' as UniqueModelId;
+  await act(async () => {
+    renderer = create(<ChatInput agentId="a" controls={mockControls as never} />);
+  });
+
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
+  expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
 });

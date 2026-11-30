@@ -238,7 +238,10 @@ export function createSystemCapabilitySource(
       }
       if (sessionId && services.ssh?.isAvailable()) {
         const target = await services.ssh.resolveAgentTarget(sessionId);
-        if (target) {
+        if (
+          target &&
+          (target.profile.aiPermissions.read || target.profile.aiPermissions.writeAndExecute)
+        ) {
           for (const tool of [
             createSshTool(services.ssh, sessionId, target),
             ...createSshFileTools(services.ssh, sessionId, target, fileAccess),
@@ -257,12 +260,6 @@ export function createSystemCapabilitySource(
                   ...tool,
                   ...policy,
                   effect: descriptor.effect ?? 'write',
-                  // Only this explicitly scoped user grant can promote SSH approval.
-                  ...(['ssh_execute', 'ssh_list_files', 'ssh_read_file'].includes(
-                    descriptor.capabilityId,
-                  )
-                    ? { approval: tool.approval }
-                    : {}),
                 },
                 resources,
               ),

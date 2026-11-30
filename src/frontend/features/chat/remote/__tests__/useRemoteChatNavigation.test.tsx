@@ -12,7 +12,7 @@ const mockOpen = jest.fn();
 const mockSetParams = jest.fn();
 let mockFocused = true;
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
   useIsFocused: () => mockFocused,
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
@@ -173,7 +173,12 @@ it('hands off an adopted start without transferring the viewing draft or clearin
   await act(async () => {
     expect(navigation.onSessionCreated(created)).toBe(true);
   });
-  await render({ ...b, draftId: undefined, sessionId: 'created' });
+  expect(mockSetParams).toHaveBeenCalledWith({
+    agentId: 'a',
+    sessionId: 'created',
+    draftId: undefined,
+  });
+  await render({ ...b, agentId: 'a', draftId: undefined, sessionId: 'created' });
   expect(navigation.identity).toBe('session:created');
   await render(b);
   expect(navigation.identity).toBe(identityB);

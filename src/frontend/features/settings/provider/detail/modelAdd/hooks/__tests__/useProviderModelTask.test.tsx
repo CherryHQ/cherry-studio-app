@@ -88,4 +88,19 @@ describe('model task completion', () => {
       },
     });
   });
+
+  it('resets isEnabling and permits retry when completeSetup throws unexpectedly', async () => {
+    mockCompleteSetup.mockRejectedValueOnce(new Error('unexpected failure'));
+    await act(async () => {
+      await expect(flow.completeFlow()).rejects.toThrow('unexpected failure');
+    });
+    expect(flow.isEnabling).toBe(false);
+    expect(mockDismissTo).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await flow.completeFlow();
+    });
+    expect(mockCompleteSetup).toHaveBeenCalledTimes(2);
+    expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
+  });
 });

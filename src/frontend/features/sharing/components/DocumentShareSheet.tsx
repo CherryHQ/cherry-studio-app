@@ -1,5 +1,5 @@
 import { CardStack, ContentState, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -10,6 +10,7 @@ import {
   useSaveImagesToPhotos,
 } from '@/frontend/appShell/fileExport';
 import { getShareRequest, retainShareOperation } from '@/frontend/appShell/sharing';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { ExportFormat, ExportPresentation } from '@/shared/contracts/documentExport';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
@@ -37,109 +38,133 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
     isMessageCard,
   );
   const [deliveryPresentation, setDeliveryPresentation] = useState<ExportPresentation>();
-  const presentation = deliveryPresentation ?? livePresentation;
+  const {
+    isRunning: isPending,
+    run: runDelivery,
+    cancel: cancelDelivery,
+    getState: getDeliveryState,
+  } = useAsyncAction<'share' | 'save' | 'save-photos'>();
+  const presentation = isPending && deliveryPresentation ? deliveryPresentation : livePresentation;
   const { capture, surface, onCaptureLayout } = useDocumentExportHtmlCapture();
   const preview = useDocumentExportPreview(request.session, format, presentation, capture);
   const error = preview.error;
   const isSizeLimit =
     error instanceof DocumentExportError && ['size-limit', 'image-size-limit'].includes(error.code);
-  const [isPending, setIsPending] = useState(false);
-  const pending = useRef<AbortController | undefined>(undefined);
   const savePhotos = useSaveImagesToPhotos();
-  useEffect(() => () => pending.current?.abort(), []);
-  const perform = (action: 'share' | 'save') => {
-    if (pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setIsPending(true);
-    setDeliveryPresentation(presentation);
-    void retainShareOperation(
+  const photoSaveRevision = useRef(0);
+
+  const readImagePages = (signal: AbortSignal, photoSignal: AbortSignal) =>
+    retainShareOperation(
       request.id,
       (async () => {
+        const linkedController = new AbortController();
+        const abortLinked = () => linkedController.abort();
+        signal.addEventListener('abort', abortLinked, { once: true });
+        photoSignal.addEventListener('abort', abortLinked, { once: true });
+        if (signal.aborted || photoSignal.aborted) linkedController.abort();
         try {
-          if (action === 'share')
-            await shareFiles(
-              async () => {
-                const artifact = await preview.getArtifact(controller.signal);
-                return artifact.format === 'image'
-                  ? artifact.pages.map((page) => page.file)
-                  : [artifact.file];
-              },
-              { signal: controller.signal, watermark: { kind: 'none' } },
+          linkedController.signal.throwIfAborted();
+          const artifact = await preview.getArtifact(linkedController.signal, {
+            watermark: { kind: 'none' },
+          });
+          if (artifact.format !== 'image') throw new Error('Expected image output');
+          const images: { uri: string }[] = [];
+          for (const page of artifact.pages)
+            images.push(
+              await prepareSharedFile(page.file, {
+                signal: linkedController.signal,
+                watermark: { kind: 'none' },
+              }),
             );
-          else {
-            const artifact = await preview.getArtifact(controller.signal, {
-              watermark: { kind: 'none' },
-            });
-            await request.session.save(artifact, controller.signal);
-            controller.signal.throwIfAborted();
-            toast.show({ label: t('sharing.savedToLibrary'), variant: 'success' });
-          }
-        } catch (error) {
-          if (!controller.signal.aborted)
-            toast.show({
-              label: t(
-                error instanceof FileSharingError
-                  ? 'fileViewer.shareUnavailable'
-                  : 'documentExport.deliveryFailed',
-              ),
-              variant: 'danger',
-            });
+          return images;
         } finally {
-          if (pending.current === controller) pending.current = undefined;
-          if (!controller.signal.aborted) {
-            setIsPending(false);
-            setDeliveryPresentation(undefined);
-          }
+          signal.removeEventListener('abort', abortLinked);
+          photoSignal.removeEventListener('abort', abortLinked);
         }
       })(),
     );
-  };
-  const saveImages = () => {
-    if (pending.current) return;
-    void savePhotos((signal) =>
-      retainShareOperation(
-        request.id,
-        (async () => {
-          const controller = new AbortController();
-          const abort = () => controller.abort();
-          signal.throwIfAborted();
-          signal.addEventListener('abort', abort, { once: true });
-          pending.current = controller;
-          setIsPending(true);
+
+  const perform = (action: 'share' | 'save') => {
+    if (getDeliveryState().status === 'running') return;
+    void (async () => {
+      const outcome = await runDelivery(
+        ({ signal }) => {
           setDeliveryPresentation(presentation);
-          try {
-            const artifact = await preview.getArtifact(controller.signal, {
-              watermark: { kind: 'none' },
-            });
-            if (artifact.format !== 'image') throw new Error('Expected image output');
-            const images: { uri: string }[] = [];
-            for (const page of artifact.pages)
-              images.push(
-                await prepareSharedFile(page.file, {
-                  signal: controller.signal,
-                  watermark: { kind: 'none' },
-                }),
-              );
-            return images;
-          } finally {
-            signal.removeEventListener('abort', abort);
-            if (pending.current === controller) pending.current = undefined;
-            if (!controller.signal.aborted) {
-              setIsPending(false);
-              setDeliveryPresentation(undefined);
-            }
-          }
-        })(),
-      ),
+          return retainShareOperation(
+            request.id,
+            (async () => {
+              if (action === 'share') {
+                await shareFiles(
+                  async () => {
+                    const artifact = await preview.getArtifact(signal);
+                    return artifact.format === 'image'
+                      ? artifact.pages.map((page) => page.file)
+                      : [artifact.file];
+                  },
+                  { signal, watermark: { kind: 'none' } },
+                );
+              } else {
+                const artifact = await preview.getArtifact(signal, { watermark: { kind: 'none' } });
+                await request.session.save(artifact, signal);
+                signal.throwIfAborted();
+              }
+            })(),
+          );
+        },
+        { kind: action },
+      );
+      if (outcome.status === 'completed') {
+        if (action === 'save') {
+          toast.show({ label: t('sharing.savedToLibrary'), variant: 'success' });
+        }
+      } else if (outcome.status === 'failed') {
+        toast.show({
+          label: t(
+            outcome.error instanceof FileSharingError
+              ? 'fileViewer.shareUnavailable'
+              : 'documentExport.deliveryFailed',
+          ),
+          variant: 'danger',
+        });
+      }
+    })();
+  };
+
+  const saveImages = () => {
+    if (getDeliveryState().status === 'running') return;
+    const revision = photoSaveRevision.current;
+    void runDelivery(
+      ({ signal, isCurrent }) => {
+        setDeliveryPresentation(presentation);
+        return retainShareOperation(
+          request.id,
+          savePhotos(async (photoSignal) => {
+            if (signal.aborted || revision !== photoSaveRevision.current) return null;
+            if (isCurrent()) return readImagePages(signal, photoSignal);
+
+            const outcome = await runDelivery(
+              ({ signal: deferredSignal }) => {
+                setDeliveryPresentation(presentation);
+                return readImagePages(deferredSignal, photoSignal);
+              },
+              { kind: 'save-photos' },
+            );
+            if (outcome.status === 'failed') throw outcome.error;
+            return outcome.status === 'completed' ? outcome.value : null;
+          }),
+        );
+      },
+      { kind: 'save-photos' },
     );
   };
+
   return (
     <ShareSheet
       isPending={isPending}
       canShare={!preview.isPreparing && !error}
       onClose={() => {
-        pending.current?.abort();
+        photoSaveRevision.current += 1;
+        cancelDelivery();
         onClose();
       }}
       onShare={() => perform('share')}
@@ -151,7 +176,8 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
           formats={request.allowedFormats}
           format={format}
           onSelect={(value) => {
-            if (pending.current) return;
+            if (getDeliveryState().status === 'running') return;
+            if (value !== format) photoSaveRevision.current += 1;
             setFormat(value as ExportFormat);
             setIndex(0);
           }}
