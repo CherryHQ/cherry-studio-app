@@ -48,6 +48,7 @@ const input = () => ({
   authMethod: 'password' as const,
   isEnabled: true,
   remoteDirectory: '/projects',
+  aiPermissions: { read: true, writeAndExecute: false },
   fingerprint: 'SHA256:trusted',
   credentialReference: mockRandomUUID(),
 });
@@ -104,6 +105,25 @@ test('keeps disabled connections disabled in persistent reads and portable backu
   const profile = await service.save({ ...input(), isEnabled: false });
   expect(await new SshProfileService(storage).list()).toEqual([profile]);
   expect(parseSshProfileBackup(service.exportSnapshot()).profiles[0]?.isEnabled).toBe(false);
+});
+
+test('loads legacy read permissions and preserves explicit choices in storage and backups', async () => {
+  const saved = await service.save(input());
+  const stored = JSON.parse(values.get('profiles')!);
+  delete stored.profiles[0].aiPermissions;
+  values.set('profiles', JSON.stringify(stored));
+  expect((await service.list())[0]?.aiPermissions).toEqual({ read: true, writeAndExecute: false });
+  const { credentialReference: _credential, ...legacyBackup } = stored.profiles[0];
+  expect(
+    parseSshProfileBackup(JSON.stringify({ version: 1, profiles: [legacyBackup] })).profiles[0]
+      ?.aiPermissions,
+  ).toEqual({ read: true, writeAndExecute: false });
+  const aiPermissions = { read: false, writeAndExecute: true };
+  await service.save({ ...input(), aiPermissions }, saved);
+  expect((await new SshProfileService(storage).list())[0]?.aiPermissions).toEqual(aiPermissions);
+  expect(parseSshProfileBackup(service.exportSnapshot()).profiles[0]?.aiPermissions).toEqual(
+    aiPermissions,
+  );
 });
 
 test('rejects corrupt or duplicate persisted records without replacing the saved data', async () => {
