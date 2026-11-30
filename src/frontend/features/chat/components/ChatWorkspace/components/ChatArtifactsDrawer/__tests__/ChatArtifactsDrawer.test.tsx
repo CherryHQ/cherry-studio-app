@@ -20,6 +20,7 @@ const mockResolveFile = jest.fn();
 const mockOpenSheet = jest.fn();
 const mockBreathing = jest.fn();
 const mockLiveListeners = new Set<() => void>();
+const mockUnsubscribeLiveSession = jest.fn();
 let mockPreview: RemoteSessionLivePreview | undefined;
 let mockBack: (() => void) | undefined;
 let mockTap: ((event: unknown, success: boolean) => void) | undefined;
@@ -31,10 +32,15 @@ let mockPanEnd:
 
 const mockAgent = {
   peekLiveSession: () => mockPreview,
-  subscribeLiveSession: (_connectionId: string, _sessionId: string, listener: () => void) => {
-    mockLiveListeners.add(listener);
-    return () => mockLiveListeners.delete(listener);
-  },
+  subscribeLiveSession: jest.fn(
+    (_connectionId: string, _sessionId: string, listener: () => void) => {
+      mockLiveListeners.add(listener);
+      return () => {
+        mockLiveListeners.delete(listener);
+        mockUnsubscribeLiveSession();
+      };
+    },
+  ),
 };
 
 jest.mock('@/frontend/data', () => ({
@@ -203,6 +209,7 @@ describe('ChatArtifactsDrawer', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLiveListeners.clear();
     mockGetPersist.mockReturnValue(null);
     mockResolveFile.mockReturnValue({ isLoading: false });
     mockPreview = undefined;
@@ -320,6 +327,68 @@ describe('ChatArtifactsDrawer', () => {
     });
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+  });
+
+  test('keeps remote subscriptions stable across unchanged streaming re-renders and re-subscribes when targets change', () => {
+    render(remoteResources);
+    expect(mockAgent.subscribeLiveSession).toHaveBeenCalledTimes(1);
+    expect(mockUnsubscribeLiveSession).toHaveBeenCalledTimes(0);
+
+    mockUseQuery.mockReturnValue({
+      data: {
+        dispatches: [{ messageId: 'm1', toolCallId: 'call', input: null, output: { ...output } }],
+        files: [],
+      } satisfies AgentSessionResources,
+    });
+    act(() => {
+      renderer!.update(
+        <OpenRemoteSessionSheetContext value={mockOpenSheet}>
+          <ChatArtifactsDrawer
+            sessionId="session-1"
+            messages={[]}
+            bottomAccessoryHeight={zero}
+            contentBottomInset={20}
+            contentTopInset={90}
+            hasTurnDirectory
+            keyboardOffset={0}
+          />
+        </OpenRemoteSessionSheetContext>,
+      );
+    });
+    expect(mockAgent.subscribeLiveSession).toHaveBeenCalledTimes(1);
+    expect(mockUnsubscribeLiveSession).toHaveBeenCalledTimes(0);
+
+    mockUseQuery.mockReturnValue({
+      data: {
+        dispatches: [
+          { messageId: 'm1', toolCallId: 'call', input: null, output: { ...output } },
+          {
+            messageId: 'm2',
+            toolCallId: 'call-2',
+            input: null,
+            output: { ...output, sessionId: 'remote-2' },
+          },
+        ],
+        files: [],
+      } satisfies AgentSessionResources,
+    });
+    act(() => {
+      renderer!.update(
+        <OpenRemoteSessionSheetContext value={mockOpenSheet}>
+          <ChatArtifactsDrawer
+            sessionId="session-1"
+            messages={[]}
+            bottomAccessoryHeight={zero}
+            contentBottomInset={20}
+            contentTopInset={90}
+            hasTurnDirectory
+            keyboardOffset={0}
+          />
+        </OpenRemoteSessionSheetContext>,
+      );
+    });
+    expect(mockUnsubscribeLiveSession).toHaveBeenCalledTimes(1);
+    expect(mockAgent.subscribeLiveSession).toHaveBeenCalledTimes(3);
   });
 
   test('renders both file types as rows, distinguishes loading and missing bytes, and opens the chosen file', () => {

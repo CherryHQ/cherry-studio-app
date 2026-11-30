@@ -40,11 +40,28 @@ function dispatchObserver(
   } satisfies RemoteObserver<ReturnType<NonNullable<RemoteAgentModule['peekDispatch']>>>;
 }
 
+type DispatchTargetKey = readonly [connectionId: string, draftId: string, operationId: string];
+type LiveSessionTargetKey = readonly [connectionId: string, sessionId: string];
+
+function parseDispatchObservers(key: string) {
+  const targets = JSON.parse(key) as (DispatchTargetKey | null)[];
+  return targets.map((target) =>
+    target ? dispatchObserver(target[0], target[1], target[2]) : undefined,
+  );
+}
+
+function parseLiveSessionObservers(key: string) {
+  const targets = JSON.parse(key) as (LiveSessionTargetKey | null)[];
+  return targets.map((target) => (target ? liveSessionObserver(target[0], target[1]) : undefined));
+}
+
 function useRemoteSnapshots<TSnapshot>(
-  observers: readonly (RemoteObserver<TSnapshot> | undefined)[],
+  observerKey: string,
+  createObservers: (key: string) => readonly (RemoteObserver<TSnapshot> | undefined)[],
 ) {
   const agent = useBackendModule('remoteAgent');
   const store = useMemo(() => {
+    const observers = createObservers(observerKey);
     let snapshots: (TSnapshot | undefined)[] = [];
     return {
       getSnapshot: () => {
@@ -63,7 +80,7 @@ function useRemoteSnapshots<TSnapshot>(
         };
       },
     };
-  }, [agent, observers]);
+  }, [agent, createObservers, observerKey]);
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
@@ -71,11 +88,8 @@ export function useLiveRemoteSessionPreview(
   connectionId: string | undefined,
   sessionId: string | undefined,
 ) {
-  const observers = useMemo(
-    () => [liveSessionObserver(connectionId, sessionId)],
-    [connectionId, sessionId],
-  );
-  return useRemoteSnapshots(observers)[0];
+  const sessionKey = JSON.stringify([connectionId && sessionId ? [connectionId, sessionId] : null]);
+  return useRemoteSnapshots(sessionKey, parseLiveSessionObservers)[0];
 }
 
 export function useRecoveredRemoteDispatch(
@@ -83,35 +97,37 @@ export function useRecoveredRemoteDispatch(
   draftId: string | undefined,
   operationId: string | undefined,
 ) {
-  const observers = useMemo(
-    () => [dispatchObserver(connectionId, draftId, operationId)],
-    [connectionId, draftId, operationId],
-  );
-  return useRemoteSnapshots(observers)[0];
+  const recoveryKey = JSON.stringify([
+    connectionId && draftId && operationId ? [connectionId, draftId, operationId] : null,
+  ]);
+  return useRemoteSnapshots(recoveryKey, parseDispatchObservers)[0];
 }
 
 /** Read the same receipt and live sources as the inline PiP, even when the drawer is closed. */
 export function useDesktopTaskPipViews(
   dispatches: readonly { input: unknown; output: unknown; view: DesktopTaskPipViewModel }[],
 ) {
-  const dispatchesToRecover = useMemo(
-    () =>
-      dispatches.map(({ view }) =>
-        view.state === 'pending-confirm' && !view.sessionId
-          ? dispatchObserver(view.connectionId, view.draftId, view.operationId)
-          : undefined,
-      ),
-    [dispatches],
+  const recoveryKey = JSON.stringify(
+    dispatches.map(({ view }) =>
+      view.state === 'pending-confirm' &&
+      !view.sessionId &&
+      view.connectionId &&
+      view.draftId &&
+      view.operationId
+        ? ([view.connectionId, view.draftId, view.operationId] satisfies DispatchTargetKey)
+        : null,
+    ),
   );
-  const recovered = useRemoteSnapshots(dispatchesToRecover);
-  const sessionObservers = useMemo(
-    () =>
-      dispatches.map(({ view }, i) =>
-        liveSessionObserver(view.connectionId, view.sessionId ?? recovered[i]?.sessionId),
-      ),
-    [dispatches, recovered],
+  const recovered = useRemoteSnapshots(recoveryKey, parseDispatchObservers);
+  const sessionKey = JSON.stringify(
+    dispatches.map(({ view }, i) => {
+      const sessionId = view.sessionId ?? recovered[i]?.sessionId;
+      return view.connectionId && sessionId
+        ? ([view.connectionId, sessionId] satisfies LiveSessionTargetKey)
+        : null;
+    }),
   );
-  const previews = useRemoteSnapshots(sessionObservers);
+  const previews = useRemoteSnapshots(sessionKey, parseLiveSessionObservers);
   return dispatches.map(({ input, output, view }, i) =>
     recovered[i] || previews[i]
       ? buildDesktopTaskPipViewModel({

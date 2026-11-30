@@ -393,11 +393,16 @@ function DrawerSections({
   const { t, i18n } = useTranslation();
   const openSheet = use(OpenRemoteSessionSheetContext);
   const { openFileEntry } = useOpenFileEntry();
-  const dateFormatter = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+    [locale],
+  );
 
   return (
     <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">

@@ -8,7 +8,7 @@ import type {
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useSshTarget } from '@/frontend/hooks/ssh';
-import type { AgentContextUsage } from '@/shared/contracts/agent';
+import type { AgentContextUsage, AgentMessagePart } from '@/shared/contracts/agent';
 
 import { mergeAgentMessageViews } from './agentMessageProjection';
 import { useAgentChatClient, useAgentSessionState } from './ChatProvider';
@@ -25,6 +25,17 @@ import {
   type MessageNavigation,
   useAgentMessageHistoryWindow,
 } from './useAgentMessageHistoryWindow';
+
+const EMPTY_RESOURCE_MESSAGES: readonly MessageListItem[] = [];
+
+function hasLiveResourcePart(part: AgentMessagePart) {
+  return (
+    part.type === 'file' ||
+    (part.type === 'dynamic-tool' &&
+      part.toolRef.source === 'builtin' &&
+      part.toolRef.capabilityId === 'desktop_dispatch_task')
+  );
+}
 
 /**
  * The local chat's read model: client state projected to a snapshot, the Session-keyed history
@@ -121,11 +132,15 @@ export function useLocalConversation(input: {
   }, [projector, branchMessages, historyMessages, state, window.hasNewerMessages]);
   // The drawer follows the selected live branch even while the transcript shows an older page.
   const liveResourceMessages = useMemo(() => {
-    if (!projector || !state.liveMessages.length) return [];
+    if (!projector || !state.liveMessages.length) return EMPTY_RESOURCE_MESSAGES;
     const liveIds = new Set(state.liveMessages.map(({ id }) => id));
-    return branchMessages
-      .filter(({ id, role }) => role === 'assistant' && liveIds.has(id))
+    const items = branchMessages
+      .filter(
+        ({ id, role, parts }) =>
+          role === 'assistant' && liveIds.has(id) && parts.some(hasLiveResourcePart),
+      )
       .map((message) => projector.message(message, state).display);
+    return items.length ? items : EMPTY_RESOURCE_MESSAGES;
   }, [branchMessages, projector, state]);
   const citationReader = useMemo(
     () => (sessionId ? createLocalCitationReader(apiClient, sessionId) : undefined),
