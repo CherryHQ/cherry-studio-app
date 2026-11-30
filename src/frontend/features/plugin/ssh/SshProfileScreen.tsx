@@ -81,6 +81,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [replaceCredential, setReplaceCredential] = useState(!profile);
   const [pickAgent, setPickAgent] = useState(false);
   const [hostProbe, setHostProbe] = useState<SshHostProbe | null>(null);
+  const readPermissionLabel = t('ssh.permissions.read');
+  const writePermissionLabel = t('ssh.permissions.writeAndExecute');
   const needsCredential = replaceCredential || profile?.authMethod !== authMethod;
   const hasChanges =
     !profile ||
@@ -315,7 +317,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={4096}
             />
-            <TextField.Description>{t('ssh.remoteDirectoryHint')}</TextField.Description>
           </FormField>
           <FormField label={t('ssh.authentication')} disabled={action.busy}>
             <Tabs<SshProfile['authMethod']>
@@ -332,7 +333,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 setPassphrase('');
               }}
             />
-            <TextField.Description>{t('ssh.credentialNotice')}</TextField.Description>
           </FormField>
           {profile && profile.authMethod === authMethod ? (
             <View className="flex-row items-center justify-between gap-4">
@@ -400,25 +400,33 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               ) : null}
             </>
           ) : null}
+          <FormField label={t('ssh.permissions.title')} disabled={action.busy}>
+            <View>
+              <Section.SwitchItem
+                accessibilityLabel={readPermissionLabel}
+                density="compact"
+                inset="none"
+                label={<Text className="text-sm text-foreground">{readPermissionLabel}</Text>}
+                value={aiPermissions.read}
+                disabled={action.busy}
+                onValueChange={(read) => setAiPermissions((current) => ({ ...current, read }))}
+                testID="ssh-ai-permission-read"
+              />
+              <Section.SwitchItem
+                accessibilityLabel={writePermissionLabel}
+                density="compact"
+                inset="none"
+                label={<Text className="text-sm text-foreground">{writePermissionLabel}</Text>}
+                value={aiPermissions.writeAndExecute}
+                disabled={action.busy}
+                onValueChange={(writeAndExecute) =>
+                  setAiPermissions((current) => ({ ...current, writeAndExecute }))
+                }
+                testID="ssh-ai-permission-write"
+              />
+            </View>
+          </FormField>
         </View>
-        <Section title={t('ssh.permissions.title')} footer={t('ssh.permissions.notice')}>
-          <Section.SwitchItem
-            label={t('ssh.permissions.read')}
-            value={aiPermissions.read}
-            disabled={action.busy}
-            onValueChange={(read) => setAiPermissions((current) => ({ ...current, read }))}
-            testID="ssh-ai-permission-read"
-          />
-          <Section.SwitchItem
-            label={t('ssh.permissions.writeAndExecute')}
-            value={aiPermissions.writeAndExecute}
-            disabled={action.busy}
-            onValueChange={(writeAndExecute) =>
-              setAiPermissions((current) => ({ ...current, writeAndExecute }))
-            }
-            testID="ssh-ai-permission-write"
-          />
-        </Section>
         {profile ? (
           <FormField label={t('ssh.fingerprint')}>
             <Text selectable className="font-mono text-sm text-muted-foreground">

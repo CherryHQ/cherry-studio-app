@@ -25,6 +25,7 @@ const target: SshTarget = {
 };
 const ssh: jest.Mocked<SshToolAccess> = {
   isAvailable: jest.fn(),
+  listAgentConnections: jest.fn(),
   resolveAgentTarget: jest.fn(),
   executeForAgent: jest.fn(),
   filesForAgent: jest.fn(),

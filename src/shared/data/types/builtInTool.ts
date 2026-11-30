@@ -73,6 +73,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'reminder_update_item',
   'run_js',
   'transcribe_audio',
+  'ssh_list_connections',
   'ssh_execute',
   'ssh_list_files',
   'ssh_read_file',
@@ -140,6 +141,7 @@ function describe(
  * mode.
  */
 export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
+  describe('ssh_list_connections', 'auto', { effect: 'read', platforms: ['ios', 'android'] }),
   describe('ssh_execute', 'auto', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
   describe('ssh_list_files', 'auto', {
     effect: 'read',

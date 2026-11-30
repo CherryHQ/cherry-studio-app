@@ -177,6 +177,7 @@ describe('createSystemCapabilitySource', () => {
     let target: SshTarget | null = null;
     const ssh: NonNullable<SystemCapabilityServices['ssh']> = {
       isAvailable: () => true,
+      listAgentConnections: async () => [],
       resolveAgentTarget: async () => target,
       executeForAgent: jest.fn(),
       filesForAgent: jest.fn(),
@@ -184,7 +185,12 @@ describe('createSystemCapabilitySource', () => {
       uploadForAgent: jest.fn(),
     };
     const options = { ssh, sessionId: 'conversation' };
-    expect(capabilityIds(await resolve({}, options))).not.toContain('ssh_execute');
+    const unboundTools = (await resolve({}, options)).filter((tool) =>
+      tool.providerName.startsWith('ssh_'),
+    );
+    expect(unboundTools).toMatchObject([
+      { providerName: 'ssh_list_connections', approval: 'auto', effect: 'read', deferred: true },
+    ]);
     target = {
       selectionId: 'selection',
       profile: {
@@ -207,8 +213,9 @@ describe('createSystemCapabilitySource', () => {
           ...target,
           profile: { ...target.profile, aiPermissions: { read, writeAndExecute } },
         };
-        const tools = (await resolve({}, options)).filter((tool) =>
-          tool.providerName.startsWith('ssh_'),
+        const tools = (await resolve({}, options)).filter(
+          (tool) =>
+            tool.providerName.startsWith('ssh_') && tool.providerName !== 'ssh_list_connections',
         );
         expect(tools.map((tool) => tool.providerName)).toEqual([
           ...(read || writeAndExecute ? ['ssh_execute'] : []),
@@ -218,6 +225,7 @@ describe('createSystemCapabilitySource', () => {
         for (const tool of tools) {
           expect(tool).toMatchObject({
             approval: 'auto',
+            deferred: true,
             executionSettingsKey: target.selectionId,
             autoApprovalEligible: false,
           });

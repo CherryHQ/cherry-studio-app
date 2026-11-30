@@ -20,6 +20,7 @@ const target: SshTarget = {
 };
 const ssh: SshToolAccess = {
   isAvailable: () => true,
+  listAgentConnections: jest.fn(),
   resolveAgentTarget: async () => target,
   filesForAgent: jest.fn(),
   downloadForAgent: jest.fn(),

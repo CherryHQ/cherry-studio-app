@@ -145,7 +145,7 @@ test('rolls back a replacement secret if the MMKV write fails', async () => {
   expect(await new SshProfileService(profileStorage).list()).toEqual([profile]);
 });
 
-test('changing AI permissions invalidates active access and later edits preserve the choices', async () => {
+test('changing AI permissions keeps the selected connection and invalidates old tool calls', async () => {
   const profile = await trusted();
   await runtime.selectTarget('conversation', profile);
   const target = (await runtime.resolveAgentTarget('conversation'))!;
@@ -154,12 +154,17 @@ test('changing AI permissions invalidates active access and later edits preserve
     profile: { ...input.profile, aiPermissions },
     previous: profile,
   });
-  const renamed = await runtime.save({
-    profile: { ...input.profile, name: 'Renamed' },
-    previous: updated,
-  });
-  expect(renamed.aiPermissions).toEqual(aiPermissions);
-  expect(runtime.getTarget('conversation')).toBeNull();
+  expect(await runtime.resolveAgentTarget('conversation')).toMatchObject({ profile: updated });
+  expect(runtime.getTarget('conversation')?.selectionId).not.toBe(target.selectionId);
+  expect(await runtime.listAgentConnections('conversation')).toEqual([
+    {
+      name: updated.name,
+      isEnabled: true,
+      hostVerified: true,
+      aiPermissions,
+      selected: true,
+    },
+  ]);
   native.run.mockClear();
   await expect(
     runtime.executeForAgent(
@@ -170,6 +175,13 @@ test('changing AI permissions invalidates active access and later edits preserve
     ),
   ).rejects.toMatchObject({ code: 'changed' });
   expect(native.run).not.toHaveBeenCalled();
+
+  const renamed = await runtime.save({
+    profile: { ...input.profile, name: 'Renamed' },
+    previous: updated,
+  });
+  expect(renamed.aiPermissions).toEqual(aiPermissions);
+  expect(runtime.getTarget('conversation')).toBeNull();
 });
 
 test.each([
@@ -251,6 +263,10 @@ test('recovers the first-send target after restart only on confirmation', async 
   await runtime.selectTarget(`draft:${draftId}`, profile);
   await runtime.attachDraftTarget(draftId, sessionId);
   const previous = runtime.getTarget(sessionId)!;
+  const updated = await runtime.save({
+    profile: { ...input.profile, aiPermissions: { read: true, writeAndExecute: true } },
+    previous: profile,
+  });
   await runtime._doStop();
   runtime = new SshRuntime(
     {} as DbService,
@@ -260,11 +276,11 @@ test('recovers the first-send target after restart only on confirmation', async 
   native.run.mockClear();
 
   expect(await runtime.getRememberedTarget(`draft:${draftId}`)).toBeNull();
-  expect(await runtime.getRememberedTarget(sessionId)).toEqual(profile);
+  expect(await runtime.getRememberedTarget(sessionId)).toEqual(updated);
   expect(await runtime.resolveAgentTarget(sessionId)).toBeNull();
-  await runtime.decideRememberedTarget(sessionId, profile, 'restore');
+  await runtime.decideRememberedTarget(sessionId, updated, 'restore');
   const target = await runtime.resolveAgentTarget(sessionId);
-  expect(target?.profile).toEqual(profile);
+  expect(target?.profile).toEqual(updated);
   expect(target?.selectionId).not.toBe(previous.selectionId);
   expect(native.run).not.toHaveBeenCalled();
 });
