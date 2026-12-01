@@ -404,6 +404,41 @@ test('aborts adoption when an optimistic user preference write starts mid-transa
   expect(agentRow?.model).toBeNull();
 });
 
+test('rolls back agent and preference writes when an optimistic user write arrives before commit', async () => {
+  const dataChanges: string[][] = [];
+  const unsubscribeData = subscribeDataApiChanges((paths) => dataChanges.push([...paths]));
+  const realWriteInTx = preference.writeInTx.bind(preference);
+  let userWrite: Promise<void> | undefined;
+
+  jest.spyOn(preference, 'writeInTx').mockImplementationOnce(async (tx, key, value) => {
+    userWrite = preference.set('agent.default_model_id', 'openai::gpt-4o');
+    return realWriteInTx(tx, key, value);
+  });
+
+  try {
+    const adopted = await runAdopt();
+
+    expect(adopted).toBe(false);
+    expect(dataChanges).toEqual([]);
+    await userWrite;
+    expect(preference.readCached('agent.default_model_id')).toBe('openai::gpt-4o');
+
+    const [storedPref] = await db.database
+      .select()
+      .from(preferenceTable)
+      .where(eq(preferenceTable.key, 'agent.default_model_id'));
+    expect(storedPref?.value).toBe('openai::gpt-4o');
+
+    const [agentRow] = await db.database
+      .select()
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(agentRow?.model).toBeNull();
+  } finally {
+    unsubscribeData();
+  }
+});
+
 test('rolls back writes and skips Data API publication when assertCurrent aborts mid-tx', async () => {
   const dataChanges: string[][] = [];
   const unsubscribeData = subscribeDataApiChanges((paths) => dataChanges.push([...paths]));

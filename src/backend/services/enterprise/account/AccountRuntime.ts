@@ -170,7 +170,8 @@ export class AccountRuntime implements AccountModule {
         ) {
           this.hasInteractiveCloudSignIn = false;
         }
-        if (!this.isCloudSignInCompleting) this.updateCloudSession(restored);
+        if (this.isCloudSignInCompleting) this.deferredPortalSession ??= restored;
+        else this.updateCloudSession(restored);
         if (!this.state.privateAddress)
           this.update({ isRestoringSession: false, isRestoringCommunitySession: false });
       },
@@ -592,16 +593,20 @@ export class AccountRuntime implements AccountModule {
       }
       return;
     }
-    if (!portal) return;
+    if (!portal || this.isCloudSignInCompleting) return;
     try {
       await portal.ready;
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       this.updateCloudSession(portal.getState());
       if (active.identity) await this.getProductToken();
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       if (portal.getState()._tag === 'signedIn') {
         await portal.getAccount();
+        if (this.portal !== portal || this.isCloudSignInCompleting) return;
         this.updateCloudSession(portal.getState());
       }
     } catch (error) {
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       if (!isAuthenticationRejection(error))
         logger.warn('Could not verify the session', error as Error);
     }

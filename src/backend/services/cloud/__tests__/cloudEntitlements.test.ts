@@ -376,4 +376,48 @@ describe('catalog default model resolution', () => {
       'standalone-default',
     );
   });
+
+  test('skips ineligible default models and picks the first usable free default', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    state.account!.entitlements = [];
+    const pool = state.account!.quota_pools[0]!;
+    state.account!.quota_pools = [
+      {
+        ...pool,
+        allocation_id: 'exhausted-pool',
+        model_ids: ['exhausted-default'],
+        windows: [{ ...pool.windows[0]!, limit_units: 100, used_units: 100, remaining_units: 0 }],
+      },
+    ];
+
+    const models = [
+      {
+        ...base,
+        id: 'paid-default',
+        is_free: false,
+        is_default: true,
+        requires_plan: true,
+        standalone: true,
+      },
+      {
+        ...base,
+        id: 'exhausted-default',
+        is_free: true,
+        is_default: true,
+        requires_plan: false,
+        standalone: true,
+      },
+      {
+        ...base,
+        id: 'usable-free-default',
+        is_free: true,
+        is_default: true,
+        requires_plan: false,
+        standalone: true,
+      },
+    ];
+
+    expect(resolveCloudDefaultModelId({ ...state, models }, now)).toBe('usable-free-default');
+  });
 });

@@ -127,7 +127,7 @@ responses. They use the same boundary without buffering the response or construc
   requests and discards late results. Revocation uses the old session's service; the replacement's
   queries and inference use the new one. Catalog withdrawal disables old rows without
   writing a fabricated empty service address. Projection is serialized and generation-checked in its
-  write transaction. Only catalog writes count as storage work. They wait for a backup or restore
+  write transaction. Catalog and default-model adoption writes count as storage work. They wait for a backup or restore
   to release the write gate.
 - The `/v1/models` catalog may mark one model `is_default: true`. Only after an interactive
   community sign-in (`justSignedIn: true`) whose catalog exposes a usable, free, not

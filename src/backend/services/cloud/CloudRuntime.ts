@@ -442,7 +442,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     await this.project(entitledModels, signal);
     signal.throwIfAborted();
     if (this.pendingDefaultAdoption) {
-      const defaultModelId = resolveCloudDefaultModelId(next);
+      const defaultModelId = resolveCloudDefaultModelId(next, checkedAt);
       this.pendingDefaultAdoption = false;
       if (defaultModelId) await this.adoptDefaultModel(defaultModelId, signal);
       signal.throwIfAborted();

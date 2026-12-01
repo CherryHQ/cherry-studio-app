@@ -292,7 +292,8 @@ export class PreferenceService extends BaseService implements PreferenceClient {
       if (options.optimistic) {
         const rollbackValues: PreferenceUpdateMap = {};
         for (const key of keys) {
-          rollbackValues[key] = this.inFlightOptimistic.get(key)?.rollback ?? previousValues[key];
+          const inFlight = this.inFlightOptimistic.get(key);
+          rollbackValues[key] = inFlight ? inFlight.rollback : previousValues[key];
           this.inFlightOptimistic.delete(key);
         }
         this.restoreValues(rollbackValues, keys);

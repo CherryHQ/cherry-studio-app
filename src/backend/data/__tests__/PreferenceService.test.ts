@@ -589,4 +589,45 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
     expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
   });
+
+  test('rolls back a failed concurrent optimistic set to null when writeInTx committed null', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+    await service.set(key, 'openai::gpt-4o');
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const clearTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        null,
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'anthropic::claude');
+    await Promise.resolve();
+    db.failNextWrite = true;
+
+    releaseTx();
+    await clearTx;
+    publish();
+
+    await expect(optimisticSet).rejects.toThrow('write failed');
+    expect(db.rows.get(key)?.value).toBeNull();
+    expect(service.readCached(key)).toBeNull();
+  });
 });
