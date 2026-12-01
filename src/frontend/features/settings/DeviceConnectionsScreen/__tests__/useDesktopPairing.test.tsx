@@ -2,13 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type EffectCallback, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { DesktopPairingProvider, useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { BackendProvider } from '@/frontend/data';
 import type { Backend, DesktopPairingProgress } from '@/shared/contracts';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import type { PairDesktopConnectionDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
-import { DesktopPairingProvider, useDesktopPairingInput } from '../DesktopPairingProvider';
 import { pairingCancelDestination } from '../pairingCancelDestination';
 import { useDesktopPairing } from '../useDesktopPairing';
 

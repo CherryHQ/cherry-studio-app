@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 
-import type { ChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions, useComposerState } from '../context/ComposerProvider';
+import type { ComposerAttachmentDraft } from '../utils/composerAttachments';
 
 /** Applies route handoffs inside the mounted provider, preserving its live draft. */
 export function useComposerHandoffAppend(
   token: string,
-  handoff: ChatComposerHandoff | undefined,
+  handoff: { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined,
   onApplied: (token: string) => void,
 ) {
   const { draft } = useComposerState();

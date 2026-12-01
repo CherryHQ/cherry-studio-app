@@ -15,12 +15,15 @@ import {
   type RemoteConversationSession,
   type RemoteConversationSnapshot,
   type useConversationDraft,
+  type useRemoteDraftModel,
+  useRemoteDraftPersistence,
 } from '@/frontend/appShell/conversation/remote';
 import {
   ComposerAttachments,
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerEvents,
   useComposerPresentationActions,
   useComposerState,
 } from '@/frontend/components/Composer';
@@ -35,7 +38,6 @@ import { RemoteComposerMenu, RemoteWorkspaceSheet } from './RemoteComposerMenu';
 import { RemoteModelPicker } from './RemoteModelPicker';
 import { restoreRemoteInput } from './restoreRemoteInput';
 import { UndeliveredMessageRow } from './UndeliveredMessageRow';
-import { type useRemoteDraftModel, useRemoteDraftPersistence } from './useRemoteDraftPersistence';
 
 export function RemoteComposer({
   agent,
@@ -69,8 +71,7 @@ export function RemoteComposer({
   const existing = draftId === undefined;
   const { draft: text, attachments } = useComposerState();
   const files = useBackendModule('file');
-  const { setDraft, addAttachments, setAttachments, subscribeAttachmentChanges } =
-    useComposerActions();
+  const { setDraft, addAttachments, setAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const { model: selectedModel, setModel } = modelSelection;
   const [choosingModel, setChoosingModel] = useState(false);
@@ -200,11 +201,7 @@ export function RemoteComposer({
       toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
     }
   };
-  const stage = useEffectEvent(stageAttachments);
-  useEffect(
-    () => subscribeAttachmentChanges?.((items) => stage(items)),
-    [subscribeAttachmentChanges],
-  );
+  useComposerEvents({ onAttachmentsChange: stageAttachments });
   const uploadsReady =
     !attachments.length ||
     Boolean(

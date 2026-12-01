@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
-import { useFeedbackHint } from '@/frontend/appShell/feedback';
+
+import { useFeedbackHint } from './FeedbackHintProvider';
 
 /** Observe live terminal transitions, never historical error-row mounts or tool errors. */
 export function useConversationFeedbackHint(

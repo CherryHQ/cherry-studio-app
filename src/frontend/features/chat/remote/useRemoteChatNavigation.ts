@@ -2,14 +2,14 @@ import { useIsFocused, useNavigation } from 'expo-router';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 
-import type {
-  DraftId,
-  RemoteConversationSource,
-  RemoteDraftHandoff,
+import {
+  type DraftId,
+  remoteDraftKey,
+  type RemoteConversationSource,
+  type RemoteDraftHandoff,
+  writeRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
 import { useChatSource, type RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
-
-import { remoteDraftKey, writeRemoteDraftModel } from './useRemoteDraftPersistence';
 
 /** Draft identity owns input; Agent selection only changes the destination until submission. */
 export function useRemoteChatNavigation(

@@ -23,3 +23,10 @@ export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
+export {
+  readRemoteDraft,
+  remoteDraftKey,
+  useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  writeRemoteDraftModel,
+} from './useRemoteDraftPersistence';

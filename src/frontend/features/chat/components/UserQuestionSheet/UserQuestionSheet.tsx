@@ -1,13 +1,12 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { BottomSheet, Button, Input, SelectionIndicator } from '@cherrystudio/ui/components';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 import { useResolveClassNames } from 'uniwind';
 
-import { useComposerPresentationActions } from '@/frontend/components/Composer';
+import { useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 
 import { type UserQuestionFormProps, useUserQuestionForm } from './useUserQuestionForm';
@@ -32,15 +31,7 @@ export function UserQuestionSheet({
 }: UserQuestionSheetProps) {
   const { t } = useTranslation();
   const form = useUserQuestionForm(props);
-  const { dismissInput } = useComposerPresentationActions();
-  useEffect(() => {
-    if (!open) return;
-    // The sheet covers the chat input, so its editing session and keyboard end here.
-    dismissInput();
-    void KeyboardController.dismiss();
-    // Closing, whether answered or behind an approval, drops the keyboard of the sheet's field.
-    return () => void KeyboardController.dismiss();
-  }, [dismissInput, open]);
+  useComposerKeyboardInterruption(open);
   const total = form.questions.length;
   const hasTextChanges = Boolean(form.question.textChanges?.length);
   const actionLabel = t(

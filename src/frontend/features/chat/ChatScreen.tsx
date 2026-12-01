@@ -26,6 +26,7 @@ import {
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
+  useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -55,7 +56,6 @@ import {
 } from './components/ChatWorkspace';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
-import { useComposerHandoffAppend } from './composer/useComposerHandoffAppend';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';

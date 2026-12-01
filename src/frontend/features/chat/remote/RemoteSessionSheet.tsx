@@ -23,6 +23,7 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  remoteDraftKey,
   useConversation,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
@@ -36,7 +37,6 @@ import { useBackendModule } from '@/frontend/data';
 import { useDesktopConnection } from '@/frontend/hooks/useDesktopConnections';
 
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
-import { remoteDraftKey } from './useRemoteDraftPersistence';
 
 type SessionTarget = Extract<RemoteSessionSheetTarget, { sessionId: string }>;
 type DispatchTarget = Extract<RemoteSessionSheetTarget, { draftId: string }>;
