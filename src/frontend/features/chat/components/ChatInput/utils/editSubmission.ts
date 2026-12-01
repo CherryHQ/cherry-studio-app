@@ -1,11 +1,11 @@
+import type { useChatInputReasoningEffortSelection } from '@/frontend/components/Composer';
+import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { AgentEditUserMessageInput, AgentImageGeneration } from '@/shared/contracts/agent';
 import type { AgentMode } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { useChatInputReasoningEfforts } from '../hooks/useChatInputReasoningEfforts';
-import type { useChatInputReasoningEffortSelection } from '../hooks/useChatInputReasoningEffortSelection';
-import { getChatInputReasoningEffortSnapshot } from './chatInputReasoning';
 import { readSkillMentions } from './skillMentions';
 
 /**

@@ -5,12 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { canRequestDevicePermission } from '@/shared/contracts';
 
-import { useDesktopPairingInput } from './DesktopPairingProvider';
 import { usePairingInvitationInput } from './usePairingInvitationInput';
 import { usePairingNavigation } from './usePairingNavigation';
 import { useScannerPermissions } from './useScannerPermissions';

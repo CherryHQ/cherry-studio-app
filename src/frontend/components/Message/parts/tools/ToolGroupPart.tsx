@@ -94,13 +94,16 @@ export function ToolGroupPart({
   const toolName = nested?.name ?? (visibleTool ? getToolName(visibleTool) : undefined);
   const preparationKey =
     activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
-  const statusText = summary.approvalCount
+  const liveStatusText = summary.approvalCount
     ? t('chat.toolGroup.approvalCount', { count: summary.approvalCount })
     : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
+  const countStatusText =
+    tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
+  const statusText = liveStatusText ?? countStatusText;
   const display = useToolGroupActivity(
     activity,
     toolName,
-    isRunning && !statusText && summary.dangerCount === 0,
+    isRunning && !liveStatusText && summary.dangerCount === 0,
   );
   const presentation = display.toolName ? getBuiltInToolDisplay(display.toolName) : undefined;
 

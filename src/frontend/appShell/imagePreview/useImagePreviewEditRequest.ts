@@ -1,13 +1,29 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import {
+  claimImagePreviewEditRequest,
   createImagePreviewEditRequest,
   finishImagePreviewEditRequest,
   getImagePreviewEditRequest,
+  scheduleImagePreviewEditFinish,
   type ReplacePreviewImage,
 } from './imagePreviewEditRequest';
+
+/** The receiving viewer claims the source handoff while it can accept a replacement. */
+export function useImagePreviewEditLease(requestId: string | undefined) {
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    if (requestId) claimImagePreviewEditRequest(requestId);
+    return () => {
+      active.current = false;
+      if (requestId) scheduleImagePreviewEditFinish(requestId);
+    };
+  }, [requestId]);
+  return useCallback(() => active.current, []);
+}
 
 /** The source tile owns the callback lifetime, including navigation away from its composer. */
 export function useImagePreviewEditRequest() {

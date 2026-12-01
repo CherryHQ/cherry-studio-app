@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { RemoteConversationSource } from '@/frontend/appShell/conversation/remote';
+import {
+  remoteDraftKey,
+  type RemoteConversationSource,
+  writeRemoteDraftModel,
+} from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
 import { cacheService } from '@/frontend/data/CacheService';
 
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
-import { remoteDraftKey, writeRemoteDraftModel } from '../useRemoteDraftPersistence';
 
 const mockOpen = jest.fn();
 const mockSetParams = jest.fn();

@@ -1,4 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -110,7 +111,10 @@ export function useDictation() {
           if (!controller.signal.aborted) setState('finishing');
         },
       });
-      setState('listening');
+      if (!controller.signal.aborted) {
+        setState('listening');
+        haptics.light();
+      }
       const text = await owner.session.result;
       controller.signal.throwIfAborted();
       write(appendUtterance(base, text));

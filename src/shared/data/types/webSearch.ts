@@ -1,5 +1,4 @@
 import type {
-  WebSearchCapability as SharedWebSearchCapability,
   WebSearchErrorKind,
   WebSearchResult as SharedWebSearchResult,
 } from '@cherrystudio/web-search';
@@ -38,7 +37,7 @@ export type WebSearchProviderId = (typeof WEB_SEARCH_PROVIDER_IDS)[number];
 
 export const WEB_SEARCH_CAPABILITIES = ['searchKeywords', 'fetchUrls'] as const;
 
-export type WebSearchCapability = SharedWebSearchCapability;
+export type WebSearchCapability = (typeof WEB_SEARCH_CAPABILITIES)[number];
 
 export type WebSearchProviderFeatureCapability = {
   feature: WebSearchCapability;
@@ -166,10 +165,4 @@ export type WebSearchCompressionConfig = {
 export type WebSearchExecutionConfig = {
   maxResults: number;
   compression: WebSearchCompressionConfig;
-};
-
-export type WebSearchResolvedConfig = {
-  providers: WebSearchProvider[];
-  runtime: WebSearchExecutionConfig;
-  providerOverrides: WebSearchProviderOverrides;
 };

@@ -8,13 +8,12 @@ import { Pressable, StyleSheet, View, Text } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type {
-  AppSearchGroup,
-  AppSearchPanelProps,
-  AppSearchRequest,
+import {
+  type AppSearchGroup,
+  type AppSearchPanelProps,
+  type AppSearchRequest,
+  useAppSearchResults,
 } from '@/frontend/appShell/search';
-
-import { useAppSearchResults } from './useAppSearchResults';
 
 const SEARCH_RESULT_ESTIMATED_HEIGHT = 72;
 

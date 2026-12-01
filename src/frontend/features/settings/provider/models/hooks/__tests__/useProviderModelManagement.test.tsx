@@ -46,7 +46,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
     },
   }),
 }));
-jest.mock('../../utils/refreshProviderModelQueries', () => ({
+jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
   refreshProviderModelQueries: async () => undefined,
 }));
 

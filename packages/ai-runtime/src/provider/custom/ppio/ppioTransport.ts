@@ -1,10 +1,10 @@
 import { DEFAULT_IMAGE_REQUEST_TIMEOUT_MS, DEFAULT_TIMEOUT } from '../../../constants';
 import type { ImageGenerationSubmitInput, ImageGenerationTransport } from '../imageGenerationModel';
 import {
-  createAbortError,
+  createImageRequestDeadline,
   fileToDataUrl,
   isTerminalHttpStatus,
-  waitWithSignal,
+  pollImageTask,
 } from '../transportUtils';
 
 /**
@@ -145,26 +145,8 @@ class PpioTransport implements ImageGenerationTransport {
     requestOptions?: { timeout?: number; signal?: AbortSignal },
   ): Promise<T> {
     const timeout = requestOptions?.timeout ?? DEFAULT_TIMEOUT;
-    const externalSignal = requestOptions?.signal;
     const url = `${this.baseURL}${endpoint}`;
-    const controller = new AbortController();
-    let externallyAborted = false;
-
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, timeout);
-
-    const onExternalAbort = () => {
-      externallyAborted = true;
-      controller.abort();
-    };
-
-    if (externalSignal?.aborted) {
-      externallyAborted = true;
-      controller.abort();
-    } else {
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-    }
+    const deadline = createImageRequestDeadline(requestOptions?.signal, timeout, 'PPIO');
 
     const fetchOptions: RequestInit = {
       method,
@@ -172,39 +154,14 @@ class PpioTransport implements ImageGenerationTransport {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.apiKey}`,
       },
-      signal: controller.signal,
+      signal: deadline.signal,
     };
 
     if (method === 'POST') {
       fetchOptions.body = JSON.stringify(body);
     }
 
-    try {
-      const response = await fetch(url, fetchOptions);
-
-      if (!response.ok) {
-        const errorText = (await response.text().catch(() => '')).slice(0, 500);
-        throw new PpioApiError(
-          `PPIO API error: ${response.status} - ${errorText}`,
-          response.status,
-        );
-      }
-
-      const data = await response.json();
-      return data as T;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        if (externallyAborted) {
-          throw createAbortError('PPIO API request aborted');
-        }
-
-        throw new Error(`PPIO API request timeout after ${timeout / 1000}s`, { cause: error });
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeoutId);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    }
+    return deadline.readJson<T>(() => fetch(url, fetchOptions), PpioApiError);
   }
 
   async submit(
@@ -454,7 +411,7 @@ class PpioTransport implements ImageGenerationTransport {
     return (result.images ?? []).map((img) => img.image_url);
   }
 
-  async pollTaskResult(
+  pollTaskResult(
     taskId: string,
     options?: {
       interval?: number;
@@ -463,67 +420,25 @@ class PpioTransport implements ImageGenerationTransport {
       signal?: AbortSignal;
     },
   ): Promise<PpioTaskResult> {
-    const { interval, maxAttempts = 120, onProgress, signal } = options || {};
-    const maxTransientRetries = 10;
-    let attempts = 0;
-    let transientRetries = 0;
-    const startTime = Date.now();
-
-    while (attempts < maxAttempts) {
-      if (signal?.aborted) {
-        throw createAbortError('Task polling aborted');
-      }
-
-      try {
-        const result = await this.getTaskResult(taskId, 10000, signal);
-        transientRetries = 0;
-
+    const polling = options || {};
+    const { onProgress } = polling;
+    return pollImageTask(
+      polling,
+      (signal) => this.getTaskResult(taskId, 10000, signal),
+      (result) => {
         if (result.task.progress_percent !== undefined && onProgress) {
           onProgress(result.task.progress_percent);
         }
-
-        if (result.task.status === 'TASK_STATUS_SUCCEED') {
-          return result;
-        }
-
+        if (result.task.status === 'TASK_STATUS_SUCCEED') return true;
         if (result.task.status === 'TASK_STATUS_FAILED') {
           throw new PpioTaskFailedError(result.task.reason || 'Task failed');
         }
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
-          throw createAbortError('Task polling aborted');
-        }
-
-        // Terminal classifications — propagate without retrying. A 4xx (bar
-        // 429) poll response won't recover; 5xx / 429 fall through to the
-        // transient handling below (network blips, server hiccups, rate limits).
-        if (error instanceof PpioApiError && isTerminalHttpStatus(error.statusCode)) {
-          throw error;
-        }
-
-        if (error instanceof PpioTaskFailedError) {
-          throw error;
-        }
-
-        transientRetries++;
-
-        if (transientRetries >= maxTransientRetries) {
-          throw error instanceof Error ? error : new Error(String(error));
-        }
-
-        const elapsedTime = Date.now() - startTime;
-        const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-        await waitWithSignal(pollDelay, signal);
-        continue;
-      }
-
-      const elapsedTime = Date.now() - startTime;
-      const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-      await waitWithSignal(pollDelay, signal);
-      attempts++;
-    }
-
-    throw new Error('Task polling timeout');
+        return false;
+      },
+      (error) =>
+        (error instanceof PpioApiError && isTerminalHttpStatus(error.statusCode)) ||
+        error instanceof PpioTaskFailedError,
+    );
   }
 }
 

@@ -5,14 +5,15 @@ import {
   MessagePart,
   useToast,
 } from '@cherrystudio/ui/components';
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { useState, type PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { ConversationMessage, ResourceValue } from '@/frontend/appShell/conversation';
 import {
-  openTemporaryFilePreview,
-  prepareTemporaryFilePreview,
-} from '@/frontend/appShell/filePreview';
+  type ConversationMessage,
+  type ResourceValue,
+  useConversationResourceValue,
+} from '@/frontend/appShell/conversation';
+import { useOpenTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { fileEntryPreviewKind } from '@/frontend/components/FileEntryPreview';
 import {
   MessageFileRendererProvider,
@@ -21,7 +22,6 @@ import {
 } from '@/frontend/components/Message';
 import { filenameExtension } from '@/shared/data/types/file';
 
-import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import { getConversationToolTitle } from './conversationToolTitle';
 
 export function ConversationMessageContent({
@@ -42,20 +42,33 @@ export function ConversationMessageContent({
       getToolTitle={(name) => getConversationToolTitle(name, t)}
       renderTool={(part) => {
         const tool = tools.find((item) => item.key === part.toolCallId);
-        return tool ? (
+        if (!tool) return null;
+        const title = getConversationToolTitle(tool.title, t);
+        const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
+        const isRunning = isPending && messageState === 'streaming';
+        const isUnfinished = isPending && !isRunning;
+        const statusText = isUnfinished
+          ? t('chat.tool.unfinished')
+          : tool.state === 'streaming'
+            ? t('chat.tool.preparingInput')
+            : tool.state === 'input-ready'
+              ? t('chat.tool.running')
+              : tool.state === 'failed'
+                ? t('chat.tool.callError')
+                : undefined;
+        const statusTone =
+          tool.state === 'failed' ? 'danger' : isUnfinished ? 'warning' : 'default';
+        return (
           <MessagePart.Tool
-            title={getConversationToolTitle(tool.title, t)}
-            state={
-              messageState === 'streaming' &&
-              (tool.state === 'streaming' || tool.state === 'input-ready')
-                ? 'running'
-                : 'complete'
-            }
-            statusTone={tool.state === 'failed' ? 'danger' : 'default'}
+            title={part.title ?? title}
+            detailTitle={title}
+            state={isRunning ? 'running' : 'complete'}
+            statusText={statusText}
+            statusTone={statusTone}
           >
             <ConversationToolDetail tool={tool} />
           </MessagePart.Tool>
-        ) : null;
+        );
       }}
     >
       <MessageFileRendererProvider
@@ -139,30 +152,15 @@ function ConversationAttachment({
     opened || kind === 'image' ? item.resource : undefined,
   );
   const file = result.data?.kind === 'file' ? result.data : undefined;
-  useEffect(() => {
-    if (!opened || !file) return;
-    const controller = new AbortController();
-    void prepareTemporaryFilePreview(
-      { uri: file.uri, filename: file.name, mediaType: file.mediaType },
-      controller.signal,
-    )
-      .then((preview) => {
-        if (controller.signal.aborted) {
-          preview.release();
-          return;
-        }
-        // The viewer retains its own bytes; closing the download sheet may release the source read.
-        openTemporaryFilePreview(preview);
-        setOpened(false);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-          setOpened(false);
-        }
-      });
-    return () => controller.abort();
-  }, [file, opened, t, toast]);
+  useOpenTemporaryFilePreview(
+    file,
+    opened,
+    () => setOpened(false),
+    () => {
+      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
+      setOpened(false);
+    },
+  );
   return (
     <>
       <FilePreview

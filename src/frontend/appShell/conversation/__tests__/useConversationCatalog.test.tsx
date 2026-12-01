@@ -4,11 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSource, AgentSummary, CatalogPage } from '../contracts';
 import { createConversationState } from '../conversationState';
-import {
-  useConversationAgents,
-  useConversationSessions,
-  useConversationSummary,
-} from '../useConversationCatalog';
+import { useConversationAgents, useConversationSessions } from '../useConversationCatalog';
 
 let mockSource: ConversationSource;
 jest.mock('../ConversationSourceBoundary', () => ({
@@ -34,14 +30,6 @@ function Sessions({
   const current = useConversationSessions(undefined, enabled, { includeBranches });
   useEffect(() => {
     sessions = current;
-  });
-  return null;
-}
-let summary: ReturnType<typeof useConversationSummary>;
-function Selected() {
-  const current = useConversationSummary('selected');
-  useEffect(() => {
-    summary = current;
   });
   return null;
 }
@@ -386,14 +374,14 @@ describe('catalog consumer ownership', () => {
         .every((entry) => entry.state.data === undefined),
     ).toBe(true);
   });
-  it('coalesces metadata changes and releases selected reads on retirement', async () => {
+  it('coalesces metadata changes and releases the session list on retirement', async () => {
     const listeners = new Set<(kind: 'agents' | 'sessions') => void>();
-    const readSession = jest.fn(async () => ({
-      ref: { source: { kind: 'local' as const }, sessionId: 'selected' },
-      agentId: 'agent',
-      title: 'Before',
-    }));
-    mockSource.catalog.readSession = readSession;
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const makePage = (title: string) => ({
+      items: [{ ref: { source: mockSource.ref, sessionId: 'selected' }, agentId: 'agent', title }],
+    });
+    const listSessions = jest.fn(async () => makePage('Before'));
+    mockSource.catalog.listSessions = listSessions;
     mockSource.catalog.subscribe = (listener) => {
       listeners.add(listener);
       return () => {
@@ -403,17 +391,13 @@ describe('catalog consumer ownership', () => {
     await act(async () => {
       tree = create(
         <QueryClientProvider client={query}>
-          <Selected />
+          <Sessions />
         </QueryClientProvider>,
       );
     });
-    for (let i = 0; i < 20 && !summary.data; i++) await act(tick);
-    expect(summary.data?.title).toBe('Before');
-    readSession.mockResolvedValue({
-      ref: { source: { kind: 'local' }, sessionId: 'selected' },
-      agentId: 'agent',
-      title: 'After',
-    });
+    for (let i = 0; i < 20 && !sessions.items[0]; i++) await act(tick);
+    expect(sessions.items[0]?.title).toBe('Before');
+    listSessions.mockResolvedValue(makePage('After'));
     await act(async () => {
       for (const listener of listeners) {
         listener('agents');
@@ -422,11 +406,11 @@ describe('catalog consumer ownership', () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
-    for (let i = 0; i < 20 && summary.data?.title !== 'After'; i++) await act(tick);
-    expect(summary.data?.title).toBe('After');
-    expect(readSession).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 20 && sessions.items[0]?.title !== 'After'; i++) await act(tick);
+    expect(sessions.items[0]?.title).toBe('After');
+    expect(listSessions).toHaveBeenCalledTimes(2);
     await act(async () => state.set({ availability: { state: 'disabled', reason: 'retired' } }));
-    expect(summary.data).toBeUndefined();
+    expect(sessions.data).toBeUndefined();
     expect(
       query
         .getQueryCache()
@@ -441,6 +425,6 @@ describe('catalog consumer ownership', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
-    expect(readSession).toHaveBeenCalledTimes(2);
+    expect(listSessions).toHaveBeenCalledTimes(2);
   });
 });

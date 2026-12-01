@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
+import { getFileToolRejection } from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
 import { useReadFileOcrStatus } from './useReadFileOcrStatus';
@@ -21,7 +22,7 @@ type ReadFileToolPartProps = {
 export function ReadFileToolPart({ part }: ReadFileToolPartProps) {
   const { t } = useTranslation();
   const read = part.state === 'output-available' ? parseRead(part.output) : null;
-  const rejection = part.state === 'output-available' ? parseRejection(part.output) : null;
+  const rejection = getFileToolRejection(part);
   const ocrStatus = useReadFileOcrStatus(part);
 
   if (read === null && rejection === null) {
@@ -112,11 +113,4 @@ function formatRange(read: ReadFile): string {
     return `0 / ${read.total}`;
   }
   return `${read.start}-${read.start + read.count - 1} / ${read.total}`;
-}
-
-function parseRejection(output: unknown): string | null {
-  if (!isRecord(output) || output.status !== 'error' || typeof output.message !== 'string') {
-    return null;
-  }
-  return output.message;
 }

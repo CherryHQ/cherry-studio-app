@@ -8,3 +8,4 @@ export { PaintingInputProvider, usePaintingInputSession } from './PaintingInputP
 export { paintingInputIssueLabel } from './paintingInputFeedback';
 export { usePaintingInput } from './usePaintingInput';
 export { type PaintingInputResult } from './usePaintingReference';
+export { usePaintingFocusReference } from './usePaintingFocusReference';

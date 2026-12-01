@@ -83,7 +83,7 @@ type ApiKeyBuilderContext = BuilderContext & {
   apiKeySelection: ResolvedProviderApiKey['apiKeySelection'];
 };
 
-interface ProviderToAiSdkConfigOptions {
+interface ResolveProviderAiSdkConfigOptions {
   apiKeyOverride?: string;
   resolvedConnection?: ResolvedProviderConnection;
   resolvedEndpoint?: ResolvedEndpoint;
@@ -173,16 +173,6 @@ function withSelectedApiKey(build: ProviderConfigBuilder): ConfigBuilderEntry['b
   };
 }
 
-/** Endpoint priority: `model.endpointTypes[0]` > `provider.defaultChatEndpoint` > fallback. */
-export async function providerToAiSdkConfig(
-  provider: Provider,
-  model: Model,
-  runtime: ProviderConfigRuntime,
-  options?: ProviderToAiSdkConfigOptions,
-): Promise<ProviderConfig> {
-  return (await resolveProviderAiSdkConfig(provider, model, runtime, options)).config;
-}
-
 /**
  * Resolves the connection, credentials, and wire model for one AI SDK request. Text and image
  * requests share nothing else: each capability builds its own parameters from this result.
@@ -216,7 +206,7 @@ export async function resolveProviderAiSdkConfig(
   provider: Provider,
   model: Model,
   runtime: ProviderConfigRuntime,
-  options?: ProviderToAiSdkConfigOptions,
+  options?: ResolveProviderAiSdkConfigOptions,
 ): Promise<ResolvedProviderAiSdkConfig> {
   const resolvedConnection =
     options?.resolvedConnection ??

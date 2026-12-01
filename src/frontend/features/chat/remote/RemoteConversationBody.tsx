@@ -27,6 +27,8 @@ import {
   useConversationDraft,
   useConversationHistory,
   useConversationSnapshot,
+  readRemoteDraft,
+  useRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
@@ -54,7 +56,6 @@ import { ConversationPresenter } from './ConversationPresenter';
 import { remoteChatShareTarget } from './remoteChatShareTarget';
 import { RemoteComposer } from './RemoteComposer';
 import { useRemoteChatTurns } from './useRemoteChatTurns';
-import { readRemoteDraft, useRemoteDraftModel } from './useRemoteDraftPersistence';
 
 const PREVIEW_CONTENT_BOTTOM_INSET = 12;
 

@@ -37,7 +37,20 @@ import {
   runLocalReleaseBuild,
   verifyArchivedIpa,
   type RunLocalCommand,
+  type RunLocalReleaseBuildOptions,
 } from '../releaseLocalBuild';
+
+const APK_SIGNING_CERTIFICATE_PEM = `-----BEGIN CERTIFICATE-----
+MIIBHjCB0aADAgECAgEBMAUGAytlcDAfMR0wGwYDVQQDDBRDaGVycnlSZWxlYXNl
+Rml4dHVyZTAeFw0yNjExMzAxMDI1MzRaFw0zNjExMjcxMDI1MzRaMB8xHTAbBgNV
+BAMMFENoZXJyeVJlbGVhc2VGaXh0dXJlMCowBQYDK2VwAyEAwRJuacim2xRkDUD0
+pBKNF7rCyvBPHx2XGBY9YkXxy4SjMjAwMB0GA1UdDgQWBBS1vdCkMzLQxecAI5/1
+aqnoYTGyfjAPBgNVHRMBAf8EBTADAQH/MAUGAytlcANBAIXCuiV7XR+X1+MmX2Se
+gZJDBr4LUSN3eKOKAt/3ugcn17DI7Nvhto19xmRkhQcqoHKe6tyhurl9Io1yZaCz
+5Q0=
+-----END CERTIFICATE-----\n`;
+const APK_SIGNING_CERTIFICATE_SHA256 =
+  '0bb919f9782f0af07b1eb9bc7dd1c63b38c58053852460a9c0de404e46c22368';
 
 const createdRoots: string[] = [];
 
@@ -256,6 +269,7 @@ describe('runLocalReleaseBuild', () => {
     let capturedBuildEnv: NodeJS.ProcessEnv | undefined;
     let capturedEasArgs: string[] = [];
     let includeInstallPermission = true;
+    let apkSignerOutput = `V2 Signer: certificate DN: CN=CherryReleaseFixture\n${APK_SIGNING_CERTIFICATE_PEM}`;
     const apkBytes = Buffer.from('synthetic-public-apk-payload');
 
     const run: RunLocalCommand = jest.fn(async (_cmd, args, opts) => {
@@ -270,8 +284,9 @@ describe('runLocalReleaseBuild', () => {
       if (args[0] === '-Z1')
         return { stdout: 'AndroidManifest.xml\nclasses.dex\n', exitCode: 0, stderr: '' };
       if (args[0] === 'verify') {
+        expect(args[1]).toBe('--print-certs-pem');
         return {
-          stdout: 'Signer #1 certificate SHA-256 digest: abcdef0123456789\n',
+          stdout: apkSignerOutput,
           stderr: '',
           exitCode: 0,
         };
@@ -291,7 +306,7 @@ describe('runLocalReleaseBuild', () => {
       throw new Error(`Unexpected command args: ${args.join(' ')}`);
     });
 
-    const result = await runLocalReleaseBuild({
+    const buildOptions: RunLocalReleaseBuildOptions = {
       target: 'android-public',
       tag: 'v0.6.2',
       commitSha,
@@ -305,7 +320,8 @@ describe('runLocalReleaseBuild', () => {
       statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
       run,
       now: () => new Date('2026-11-23T06:00:00.000Z'),
-    });
+    };
+    const result = await runLocalReleaseBuild(buildOptions);
 
     expect(capturedEasArgs.slice(1)).toEqual([
       'build',
@@ -342,7 +358,7 @@ describe('runLocalReleaseBuild', () => {
     const manifestText = readFileSync(join(result.archiveDir, 'build-manifest.json'), 'utf8');
     const manifest = JSON.parse(manifestText);
     expect(manifest.commitSha).toBe(commitSha);
-    expect(manifest.signing.certificateSha256).toBe('abcdef0123456789');
+    expect(manifest.signing.certificateSha256).toBe(APK_SIGNING_CERTIFICATE_SHA256);
     for (const secretValue of REQUIRED_RELEASE_ENV_VARS.map((key) => baseEnv[key]!)) {
       expect(manifestText).not.toContain(secretValue);
     }
@@ -359,18 +375,8 @@ describe('runLocalReleaseBuild', () => {
     includeInstallPermission = false;
     await expect(
       runLocalReleaseBuild({
-        target: 'android-public',
-        tag: 'v0.6.2',
-        commitSha,
+        ...buildOptions,
         runId: '9002',
-        attempt: '1',
-        projectDir,
-        releaseRoot,
-        easCliPath,
-        localPluginPath,
-        env: makeReleaseEnv(),
-        statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
-        run,
       }),
     ).rejects.toThrow('REQUEST_INSTALL_PACKAGES');
     expect(readdirSync(join(releaseRoot, '_workdirs'))).toEqual([]);
@@ -379,6 +385,12 @@ describe('runLocalReleaseBuild', () => {
         name.startsWith('.staging-'),
       ),
     ).toBe(false);
+
+    includeInstallPermission = true;
+    apkSignerOutput = `Source Stamp Signer certificate DN: CN=CherryReleaseFixture\n${APK_SIGNING_CERTIFICATE_PEM}`;
+    await expect(runLocalReleaseBuild({ ...buildOptions, runId: '9003' })).rejects.toThrow(
+      'Could not read APK signing certificate',
+    );
   });
 
   it('validates Google Play AAB and domestic-stores APK isolation and rejects install permission', async () => {
@@ -428,7 +440,7 @@ describe('runLocalReleaseBuild', () => {
       }
       if (args[0] === 'verify') {
         return {
-          stdout: 'Signer #1 certificate SHA-256 digest: 00112233\n',
+          stdout: APK_SIGNING_CERTIFICATE_PEM,
           stderr: '',
           exitCode: 0,
         };
@@ -521,7 +533,7 @@ describe('runLocalReleaseBuild', () => {
       appVersion: '0.6.2',
       versionCode: '130',
       channel: 'production-domestic-stores',
-      signingCertificateSha256: '00112233',
+      signingCertificateSha256: APK_SIGNING_CERTIFICATE_SHA256,
     });
   });
 
@@ -742,7 +754,7 @@ describe('runLocalReleaseBatch', () => {
       }
       if (args[0] === 'verify') {
         return {
-          stdout: 'Signer #1 certificate SHA-256 digest: 0123456789abcdef\n',
+          stdout: APK_SIGNING_CERTIFICATE_PEM,
           stderr: '',
           exitCode: 0,
         };
@@ -1331,7 +1343,7 @@ describe('release hardening & integrity guards', () => {
       }
       if (args[0] === 'verify') {
         return {
-          stdout: 'Signer #1 certificate SHA-256 digest: abcdef\n',
+          stdout: APK_SIGNING_CERTIFICATE_PEM,
           stderr: '',
           exitCode: 0,
         };

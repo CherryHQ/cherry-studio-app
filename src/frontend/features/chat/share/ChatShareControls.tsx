@@ -5,9 +5,9 @@ import {
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
 import MaskedView from '@react-native-masked-view/masked-view';
-import { type PropsWithChildren, useRef, useState } from 'react';
+import { type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View, type ViewInstance } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -128,14 +128,13 @@ function ActiveMessageSelection({
   const nextSelected = useIsChatMessageSelected(
     row.nextShowsTimestamp ? undefined : row.nextMessageId,
   );
-  const ref = useRef<ViewInstance>(null);
   const unavailable =
     row.completeness === 'partial' ||
     row.messageState === 'pending' ||
     row.messageState === 'streaming' ||
     message.status === 'pending';
   const disabled = isSharing || isSelectingAll || (unavailable && !selected);
-  useChatShareDragRow(message.id, ref, !disabled);
+  const ref = useChatShareDragRow(message.id, !disabled);
   return (
     <View
       ref={ref}

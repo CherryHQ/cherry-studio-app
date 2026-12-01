@@ -1,28 +1,22 @@
 import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { useQueryClient } from '@tanstack/react-query';
-import { clearInitialURL, useLinkingURL } from 'expo-linking';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
 import { useBackendModule } from '@/frontend/data';
 import { ProviderAccountError } from '@/shared/contracts';
 
 import { refreshAccountProvider } from '../components/ProviderAccount';
 
 export function ProviderAccountCallbackScreen() {
-  const url = useLinkingURL();
   const accounts = useBackendModule('providers').accounts;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useTranslation();
-  const handled = useRef(false);
 
-  useEffect(() => {
-    if (handled.current) return;
-    handled.current = true;
-    clearInitialURL();
+  useAuthorizationReturn((url) => {
     const returnToForm = router.canGoBack();
     // Capture the original URL, then remove codes and state from navigation before exchanging them.
     if (returnToForm) router.back();
@@ -45,7 +39,7 @@ export function ProviderAccountCallbackScreen() {
           variant: 'danger',
         });
       });
-  }, [url, accounts, router, queryClient, toast, t]);
+  });
 
   return <ContentState.Loading title={t('settings.provider.account.returning')} />;
 }

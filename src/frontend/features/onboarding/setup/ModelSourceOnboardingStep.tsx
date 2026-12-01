@@ -1,5 +1,5 @@
-import { Redirect, useRouter } from 'expo-router';
-import { useEffect, useEffectEvent } from 'react';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -35,20 +35,20 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
       isError: models.isError,
     },
   });
-  const finish = async () => {
-    if (destination === 'permissions' || destination === 'completed')
-      await progress.advance(destination);
-  };
-  const continueRestored = useEffectEvent(finish);
-  useEffect(() => {
-    if (
-      (destination === 'completed' || destination === 'permissions') &&
-      progress.isFocused &&
-      !progress.isSaving &&
-      !progress.saveFailed
-    )
-      void continueRestored();
-  }, [destination, progress.isFocused, progress.isSaving, progress.saveFailed]);
+  const { advance, isSaving, saveFailed } = progress;
+  const finish = useCallback(async () => {
+    if (destination === 'permissions' || destination === 'completed') await advance(destination);
+  }, [advance, destination]);
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        (destination === 'completed' || destination === 'permissions') &&
+        !isSaving &&
+        !saveFailed
+      )
+        void finish();
+    }, [destination, finish, isSaving, saveFailed]),
+  );
   if (!progress.isSaving && destination === 'model') return <Redirect href="/onboarding/model" />;
   const waiting =
     destination === 'loading' || destination === 'completed' || destination === 'permissions';

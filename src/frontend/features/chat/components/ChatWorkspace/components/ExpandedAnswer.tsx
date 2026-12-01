@@ -11,7 +11,6 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -100,7 +99,24 @@ export function ExpandedAnswerProvider({
   messages: readonly MessageListItem[];
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
 }>) {
-  const [request, setRequest] = useState<ExpandAnswerRequest>();
+  const [expanded, setExpanded] = useState<{
+    request: ExpandAnswerRequest;
+    selectionRejected: boolean;
+  }>();
+  const request = expanded?.request;
+  const row = useMemo(
+    () =>
+      request
+        ? messages.find(
+            (message) =>
+              message.role === 'assistant' &&
+              message.branch?.siblings.some((sibling) => sibling.id === request.id),
+          )
+        : undefined,
+    [messages, request],
+  );
+  // Losing the branch closes the layer instead of letting it reopen on a later transcript.
+  if (request && !row) setExpanded(undefined);
   // The region grows over the composer while an answer is open; the transcript keeps its size so
   // nothing under the layer moves.
   const [transcriptHeight, setTranscriptHeight] = useState<number>();
@@ -115,9 +131,17 @@ export function ExpandedAnswerProvider({
   }));
   const expand = useCallback((next: ExpandAnswerRequest) => {
     Keyboard.dismiss();
-    setRequest((current) => current ?? next);
+    const candidate = { request: next, selectionRejected: false };
+    setExpanded((current) => current ?? candidate);
+    void next.selection?.then((applied) => {
+      if (!applied) {
+        setExpanded((current) =>
+          current === candidate ? { ...candidate, selectionRejected: true } : current,
+        );
+      }
+    });
   }, []);
-  const close = useCallback(() => setRequest(undefined), []);
+  const close = useCallback(() => setExpanded(undefined), []);
   return (
     <ExpandAnswerContextProvider value={expand}>
       {/* The transcript under an open answer leaves the accessibility tree. */}
@@ -135,12 +159,13 @@ export function ExpandedAnswerProvider({
           {children}
         </View>
       </Animated.View>
-      {request ? (
+      {expanded && row ? (
         <ExpandedAnswer
-          messages={messages}
+          row={row}
+          selectionRejected={expanded.selectionRejected}
           onClosed={close}
           renderUsage={renderUsage}
-          request={request}
+          request={expanded.request}
         />
       ) : null}
     </ExpandAnswerContextProvider>
@@ -154,12 +179,14 @@ export function ExpandedAnswerProvider({
  * now shown.
  */
 function ExpandedAnswer({
-  messages,
+  row,
+  selectionRejected,
   onClosed,
   renderUsage,
   request,
 }: {
-  messages: readonly MessageListItem[];
+  row: MessageListItem;
+  selectionRejected: boolean;
   onClosed: () => void;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   request: ExpandAnswerRequest;
@@ -182,24 +209,19 @@ function ExpandedAnswer({
       },
     [onClosed, parentSelectionAction],
   );
-  // The opened answer finds its row, whichever answer of the group the row shows.
-  const row = useMemo(
-    () =>
-      messages.find(
-        (message) =>
-          message.role === 'assistant' &&
-          message.branch?.siblings.some((sibling) => sibling.id === request.id),
-      ),
-    [messages, request.id],
-  );
   const siblings = row?.branch?.siblings;
   const ids = useMemo(() => (siblings ?? []).map((sibling) => sibling.id), [siblings]);
   const { answers } = useAgentAnswers(sessionId, ids);
-  const group = useAnswerGroup(row ?? emptyRow, answers);
+  const group = useAnswerGroup(row, answers);
   // The page moves on release; the row follows once the selection is read back.
   const [choice, setChoice] = useState(() =>
-    row && row.id !== request.id ? { from: row.id, to: request.id } : undefined,
+    !selectionRejected && row.id !== request.id ? { from: row.id, to: request.id } : undefined,
   );
+  const [seenRejection, setSeenRejection] = useState(selectionRejected);
+  if (selectionRejected && !seenRejection) {
+    setSeenRejection(true);
+    if (choice?.to === request.id) setChoice(undefined);
+  }
   // Spent once the row shows it; kept, it would redirect the row's next return to `from`.
   if (row && choice && choice.to === row.id) setChoice(undefined);
   const shownId = row && choice?.from === row.id ? choice.to : row?.id;
@@ -244,13 +266,6 @@ function ExpandedAnswer({
     },
     [row, selectBranch],
   );
-  // A card for another answer opened it while its selection was still on the way.
-  useEffect(() => {
-    void request.selection?.then((applied) => {
-      if (!applied) setChoice((current) => (current?.to === request.id ? undefined : current));
-    });
-  }, [request]);
-
   const measureCard = useCallback(
     async (id: string): Promise<AnswerFrame | undefined> => {
       const [root, card] = await Promise.all([measureFrame(rootRef.current), request.measure(id)]);
@@ -288,13 +303,17 @@ function ExpandedAnswer({
   // already finished; together they would show the transcript out of place for a frame.
   useAfterNextFrame(isClosed, onClosed);
 
-  // The screen's chrome follows the progress; a layer removed mid-motion must not leave it hidden.
-  useEffect(() => () => progress.set(0), [progress]);
-
-  // The group is gone once its turn is deleted or the Session changes underneath.
-  useEffect(() => {
-    if (!row?.branch) onClosed();
-  }, [onClosed, row?.branch]);
+  const attachRoot = useCallback(
+    (view: ViewInstance | null) => {
+      rootRef.current = view;
+      if (!view) return;
+      return () => {
+        rootRef.current = null;
+        progress.set(0);
+      };
+    },
+    [progress],
+  );
 
   // A route pushed over the chat keeps back for itself; the layer stays open underneath.
   useFocusedBackPress(close);
@@ -325,10 +344,7 @@ function ExpandedAnswer({
     );
   };
 
-  // The shown answer's page stays in view: after a new answer, a refused selection or a rotation.
-  useEffect(() => {
-    if (width) pagerRef.current?.scrollTo({ animated: false, x: shownIndex * width });
-  }, [shownIndex, width]);
+  const contentOffset = useMemo(() => ({ x: shownIndex * width, y: 0 }), [shownIndex, width]);
 
   const frameStyle = useAnimatedStyle(() => {
     const from = origin.get();
@@ -374,7 +390,7 @@ function ExpandedAnswer({
         className="absolute inset-0"
         onLayout={handleHostLayout}
         pointerEvents="none"
-        ref={rootRef}
+        ref={attachRoot}
       />
       {size ? (
         <View
@@ -430,7 +446,7 @@ function ExpandedAnswer({
                     <ScrollView
                       accessibilityLabel={t('chat.branch.answers')}
                       className="flex-1"
-                      contentOffset={{ x: shownIndex * width, y: 0 }}
+                      contentOffset={contentOffset}
                       horizontal
                       keyboardShouldPersistTaps="handled"
                       onMomentumScrollEnd={handlePageEnd}
@@ -532,4 +548,3 @@ function AnswerPage({
 }
 
 const fillStyle = { flex: 1 } as const;
-const emptyRow: MessageListItem = { data: {}, id: '', role: 'assistant', status: 'success' };

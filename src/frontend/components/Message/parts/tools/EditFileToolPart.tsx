@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
+import { formatFileToolSize, getFileToolRejection } from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -15,7 +16,7 @@ type EditFileToolPartProps = {
 export function EditFileToolPart({ part }: EditFileToolPartProps) {
   const { t } = useTranslation();
   const editedFile = part.state === 'output-available' ? parseEditedFile(part.output) : null;
-  const rejection = part.state === 'output-available' ? parseRejection(part.output) : null;
+  const rejection = getFileToolRejection(part);
 
   if (editedFile === null && rejection === null) {
     return <GenericToolPart part={part} />;
@@ -27,7 +28,7 @@ export function EditFileToolPart({ part }: EditFileToolPartProps) {
       [t('chat.builtinTool.file.replacements')]: String(editedFile.replacements),
       ...(editedFile.size === undefined
         ? {}
-        : { [t('chat.builtinTool.file.size')]: formatFileSize(editedFile.size) }),
+        : { [t('chat.builtinTool.file.size')]: formatFileToolSize(editedFile.size) }),
     };
 
     return (
@@ -84,21 +85,4 @@ function parseEditedFile(output: unknown): EditedFile | null {
       ? output.size
       : undefined;
   return { filename, replacements: output.replacements, size };
-}
-
-function parseRejection(output: unknown): string | null {
-  if (!isRecord(output) || output.status !== 'error' || typeof output.message !== 'string') {
-    return null;
-  }
-  return output.message;
-}
-
-function formatFileSize(size: number) {
-  if (size < 1000) return `${Math.round(size)} B`;
-  if (size < 1_000_000) return `${formatDecimal(size / 1000)} KB`;
-  return `${formatDecimal(size / 1_000_000)} MB`;
-}
-
-function formatDecimal(value: number) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }

@@ -1,16 +1,15 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import { Composer, Spinner } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { easing } from '@cherrystudio/ui/motion';
-import * as Haptics from 'expo-haptics';
-import { type ReactNode, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import Animated, {
   LayoutAnimationConfig,
   useAnimatedStyle,
   useReducedMotion,
-  useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
@@ -71,25 +70,18 @@ function DictationButton({ state, level, start, stop }: Dictation) {
   const { t } = useTranslation();
   const isActive = state !== 'idle';
   const reducedMotion = useReducedMotion();
-  const scale = useSharedValue(1);
   const glyphColor = useResolveClassNames('text-background').color;
-
-  useEffect(() => {
-    if (state === 'listening') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [state]);
 
   // Motion: while listening, the disc breathes with the input level so speaking is visibly heard.
   // It follows each level sample and settles to full size when dictation ends; with reduced motion
   // it stays still and the finish glyph alone marks listening.
-  useEffect(() => {
+  const discStyle = useAnimatedStyle(() => {
     const target =
       state === 'listening' && !reducedMotion
         ? QUIET_SCALE + Math.min(1, level) * (1 - QUIET_SCALE)
         : 1;
-    scale.set(withTiming(target, { duration: 100, easing: easing.settle }));
-  }, [level, reducedMotion, scale, state]);
-
-  const discStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+    return { transform: [{ scale: withTiming(target, { duration: 100, easing: easing.settle }) }] };
+  });
 
   return (
     <Composer.Action
@@ -98,7 +90,7 @@ function DictationButton({ state, level, start, stop }: Dictation) {
       disabled={state === 'starting' || state === 'finishing'}
       onPress={() => {
         if (isActive) {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          haptics.light();
           stop();
         } else {
           void start();

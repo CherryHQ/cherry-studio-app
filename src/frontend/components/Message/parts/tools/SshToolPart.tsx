@@ -1,10 +1,11 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
-import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { sshErrorLabel } from '@/frontend/hooks/ssh';
 import { SshError, SshErrorCodeSchema } from '@/shared/data/types/ssh';
+import { formatCommandPreview, readCommandInput } from '@/shared/utils/commandTool';
 
+import { CommandToolContent } from './CommandToolContent';
 import { GenericToolPart } from './GenericToolPart';
 import { isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -14,7 +15,8 @@ export function SshToolPart({ part }: { part: ToolMessagePart }) {
   if (part.state !== 'output-available' || !isRecord(part.output))
     return <GenericToolPart part={part} />;
   const output = part.output;
-  const input = isRecord(part.input) ? part.input : {};
+  const command = readCommandInput(part.input);
+  const commandPreview = command ? formatCommandPreview(command) : undefined;
   const error = SshErrorCodeSchema.safeParse(output.error);
   const failed =
     output.state === 'not-started' ||
@@ -31,7 +33,8 @@ export function SshToolPart({ part }: { part: ToolMessagePart }) {
     .join('\n');
   return (
     <MessagePart.Tool
-      title={t('ssh.command.run')}
+      detailTitle={t('ssh.command.run')}
+      title={commandPreview ?? t('ssh.command.run')}
       state="complete"
       statusText={
         unknown
@@ -45,19 +48,7 @@ export function SshToolPart({ part }: { part: ToolMessagePart }) {
       statusTone={unknown ? 'warning' : failed ? 'danger' : 'default'}
       testID="ssh-tool-part"
     >
-      <MessageDetailText
-        title={t('chat.tool.output')}
-        value={outputText || t('ssh.command.emptyOutput')}
-        variant="code"
-      />
-      {typeof input.command === 'string' ? (
-        <MessageDetailText
-          title={t('ssh.command.label')}
-          value={input.command}
-          variant="code"
-          language="bash"
-        />
-      ) : null}
+      <CommandToolContent command={command} input={part.input} outputText={outputText} />
     </MessagePart.Tool>
   );
 }

@@ -121,7 +121,9 @@ instead of creating feature-owned rows or sheets:
 Tool summaries deliberately omit decorative icons and implementation-specific arguments. The
 adapter derives a localized action title and status text plus the semantic status tone; URLs,
 queries, and other invocation arguments remain available in the detail sheet instead of competing
-with the answer. It must not recreate the shared row geometry.
+with the answer. Command tools are the explicit exception: when a command is available inline, the
+summary row may show its trimmed first line while the detail sheet keeps the localized action title.
+It must not recreate the shared row geometry.
 
 `MessagePart.Tool` is the required outer composition for generic, MCP, web-search, write-file, and
 Meta tool calls. Those tool renderers remain separate while their detail semantics differ. A common
@@ -173,11 +175,16 @@ both during streaming and when expanded after completion. Settled blank text par
 from the visual partition so they cannot insert empty layout rows between status summaries.
 
 Local and remote messages use the same grouping. The live tool title uses a known input target
-when available. Tool-group status shows preparation, approval, or recognition and transcription
-progress next to that title. Live labels hold for up to 1.2 seconds before switching to the
-next activity. A specific status or an error bypasses that delay. Individual tool rows retain
-their failure and denial states. Opening a group mounts its tool rows. A remote tool's inputs
-and results load when the reader opens its detail sheet.
+when available, while one or two action titles describe settled groups and larger mixtures use a
+neutral tool-activity title. Tool-group status shows approval, recognition and transcription
+progress, or preparation status next to that title. Groups with multiple tool calls show a neutral
+operation count in their status slot when no approval, progress, or preparation status takes
+precedence; single-tool groups omit counts. Live labels hold for up to 1.2 seconds before switching
+to the next activity, and a specific live status or an error bypasses that delay. Individual tool
+rows retain their own failure and denial states; failures and denials are never promoted to the
+group or completed process. Opening a group mounts its single-line tool rows. Command tools show an
+inline single-line command preview when available and share structured command detail presentation.
+Opening a remote tool's detail sheet reads its deferred arguments and result.
 
 A manual inline disclosure toggle is a reading interaction. Before changing local disclosure state,
 the part adapter notifies the list scroll controller, which leaves live-edge following and cancels

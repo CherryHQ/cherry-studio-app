@@ -1,4 +1,4 @@
-export { type AgentChatDraftHandoff } from './agentChatDraftHandoff';
+export { type AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 export {
   ChatProvider,
   type PendingChatSend,

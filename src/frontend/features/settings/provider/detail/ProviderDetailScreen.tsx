@@ -2,7 +2,7 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { ContentState, Section, useToast } from '@cherrystudio/ui/components';
 import { Redirect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -11,7 +11,8 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { useBackendModule, useQuery } from '@/frontend/data';
+import { useQuery } from '@/frontend/data';
+import { useProviderRegistryRefresh } from '@/frontend/data/providers/useProviderRegistryRefresh';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -73,27 +74,11 @@ function ProviderDetailSettings({
   const { toast } = useToast();
   const { tab } = useLocalSearchParams<{ tab?: string }>();
   const activeTab: ProviderDetailTab = tab === 'models' ? 'models' : 'configuration';
-  const providers = useBackendModule('providers');
-  const notifyRegistryUpdated = useEffectEvent(() => {
+  useProviderRegistryRefresh(activeTab === 'models', () => {
     if (navigation.isFocused()) {
       toast.show({ label: t('models.registry.updated'), variant: 'success' });
     }
   });
-  useEffect(() => {
-    if (activeTab !== 'models') return;
-    let isActive = true;
-    // Opening a model list is the only catalog refresh after the first download. Offline or
-    // unchanged catalogs keep the saved snapshot, and a first download failing shows in the gate.
-    void providers
-      .applyRegistryUpdate()
-      .then((result) => {
-        if (isActive && result.status === 'updated') notifyRegistryUpdated();
-      })
-      .catch(() => undefined);
-    return () => {
-      isActive = false;
-    };
-  }, [activeTab, providers]);
   const { isPreparing, openSetup } = useProviderSetup();
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const { models, modelsQuery } = useProviderDetailSettings(providerId);

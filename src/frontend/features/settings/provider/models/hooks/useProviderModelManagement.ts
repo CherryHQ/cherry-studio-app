@@ -11,10 +11,9 @@ import {
 } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import { useMutation } from '@/frontend/data';
+import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
-
-import { refreshProviderModelQueries } from '../utils/refreshProviderModelQueries';
 
 export function useProviderModelManagement(
   providerId: string,
