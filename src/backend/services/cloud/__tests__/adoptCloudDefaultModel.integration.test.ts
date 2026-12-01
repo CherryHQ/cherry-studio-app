@@ -10,8 +10,6 @@ import {
   agentSessionTable,
   agentTable,
   aiUsageRecordTable,
-  appStateTable,
-  CLOUD_DEFAULT_MODEL_ADOPTED_KEY,
   DEFAULT_PREFERENCE_SCOPE,
   desktopConnectionTable,
   fileEntryTable,
@@ -91,15 +89,7 @@ async function runAdopt() {
   return adoptCloudDefaultModel({ db: db.dbService, preference }, DEFAULT_MODEL_ID, () => {});
 }
 
-async function readAdoptedState() {
-  const [row] = await db.database
-    .select({ value: appStateTable.value })
-    .from(appStateTable)
-    .where(eq(appStateTable.key, CLOUD_DEFAULT_MODEL_ADOPTED_KEY));
-  return row?.value;
-}
-
-test('adopts the Cloud default model once for a brand-new installation', async () => {
+test('adopts into agent.default_model_id and initial agent when unset, and can adopt again after both are cleared', async () => {
   const prefListener = jest.fn();
   const dataChanges: string[][] = [];
   const unsubscribePref = preference.subscribeChange('agent.default_model_id')(prefListener);
@@ -113,7 +103,6 @@ test('adopts the Cloud default model once for a brand-new installation', async (
     expect(preference.readCached('agent.session_naming.model_id')).toBeNull();
     expect(preference.readCached('feature.paintings.default_model_id')).toBeNull();
     expect(prefListener).toHaveBeenCalledTimes(1);
-    await expect(readAdoptedState()).resolves.toBe(true);
     expect(dataChanges).toContainEqual(['/agents', `/agents/${initialAgentId}`]);
 
     const [storedPref] = await db.database
@@ -128,41 +117,168 @@ test('adopts the Cloud default model once for a brand-new installation', async (
       .where(eq(agentTable.id, initialAgentId));
     expect(agentRow?.model).toBe(DEFAULT_UNIQUE_MODEL_ID);
 
-    // Clearing defaults later does not re-adopt once the installation marker is persisted.
+    // Clearing both defaults again allows a subsequent sign-in to populate the Cloud default model.
     await preference.set('agent.default_model_id', null);
     await db.database
       .update(agentTable)
       .set({ model: null })
       .where(eq(agentTable.id, initialAgentId));
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
+    await expect(runAdopt()).resolves.toBe(true);
+    expect(preference.readCached('agent.default_model_id')).toBe(DEFAULT_UNIQUE_MODEL_ID);
+
+    const [repopulatedAgent] = await db.database
+      .select()
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(repopulatedAgent?.model).toBe(DEFAULT_UNIQUE_MODEL_ID);
   } finally {
     unsubscribePref();
     unsubscribeData();
   }
 });
 
-describe('leaves existing installations untouched', () => {
-  test.each([
-    'agent.default_model_id',
-    'agent.session_naming.model_id',
-    'feature.translate.model_id',
-    'feature.paintings.default_model_id',
-  ] as const)('skips when preference %s is already set', async (key) => {
-    await preference.set(key, 'openai::gpt-4o');
+test('still adopts on existing installations when agent.default_model_id and the initial agent model are unset', async () => {
+  await preference.set('agent.session_naming.model_id', 'openai::gpt-4o');
+  await preference.set('feature.translate.model_id', 'openai::gpt-4o');
+  await preference.set('feature.paintings.default_model_id', 'openai::gpt-4o');
 
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBe(
-      key === 'agent.default_model_id' ? 'openai::gpt-4o' : null,
-    );
-    await expect(readAdoptedState()).resolves.toBeUndefined();
+  await db.database
+    .update(userProviderTable)
+    .set({ isEnabled: true, apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }] })
+    .where(eq(userProviderTable.providerId, 'openai'));
+  await db.database.insert(userProviderTable).values({
+    providerId: 'custom-provider',
+    name: 'Custom',
+    presetProviderId: null,
+    isEnabled: true,
+    orderKey: 'z0',
+  });
+  await db.database.insert(userModelTable).values({
+    id: 'openai::gpt-4o',
+    providerId: 'openai',
+    modelId: 'gpt-4o',
+    presetModelId: 'gpt-4o',
+    name: 'GPT-4o',
+    isEnabled: true,
+    isHidden: false,
+    orderKey: 'a0',
   });
 
-  test('skips when preference DB has a configured value outside cache', async () => {
+  await db.database.insert(agentSessionTable).values({
+    id: mockRandomUUID(),
+    agentId: initialAgentId,
+    name: 'Existing chat',
+  });
+  await db.database.insert(aiUsageRecordTable).values({
+    id: mockRandomUUID(),
+    requestId: mockRandomUUID(),
+    recordKind: 'invocation',
+    requestCount: 1,
+    providerId: 'openai',
+    modelId: 'gpt-4o',
+    modality: 'language',
+    apiKeyAttribution: 'unknown',
+  });
+  const boardId = mockRandomUUID();
+  await db.database.insert(paintingBoardTable).values({ id: boardId, title: 'Board' });
+  await db.database.insert(paintingTable).values({
+    id: mockRandomUUID(),
+    boardId,
+    providerId: 'openai',
+    prompt: 'draw',
+    orderKey: 'a0',
+  });
+  await db.database.insert(desktopConnectionTable).values({
+    id: mockRandomUUID(),
+    name: 'Desktop',
+    deviceId: 'dev-1',
+    desktopIdentity: 'desktop-1',
+    grants: [],
+  });
+  await db.database.insert(mcpServerTable).values({
+    id: mockRandomUUID(),
+    name: 'Remote MCP',
+    origin: 'remote',
+    endpointUrl: 'https://mcp.example',
+  });
+  await db.database.insert(agentGlobalSkillTable).values({
+    id: mockRandomUUID(),
+    name: 'custom-skill',
+    folderName: 'custom-skill',
+    source: 'marketplace',
+    contentHash: 'directory-sha256:abc',
+    manifest: [],
+    profile: { declaredTools: [] },
+  });
+  await db.database.insert(fileEntryTable).values({
+    id: mockRandomUUID(),
+    filename: 'notes.md',
+    mediaType: 'text/markdown',
+    size: 12,
+  });
+
+  const [initialAgentRow] = await db.database
+    .select({ createdAt: agentTable.createdAt })
+    .from(agentTable)
+    .where(eq(agentTable.id, initialAgentId));
+  await db.database
+    .update(agentTable)
+    .set({
+      instructions: 'Always answer concisely',
+      avatar: '🤖',
+      mode: 'minimal',
+      toolApprovalMode: 'default',
+    })
+    .where(eq(agentTable.id, initialAgentId));
+
+  const secondAgentId = mockRandomUUID();
+  await db.database.insert(agentTable).values({
+    id: secondAgentId,
+    name: 'Second Agent',
+    model: null,
+    createdAt: initialAgentRow!.createdAt + 1000,
+    updatedAt: initialAgentRow!.createdAt + 1000,
+    orderKey: 'a1',
+  });
+
+  await expect(runAdopt()).resolves.toBe(true);
+  expect(preference.readCached('agent.default_model_id')).toBe(DEFAULT_UNIQUE_MODEL_ID);
+  expect(preference.readCached('agent.session_naming.model_id')).toBe('openai::gpt-4o');
+  expect(preference.readCached('feature.translate.model_id')).toBe('openai::gpt-4o');
+  expect(preference.readCached('feature.paintings.default_model_id')).toBe('openai::gpt-4o');
+
+  const [updatedInitial] = await db.database
+    .select({ model: agentTable.model })
+    .from(agentTable)
+    .where(eq(agentTable.id, initialAgentId));
+  expect(updatedInitial?.model).toBe(DEFAULT_UNIQUE_MODEL_ID);
+
+  const [untouchedSecond] = await db.database
+    .select({ model: agentTable.model })
+    .from(agentTable)
+    .where(eq(agentTable.id, secondAgentId));
+  expect(untouchedSecond?.model).toBeNull();
+});
+
+describe('skips when default model, initial agent, or Cloud provider state disqualifies adoption', () => {
+  test('skips when agent.default_model_id is already set in cache', async () => {
+    await preference.set('agent.default_model_id', 'openai::gpt-4o');
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBe('openai::gpt-4o');
+
+    const [agentRow] = await db.database
+      .select({ model: agentTable.model })
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(agentRow?.model).toBeNull();
+  });
+
+  test('skips when agent.default_model_id is already set in DB outside cache', async () => {
     await db.database
       .insert(preferenceTable)
       .values({
-        key: 'feature.translate.model_id',
+        key: 'agent.default_model_id',
         scope: DEFAULT_PREFERENCE_SCOPE,
         value: 'openai::gpt-4o',
       })
@@ -172,51 +288,58 @@ describe('leaves existing installations untouched', () => {
       });
 
     await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-    await expect(readAdoptedState()).resolves.toBeUndefined();
+
+    const [agentRow] = await db.database
+      .select({ model: agentTable.model })
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(agentRow?.model).toBeNull();
   });
 
-  test('skips when a non-Cloud model exists even if disabled and hidden', async () => {
-    await db.database.insert(userModelTable).values({
-      id: 'openai::gpt-4o',
-      providerId: 'openai',
-      modelId: 'gpt-4o',
-      presetModelId: 'gpt-4o',
-      name: 'GPT-4o',
-      isEnabled: false,
-      isHidden: true,
+  test('skips when the initial agent already has a model set', async () => {
+    await db.database
+      .update(agentTable)
+      .set({ model: DEFAULT_UNIQUE_MODEL_ID })
+      .where(eq(agentTable.id, initialAgentId));
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
+
+  test('skips when the initial agent was soft-deleted even if another unset agent exists', async () => {
+    const [initialAgentRow] = await db.database
+      .select({ createdAt: agentTable.createdAt })
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    await db.database
+      .update(agentTable)
+      .set({ model: null, deletedAt: Date.now() })
+      .where(eq(agentTable.id, initialAgentId));
+    await db.database.insert(agentTable).values({
+      id: mockRandomUUID(),
+      name: 'Second Agent',
+      model: null,
+      createdAt: initialAgentRow!.createdAt + 1000,
+      updatedAt: initialAgentRow!.createdAt + 1000,
+      orderKey: 'a1',
+    });
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
+
+  test('skips when no non-enterprise agent exists', async () => {
+    await db.database.delete(agentTable).where(eq(agentTable.id, initialAgentId));
+    await db.database.insert(agentTable).values({
+      id: mockRandomUUID(),
+      name: 'Managed Enterprise Agent',
+      managedRemoteId: 'remote-1',
+      model: null,
       orderKey: 'a0',
     });
 
     await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when any non-Cloud provider is enabled, has keys, or is custom', async () => {
-    await db.database
-      .update(userProviderTable)
-      .set({ isEnabled: true })
-      .where(eq(userProviderTable.providerId, 'openai'));
-    await expect(runAdopt()).resolves.toBe(false);
-
-    await db.database
-      .update(userProviderTable)
-      .set({ isEnabled: false, apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }] })
-      .where(eq(userProviderTable.providerId, 'openai'));
-    await expect(runAdopt()).resolves.toBe(false);
-
-    await db.database
-      .update(userProviderTable)
-      .set({ apiKeys: [] })
-      .where(eq(userProviderTable.providerId, 'openai'));
-    await db.database.insert(userProviderTable).values({
-      providerId: 'custom-provider',
-      name: 'Custom',
-      presetProviderId: null,
-      isEnabled: false,
-      orderKey: 'z0',
-    });
-    await expect(runAdopt()).resolves.toBe(false);
   });
 
   test('skips when the CherryAI provider is disabled or the target model is not projected', async () => {
@@ -235,86 +358,6 @@ describe('leaves existing installations untouched', () => {
       .set({ isEnabled: false, isHidden: true })
       .where(eq(userModelTable.id, DEFAULT_UNIQUE_MODEL_ID));
     await expect(runAdopt()).resolves.toBe(false);
-  });
-
-  test('skips when an agent session exists', async () => {
-    await db.database.insert(agentSessionTable).values({
-      id: mockRandomUUID(),
-      agentId: initialAgentId,
-      name: 'Existing chat',
-    });
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when AI usage history exists even without sessions', async () => {
-    await db.database.insert(aiUsageRecordTable).values({
-      id: mockRandomUUID(),
-      requestId: mockRandomUUID(),
-      recordKind: 'invocation',
-      requestCount: 1,
-      providerId: 'openai',
-      modelId: 'gpt-4o',
-      modality: 'language',
-      apiKeyAttribution: 'unknown',
-    });
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when a painting exists', async () => {
-    const boardId = mockRandomUUID();
-    await db.database.insert(paintingBoardTable).values({ id: boardId, title: 'Board' });
-    await db.database.insert(paintingTable).values({
-      id: mockRandomUUID(),
-      boardId,
-      providerId: 'openai',
-      prompt: 'draw',
-      orderKey: 'a0',
-    });
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when a desktop connection exists', async () => {
-    await db.database.insert(desktopConnectionTable).values({
-      id: mockRandomUUID(),
-      name: 'Desktop',
-      deviceId: 'dev-1',
-      desktopIdentity: 'desktop-1',
-      grants: [],
-    });
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when the initial agent already has a model, was soft-deleted, or has a sibling', async () => {
-    await db.database
-      .update(agentTable)
-      .set({ model: DEFAULT_UNIQUE_MODEL_ID })
-      .where(eq(agentTable.id, initialAgentId));
-    await expect(runAdopt()).resolves.toBe(false);
-
-    await db.database
-      .update(agentTable)
-      .set({ model: null, deletedAt: Date.now() })
-      .where(eq(agentTable.id, initialAgentId));
-    await expect(runAdopt()).resolves.toBe(false);
-
-    await db.database
-      .update(agentTable)
-      .set({ deletedAt: null })
-      .where(eq(agentTable.id, initialAgentId));
-    await db.database.insert(agentTable).values({
-      id: mockRandomUUID(),
-      name: 'Second Agent',
-      orderKey: 'a1',
-    });
-    await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
   });
 
@@ -325,97 +368,6 @@ describe('leaves existing installations untouched', () => {
       address: 'https://enterprise.example',
     });
 
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test.each([
-    {
-      label: 'Vertex AI IAM config',
-      providerId: 'vertexai',
-      authConfig: { type: 'iam-gcp' as const, project: 'my-proj', location: 'us-central1' },
-    },
-    {
-      label: 'AWS Bedrock IAM config',
-      providerId: 'aws-bedrock',
-      authConfig: { type: 'iam-aws' as const, region: 'us-east-1', accessKeyId: 'AKIA' },
-    },
-    {
-      label: 'Azure OpenAI IAM config',
-      providerId: 'azure-openai',
-      authConfig: { type: 'iam-azure' as const, apiVersion: '2024-10-01' },
-    },
-  ])('skips when a disabled preset provider has $label', async ({ providerId, authConfig }) => {
-    await db.database.insert(userProviderTable).values({
-      providerId,
-      presetProviderId: providerId,
-      name: providerId,
-      authConfig,
-      isEnabled: false,
-      orderKey: 'z0',
-    });
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('allows adoption when disabled preset IAM providers only have empty template authConfig', async () => {
-    await db.database.insert(userProviderTable).values({
-      providerId: 'vertexai',
-      presetProviderId: 'vertexai',
-      name: 'Vertex AI',
-      authConfig: { type: 'iam-gcp', project: '', location: '' },
-      isEnabled: false,
-      orderKey: 'z0',
-    });
-
-    await expect(runAdopt()).resolves.toBe(true);
-    expect(preference.readCached('agent.default_model_id')).toBe(DEFAULT_UNIQUE_MODEL_ID);
-  });
-
-  test.each([
-    { label: 'instructions edited', patch: { instructions: 'Always answer concisely' } },
-    { label: 'avatar changed', patch: { avatar: '🤖' } },
-    { label: 'mode changed', patch: { mode: 'minimal' as const } },
-    { label: 'toolApprovalMode changed', patch: { toolApprovalMode: 'default' as const } },
-  ])('skips when the initial agent was altered ($label)', async ({ patch }) => {
-    await db.database.update(agentTable).set(patch).where(eq(agentTable.id, initialAgentId));
-
-    await expect(runAdopt()).resolves.toBe(false);
-    expect(preference.readCached('agent.default_model_id')).toBeNull();
-  });
-
-  test('skips when an MCP server, global skill, or file entry exists', async () => {
-    const mcpId = mockRandomUUID();
-    await db.database.insert(mcpServerTable).values({
-      id: mcpId,
-      name: 'Remote MCP',
-      origin: 'remote',
-      endpointUrl: 'https://mcp.example',
-    });
-    await expect(runAdopt()).resolves.toBe(false);
-    await db.database.delete(mcpServerTable).where(eq(mcpServerTable.id, mcpId));
-
-    const skillId = mockRandomUUID();
-    await db.database.insert(agentGlobalSkillTable).values({
-      id: skillId,
-      name: 'custom-skill',
-      folderName: 'custom-skill',
-      source: 'marketplace',
-      contentHash: 'directory-sha256:abc',
-      manifest: [],
-      profile: { declaredTools: [] },
-    });
-    await expect(runAdopt()).resolves.toBe(false);
-    await db.database.delete(agentGlobalSkillTable).where(eq(agentGlobalSkillTable.id, skillId));
-
-    const fileId = mockRandomUUID();
-    await db.database.insert(fileEntryTable).values({
-      id: fileId,
-      filename: 'notes.md',
-      mediaType: 'text/markdown',
-      size: 12,
-    });
     await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
   });
@@ -438,7 +390,6 @@ test('aborts adoption when an optimistic user preference write starts mid-transa
   expect(adopted).toBe(false);
   await userWrite;
   expect(preference.readCached('agent.default_model_id')).toBe('openai::gpt-4o');
-  await expect(readAdoptedState()).resolves.toBeUndefined();
 
   const [storedPref] = await db.database
     .select()
@@ -453,7 +404,7 @@ test('aborts adoption when an optimistic user preference write starts mid-transa
   expect(agentRow?.model).toBeNull();
 });
 
-test('rolls back writes and skips marker or Data API publication when assertCurrent aborts mid-tx', async () => {
+test('rolls back writes and skips Data API publication when assertCurrent aborts mid-tx', async () => {
   const dataChanges: string[][] = [];
   const unsubscribeData = subscribeDataApiChanges((paths) => dataChanges.push([...paths]));
   let checks = 0;
@@ -466,7 +417,6 @@ test('rolls back writes and skips marker or Data API publication when assertCurr
     ).rejects.toThrow('account changed');
 
     expect(preference.readCached('agent.default_model_id')).toBeNull();
-    await expect(readAdoptedState()).resolves.toBeUndefined();
     expect(dataChanges).toEqual([]);
 
     const [storedPref] = await db.database
