@@ -1850,8 +1850,6 @@
   "remoteAgent.tool.readNotebook": "Ανάγνωση σημειωματαρίου",
   "remoteAgent.tool.runAgent": "Εκτέλεση υποπράκτορα",
   "remoteAgent.tool.runCommand": "Εκτέλεση εντολής",
-  "remoteAgent.tool.runCommandCount_one": "{{count}} εντολή",
-  "remoteAgent.tool.runCommandCount_other": "{{count}} εντολές",
   "remoteAgent.tool.searchFiles": "Αναζήτηση περιεχομένου αρχείων",
   "remoteAgent.tool.sendMessage": "Αποστολή μηνύματος",
   "remoteAgent.tool.updateGoal": "Ενημέρωση στόχου",

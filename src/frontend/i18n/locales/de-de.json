@@ -1850,8 +1850,6 @@
   "remoteAgent.tool.readNotebook": "Notebook lesen",
   "remoteAgent.tool.runAgent": "Unteragent ausführen",
   "remoteAgent.tool.runCommand": "Befehl ausführen",
-  "remoteAgent.tool.runCommandCount_one": "{{count}} Befehl",
-  "remoteAgent.tool.runCommandCount_other": "{{count}} Befehle",
   "remoteAgent.tool.searchFiles": "Dateiinhalte durchsuchen",
   "remoteAgent.tool.sendMessage": "Nachricht senden",
   "remoteAgent.tool.updateGoal": "Ziel aktualisieren",

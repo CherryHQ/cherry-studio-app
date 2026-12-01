@@ -1832,7 +1832,6 @@
   "remoteAgent.tool.readNotebook": "Đọc sổ tay",
   "remoteAgent.tool.runAgent": "Chạy tác nhân phụ",
   "remoteAgent.tool.runCommand": "Chạy lệnh",
-  "remoteAgent.tool.runCommandCount_other": "{{count}} lệnh",
   "remoteAgent.tool.searchFiles": "Tìm kiếm nội dung tệp",
   "remoteAgent.tool.sendMessage": "Gửi tin nhắn",
   "remoteAgent.tool.updateGoal": "Cập nhật mục tiêu",

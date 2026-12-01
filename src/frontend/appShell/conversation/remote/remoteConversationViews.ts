@@ -174,7 +174,7 @@ function projectRemotePart(
     type: 'dynamic-tool' as const,
     toolCallId: part.callId,
     toolName: part.name,
-    ...(part.commandPreview ? { title: part.commandPreview } : {}),
+    ...(part.preview ? { title: part.preview } : {}),
     input: undefined,
   };
   return {

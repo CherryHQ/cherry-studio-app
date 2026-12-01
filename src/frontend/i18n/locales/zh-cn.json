@@ -1832,7 +1832,6 @@
   "remoteAgent.tool.readNotebook": "读取笔记本",
   "remoteAgent.tool.runAgent": "调用子智能体",
   "remoteAgent.tool.runCommand": "执行命令",
-  "remoteAgent.tool.runCommandCount_other": "执行命令（{{count}} 条）",
   "remoteAgent.tool.searchFiles": "搜索文件内容",
   "remoteAgent.tool.sendMessage": "发送消息",
   "remoteAgent.tool.updateGoal": "更新目标",

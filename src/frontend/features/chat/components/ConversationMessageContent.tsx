@@ -20,17 +20,9 @@ import {
   ToolRendererProvider,
 } from '@/frontend/components/Message';
 import { filenameExtension } from '@/shared/data/types/file';
-import { CODEX_COMMAND_TOOL_NAME } from '@/shared/utils/codexCommand';
 
 import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import { getConversationToolTitle } from './conversationToolTitle';
-
-const commandStatusKeys = {
-  streaming: 'chat.tool.preparingInput',
-  'input-ready': 'chat.tool.running',
-  completed: 'session.status.completed',
-  failed: 'chat.tool.callError',
-} as const;
 
 export function ConversationMessageContent({
   children,
@@ -47,24 +39,32 @@ export function ConversationMessageContent({
   if (!tools) return children;
   return (
     <ToolRendererProvider
-      getToolTitle={(name, count) => getConversationToolTitle(name, t, count)}
+      getToolTitle={(name) => getConversationToolTitle(name, t)}
       renderTool={(part) => {
         const tool = tools.find((item) => item.key === part.toolCallId);
         if (!tool) return null;
         const title = getConversationToolTitle(tool.title, t);
         const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
         const isRunning = isPending && messageState === 'streaming';
-        const statusText =
-          tool.title === CODEX_COMMAND_TOOL_NAME
-            ? t(isPending && !isRunning ? 'chat.tool.unfinished' : commandStatusKeys[tool.state])
-            : undefined;
+        const isUnfinished = isPending && !isRunning;
+        const statusText = isUnfinished
+          ? t('chat.tool.unfinished')
+          : tool.state === 'streaming'
+            ? t('chat.tool.preparingInput')
+            : tool.state === 'input-ready'
+              ? t('chat.tool.running')
+              : tool.state === 'failed'
+                ? t('chat.tool.callError')
+                : undefined;
+        const statusTone =
+          tool.state === 'failed' ? 'danger' : isUnfinished ? 'warning' : 'default';
         return (
           <MessagePart.Tool
             title={part.title ?? title}
             detailTitle={title}
             state={isRunning ? 'running' : 'complete'}
             statusText={statusText}
-            statusTone={tool.state === 'failed' ? 'danger' : 'default'}
+            statusTone={statusTone}
           >
             <ConversationToolDetail tool={tool} />
           </MessagePart.Tool>

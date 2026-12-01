@@ -1850,8 +1850,6 @@
   "remoteAgent.tool.readNotebook": "Not defterini oku",
   "remoteAgent.tool.runAgent": "Alt ajanı çalıştır",
   "remoteAgent.tool.runCommand": "Komut çalıştır",
-  "remoteAgent.tool.runCommandCount_one": "{{count}} komut",
-  "remoteAgent.tool.runCommandCount_other": "{{count}} komut",
   "remoteAgent.tool.searchFiles": "Dosya içeriklerinde ara",
   "remoteAgent.tool.sendMessage": "Mesaj gönder",
   "remoteAgent.tool.updateGoal": "Hedefi güncelle",

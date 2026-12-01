@@ -1,7 +1,6 @@
 import type { TFunction } from 'i18next';
 
 import { getBuiltInToolDisplay } from '@/frontend/components/Message';
-import { CODEX_COMMAND_TOOL_NAME } from '@/shared/utils/codexCommand';
 
 // Exact names used by desktop runtimes. These are display labels only.
 const titleKeys = new Map<string, string>([
@@ -15,7 +14,7 @@ const titleKeys = new Map<string, string>([
   ['bash', 'remoteAgent.tool.runCommand'],
   ['Bash', 'remoteAgent.tool.runCommand'],
   ['pwsh', 'remoteAgent.tool.runCommand'],
-  [CODEX_COMMAND_TOOL_NAME, 'remoteAgent.tool.runCommand'],
+  ['commandExecution', 'remoteAgent.tool.runCommand'],
   ['Glob', 'remoteAgent.tool.findFiles'],
   ['Grep', 'remoteAgent.tool.searchFiles'],
   ['read_image', 'remoteAgent.tool.readImage'],
@@ -50,14 +49,8 @@ const titleKeys = new Map<string, string>([
   ['tool_exec', 'chat.metaToolExec.title'],
 ]);
 
-export function getConversationToolTitle(
-  name: string | undefined,
-  t: TFunction,
-  count = 1,
-): string {
+export function getConversationToolTitle(name: string | undefined, t: TFunction): string {
   if (!name) return t('remoteAgent.details');
-  if (name === CODEX_COMMAND_TOOL_NAME && count > 1)
-    return t('remoteAgent.tool.runCommandCount', { count });
   const titleKey = titleKeys.get(name) ?? getBuiltInToolDisplay(name)?.titleKey;
   // Preserve custom/MCP identities; do not strip namespaces or guess from a matching suffix.
   return titleKey ? t(titleKey) : name;

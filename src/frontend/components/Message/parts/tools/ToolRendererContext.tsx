@@ -9,7 +9,7 @@ import { getToolName, type ToolMessagePart } from './toolPartState';
 type ToolRenderer = (part: ToolMessagePart) => ReactNode;
 type ToolPresentation = {
   renderTool: ToolRenderer;
-  getToolTitle: (name: string, count?: number) => string;
+  getToolTitle: (name: string) => string;
 };
 const ToolRendererContext = createContext<ToolRenderer | null>(null);
 const ToolTitleContext = createContext<ToolPresentation['getToolTitle'] | null>(null);
@@ -34,9 +34,9 @@ export function useToolRenderer() {
 export function useToolTitle() {
   const getSourceTitle = use(ToolTitleContext);
   const { t } = useTranslation();
-  return (part: ToolMessagePart, count?: number) => {
+  return (part: ToolMessagePart) => {
     const name = getToolName(part);
-    if (getSourceTitle) return getSourceTitle(name, count);
+    if (getSourceTitle) return getSourceTitle(name);
     const titleKey =
       getBuiltInToolTitleKey(name) ??
       (isMetaToolPart(part) ? META_TOOL_TITLE_KEYS[name as MetaToolName] : undefined);

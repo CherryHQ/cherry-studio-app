@@ -55,24 +55,50 @@ it('distinguishes completed tool arguments from a completed invocation and keeps
   expect(projected.state).toBe('success');
 });
 
-it('uses inline Codex commands as previews and keeps referenced arguments deferred', () => {
-  const input = {
+it('uses inline command inputs as previews across command tools and keeps deferred or non-command inputs out', () => {
+  const baseInput = {
     partId: 'input',
     revision: '1',
     kind: 'tool-input' as const,
-    toolName: 'commandExecution',
-    toolCallId: 'command-1',
     state: 'completed' as const,
   };
   const view = projectMessage(
     's',
     message,
     [
-      { ...input, content: { text: JSON.stringify({ command: 'printf "hi  there"\n pwd' }) } },
       {
-        ...input,
+        ...baseInput,
+        partId: 'bash-part',
+        toolName: 'bash',
+        toolCallId: 'command-bash',
+        content: { text: JSON.stringify({ command: 'printf "hi  there"\n pwd' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'pwsh-part',
+        toolName: 'pwsh',
+        toolCallId: 'command-pwsh',
+        content: { text: JSON.stringify({ command: 'Get-Location' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'exec-part',
+        toolName: 'commandExecution',
+        toolCallId: 'command-exec',
+        content: { text: JSON.stringify({ command: 'ls -la' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'read-part',
+        toolName: 'read',
+        toolCallId: 'read-1',
+        content: { text: JSON.stringify({ command: 'ignored' }) },
+      },
+      {
+        ...baseInput,
         partId: 'deferred',
-        toolCallId: 'command-2',
+        toolName: 'Bash',
+        toolCallId: 'command-deferred',
         content: {
           ref: {
             contentId: 'c',
@@ -88,10 +114,14 @@ it('uses inline Codex commands as previews and keeps referenced arguments deferr
   );
 
   expect(view.parts).toEqual([
-    expect.objectContaining({ callId: 'command-1', commandPreview: 'printf "hi  there" …' }),
-    expect.objectContaining({ callId: 'command-2', input: 'opaque-resource' }),
+    expect.objectContaining({ callId: 'command-bash', preview: 'printf "hi  there" …' }),
+    expect.objectContaining({ callId: 'command-pwsh', preview: 'Get-Location' }),
+    expect.objectContaining({ callId: 'command-exec', preview: 'ls -la' }),
+    expect.objectContaining({ callId: 'read-1', input: 'opaque-resource' }),
+    expect.objectContaining({ callId: 'command-deferred', input: 'opaque-resource' }),
   ]);
-  expect(view.parts[1]).not.toHaveProperty('commandPreview');
+  expect(view.parts[3]).not.toHaveProperty('preview');
+  expect(view.parts[4]).not.toHaveProperty('preview');
 });
 
 it('exposes desktop data-file parts as metadata without claiming downloadable bytes', () => {

@@ -187,10 +187,11 @@ describe('ProcessGroupPart', () => {
     expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
   });
 
-  test('passes the count of repeated remote commands to one collapsed tool group', () => {
-    const parts = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
+  test('shows a neutral operation count on multi-tool groups without mutating tool titles and omits count on single-tool groups', () => {
+    const getToolTitle = jest.fn((name: string) => `title:${name}`);
+    const commands = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
       type: 'dynamic-tool',
-      toolName: 'commandExecution',
+      toolName: 'bash',
       toolCallId,
       state: 'output-available',
       input: undefined,
@@ -198,23 +199,51 @@ describe('ProcessGroupPart', () => {
     }));
     act(() => {
       renderer = create(
-        <ToolRendererProvider
-          getToolTitle={(name, count) => (count ? `${name}:${count}` : name)}
-          renderTool={() => null}
-        >
+        <ToolRendererProvider getToolTitle={getToolTitle} renderTool={() => null}>
           <ProcessGroupPart
             citationText={new Map()}
-            items={parts.map((part, index) => ({ part, index, key: part.toolCallId }))}
-            message={{ id: 'remote-reply', role: 'assistant', status: 'pending', data: { parts } }}
-            messageParts={parts}
+            items={commands.map((part, index) => ({ part, index, key: part.toolCallId }))}
+            message={{
+              id: 'remote-reply',
+              role: 'assistant',
+              status: 'success',
+              data: { parts: commands },
+            }}
+            messageParts={commands}
             renderMode="markdown"
           />
         </ToolRendererProvider>,
       );
     });
-    const group = renderer!.root.findByType('MessagePartToolGroup');
-    expect(group.props.title).toBe('commandExecution:2');
-    expect(group.props.expanded).toBe(false);
+    const repeatedGroup = renderer!.root.findByType('MessagePartToolGroup');
+    expect(repeatedGroup.props.title).toBe('title:bash');
+    expect(repeatedGroup.props.statusText).toBe('chat.toolGroup.title:2');
+    expect(repeatedGroup.props.statusTone).toBe('default');
+    expect(repeatedGroup.props.expanded).toBe(false);
+    expect(getToolTitle).toHaveBeenCalledWith('bash');
+
+    const singleCommand = commands.slice(0, 1);
+    act(() => {
+      renderer!.update(
+        <ToolRendererProvider getToolTitle={getToolTitle} renderTool={() => null}>
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={singleCommand.map((part, index) => ({ part, index, key: part.toolCallId }))}
+            message={{
+              id: 'remote-reply',
+              role: 'assistant',
+              status: 'success',
+              data: { parts: singleCommand },
+            }}
+            messageParts={singleCommand}
+            renderMode="markdown"
+          />
+        </ToolRendererProvider>,
+      );
+    });
+    const singleGroup = renderer!.root.findByType('MessagePartToolGroup');
+    expect(singleGroup.props.title).toBe('title:bash');
+    expect(singleGroup.props.statusText).toBeUndefined();
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {
@@ -301,9 +330,11 @@ describe('ProcessGroupPart', () => {
         />,
       );
     });
-    expect(renderer!.root.findByType('MessagePartToolGroup').props.title).toBe(
-      'chat.toolGroup.activity',
-    );
+    expect(renderer!.root.findByType('MessagePartToolGroup').props).toMatchObject({
+      title: 'chat.toolGroup.activity',
+      statusText: 'chat.toolGroup.title:3',
+      statusTone: 'default',
+    });
   });
 
   test('does not keep an earlier remote reasoning run active once narration follows it', () => {
