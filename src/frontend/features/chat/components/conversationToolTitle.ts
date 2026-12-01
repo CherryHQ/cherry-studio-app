@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 
 import { getBuiltInToolDisplay } from '@/frontend/components/Message';
 
-// Exact runtime names from the PC Pi, DSH and Claude tool catalogs. These are display labels only.
+// Exact names used by desktop runtimes. These are display labels only.
 const titleKeys = new Map<string, string>([
   ['read', 'chat.builtinTool.file.read'],
   ['Read', 'chat.builtinTool.file.read'],
@@ -14,6 +14,7 @@ const titleKeys = new Map<string, string>([
   ['bash', 'remoteAgent.tool.runCommand'],
   ['Bash', 'remoteAgent.tool.runCommand'],
   ['pwsh', 'remoteAgent.tool.runCommand'],
+  ['commandExecution', 'remoteAgent.tool.runCommand'],
   ['Glob', 'remoteAgent.tool.findFiles'],
   ['Grep', 'remoteAgent.tool.searchFiles'],
   ['read_image', 'remoteAgent.tool.readImage'],

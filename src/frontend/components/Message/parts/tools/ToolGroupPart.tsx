@@ -93,9 +93,11 @@ export function ToolGroupPart({
     ? t('chat.toolGroup.approvalCount', { count: summary.approvalCount })
     : (ocrStatus ?? transcriptionStatus);
   const hasValidStart = startedAt !== undefined && Number.isFinite(startedAt);
+  const countStatusText =
+    tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
   const statusText =
     staticStatusText ??
-    (isRunning && hasValidStart ? <ToolElapsedText startedAt={startedAt} /> : undefined);
+    (isRunning && hasValidStart ? <ToolElapsedText startedAt={startedAt} /> : countStatusText);
 
   return (
     <MessagePart.ToolGroup

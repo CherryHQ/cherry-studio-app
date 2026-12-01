@@ -42,20 +42,33 @@ export function ConversationMessageContent({
       getToolTitle={(name) => getConversationToolTitle(name, t)}
       renderTool={(part) => {
         const tool = tools.find((item) => item.key === part.toolCallId);
-        return tool ? (
+        if (!tool) return null;
+        const title = getConversationToolTitle(tool.title, t);
+        const isPending = tool.state === 'streaming' || tool.state === 'input-ready';
+        const isRunning = isPending && messageState === 'streaming';
+        const isUnfinished = isPending && !isRunning;
+        const statusText = isUnfinished
+          ? t('chat.tool.unfinished')
+          : tool.state === 'streaming'
+            ? t('chat.tool.preparingInput')
+            : tool.state === 'input-ready'
+              ? t('chat.tool.running')
+              : tool.state === 'failed'
+                ? t('chat.tool.callError')
+                : undefined;
+        const statusTone =
+          tool.state === 'failed' ? 'danger' : isUnfinished ? 'warning' : 'default';
+        return (
           <MessagePart.Tool
-            title={getConversationToolTitle(tool.title, t)}
-            state={
-              messageState === 'streaming' &&
-              (tool.state === 'streaming' || tool.state === 'input-ready')
-                ? 'running'
-                : 'complete'
-            }
-            statusTone={tool.state === 'failed' ? 'danger' : 'default'}
+            title={part.title ?? title}
+            detailTitle={title}
+            state={isRunning ? 'running' : 'complete'}
+            statusText={statusText}
+            statusTone={statusTone}
           >
             <ConversationToolDetail tool={tool} />
           </MessagePart.Tool>
-        ) : null;
+        );
       }}
     >
       <MessageFileRendererProvider

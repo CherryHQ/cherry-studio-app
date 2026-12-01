@@ -110,6 +110,44 @@ it('keeps the same provider failure in message presentation and exported history
   });
 });
 
+it('maps command previews onto projected dynamic-tool titles while preserving original tool names', () => {
+  const view = remoteMessage(
+    {
+      id: 'reply',
+      version: '1',
+      role: 'assistant',
+      state: 'success',
+      parts: [
+        {
+          id: 'cmd-1',
+          kind: 'tool',
+          callId: 'cmd-1',
+          name: 'bash',
+          preview: 'git status',
+          state: 'completed',
+          output: 'output-ref',
+        },
+      ],
+    },
+    resource,
+  );
+
+  expect(view.display.data.parts).toEqual([
+    {
+      type: 'dynamic-tool',
+      toolCallId: 'cmd-1',
+      toolName: 'bash',
+      title: 'git status',
+      input: undefined,
+      state: 'output-available',
+      output: undefined,
+    },
+  ]);
+  expect(view.tools).toEqual([
+    expect.objectContaining({ key: 'cmd-1', title: 'bash', state: 'completed' }),
+  ]);
+});
+
 it('keeps tools in process order without putting deferred input/output values into the shared renderer', () => {
   const message: RemoteMessageView = {
     id: 'reply',

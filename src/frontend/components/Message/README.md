@@ -121,7 +121,9 @@ instead of creating feature-owned rows or sheets:
 Tool summaries deliberately omit decorative icons and implementation-specific arguments. The
 adapter derives a localized action title and status text plus the semantic status tone; URLs,
 queries, and other invocation arguments remain available in the detail sheet instead of competing
-with the answer. It must not recreate the shared row geometry.
+with the answer. Command tools are the explicit exception: when a command is available inline, the
+summary row may show its trimmed first line while the detail sheet keeps the localized action title.
+It must not recreate the shared row geometry.
 
 `MessagePart.Tool` is the required outer composition for generic, MCP, web-search, write-file, and
 Meta tool calls. Those tool renderers remain separate while their detail semantics differ. A common
@@ -178,9 +180,12 @@ Local and remote messages use the same grouping. One or two action titles descri
 larger mixtures use a neutral tool-activity title. Live activity labels remain visible for at least
 1.2 seconds while fast calls coalesce to the latest activity. Approval and error status changes
 bypass that delay. Pending approvals remain visible on tool groups. Individual tool rows retain
-their own failure and denial states; neither those states nor operation counts are promoted to the
-group or completed process. Opening a group mounts its single-line tool rows; only opening a remote
-tool's detail sheet reads its argument/result resources.
+their own failure and denial states; failures and denials are never promoted to the group or
+completed process. Groups with multiple tool calls show a neutral operation count in their status
+slot when no approval, progress, or live elapsed timer takes precedence; single-tool groups omit
+counts. Opening a group mounts its single-line tool rows. Command tools show an inline single-line
+command preview when available and share structured command detail presentation. Opening a remote
+tool's detail sheet reads its deferred arguments and result.
 
 A manual inline disclosure toggle is a reading interaction. Before changing local disclosure state,
 the part adapter notifies the list scroll controller, which leaves live-edge following and cancels
