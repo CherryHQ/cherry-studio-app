@@ -1,3 +1,4 @@
+import type { InteractionForm } from '@/shared/contracts/interaction';
 import type {
   RemoteAgentSource,
   RemoteSessionSnapshot,
@@ -174,6 +175,50 @@ it('sends a follow-up to the verified task session once the desktop reports it i
     undefined,
   );
   expect(test.remote.start).not.toHaveBeenCalled();
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('exposes a deferred Desktop form and forwards its dynamic response to the bound interaction', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow access?',
+    actions: [{ id: 'once', label: 'Allow once', tone: 'primary', submitMode: 'always' }],
+  };
+  jest.mocked(test.remote.readResource).mockResolvedValue({ kind: 'interaction-form', form });
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish({
+    ...test.snapshot,
+    interactions: [
+      {
+        id: 'interaction',
+        executionId: 'run',
+        title: 'Access request',
+        kind: 'decision',
+        toolName: 'desktop_configure',
+        hasForm: true,
+        state: 'pending',
+        input: 'scoped-form-resource',
+        respondTarget: 'bound-target',
+      },
+    ],
+  });
+  const interaction = handle.state.getSnapshot().interactions[0];
+  expect(interaction).toMatchObject({ hasForm: true, toolName: 'desktop_configure' });
+  expect(test.remote.readResource).not.toHaveBeenCalled();
+  if (interaction.input.kind !== 'deferred') throw new Error('Expected a deferred form');
+  await expect(interaction.input.read(signal())).resolves.toEqual({
+    kind: 'interaction-form',
+    form,
+  });
+  expect(test.remote.readResource).toHaveBeenCalledWith('scoped-form-resource', expect.anything());
+  const response = { kind: 'submit' as const, actionId: 'once', values: { reason: 'Reviewed' } };
+  await expect(interaction.respond!.execute(response)).resolves.toMatchObject({ state: 'applied' });
+  expect(test.remote.respond).toHaveBeenCalledWith('bound-target', response);
   release();
   handle.dispose();
   test.source.dispose();

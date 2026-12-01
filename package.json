@@ -130,7 +130,7 @@
     "@cherrystudio/mcp-app-webview": "workspace:*",
     "@cherrystudio/mermaid-webview": "workspace:*",
     "@cherrystudio/provider-registry": "0.9.0",
-    "@cherrystudio/remote-protocol": "0.10.0",
+    "@cherrystudio/remote-protocol": "file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz",
     "@cherrystudio/remote-transport": "0.2.8",
     "@cherrystudio/ui": "workspace:*",
     "@cherrystudio/universal": "workspace:*",

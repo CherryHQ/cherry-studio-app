@@ -10,6 +10,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import type { InteractionQuestion } from '@/shared/contracts/interaction';
 
+import { RemoteInteractionRequest } from './RemoteInteractionSheet';
 import {
   type QuestionFormAnswer,
   type QuestionFormQuestion,
@@ -35,17 +36,17 @@ const ignoreClose = () => undefined;
 export function ConversationQuestionSheet({ snapshot }: { snapshot: ConversationSnapshot }) {
   const { t } = useTranslation();
   const retired = snapshot.freshness.state === 'retired';
+  const firstPending = snapshot.interactions.find((item) => item.state === 'pending');
   const pending = snapshot.interactions.find(
     (item) => item.state === 'pending' && item.kind === 'question',
   );
-  const interaction = retired ? undefined : pending;
+  const interaction =
+    retired || (pending?.hasForm && pending !== firstPending) ? undefined : pending;
   const input = useConversationResourceValue(interaction?.input, retired);
   // Stale sources expose the chat's navigation and connection recovery controls. Keep the form
   // mounted while hidden, whether behind an approval or waiting for the source to recover.
   const open =
-    snapshot.freshness.state === 'current' &&
-    Boolean(interaction) &&
-    snapshot.interactions.find((item) => item.state === 'pending') === interaction;
+    snapshot.freshness.state === 'current' && Boolean(interaction) && firstPending === interaction;
   const canRespond = open && interaction?.respond?.availability.state === 'enabled';
   const form = interaction && input.data ? questionForm(input.data) : undefined;
   const request: QuestionRequest | undefined =
@@ -69,6 +70,12 @@ export function ConversationQuestionSheet({ snapshot }: { snapshot: Conversation
   const [lastRequest, setLastRequest] = useState(request);
   if (request && request.key !== lastRequest?.key) setLastRequest(request);
   const shown = request ?? lastRequest;
+
+  if (interaction && (interaction.hasForm || input.data?.kind === 'interaction-form')) {
+    return interaction === firstPending ? (
+      <RemoteInteractionRequest interaction={interaction} input={input} open={open} />
+    ) : null;
+  }
 
   return (
     <>

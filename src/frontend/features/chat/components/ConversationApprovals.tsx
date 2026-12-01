@@ -8,6 +8,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import { useQuery } from '@/frontend/data';
 
+import { RemoteInteractionRequest } from './RemoteInteractionSheet';
 import { ToolApprovalSheet, type ToolApprovalRespondInput } from './ToolApprovalSheet';
 
 /**
@@ -18,13 +19,13 @@ export function ConversationApprovals({ snapshot }: { snapshot: ConversationSnap
   const { t } = useTranslation();
   const { toast } = useToast();
   const pending = snapshot.interactions.find((item) => item.state === 'pending');
-  const interaction = pending?.kind === 'question' ? undefined : pending;
+  const retired = snapshot.freshness.state === 'retired';
+  const interaction = retired || pending?.kind === 'question' ? undefined : pending;
   const healthDataSharing = interaction?.healthDataSharing;
   const recipient = useQuery('/providers/:id', {
     enabled: Boolean(healthDataSharing?.providerId),
     params: { id: healthDataSharing?.providerId ?? '' },
   });
-  const retired = snapshot.freshness.state === 'retired';
   const input = useConversationResourceValue(interaction?.input, retired);
   const isOpen = Boolean(interaction) && snapshot.freshness.state === 'current';
   const canRespond =
@@ -35,6 +36,10 @@ export function ConversationApprovals({ snapshot }: { snapshot: ConversationSnap
     if (result.state === 'rejected' || result.state === 'interrupted')
       toast.show({ label: t('chat.tool.approval.failed'), variant: 'danger' });
   };
+
+  if (interaction && (interaction.hasForm || input.data?.kind === 'interaction-form')) {
+    return <RemoteInteractionRequest interaction={interaction} input={input} open={isOpen} />;
+  }
 
   return (
     <ToolApprovalSheet

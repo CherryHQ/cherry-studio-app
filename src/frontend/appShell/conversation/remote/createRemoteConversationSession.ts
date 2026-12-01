@@ -317,6 +317,8 @@ export function createRemoteConversationSession(
           ...(interaction.executionId ? { execution: interaction.executionId } : {}),
           kind: interaction.kind ?? 'decision',
           title: interaction.title,
+          toolName: interaction.toolName,
+          hasForm: interaction.hasForm,
           state: interaction.state,
           input: resource(interaction.input),
           ...(interaction.state === 'pending'

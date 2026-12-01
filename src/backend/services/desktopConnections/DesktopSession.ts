@@ -85,6 +85,7 @@ export class DesktopSession {
   agentAttachmentSelections?: boolean;
   agentSessionModelSelection?: boolean;
   agentMessageSummariesVersion?: number;
+  agentInteractionFormsVersion?: number;
   connectionEndpointsVersion?: number;
   static async connect(options: DesktopSessionOptions): Promise<DesktopSession> {
     let session: DesktopSession | undefined;
@@ -111,6 +112,7 @@ export class DesktopSession {
       session.agentUploadChecksum = hello.agentUploadChecksum;
       session.agentAttachmentSelections = hello.agentAttachmentSelections;
       session.agentMessageSummariesVersion = hello.agentMessageSummariesVersion;
+      session.agentInteractionFormsVersion = hello.agentInteractionFormsVersion;
       session.connectionEndpointsVersion = hello.connectionEndpointsVersion;
       options.signal.throwIfAborted();
       return session;
