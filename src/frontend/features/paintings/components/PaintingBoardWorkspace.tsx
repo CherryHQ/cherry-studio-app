@@ -7,9 +7,8 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
@@ -41,8 +40,10 @@ import {
   PaintingInputProvider,
   type PaintingInputSubmission,
   PaintingWorkspaceInput,
+  usePaintingFocusReference,
 } from '@/frontend/components/PaintingInput';
 import { useMutation } from '@/frontend/data';
+import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
 import { paintingJobParamValues } from '@/frontend/data/paintings/usePaintingJobs';
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
@@ -58,7 +59,6 @@ import {
   usePaintingBoard,
 } from '../hooks/usePaintingBoard';
 import { retryableJobInput, usePaintingBoardGeneration } from '../hooks/usePaintingBoardGeneration';
-import { usePaintingFocusReference } from '../hooks/usePaintingFocusReference';
 import {
   paintingNodeChildren,
   paintingNodeId,
@@ -125,7 +125,6 @@ function PaintingBoardContent({
   const isScreenFocused = useIsFocused();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const generation = usePaintingBoardGeneration(initialBoardId);
@@ -188,23 +187,8 @@ function PaintingBoardContent({
   const hasAnnotations = annotation.annotations.length > 0;
   const showBoardChrome = !isEditorPresented;
 
-  // Remember where the user was, so reopening the board lands there.
-  const { trigger: updateBoard } = useMutation('PATCH', '/painting-boards/:id', {
-    // The gallery orders boards by their latest change, and renames show there too.
-    refresh: ['/painting-boards'],
-    onSuccess: (updated) => {
-      queryClient.setQueryData([`/painting-boards/${updated.id}`], updated);
-    },
-  });
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
-  // Save each focus transition, including a return while the previous save is pending.
-  useEffect(() => {
-    if (!boardId || !focusedPaintingId) return;
-    void updateBoard({
-      body: { focusPaintingId: focusedPaintingId },
-      params: { id: boardId },
-    }).catch(() => undefined);
-  }, [boardId, focusedPaintingId, updateBoard]);
+  const updateBoard = usePaintingBoardUpdate(boardId, focusedPaintingId);
 
   const focusNode = useCallback((nodeId: string, nextImageIndex = 0) => {
     setFocus({ imageIndex: nextImageIndex, nodeId });
