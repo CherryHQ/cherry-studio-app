@@ -7,10 +7,12 @@ system-open request.
 The app side lives in [`src/frontend/features/files`](../../src/frontend/features/files/README.md).
 
 > Status: uses the published npm package `@cherrystudio/file-preview@0.5.3`.
-> Regenerating `dist/` and native acceptance of this version remain pending.
+> `dist/` builds cleanly with this version; native acceptance remains pending.
 
 Version `0.5.3` includes the upstream XML parser security update and fixes XLSX cross-sheet
-formula references. Mobile's supported formats, languages, and locale selection remain app-owned.
+formula references. Mobile's supported formats, languages, and locale selection remain app-owned;
+the WebView build omits the unsupported desktop `.pptd` plugin and its embedded KaTeX `@font-face`
+rules so they do not bloat the single-file inline page.
 
 ## Build
 
@@ -82,5 +84,5 @@ draft with the original managed attachment, structural anchor and excerpt; it ne
 automatically. The Agent reads the referenced content and compares it with the excerpt before
 editing, following Desktop's workflow.
 
-Source changes here require regenerating the inline HTML with the existing package build. That
-build and native acceptance have not been run for this change.
+Source changes here require regenerating the inline HTML with the existing package build. Native
+acceptance has not been run for this change.
