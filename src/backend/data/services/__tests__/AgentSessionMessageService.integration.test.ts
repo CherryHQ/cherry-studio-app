@@ -101,6 +101,60 @@ describe('AgentSessionMessageService persistence', () => {
     expect(all.items.map((message) => message.id)).toEqual(['a2', 'q2', 'a3', 'q3', 'a1', 'q1']);
   });
 
+  test('continues an older cursor at the same depth after selecting a different branch', async () => {
+    for (const [createdAt, id] of [
+      'root',
+      'question',
+      'answer',
+      'followup',
+      'alt',
+      'alt-reply',
+    ].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'question' WHERE id = 'alt';
+      UPDATE agent_session SET active_node_id = 'followup' WHERE id = 'session-1';
+    `);
+    const first = await agentSessionMessageService.listByCursor('session-1', { limit: 1 });
+    expect(first.items.map(({ id }) => id)).toEqual(['followup']);
+    expect(first.nextCursor).toBeDefined();
+
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'alt-reply' WHERE id = 'session-1'");
+    const next = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: first.nextCursor,
+      limit: 2,
+    });
+    expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
+    expect(next.nextCursor).toBeDefined();
+  });
+
+  test('fills an older page past filtered messages after its cursor', async () => {
+    const ids = ['oldest', 'older', 'pending-assistant', 'newer', 'latest'];
+    for (const [createdAt, id] of ids.entries()) {
+      insertMessage(sqlite, {
+        createdAt,
+        id,
+        text: id,
+        status: id === 'pending-assistant' ? 'pending' : 'success',
+      });
+    }
+    const first = await agentSessionMessageService.listByCursor('session-1', {
+      limit: 2,
+      settledOnly: true,
+    });
+    expect(first.items.map(({ id }) => id)).toEqual(['latest', 'newer']);
+    expect(first.nextCursor).toBeDefined();
+
+    const next = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: first.nextCursor,
+      limit: 2,
+      settledOnly: true,
+    });
+    expect(next.items.map(({ id }) => id)).toEqual(['older', 'oldest']);
+    expect(next.nextCursor).toBeUndefined();
+  });
+
   test('reads a 3000-message branch in execution order across pages, selection and navigation', async () => {
     const count = 3000;
     const insert = sqlite.prepare(`INSERT INTO agent_session_message
@@ -305,6 +359,27 @@ describe('AgentSessionMessageService persistence', () => {
       'older-remote',
       'older-duplicate',
     ]);
+  });
+
+  test('finds a dispatch in restored JSON with an escaped resource marker', async () => {
+    insertMessage(sqlite, { createdAt: 1, id: 'assistant', text: 'plain reply' });
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [],
+      files: [],
+    });
+
+    const dispatch = resourceDispatch('restored-dispatch', { sessionId: 'restored-session' });
+    const escaped = JSON.stringify({ parts: [dispatch] }, null, 2).replaceAll(
+      'desktop_dispatch_task',
+      String.raw`desktop_dispatch_\u0074ask`,
+    );
+    sqlite
+      .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
+      .run(escaped, 'assistant');
+
+    const resources = await agentSessionMessageService.readResources('session-1');
+    expect(resources.dispatches.map(({ toolCallId }) => toolCallId)).toEqual(['restored-dispatch']);
+    expect(resources.files).toEqual([]);
   });
 
   test('distinguishes an empty resource list from a missing session', async () => {
