@@ -410,7 +410,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                                 !messageWindow.isLoadingInitial &&
                                 !messageWindow.error,
                             })}
-                            dismissKeyboardOnSend
+                            dismissKeyboardOnSend={false}
                             imageResult={
                               messageWindow.hasNewerMessages
                                 ? undefined

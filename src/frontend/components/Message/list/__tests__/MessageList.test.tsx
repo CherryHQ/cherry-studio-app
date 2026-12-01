@@ -71,7 +71,6 @@ const mockListScrollToEnd = jest.fn(
 const mockListScrollToIndex = jest.fn(async () => undefined);
 let mockListState = {
   contentLength: 900,
-  end: undefined as number | undefined,
   isAtEnd: true,
   positionAtIndex: (index: number) => index * 200,
   scroll: 500,
@@ -81,7 +80,7 @@ let mockListState = {
 const mockLegendListRef = {
   getState: () => {
     const data = mockLatestListProps?.data ?? [];
-    return { ...mockListState, data, end: mockListState.end ?? data.length - 1 };
+    return { ...mockListState, data };
   },
   scrollToEnd: mockListScrollToEnd,
   scrollToIndex: mockListScrollToIndex,
@@ -303,7 +302,6 @@ describe('MessageList scroll-controller ownership', () => {
     });
     mockListState = {
       contentLength: 900,
-      end: undefined,
       isAtEnd: true,
       positionAtIndex: (index: number) => index * 200,
       scroll: 500,
@@ -419,11 +417,22 @@ describe('MessageList scroll-controller ownership', () => {
       act(flushAnimationFrames);
       expect(onReady).toHaveBeenCalledTimes(1);
       expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
-      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
       mockListScrollToEnd.mockClear();
+      mockListState = { ...mockListState, contentLength: 1_200, isAtEnd: false };
       act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
       act(flushAnimationFrames);
+      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+      expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
+
+      mockListScrollToEnd.mockClear();
+      act(() => {
+        mockLatestListProps?.onScrollBeginDrag?.();
+        mockLatestListProps?.onContentSizeChange?.(390, 1_300);
+      });
+      act(flushAnimationFrames);
       expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
     } finally {
       mockListScrollToEnd.mockImplementation(async () => undefined);
     }
@@ -1298,7 +1307,7 @@ describe('MessageList scroll-controller ownership', () => {
     { animated: false, contentLength: 900, scroll: 500 },
     { animated: true, contentLength: 900, scroll: 100 },
   ])(
-    'positions a local send once without following its growing reply: %o',
+    'follows a local send through reply growth and yields immediately to a user drag: %o',
     async ({ animated, ...state }) => {
       const messages = [createMessage('user-1', 'user')];
       mockListState = { ...mockListState, ...state };
@@ -1330,6 +1339,7 @@ describe('MessageList scroll-controller ownership', () => {
       await act(async () => flushAnimationFrames());
       expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
       expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated });
+      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
       mockListScrollToEnd.mockClear();
 
       mockListState = { ...mockListState, scroll: Math.max(0, state.contentLength - 400) };
@@ -1338,92 +1348,36 @@ describe('MessageList scroll-controller ownership', () => {
         mockLatestListProps?.onMomentumScrollEnd?.();
       });
 
-      // Growth during the send animation must not schedule a second scroll when
-      // it completes. Subsequent growth must leave the reading position alone too.
+      // Growth during the send animation catches up once it finishes and keeps following.
       mockListState = { ...mockListState, contentLength: 1_200, isAtEnd: false };
       act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
       await act(async () => completeScroll());
       await act(async () => flushAnimationFrames());
-      expect(mockListScrollToEnd).not.toHaveBeenCalled();
-      expect(mockListScrollToIndex).not.toHaveBeenCalled();
-      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+      expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
+      expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
 
+      mockListScrollToEnd.mockClear();
       act(() => {
         mockLatestListProps?.onLayout?.(layoutEvent(400));
-        mockLatestListProps?.sharedValues?.scrollOffset.set(state.scroll);
+        mockLatestListProps?.sharedValues?.scrollOffset.set(1_200);
         mockLatestListProps?.onContentSizeChange?.(390, 1_300);
         mockKeyboardHandlers.onEnd?.({} as never);
+      });
+      await act(async () => flushAnimationFrames());
+      expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
+
+      mockListScrollToEnd.mockClear();
+      act(() => {
+        mockLatestListProps?.onScrollBeginDrag?.();
+        mockLatestListProps?.sharedValues?.scrollOffset.set(state.scroll);
+        mockLatestListProps?.onContentSizeChange?.(390, 1_400);
       });
       await act(async () => flushAnimationFrames());
       act(flushAnimatedReactions);
       expect(mockListScrollToEnd).not.toHaveBeenCalled();
       expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
       expect(mockScrollButtonProps?.isAtBottom).toBe(false);
-    },
-  );
-
-  test.each(['none', 'keyboard transition', 'drag', 'dataset switch'] as const)(
-    'handles a send that lands before the new turn with interruption: %s',
-    async (interruption) => {
-      const history = Array.from({ length: 12 }, (_, index) =>
-        createMessage(`message-${index}`, index % 2 === 0 ? 'user' : 'assistant'),
-      );
-      act(() => {
-        renderer = create(<MessageList {...listProps(history)} />);
-      });
-      await loadList();
-      mockListScrollToEnd.mockClear();
-
-      let completeScroll!: () => void;
-      mockListScrollToEnd.mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            completeScroll = resolve;
-          }),
-      );
-      const messages = [
-        ...history,
-        createMessage('sent-user', 'user'),
-        createMessage('sent-assistant', 'assistant'),
-      ];
-      act(() => {
-        renderer?.update(
-          <MessageList {...listProps(messages, { enteringMessageId: 'sent-user' })} />,
-        );
-      });
-      await act(async () => flushAnimationFrames());
-      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
-
-      mockListState = { ...mockListState, contentLength: 1_100, end: 7, isAtEnd: false };
-      await act(async () => {
-        if (interruption === 'keyboard transition') mockKeyboardHandlers.onStart?.({} as never);
-        if (interruption === 'drag') mockLatestListProps?.onScrollBeginDrag?.();
-        if (interruption === 'dataset switch') {
-          renderer?.update(
-            <MessageList
-              {...listProps(messages, { dataKey: 'session-2', initialLayoutReady: false })}
-            />,
-          );
-        }
-      });
-      await act(async () => completeScroll());
-
-      if (interruption !== 'none') expect(mockListScrollToIndex).not.toHaveBeenCalled();
-      if (interruption === 'keyboard transition') {
-        await act(async () => mockKeyboardHandlers.onEnd?.({} as never));
-      }
-      if (interruption === 'none' || interruption === 'keyboard transition') {
-        expect(mockListScrollToIndex).toHaveBeenCalledWith({
-          index: history.length,
-          animated: false,
-          viewOffset: 44,
-          viewPosition: 0,
-        });
-        act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
-        await act(async () => flushAnimationFrames());
-        expect(mockListScrollToIndex).toHaveBeenCalledTimes(1);
-        expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
-      }
     },
   );
 
@@ -1600,7 +1554,7 @@ describe('MessageList scroll-controller ownership', () => {
     });
     await loadList();
     const keys = pending.map((message) => mockLatestListProps!.keyExtractor!(message));
-    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
     mockListScrollToEnd.mockClear();
     mockListScrollToIndex.mockClear();
     mockKeyboardDismiss.mockClear();
@@ -1615,12 +1569,15 @@ describe('MessageList scroll-controller ownership', () => {
         />,
       );
     });
-    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
-    act(flushAnimationFrames);
     expect(accepted.map((message) => mockLatestListProps!.keyExtractor!(message))).toEqual(keys);
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
     expect(mockListScrollToIndex).not.toHaveBeenCalled();
     expect(mockKeyboardDismiss).not.toHaveBeenCalled();
+
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
+    act(flushAnimationFrames);
+    expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+    expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
 
     mockListState.isAtEnd = false;
     mockListState.start = 0;
@@ -1629,6 +1586,7 @@ describe('MessageList scroll-controller ownership', () => {
       mockLatestListProps?.onScrollBeginDrag?.();
       mockLatestListProps?.onScroll?.({} as never);
     });
+    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
     expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({ key: 'user-1', offset: 32 });
   });
 
