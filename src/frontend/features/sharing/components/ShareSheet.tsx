@@ -1,6 +1,5 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
-import MaskedView from '@react-native-masked-view/masked-view';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,7 +39,7 @@ export function ShareSheet({
 }) {
   const { t } = useTranslation();
   const { theme } = useUniwind();
-  const mask = useThemeColor('constant-black');
+  const surface = useThemeColor(theme === 'dark' ? 'popover' : 'background');
   const blurTarget = useRef<ViewInstance>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
   const bottomInset = formatControls ? Math.max(MIN_PREVIEW_BOTTOM_INSET, controlsHeight + 24) : 0;
@@ -86,7 +85,6 @@ export function ShareSheet({
               pointerEvents="none"
               style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: bottomInset }}
             >
-              {/* Keep the blur outside the mask: iOS masked effects lose their backdrop. */}
               {BLUR_BANDS.map(({ ratio, intensity }) => (
                 <BlurView
                   key={ratio}
@@ -107,19 +105,15 @@ export function ShareSheet({
                   }}
                 />
               ))}
-              <MaskedView
-                style={StyleSheet.absoluteFill}
-                maskElement={
-                  <View
-                    className="flex-1"
-                    style={{
-                      experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${mask} 72%)`,
-                    }}
-                  />
-                }
-              >
-                <View className="flex-1 bg-background/35 dark:bg-popover/35" />
-              </MaskedView>
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    opacity: 0.35,
+                    experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${surface} 72%)`,
+                  },
+                ]}
+              />
             </View>
             <View
               className="absolute right-0 bottom-0 left-0 pt-3 pb-3.5"

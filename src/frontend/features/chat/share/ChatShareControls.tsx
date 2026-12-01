@@ -4,7 +4,6 @@ import {
   Button,
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
-import MaskedView from '@react-native-masked-view/masked-view';
 import { type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
@@ -44,7 +43,7 @@ export function ChatShareComposerGuard({ children }: PropsWithChildren) {
 export function ChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  const mask = useThemeColor('constant-black');
+  const background = useThemeColor('chat-background');
   const { isEditing, isSharing, isSelectingAll, allSelected } = useChatShareSelectionState();
   const { cancelSelection, confirmSelection, toggleAll } = useChatShareSelectionActions();
   const { onHeightChange } = useChatShareFooterHeight();
@@ -57,20 +56,13 @@ export function ChatShareSelectionControls() {
       onLayout={({ nativeEvent }) => onHeightChange(nativeEvent.layout.height)}
       style={{ paddingBottom: Math.max(bottom, 12) }}
     >
-      <MaskedView
+      <View
         pointerEvents="none"
-        style={{ position: 'absolute', inset: 0 }}
-        maskElement={
-          <View
-            className="flex-1"
-            style={{
-              experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${mask} 38%)`,
-            }}
-          />
-        }
-      >
-        <View className="flex-1 bg-chat-background" />
-      </MaskedView>
+        className="absolute inset-0"
+        style={{
+          experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${background} 38%)`,
+        }}
+      />
       <BackgroundPressExclusion>
         <View className="flex-row items-center gap-3">
           <Button
@@ -179,7 +171,7 @@ function ActiveMessageSelection({
         </BackgroundPressExclusion>
         <View className="min-w-0 flex-1">
           {message.role === 'assistant' ? (
-            <SelectionExcerpt>{children}</SelectionExcerpt>
+            <SelectionExcerpt selected={selected}>{children}</SelectionExcerpt>
           ) : (
             children
           )}
@@ -189,30 +181,33 @@ function ActiveMessageSelection({
   );
 }
 
-function SelectionExcerpt({ children }: PropsWithChildren) {
-  const mask = useThemeColor('constant-black');
+function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: boolean }>) {
+  const [background, selection] = useThemeColor(['chat-background', 'secondary']);
   const [isClipped, setIsClipped] = useState(false);
   const limit = 234;
-  const fadeStart = ((limit - 56) / limit) * 100;
   return (
-    <MaskedView
-      style={{ maxHeight: limit, overflow: 'hidden' }}
-      maskElement={
-        <View
-          className="flex-1"
-          style={
-            isClipped
-              ? {
-                  experimental_backgroundImage: `linear-gradient(to bottom, ${mask} ${fadeStart}%, transparent)`,
-                }
-              : { backgroundColor: mask }
-          }
-        />
-      }
-    >
+    <View style={{ maxHeight: limit, overflow: 'hidden' }}>
       <View onLayout={({ nativeEvent }) => setIsClipped(nativeEvent.layout.height > limit)}>
         {children}
       </View>
-    </MaskedView>
+      {isClipped ? (
+        <View
+          pointerEvents="none"
+          className="absolute right-0 bottom-0 left-0 h-14"
+          style={{
+            experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${background})`,
+          }}
+        >
+          {selected ? (
+            <View
+              className="absolute inset-0"
+              style={{
+                experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${selection})`,
+              }}
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 }

@@ -18,6 +18,7 @@ import { escapeHtml, safeExportUrl } from './normalizeDocument';
 import { renderHtmlStyles } from './renderHtmlStyles';
 import { configureExportTables } from './renderTables';
 import {
+  createEmbeddedImageLookup,
   resolveDocumentAssets,
   type PreparedAsset,
   type ReadManagedImage,
@@ -123,8 +124,12 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
         for (const token of parser.parse(normalizeLatexDelimiters(block.source), {})) {
           for (const child of token.children ?? []) {
             const url = child.type === 'image' ? child.attrGet('src') : null;
-            if (typeof url === 'string' && safeExportUrl(url))
+            if (typeof url !== 'string' || !url) continue;
+            if (isEmbeddedImage(url)) {
+              sources.set(url, { kind: 'prepared-image', base64: url.slice(url.indexOf(',') + 1) });
+            } else if (safeExportUrl(url)) {
               sources.set(url, { kind: 'remote-image', url });
+            }
           }
         }
       }
@@ -138,10 +143,11 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
     assetIssues: readonly DocumentExportIssue[],
   ) {
     issues.push(...assetIssues);
+    const embeddedImage = createEmbeddedImageLookup(images, issues);
     const resource = (name: string, kind: string, note: string, url?: string) =>
       `<span class="resource-card"><span class="resource-kind">${escapeHtml(kind)}</span><span class="resource-body"><span class="resource-heading">${link(name, url)}</span><span class="resource-note">${escapeHtml(note)}</span></span></span>`;
     const image = (key: string) => {
-      const data = isEmbeddedImage(key) ? key : images.get(key);
+      const data = embeddedImage(key);
       if (data)
         return `<span class="export-image" data-export-unavailable="${escapeHtml(labels.imageUnavailable)}"><img src="${data}" alt="${escapeHtml(labels.image)}"></span>`;
       return `<span class="image-unavailable">${escapeHtml(labels.imageUnavailable)}</span>`;
