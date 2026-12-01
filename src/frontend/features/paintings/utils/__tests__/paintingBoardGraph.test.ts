@@ -122,4 +122,47 @@ describe('paintingBoardGraph', () => {
     expect(layout.nodes.get(paintingNodeId('a'))!.y).toBe(0);
     expect(layout.nodes.get(paintingNodeId('b'))!.y).toBe(120);
   });
+
+  it('computes variable column widths, horizontal centering, and variable vertical heights from getNodeSize', () => {
+    const sizes = new Map<string, { height: number; width: number }>([
+      [paintingNodeId('root'), { height: 100, width: 160 }],
+      [paintingNodeId('a'), { height: 180, width: 96 }],
+      [paintingNodeId('b'), { height: 120, width: 120 }],
+    ]);
+    const layout = layoutPaintingBoard(
+      buildPaintingBoardGraph([
+        painting('root', [], ['root-out']),
+        painting('a', ['root-out'], ['a-out']),
+        painting('b', ['root-out'], ['b-out']),
+      ]),
+      {
+        ...metrics,
+        getNodeSize: (id) => sizes.get(id),
+      },
+    );
+
+    expect(layout.width).toBe(290);
+    expect(layout.height).toBe(320);
+    expect(layout.nodes.get(paintingNodeId('root'))).toEqual({
+      height: 100,
+      id: paintingNodeId('root'),
+      width: 160,
+      x: 0,
+      y: 110,
+    });
+    expect(layout.nodes.get(paintingNodeId('a'))).toEqual({
+      height: 180,
+      id: paintingNodeId('a'),
+      width: 96,
+      x: 182,
+      y: 0,
+    });
+    expect(layout.nodes.get(paintingNodeId('b'))).toEqual({
+      height: 120,
+      id: paintingNodeId('b'),
+      width: 120,
+      x: 170,
+      y: 200,
+    });
+  });
 });

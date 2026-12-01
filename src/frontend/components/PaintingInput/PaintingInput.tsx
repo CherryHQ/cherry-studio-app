@@ -235,6 +235,7 @@ function PaintingInputControls({
           attachments={visibleAttachments}
           headerBanner={headerBanner}
           onAttachmentRemove={input.removeAttachment}
+          onAttachmentReplace={input.replaceAttachment}
           placeholder={placeholder ?? t('painting.workspace.placeholder')}
           secondaryAction={modelPill}
           trailingAction={workspaceSettingsTrigger}
@@ -273,6 +274,7 @@ function PaintingInputControls({
               <ComposerAttachmentStrip
                 attachments={visibleAttachments}
                 onAttachmentRemove={input.removeAttachment}
+                onAttachmentReplace={input.replaceAttachment}
               />
             </View>
           ) : null}

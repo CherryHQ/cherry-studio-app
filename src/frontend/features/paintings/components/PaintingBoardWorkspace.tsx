@@ -32,6 +32,7 @@ import {
   ComposerDock,
   ComposerSessionProvider,
   useComposerActions,
+  useComposerMediaActions,
   useComposerMeta,
   useComposerPresentationActions,
   useComposerSendError,
@@ -151,6 +152,7 @@ function PaintingBoardContent({
   const paintingsBackend = useBackendModule('paintings');
   const reportError = useComposerSendError({ sendFailedLabel: t('painting.input.generateFailed') });
   const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
+  const { openPhotoLibrary } = useComposerMediaActions();
   const { inputRef } = useComposerMeta();
   const { applyParameterDraft, selectLocalModel } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
@@ -639,6 +641,16 @@ function PaintingBoardContent({
             nodeCount={board.graph.nodes.length}
             onBack={onClose}
             onDelete={confirmDeleteBoard}
+            onImportPhoto={() => {
+              setIsSelectionCleared(true);
+              setEditingRetryTarget(null);
+              void openPhotoLibrary();
+            }}
+            onNewImage={() => {
+              setIsSelectionCleared(true);
+              setEditingRetryTarget(null);
+              inputRef.current?.focus();
+            }}
             onRename={renameBoard}
             title={boardTitle}
             onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
@@ -709,6 +721,7 @@ function PaintingBoardContent({
               />
               {annotation.annotations.map((item) => (
                 <AnnotationChip
+                  hasText={item.text.trim().length > 0}
                   key={item.id}
                   label={t('painting.editor.annotation', { number: item.id })}
                   onPress={() => annotation.selectAnnotation(item.id)}
@@ -832,10 +845,12 @@ function defaultBoardFocus(
 }
 
 function AnnotationChip({
+  hasText = false,
   label,
   onPress,
   selected,
 }: {
+  hasText?: boolean;
   label: string;
   onPress: () => void;
   selected: boolean;
@@ -846,11 +861,18 @@ function AnnotationChip({
       accessibilityState={{ selected }}
       className={
         selected
-          ? 'h-8 justify-center rounded-full bg-foreground px-3.5'
-          : 'h-8 justify-center rounded-full bg-card/95 px-3.5 active:opacity-70'
+          ? 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-foreground px-3.5'
+          : 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-card/95 px-3.5 active:opacity-70'
       }
       onPress={onPress}
     >
+      {hasText ? (
+        <View
+          className={
+            selected ? 'size-1.5 rounded-full bg-background' : 'size-1.5 rounded-full bg-primary'
+          }
+        />
+      ) : null}
       <Text
         className={
           selected

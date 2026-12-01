@@ -20,10 +20,15 @@ the image composer keeps its camera and photo-library menu.
 `PaintingWorkspaceInput` uses the shared compact-to-editing composer. At rest it keeps one row:
 the + menu, a reference thumbnail without a remove badge, the field, and send. The thumbnail focuses
 the field; reference attachments alone never expand it. Editing or draft text opens the full-width
-field above the toolbar, with reference images in the ordinary attachment area for preview and
-removal. The upper-right expand action opens the same mounted field in the large editor; its
-collapse action shares the top attachment row, matching chat. Short localized placeholders keep
-the resting field compact. The + menu offers photos, camera, and generation settings.
+field above the toolbar, revealing `Composer.EditorSecondary` with `<ComposerModelPill>` and a
+monochrome generation-settings pill aligned with chat, plus an optional `headerBanner` (used when
+re-editing a failed/canceled node) and reference images in the ordinary attachment area for preview,
+Skia crop replacement (`onAttachmentReplace`), and removal. The upper-right expand action opens the
+same mounted field in the large editor; its collapse action shares the top attachment row, matching
+chat. Short localized placeholders keep the resting field compact. The + menu offers photos, camera,
+and generation settings. `TemplateUsePanel` reuses `PaintingSettingsBottomSheet` and supports
+expanding full prompt previews.
+
 While references are attached, `PaintingRatioShortcuts` adds a single scrolling row above the
 composer: a shape and short ratio label per supported choice, with the selected ratio emphasized.
 The row follows the active model and parameter draft, preserves keyboard focus, and hides through
@@ -31,13 +36,15 @@ the large editor's close transition. Choosing a ratio updates parameters and rep
 `onRatioChange`; the board owns whole-image prompt preparation and still requires an explicit send.
 Exact pixel sizes stay in settings rather than the visible shortcut labels.
 
-The settings sheet is the full parameter surface, one continuous page: the model row
-first, then shape, count, quality, and background, then the remaining registry parameters. Choices
-of up to four options are segmented controls; longer lists open their own page. Ratio cells show the
-shape and ratio, and pixel sizes add their exact pixels beneath. Pixel sizes read as their nominal
-ratio, since vendors round them (`1664x928` is 16:9). The grid holds up to five columns and drops
-columns, balancing rows, until the widest text fits; text is never truncated or shrunk. An unset parameter shows the value the model
-will use.
+The settings sheet is the full parameter surface: the model row first (opening the model picker
+and returning to settings when dismissed or selected), followed by primary controls (shape, count,
+quality, background) and a collapsible Advanced section (`painting.settings.advanced`) plus Reset
+(`painting.settings.reset`) to restore defaults. Choices of up to four options are segmented controls;
+longer lists open an auto-returning selection page (`EnumSelectionPage`). Ratio cells show the shape
+and ratio, and pixel sizes add their exact pixels beneath. Pixel sizes read as their nominal ratio,
+since vendors round them (`1664x928` is 16:9). The grid holds up to five columns and drops columns,
+balancing rows, until the widest text fits; text is never truncated or shrunk. An unset parameter
+shows the value the model will use.
 
 A caller that attaches its own reference image passes `adoptSubmittedReference={false}` so a sent
 image is not adopted as the next turn's reference; Agent chat keeps the default and continues from

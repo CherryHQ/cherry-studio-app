@@ -74,7 +74,13 @@ export function paintingNodeChildren(graph: PaintingBoardGraph, nodeId: string):
   return graph.edges.filter((edge) => edge.from === nodeId).map((edge) => edge.to);
 }
 
-export type PaintingBoardLayoutNode = { id: string; x: number; y: number };
+export type PaintingBoardLayoutNode = {
+  height: number;
+  id: string;
+  width: number;
+  x: number;
+  y: number;
+};
 
 export type PaintingBoardLayout = {
   height: number;
@@ -84,6 +90,7 @@ export type PaintingBoardLayout = {
 
 export type PaintingBoardLayoutMetrics = {
   columnGap: number;
+  getNodeSize?: (id: string) => { height: number; width: number } | undefined;
   nodeHeight: number;
   nodeWidth: number;
   rowGap: number;
@@ -157,27 +164,44 @@ export function layoutPaintingBoard(
     column.forEach((id, index) => row.set(id, index));
   }
 
-  const tallest = Math.max(1, ...columns.map((column) => column?.length ?? 0));
-  const step = metrics.nodeHeight + metrics.rowGap;
-  const height = tallest * metrics.nodeHeight + (tallest - 1) * metrics.rowGap;
-  const nodes = new Map<string, PaintingBoardLayoutNode>();
-  columns.forEach((column, columnIndex) => {
-    if (!column) return;
-    const columnHeight = column.length * metrics.nodeHeight + (column.length - 1) * metrics.rowGap;
-    const offset = (height - columnHeight) / 2;
-    column.forEach((id, index) => {
-      nodes.set(id, {
-        id,
-        x: columnIndex * (metrics.nodeWidth + metrics.columnGap),
-        y: offset + index * step,
-      });
-    });
+  const sizeFor = (id: string) =>
+    metrics.getNodeSize?.(id) ?? { height: metrics.nodeHeight, width: metrics.nodeWidth };
+  const columnHeights = columns.map((column) => {
+    if (!column || column.length === 0) return 0;
+    const sum = column.reduce((total, id) => total + sizeFor(id).height, 0);
+    return sum + (column.length - 1) * metrics.rowGap;
   });
-  const columnCount = columns.length;
+  const hasNodes = columnHeights.some((columnHeight) => columnHeight > 0);
+  const height = hasNodes ? Math.max(...columnHeights) : metrics.nodeHeight;
+  const nodes = new Map<string, PaintingBoardLayoutNode>();
+  let cursorX = 0;
+  columns.forEach((column, columnIndex) => {
+    const columnWidth =
+      column && column.length > 0
+        ? Math.max(...column.map((id) => sizeFor(id).width))
+        : metrics.nodeWidth;
+    if (column && column.length > 0) {
+      const columnHeight = columnHeights[columnIndex] ?? 0;
+      let cursorY = (height - columnHeight) / 2;
+      column.forEach((id) => {
+        const size = sizeFor(id);
+        nodes.set(id, {
+          height: size.height,
+          id,
+          width: size.width,
+          x: cursorX + (columnWidth - size.width) / 2,
+          y: cursorY,
+        });
+        cursorY += size.height + metrics.rowGap;
+      });
+    }
+    cursorX += columnWidth + metrics.columnGap;
+  });
+  const totalWidth = columns.length > 0 ? cursorX - metrics.columnGap : 0;
 
   return {
     height,
     nodes,
-    width: columnCount * metrics.nodeWidth + Math.max(0, columnCount - 1) * metrics.columnGap,
+    width: totalWidth,
   };
 }
