@@ -1,5 +1,5 @@
 import { CardStack, ContentState, Image, useToast } from '@cherrystudio/ui/components';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
