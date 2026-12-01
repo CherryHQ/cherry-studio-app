@@ -121,16 +121,6 @@ export function createLocalConversationSource(input: {
           }
         };
       },
-      readSession: async (address, signal) => {
-        assertSource();
-        signal.throwIfAborted();
-        if (address.source.kind !== 'local')
-          throw new ConversationReadError({ code: 'invalid-input', retry: 'none' });
-        const session = await input.api.get(`/agent-sessions/${address.sessionId}`, { signal });
-        assertSource();
-        signal.throwIfAborted();
-        return toSummary(session);
-      },
       readTranscript: async (address, signal) => {
         assertSource();
         signal.throwIfAborted();

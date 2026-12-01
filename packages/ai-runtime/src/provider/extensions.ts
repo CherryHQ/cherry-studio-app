@@ -271,7 +271,7 @@ export const ZhipuExtension = ProviderExtension.create({
  * `/images/edits`, which Ark does not serve) plus the nested
  * `sequential_image_generation_options.max_images` group-image shape.
  *
- * Only IMAGE models are routed here by `providerToAiSdkConfig` — chat/embedding stay on
+ * Only IMAGE models are routed here by the mobile SDK configuration — chat/embedding stay on
  * the generic openai-compatible provider, and this provider throws `NoSuchModelError`
  * for them by design. Params ride under `providerOptions.bytedance`, which is why the
  * wire registration re-keys the body (see `WIRE_REGISTRY.doubao`).

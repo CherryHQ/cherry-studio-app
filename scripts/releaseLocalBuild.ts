@@ -1,5 +1,5 @@
 import { spawn, type StdioOptions } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import {
   appendFileSync,
   chmodSync,
@@ -447,14 +447,19 @@ async function inspectApk({
 
   const buildToolsDir = resolveAndroidBuildToolsDir(env);
   const apksigner = buildToolsDir ? join(buildToolsDir, 'apksigner') : 'apksigner';
-  const certs = await runChecked(run, apksigner, ['verify', '--print-certs', artifactPath], {
+  const certs = await runChecked(run, apksigner, ['verify', '--print-certs-pem', artifactPath], {
     env,
     secrets,
   });
-  const certMatch = /Signer #1 certificate SHA-256 digest:\s*([a-f0-9]+)/i.exec(certs.stdout);
-  if (!certMatch?.[1]) {
-    throw new Error('Could not read APK Signer #1 SHA-256 certificate digest.');
+  // apksigner prints APK signing certificates before the optional source stamp certificate.
+  const apkSigners = certs.stdout.split(/^Source Stamp Signer\b/m, 1)[0] ?? '';
+  const signingCertificatePem = /-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/.exec(
+    apkSigners,
+  )?.[0];
+  if (!signingCertificatePem) {
+    throw new Error('Could not read APK signing certificate from apksigner output.');
   }
+  const signingCertificate = new X509Certificate(signingCertificatePem);
 
   let badging: LocalCommandResult;
   const aapt2 = buildToolsDir ? join(buildToolsDir, 'aapt2') : 'aapt2';
@@ -490,7 +495,7 @@ async function inspectApk({
 
   return {
     nativeBuildVersion: versionCodeMatch[1],
-    signingCertificateSha256: certMatch[1].toLowerCase(),
+    signingCertificateSha256: signingCertificate.fingerprint256.replaceAll(':', '').toLowerCase(),
   };
 }
 

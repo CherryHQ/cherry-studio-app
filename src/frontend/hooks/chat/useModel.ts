@@ -1,6 +1,6 @@
 import { useQuery } from '@/frontend/data';
 import type { ListModelsQuery } from '@/shared/data/api/schemas/models';
-import type { Model, UniqueModelId } from '@/shared/data/types/model';
+import type { Model } from '@/shared/data/types/model';
 
 const EMPTY_MODELS: readonly Model[] = Object.freeze([]);
 
@@ -15,21 +15,5 @@ export function useModels(query: ListModelsQuery = {}, options?: { enabled?: boo
     isLoading: modelsQuery.isLoading,
     refetch: modelsQuery.refetch,
     modelsQuery,
-  };
-}
-
-export function useModelById(uniqueModelId: UniqueModelId | null | undefined) {
-  const modelKey = uniqueModelId ?? '';
-  const modelQuery = useQuery('/models/:uniqueModelId*', {
-    enabled: Boolean(modelKey),
-    params: { uniqueModelId: modelKey as UniqueModelId },
-  });
-
-  return {
-    model: modelQuery.data ?? undefined,
-    isLoading: modelQuery.isLoading,
-    error: modelQuery.error,
-    refetch: modelQuery.refetch,
-    modelQuery,
   };
 }

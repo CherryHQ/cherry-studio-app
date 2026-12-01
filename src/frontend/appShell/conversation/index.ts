@@ -48,6 +48,5 @@ export {
   useConversationSessionPath,
   useConversationPreview,
   useConversationAgentStatus,
-  useConversationSummary,
   useConversationWorkspaces,
 } from './useConversationCatalog';

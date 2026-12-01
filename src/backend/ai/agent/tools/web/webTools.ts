@@ -31,11 +31,6 @@ import {
   webLookupToolResult,
 } from './webLookup';
 
-export const WEB_TOOL_IDS = {
-  fetch: WEB_FETCH_TOOL_NAME,
-  search: WEB_SEARCH_TOOL_NAME,
-} as const;
-
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
 };

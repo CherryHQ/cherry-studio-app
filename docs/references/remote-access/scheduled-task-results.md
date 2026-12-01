@@ -36,7 +36,7 @@ groups, unfocused task pages and a closed sidebar stop their respective polling.
 retain their event-driven behavior.
 
 Mobile consumes the Task-list contracts and Session task filter directly from the published
-`@cherrystudio/remote-protocol@0.8.0` package through `agentMethods`; no local schema supplement is
+`@cherrystudio/remote-protocol@0.10.0` package through `agentMethods`; no local schema supplement is
 needed. The frontend-facing task capability remains limited to task lists and conversation reads;
 task details, run history and mutations are not exposed.
 

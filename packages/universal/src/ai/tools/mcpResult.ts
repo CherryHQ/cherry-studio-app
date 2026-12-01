@@ -4,27 +4,6 @@
  * additions that the installed SDK may not know yet.
  */
 
-type McpResultContentItem = {
-  data?: string;
-  mimeType?: string;
-  resource?: {
-    blob?: string;
-    mimeType?: string;
-    text?: string;
-    uri?: string;
-  };
-  text?: string;
-  type: string;
-  uri?: string;
-};
-
-export type McpCallToolResult = {
-  content?: McpResultContentItem[];
-  isError?: boolean;
-  structuredContent?: unknown;
-  toolResult?: unknown;
-};
-
 export type NormalizedMcpContent =
   | { data?: string; kind: 'audio'; mimeType: string }
   | { data: string; kind: 'image'; mimeType: string }
@@ -38,8 +17,6 @@ export type NormalizedMcpResult = {
   isError: boolean;
   isMissing: boolean;
 };
-
-const MISSING_RESULT_SUMMARY = '[MCP tool returned no result]';
 
 export function normalizeMcpResult(result: unknown): NormalizedMcpResult {
   if (result === undefined || result === null) {
@@ -80,15 +57,6 @@ export function normalizeMcpResult(result: unknown): NormalizedMcpResult {
   }
 
   return { content, isError, isMissing: false };
-}
-
-export function mcpResultToTextSummary(result: McpCallToolResult | undefined): string {
-  const normalized = normalizeMcpResult(result);
-  if (normalized.isMissing) {
-    return MISSING_RESULT_SUMMARY;
-  }
-
-  return normalized.content.map(contentToModelText).join('\n');
 }
 
 function normalizeContentItem(value: unknown): NormalizedMcpContent {
@@ -144,34 +112,6 @@ function normalizeContentItem(value: unknown): NormalizedMcpContent {
   }
 
   return { kind: 'json', value };
-}
-
-function contentToModelText(content: NormalizedMcpContent): string {
-  switch (content.kind) {
-    case 'text':
-      return content.text;
-    case 'json':
-      return stringify(content.value);
-    case 'image':
-      return `[Image: ${content.mimeType}, delivered to user]`;
-    case 'audio':
-      return `[Audio: ${content.mimeType}, preview unavailable in app]`;
-    case 'resource':
-      return (
-        content.text ??
-        `[Resource: ${content.mimeType}, uri=${content.uri}, preview unavailable in app]`
-      );
-    case 'resource-link':
-      return `[Resource link: ${content.mimeType}, uri=${content.uri}]`;
-  }
-}
-
-function stringify(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

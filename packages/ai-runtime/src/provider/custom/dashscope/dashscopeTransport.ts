@@ -7,10 +7,10 @@ import type {
   ImageTransportDescriptor,
 } from '../imageGenerationModel';
 import {
-  createAbortError,
+  createImageRequestDeadline,
   fileToDataUrl,
   isTerminalHttpStatus,
-  waitWithSignal,
+  pollImageTask,
 } from '../transportUtils';
 
 /**
@@ -507,7 +507,7 @@ class DashScopeTransport implements ImageGenerationTransport {
     this.pendingDescriptors.delete(taskId);
   }
 
-  private async pollTaskResult(
+  private pollTaskResult(
     taskId: string,
     options: {
       interval?: number;
@@ -516,57 +516,29 @@ class DashScopeTransport implements ImageGenerationTransport {
       signal?: AbortSignal;
     },
   ): Promise<DashScopeTaskResult> {
-    const { interval, maxAttempts = 120, signal } = options;
-    const maxTransientRetries = 10;
-    let attempts = 0;
-    let transientRetries = 0;
-    const startTime = Date.now();
-
-    while (attempts < maxAttempts) {
-      if (signal?.aborted) throw createAbortError('Task polling aborted');
-
-      try {
-        const result = await this.request<DashScopeTaskResult>(
+    return pollImageTask(
+      options,
+      (signal) =>
+        this.request<DashScopeTaskResult>(
           `/api/v1/tasks/${encodeURIComponent(taskId)}`,
           'GET',
           undefined,
           { timeout: 10000, signal },
-        );
-        transientRetries = 0;
+        ),
+      (result) => {
         const status = result.output.task_status;
-        if (status === 'SUCCEEDED') return result;
+        if (status === 'SUCCEEDED') return true;
         if (status === 'FAILED' || status === 'CANCELED' || status === 'UNKNOWN') {
           throw new DashScopeTaskFailedError(
             result.output.message || `DashScope task ${status.toLowerCase()}`,
           );
         }
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
-          throw createAbortError('Task polling aborted');
-        }
-        // A terminal vendor failure or a 4xx (bar 429) poll response ends the
-        // loop; 5xx / 429 fall through to transient retry.
-        if (error instanceof DashScopeTaskFailedError) throw error;
-        if (error instanceof DashScopeApiError && isTerminalHttpStatus(error.statusCode))
-          throw error;
-
-        transientRetries++;
-        if (transientRetries >= maxTransientRetries) {
-          throw error instanceof Error ? error : new Error(String(error));
-        }
-        const elapsedTime = Date.now() - startTime;
-        const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-        await waitWithSignal(pollDelay, signal);
-        continue;
-      }
-
-      const elapsedTime = Date.now() - startTime;
-      const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-      await waitWithSignal(pollDelay, signal);
-      attempts++;
-    }
-
-    throw new Error('Task polling timeout');
+        return false;
+      },
+      (error) =>
+        error instanceof DashScopeTaskFailedError ||
+        (error instanceof DashScopeApiError && isTerminalHttpStatus(error.statusCode)),
+    );
   }
 
   private async request<T>(
@@ -576,21 +548,7 @@ class DashScopeTransport implements ImageGenerationTransport {
     options: { timeout?: number; signal?: AbortSignal; extraHeaders?: Record<string, string> },
   ): Promise<T> {
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
-    const externalSignal = options.signal;
-    const controller = new AbortController();
-    let externallyAborted = false;
-
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
-    const onExternalAbort = () => {
-      externallyAborted = true;
-      controller.abort();
-    };
-    if (externalSignal?.aborted) {
-      externallyAborted = true;
-      controller.abort();
-    } else {
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-    }
+    const deadline = createImageRequestDeadline(options.signal, timeout, 'DashScope');
 
     const fetchOptions: RequestInit = {
       method,
@@ -600,35 +558,16 @@ class DashScopeTransport implements ImageGenerationTransport {
         ...this.headers,
         ...options.extraHeaders,
       },
-      signal: controller.signal,
+      signal: deadline.signal,
     };
     if (method === 'POST' && body !== undefined) {
       fetchOptions.body = JSON.stringify(body);
     }
 
-    try {
-      const response = await (this.fetch ?? globalThis.fetch)(
-        `${this.baseURL}${path}`,
-        fetchOptions,
-      );
-      if (!response.ok) {
-        const errorText = (await response.text().catch(() => '')).slice(0, 500);
-        throw new DashScopeApiError(
-          `DashScope API error: ${response.status} - ${errorText}`,
-          response.status,
-        );
-      }
-      return (await response.json()) as T;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        if (externallyAborted) throw createAbortError('DashScope API request aborted');
-        throw new Error(`DashScope API request timeout after ${timeout / 1000}s`, { cause: error });
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeoutId);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    }
+    return deadline.readJson<T>(
+      () => (this.fetch ?? globalThis.fetch)(`${this.baseURL}${path}`, fetchOptions),
+      DashScopeApiError,
+    );
   }
 }
 
