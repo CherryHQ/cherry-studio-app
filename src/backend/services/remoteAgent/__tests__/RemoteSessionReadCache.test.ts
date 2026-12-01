@@ -46,16 +46,21 @@ it('bounds inactive sessions and active retained bytes without making oversized 
 it('epoch and history replacement fence old windows while retaining digest keyed bodies', () => {
   const cache = new RemoteSessionReadCache();
   const entry = cache.entry('pc', 'binding', 'grant', 's');
+  expect(entry.epochGeneration).toBe(0);
   cache.setEpoch(entry, 'one');
+  expect(entry.epochGeneration).toBe(0);
   cache.beginHistory(entry, '1');
+  expect(entry.epochGeneration).toBe(0);
   const generation = entry.generation;
   cache.put(entry, generation, 'content', new Uint8Array([1, 2]));
   cache.put(entry, generation, 'window', { messages: [] });
   cache.beginHistory(entry, '2');
+  expect(entry.epochGeneration).toBe(0);
   cache.put(entry, generation, 'window', { messages: ['late'] });
   expect(cache.get(entry, 'window')).toEqual({ messages: [] });
   expect(cache.beginHistory(entry, '1')).toBe(false);
   cache.setEpoch(entry, 'two');
+  expect(entry.epochGeneration).toBe(1);
   expect(cache.get(entry, 'window')).toBeUndefined();
   expect(cache.get(entry, 'content')).toEqual(new Uint8Array([1, 2]));
 });

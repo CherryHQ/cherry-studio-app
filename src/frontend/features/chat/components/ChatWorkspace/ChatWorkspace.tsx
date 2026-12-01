@@ -119,6 +119,7 @@ export function ChatWorkspace({
     isLoadingInitial,
     isLoadingOlder,
     isLoadingNewer,
+    isRefreshing,
     loadOlder,
     loadNewer,
     messages,
@@ -280,13 +281,29 @@ export function ChatWorkspace({
     );
   }
 
+  const canRetryHistory = Boolean(
+    error && !(error instanceof ConversationReadError && error.failure.retry === 'none'),
+  );
+  const historyErrorTitle = error
+    ? t(
+        (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
+          (error instanceof ConversationReadError && error.failure.code === 'not-found')
+          ? 'chat.history.messageUnavailable'
+          : 'chat.history.loadFailed',
+      )
+    : undefined;
+
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <ChatComposerClearance className="flex-1">
         <View className="flex-1 justify-center px-8 py-16">
           <BackgroundPressExclusion>
             <ContentState.Error
-              primaryAction={{ children: t('agent.actions.retry'), onPress: () => void retry() }}
+              primaryAction={
+                canRetryHistory
+                  ? { children: t('agent.actions.retry'), onPress: () => void retry() }
+                  : undefined
+              }
               secondaryAction={
                 returnToLatest
                   ? {
@@ -295,12 +312,7 @@ export function ChatWorkspace({
                     }
                   : undefined
               }
-              title={t(
-                (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
-                  (error instanceof ConversationReadError && error.failure.code === 'not-found')
-                  ? 'chat.history.messageUnavailable'
-                  : 'chat.history.loadFailed',
-              )}
+              title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
         </View>
@@ -352,7 +364,10 @@ export function ChatWorkspace({
                     surface={surface}
                     turnNavigator={editing ? undefined : turnNavigator}
                     requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
                     isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
                     contentBottomInset={contentBottomInset}
                     contentTopInset={contentTopInset}
                     // A draft window has no Session yet and reports an empty key. Keying the

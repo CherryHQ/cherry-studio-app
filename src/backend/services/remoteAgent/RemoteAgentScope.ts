@@ -830,6 +830,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       signal,
       async (signal) => {
         const parts: AgentPart[] = [];
+        let materialized = true;
         let next: string | undefined;
         const visited = new Set<string>();
         do {
@@ -845,28 +846,42 @@ export class RemoteAgentScope implements RemoteAgentSource {
           );
           parts.push(
             ...(await Promise.all(
-              page.items.map(
-                async (part): Promise<AgentPart> =>
-                  (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part)) &&
-                  'content' in part &&
-                  'ref' in part.content
-                    ? {
-                        ...part,
-                        content: {
-                          text: decodeContent(
-                            await this.content(sessionId, part.content.ref, signal),
-                          ),
-                        },
-                      }
-                    : part,
-              ),
+              page.items.map(async (part): Promise<AgentPart> => {
+                if (
+                  !(
+                    (part.kind === 'text' ||
+                      part.kind === 'reasoning' ||
+                      isPresentationData(part)) &&
+                    'content' in part &&
+                    'ref' in part.content
+                  )
+                )
+                  return part;
+                try {
+                  return {
+                    ...part,
+                    content: {
+                      text: decodeContent(await this.content(sessionId, part.content.ref, signal)),
+                    },
+                  };
+                } catch (error) {
+                  if (
+                    error instanceof RemoteAgentError &&
+                    (error.code === 'RESOURCE_UNAVAILABLE' || error.code === 'NOT_FOUND')
+                  ) {
+                    materialized = false;
+                    return part;
+                  }
+                  throw error;
+                }
+              }),
             )),
           );
           next = page.nextCursor ?? undefined;
           if (next && visited.has(next)) throw new RemoteAgentError('PROTOCOL_ERROR');
           if (next) visited.add(next);
         } while (next);
-        this.readCache.put(entry, generation, key, parts);
+        if (materialized) this.readCache.put(entry, generation, key, parts);
         return parts;
       },
     );
@@ -905,9 +920,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     includeTurnPreviews = false,
   ) {
     const entry = this.cacheEntry(sessionId);
-    if (!this.readCache.beginHistory(entry, version))
-      throw new RemoteAgentError('REVISION_EXPIRED');
-    const generation = entry.generation;
+    // Directory reads are fenced by stream epoch/session invalidation rather than the window's
+    // monotonic `historyVersion` counter so directory and transcript reads never evict each other.
+    const epochGeneration = entry.epochGeneration;
     const page = await this.listHistoryPage(sessionId, version, cursor, signal);
     const items = await Promise.all(
       page.items.map(async (message): Promise<RemoteHistoryIndexItem> => {
@@ -923,7 +938,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       }),
     );
     signal.throwIfAborted();
-    if (entry.invalidated || entry.generation !== generation)
+    if (entry.invalidated || entry.epochGeneration !== epochGeneration)
       throw new RemoteAgentError('REVISION_EXPIRED');
     return { items, next: page.nextCursor ?? undefined };
   }
