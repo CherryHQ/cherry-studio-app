@@ -35,6 +35,7 @@ import {
   type RuntimeSqlDatabase,
   type RuntimeTool,
   type RuntimeToolResult,
+  type RuntimeUsageReport,
   type RuntimeWebTools,
 } from '../../runtime';
 import {
@@ -3014,6 +3015,285 @@ describe('durable tool diagnostics', () => {
 });
 
 describe('Cherry-owned transcript and disposable execution recovery', () => {
+  const usageReceipt = {
+    requestId: 'usage-receipt',
+    usage: { inputTokens: 1 },
+    completedAt: 30,
+    context: {
+      providerId: 'provider',
+      providerName: null,
+      modelId: 'model',
+      modelName: null,
+      pricingSnapshot: null,
+      trustProviderReportedCost: false,
+      reportedCostCurrency: null,
+      credentialReceipt: { attribution: 'unknown' },
+    },
+  } satisfies RuntimeUsageReport;
+
+  test('keeps an oversized admission reservation and blocks further reads of that Session', async () => {
+    const state = fixture();
+    await state.reserve();
+    await state.host.initialize();
+    const assistantMessageId = uuid();
+    const input = {
+      sessionId: state.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId,
+      parts: [{ type: 'text' as const, text: 'Continue' }],
+    };
+    const error = new AggregateError(
+      [new Error('Error code 7: out of memory'), new Error('Rollback failed')],
+      'Transaction failed',
+    );
+    const submit = jest.spyOn(state.conversations, 'submit').mockRejectedValueOnce(error);
+    const read = jest.spyOn(state.conversations, 'message');
+    try {
+      await expect(state.host.submitMessage(input)).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect(await state.store.getMessage(state.sessionId, assistantMessageId)).toMatchObject({
+        status: 'pending',
+      });
+      const reads = read.mock.calls.length;
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await expect(async () => state.host.submitMessage(input)).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('skips an oversized session on startup and keeps healthy sessions available', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    const observe = jest
+      .spyOn(state.conversations, 'observe')
+      .mockRejectedValueOnce(new Error('Row too big to fit into CursorWindow'));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await state.host.suspend(new Error('Backgrounded'));
+      await state.host.resumeSuspended();
+      expect(state.execution()!.shouldRestoreLane!(runtimeLane(state.sessionId))).toBe(false);
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(await state.store.getMessage(state.sessionId, turn.assistantMessageId)).toMatchObject({
+        status: 'pending',
+      });
+      await state.host.startSession({
+        sessionId: uuid(),
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'New conversation' }],
+      });
+      expect(state.conversations.submit).toHaveBeenCalledTimes(1);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates a stale copy whose retirement runs out of memory and keeps cleaning up', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    state.copies.get(state.sessionId)!.revision = 1;
+    const otherStaleSessionId = uuid();
+    state.copies.set(otherStaleSessionId, { revision: 0, turns: [] });
+    jest
+      .mocked(state.conversations.discardConversation)
+      .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      expect(state.copies.has(state.sessionId)).toBe(true);
+      expect(state.copies.has(otherStaleSessionId)).toBe(false);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'pending',
+      );
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await state.host.suspend(new Error('Backgrounded'));
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('reopens after Cherry transcript reconciliation temporarily runs out of memory', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    const error = new Error('SQLITE_NOMEM');
+    jest.spyOn(state.store, 'listUnsettledAssistantMessages').mockRejectedValueOnce(error);
+    try {
+      await expect(state.host.initialize()).rejects.toBe(error);
+      expect(state.host.isReady).toBe(false);
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('reopens after Cherry usage delivery temporarily runs out of memory during the Pi drain', async () => {
+    const error = new Error('SQLITE_NOMEM');
+    const recordDurableUsage = jest.fn(async () => {}).mockRejectedValueOnce(error);
+    const state = fixture({ recordDurableUsage });
+    const turn = await state.reserve('completed');
+    jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    try {
+      await expect(state.host.initialize()).rejects.toBe(error);
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+      expect(recordDurableUsage).toHaveBeenCalledTimes(2);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('delivers startup usage with session attribution when the answer lookup runs out of memory', async () => {
+    const recordDurableUsage = jest.fn(async () => {});
+    const state = fixture({ recordDurableUsage });
+    const turn = await state.reserve('completed');
+    state.conversations.assistantMessageIdForRequest = jest
+      .fn()
+      .mockRejectedValue(new Error('Read failed', { cause: new Error('SQLITE_NOMEM') }));
+    jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      expect(state.conversations.assistantMessageIdForRequest).toHaveBeenCalledWith(
+        turn.identity,
+        turn.identity.requestId,
+      );
+      expect(recordDurableUsage).toHaveBeenCalledWith(turn.identity, usageReceipt, {
+        agentId: state.agentId,
+        agentName: null,
+        assistantMessageId: null,
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('does not cache a tool plan that finishes preparing after its session was isolated', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => {
+          entered.resolve();
+          await release.promise;
+          return { tools: [], pluginGuides: [] };
+        },
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const preparing = state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'missing' },
+          new AbortController().signal,
+        );
+      await entered.promise;
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      release.resolve();
+      await expect(preparing).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+      expect(state.host['prepared'].size).toBe(0);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('rejects a previously resolved tool after session isolation before invoking it', async () => {
+    const execute = jest.fn(async () => ({ value: 'done', artifacts: [] }));
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'test-tool' },
+      providerName: 'test_tool',
+      displayName: 'Test tool',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute,
+    };
+    const state = fixture({ tools: { getTools: async () => [tool] } });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const resolved = await state.execution()!.resolveTool(turn.identity, tool.ref, signal);
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      await expect(
+        resolved.execute({
+          input: {},
+          signal,
+          toolCallId: 'call-1',
+          turnId: turn.identity.turnId,
+        }),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('detaches an exhausted projection and publishes a terminal failure for that Session', async () => {
+    const state = fixture();
+    await state.reserve('running');
+    await state.host.initialize();
+    let reportFailure!: (event: AgentEvent) => void;
+    const failed = new Promise<AgentEvent>((resolve) => {
+      reportFailure = resolve;
+    });
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type === 'runtime.failed') reportFailure(event);
+    });
+    try {
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('Native read failed', {
+          cause: new Error('CursorWindowAllocationException'),
+        }),
+      });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      expect(state.listeners.has(state.sessionId)).toBe(false);
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('isolates configuration restore failures reported before startup observation', async () => {
     const state = fixture();
     const unreadable = await state.reserve('running');
@@ -3868,6 +4148,43 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.close();
     }
   });
+
+  test.each(['runtime closure', 'automatic reopen'] as const)(
+    'blocks further reopens after storage exhaustion during %s',
+    async (path) => {
+      const state = fixture({ shouldRecoverStorage: () => true });
+      await state.reserve('running');
+      await state.host.initialize();
+      const memoryError = new Error('NativeDatabase rejected the read: SQLITE_NOMEM');
+      const initialize = jest.spyOn(state.conversations, 'initialize');
+      if (path === 'automatic reopen') initialize.mockRejectedValueOnce(memoryError);
+      let reportFailure!: (event: AgentEvent) => void;
+      const failed = new Promise<AgentEvent>((resolve) => {
+        reportFailure = resolve;
+      });
+      const observation = await state.host.observeSession(state.sessionId, (event) => {
+        if (event.type === 'runtime.failed') reportFailure(event);
+      });
+      try {
+        state.execution()!.onFailure!(
+          { code: 'runtime_storage_failed', message: 'Storage unavailable', retryable: true },
+          path === 'runtime closure' ? memoryError : undefined,
+        );
+        await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+        await expect(state.host.resumeSuspended()).rejects.toMatchObject({
+          view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+        });
+        await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+          view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+        });
+        expect(initialize).toHaveBeenCalledTimes(path === 'runtime closure' ? 1 : 2);
+        expect(state.conversations.submit).not.toHaveBeenCalled();
+      } finally {
+        observation.unsubscribe();
+        await state.host.close();
+      }
+    },
+  );
 
   test('keeps non-foreground failures retryable after an earlier foreground reopen', async () => {
     let foreground = true;
@@ -6824,6 +7141,46 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ),
     ).toHaveLength(1);
     await state.host.close();
+  });
+
+  test('a settlement OOM clears the prepared request and releases its execution lease', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      const assistantMessageId = uuid();
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text', text: 'Continue' }],
+      });
+      const turn = state.copies.get(state.sessionId)!.turns.at(-1)!;
+      const prepared = state.host['prepared'];
+      expect([...prepared.values()].map(({ sessionId }) => sessionId)).toContain(state.sessionId);
+      expect(protection.lease.release).not.toHaveBeenCalled();
+
+      jest
+        .spyOn(state.store, 'finalizeAssistantMessage')
+        .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
+      state.emit({ ...turn, status: 'completed', answerBoundary: 'pi:3' });
+      await settle();
+
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect([...prepared.values()].map(({ sessionId }) => sessionId)).not.toContain(
+        state.sessionId,
+      );
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledWith();
+      expect((await state.store.getMessage(state.sessionId, assistantMessageId))?.status).toBe(
+        'pending',
+      );
+    } finally {
+      await state.host.close();
+    }
   });
 
   test('a failed terminal write leaves a recoverable pending row and blocks premature completion', async () => {

@@ -628,6 +628,12 @@ implementations and approval policy are reconstructed; credentials are resolved 
 never serialized. Native task demand, including background compaction, holds the KeepAlive lease.
 Usage has a durable idempotent outbox; compaction usage belongs to the session rather than an
 invented assistant turn.
+If SQLite exhausts memory during the optional answer lookup, the Host writes usage to
+`cherry.db` with session attribution. Pi acknowledges the receipt after the write.
+Other conversation-scoped read failures due to SQLite memory exhaustion leave that receipt
+pending while delivery continues.
+Working-copy retirement attempts delivery before removing input metadata. The startup drain
+retries pending receipts independently of stale-copy cleanup.
 
 A guarded storage failure closes the shared Pi session, releases its work lease, and suspends the
 Host. In the Android foreground the Host tries one automatic reopen before notifying open chats of
@@ -679,11 +685,20 @@ when the bounded summarizer fails, preventing a fallback to one unbounded reques
 `{ kind: "failure", failure }` alongside the upstream `decline` and `summary` tags.
 `Tx.waitForEntryPublication()` uses Pi's conversation creation and append gates without loading a
 transcript entry. Cold history reads only load bodies for the selected turns. `SqliteStorage` accepts
-`maxPayloadReadBytes` (set to 8 MiB on Android by `AgentSqlDatabase` and unset on iOS) and uses
-a single-query byte-budgeted window CTE (`octet_length()`) for transcript entry scans and
-transactional document revision replay—executing zero extra queries when a page fits in budget
-while avoiding row-by-row bridge overhead and keeping Android JVM allocations bounded. Metadata
-queries and iOS use single bulk reads.
+`maxPayloadReadBytes` (2 MiB on Android, matching the CursorWindow budget, and unset on iOS).
+Entry, task, and submission scans and transactional document revision replay use a shared
+`octet_length()` window query to read a byte-bounded prefix per SQLite call. A scan continues
+within the requested range until it fills the public page and checks for a next item, or exhausts
+the results. Each read can return one oversized row by itself so that the scan can advance.
+Budgeted task and submission pages hold one SQLite transaction across their chunks.
+When a conversation-scoped payload read exhausts SQLite memory, it rejects with
+`StorageRequestError` and preserves the original error as its `cause`. Cherry can isolate
+that conversation while the shared Pi Session continues to serve healthy conversations.
+If SQLite already rolled back the transaction, the connection remains usable. A failed rollback
+that leaves the connection state uncertain disables it and fails the shared Pi Session.
+OOMs from commits and unscoped task or submission scans also fail the shared Session.
+Large bound inserts also cap the combined text at 512 Ki UTF-16 code units and keep the existing
+100-parameter limit. An oversized row is sent in its own statement.
 The `declarations` import is upstream in 1.5.0. Upstream
 [conversation reclamation #11026](https://github.com/earendil-works/pi/issues/11026) is a separate
 storage-lifetime concern. Mobile's manual whole-file clearing

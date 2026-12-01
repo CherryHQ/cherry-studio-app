@@ -7,7 +7,7 @@ import { databaseDirectory } from '@/backend/data/storage/storagePaths';
 import { captureDatabase } from './backupDatabase';
 
 export const AGENT_DATABASE_NAME = 'pi-agent.db';
-export const ANDROID_MAX_PAYLOAD_READ_BYTES = 8 * 1024 * 1024;
+export const ANDROID_MAX_PAYLOAD_READ_BYTES = 2 * 1024 * 1024;
 const AGENT_DATABASE_FILES = ['', '-wal', '-shm'].map((suffix) => AGENT_DATABASE_NAME + suffix);
 
 /** Bytes of the Agent database and its SQLite sidecars in the active store. */
@@ -45,7 +45,7 @@ export class AgentSqlDatabase implements AgentSqlExecutor {
 
   constructor(private readonly sqlite: SQLiteDatabase) {}
 
-  /** Cap Android multi-row payload reads so expo-sqlite does not fill the JVM heap at once. */
+  /** Limit each Android SQLite payload read to the CursorWindow budget. */
   get maxPayloadReadBytes(): number | undefined {
     return Platform.OS === 'android' ? ANDROID_MAX_PAYLOAD_READ_BYTES : undefined;
   }
@@ -140,11 +140,17 @@ export class AgentSqlDatabase implements AgentSqlExecutor {
         try {
           await this.sqlite.execAsync('ROLLBACK');
         } catch (rollbackError) {
-          this.failure = new AggregateError(
-            [error, rollbackError],
-            'The Agent SQL transaction failed and could not be rolled back.',
+          // SQLite can roll back the whole transaction on SQLITE_NOMEM, even during a read.
+          if (isNoActiveTransactionRollbackError(rollbackError)) throw error;
+          const failure = Object.assign(
+            new AggregateError(
+              [error, rollbackError],
+              'The Agent SQL transaction failed and could not be rolled back.',
+            ),
+            { durableConnectionFailed: true },
           );
-          throw this.failure;
+          this.failure = failure;
+          throw failure;
         }
         throw error;
       }
@@ -171,6 +177,19 @@ export class AgentSqlDatabase implements AgentSqlExecutor {
     );
     return result;
   }
+}
+
+function isNoActiveTransactionRollbackError(error: unknown): boolean {
+  const pattern = /cannot rollback\s*-\s*no transaction is active/i;
+  const seen = new Set<object>();
+  let current = error;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const { message, cause } = current as { message?: unknown; cause?: unknown };
+    if (typeof message === 'string' && pattern.test(message)) return true;
+    current = cause;
+  }
+  return typeof current === 'string' && pattern.test(current);
 }
 
 function bindings(values: AgentSqlValue[]): SQLiteBindValue[] {
