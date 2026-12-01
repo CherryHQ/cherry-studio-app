@@ -155,6 +155,56 @@ describe('AgentSessionMessageService persistence', () => {
     expect(next.nextCursor).toBeUndefined();
   });
 
+  test('skips depth fallback when an on-branch cursor has no eligible older rows', async () => {
+    for (const [createdAt, id] of ['pending-oldest', 'settled-first', 'latest'].entries()) {
+      insertMessage(sqlite, {
+        createdAt,
+        id,
+        text: id,
+        status: id === 'pending-oldest' ? 'pending' : 'success',
+      });
+    }
+    const initial = await agentSessionMessageService.listByCursor('session-1', { limit: 2 });
+    expect(initial.items.map(({ id }) => id)).toEqual(['latest', 'settled-first']);
+    expect(initial.nextCursor).toBeDefined();
+
+    // Ensure the cursor sentinel row is never fetched or JSON-decoded from agent_session_message.
+    sqlite
+      .prepare("UPDATE agent_session_message SET data = '{not json' WHERE id = 'settled-first'")
+      .run();
+
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const settledBoundary = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: initial.nextCursor,
+        limit: 2,
+        settledOnly: true,
+      });
+      expect(settledBoundary).toEqual({ items: [] });
+      expect(
+        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
+      ).toBe(false);
+
+      // Clear parent_id before deleting pending-oldest because parent_id cascades deletes.
+      sqlite.exec(`
+        UPDATE agent_session_message SET parent_id = NULL WHERE id = 'settled-first';
+        DELETE FROM agent_session_message WHERE id = 'pending-oldest';
+      `);
+      prepare.mockClear();
+
+      const rootBoundary = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: initial.nextCursor,
+        limit: 2,
+      });
+      expect(rootBoundary).toEqual({ items: [] });
+      expect(
+        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
+      ).toBe(false);
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   test('reads a 3000-message branch in execution order across pages, selection and navigation', async () => {
     const count = 3000;
     const insert = sqlite.prepare(`INSERT INTO agent_session_message

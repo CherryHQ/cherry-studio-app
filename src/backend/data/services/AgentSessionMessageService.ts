@@ -420,8 +420,8 @@ export class AgentSessionMessageService {
     settledOnly = false,
   ): Promise<AgentMessageViewRow[]> {
     if (direction === 'desc') {
-      const rows = await this.readOlderRows(sessionId, limit, cursor?.id ?? null, settledOnly);
-      if (rows.length || !cursor) return rows;
+      const older = await this.readOlderRows(sessionId, limit, cursor?.id ?? null, settledOnly);
+      if (older) return older;
       // An older cursor from a previous branch still resolves by its depth.
     }
     // Cursor IDs anchor tree position; reservation timestamps do not encode execution order.
@@ -452,20 +452,24 @@ export class AgentSessionMessageService {
       .limit(limit);
   }
 
-  private readOlderRows(
+  private async readOlderRows(
     sessionId: string,
     limit: number,
     cursorId: string | null,
     settledOnly: boolean,
-  ): Promise<AgentMessageViewRow[]> {
+  ): Promise<AgentMessageViewRow[] | null> {
     const db = this.db;
     const message = agentSessionMessageTable;
-    const eligible = this.settledTurnFilter(settledOnly) ?? sql`1`;
-    // included_before is NULL until the cursor is reached. Count only eligible rows after it.
+    const eligible =
+      and(eq(message.sessionId, sessionId), this.settledTurnFilter(settledOnly)) ??
+      eq(message.sessionId, sessionId);
+    // included_before is NULL until the cursor is reached; keep the cursor row as an
+    // included = 0 marker so an on-branch empty boundary does not fall back to depth order.
     const page = db.$with('older_page').as(
       db.select({
         id: sql<string>`path.id`.as('page_id'),
         distance: sql<number>`path.distance`.as('distance'),
+        included: sql<number>`path.included`.as('included'),
       }).from(sql`(
           WITH RECURSIVE path(id, parent_id, distance, included_before, included) AS (
             SELECT ${message.id}, ${message.parentId}, 0,
@@ -477,22 +481,27 @@ export class AgentSessionMessageService {
             SELECT ${message.id}, ${message.parentId}, path.distance + 1,
               CASE
                 WHEN path.included_before IS NOT NULL THEN path.included_before + path.included
-                WHEN ${message.id} = ${cursorId} THEN 0
+                WHEN ${message.id} = ${cursorId} AND ${message.sessionId} = ${sessionId} THEN 0
               END,
               CASE WHEN path.included_before IS NOT NULL AND ${eligible} THEN 1 ELSE 0 END
             FROM path JOIN ${message} ON ${message.id} = path.parent_id
-            WHERE ${message.sessionId} = ${sessionId}
-              AND (path.included_before IS NULL OR path.included_before + path.included < ${limit})
+            WHERE path.included_before IS NULL OR path.included_before + path.included < ${limit}
           )
-          SELECT id, distance FROM path WHERE included = 1
+          SELECT id, distance, included FROM path
+          WHERE included = 1 OR (id = ${cursorId} AND included_before = 0)
         ) AS path`),
     );
-    return db
+    const rows = await db
       .with(page)
-      .select(agentMessageViewColumns)
-      .from(message)
-      .innerJoin(page, eq(message.id, page.id))
+      .select({
+        included: page.included,
+        message: agentMessageViewColumns,
+      })
+      .from(page)
+      .leftJoin(message, and(eq(page.included, 1), eq(message.id, page.id)))
       .orderBy(asc(page.distance));
+    if (cursorId && !rows.length) return null;
+    return rows.flatMap((row) => (row.included === 1 && row.message ? [row.message] : []));
   }
 
   private async isOnSelectedPath(sessionId: string, messageId: string): Promise<boolean> {
