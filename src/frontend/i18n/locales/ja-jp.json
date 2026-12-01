@@ -390,6 +390,7 @@
   "chat.builtinTool.code.runJs": "JavaScript を実行する",
   "chat.builtinTool.file.characters": "文字",
   "chat.builtinTool.file.created": "ファイルが作成されました",
+  "chat.builtinTool.file.download": "ファイルをダウンロード",
   "chat.builtinTool.file.edit": "ファイルを編集する",
   "chat.builtinTool.file.edited": "ファイルが編集されました",
   "chat.builtinTool.file.filename": "ファイル",

@@ -191,4 +191,51 @@ describe('FileEntryService integration', () => {
     await expect(service.findById(id(3))).resolves.toBeNull();
     await expect(service.delete(id(3))).resolves.toBeUndefined();
   });
+
+  it('creates conversation-only entries without library rows and rejects library placement fields', async () => {
+    const entry = await service.create({
+      filename: 'preview.png',
+      id: id(10),
+      mediaType: 'image/png',
+      provenance: 'imported',
+      saveToLibrary: false,
+      size: 64,
+    });
+
+    expect(entry.isConversationOnly).toBe(true);
+    await expect(service.getById(id(10))).resolves.toEqual(entry);
+    expect(
+      testDatabase.sqlite
+        .prepare('SELECT library_file_id FROM file_entry WHERE id = ?')
+        .get(id(10)),
+    ).toEqual({ library_file_id: null });
+    expect(testDatabase.sqlite.prepare('SELECT COUNT(*) AS count FROM library_file').get()).toEqual(
+      {
+        count: 0,
+      },
+    );
+
+    await expect(
+      service.create({
+        filename: 'placed.png',
+        folderId: id(20),
+        id: id(11),
+        mediaType: 'image/png',
+        provenance: 'imported',
+        saveToLibrary: false,
+        size: 64,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+    await expect(
+      service.create({
+        baseFileEntryId: id(10),
+        filename: 'derived.png',
+        id: id(12),
+        mediaType: 'image/png',
+        provenance: 'imported',
+        saveToLibrary: false,
+        size: 64,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+  });
 });

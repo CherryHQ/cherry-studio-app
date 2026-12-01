@@ -26,8 +26,10 @@ pairing and configuration import.
   are enforced at the type level and revalidated after interceptors run.
 - Domains that download artifacts can request `responseType: 'text'` or `'arraybuffer'` for binary
   bytes and impose a positive
-  `maxResponseBytes` cap. The fetch adapter rejects an oversized declared `Content-Length` before
-  reading and also counts streamed bytes when the server omits or misreports that header.
+  `maxResponseBytes` cap. Bounded binary requests reject an oversized declared `Content-Length`
+  before reading and count bytes from Expo's native stream when the server omits or misreports
+  that header. The shared fetch boundary enforces the cap even when the global `Response` lacks
+  stream support.
 - Bounded text callers can opt into `truncateResponse: true` to retain a prefix rather than reject
   a large response. The shared fetch boundary reads Expo's actual native body incrementally before
   giving Axios a finite text response, independent of the global `Response`'s stream support.

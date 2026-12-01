@@ -3,7 +3,7 @@
 > Status: as-built. Mobile Agent execution is device-local only.
 
 The system catalog ships device calendar and reminders, iOS HealthKit reads, location, web search and fetch, image
-generation, plain HTTP requests, Agent management, `ask_user_question`, `write_file`, `edit_file`, `read_file`,
+generation, `download_file`, plain HTTP requests, Agent management, `ask_user_question`, `write_file`, `edit_file`, `read_file`,
 `create_document`, `create_workbook`, `create_presentation`, and
 the JavaScript capability `run_js`, all using the settled `ToolRef` and `{ value, artifacts }`
 contracts. For each turn the
@@ -371,8 +371,8 @@ and when it rewrites this turn's draft it returns no artifact because the draft'
 exists. `read_file` returns a line or code-point window under `value` and never an artifact. `generate_image` returns `{ id, name }` refs under `value` and
 each imported image under `artifacts`; each image is named after its prompt (`readableFilename`),
 never after an id. Pi projects those artifacts as `purpose: 'artifact'` file parts, and the Host
-persists both the result envelope and the file parts. Device and web capabilities return portable
-JSON with no artifacts.
+persists both the result envelope and the file parts. `download_file` follows the same projection
+with an imported file. Device capabilities, `web_search` and `web_fetch` return portable JSON.
 
 If a capability delegates work to `JobRuntime`, its Runtime tool still waits for a terminal result
 or cancellation during Version 1. A route unmount does not cancel it, but process death interrupts
@@ -629,6 +629,31 @@ must describe the supported health categories and selected AI service.
   results expose reusable references rather than automatically sending pixels to the Agent. When
   the chat model does not accept images, the omission note that replaces an attachment still names
   its `fileEntryId`, so the Agent can edit an uploaded image it cannot see.
+
+### File Download
+
+`download_file` takes a direct HTTP(S) file URL, an optional display name, and an optional
+`save_to_library` flag (default `false`). It is a deferred tool for tool-capable models with
+`auto` approval. Page-reading tools can supply file links when the selected provider exposes them.
+
+The device retrieves one file by GET, with a 30-second deadline, up to five redirects checked
+against the URL policy, and an 8 MiB response cap. The shared HTTP client omits cookies and the
+tool accepts no authentication headers. It admits PDF, JPEG, PNG, GIF, WebP and AVIF using the
+response's file signature. Image imports also check that the platform can decode the image. For
+Word (DOCX) and Excel (XLSX), it checks the ZIP directory, an explicit Office package content
+type and the presence of the corresponding main document or workbook part.
+For SVG up to 512 KiB, it checks a static SVG element and attribute subset with no scripts,
+external resources or stylesheet instructions before passing the original vector bytes to preview.
+
+By default (`save_to_library` omitted or `false`), the downloaded bytes are stored as a
+conversation-only managed entry (`library_file_id = null`): the file displays in the conversation
+and works with `read_file`, while remaining excluded from the file library and trash. Setting
+`save_to_library` to `true` (when the user explicitly asks to download or save the file) stores the
+entry in the captured workspace or file library root. From the file viewer, a user can promote any
+conversation-only entry into the file library using Save to file library. The tool returns
+`fileEntryId`, `filename`, `mediaType`, `size`, `savedToLibrary` and a managed artifact. The
+conversation displays images inline and exposes documents as file attachments. AVIF and SVG are
+available for user preview; model image reads still use the shared model format policy.
 
 ### Office Files
 

@@ -22,7 +22,8 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
   const files = useBackendModule('file');
   const { toast } = useToast();
   const { t } = useTranslation();
-  const [file, setFile] = useState(initialFile);
+  const [editedFile, setEditedFile] = useState<FileViewerSource>();
+  const file = editedFile ?? initialFile;
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
@@ -55,7 +56,7 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
         throw new Error('The image no longer belongs to the source draft.');
       }
       adopted = true;
-      setFile({ ...replacement, kind: 'managed' });
+      setEditedFile({ ...replacement, kind: 'managed' });
       setIsEditing(false);
     } catch (error) {
       if (isActive() && !request.controller.signal.aborted) {

@@ -23,11 +23,16 @@ describe('File contract', () => {
       updatedAt: 2,
     };
     expect(FileEntrySchema.parse(entry)).toEqual(entry);
+    expect(FileEntrySchema.parse({ ...entry, isConversationOnly: true })).toEqual({
+      ...entry,
+      isConversationOnly: true,
+    });
     for (const provenance of ['imported', 'document-export', 'unknown']) {
       expect(FileEntrySchema.parse({ ...entry, provenance })).toEqual({ ...entry, provenance });
     }
     expect(FileEntrySchema.safeParse({ ...entry, ext: 'pdf' }).success).toBe(false);
     expect(FileEntrySchema.safeParse({ ...entry, filename: 'a/b.pdf' }).success).toBe(false);
+    expect(FileEntrySchema.safeParse({ ...entry, isConversationOnly: false }).success).toBe(false);
     expect(FileEntrySchema.safeParse({ ...entry, provenance: 'remote' }).success).toBe(false);
   });
 

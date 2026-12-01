@@ -1,5 +1,6 @@
 import { Directory, File } from 'expo-file-system';
 
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { createOrderedUuid } from '@/backend/data/db/schemas';
 import { publishFileEntryChanges } from '@/backend/data/fileEntryChanges';
 import type { FileEntryService } from '@/backend/data/services/FileEntryService';
@@ -51,6 +52,7 @@ export type CreateInternalEntryInput = FilePlacement &
         name?: string;
         source: 'base64';
       }
+    | { data: Uint8Array; mediaType: string; name: string; source: 'bytes' }
     | {
         /** UTF-8 text written verbatim. */
         data: string;
@@ -219,10 +221,12 @@ export async function createInternalEntry(
         workspaceFolderId: input.workspaceFolderId,
         baseUpdatedAt: input.baseUpdatedAt,
         expectedName: input.expectedName,
+        ...(input.saveToLibrary === undefined ? {} : { saveToLibrary: input.saveToLibrary }),
       },
       signal,
     );
-    publishFileEntryChanges([entry.id]);
+    if (input.saveToLibrary === false) publishDataApiChanges([`/files/entries/${entry.id}`]);
+    else publishFileEntryChanges([entry.id]);
     return entry;
   } catch (error) {
     try {

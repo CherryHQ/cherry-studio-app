@@ -1,7 +1,7 @@
 import { ReadableStream } from 'node:stream/web';
 import { TextDecoder, TextEncoder } from 'node:util';
 
-import { readHttpText } from '../readHttpText';
+import { readHttpText } from '../readHttpBody';
 
 // Match the native UTF-8 decoder in Jest's React Native environment.
 const originalDecoder = globalThis.TextDecoder;

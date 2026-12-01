@@ -55,6 +55,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'library_list_trash',
   'library_restore_item',
   'generate_image',
+  'download_file',
   'health_get_summary',
   'health_list_workouts',
   'health_list_data_types',
@@ -253,6 +254,7 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     effect: 'read',
   }),
   describe('http_request', 'ask'),
+  describe('download_file', 'auto'),
   describe('generate_image', 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
