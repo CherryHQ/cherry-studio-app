@@ -162,7 +162,6 @@ const legacyDirectHapticsFiles = [
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
   'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx',
   'src/frontend/features/chat/voice/DictationCancelAction.tsx',
-  'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx',
 ];
 
 const aliasRoots = (roots) =>
@@ -450,9 +449,7 @@ const pageUseEffectMessage =
 const legacyPageUseEffectLimits = {
   'src/app/onboarding/device-connections/pair.tsx': 1,
   'src/frontend/features/chat/components/ChatInput/ChatInput.tsx': 2,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputPluginSheet.tsx': 1,
   'src/frontend/features/chat/components/ChatInput/components/ChatInputPromptSheet.tsx': 2,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputSkillSheet.tsx': 1,
   'src/frontend/features/chat/components/ChatInput/components/ChatInputSsh.tsx': 1,
   'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx': 1,
   'src/frontend/features/chat/components/ChatInput/hooks/useChatInputReasoningEffortSelection.ts': 1,
@@ -474,7 +471,7 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/chat/runtime/useLocalConversation.ts': 1,
   'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 4,
   'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
-  'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx': 2,
+  'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx': 1,
   'src/frontend/features/drawings/templates/components/TemplateStage.tsx': 2,
   'src/frontend/features/files/FileViewerScreen.tsx': 1,
   'src/frontend/features/files/components/FileDocumentPreview.tsx': 2,

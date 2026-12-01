@@ -274,7 +274,7 @@ function ChatInputPluginPanel({
   onClose: () => void;
   onClosed: () => void;
   onConnect: () => void;
-  onSelect: () => void;
+  onSelect: () => boolean;
   open: boolean;
   returnFocusRef: RefObject<ViewInstance | null>;
 }) {

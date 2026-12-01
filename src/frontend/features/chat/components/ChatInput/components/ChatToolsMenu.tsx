@@ -29,7 +29,7 @@ export type ChatToolsMenuController<TPanel extends string> = {
   openPanel: (panel: TPanel) => void;
   closePanel: () => void;
   closeMenu: (afterClose?: () => void) => void;
-  completeSelection: () => void;
+  completeSelection: () => boolean;
   onPanelClosed: () => void;
 };
 
@@ -93,16 +93,18 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const openPanel = useCallback((id: TPanel) => setActivePanel({ kind: 'custom', id }), []);
   const closeMenu = useCallback(
     (afterClose?: () => void) => {
-      if (closingSurfaces.current.size > 0) return;
+      if (closingSurfaces.current.size > 0) return false;
       if (afterClose) pendingAction.current = afterClose;
       closingSurfaces.current = new Set(activePanel ? ['menu', 'panel'] : ['menu']);
       setIsOpen(false);
+      return true;
     },
     [activePanel],
   );
-  const completeSelection = useCallback(() => {
-    closeMenu(() => inputRef.current?.focus());
-  }, [closeMenu, inputRef]);
+  const completeSelection = useCallback(
+    () => closeMenu(() => inputRef.current?.focus()),
+    [closeMenu, inputRef],
+  );
 
   const surfaceClosed = useCallback(
     (surface: 'menu' | 'panel') => {

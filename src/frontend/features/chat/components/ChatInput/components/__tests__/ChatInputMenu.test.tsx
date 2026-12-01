@@ -143,6 +143,29 @@ test('closes an active tool panel when disabled and keeps it closed when enabled
   }
 });
 
+test('accepts only one nested selection until both sheets have closed', async () => {
+  await mount();
+  await act(async () => trigger().onPress());
+  const openSkills = () =>
+    renderer.root.findByProps({ testID: 'chat-composer-skills' }).props.onPress();
+  const skill = () => renderer.root.findByType('SkillSheet' as never).props;
+  act(() => openSkills());
+  const { onSelect, onClosed } = skill();
+
+  act(() => {
+    expect(onSelect()).toBe(true);
+    expect(onSelect()).toBe(false);
+  });
+  act(() => menu().onClosed());
+  expect(mockFocus).not.toHaveBeenCalled();
+  act(() => onClosed());
+  expect(mockFocus).toHaveBeenCalledTimes(1);
+
+  await act(async () => trigger().onPress());
+  act(() => openSkills());
+  act(() => expect(skill().onSelect()).toBe(true));
+});
+
 test('opens SSH as a child sheet and finishes selection after both sheets close', async () => {
   const prepareSsh = jest.fn();
   await act(async () => {
