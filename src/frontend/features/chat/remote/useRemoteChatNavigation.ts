@@ -51,7 +51,10 @@ export function useRemoteChatNavigation(
       // Read at click time: admission may have happened since the header last rendered. A submitted
       // start keeps its route; an undelivered one stays on the draft and still resends to its Agent.
       const nextDraftId = target.sessionId || source.hasSubmission(draftId) ? uuidv7() : draftId;
-      if (nextDraftId !== draftId || target.sessionId) origin.current = undefined;
+      if (nextDraftId !== draftId || target.sessionId) {
+        origin.current = undefined;
+        setHandoff(undefined);
+      }
       Keyboard.dismiss();
       navigation.setParams({
         connectionId: target.connectionId,
@@ -62,6 +65,7 @@ export function useRemoteChatNavigation(
     },
     startNewChat: (agentId?: string) => {
       origin.current = undefined;
+      setHandoff(undefined);
       Keyboard.dismiss();
       navigation.setParams({
         connectionId: target.connectionId,

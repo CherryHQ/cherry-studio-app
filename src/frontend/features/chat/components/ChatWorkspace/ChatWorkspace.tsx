@@ -119,6 +119,7 @@ export function ChatWorkspace({
     isLoadingInitial,
     isLoadingOlder,
     isLoadingNewer,
+    isRefreshing,
     loadOlder,
     loadNewer,
     messages,
@@ -280,6 +281,9 @@ export function ChatWorkspace({
     );
   }
 
+  const canRetryHistory = Boolean(
+    error && !(error instanceof ConversationReadError && error.failure.retry === 'none'),
+  );
   const historyErrorTitle = error
     ? t(
         (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
@@ -295,7 +299,11 @@ export function ChatWorkspace({
         <View className="flex-1 justify-center px-8 py-16">
           <BackgroundPressExclusion>
             <ContentState.Error
-              primaryAction={{ children: t('agent.actions.retry'), onPress: () => void retry() }}
+              primaryAction={
+                canRetryHistory
+                  ? { children: t('agent.actions.retry'), onPress: () => void retry() }
+                  : undefined
+              }
               secondaryAction={
                 returnToLatest
                   ? {
@@ -358,7 +366,8 @@ export function ChatWorkspace({
                     requiresInitialLayout={requiresInitialHistoryLayout}
                     historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
                     isLoadingMore={isLoadingOlder || isLoadingNewer}
-                    onRetryHistory={error ? () => void retry() : undefined}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
                     contentBottomInset={contentBottomInset}
                     contentTopInset={contentTopInset}
                     // A draft window has no Session yet and reports an empty key. Keying the

@@ -1,7 +1,11 @@
 import { type ComponentProps, type ReactNode, useMemo } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationMessage, ConversationSnapshot } from '@/frontend/appShell/conversation';
+import {
+  ConversationReadError,
+  type ConversationMessage,
+  type ConversationSnapshot,
+} from '@/frontend/appShell/conversation';
 import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 
@@ -55,7 +59,7 @@ const mockToastShow = jest.fn();
 const mockTranslate = (key: string) => key;
 let mockCoverVisible: boolean | undefined;
 let mockIsLoadingOlder: boolean | undefined;
-let mockHistoryError: { errorTitle?: string; onRetry?: () => void } | undefined;
+let mockHistoryError: { title: string; isRetrying?: boolean; onRetry?: () => void } | undefined;
 let mockMessageListProps: MessageListProps | undefined;
 let mockAgentChatSession: {
   activeTurn: null;
@@ -310,17 +314,19 @@ jest.mock('../components/ChatForkOriginDivider', () => ({
 }));
 
 jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: ({
-    errorTitle,
-    isLoading,
-    onRetry,
-  }: {
-    errorTitle?: string;
-    isLoading: boolean;
+  ChatOlderMessagesIndicator: ({ isLoading }: { isLoading: boolean }) => {
+    mockIsLoadingOlder = isLoading;
+    return null;
+  },
+}));
+
+jest.mock('../components/ChatHistoryErrorBanner', () => ({
+  ChatHistoryErrorBanner: (props: {
+    title: string;
+    isRetrying?: boolean;
     onRetry?: () => void;
   }) => {
-    mockIsLoadingOlder = isLoading;
-    mockHistoryError = errorTitle ? { errorTitle, onRetry } : undefined;
+    mockHistoryError = props;
     return null;
   },
 }));
@@ -421,6 +427,7 @@ describe('ChatWorkspace message rendering integration', () => {
     };
     mockCoverVisible = undefined;
     mockIsLoadingOlder = undefined;
+    mockHistoryError = undefined;
     mockMessageListProps = undefined;
     readyFrame = undefined;
     requestAnimationFrameSpy = jest
@@ -886,19 +893,19 @@ describe('ChatWorkspace message rendering integration', () => {
       ...mockAgentChatSession,
       liveMessages: [createMessage('live-1', 'assistant', 'streaming')],
     };
-    const element = (
+    const renderErrorWorkspace = (error: Error, isRefreshing = false) => (
       <ChatWorkspace
         assistantName="Google Antigravity"
         contentBottomInset={0}
         isAssistantToolbarEnabled
         keyboardOffset={0}
         messageWindow={{
-          error: new Error('history failed'),
+          error,
           hasNewerMessages: false,
           isLoadingInitial: false,
           isLoadingNewer: false,
           isLoadingOlder: false,
-          isRefreshing: false,
+          isRefreshing,
           loadNewer: async () => undefined,
           loadOlder: mockLoadOlder,
           messages: [],
@@ -909,13 +916,27 @@ describe('ChatWorkspace message rendering integration', () => {
       />
     );
     act(() => {
-      renderer = create(element);
+      renderer = create(renderErrorWorkspace(new Error('history failed')));
     });
 
-    expect(mockHistoryError?.errorTitle).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.isRetrying).toBe(false);
     await act(async () => {
       mockHistoryError?.onRetry?.();
     });
     expect(mockRetry).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      renderer!.update(renderErrorWorkspace(new Error('history failed'), true));
+    });
+    expect(mockHistoryError?.isRetrying).toBe(true);
+
+    act(() => {
+      renderer!.update(
+        renderErrorWorkspace(new ConversationReadError({ code: 'retired', retry: 'none' })),
+      );
+    });
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.onRetry).toBeUndefined();
   });
 });

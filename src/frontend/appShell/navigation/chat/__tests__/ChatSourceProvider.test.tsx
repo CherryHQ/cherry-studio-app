@@ -5,18 +5,21 @@ import { ChatSourceProvider, useChatSource } from '../ChatSourceProvider';
 
 let mockPathname = '/';
 let mockParams: Record<string, string> = {};
+let mockConnections: { id: string; status: string }[] = [];
+const mockReplace = jest.fn();
+const mockSetParams = jest.fn();
 let snapshot: ReturnType<typeof useChatSource>;
 
 jest.mock('expo-router', () => ({
   useGlobalSearchParams: () => mockParams,
   usePathname: () => mockPathname,
-  useRouter: () => ({ replace: jest.fn(), setParams: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, setParams: mockSetParams }),
 }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => ['sessions', jest.fn()],
 }));
 jest.mock('@/frontend/hooks/useDesktopConnections', () => ({
-  useDesktopConnections: () => ({ connections: [] }),
+  useDesktopConnections: () => ({ connections: mockConnections }),
 }));
 
 function Probe() {
@@ -34,6 +37,12 @@ function navigate(pathname: string, params: Record<string, string>) {
 
 describe('ChatSourceProvider', () => {
   let renderer: ReactTestRenderer;
+
+  beforeEach(() => {
+    mockConnections = [];
+    mockReplace.mockClear();
+    mockSetParams.mockClear();
+  });
 
   afterEach(() => act(() => renderer.unmount()));
 
@@ -85,5 +94,29 @@ describe('ChatSourceProvider', () => {
     expect(snapshot.source).toBe('remote');
     expect(snapshot.remoteTarget).toMatchObject({ connectionId: 'pc', sessionId: 'r1' });
     expect(snapshot.localChat).toBeUndefined();
+  });
+
+  test('replaces the /remote route cleanly without calling router.setParams when switching desktops', () => {
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    render();
+    act(() => snapshot.selectDevice('pc2'));
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc2' },
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
+  });
+
+  test('replaces the /remote route with the first paired desktop when no connectionId is set', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/remote', {});
+    render();
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc1' },
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
   });
 });

@@ -830,6 +830,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       signal,
       async (signal) => {
         const parts: AgentPart[] = [];
+        let materialized = true;
         let next: string | undefined;
         const visited = new Set<string>();
         do {
@@ -867,8 +868,10 @@ export class RemoteAgentScope implements RemoteAgentSource {
                   if (
                     error instanceof RemoteAgentError &&
                     (error.code === 'RESOURCE_UNAVAILABLE' || error.code === 'NOT_FOUND')
-                  )
+                  ) {
+                    materialized = false;
                     return part;
+                  }
                   throw error;
                 }
               }),
@@ -878,7 +881,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           if (next && visited.has(next)) throw new RemoteAgentError('PROTOCOL_ERROR');
           if (next) visited.add(next);
         } while (next);
-        this.readCache.put(entry, generation, key, parts);
+        if (materialized) this.readCache.put(entry, generation, key, parts);
         return parts;
       },
     );
@@ -917,9 +920,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     includeTurnPreviews = false,
   ) {
     const entry = this.cacheEntry(sessionId);
-    if (!this.readCache.beginHistory(entry, version))
-      throw new RemoteAgentError('REVISION_EXPIRED');
-    const generation = entry.generation;
+    // Directory reads are fenced by stream epoch/session invalidation rather than the window's
+    // monotonic `historyVersion` counter so directory and transcript reads never evict each other.
+    const epochGeneration = entry.epochGeneration;
     const page = await this.listHistoryPage(sessionId, version, cursor, signal);
     const items = await Promise.all(
       page.items.map(async (message): Promise<RemoteHistoryIndexItem> => {
@@ -935,7 +938,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       }),
     );
     signal.throwIfAborted();
-    if (entry.invalidated || entry.generation !== generation)
+    if (entry.invalidated || entry.epochGeneration !== epochGeneration)
       throw new RemoteAgentError('REVISION_EXPIRED');
     return { items, next: page.nextCursor ?? undefined };
   }

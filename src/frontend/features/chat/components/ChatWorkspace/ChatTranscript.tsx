@@ -18,6 +18,7 @@ import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
+import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
@@ -34,6 +35,7 @@ type ChatTranscriptProps = Omit<
   hiddenUserTurnCount?: number;
   historyErrorTitle?: string;
   isLoadingMore: boolean;
+  isRetryingHistory?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';
@@ -50,6 +52,7 @@ export function ChatTranscript({
   historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
+  isRetryingHistory = false,
   onReady,
   onRetryHistory,
   surface = 'default',
@@ -106,12 +109,20 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator
-        errorTitle={historyErrorTitle}
-        isLoading={isLoadingMore}
-        onRetry={onRetryHistory}
-        topInset={contentTopInset}
-      />
+      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10 px-4 py-1.5"
+          pointerEvents="box-none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatHistoryErrorBanner
+            isRetrying={isRetryingHistory}
+            onRetry={onRetryHistory}
+            title={historyErrorTitle}
+          />
+        </View>
+      ) : null}
       <ChatShareDragSelection
         listRef={listRef}
         topInset={contentTopInset}

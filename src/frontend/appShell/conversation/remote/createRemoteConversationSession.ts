@@ -46,6 +46,7 @@ import {
   remoteTranscriptMessage,
   undeliveredMessage,
 } from './remoteConversationViews';
+import { retryOnVersionExpired } from './revisionRetry';
 
 export const REMOTE_INPUT_POLICY = {
   attachments: false,
@@ -135,6 +136,22 @@ export function createRemoteConversationSession(
       assertCurrent(signal);
       return result;
     } catch (error) {
+      throw error instanceof ConversationReadError
+        ? error
+        : new ConversationReadError(remoteConversationFailure(error));
+    }
+  };
+  const retryRead = async <T>(
+    signal: AbortSignal,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    const scoped = AbortSignal.any([signal, lifetime.signal]);
+    try {
+      assertCurrent(signal);
+      return await retryOnVersionExpired(scoped, () => work(scoped));
+    } catch (error) {
+      if (disposed || source.getState().status === 'retired')
+        throw new ConversationReadError({ code: 'retired', retry: 'none' });
       throw error instanceof ConversationReadError
         ? error
         : new ConversationReadError(remoteConversationFailure(error));
@@ -543,60 +560,76 @@ export function createRemoteConversationSession(
       },
       subscribePreview: (listener) => source.subscribeReads(ref.sessionId, listener),
       readTurns: async (cursor, signal) => {
-        const position = cursor ?? historyRoot((await readHistoryHead(signal)).historyVersion);
-        const { id: version, version: epoch } = refs.resolve(position.revision, 'history');
-        if (epoch !== String(historyReset))
-          throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-        const page = await read(signal, (signal) =>
-          source.historyIndex(ref.sessionId, version, position.cursor, signal, true),
-        );
-        if (page.next && page.next === position.cursor)
-          throw new ConversationReadError({ code: 'internal', retry: 'none' });
-        return {
-          items: page.items.flatMap(({ id, role, preview }) =>
-            role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
-          ),
-          next: page.next
-            ? { revision: position.revision, cursor: page.next, newer: position }
-            : undefined,
+        const readTurnsPage = async (position: HistoryPosition, readSignal: AbortSignal) => {
+          const { id: version, version: epoch } = refs.resolve(position.revision, 'history');
+          if (epoch !== String(historyReset))
+            throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+          const page = await read(readSignal, (innerSignal) =>
+            source.historyIndex(ref.sessionId, version, position.cursor, innerSignal, true),
+          );
+          if (page.next && page.next === position.cursor)
+            throw new ConversationReadError({ code: 'internal', retry: 'none' });
+          return {
+            items: page.items.flatMap(({ id, role, preview }) =>
+              role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
+            ),
+            next: page.next
+              ? { revision: position.revision, cursor: page.next, newer: position }
+              : undefined,
+          };
         };
+        if (cursor) return readTurnsPage(cursor, signal);
+        return retryRead(signal, async (readSignal) =>
+          readTurnsPage(
+            historyRoot((await readHistoryHead(readSignal)).historyVersion),
+            readSignal,
+          ),
+        );
       },
-      openLatest: async (signal) => {
-        const verified = bootstrap;
-        bootstrap = undefined;
-        const fixed = verified ?? (await readHistoryHead(signal));
-        return openHistoryWindow(historyRoot(fixed.historyVersion), signal);
-      },
-      openAround: async (message, signal, hint) => {
+      openLatest: (signal) =>
+        retryRead(signal, async (readSignal) => {
+          const verified = bootstrap;
+          bootstrap = undefined;
+          const fixed = verified ?? (await readHistoryHead(readSignal));
+          return openHistoryWindow(historyRoot(fixed.historyVersion), readSignal);
+        }),
+      openAround: (message, signal, hint) => {
         const { id } = refs.resolve(message, 'message');
-        const fixed = await readHistoryHead(signal);
-        const root = historyRoot(fixed.historyVersion);
-        let position = root;
-        if (hint?.revision === root.revision) {
-          position = hint;
-        } else {
-          // A directory cursor belongs to one revision. Recover a stale location using IDs
-          // alone, then load the target page's bodies only once.
-          const visited = new Set<string>();
-          while (true) {
-            const index = await read(signal, (signal) =>
-              source.historyIndex(ref.sessionId, fixed.historyVersion, position.cursor, signal),
-            );
-            if (index.items.some((item) => item.id === id)) break;
-            if (!index.next)
-              throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
-            if (visited.has(index.next))
-              throw new ConversationReadError({ code: 'internal', retry: 'none' });
-            visited.add(index.next);
-            position = { revision: root.revision, cursor: index.next, newer: position };
+        return retryRead(signal, async (readSignal) => {
+          const fixed = await readHistoryHead(readSignal);
+          const root = historyRoot(fixed.historyVersion);
+          let position = root;
+          if (hint?.revision === root.revision) {
+            position = hint;
+          } else {
+            // A directory cursor belongs to one revision. Recover a stale location using IDs
+            // alone, then load the target page's bodies only once.
+            const visited = new Set<string>();
+            while (true) {
+              const index = await read(readSignal, (innerSignal) =>
+                source.historyIndex(
+                  ref.sessionId,
+                  fixed.historyVersion,
+                  position.cursor,
+                  innerSignal,
+                ),
+              );
+              if (index.items.some((item) => item.id === id)) break;
+              if (!index.next)
+                throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+              if (visited.has(index.next))
+                throw new ConversationReadError({ code: 'internal', retry: 'none' });
+              visited.add(index.next);
+              position = { revision: root.revision, cursor: index.next, newer: position };
+            }
           }
-        }
-        const window = await openHistoryWindow(position, signal);
-        if (!window.initial.items.some((item) => item.display.id === id)) {
-          window.dispose();
-          throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
-        }
-        return window;
+          const window = await openHistoryWindow(position, readSignal);
+          if (!window.initial.items.some((item) => item.display.id === id)) {
+            window.dispose();
+            throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+          }
+          return window;
+        });
       },
       prepareSelection: async (messageIds, signal) => {
         const ids = new Set(messageIds);

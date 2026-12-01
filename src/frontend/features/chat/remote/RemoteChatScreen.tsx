@@ -21,7 +21,6 @@ import {
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
   type RemoteChatTarget,
-  useChatSource,
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
@@ -78,8 +77,7 @@ function UnresolvedRemoteHeader(props: {
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
-  const { startRemoteChat } = useChatSource();
-  return <MainHeaderView {...props} onNewChat={() => startRemoteChat()} />;
+  return <MainHeaderView {...props} />;
 }
 
 const HeaderContext = createContext<{

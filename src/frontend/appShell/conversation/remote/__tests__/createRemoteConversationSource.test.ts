@@ -1147,3 +1147,145 @@ it('keeps prose and other messages exportable when a remote image returns metada
   ]);
   test.source.dispose();
 });
+
+it('retries version-expired openLatest reads by dropping stale bootstrap and re-reading session head', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [message('recovered')] });
+
+    const handle = await test.source.openSession(address, signal());
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+
+    const openPromise = handle.history.openLatest(signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['recovered']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries version-expired openAround reads with a refreshed history head and directory scan', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [{ id: 'm2', role: 'assistant' as const }] });
+    jest.mocked(test.remote.history).mockResolvedValueOnce({ items: [message('m2')] });
+
+    const handle = await test.source.openSession(address, signal());
+    const target = createConversationReferences(handle.scope, address.sessionId).issue<MessageRef>(
+      'message',
+      'm2',
+    );
+    const openPromise = handle.history.openAround!(target, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(3);
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['m2']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries root readTurns on version-expired but does not retry an expired turn cursor', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({
+        items: [{ id: 'u2', role: 'user' as const, preview: 'Turn 2' }],
+        next: 'older',
+      })
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+
+    const handle = await test.source.openSession(address, signal());
+    const rootPromise = handle.history.readTurns!(undefined, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const first = await rootPromise;
+    expect(first.items).toHaveLength(1);
+    expect(first.next).toBeDefined();
+
+    await expect(handle.history.readTurns!(first.next, signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(3);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('cancels version-expired retry backoff immediately when the caller aborts', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+    const controller = new AbortController();
+
+    const expectation = expect(handle.history.openLatest(controller.signal)).rejects.toMatchObject({
+      failure: { code: 'cancelled' },
+    });
+    await jest.advanceTimersByTimeAsync(20);
+    controller.abort();
+    await expectation;
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('surfaces version-expired once openLatest exhausts automatic retries', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValue(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+
+    const expectation = expect(handle.history.openLatest(signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expectation;
+    expect(test.remote.history).toHaveBeenCalledTimes(4);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});

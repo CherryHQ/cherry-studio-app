@@ -1969,8 +1969,17 @@ it('classifies an already closed session as retryable instead of a local file fa
   await test.source.drain();
 });
 
-it('keeps an unavailable history content ref unmaterialized instead of failing the whole page', async () => {
-  const test = fixture();
+it('keeps an unavailable history content ref unmaterialized without caching the degraded fallback', async () => {
+  const cache = new RemoteSessionReadCache();
+  const test = fixture(cache);
+  const ref = {
+    contentId: 'evicted-blob',
+    revision: '1',
+    byteLength: 4,
+    sha256: integrity.sha256(new TextEncoder().encode('body')),
+    mediaType: 'text/plain',
+  };
+  let available = false;
   test.request.mockImplementation(async (method, params) => {
     if (method === 'agent.sessions.get') return { session: test.projection.session };
     if (method === 'agent.messages.list')
@@ -2013,42 +2022,132 @@ it('keeps an unavailable history content ref unmaterialized instead of failing t
             revision: '1',
             kind: 'text',
             state: 'completed',
-            content: {
-              ref: {
-                contentId: 'evicted-blob',
-                revision: '1',
-                byteLength: 1024,
-                sha256: 'a'.repeat(64),
-                mediaType: 'text/plain',
-              },
-            },
+            content: { ref },
           },
         ],
         nextCursor: null,
       };
     }
     if (method === 'agent.content.read') {
-      throw new RemoteFailureError({
-        reason: 'NOT_FOUND',
-        message: 'evicted',
-      });
+      if (!available) {
+        throw new RemoteFailureError({
+          reason: 'NOT_FOUND',
+          message: 'evicted',
+        });
+      }
+      return { ...ref, offset: '0', nextOffset: '4', eof: true, dataBase64: 'Ym9keQ==' };
     }
     throw new Error(method);
   });
   const signal = new AbortController().signal;
   await test.source.readSession('s', signal);
-  const history = await test.source.history('s', '1', undefined, signal);
-  expect(history.items.map((item) => item.id)).toEqual(['u1', 'a1']);
-  expect(history.items[0].parts[0]).toMatchObject({
+  const degraded = await test.source.history('s', '1', undefined, signal);
+  expect(degraded.items.map((item) => item.id)).toEqual(['u1', 'a1']);
+  expect(degraded.items[0].parts[0]).toMatchObject({
     kind: 'text',
     text: 'Build iOS release',
     complete: true,
   });
-  expect(history.items[1].parts[0]).toMatchObject({
+  expect(degraded.items[1].parts[0]).toMatchObject({
     kind: 'text',
     text: '',
     complete: false,
   });
+  expect(test.source.peekSession('s')?.history?.complete).toBe(false);
+
+  available = true;
+  const recovered = await test.source.history('s', '1', undefined, signal);
+  expect(recovered.items[1].parts[0]).toMatchObject({
+    kind: 'text',
+    text: 'body',
+    complete: true,
+  });
+  expect(test.source.peekSession('s')?.history?.complete).toBe(true);
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('keeps concurrent historyIndex and history reads isolated while fencing historyIndex on epoch changes', async () => {
+  const cache = new RemoteSessionReadCache();
+  const test = fixture(cache);
+  const entry = cache.entry('pc', test.lease.scope, test.lease.grantId, 's');
+  cache.setEpoch(entry, 'epoch-1');
+  let releaseHistory!: () => void;
+  const waitHistory = new Promise<void>((resolve) => {
+    releaseHistory = resolve;
+  });
+  let releaseIndex!: () => void;
+  const waitIndex = new Promise<void>((resolve) => {
+    releaseIndex = resolve;
+  });
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.list') {
+      if (params.historyRevision === '1') {
+        await waitHistory;
+        return {
+          items: [
+            {
+              messageId: 'm1',
+              revision: '1',
+              role: 'assistant',
+              status: 'success',
+              partsMode: 'paged',
+            },
+          ],
+          nextCursor: null,
+        };
+      }
+      if (params.historyRevision === '2') {
+        return {
+          items: [
+            { messageId: 'm2', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+          ],
+          nextCursor: null,
+        };
+      }
+      await waitIndex;
+      return {
+        items: [
+          { messageId: 'm3', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+        ],
+        nextCursor: null,
+      };
+    }
+    if (method === 'agent.parts.list') {
+      return {
+        items: [
+          {
+            partId: `p-${params.messageId}`,
+            messageId: params.messageId,
+            order: 1,
+            revision: '1',
+            kind: 'text',
+            state: 'completed',
+            content: { text: `text-${params.messageId}` },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    throw new Error(method);
+  });
+
+  const signal = new AbortController().signal;
+  const historyPromise = test.source.history('s', '1', undefined, signal);
+  await settle();
+  const index = await test.source.historyIndex('s', '2', undefined, signal);
+  expect(index.items).toEqual([{ id: 'm2', role: 'user' }]);
+  releaseHistory();
+  await expect(historyPromise).resolves.toMatchObject({
+    items: [{ id: 'm1' }],
+  });
+
+  const epochIndexPromise = test.source.historyIndex('s', '3', undefined, signal);
+  await settle();
+  cache.setEpoch(entry, 'epoch-2');
+  releaseIndex();
+  await expect(epochIndexPromise).rejects.toMatchObject({ code: 'REVISION_EXPIRED' });
+
   test.source.dispose();
   await test.source.drain();
 });
