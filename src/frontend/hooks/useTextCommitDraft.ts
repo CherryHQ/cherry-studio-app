@@ -28,7 +28,7 @@ export function useTextCommitDraft(
     setState((previous) => ({ ...previous, draft: text }));
   }, []);
 
-  const commit = useCommittedCallback((text = draft.current) => {
+  const commit = useCommittedCallback((text: string = draft.current) => {
     draft.current = text;
     if (text === confirmed.current) return;
     save(text);

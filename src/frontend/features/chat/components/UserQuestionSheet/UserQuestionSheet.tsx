@@ -3,6 +3,7 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { BottomSheet, Button, Input, SelectionIndicator } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardController } from 'react-native-keyboard-controller';
 import { useResolveClassNames } from 'uniwind';
 
 import { useComposerKeyboardInterruption } from '@/frontend/components/Composer';
