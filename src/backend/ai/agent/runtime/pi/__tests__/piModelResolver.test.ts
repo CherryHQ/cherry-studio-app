@@ -351,6 +351,7 @@ describe('Pi model resolver', () => {
     mockBoundStreamFn.mockReturnValueOnce(source);
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });
@@ -388,6 +389,7 @@ describe('Pi model resolver', () => {
     });
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });

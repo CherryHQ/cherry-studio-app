@@ -185,12 +185,11 @@ function isEffectiveEntitlement(entry: CloudAccount['entitlements'][number], now
 export function supportsCloudModelUse(model: CloudModel, use: CloudModelUse): boolean {
   const features = model.available_features;
   return use === 'agent'
-    ? features.includes('agent') ||
-        ((isCloudAmdModel(model) || model.standalone) && features.includes('chat'))
+    ? features.includes('agent') || features.includes('chat')
     : features.includes('chat') && features.includes('translate');
 }
 
-/** Model visibility follows the entitlement and the features required for the selected use. */
+/** A model is eligible for local projection if the account can use it for any requested use. */
 export function isCloudModelListed(
   state: CloudState,
   modelId: string,
@@ -271,6 +270,19 @@ export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()):
   return match?.id ?? null;
 }
 
+/** For an existing model reference, defer incomplete catalog checks to request-time admission. */
+export function isCloudModelDefinitelyUnavailable(
+  state: CloudState,
+  modelId: string,
+  use: CloudModelUse,
+): boolean {
+  if (state.accountIssue) return true;
+  const reason = cloudModelUnavailable(state, modelId, use);
+  if (reason !== 'unavailable') return reason !== undefined;
+  return (
+    state.phase === 'ready' || (state.phase === 'signed_out' && state.guestCatalog === 'ready')
+  );
+}
 export class CloudAccessError extends Error {
   readonly retryable = false;
   readonly code: string;

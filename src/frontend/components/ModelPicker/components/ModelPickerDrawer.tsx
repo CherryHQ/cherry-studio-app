@@ -246,7 +246,7 @@ function ModelPickerDrawerContent({
   const hasConditions = deferredSearchText.trim().length > 0 || hasActiveFilters;
   const showBadges = variant !== 'default';
   const canOfferCherryAi =
-    variant === 'chat' &&
+    variant !== 'usage' &&
     !isEnterpriseProfile() &&
     allowedModelIds === null &&
     !isModelVisible &&
@@ -261,11 +261,12 @@ function ModelPickerDrawerContent({
     signInAgain,
   } = useCloudModelBrowser(canOfferCherryAi && open, cloudUse);
   const returnTo = loginReturnTo ?? '/';
+  const resumeAfterLogin = variant === 'chat' && Boolean(loginReturnTo);
   const pressCloudOffer = useCallback(
     (id: string) => {
-      press(id, returnTo, onClose, Boolean(loginReturnTo));
+      press(id, returnTo, onClose, resumeAfterLogin);
     },
-    [loginReturnTo, onClose, press, returnTo],
+    [onClose, press, resumeAfterLogin, returnTo],
   );
   const amdName = t('cloud.amd.title');
   const keywords = useMemo(() => toSearchKeywords(deferredSearchText), [deferredSearchText]);
@@ -279,7 +280,7 @@ function ModelPickerDrawerContent({
   useReturnedCloudModel({
     pathname: '/',
     destination: returnTo,
-    enabled: Boolean(loginReturnTo) && open && hasLoadedCatalog,
+    enabled: resumeAfterLogin && open && hasLoadedCatalog,
     state: cloudState,
     account: accountState,
     resume: (id) => {
@@ -289,13 +290,13 @@ function ModelPickerDrawerContent({
       const offer = offers.get(id);
       if (offer && !offer.reason && !item && canOfferCherryAi) return undefined;
       return () => {
-        if (item && !item.cloudUnavailable && canOfferCherryAi && offer && !offer.reason)
-          onSelect(item);
+        if (item && canOfferCherryAi && offer && !offer.reason) onSelect(item);
         else if (canOfferCherryAi) pressCloudOffer(id);
       };
     },
   });
   const showCherryAiEntry =
+    variant === 'chat' &&
     canOfferCherryAi &&
     hasLoadedCatalog &&
     !hasActiveFilters &&
