@@ -632,10 +632,9 @@ must describe the supported health categories and selected AI service.
 
 ### File Download
 
-`download_file` takes a direct HTTP(S) file URL and an optional display name. It is a deferred
-tool for tool-capable models. Each call requires explicit approval because the device connects
-to an external destination and creates a file library entry. Page-reading tools can supply file
-links when the selected provider exposes them.
+`download_file` takes a direct HTTP(S) file URL, an optional display name, and an optional
+`save_to_library` flag (default `false`). It is a deferred tool for tool-capable models with
+`auto` approval. Page-reading tools can supply file links when the selected provider exposes them.
 
 The device retrieves one file by GET, with a 30-second deadline, up to five redirects checked
 against the URL policy, and an 8 MiB response cap. The shared HTTP client omits cookies and the
@@ -646,10 +645,15 @@ type and the presence of the corresponding main document or workbook part.
 For SVG up to 512 KiB, it checks a static SVG element and attribute subset with no scripts,
 external resources or stylesheet instructions before passing the original vector bytes to preview.
 
-The original bytes become an imported file in the captured workspace or library root. The tool
-returns `fileEntryId`, `filename`, `mediaType`, `size` and a managed artifact. The conversation
-displays images inline and exposes documents as file attachments. AVIF and SVG are available for user preview;
-model image reads still use the shared model format policy.
+By default (`save_to_library` omitted or `false`), the downloaded bytes are stored as a
+conversation-only managed entry (`library_file_id = null`): the file displays in the conversation
+and works with `read_file`, while remaining excluded from the file library and trash. Setting
+`save_to_library` to `true` (when the user explicitly asks to download or save the file) stores the
+entry in the captured workspace or file library root. From the file viewer, a user can promote any
+conversation-only entry into the file library using Save to file library. The tool returns
+`fileEntryId`, `filename`, `mediaType`, `size`, `savedToLibrary` and a managed artifact. The
+conversation displays images inline and exposes documents as file attachments. AVIF and SVG are
+available for user preview; model image reads still use the shared model format policy.
 
 ### Office Files
 

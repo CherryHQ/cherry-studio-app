@@ -36,6 +36,12 @@ const FILE_ACCEPT = [
 const inputSchema = z.strictObject({
   url: z.string().trim().min(1).max(8192).describe('Absolute HTTP(S) URL of the file itself.'),
   name: z.string().trim().min(1).max(255).optional().describe('Optional descriptive filename.'),
+  save_to_library: z
+    .boolean()
+    .optional()
+    .describe(
+      'Save into the workspace or file library. Leave false or omitted to display the file only in this conversation; set true only when the user explicitly asks to download or save the file.',
+    ),
 });
 
 export function createDownloadFileTool(folderId: string | null): RuntimeTool {
@@ -44,9 +50,10 @@ export function createDownloadFileTool(folderId: string | null): RuntimeTool {
     providerName: 'download_file',
     displayName: 'Download file',
     description:
-      'Download one file from a direct HTTP(S) URL as a managed attachment. Supports PDF, Word (DOCX), Excel (XLSX), JPEG, PNG, GIF, WebP and AVIF up to 8 MiB, plus self-contained static SVG up to 512 KiB. The URL must serve the file directly without cookies or authentication headers. Use web_fetch to read a page or look for a file link. The attachment appears in the conversation and is saved to the workspace or file library root. Use read_file with the returned fileEntryId to read the document or inspect pixels in a model-supported image format. AVIF and SVG can be shown to the user.',
+      'Download one file from a direct HTTP(S) URL to display in the conversation or save to the file library. Supports PDF, Word (DOCX), Excel (XLSX), JPEG, PNG, GIF, WebP and AVIF up to 8 MiB, plus self-contained static SVG up to 512 KiB. By default (save_to_library omitted or false), the file appears only in this conversation without entering the file library — use this when showing web images or inspecting PDFs/DOCX/XLSX during research. Set save_to_library to true only when the user explicitly asks to download or save the file into their workspace or file library. The URL must serve the file directly without cookies or authentication headers. Use web_fetch to read a page or look for a file link. Use read_file with the returned fileEntryId to read the document or inspect pixels in a model-supported image format. AVIF and SVG can be shown to the user.',
     inputSchema: toRuntimeInputSchema(inputSchema),
-    approval: 'ask',
+    inputPreview: { textField: 'url', nameField: 'name' },
+    approval: 'auto',
     deferred: true,
     async execute({ input, signal }) {
       signal.throwIfAborted();
@@ -62,13 +69,14 @@ export function createDownloadFileTool(folderId: string | null): RuntimeTool {
         );
 
       try {
+        const saveToLibrary = parsed.data.save_to_library ?? false;
         const { bytes, format, target } = await downloadBytes(url, signal);
         const name = downloadFilename(parsed.data.name, target, format.extension);
         const entry = await createInternalEntryWithPreview(
           fileEntryService,
           {
             data: bytes,
-            folderId,
+            ...(saveToLibrary ? { folderId } : { saveToLibrary: false }),
             mediaType: format.mediaType,
             name,
             provenance: 'imported',
@@ -83,6 +91,7 @@ export function createDownloadFileTool(folderId: string | null): RuntimeTool {
             filename: entry.filename,
             mediaType: entry.mediaType,
             size: entry.size,
+            savedToLibrary: saveToLibrary,
           },
           artifacts: [
             {

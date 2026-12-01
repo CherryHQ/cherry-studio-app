@@ -254,7 +254,7 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     effect: 'read',
   }),
   describe('http_request', 'ask'),
-  describe('download_file', 'ask', { autoApprovalEligible: false }),
+  describe('download_file', 'auto'),
   describe('generate_image', 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,

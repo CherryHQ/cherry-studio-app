@@ -153,8 +153,8 @@ describe('createSystemCapabilitySource', () => {
       deferred: true,
     });
     expect(tools.find((tool) => tool.providerName === 'download_file')).toMatchObject({
-      approval: 'ask',
-      autoApprovalEligible: false,
+      approval: 'auto',
+      autoApprovalEligible: true,
       effect: 'write',
       deferred: true,
     });

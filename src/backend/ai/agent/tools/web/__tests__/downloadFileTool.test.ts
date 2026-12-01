@@ -19,9 +19,18 @@ const request = jest.fn();
 const saveFile = jest.mocked(createInternalEntryWithPreview);
 const workspaceId = '00000000-0000-7000-8000-000000000001';
 
-function execute(url: string) {
-  return createDownloadFileTool(workspaceId).execute({
-    input: { url },
+function execute(
+  url: string,
+  options: { folderId?: string | null; saveToLibrary?: boolean; name?: string } = {},
+) {
+  return createDownloadFileTool(
+    options.folderId === undefined ? workspaceId : options.folderId,
+  ).execute({
+    input: {
+      url,
+      ...(options.name === undefined ? {} : { name: options.name }),
+      ...(options.saveToLibrary === undefined ? {} : { save_to_library: options.saveToLibrary }),
+    },
     signal: new AbortController().signal,
     toolCallId: 'download',
     turnId: 'turn',
@@ -34,11 +43,16 @@ beforeEach(() => {
   jest.mocked(createHttpClient).mockReturnValue({ request });
 });
 
-it('publishes a managed picture using its bytes and the captured workspace', async () => {
+it('downloads a conversation-only picture by default without saving it to the file library', async () => {
+  const tool = createDownloadFileTool(workspaceId);
+  expect(tool.approval).toBe('auto');
+  expect(tool.inputPreview).toEqual({ textField: 'url', nameField: 'name' });
+
   const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
   const entry = FileEntrySchema.parse({
     id: '00000000-0000-7000-8000-000000000002',
     filename: '山景.png',
+    isConversationOnly: true,
     mediaType: 'image/png',
     size: bytes.byteLength,
     provenance: 'imported',
@@ -60,6 +74,7 @@ it('publishes a managed picture using its bytes and the captured workspace', asy
       filename: entry.filename,
       mediaType: entry.mediaType,
       size: entry.size,
+      savedToLibrary: false,
     },
     artifacts: [
       {
@@ -77,9 +92,52 @@ it('publishes a managed picture using its bytes and the captured workspace', asy
   });
   expect(saveFile.mock.calls[0]?.[1]).toEqual({
     data: bytes,
-    folderId: workspaceId,
     mediaType: 'image/png',
     name: '山景.png',
+    provenance: 'imported',
+    saveToLibrary: false,
+    source: 'bytes',
+  });
+});
+
+it('saves into the captured workspace or library root only when save_to_library is true', async () => {
+  const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  const entry = FileEntrySchema.parse({
+    id: '00000000-0000-7000-8000-000000000006',
+    filename: 'chart.png',
+    mediaType: 'image/png',
+    size: bytes.byteLength,
+    provenance: 'imported',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  request.mockResolvedValue({ status: 200, data: bytes.buffer, headers: {} });
+  saveFile.mockResolvedValue(entry);
+
+  await expect(
+    execute('https://example.com/chart.png', { saveToLibrary: true }),
+  ).resolves.toMatchObject({
+    value: { status: 'created', fileEntryId: entry.id, savedToLibrary: true },
+  });
+  expect(saveFile.mock.calls[0]?.[1]).toEqual({
+    data: bytes,
+    folderId: workspaceId,
+    mediaType: 'image/png',
+    name: 'chart.png',
+    provenance: 'imported',
+    source: 'bytes',
+  });
+
+  await expect(
+    execute('https://example.com/chart.png', { folderId: null, saveToLibrary: true }),
+  ).resolves.toMatchObject({
+    value: { status: 'created', fileEntryId: entry.id, savedToLibrary: true },
+  });
+  expect(saveFile.mock.calls[1]?.[1]).toEqual({
+    data: bytes,
+    folderId: null,
+    mediaType: 'image/png',
+    name: 'chart.png',
     provenance: 'imported',
     source: 'bytes',
   });

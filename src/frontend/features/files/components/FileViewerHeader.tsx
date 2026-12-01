@@ -7,6 +7,7 @@ import { useShareFile } from '@/frontend/appShell/sharing';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 
 import type { FileViewerSource } from '../fileViewerSource';
+import { useSaveFileToLibrary } from '../hooks/useSaveFileToLibrary';
 
 const EMPTY_ITEMS: readonly MenuItem[] = [];
 
@@ -21,8 +22,19 @@ export function FileViewerHeader({
   const leadingAction = useRouteHeaderLeadingAction();
   const { openFileEntryWithSystem } = useOpenFileEntry();
   const { isSharing, share } = useShareFile(file.kind === 'managed' ? file : undefined);
+  const saveToLibrary = useSaveFileToLibrary(file);
 
   const menuItems: MenuItem[] = [
+    ...(saveToLibrary.canSave
+      ? [
+          {
+            disabled: saveToLibrary.isSaving,
+            id: 'save-to-library',
+            label: t('sharing.saveToLibrary'),
+            onPress: () => void saveToLibrary.save(),
+          },
+        ]
+      : []),
     ...items,
     ...(file.kind === 'managed'
       ? [

@@ -39,6 +39,8 @@ export type FilePlacement = {
   workspaceFolderId?: string | null;
   baseUpdatedAt?: number;
   expectedName?: string;
+  /** Defaults to `true`. `false` creates a conversation-only `file_entry` with `library_file_id = null`. */
+  saveToLibrary?: boolean;
 };
 
 /** Readable paths use a platform-independent namespace, including for non-Latin names. */

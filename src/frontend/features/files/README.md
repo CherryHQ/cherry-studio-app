@@ -23,10 +23,13 @@ chat attachment, image editing, sharing conversion and Office reference actions 
 Closing the last viewer releases its cache bytes. Unavailable/expired requests show the ordinary
 unavailable state instead of resolving an entry or accepting a URI from navigation.
 
-Managed file types use the header's Share action to open the common bottom sharing panel. Complete
-HTML offers Original, Image and PPT inside that same panel; the viewer has no parallel conversion
-actions or conversion progress layer. Capture scripts and temporary conversion lifetimes belong
-to `features/sharing`, using the shared HtmlCapture executor and Backend.documentExport.
+Managed file types use the header's Share action to open the common bottom sharing panel. For
+conversation-only managed entries (`isConversationOnly`), `FileViewerHeader`'s More menu also offers
+Save to file library (`POST /files/entries/:id/save-to-library`) to promote the entry into the file
+library. Complete HTML offers Original, Image and PPT inside that same panel; the viewer has no
+parallel conversion actions or conversion progress layer. Capture scripts and temporary conversion
+lifetimes belong to `features/sharing`, using the shared HtmlCapture executor and
+Backend.documentExport.
 
 - `FileImageViewer` reuses `ArtifactImageViewer`, including zoom and preview failure recovery. Its
   flat More menu offers saving to Photos, sharing and system opening. Edit joins the same menu
