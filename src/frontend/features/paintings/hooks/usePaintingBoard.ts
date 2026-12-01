@@ -140,5 +140,10 @@ function nodeStatus(
   const active = jobs.activeByPaintingId.get(painting.id);
   if (active || jobs.isLoading) return { kind: 'generating', job: active };
   const interrupted = jobs.interruptedByPaintingId.get(painting.id);
-  return { kind: 'stopped', job: interrupted, reason: paintingJobInterruptionReason(interrupted) };
+  const reason: PaintingJobInterruptionReason = interrupted
+    ? paintingJobInterruptionReason(interrupted)
+    : painting.status === 'failed'
+      ? 'failed'
+      : 'interrupted';
+  return { kind: 'stopped', job: interrupted, reason };
 }

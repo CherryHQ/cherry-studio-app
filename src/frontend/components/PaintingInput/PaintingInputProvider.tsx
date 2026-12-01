@@ -1,3 +1,4 @@
+import type { ImageGenerationMode } from '@cherrystudio/provider-registry';
 import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
 
 import { useComposerState } from '@/frontend/components/Composer';
@@ -11,6 +12,11 @@ type PaintingInputContextValue = {
   reference: ReturnType<typeof usePaintingReference>;
   parameterDrafts: Readonly<Record<string, ParameterDraft>>;
   lastParameterDraft: ParameterDraft | undefined;
+  applyParameterDraft(
+    modelId: UniqueModelId,
+    mode: ImageGenerationMode,
+    values: ImageParamDraft,
+  ): void;
   setParameterDraft(key: string, draft: ParameterDraft): void;
   localModelId: UniqueModelId | undefined;
   selectLocalModel: (modelId: UniqueModelId) => void;
@@ -41,16 +47,24 @@ export function PaintingInputProvider({
       return { drafts: { ...current.drafts, [key]: draft }, last: draft };
     });
   }, []);
+  const applyParameterDraft = useCallback(
+    (modelId: UniqueModelId, mode: ImageGenerationMode, values: ImageParamDraft) => {
+      const key = JSON.stringify([modelId, mode]);
+      setParameterDraft(key, { modelId, values });
+    },
+    [setParameterDraft],
+  );
   const value = useMemo<PaintingInputContextValue>(
     () => ({
       reference,
       parameterDrafts: parameters.drafts,
       lastParameterDraft: parameters.last,
+      applyParameterDraft,
       setParameterDraft,
       localModelId,
       selectLocalModel,
     }),
-    [parameters, reference, setParameterDraft, localModelId],
+    [applyParameterDraft, parameters, reference, setParameterDraft, localModelId],
   );
   return <PaintingInputContext value={value}>{children}</PaintingInputContext>;
 }

@@ -14,7 +14,7 @@ import type { PaintingGenerationStart } from '@/shared/contracts';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { isUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-import type { Painting } from '@/shared/data/types/painting';
+import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 
 /** The submitted request a stopped job still carries, enough to send it again. */
 type RetryableJobInput = {
@@ -49,6 +49,36 @@ export function retryableJobInput(job: JobSnapshot | undefined): RetryableJobInp
 }
 
 /**
+ * Resolves retry input from the live/terminal job first, falling back to the
+ * creation's persisted recipe so retries continue working after job GC.
+ */
+export function retryablePaintingInput(
+  painting: Painting | undefined,
+  job: JobSnapshot | undefined,
+  fallbackModelName?: string,
+): RetryableJobInput | undefined {
+  const jobInput = retryableJobInput(job);
+  if (jobInput) return jobInput;
+  if (!painting?.modelId || !isUniqueModelId(painting.modelId)) return undefined;
+  const mode: ImageGenerationMode =
+    painting.mode === 'edit' || painting.mode === 'generate'
+      ? painting.mode
+      : painting.files.input.length > 0
+        ? 'edit'
+        : 'generate';
+  return {
+    images: painting.files.input.map((fileEntryId) => ({
+      fileEntryId: fileEntryId as FileEntryId,
+    })),
+    mode,
+    modelId: painting.modelId,
+    modelName: fallbackModelName ?? painting.modelId,
+    paramValues: painting.params as ParamValues,
+    prompt: painting.prompt,
+  };
+}
+
+/**
  * Starts, stops, and retries generations on a board. Generations are durable
  * jobs: the board observes them through the job ledger, so several can run at
  * once and survive leaving the screen.
@@ -69,9 +99,12 @@ export function usePaintingBoardGeneration(initialBoardId: string | undefined) {
   }, [queryClient]);
 
   const generate = useCallback(
-    async (input: PaintingInputSubmission) => {
+    async (
+      input: PaintingInputSubmission,
+      options?: { annotations?: CreationAnnotationSnapshot; paintingId?: string },
+    ) => {
       const started: PaintingGenerationStart = await startGeneration(
-        paintingGenerationInput(input, boardId),
+        paintingGenerationInput(input, boardId, options),
       );
       setBoardId(started.boardId);
       return started;
@@ -94,10 +127,11 @@ export function usePaintingBoardGeneration(initialBoardId: string | undefined) {
 
   /** Sends a stopped generation again in place, so its node keeps its position. */
   const retry = useCallback(
-    async (painting: Painting, job: JobSnapshot | undefined) => {
-      const input = retryableJobInput(job);
+    async (painting: Painting, job: JobSnapshot | undefined, fallbackModelName?: string) => {
+      const input = retryablePaintingInput(painting, job, fallbackModelName);
       if (!input) return null;
       return startGeneration({
+        ...(painting.annotations ? { annotations: painting.annotations } : {}),
         boardId: painting.boardId,
         ...(painting.brief ? { brief: painting.brief } : {}),
         fileEntryIds: input.images.map((image) => image.fileEntryId),

@@ -3,7 +3,7 @@ import { type ImageGenerationMode, type ParamValues } from '@cherrystudio/provid
 import { Button, Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import {
@@ -65,6 +65,8 @@ type PaintingInputProps = {
   attachmentsEnabled?: boolean;
   canSend?: boolean;
   dismissKeyboardOnSend?: boolean;
+  /** Workspace presentation only: banner shown above the attachment strip (e.g., retry edit mode). */
+  headerBanner?: ReactNode;
   initialParamValues?: ImageParamDraft;
   /** Chat presentation only: caller-owned media and conversation actions. */
   menu?: ReactNode;
@@ -94,6 +96,7 @@ function PaintingInputControls({
   attachmentsEnabled = true,
   canSend,
   dismissKeyboardOnSend,
+  headerBanner,
   initialParamValues,
   menu,
   modelSelection,
@@ -125,6 +128,7 @@ function PaintingInputControls({
     : (localModelId ?? initialModelId);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
   const modelPickerData = useModelPickerData({ modelType: modelSelection ? 'all' : 'image' });
   const selectedModelItem = modelPickerData.getModelItem(selectedModelId);
   const selectedModel = selectedModelItem?.model;
@@ -155,10 +159,20 @@ function PaintingInputControls({
       if (modelSelection) modelSelection.onSelect(item.modelId);
       else selectLocalModel(item.modelId);
       setIsModelPickerOpen(false);
+      if (reopenSettingsAfterModelPick) {
+        setReopenSettingsAfterModelPick(false);
+        setIsSettingsOpen(true);
+      }
     },
-    [modelSelection, selectLocalModel],
+    [modelSelection, reopenSettingsAfterModelPick, selectLocalModel],
   );
-  const closeModelPicker = useCallback(() => setIsModelPickerOpen(false), []);
+  const closeModelPicker = useCallback(() => {
+    setIsModelPickerOpen(false);
+    if (reopenSettingsAfterModelPick) {
+      setReopenSettingsAfterModelPick(false);
+      setIsSettingsOpen(true);
+    }
+  }, [reopenSettingsAfterModelPick]);
   const getSendErrorLabel = useCallback(
     (error: unknown) =>
       error instanceof PaintingGenerationError
@@ -166,6 +180,41 @@ function PaintingInputControls({
         : undefined,
     [t],
   );
+  const modelPill = (
+    <ComposerModelPill
+      icon={
+        selectedModel ? (
+          <ModelPickerIcon model={selectedModel} provider={selectedModelItem?.provider} size={20} />
+        ) : undefined
+      }
+      label={selectedModel?.name ?? historicalModelLabel(painting)}
+      onPress={() => setIsModelPickerOpen(true)}
+    />
+  );
+  const workspaceSettingsTrigger =
+    input.resolvedMode && paramFields.length > 0 ? (
+      <Pressable
+        accessibilityLabel={
+          settingsSummary
+            ? `${t('painting.settings.open')}: ${settingsSummary}`
+            : t('painting.settings.open')
+        }
+        accessibilityRole="button"
+        className="h-8 flex-row items-center gap-1.5 rounded-full bg-secondary px-2.5 active:opacity-70"
+        onPress={() => void runInputReplacement(() => setIsSettingsOpen(true))}
+        testID="painting-workspace-settings-button"
+      >
+        <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
+        {settingsSummary ? (
+          <Text className="max-w-28 font-medium text-foreground text-xs" numberOfLines={1}>
+            {settingsSummary}
+          </Text>
+        ) : null}
+        {!input.isParamDraftValid ? (
+          <View className="size-1.5 rounded-full bg-destructive" />
+        ) : null}
+      </Pressable>
+    ) : undefined;
 
   const composer = (
     <ComposerSurface
@@ -184,8 +233,11 @@ function PaintingInputControls({
       {presentation === 'workspace' ? (
         <PaintingWorkspaceEditor
           attachments={visibleAttachments}
+          headerBanner={headerBanner}
           onAttachmentRemove={input.removeAttachment}
           placeholder={placeholder ?? t('painting.workspace.placeholder')}
+          secondaryAction={modelPill}
+          trailingAction={workspaceSettingsTrigger}
         >
           <ComposerMenu media="images">
             <Composer.Menu.Item
@@ -240,19 +292,7 @@ function PaintingInputControls({
                 <Settings2Icon className="size-4 text-foreground" />
               </Composer.Action>
             ) : null}
-            <ComposerModelPill
-              icon={
-                selectedModel ? (
-                  <ModelPickerIcon
-                    model={selectedModel}
-                    provider={selectedModelItem?.provider}
-                    size={20}
-                  />
-                ) : undefined
-              }
-              label={selectedModel?.name ?? historicalModelLabel(painting)}
-              onPress={() => setIsModelPickerOpen(true)}
-            />
+            {modelPill}
             <Composer.Send />
           </Composer.Toolbar>
         </>
@@ -289,6 +329,7 @@ function PaintingInputControls({
                   ) : undefined,
                   label: modelLabel,
                   onPress: () => {
+                    setReopenSettingsAfterModelPick(true);
                     setIsSettingsOpen(false);
                     setIsModelPickerOpen(true);
                   },
@@ -297,6 +338,7 @@ function PaintingInputControls({
               : undefined
           }
           onDismiss={() => setIsSettingsOpen(false)}
+          onReset={input.resetParams}
           onValueChange={input.setParamValue}
           resolvedMode={input.resolvedMode}
           values={input.paramValues}
@@ -306,6 +348,7 @@ function PaintingInputControls({
         modelType={modelSelection ? 'all' : 'image'}
         open={isModelPickerOpen}
         onAddProvider={() => {
+          setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);
           openProviderSetup();
         }}

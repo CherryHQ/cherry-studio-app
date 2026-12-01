@@ -1,5 +1,5 @@
 import { Composer, Image, useComposerExpansion } from '@cherrystudio/ui/components';
-import { type PropsWithChildren } from 'react';
+import { type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import {
@@ -16,12 +16,18 @@ import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/uti
 export function PaintingWorkspaceEditor({
   attachments,
   children,
+  headerBanner,
   onAttachmentRemove,
   placeholder,
+  secondaryAction,
+  trailingAction,
 }: PropsWithChildren<{
   attachments: readonly ComposerAttachmentDraft[];
+  headerBanner?: ReactNode;
   onAttachmentRemove: (id: string) => void;
   placeholder: string;
+  secondaryAction?: ReactNode;
+  trailingAction?: ReactNode;
 }>) {
   const { draft } = useComposerState();
   const { isEditing } = useComposerPresentationState();
@@ -34,6 +40,9 @@ export function PaintingWorkspaceEditor({
   return (
     <>
       <ComposerEditorAccessories testID="painting-composer">
+        {headerBanner ? (
+          <Composer.Collapsible style={bannerRowStyle}>{headerBanner}</Composer.Collapsible>
+        ) : null}
         {active && attachments.length > 0 ? (
           <Composer.Collapsible style={attachmentRowStyle}>
             <ComposerAttachmentStrip
@@ -73,10 +82,17 @@ export function PaintingWorkspaceEditor({
           ) : undefined
         }
         placeholder={placeholder}
+        restingTrailingActionCount={1}
         testID="painting-composer"
       >
         {children}
-        <View className="ml-auto">
+        {secondaryAction ? (
+          <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
+        ) : null}
+        <View className="ml-auto flex-row items-center gap-1.5" pointerEvents="box-none">
+          {trailingAction ? (
+            <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
+          ) : null}
           <Composer.Send testID="painting-composer-send" />
         </View>
       </ComposerEditor>
@@ -85,3 +101,4 @@ export function PaintingWorkspaceEditor({
 }
 
 const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;
+const bannerRowStyle = { paddingBottom: 6, paddingTop: 2 } as const;
