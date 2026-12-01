@@ -8,10 +8,10 @@ import type {
 } from '../imageGenerationModel';
 import { readErrorMessage } from '../readErrorMessage';
 import {
-  createAbortError,
+  createImageRequestDeadline,
   fileToDataUrl,
   isTerminalHttpStatus,
-  waitWithSignal,
+  pollImageTask,
 } from '../transportUtils';
 
 /**
@@ -52,7 +52,7 @@ export class TokenhubTaskFailedError extends Error {
 export type TokenhubTaskState = 'created' | 'queueing' | 'processing' | 'success' | 'failed';
 
 interface TokenhubSyncImageResponse {
-  data?: Array<{ url?: string; b64_json?: string }>;
+  data?: { url?: string; b64_json?: string }[];
 }
 
 interface TokenhubViduSubmitResponse {
@@ -62,7 +62,7 @@ interface TokenhubViduSubmitResponse {
 
 interface TokenhubViduTaskResponse {
   state?: TokenhubTaskState;
-  creations?: Array<{ url?: string }>;
+  creations?: { url?: string }[];
   message?: string;
   err_msg?: string;
 }
@@ -246,58 +246,32 @@ class TokenhubTransport implements ImageGenerationTransport {
       .filter((url): url is string => typeof url === 'string' && url.length > 0);
   }
 
-  async pollTaskResult(
+  pollTaskResult(
     taskId: string,
     options: { interval?: number; maxAttempts?: number; signal?: AbortSignal } = {},
   ): Promise<TokenhubViduTaskResponse> {
-    const { interval, maxAttempts = 120, signal } = options;
-    const maxTransientRetries = 10;
-    let attempts = 0;
-    let transientRetries = 0;
-    const startTime = Date.now();
-
-    while (attempts < maxAttempts) {
-      if (signal?.aborted) throw createAbortError('Task polling aborted');
-
-      try {
-        const result = await this.request<TokenhubViduTaskResponse>(
+    return pollImageTask(
+      options,
+      (signal) =>
+        this.request<TokenhubViduTaskResponse>(
           `${VIDU_TASKS_PATH}/${encodeURIComponent(taskId)}`,
           'GET',
           undefined,
           { timeout: 10000, signal },
-        );
-        transientRetries = 0;
-        if (result.state === 'success') return result;
+        ),
+      (result) => {
+        if (result.state === 'success') return true;
         if (result.state === 'failed') {
           throw new TokenhubTaskFailedError(
             result.err_msg || result.message || 'TokenHub task failed',
           );
         }
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
-          throw createAbortError('Task polling aborted');
-        }
-        if (error instanceof TokenhubTaskFailedError) throw error;
-        if (error instanceof TokenhubApiError && isTerminalHttpStatus(error.statusCode))
-          throw error;
-
-        transientRetries++;
-        if (transientRetries >= maxTransientRetries) {
-          throw error instanceof Error ? error : new Error(String(error));
-        }
-        await waitWithSignal(interval ?? this.pollDelay(startTime), signal);
-        continue;
-      }
-
-      await waitWithSignal(interval ?? this.pollDelay(startTime), signal);
-      attempts++;
-    }
-
-    throw new Error('Task polling timeout');
-  }
-
-  private pollDelay(startTime: number): number {
-    return Date.now() - startTime < 60000 ? 3000 : 10000;
+        return false;
+      },
+      (error) =>
+        error instanceof TokenhubTaskFailedError ||
+        (error instanceof TokenhubApiError && isTerminalHttpStatus(error.statusCode)),
+    );
   }
 
   private async request<T>(
@@ -307,53 +281,26 @@ class TokenhubTransport implements ImageGenerationTransport {
     options: { timeout?: number; signal?: AbortSignal },
   ): Promise<T> {
     const timeout = options.timeout ?? 120000;
-    const externalSignal = options.signal;
-    const controller = new AbortController();
-    let externallyAborted = false;
+    const deadline = createImageRequestDeadline(options.signal, timeout, 'TokenHub');
 
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
-    const onExternalAbort = () => {
-      externallyAborted = true;
-      controller.abort();
-    };
-    if (externalSignal?.aborted) {
-      externallyAborted = true;
-      controller.abort();
-    } else {
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-    }
-
-    try {
-      const doFetch = this.customFetch ?? globalThis.fetch;
-      const response = await doFetch(`${this.baseURL}${path}`, {
-        method,
-        headers: {
-          Accept: 'application/json',
-          ...this.headers,
-          Authorization: `Bearer ${this.apiKey}`,
-          ...(method === 'POST' && { 'Content-Type': 'application/json' }),
-        },
-        ...(method === 'POST' && body !== undefined && { body: JSON.stringify(body) }),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const message = await readErrorMessage(response);
-        throw new TokenhubApiError(
-          `TokenHub API error: ${response.status} - ${message}`,
-          response.status,
-        );
-      }
-      return (await response.json()) as T;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        if (externallyAborted) throw createAbortError('TokenHub API request aborted');
-        throw new Error(`TokenHub API request timeout after ${timeout / 1000}s`, { cause: error });
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeoutId);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    }
+    return deadline.readJson<T>(
+      () => {
+        const doFetch = this.customFetch ?? globalThis.fetch;
+        return doFetch(`${this.baseURL}${path}`, {
+          method,
+          headers: {
+            Accept: 'application/json',
+            ...this.headers,
+            Authorization: `Bearer ${this.apiKey}`,
+            ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+          },
+          ...(method === 'POST' && body !== undefined && { body: JSON.stringify(body) }),
+          signal: deadline.signal,
+        });
+      },
+      TokenhubApiError,
+      readErrorMessage,
+    );
   }
 }
 

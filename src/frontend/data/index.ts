@@ -10,7 +10,6 @@ export {
   useMutation,
   usePersistCache,
   usePreference,
-  usePrefetch,
   usePrefetchInfiniteQuery,
   useQuery,
   useReorder,

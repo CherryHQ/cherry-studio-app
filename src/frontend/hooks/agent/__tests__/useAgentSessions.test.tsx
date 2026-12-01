@@ -3,16 +3,13 @@ import type { InfiniteData } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { useInfiniteQuery } from '@/frontend/data';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { queryKeys } from '@/frontend/data/queryKeys';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import type { ApiClient, CursorPaginationResponse } from '@/shared/data/api/types';
 
-import {
-  useAgentSessionMutations,
-  useAgentSessions,
-  useLatestAgentSession,
-} from '../useAgentSessions';
+import { useAgentSessionMutations, useLatestAgentSession } from '../useAgentSessions';
 
 let actions: ReturnType<typeof useAgentSessionMutations> | undefined;
 let queryClient: QueryClient;
@@ -37,7 +34,7 @@ const dataApi = {
 } as unknown as ApiClient;
 
 function Probe({ sessionId }: { sessionId?: string }) {
-  useAgentSessions();
+  useInfiniteQuery('/agent-sessions', { limit: 50, query: { agentId: undefined } });
   // Both list variants share the collection cache namespace and therefore
   // must keep the same InfiniteData shape for optimistic rename/delete writes.
   useLatestAgentSession();

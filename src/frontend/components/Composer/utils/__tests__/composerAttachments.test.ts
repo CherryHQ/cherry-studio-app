@@ -1,12 +1,10 @@
 import { FileEntrySchema } from '@/shared/data/types/file';
-import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import {
   appendComposerAttachments,
   type ComposerAttachmentReady,
   type ComposerAttachmentSource,
   createCameraAttachmentDraft,
-  createComposerMessageParts,
   createDocumentAttachmentDraft,
   createDroppedImageAttachmentDraft,
   createPastedImageAttachmentDraft,
@@ -50,7 +48,7 @@ describe('composer attachments', () => {
     },
   );
 
-  test('replaces only the matching draft image and sends the replacement managed reference', () => {
+  test('replaces only the matching draft image with the new managed reference', () => {
     const replacement: ComposerAttachmentReady = {
       ...readyFileAttachment,
       id: 'replacement',
@@ -71,9 +69,6 @@ describe('composer attachments', () => {
     expect(result[0]).toBe(other);
     expect(result[1]).toEqual({ ...replacement, id: readyFileAttachment.id });
     expect(original[1]).toBe(readyFileAttachment);
-    const parts = createComposerMessageParts('keep this text', [result[1]!]);
-    expect(parts[0]).toEqual({ type: 'text', text: 'keep this text' });
-    expect(readCherryMeta(parts[1]!)).toMatchObject({ fileEntryId: replacement.fileEntryId });
   });
 
   test('rejects a save after the attachment was removed or replaced by another edit', () => {
@@ -289,36 +284,6 @@ describe('composer attachments', () => {
     expect(isComposerImageFileName('photo.HEIC')).toBe(true);
     expect(isComposerImageFileName('brief.pdf')).toBe(false);
     expect(isComposerImageFileName(undefined)).toBe(false);
-  });
-
-  test('creates managed message parts with text before file attachments', () => {
-    const parts = createComposerMessageParts('  summarize this  ', [readyFileAttachment]);
-
-    expect(parts).toHaveLength(2);
-    expect(parts[0]).toEqual({ type: 'text', text: 'summarize this' });
-    // An imported attachment persists the entry-id sentinel, never a sandbox path.
-    expect(parts[1]).toMatchObject({
-      filename: 'file-a.pdf',
-      mediaType: 'application/pdf',
-      type: 'file',
-      url: `cherry://file/${readyFileAttachment.fileEntryId}`,
-    });
-    expect(readCherryMeta(parts[1])).toEqual({
-      fileEntryId: readyFileAttachment.fileEntryId,
-    });
-  });
-
-  test('creates transient message parts without managed file metadata', () => {
-    const parts = createComposerMessageParts('', [transientFileAttachment]);
-
-    expect(parts).toEqual([
-      {
-        filename: 'file-a.pdf',
-        mediaType: 'application/pdf',
-        type: 'file',
-        url: 'file-a.pdf',
-      },
-    ]);
   });
 
   test('recognizes managed lifecycle states', () => {

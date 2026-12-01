@@ -266,14 +266,3 @@ export function createReplyCompletionNotifier(
 function isForeground(): boolean {
   return AppState.currentState === 'active';
 }
-
-/** Environment without iOS notification delivery (Android, tests, unsupported). */
-export function noopReplyCompletionNotifier(): ReplyCompletionNotifier {
-  return {
-    requestPermissionOnce: () => {},
-    notifyTurnFinished: async () => false,
-    dismissDestination: () => {},
-    dismissAttention: () => {},
-    notifyAttention: async () => false,
-  };
-}

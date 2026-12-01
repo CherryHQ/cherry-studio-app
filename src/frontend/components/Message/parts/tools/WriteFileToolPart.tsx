@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
+import { formatFileToolSize, getFileToolRejection } from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -23,7 +24,7 @@ type WriteFileToolPartProps = {
 export function WriteFileToolPart({ part }: WriteFileToolPartProps) {
   const { t } = useTranslation();
   const createdWrite = part.state === 'output-available' ? parseCreatedWrite(part.output) : null;
-  const rejection = part.state === 'output-available' ? parseRejection(part.output) : null;
+  const rejection = getFileToolRejection(part);
   const isActive = part.state === 'input-streaming' || part.state === 'input-available';
 
   if (isActive) {
@@ -60,7 +61,7 @@ export function WriteFileToolPart({ part }: WriteFileToolPartProps) {
       [t('chat.builtinTool.file.filename')]: createdWrite.filename,
       ...(createdWrite.size === undefined
         ? {}
-        : { [t('chat.builtinTool.file.size')]: formatFileSize(createdWrite.size) }),
+        : { [t('chat.builtinTool.file.size')]: formatFileToolSize(createdWrite.size) }),
     };
 
     return (
@@ -120,22 +121,4 @@ function parseCreatedWrite(output: unknown): CreatedWrite | null {
       ? output.size
       : undefined;
   return { filename, size };
-}
-
-function formatFileSize(size: number) {
-  if (size < 1000) return `${Math.round(size)} B`;
-  if (size < 1_000_000) return `${formatDecimal(size / 1000)} KB`;
-  return `${formatDecimal(size / 1_000_000)} MB`;
-}
-
-function formatDecimal(value: number) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
-/** Persisted tool output is untrusted JSON; anything else renders generically. */
-function parseRejection(output: unknown): string | null {
-  if (!isRecord(output) || output.status !== 'error' || typeof output.message !== 'string') {
-    return null;
-  }
-  return output.message;
 }

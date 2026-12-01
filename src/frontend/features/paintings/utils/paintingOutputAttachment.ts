@@ -2,9 +2,7 @@ import type { ComposerAttachmentReady } from '@/frontend/components/Composer/uti
 import type { FileEntryId } from '@/shared/data/types/file';
 import { imageMediaTypeFromExtension } from '@/shared/utils/imageFileTypes';
 
-// Mirrors the draft shape produced by useResolvedPaintingFiles for inputs; the
-// fileEntryId lets usePaintingGeneration reference the stored file instead of
-// copying it into the managed directory again.
+// Reuse the stored file by ID when starting another generation.
 export function createPaintingOutputAttachmentDraft(output: {
   fileEntryId: FileEntryId;
   uri: string;

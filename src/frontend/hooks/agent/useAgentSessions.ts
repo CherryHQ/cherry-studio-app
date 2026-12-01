@@ -1,6 +1,6 @@
 import type { InfiniteData } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 
 import { queryKeys, useInfiniteQuery, useMutation, useQuery } from '@/frontend/data';
 import {
@@ -15,44 +15,12 @@ import type {
 } from '@/shared/data/api/schemas/agentSessions';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 
-export type AgentSessionsOptions = {
+export type LatestAgentSessionOptions = {
   agentId?: string;
-};
-
-export type LatestAgentSessionOptions = AgentSessionsOptions & {
   enabled?: boolean;
 };
 
-export type AgentSessionsViewModel = {
-  error?: Error;
-  hasMore: boolean;
-  isLoadingInitial: boolean;
-  isLoadingMore: boolean;
-  loadMore: () => Promise<void>;
-  sessions: readonly AgentSessionEntity[];
-};
-
 type AgentSessionListData = InfiniteData<CursorPaginationResponse<AgentSessionEntity>>;
-
-const defaultPageSize = 50;
-
-export function useAgentSessions(options: AgentSessionsOptions = {}): AgentSessionsViewModel {
-  const query = useInfiniteQuery('/agent-sessions', {
-    limit: defaultPageSize,
-    query: { agentId: options.agentId },
-  });
-
-  const sessions = useMemo(() => query.pages.flatMap((page) => page.items), [query.pages]);
-
-  return {
-    error: query.error,
-    hasMore: query.hasNext,
-    isLoadingInitial: query.isLoading,
-    isLoadingMore: query.isLoadingMore,
-    loadMore: query.loadNext,
-    sessions,
-  };
-}
 
 export function useAgentSession(sessionId: string | undefined) {
   return useQuery('/agent-sessions/:id', {
