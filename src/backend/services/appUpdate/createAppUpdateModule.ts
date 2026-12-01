@@ -13,7 +13,12 @@ import type {
 } from '@/shared/contracts/appUpdate';
 
 import { getNativeAppStoreUpdate, getNativeAppUpdate } from '../../../../modules/app-update';
-import { type ApkReleaseSource, assertApkRelease, checkApkRelease } from './apkRelease';
+import {
+  type ApkReleaseSource,
+  apkRetryAfterDeadline,
+  assertApkRelease,
+  checkApkReleaseWithSource,
+} from './apkRelease';
 import { checkAppStoreRelease } from './appStoreRelease';
 import { resolveAppUpdateChannel } from './appUpdateChannel';
 import { createApkDownload } from './createApkDownload';
@@ -24,6 +29,15 @@ import { parseReleaseVersion } from './releaseVersion';
 import { runningUpdate } from './runningUpdate';
 
 const CHECK_FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
+
+function apkCheckCooldown(error: unknown, now: number) {
+  const retryAfterUntil = apkRetryAfterDeadline(error, now);
+  return {
+    error,
+    retryAt: retryAfterUntil ?? now + CHECK_FAILURE_COOLDOWN_MS,
+    hasServerDeadline: retryAfterUntil !== undefined,
+  };
+}
 
 export function createAppUpdateModule(dependencies: {
   getRegion(): Promise<NetworkRegion | null>;
@@ -47,7 +61,7 @@ export function createAppUpdateModule(dependencies: {
     }
   }
   let installation: ReturnType<AppUpdateModule['install']> | undefined;
-  const failedChecks = new Map<ApkReleaseSource, { error: unknown; retryAt: number }>();
+  const failedChecks = new Map<ApkReleaseSource, ReturnType<typeof apkCheckCooldown>>();
 
   function requireApk() {
     if (lifetime.signal.aborted || channel !== 'apk')
@@ -63,24 +77,46 @@ export function createAppUpdateModule(dependencies: {
     source: ApkReleaseSource,
     signal?: AbortSignal,
     force = false,
-  ): Promise<AppUpdateResult> {
-    signal?.throwIfAborted();
-    const failedCheck = force ? undefined : failedChecks.get(source);
-    if (failedCheck && Date.now() < failedCheck.retryAt) throw failedCheck.error;
-    try {
-      const result = await checkApkRelease(currentVersion, source, signal);
-      failedChecks.delete(source);
-      return result;
-    } catch (error) {
-      if (
-        !signal?.aborted &&
-        !lifetime.signal.aborted &&
-        !(isHttpError(error) && error.kind === 'cancelled')
-      ) {
-        failedChecks.set(source, { error, retryAt: Date.now() + CHECK_FAILURE_COOLDOWN_MS });
-      }
-      throw error;
-    }
+  ) {
+    return checkApkReleaseWithSource(
+      currentVersion,
+      source,
+      signal,
+      async (mirror, fetchRelease) => {
+        const failedCheck = failedChecks.get(mirror);
+        if (
+          failedCheck &&
+          (!force || failedCheck.hasServerDeadline) &&
+          Date.now() < failedCheck.retryAt
+        ) {
+          throw failedCheck.error;
+        }
+        try {
+          const release = await fetchRelease();
+          signal?.throwIfAborted();
+          if (failedChecks.get(mirror) === failedCheck) failedChecks.delete(mirror);
+          return release;
+        } catch (error) {
+          if (
+            !signal?.aborted &&
+            !lifetime.signal.aborted &&
+            !(isHttpError(error) && error.kind === 'cancelled')
+          ) {
+            const now = Date.now();
+            const cooldown = apkCheckCooldown(error, now);
+            const latestFailure = failedChecks.get(mirror);
+            if (
+              !latestFailure?.hasServerDeadline ||
+              latestFailure.retryAt <= now ||
+              (cooldown.hasServerDeadline && cooldown.retryAt > latestFailure.retryAt)
+            ) {
+              failedChecks.set(mirror, cooldown);
+            }
+          }
+          throw error;
+        }
+      },
+    );
   }
 
   return {
@@ -101,7 +137,7 @@ export function createAppUpdateModule(dependencies: {
         const region = await dependencies.getRegion();
         signal?.throwIfAborted();
         if (lifetime.signal.aborted) return { status: 'unavailable', reason: 'unsupported' };
-        const result = await checkApk(
+        const { result } = await checkApk(
           currentVersion,
           region === 'GLOBAL' ? 'github' : 'gitcode',
           signal,
@@ -118,7 +154,7 @@ export function createAppUpdateModule(dependencies: {
         try {
           let result: AppUpdateResult;
           if (store === 'oppo') {
-            const release = await checkApk(
+            const { source, result: release } = await checkApk(
               currentVersion,
               'gitcode',
               linked.signal,
@@ -134,7 +170,7 @@ export function createAppUpdateModule(dependencies: {
                     currentVersion,
                     latestVersion: release.latestVersion,
                     notes: release.notes,
-                    notesSource: 'gitcode',
+                    notesSource: source,
                   }
                 : release;
           } else {
