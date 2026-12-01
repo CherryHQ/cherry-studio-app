@@ -452,7 +452,7 @@
   "chat.contextUsage.accessibilityLabel": "Bağlam kullanımı: {{percent}}. Ayrıntıları aç.",
   "chat.contextUsage.accessibilityUnavailable": "Bağlam kullanımı kullanılamıyor. Ayrıntıları aç.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Bağlam kullanımı: {{percent}}. Toplam kapasite: {{capacity}} token.",
+  "chat.contextUsage.summary": "Bağlam kullanımı: {{percent}}. Giriş sınırı: {{capacity}} token.",
   "chat.draft.greeting": "Bugün birlikte ne yaratmalıyız?",
   "chat.draft.noAvailableModel": "Kullanılabilir model yok",
   "chat.draft.noProviderTitle": "Bir sağlayıcı bağlayın",

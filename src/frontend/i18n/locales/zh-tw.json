@@ -449,7 +449,7 @@
   "chat.contextUsage.accessibilityLabel": "上下文用量：{{percent}}。開啟詳情。",
   "chat.contextUsage.accessibilityUnavailable": "上下文用量無法取得。開啟詳情。",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "上下文用量：{{percent}}。總容量：{{capacity}} token。",
+  "chat.contextUsage.summary": "上下文用量：{{percent}}。輸入上限：{{capacity}} token。",
   "chat.draft.greeting": "今天想一起做點什麼？",
   "chat.draft.noAvailableModel": "目前暫無可用模型",
   "chat.draft.noProviderTitle": "連接模型供應商",

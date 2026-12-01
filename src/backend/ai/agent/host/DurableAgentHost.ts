@@ -32,6 +32,7 @@ import {
   AgentUserAnswersSchema,
   validateUserAnswers,
   type AgentApprovalView,
+  type AgentContextUsage,
   type AgentErrorView,
   type AgentEvent,
   type AgentInputPart,
@@ -1110,8 +1111,11 @@ export class DurableAgentHost implements AgentProtocol {
     });
   }
 
-  private contextUsages(sessionId: string) {
-    const usages = this.liveStates(sessionId).flatMap((state) => state.contextUsage ?? []);
+  private contextUsages(sessionId: string): AgentContextUsage[] {
+    const usages = this.liveStates(sessionId).flatMap(({ contextUsage, contextStatus }) => {
+      if (!contextUsage) return [];
+      return [contextStatus ? { ...contextUsage, contextStatus } : contextUsage];
+    });
     const stored = this.storedContextUsages.get(sessionId);
     if (stored && !usages.some((usage) => usage.messageId === stored.messageId))
       usages.push(stored);
@@ -2946,6 +2950,7 @@ export class DurableAgentHost implements AgentProtocol {
     } else if (event.type === 'context.updated') {
       state.contextStatus = event.status;
       this.publish(sessionId, event);
+      this.publishContextUsages(sessionId);
     } else if (event.type === 'context.usage.updated') {
       state.contextUsage = event.usage;
       this.publishContextUsages(sessionId);

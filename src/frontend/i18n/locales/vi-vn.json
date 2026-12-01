@@ -449,7 +449,7 @@
   "chat.contextUsage.accessibilityLabel": "Mức sử dụng ngữ cảnh: {{percent}}. Mở chi tiết.",
   "chat.contextUsage.accessibilityUnavailable": "Không có thông tin sử dụng ngữ cảnh. Mở chi tiết.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Mức sử dụng ngữ cảnh: {{percent}}. Tổng dung lượng: {{capacity}} token.",
+  "chat.contextUsage.summary": "Mức sử dụng ngữ cảnh: {{percent}}. Giới hạn đầu vào: {{capacity}} token.",
   "chat.draft.greeting": "Hôm nay chúng ta nên cùng nhau tạo ra điều gì?",
   "chat.draft.noAvailableModel": "Hiện không có mô hình nào khả dụng",
   "chat.draft.noProviderTitle": "Kết nối nhà cung cấp",

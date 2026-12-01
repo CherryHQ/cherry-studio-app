@@ -70,7 +70,7 @@ import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionMo
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
-import { deriveContextUsage } from './utils/contextUsage';
+import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
@@ -468,7 +468,7 @@ function TextChatInput({
     selectedModelItem.model.providerId === contextUsage.providerId &&
     selectedModelItem.model.modelId === contextUsage.providerModelId
       ? deriveContextUsage(
-          selectedModelItem.model.contextWindow,
+          resolveContextInputBudget(selectedModelItem.model),
           contextUsage.tokens,
           contextUsage.estimated,
         )
@@ -696,6 +696,7 @@ function TextChatInput({
                 contextUsage={compatibleUsage}
                 contextUsageSessionId={sessionId}
                 contextUsageMessageId={contextUsage?.messageId}
+                contextStatus={contextUsage?.contextStatus}
                 onCompactContext={
                   sessionId && contextUsage?.canCompact && !editing
                     ? () => controls.compactContext(contextUsage.messageId)

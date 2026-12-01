@@ -455,7 +455,7 @@
   "chat.contextUsage.accessibilityLabel": "Utilizarea contextului: {{percent}}. Deschide detaliile.",
   "chat.contextUsage.accessibilityUnavailable": "Utilizarea contextului nu este disponibilă. Deschide detaliile.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Utilizarea contextului: {{percent}}. Capacitate totală: {{capacity}} de tokenuri.",
+  "chat.contextUsage.summary": "Utilizarea contextului: {{percent}}. Limită de intrare: {{capacity}} de tokenuri.",
   "chat.draft.greeting": "Ce ar trebui să creăm împreună astăzi?",
   "chat.draft.noAvailableModel": "Nu există modele disponibile",
   "chat.draft.noProviderTitle": "Conectați un furnizor",

@@ -455,7 +455,7 @@
   "chat.contextUsage.accessibilityLabel": "Utilização do contexto: {{percent}}. Abrir detalhes.",
   "chat.contextUsage.accessibilityUnavailable": "Utilização do contexto indisponível. Abrir detalhes.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Utilização do contexto: {{percent}}. Capacidade total: {{capacity}} tokens.",
+  "chat.contextUsage.summary": "Utilização do contexto: {{percent}}. Limite de entrada: {{capacity}} tokens.",
   "chat.draft.greeting": "O que devemos criar em conjunto hoje?",
   "chat.draft.noAvailableModel": "Não existem modelos disponíveis",
   "chat.draft.noProviderTitle": "Ligar um fornecedor",

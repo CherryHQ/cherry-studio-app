@@ -14,6 +14,7 @@ import {
 } from '@/frontend/components/Composer';
 import { hasComposerSendableContent } from '@/frontend/components/Composer/utils/composerAttachments';
 import { usePreference } from '@/frontend/data/hooks';
+import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
 import { DictationCancelAction } from '../../voice/DictationCancelAction';
@@ -38,6 +39,7 @@ type ChatInputSurfaceProps = {
   contextUsage?: ContextUsage;
   contextUsageSessionId?: string;
   contextUsageMessageId?: string;
+  contextStatus?: AgentSessionSnapshot['contextStatus'];
   onCompactContext?: () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
   compactDisabled?: boolean;
   leadingAction?: ReactNode;
@@ -95,6 +97,7 @@ function ChatInputLayout({
   contextUsage,
   contextUsageSessionId,
   contextUsageMessageId,
+  contextStatus,
   onCompactContext,
   compactDisabled,
   leadingAction,
@@ -128,6 +131,7 @@ function ChatInputLayout({
     <ContextUsageRing
       key={JSON.stringify([contextUsageSessionId, contextUsageMessageId])}
       usage={contextUsage}
+      contextStatus={contextStatus}
       onCompact={onCompactContext}
       compactDisabled={compactDisabled ?? streaming}
       testID={isEditing ? 'chat-context-usage-editing' : 'chat-context-usage-compact'}

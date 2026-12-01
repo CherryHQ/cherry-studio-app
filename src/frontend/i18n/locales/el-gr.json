@@ -452,7 +452,7 @@
   "chat.contextUsage.accessibilityLabel": "Χρήση συμφραζομένων: {{percent}}. Άνοιγμα λεπτομερειών.",
   "chat.contextUsage.accessibilityUnavailable": "Η χρήση συμφραζομένων δεν είναι διαθέσιμη. Άνοιγμα λεπτομερειών.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Χρήση περιβάλλοντος: {{percent}}. Συνολικό μέγεθος περιβάλλοντος: {{capacity}} tokens.",
+  "chat.contextUsage.summary": "Χρήση περιβάλλοντος: {{percent}}. Όριο εισόδου: {{capacity}} tokens.",
   "chat.draft.greeting": "Τι πρέπει να δημιουργήσουμε μαζί σήμερα;",
   "chat.draft.noAvailableModel": "Δεν υπάρχουν διαθέσιμα μοντέλα",
   "chat.draft.noProviderTitle": "Σύνδεση παρόχου",

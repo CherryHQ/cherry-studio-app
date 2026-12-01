@@ -1,3 +1,4 @@
+import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   AnchoredInfoPopover,
   Button,
@@ -7,11 +8,11 @@ import {
 } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type ViewInstance } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { AgentProtocolError } from '@/shared/contracts/agent';
+import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUsage';
 import { ContextUsageProgress } from './ContextUsageProgress';
@@ -21,40 +22,35 @@ type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
 export function ContextUsageRing({
   usage,
   testID,
+  contextStatus,
   onCompact,
   compactDisabled,
 }: {
   usage: ContextUsage;
   testID: string;
+  contextStatus?: AgentSessionSnapshot['contextStatus'];
   onCompact?: CompactContext;
   compactDisabled?: boolean;
 }) {
-  const { arcRatio, severity, ratio } = usage;
+  const { ratio } = usage;
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const percent =
     ratio === undefined
       ? t('chat.messageUsage.unavailable')
       : formatContextUsagePercent(ratio, language, usage.estimated);
+  const usageLabel =
+    ratio === undefined
+      ? t('chat.contextUsage.accessibilityUnavailable')
+      : t('chat.contextUsage.accessibilityLabel', { percent });
+  const failure = contextStatus === 'compaction-failed' ? t('chat.compaction.failed') : undefined;
   const targetRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<InfoPopoverAnchor>();
   const close = useCallback(() => setAnchor(undefined), []);
-  const [track, normal, warning, error] = useThemeColor([
-    'muted-foreground',
-    'foreground',
-    'warning',
-    'error',
-  ]);
-  const circumference = 2 * Math.PI * 7.5;
-  const color = severity === 'warning' ? warning : severity === 'error' ? error : normal;
   return (
     <View collapsable={false} ref={targetRef}>
       <Composer.Action
-        accessibilityLabel={
-          ratio === undefined
-            ? t('chat.contextUsage.accessibilityUnavailable')
-            : t('chat.contextUsage.accessibilityLabel', { percent })
-        }
+        accessibilityLabel={failure ? `${failure}\n${usageLabel}` : usageLabel}
         className="bg-transparent"
         onPress={() => {
           const target = targetRef.current;
@@ -64,40 +60,21 @@ export function ContextUsageRing({
         }}
         testID={testID}
       >
-        <Svg width={18} height={18} viewBox="0 0 20 20">
-          <Circle
-            cx={10}
-            cy={10}
-            r={7.5}
-            stroke={track}
-            strokeWidth={2}
-            fill="none"
-            opacity={0.28}
-          />
-          {arcRatio !== undefined ? (
-            <Circle
-              cx={10}
-              cy={10}
-              r={7.5}
-              stroke={color}
-              strokeWidth={2}
-              fill="none"
-              strokeLinecap="round"
-              strokeDasharray={`${circumference} ${circumference}`}
-              strokeDashoffset={circumference * (1 - arcRatio)}
-              rotation={-90}
-              origin="10, 10"
-            />
-          ) : null}
-        </Svg>
+        {failure ? (
+          <CircleAlertIcon accessible={false} size={18} className="text-error" />
+        ) : (
+          <ContextUsageArc usage={usage} />
+        )}
       </Composer.Action>
       <AnchoredInfoPopover
         anchor={anchor}
+        caption={failure}
         footer={
           onCompact ? (
             <ContextCompactionButton
               onCompact={onCompact}
-              disabled={compactDisabled}
+              disabled={compactDisabled || contextStatus === 'compacting'}
+              label={t(failure ? 'common.retry' : 'chat.compaction.action')}
               onDone={close}
             />
           ) : undefined
@@ -112,18 +89,52 @@ export function ContextUsageRing({
         width={272}
       >
         <ContextUsageProgress usage={usage} />
+        {failure ? <Text className="text-xs text-error">{failure}</Text> : null}
       </AnchoredInfoPopover>
     </View>
+  );
+}
+
+function ContextUsageArc({ usage: { arcRatio, severity } }: { usage: ContextUsage }) {
+  const [track, normal, warning, error] = useThemeColor([
+    'muted-foreground',
+    'foreground',
+    'warning',
+    'error',
+  ]);
+  const circumference = 2 * Math.PI * 7.5;
+  const color = severity === 'warning' ? warning : severity === 'error' ? error : normal;
+  return (
+    <Svg width={18} height={18} viewBox="0 0 20 20">
+      <Circle cx={10} cy={10} r={7.5} stroke={track} strokeWidth={2} fill="none" opacity={0.28} />
+      {arcRatio !== undefined ? (
+        <Circle
+          cx={10}
+          cy={10}
+          r={7.5}
+          stroke={color}
+          strokeWidth={2}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={circumference * (1 - arcRatio)}
+          rotation={-90}
+          origin="10, 10"
+        />
+      ) : null}
+    </Svg>
   );
 }
 
 function ContextCompactionButton({
   onCompact,
   disabled,
+  label,
   onDone,
 }: {
   onCompact: CompactContext;
   disabled?: boolean;
+  label: string;
   onDone: () => void;
 }) {
   const { t } = useTranslation();
@@ -164,7 +175,7 @@ function ContextCompactionButton({
       testID="chat-compact-context"
       variant="secondary"
     >
-      <Button.Label>{t('chat.compaction.action')}</Button.Label>
+      <Button.Label>{label}</Button.Label>
     </Button>
   );
 }

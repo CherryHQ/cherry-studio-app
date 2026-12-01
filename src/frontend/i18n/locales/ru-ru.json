@@ -458,7 +458,7 @@
   "chat.contextUsage.accessibilityLabel": "Использование контекста: {{percent}}. Открыть подробности.",
   "chat.contextUsage.accessibilityUnavailable": "Использование контекста недоступно. Открыть подробности.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Использование контекста: {{percent}}. Общий объём: {{capacity}} токенов.",
+  "chat.contextUsage.summary": "Использование контекста: {{percent}}. Лимит ввода: {{capacity}} токенов.",
   "chat.draft.greeting": "Что нам сегодня вместе создать?",
   "chat.draft.noAvailableModel": "Нет доступных моделей",
   "chat.draft.noProviderTitle": "Подключите провайдера",
