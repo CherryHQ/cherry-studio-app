@@ -26,6 +26,7 @@ import {
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 
 import { ChatInputAccessories, ChatInputSurface } from '../components/ChatInput';
 import { toAgentInputParts } from '../components/ChatInput/utils/agentInputParts';
@@ -109,17 +110,14 @@ export function RemoteComposer({
       : selectedWorkspace;
   const workspaceId =
     boundWorkspace?.kind === 'registered' ? boundWorkspace.id : snapshot.workspaceId;
-  useEffect(() => {
-    if (
-      snapshot.workspaceKind !== 'system' &&
-      workspaceId &&
-      !visibleWorkspace &&
-      workspaces.hasNextPage &&
-      !workspaces.isFetchingNextPage &&
-      !workspaces.isError
-    )
-      void workspaces.fetchNextPage();
-  }, [workspaceId, snapshot.workspaceKind, visibleWorkspace, workspaces]);
+  useAutoLoadNextPage({
+    needsMore: snapshot.workspaceKind !== 'system' && Boolean(workspaceId) && !visibleWorkspace,
+    hasNextPage: workspaces.hasNextPage,
+    isFetching: workspaces.isFetchingNextPage,
+    hasError: workspaces.isError,
+    progress: workspaces.data,
+    fetchNextPage: workspaces.fetchNextPage,
+  });
   const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
   const modelIdentity = (boundTarget ? stagedModel : selectedModel) ?? agent?.modelIdentity;
   const modelName =
