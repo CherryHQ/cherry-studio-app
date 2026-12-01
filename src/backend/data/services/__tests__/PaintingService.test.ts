@@ -270,17 +270,30 @@ describe('PaintingService integration', () => {
 
     await service.deleteBoard('board-gone');
 
-    expect(sqlite.prepare('SELECT id FROM painting').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'a-output' }]);
     await expect(service.deleteBoard('board-gone')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('renames a board and remembers its focused painting, rejecting blank titles', async () => {
-    insertPainting(sqlite, 'painting-a', 'a0', 1, undefined, 'board-1');
+    insertPainting(sqlite, 'painting-a', 'a0', 100, undefined, 'board-1');
+    touchBoard(sqlite, 'board-1', 100);
 
-    await expect(
-      service.updateBoard('board-1', { focusPaintingId: 'painting-a', title: '  Sunset cat  ' }),
-    ).resolves.toMatchObject({ focusPaintingId: 'painting-a', id: 'board-1', title: 'Sunset cat' });
+    const focused = await service.updateBoard('board-1', { focusPaintingId: 'painting-a' });
+    expect(focused).toMatchObject({ focusPaintingId: 'painting-a', id: 'board-1' });
+    expect(new Date(focused.updatedAt).getTime()).toBe(100);
+
+    const renamed = await service.updateBoard('board-1', {
+      focusPaintingId: 'painting-a',
+      title: '  Sunset cat  ',
+    });
+    expect(renamed).toMatchObject({
+      focusPaintingId: 'painting-a',
+      id: 'board-1',
+      title: 'Sunset cat',
+    });
+    expect(new Date(renamed.updatedAt).getTime()).toBeGreaterThan(100);
+
     await expect(service.updateBoard('board-1', { title: '   ' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
@@ -296,7 +309,7 @@ describe('PaintingService integration', () => {
 
     await service.delete('painting-delete');
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 0 });
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'delete-output' }]);
   });
 
@@ -313,7 +326,7 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany(['painting-a', 'painting-b', 'painting-a']);
 
-    expect(sqlite.prepare('SELECT id FROM painting').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
     expect(readPaintingFiles(sqlite, 'painting-kept')).toEqual({
       input: [],
       output: ['kept-output'],
@@ -341,31 +354,97 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany([]);
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting').get()).toEqual({ count: 1 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 1 });
   });
 
-  it('reuses an interrupted receipt: keeps its id, swaps inputs, moves it to the head', async () => {
+  it('reuses an interrupted receipt: keeps its id, swaps inputs and recipe, moves it to the head', async () => {
     insertPainting(sqlite, 'painting-retry', 'a5', 1, { input: ['stale-input'], output: [] });
+    sqlite.prepare(`UPDATE creation SET status = 'failed' WHERE id = 'painting-retry'`).run();
     insertFile(sqlite, 'fresh-input', 2);
 
     const retried = await service.resetForRetryTx(database, 'painting-retry', {
+      annotations: { generalDraft: 'Whole', items: [{ id: 1, text: 'Pin', x: 0.2, y: 0.3 }] },
       inputFileIds: ['fresh-input' as FileEntryId],
+      kind: 'image',
+      mode: 'edit',
       modelId: 'model-2',
+      params: { aspectRatio: '16:9' },
       prompt: 'retry prompt',
       providerId: 'provider',
     });
 
     expect(retried).toMatchObject({
+      annotations: { generalDraft: 'Whole', items: [{ id: 1, text: 'Pin', x: 0.2, y: 0.3 }] },
       files: { input: ['fresh-input'], output: [] },
       id: 'painting-retry',
+      kind: 'image',
+      mode: 'edit',
       modelId: 'provider::model-2',
       orderKey: 'Zz',
+      params: { aspectRatio: '16:9' },
       prompt: 'retry prompt',
+      status: null,
     });
     expect(readPaintingFiles(sqlite, 'painting-retry')).toEqual({
       input: ['fresh-input'],
       output: [],
     });
+  });
+
+  it('persists creation recipes, output status, and terminal failure statuses', async () => {
+    insertFile(sqlite, 'frame-1', 1);
+    const { insertWithOrderKey } = jest.requireMock('../utils/orderKey') as {
+      insertWithOrderKey: jest.Mock;
+    };
+    insertWithOrderKey.mockImplementationOnce(async (_tx, _table, values) => ({
+      id: 'created-1',
+      orderKey: 'a0',
+      createdAt: 10,
+      updatedAt: 10,
+      ...values,
+    }));
+    sqlite
+      .prepare(
+        `INSERT INTO creation_board (id, title, created_at, updated_at) VALUES ('b1', 'Board', 10, 10)`,
+      )
+      .run();
+    const created = await service.createTx(database, {
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      boardId: 'b1',
+      kind: 'video',
+      mode: 'generate',
+      modelId: 'model-v1',
+      params: { duration: '5s' },
+      prompt: 'Animate',
+      providerId: 'provider',
+      slots: { firstFrame: 'frame-1' },
+    });
+    expect(created).toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: [], output: [], slots: { firstFrame: 'frame-1' } },
+      kind: 'video',
+      mode: 'generate',
+      params: { duration: '5s' },
+      status: null,
+    });
+
+    insertPainting(sqlite, 'painting-empty', 'a0', 10, { input: [], output: [] }, 'board-term');
+    await service.markTerminalStatus('painting-empty', 'failed');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'failed' });
+
+    await service.markTerminalStatus('painting-empty', 'canceled');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'canceled' });
+
+    insertFile(sqlite, 'out-term', 11);
+    await expect(
+      service.replaceOutputs('painting-empty', ['out-term' as FileEntryId]),
+    ).resolves.toMatchObject({
+      status: 'succeeded',
+    });
+    await service.markTerminalStatus('painting-empty', 'failed');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'succeeded' });
+
+    await expect(service.markTerminalStatus('missing-id', 'failed')).resolves.toBeUndefined();
   });
 
   it('refuses to reuse a receipt that already holds outputs', async () => {
@@ -407,13 +486,13 @@ function insertPainting(
 ) {
   database
     .prepare(
-      `INSERT OR IGNORE INTO painting_board (id, title, created_at, updated_at)
+      `INSERT OR IGNORE INTO creation_board (id, title, created_at, updated_at)
        VALUES (?, 'Board', ?, ?)`,
     )
     .run(boardId, timestamp, timestamp);
   database
     .prepare(
-      `INSERT INTO painting
+      `INSERT INTO creation
        (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at, files)
        VALUES (?, ?, 'provider', 'provider::model', 'prompt', ?, ?, ?, ?)`,
     )
@@ -421,12 +500,12 @@ function insertPainting(
 }
 
 function touchBoard(database: DatabaseSync, id: string, updatedAt: number) {
-  database.prepare('UPDATE painting_board SET updated_at = ? WHERE id = ?').run(updatedAt, id);
+  database.prepare('UPDATE creation_board SET updated_at = ? WHERE id = ?').run(updatedAt, id);
 }
 
 function boardIds(database: DatabaseSync) {
   return (
-    database.prepare('SELECT id FROM painting_board ORDER BY id').all() as { id: string }[]
+    database.prepare('SELECT id FROM creation_board ORDER BY id').all() as { id: string }[]
   ).map((row) => row.id);
 }
 
@@ -435,7 +514,7 @@ function boardIds(database: DatabaseSync) {
  * rather than whatever the service hands back.
  */
 function readPaintingFiles(database: DatabaseSync, id: string): PaintingFiles | undefined {
-  const row = database.prepare('SELECT files FROM painting WHERE id = ?').get(id) as
+  const row = database.prepare('SELECT files FROM creation WHERE id = ?').get(id) as
     | { files: string }
     | undefined;
   return row ? (JSON.parse(row.files) as PaintingFiles) : undefined;

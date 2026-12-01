@@ -41,15 +41,24 @@ const outputFileId = '00000000-0000-4000-8000-000000000002' as FileEntryId;
 
 function painting(id: string, outputs: FileEntryId[] = []): Painting {
   return {
+    annotations: null,
     boardId: 'board-1',
     brief: null,
+    canvasW: null,
+    canvasX: null,
+    canvasY: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     files: { input: [inputFileId], output: outputs },
+    groupId: null,
     id,
+    kind: 'image',
+    mode: 'generate',
     modelId,
     orderKey: id,
+    params: {},
     prompt: 'draw',
     providerId: 'openai',
+    status: outputs.length > 0 ? 'succeeded' : null,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -92,6 +101,7 @@ function createDependencies(): PaintingGenerateJobDependencies & {
     },
     paintings: {
       getById: jest.fn(async (id) => painting(id)),
+      markTerminalStatus: jest.fn(async () => undefined),
       replaceOutputs: jest.fn(async () => painting('painting-1', [outputFileId])),
     },
     storage: {
@@ -281,6 +291,7 @@ describe('createPaintingGenerateJobHandler', () => {
       error: { message: 'fetch failed', retryable: true, params: { failure } },
     });
     expect(dependencies.storage.createInternalEntry).not.toHaveBeenCalled();
+    expect(dependencies.paintings.markTerminalStatus).toHaveBeenCalledWith('painting-1', 'failed');
   });
 
   it('fails when the provider returns no image', async () => {
@@ -358,6 +369,10 @@ describe('createPaintingGenerateJobHandler', () => {
     );
     expect(dependencies.ai.generateImage).not.toHaveBeenCalled();
     expect(dependencies.screenAwake.acquire).not.toHaveBeenCalled();
+    expect(dependencies.paintings.markTerminalStatus).toHaveBeenCalledWith(
+      'painting-1',
+      'canceled',
+    );
   });
 
   describe('background activity session', () => {

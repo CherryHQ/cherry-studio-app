@@ -85,6 +85,7 @@ export type PaintingGenerateJobDependencies = {
   ai: PaintingAi;
   paintings: {
     getById(id: string): Promise<Painting>;
+    markTerminalStatus?(id: string, status: 'failed' | 'canceled'): Promise<void>;
     replaceOutputs(
       id: string,
       outputFileIds: readonly FileEntryId[],
@@ -252,6 +253,13 @@ export function createPaintingGenerateJobHandler(
           ctx.signal.aborted && !(ctx.signal.reason instanceof KeepAliveInterruptionError)
             ? 'cancelled'
             : 'failed';
+        const terminalStatus = phase === 'cancelled' ? 'canceled' : 'failed';
+        await paintings.markTerminalStatus?.(paintingId, terminalStatus).catch((markError) =>
+          logger.warn('Failed to persist terminal creation status', markError as Error, {
+            paintingId,
+            terminalStatus,
+          }),
+        );
         await session?.finish(
           paintingActivityProps(translate, phase, modelName, prompt, startedAtEpochMs),
         );

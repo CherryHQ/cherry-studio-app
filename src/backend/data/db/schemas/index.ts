@@ -6,13 +6,13 @@ import { agentSkillTable } from './agentSkill';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
 import { appStateTable } from './appState';
+import { creationTable } from './creation';
+import { creationBoardTable } from './creationBoard';
 import { desktopConnectionTable } from './desktopConnection';
 import { fileEntryTable } from './file';
 import { fileFolderTable, libraryFileTable } from './fileLibrary';
 import { jobTable } from './job';
 import { mcpServerTable } from './mcpServer';
-import { paintingTable } from './painting';
-import { paintingBoardTable } from './paintingBoard';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
@@ -29,8 +29,8 @@ export * from './desktopConnection';
 export { createOrderedUuid, monotonicUpdateTimestamp } from './_columnHelpers';
 export * from './job';
 export * from './mcpServer';
-export * from './painting';
-export * from './paintingBoard';
+export * from './creation';
+export * from './creationBoard';
 export * from './pluginAuthorization';
 export * from './userModel';
 export * from './userProvider';
@@ -63,8 +63,8 @@ export const schema = {
   jobTable,
   mcpServerTable,
   pluginAuthorizationTable,
-  paintingTable,
-  paintingBoardTable,
+  creationTable,
+  creationBoardTable,
   preferenceTable,
   userModelTable,
   userProviderTable,

@@ -11,15 +11,24 @@ import {
 
 function painting(id: string, input: string[], output: string[]): Painting {
   return {
+    annotations: null,
     boardId: 'board',
     brief: null,
+    canvasW: null,
+    canvasX: null,
+    canvasY: null,
     createdAt: '2026-10-15T00:00:00.000Z',
     files: { input, output },
+    groupId: null,
     id,
+    kind: 'image',
+    mode: 'generate',
     modelId: null,
     orderKey: id,
+    params: {},
     prompt: id,
     providerId: 'provider',
+    status: output.length > 0 ? 'succeeded' : null,
     updatedAt: '2026-10-15T00:00:00.000Z',
   };
 }
