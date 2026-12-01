@@ -76,13 +76,13 @@ describe('StartupRouteReadyReporter', () => {
     jest.restoreAllMocks();
   });
 
-  test('reports the default chat route two frames after its root layout', () => {
+  test('reports the default chat route on the next frame after its root layout', () => {
     const reportContentReady = jest.fn();
     mockSegments = ['(drawer)', '(content)', '(main)', '(chat)'];
     const reporter = renderReporter(reportContentReady);
 
     reporter.layout();
-    act(() => frames.shift()?.());
+    expect(reportContentReady).not.toHaveBeenCalled();
     act(() => frames.shift()?.());
 
     expect(reportContentReady).toHaveBeenCalledTimes(1);
@@ -106,7 +106,6 @@ describe('StartupRouteReadyReporter', () => {
 
       mockSegments = ['onboarding'];
       reporter.rerender();
-      act(() => frames.shift()?.());
       expect(ready).not.toHaveBeenCalled();
       act(() => frames.shift()?.());
       expect(ready).toHaveBeenCalledTimes(1);
@@ -126,18 +125,16 @@ describe('StartupRouteReadyReporter', () => {
     mockEligibility.mockReturnValue('existing');
     reporter.rerender();
     act(() => frames.shift()?.());
-    act(() => frames.shift()?.());
     expect(ready).toHaveBeenCalledTimes(1);
     reporter.unmount();
   });
 
-  test('reports a deep-linked route two frames after its root layout', () => {
+  test('reports a deep-linked route on the next frame after its root layout', () => {
     const reportContentReady = jest.fn();
     mockSegments = ['(drawer)', 'settings', 'appearance'];
     const reporter = renderReporter(reportContentReady);
 
     reporter.layout();
-    act(() => frames.shift()?.());
     expect(reportContentReady).not.toHaveBeenCalled();
 
     act(() => frames.shift()?.());
@@ -154,7 +151,6 @@ describe('StartupRouteReadyReporter', () => {
     mockSegments = ['sessions'];
     reporter.rerender();
     act(() => frames.shift()?.());
-    act(() => frames.shift()?.());
 
     expect(reportContentReady).toHaveBeenCalledTimes(1);
     reporter.unmount();
@@ -170,7 +166,6 @@ describe('StartupRouteReadyReporter', () => {
 
     mockSegments = ['(drawer)', '(content)', '(main)', '(chat)', 'remote'];
     reporter.rerender();
-    act(() => frames.shift()?.());
     act(() => frames.shift()?.());
     expect(reportContentReady).toHaveBeenCalledTimes(1);
     reporter.unmount();

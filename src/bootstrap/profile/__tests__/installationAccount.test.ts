@@ -406,3 +406,39 @@ test.each([
     ).rejects.toThrow();
   },
 );
+
+test('caches missing SecureStore registration in MMKV and re-enables lookup after preparePortal binds it', async () => {
+  const mmkvData = new Map<string, string>();
+  const mmkvModule = jest.requireMock<{ createMMKV: () => unknown }>('react-native-mmkv');
+  const secureStoreModule = jest.requireMock<{
+    getItem: (key: string, opts?: unknown) => string | null;
+  }>('expo-secure-store');
+  const mmkvSpy = jest.spyOn(mmkvModule, 'createMMKV').mockImplementation(() => ({
+    getString: (key: string) => mmkvData.get(key),
+    set: (key: string, value: string) => mmkvData.set(key, value),
+  }));
+  const getItemSpy = jest.spyOn(secureStoreModule, 'getItem');
+
+  try {
+    // Cold start with no registration reads SecureStore once and caches 'absent' in MMKV.
+    launch();
+    expect(getItemSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent launches skip SecureStore synchronously while MMKV records 'absent'.
+    getItemSpy.mockClear();
+    const runtime = launch();
+    expect(getItemSpy).not.toHaveBeenCalled();
+
+    // Binding via preparePortal updates the MMKV state so subsequent launches read SecureStore again.
+    await runtime.preparePortal();
+    getItemSpy.mockClear();
+    launch();
+    expect(getItemSpy).toHaveBeenCalledTimes(1);
+    expect(mockCreatePortal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ issuer: 'https://auth.cn.test' }),
+    );
+  } finally {
+    getItemSpy.mockRestore();
+    mmkvSpy.mockRestore();
+  }
+});

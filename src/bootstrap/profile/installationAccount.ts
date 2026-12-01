@@ -48,16 +48,24 @@ function createAccount(): AccountRuntime {
     origin && redirectUri
       ? `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`
       : undefined;
+  const registrationStateKey = bindingKey ? `registration-state:${bindingKey}` : undefined;
   const expectedIssuer =
     active.identity && 'issuer' in active.identity ? active.identity.issuer : undefined;
   let config: CloudLoginConfig | undefined;
-  if (bindingKey && redirectUri) {
+  if (
+    bindingKey &&
+    redirectUri &&
+    (!registrationStateKey || store.getString?.(registrationStateKey) !== 'absent')
+  ) {
     try {
       const saved = SecureStore.getItem(bindingKey, STORAGE_OPTIONS);
       if (saved) {
         const registration = parseCloudLogin(JSON.parse(saved), redirectUri);
         if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
           config = registration;
+        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
+      } else if (registrationStateKey) {
+        store.set?.(registrationStateKey, 'absent');
       }
     } catch {
       loggerService
@@ -82,6 +90,7 @@ function createAccount(): AccountRuntime {
       // Persist before beginSignIn saves PKCE and before handing control to the system browser.
       if (!portal || JSON.stringify(next) !== JSON.stringify(config)) {
         SecureStore.setItem(bindingKey, JSON.stringify(next), STORAGE_OPTIONS);
+        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
         portal = createRegionalPortal(next);
         config = next;
       }
