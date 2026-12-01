@@ -97,6 +97,7 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockSsh,
 }));
 jest.mock('expo-router', () => ({
+  useFocusEffect: jest.fn(),
   useRouter: () => ({ setParams: mockNoop }),
   useLocalSearchParams: () => ({}),
   useIsFocused: () => true,
@@ -126,6 +127,10 @@ jest.mock('@/frontend/hooks/ssh', () => ({
   sshErrorLabel: () => 'ssh.error.connection',
 }));
 jest.mock('@/frontend/components/Composer', () => ({
+  useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
+  useComposerDraftModelHandoff: jest.requireActual(
+    '@/frontend/components/Composer/hooks/useComposerDraftModelHandoff',
+  ).useComposerDraftModelHandoff,
   ComposerAttachments: () => null,
   useComposerActions: () => ({ setDraft: mockNoop }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
@@ -193,9 +198,7 @@ jest.mock('../hooks/useChatInputMcpPrompts', () => ({ useChatInputMcpPrompts: ()
 jest.mock('../hooks/useChatInputReasoningEfforts', () => ({
   useChatInputReasoningEfforts: () => [],
 }));
-jest.mock('../hooks/useChatInputReasoningEffortSelection', () => ({
-  useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
-}));
+
 jest.mock('../hooks/useChatInputModelPicker', () => ({
   useChatInputModelPicker: (props: typeof mockPickerApi) => {
     mockPickerApi = props;

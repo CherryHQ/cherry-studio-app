@@ -1,6 +1,7 @@
-import type { ConversationInput } from '@/frontend/appShell/conversation/remote';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
 import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+
+import type { ConversationInput } from './remoteContracts';
 
 export async function restoreRemoteInput(
   input: ConversationInput,

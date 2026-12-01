@@ -30,3 +30,6 @@ export {
   useRemoteDraftPersistence,
   writeRemoteDraftModel,
 } from './useRemoteDraftPersistence';
+export { restoreRemoteInput } from './restoreRemoteInput';
+export { useRemoteDraftPromotion } from './useRemoteDraftPromotion';
+export { useRemoteDraftAttachmentRecovery } from './useRemoteDraftAttachmentRecovery';

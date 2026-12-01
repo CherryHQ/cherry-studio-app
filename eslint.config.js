@@ -447,18 +447,9 @@ const pageUseEffectMessage =
 
 // Existing direct React effect references are capped per file. Reduce the cap with removals.
 const legacyPageUseEffectLimits = {
-  'src/frontend/features/chat/components/ChatInput/ChatInput.tsx': 2,
   'src/frontend/features/chat/components/ChatInput/components/ChatInputPromptSheet.tsx': 2,
   'src/frontend/features/chat/components/ChatInput/components/ChatInputSsh.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/hooks/useChatInputReasoningEffortSelection.ts': 1,
-  'src/frontend/features/chat/components/ChatRouteResolver/ChatRouteResolver.tsx': 1,
-  'src/frontend/features/chat/components/ChatWorkspace/ChatWorkspace.tsx': 1,
   'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx': 4,
-  'src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx': 1,
-  'src/frontend/features/chat/components/ConversationMessageContent.tsx': 1,
-  'src/frontend/features/chat/remote/RemoteComposer.tsx': 2,
-  'src/frontend/features/chat/runtime/ChatProvider.tsx': 1,
-  'src/frontend/features/chat/runtime/useLocalConversation.ts': 1,
   'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 3,
   'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
 };
