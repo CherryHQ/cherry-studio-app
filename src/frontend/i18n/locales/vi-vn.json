@@ -2245,6 +2245,8 @@
   "settings.notifications.completion.settingsFailed": "Không thể mở cài đặt hệ thống.",
   "settings.notifications.completion.systemSettings": "Mở cài đặt hệ thống",
   "settings.notifications.completion.title": "Thông báo khi trả lời hoàn tất",
+  "settings.notifications.continuedProcessing.description": "Cho phép iOS tiếp tục tạo câu trả lời và hình ảnh khi bạn rời ứng dụng. Tắt tùy chọn này sẽ kết thúc các tác vụ chạy nền do iOS quản lý.",
+  "settings.notifications.continuedProcessing.title": "Tiếp tục tác vụ trong nền",
   "settings.notifications.liveActivity.description": "Khi iOS không cung cấp thẻ tiến độ, Cherry sẽ hiển thị thẻ trên Màn hình khóa và Dynamic Island. iOS quản lý thẻ hệ thống và các tác vụ nền.",
   "settings.notifications.liveActivity.saveFailed": "Không thể lưu cài đặt thẻ tiến độ. Vui lòng thử lại.",
   "settings.notifications.liveActivity.title": "Thẻ tiến độ Cherry",

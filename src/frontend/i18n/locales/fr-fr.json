@@ -2289,6 +2289,8 @@
   "settings.notifications.completion.settingsFailed": "Impossible d'ouvrir les réglages système.",
   "settings.notifications.completion.systemSettings": "Ouvrir les réglages système",
   "settings.notifications.completion.title": "Notifications de fin de réponse",
+  "settings.notifications.continuedProcessing.description": "Autorise iOS à poursuivre la génération de réponses et d’images lorsque vous quittez l’app. La désactivation met fin aux tâches en arrière-plan gérées par iOS.",
+  "settings.notifications.continuedProcessing.title": "Poursuivre les tâches en arrière-plan",
   "settings.notifications.liveActivity.description": "Lorsque iOS ne fournit pas de carte de progression, Cherry en affiche une sur l’écran verrouillé et dans la Dynamic Island. iOS gère ses propres cartes et les tâches en arrière-plan.",
   "settings.notifications.liveActivity.saveFailed": "Impossible d’enregistrer le réglage des cartes de progression. Réessayez.",
   "settings.notifications.liveActivity.title": "Cartes de progression Cherry",

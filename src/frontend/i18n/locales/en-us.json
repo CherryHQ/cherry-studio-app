@@ -2267,6 +2267,8 @@
   "settings.notifications.completion.settingsFailed": "Could not open system settings.",
   "settings.notifications.completion.systemSettings": "Open system settings",
   "settings.notifications.completion.title": "Reply completion notifications",
+  "settings.notifications.continuedProcessing.description": "Let iOS keep generating replies and images after you leave the app. Turning this off ends the background tasks managed by iOS.",
+  "settings.notifications.continuedProcessing.title": "Continue tasks in the background",
   "settings.notifications.liveActivity.description": "Show a Cherry card on the Lock Screen and Dynamic Island when iOS does not provide a progress card. iOS manages its own cards and background tasks.",
   "settings.notifications.liveActivity.saveFailed": "Couldn’t save the progress card setting. Try again.",
   "settings.notifications.liveActivity.title": "Cherry progress cards",

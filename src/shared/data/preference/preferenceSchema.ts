@@ -93,6 +93,8 @@ export interface PreferenceSchema {
   'app.background_run_guidance.seen': boolean;
   /** Device-local audio opt-in; null means unseen, and only explicit confirmation stores true. */
   'app.background_audio.consent': boolean | null;
+  /** Allows iOS to continue explicitly started tasks on this device. */
+  'app.ios_continued_processing.enabled': boolean;
 
   /** iOS presentation only; unfinished conversation execution is always protected. */
   'chat.background_reply.enabled': boolean;
@@ -164,6 +166,7 @@ export const PreferenceDefaults = {
 
   'app.background_run_guidance.seen': false,
   'app.background_audio.consent': null,
+  'app.ios_continued_processing.enabled': true,
 
   'chat.background_reply.enabled': true,
   'chat.completion_notifications.enabled': true,
@@ -241,6 +244,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'app.background_run_guidance.seen',
   'app.feedback.shake_enabled',
   'app.feedback.shake_hint_decision',
+  'app.ios_continued_processing.enabled',
   'app.keep_screen_on.enabled',
   'app.onboarding.status',
   'app.privacy.data_collection.enabled',
