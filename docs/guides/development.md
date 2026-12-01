@@ -158,6 +158,21 @@ ordering, cancellation, rearming, pressed feedback, and accessibility activation
 acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
 `patchReapplication.test.ts` guard installation and both published entry paths.
 
+### LegendList User-Drag Scroll Cancellation Patch
+
+`patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
+in-flight non-initial imperative scrolls when `onScrollBeginDrag` fires, resolving
+`pendingScrollResolve` so awaiting callers do not leak. Without it, a `scrollToEnd()` queued just
+before the user starts dragging during streaming fires mid-drag and pulls the viewport back to the
+bottom. The patch changes only all four published `./react-native` JavaScript entry paths
+(`react-native.mjs`, `react-native.js`, `react-native.web.mjs`, `react-native.web.js`); it does not
+change native inputs.
+
+Remove it when upstream cancels queued and in-flight imperative scrolls on user drag and the real
+component regression in `legendListDragCancel.test.tsx` passes without the patch.
+`legendListDragCancelPatch.test.ts` and `patchReapplication.test.ts` guard installation and all
+published entry paths.
+
 ### Android Offline Model Storage Patch
 
 `patches/expo-modules-core@58.0.29.patch` includes `noBackupFilesDir` in Expo's canonical internal
