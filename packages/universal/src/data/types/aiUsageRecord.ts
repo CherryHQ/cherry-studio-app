@@ -7,7 +7,7 @@
 
 import * as z from 'zod';
 
-import { CURRENCY, objectValues } from './model';
+import { CURRENCY, type Currency, objectValues } from './model';
 
 const FiniteNonnegativeNumberSchema = z.number().nonnegative().refine(Number.isFinite);
 const FinitePositiveIntegerSchema = z.number().int().positive().refine(Number.isSafeInteger);
@@ -99,6 +99,31 @@ export type AiUsageRecordModality = z.infer<typeof AiUsageRecordModalitySchema>;
 
 export const AiUsageRecordSourceTypeSchema = z.enum(['assistant', 'agent', 'mini-app']);
 export type AiUsageRecordSourceType = z.infer<typeof AiUsageRecordSourceTypeSchema>;
+
+export interface AiUsageSourceSnapshot {
+  type: AiUsageRecordSourceType;
+  id: string;
+  name: string | null;
+  icon: string | null;
+}
+
+export interface AiUsageMessageRef {
+  kind: AiUsageRecordMessageKind;
+  id: string;
+}
+
+export interface AiUsageCaptureContext {
+  providerId: string;
+  providerName: string | null;
+  modelId: string;
+  modelName: string | null;
+  pricingSnapshot: AiUsagePricingSnapshot | null;
+  trustProviderReportedCost: boolean;
+  reportedCostCurrency: Currency | null;
+  credentialReceipt: ServingCredentialReceipt;
+  source: AiUsageSourceSnapshot | null;
+  messageRef: AiUsageMessageRef | null;
+}
 
 export const AiUsageRecordEntrySchema = z.strictObject({
   id: z.uuidv7(),

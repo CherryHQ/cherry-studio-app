@@ -21,7 +21,6 @@ export {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
-  isMoreModuleId,
   isRootNavPathname,
   isUnpinnedModuleRoot,
   type MainNavigatorHandler,

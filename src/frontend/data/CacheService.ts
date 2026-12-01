@@ -16,7 +16,7 @@
  * `getCasual`, `DefaultUseCache`, ...) as a deliberate exception to the local
  * acronym/constant naming rules — same precedent as `DefaultPreferences` in
  * the preference domain — so desktop call sites and schema entries port
- * mechanically. Mobile-only additions (e.g. `KvStorage`) follow the local
+ * mechanically. Mobile-only additions (e.g. `CacheStorage`) follow the local
  * rules.
  *
  * Tiers:
@@ -49,6 +49,7 @@ import type {
   UseCacheKey,
 } from '@/shared/data/cache/cacheSchemas';
 import { DefaultPersistCache } from '@/shared/data/cache/cacheSchemas';
+import { adaptCacheStorage, type CacheStorage } from '@/shared/data/cache/cacheStorage';
 import type {
   CacheEntry,
   CacheEntryDetail,
@@ -60,39 +61,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 
 const logger = loggerService.withContext('CacheService');
 
-interface KvStorage {
-  delete(key: string): void;
-  getAllKeys(): string[];
-  getString(key: string): string | undefined;
-  set(key: string, value: string): void;
-}
-
-function createMmkvStorage(): KvStorage {
-  const mmkv = createMMKV({ id: profileScopedName('cherry-cache-persist') });
-  return {
-    delete: (key) => {
-      mmkv.remove(key);
-    },
-    getAllKeys: () => mmkv.getAllKeys(),
-    getString: (key) => mmkv.getString(key),
-    set: (key, value) => mmkv.set(key, value),
-  };
-}
-
-/** Map-backed storage for isolated CacheService tests. */
-export function createInMemoryKvStorage(): KvStorage {
-  const values = new Map<string, string>();
-  return {
-    delete: (key) => {
-      values.delete(key);
-    },
-    getAllKeys: () => [...values.keys()],
-    getString: (key) => values.get(key),
-    set: (key, value) => {
-      values.set(key, value);
-    },
-  };
-}
+export { createInMemoryCacheStorage as createInMemoryKvStorage } from '@/shared/data/cache/cacheStorage';
 
 export class CacheService {
   // Two-tier cache system
@@ -106,9 +75,13 @@ export class CacheService {
   private subscribers = new Map<string, Set<CacheSubscriber>>();
 
   // Persist tier backing store (one entry per schema key, JSON-encoded)
-  private readonly storage: KvStorage;
+  private readonly storage: CacheStorage;
 
-  constructor(storage: KvStorage = createMmkvStorage()) {
+  constructor(
+    storage: CacheStorage = adaptCacheStorage(
+      createMMKV({ id: profileScopedName('cherry-cache-persist') }),
+    ),
+  ) {
     this.storage = storage;
     this.loadPersistCache();
   }

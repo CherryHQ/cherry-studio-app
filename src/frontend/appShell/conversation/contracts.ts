@@ -274,7 +274,6 @@ export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
   subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
-  readSession?(ref: ConversationRef, signal: AbortSignal): Promise<ConversationSummary>;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

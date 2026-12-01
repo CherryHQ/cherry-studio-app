@@ -6,9 +6,9 @@ import type { ResolvedProviderApiKey } from '@/backend/data/services/ProviderSer
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 
-import { providerToAiSdkConfig, resolveProviderAiSdkConfig } from '../providerConfig';
+import { resolveProviderAiSdkConfig } from '../providerConfig';
 
-describe('providerToAiSdkConfig', () => {
+describe('resolved SDK configuration', () => {
   it.each(['dashscope', 'qwencloud'])(
     'derives the %s image origin from a full chat endpoint override',
     async (presetProviderId) => {
@@ -23,7 +23,7 @@ describe('providerToAiSdkConfig', () => {
           },
         },
       });
-      const config = await providerToAiSdkConfig(
+      const { config } = await resolveProviderAiSdkConfig(
         provider,
         {
           ...createModel(provider.id, 'qwen-image-2.0'),
@@ -63,7 +63,7 @@ describe('providerToAiSdkConfig', () => {
       settings: { extraHeaders: { 'X-Provider': 'custom' } },
     });
     const fetch = jest.fn(async () => new Response());
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       {
         ...createModel(provider.id, 'qwen-image-2.0'),
@@ -77,7 +77,7 @@ describe('providerToAiSdkConfig', () => {
       fetch,
       headers: { 'X-Provider': 'custom' },
     });
-    const chat = await providerToAiSdkConfig(
+    const { config: chat } = await resolveProviderAiSdkConfig(
       provider,
       {
         ...createModel(provider.id, 'qwen3.8-max'),
@@ -103,7 +103,7 @@ describe('providerToAiSdkConfig', () => {
       defaultChatEndpoint: input.defaultChatEndpoint ?? undefined,
       endpointConfigs: input.endpointConfigs ?? undefined,
     });
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       {
         ...createModel(provider.id, 'grok-imagine-image-2.0'),
@@ -124,7 +124,7 @@ describe('providerToAiSdkConfig', () => {
         [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://example.com/gateway#' },
       },
     });
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'custom-model'),
       createRuntime(),
@@ -160,7 +160,7 @@ describe('providerToAiSdkConfig', () => {
         });
         const model = { ...createModel(id, 'test-model'), endpointTypes: [endpointType] };
 
-        const config = await providerToAiSdkConfig(provider, model, createRuntime(), {
+        const { config } = await resolveProviderAiSdkConfig(provider, model, createRuntime(), {
           sessionId: 'probe-session',
         });
 
@@ -198,10 +198,10 @@ describe('providerToAiSdkConfig', () => {
       ...createModel(provider.id, 'hy-image-v3'),
       capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
     };
-    const config = await providerToAiSdkConfig(provider, image, createRuntime());
+    const { config } = await resolveProviderAiSdkConfig(provider, image, createRuntime());
     expect(config.providerId).toBe('tokenhub');
     expect(config.providerSettings.baseURL).toBe('https://tokenhub.tencentmaas.com/v1');
-    const chatConfig = await providerToAiSdkConfig(
+    const { config: chatConfig } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'hy4-preview'),
       createRuntime(),
@@ -222,7 +222,7 @@ describe('providerToAiSdkConfig', () => {
     });
     const model = createModel(provider.id, 'custom-model');
 
-    const config = await providerToAiSdkConfig(provider, model, createRuntime());
+    const { config } = await resolveProviderAiSdkConfig(provider, model, createRuntime());
 
     expect(config.providerId).toBe('openai-compatible');
     expect(config.providerSettings.fetch).toBeUndefined();
@@ -240,7 +240,7 @@ describe('providerToAiSdkConfig', () => {
       id: 'custom-openai',
     });
 
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'custom-model'),
       createRuntime(),
@@ -262,7 +262,7 @@ describe('providerToAiSdkConfig', () => {
       },
     });
 
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'zai-org/GLM-5'),
       createRuntime(),
@@ -288,7 +288,7 @@ describe('providerToAiSdkConfig', () => {
       endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION],
     };
 
-    const config = await providerToAiSdkConfig(provider, model, createRuntime());
+    const { config } = await resolveProviderAiSdkConfig(provider, model, createRuntime());
 
     expect(config.providerId).toBe('silicon');
   });
@@ -315,12 +315,12 @@ describe('providerToAiSdkConfig', () => {
       },
     });
 
-    const radeonConfig = await providerToAiSdkConfig(
+    const { config: radeonConfig } = await resolveProviderAiSdkConfig(
       radeonProvider,
       createModel(radeonProvider.id, 'DeepSeek-V4-Flash'),
       createRuntime(),
     );
-    const openAIConfig = await providerToAiSdkConfig(
+    const { config: openAIConfig } = await resolveProviderAiSdkConfig(
       openAIProvider,
       createModel(openAIProvider.id, 'gpt-4o'),
       createRuntime(),
@@ -574,7 +574,7 @@ describe('providerToAiSdkConfig', () => {
       presetProviderId: 'aihubmix',
     });
 
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'gpt-5.4'),
       createRuntime(),
@@ -609,7 +609,7 @@ describe('providerToAiSdkConfig', () => {
       presetProviderId: 'dmxapi',
     });
 
-    const config = await providerToAiSdkConfig(
+    const { config } = await resolveProviderAiSdkConfig(
       provider,
       createModel(provider.id, 'gemini-2.5-pro'),
       createRuntime({ value: 'sk-test', apiKeySelection: { attribution: 'unknown' } }),

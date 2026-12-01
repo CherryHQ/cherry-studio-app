@@ -1,11 +1,11 @@
 import { DEFAULT_IMAGE_REQUEST_TIMEOUT_MS, DEFAULT_TIMEOUT } from '../../../constants';
 import type { ImageGenerationSubmitInput, ImageGenerationTransport } from '../imageGenerationModel';
 import {
-  createAbortError,
+  createImageRequestDeadline,
   isDataUrl,
   isTerminalHttpStatus,
   uint8ToBase64,
-  waitWithSignal,
+  pollImageTask,
 } from '../transportUtils';
 
 /**
@@ -131,7 +131,7 @@ class ModelscopeTransport implements ImageGenerationTransport {
     return result.output_images ?? [];
   }
 
-  private async pollTaskResult(
+  private pollTaskResult(
     taskId: string,
     options?: {
       interval?: number;
@@ -140,19 +140,11 @@ class ModelscopeTransport implements ImageGenerationTransport {
       signal?: AbortSignal;
     },
   ): Promise<ModelscopeTaskResult> {
-    const { interval, maxAttempts = 120, signal } = options || {};
-    const maxTransientRetries = 10;
-    let attempts = 0;
-    let transientRetries = 0;
-    const startTime = Date.now();
-
-    while (attempts < maxAttempts) {
-      if (signal?.aborted) {
-        throw createAbortError('Task polling aborted');
-      }
-
-      try {
-        const result = await this.request<ModelscopeTaskResult>(
+    const polling = options || {};
+    return pollImageTask(
+      polling,
+      (signal) =>
+        this.request<ModelscopeTaskResult>(
           `/v1/tasks/${encodeURIComponent(taskId)}`,
           'GET',
           undefined,
@@ -161,43 +153,18 @@ class ModelscopeTransport implements ImageGenerationTransport {
             signal,
             extraHeaders: { 'X-ModelScope-Task-Type': 'image_generation' },
           },
-        );
-        transientRetries = 0;
-
-        if (result.task_status === 'SUCCEED') return result;
+        ),
+      (result) => {
+        if (result.task_status === 'SUCCEED') return true;
         if (result.task_status === 'FAILED') {
           throw new ModelscopeTaskFailedError(result.message || 'Task failed');
         }
-      } catch (error) {
-        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
-          throw createAbortError('Task polling aborted');
-        }
-        // Terminal failure or a 4xx (bar 429) poll response ends the loop;
-        // 5xx / 429 fall through to transient retry.
-        if (error instanceof ModelscopeTaskFailedError) {
-          throw error;
-        }
-        if (error instanceof ModelscopeApiError && isTerminalHttpStatus(error.statusCode)) {
-          throw error;
-        }
-
-        transientRetries++;
-        if (transientRetries >= maxTransientRetries) {
-          throw error instanceof Error ? error : new Error(String(error));
-        }
-        const elapsedTime = Date.now() - startTime;
-        const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-        await waitWithSignal(pollDelay, signal);
-        continue;
-      }
-
-      const elapsedTime = Date.now() - startTime;
-      const pollDelay = interval ?? (elapsedTime < 60000 ? 3000 : 10000);
-      await waitWithSignal(pollDelay, signal);
-      attempts++;
-    }
-
-    throw new Error('Task polling timeout');
+        return false;
+      },
+      (error) =>
+        error instanceof ModelscopeTaskFailedError ||
+        (error instanceof ModelscopeApiError && isTerminalHttpStatus(error.statusCode)),
+    );
   }
 
   private async request<T>(
@@ -207,21 +174,7 @@ class ModelscopeTransport implements ImageGenerationTransport {
     options: { timeout?: number; signal?: AbortSignal; extraHeaders?: Record<string, string> },
   ): Promise<T> {
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
-    const externalSignal = options.signal;
-    const controller = new AbortController();
-    let externallyAborted = false;
-
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
-    const onExternalAbort = () => {
-      externallyAborted = true;
-      controller.abort();
-    };
-    if (externalSignal?.aborted) {
-      externallyAborted = true;
-      controller.abort();
-    } else {
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-    }
+    const deadline = createImageRequestDeadline(options.signal, timeout, 'ModelScope');
 
     const fetchOptions: RequestInit = {
       method,
@@ -230,34 +183,16 @@ class ModelscopeTransport implements ImageGenerationTransport {
         ...(method === 'POST' && { 'Content-Type': 'application/json' }),
         ...options.extraHeaders,
       },
-      signal: controller.signal,
+      signal: deadline.signal,
     };
     if (method === 'POST' && body !== undefined) {
       fetchOptions.body = JSON.stringify(body);
     }
 
-    try {
-      const response = await fetch(`${this.baseURL}${path}`, fetchOptions);
-      if (!response.ok) {
-        const errorText = (await response.text().catch(() => '')).slice(0, 500);
-        throw new ModelscopeApiError(
-          `ModelScope API error: ${response.status} - ${errorText}`,
-          response.status,
-        );
-      }
-      return (await response.json()) as T;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        if (externallyAborted) throw createAbortError('ModelScope API request aborted');
-        throw new Error(`ModelScope API request timeout after ${timeout / 1000}s`, {
-          cause: error,
-        });
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeoutId);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    }
+    return deadline.readJson<T>(
+      () => fetch(`${this.baseURL}${path}`, fetchOptions),
+      ModelscopeApiError,
+    );
   }
 }
 

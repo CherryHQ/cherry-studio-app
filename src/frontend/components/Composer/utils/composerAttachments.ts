@@ -2,9 +2,7 @@ import { File } from 'expo-file-system';
 
 import type { FileUploadSelection } from '@/frontend/hooks/file';
 import type { ResolvedFile } from '@/shared/contracts/file';
-import { type FileEntryId, fileEntryUrl } from '@/shared/data/types/file';
-import type { CherryMessagePart } from '@/shared/data/types/message';
-import { withCherryMeta } from '@/shared/data/types/uiParts';
+import type { FileEntryId } from '@/shared/data/types/file';
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
 import { imageMediaTypeFromExtension, isImageFileExtension } from '@/shared/utils/imageFileTypes';
@@ -254,36 +252,6 @@ export function getPhotoAttachmentId(photoId: string) {
 
 export function getFileAttachmentId(uri: string) {
   return `file:${uri}`;
-}
-
-export function createComposerMessageParts(
-  text: string,
-  attachments: readonly ComposerAttachmentDraft[],
-): CherryMessagePart[] {
-  const trimmedText = text.trim();
-  const parts: CherryMessagePart[] = trimmedText
-    ? ([{ type: 'text', text: trimmedText }] as CherryMessagePart[])
-    : [];
-
-  for (const attachment of attachments) {
-    // Imported attachments persist the entry-id sentinel URL, never a sandbox
-    // path; un-imported ones keep their transient picker URI for send-time import.
-    const filePart = {
-      type: 'file',
-      filename: attachment.name,
-      mediaType: attachment.mediaType,
-      url: isComposerAttachmentReady(attachment)
-        ? fileEntryUrl(attachment.fileEntryId)
-        : attachment.uri,
-    } as Extract<CherryMessagePart, { type: 'file' }>;
-    parts.push(
-      isComposerAttachmentReady(attachment)
-        ? withCherryMeta(filePart, { fileEntryId: attachment.fileEntryId })
-        : filePart,
-    );
-  }
-
-  return parts;
 }
 
 export function isComposerAttachmentReady(

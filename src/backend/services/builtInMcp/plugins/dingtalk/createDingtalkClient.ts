@@ -1,5 +1,6 @@
 import type { ListToolsResult } from '@modelcontextprotocol/client';
 
+import { raceAbort } from '@/backend/utils/raceAbort';
 import { PluginError } from '@/shared/contracts/plugins';
 
 import type { PluginCredential } from '../../authorization/pluginCredential';
@@ -196,7 +197,7 @@ export async function createDingtalkClient(context: PluginClientContext): Promis
         discovering = undefined;
       });
       try {
-        const result = await waitForCaller(discovering, signal);
+        const result = await raceAbort(discovering, signal);
         signal.throwIfAborted();
         return result;
       } catch (error) {
@@ -256,16 +257,4 @@ export async function createDingtalkClient(context: PluginClientContext): Promis
       return closing;
     },
   };
-}
-
-function waitForCaller<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new PluginError('cancelled', 'Dingtalk discovery cancelled.'));
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }

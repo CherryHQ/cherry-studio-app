@@ -136,36 +136,6 @@ export function useQuery<TPath extends ApiPath>(
   };
 }
 
-export function usePrefetch() {
-  const dataApi = useApiClient();
-  const queryClient = useQueryClient();
-
-  return useCallback(
-    <TPath extends ApiPath>(
-      path: TPath,
-      options?: ParamsOption<TPath, 'GET'> & {
-        query?: QueryParamsForPath<TPath, 'GET'>;
-        staleTime?: number;
-      },
-    ) => {
-      const resolvedPath = resolveTemplate(
-        path,
-        options?.params as Record<string, string | number> | undefined,
-      );
-      const query = options?.query;
-      return queryClient.prefetchQuery({
-        queryFn: () =>
-          dataApi.get(resolvedPath as ConcreteApiPaths, {
-            query: query as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-          }) as Promise<ResponseForPath<TPath, 'GET'>>,
-        queryKey: buildQueryKey(resolvedPath, query),
-        staleTime: options?.staleTime,
-      });
-    },
-    [dataApi, queryClient],
-  );
-}
-
 export function useMutation<
   TPath extends ApiPath,
   TMethod extends MutationMethod,

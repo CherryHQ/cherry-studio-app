@@ -1049,8 +1049,7 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and
   `ambientMotion` (`pulseDuration`, `shimmerDuration`).
 
-Components pair curves and durations and name the pairing after the gesture rather than exporting
-a private curve, which is what `composer-motion.ts` does. This vocabulary covers package
+Components name curve and duration pairings after the gesture. This vocabulary covers package
 components; app-local easings remain outside it.
 
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color

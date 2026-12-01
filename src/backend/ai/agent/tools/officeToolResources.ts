@@ -185,3 +185,24 @@ export function officeFailure(message: string): RuntimeToolResult {
     },
   };
 }
+
+export function createdOfficeFileResult(entry: FileEntry, logs?: string): RuntimeToolResult {
+  return {
+    value: {
+      status: 'created',
+      fileEntryId: entry.id,
+      filename: entry.filename,
+      mediaType: entry.mediaType,
+      size: entry.size,
+      ...(logs ? { logs } : {}),
+    },
+    artifacts: [
+      {
+        ref: { kind: 'managed-file', fileEntryId: entry.id },
+        mediaType: entry.mediaType,
+        name: entry.filename,
+        kind: 'created',
+      },
+    ],
+  };
+}
