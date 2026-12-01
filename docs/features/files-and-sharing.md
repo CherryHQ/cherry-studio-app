@@ -18,8 +18,8 @@ exporting or sharing conversations as Markdown or stitched long PNG images.
 ## Verification Driver
 
 - Focused Jest suites:
-  - `pnpm test:app -- src/frontend/features/files/utils/__tests__/filePreviewBridge.test.ts --runInBand`
-  - `pnpm test:app -- src/frontend/features/sharing/utils/__tests__/stitchCapturedPngPages.test.ts --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/filePreview/__tests__/filePreviewBridge.test.ts --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/sharing/preview/utils/__tests__/stitchCapturedPngPages.test.ts --runInBand`
 - Device acceptance: `agent-device` walkthrough browsing `testID:file-library-list`, opening a
   document preview, and exporting a conversation without UI freeze.
 

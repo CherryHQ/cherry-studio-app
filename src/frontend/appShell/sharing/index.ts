@@ -10,3 +10,4 @@ export {
 export { useShareFile, useShareFiles } from './useShareFile';
 export { useExportConversation } from './useExportConversation';
 export { useShareRequest } from './useShareRequest';
+export { useShareSelectionTasks } from './useShareSelectionTasks';

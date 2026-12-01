@@ -32,7 +32,7 @@ caller-preserving sign-in/setup return flows.
 
 - Focused Jest suites:
   - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx --runInBand`
-  - `pnpm test:app -- src/frontend/features/search/__tests__/useAppSearchResults.test.ts --runInBand`
+  - `pnpm test:app -- src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts --runInBand`
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,
   verifying the avatar arc matches the remaining percentage on `testID:sidebar-plan-badge`, and returning via back gesture / Android
   hardware back.
