@@ -38,6 +38,12 @@
       "import": "./src/components/index.ts",
       "default": "./src/components/index.ts"
     },
+    "./shell": {
+      "types": "./src/shell.ts",
+      "react-native": "./src/shell.ts",
+      "import": "./src/shell.ts",
+      "default": "./src/shell.ts"
+    },
     "./background-activity": {
       "types": "./src/background-activity/index.ts",
       "react-native": "./src/background-activity/index.ts",

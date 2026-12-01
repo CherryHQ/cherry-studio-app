@@ -1,4 +1,5 @@
-import { Button, Dialog, MarkdownText, Spinner } from '@cherrystudio/ui/components';
+import { MarkdownText } from '@cherrystudio/ui/components';
+import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';

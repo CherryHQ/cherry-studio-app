@@ -4,7 +4,7 @@ import {
   OverlayNavigationProvider,
   Portal,
   Toast,
-} from '@cherrystudio/ui/components';
+} from '@cherrystudio/ui/shell';
 
 import '../frontend/styles/global.css';
 import '@/bootstrap/preboot/abortSignal';
@@ -30,19 +30,16 @@ import {
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
-import { BackupDialog, RestoreOutcomeNotice } from '@/frontend/appShell/backup';
 import { CloudAmdReturnBridge } from '@/frontend/appShell/cloud';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { headerScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
-import { McpInteractionDialog } from '@/frontend/appShell/mcp';
 import { getRootHeaderStyle, NavigationThemeProvider } from '@/frontend/appShell/navigation';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
 import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
 import { APP_SEARCH_TRANSITION_DURATION_MS } from '@/frontend/appShell/search';
 import { MarkdownClipboardFeedback } from '@/frontend/appShell/sharing';
-import { SshAuthenticationDialog } from '@/frontend/appShell/ssh';
 import {
   StartupChatInputMeasurement,
   StartupCoordinator,
@@ -110,10 +107,7 @@ function RootLayout() {
                                           </FeedbackHintProvider>
                                         </FeedbackCaptureProvider>
                                         <PrivacyConsentGate />
-                                        <RestoreOutcomeNotice />
-                                        <BackupDialog />
-                                        <McpInteractionDialog />
-                                        <SshAuthenticationDialog />
+                                        <PostSplashOverlays />
                                       </AppUpdateProvider>
                                     </RouteHeaderProvider>
                                   </BottomSheetProvider>
@@ -164,6 +158,48 @@ function BootstrapStartupCoordinator({ children }: PropsWithChildren) {
 function DeferredPostReadyTrigger() {
   const coverVisible = useStartupCoverVisible();
   return <AppBootstrapPostReady ready={!coverVisible} />;
+}
+
+type PostSplashOverlayComponents = {
+  BackupDialog: typeof import('@/frontend/appShell/backup').BackupDialog;
+  McpInteractionDialog: typeof import('@/frontend/appShell/mcp').McpInteractionDialog;
+  RestoreOutcomeNotice: typeof import('@/frontend/appShell/backup').RestoreOutcomeNotice;
+  SshAuthenticationDialog: typeof import('@/frontend/appShell/ssh').SshAuthenticationDialog;
+};
+
+let cachedPostSplashOverlays: PostSplashOverlayComponents | undefined;
+
+function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
+  if (!cachedPostSplashOverlays) {
+    /* eslint-disable @typescript-eslint/no-require-imports -- defer non-startup overlays past splash exit */
+    const backup =
+      require('@/frontend/appShell/backup') as typeof import('@/frontend/appShell/backup');
+    const mcp = require('@/frontend/appShell/mcp') as typeof import('@/frontend/appShell/mcp');
+    const ssh = require('@/frontend/appShell/ssh') as typeof import('@/frontend/appShell/ssh');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    cachedPostSplashOverlays = {
+      BackupDialog: backup.BackupDialog,
+      McpInteractionDialog: mcp.McpInteractionDialog,
+      RestoreOutcomeNotice: backup.RestoreOutcomeNotice,
+      SshAuthenticationDialog: ssh.SshAuthenticationDialog,
+    };
+  }
+  return cachedPostSplashOverlays;
+}
+
+function PostSplashOverlays() {
+  const coverVisible = useStartupCoverVisible();
+  if (coverVisible) return null;
+  const { BackupDialog, McpInteractionDialog, RestoreOutcomeNotice, SshAuthenticationDialog } =
+    getPostSplashOverlayComponents();
+  return (
+    <>
+      <RestoreOutcomeNotice />
+      <BackupDialog />
+      <McpInteractionDialog />
+      <SshAuthenticationDialog />
+    </>
+  );
 }
 
 function RootStack() {

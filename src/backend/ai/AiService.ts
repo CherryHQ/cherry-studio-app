@@ -1,8 +1,4 @@
-import {
-  generateImage as aiCoreGenerateImage,
-  type RuntimeProviderCallEvent,
-  type RuntimeProviderCallHandler,
-} from '@cherrystudio/ai-core';
+import type { RuntimeProviderCallEvent, RuntimeProviderCallHandler } from '@cherrystudio/ai-core';
 import {
   buildImageProviderOptions,
   isImageTransportDescriptorSupported,
@@ -260,6 +256,9 @@ export class AiService extends BaseService {
     const providerSettings = hasInputImages
       ? { ...sdkConfig.providerSettings, fetch: expoFetch }
       : sdkConfig.providerSettings;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
+    const { generateImage: aiCoreGenerateImage } =
+      require('@cherrystudio/ai-core') as typeof import('@cherrystudio/ai-core');
     const result = await aiCoreGenerateImage<AppProviderSettingsMap>(
       sdkConfig.providerId,
       providerSettings as never,

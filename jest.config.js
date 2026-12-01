@@ -83,6 +83,7 @@ module.exports = {
       '<rootDir>/node_modules/@earendil-works/pi-ai/dist/utils/$1.js',
     '^@cherrystudio/ui/background-activity/ios$':
       '<rootDir>/packages/ui/src/background-activity/background-activity.ios.tsx',
+    '^@cherrystudio/ui/icons/general$': '<rootDir>/packages/ui/src/icons-webp/general/index.ts',
     '^@cherrystudio/ui/icons/models$': '<rootDir>/packages/ui/src/icons-webp/models/index.ts',
     '^@cherrystudio/ui/icons/providers$': '<rootDir>/packages/ui/src/icons-webp/providers/index.ts',
     '^@cherrystudio/file-preview/core$':
