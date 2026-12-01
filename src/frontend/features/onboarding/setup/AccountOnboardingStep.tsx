@@ -1,5 +1,6 @@
 import { Button } from '@cherrystudio/ui/components';
-import { useEffect, useEffectEvent } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
@@ -14,12 +15,12 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
   const form = useAccountSignInForm({ isBusy: progress.isSaving, returnTo: '/onboarding' });
   const { isPrivate, isBusy: busy } = form;
   const restored = state.isSignedIn || state.isEnterprise;
-  const continueRestored = useEffectEvent(() => {
-    void progress.advance('completed');
-  });
-  useEffect(() => {
-    if (restored && progress.isFocused && !busy && !progress.saveFailed) continueRestored();
-  }, [restored, progress.isFocused, busy, progress.saveFailed]);
+  const { advance, saveFailed } = progress;
+  useFocusEffect(
+    useCallback(() => {
+      if (restored && !busy && !saveFailed) void advance('completed');
+    }, [advance, busy, restored, saveFailed]),
+  );
 
   const signIn = async () => {
     if (await form.signIn()) await progress.advance('completed');

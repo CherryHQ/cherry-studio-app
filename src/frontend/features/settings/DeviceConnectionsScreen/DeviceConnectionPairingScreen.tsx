@@ -2,27 +2,22 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
+import { usePendingDesktopInvitation } from '@/frontend/appShell/devicePairing';
+
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { desktopConnectionErrorMessage } from '../desktopConnectionError';
-import { useDesktopPairingInput } from './DesktopPairingProvider';
 import { useDesktopPairing } from './useDesktopPairing';
 import { usePairingNavigation } from './usePairingNavigation';
 
 export function DeviceConnectionPairingScreen() {
-  const { input: pendingInput, setInput } = useDesktopPairingInput();
-  const [input] = useState(pendingInput);
+  const input = usePendingDesktopInvitation();
   const { connection, error, progress, repairConnectionId } = useDesktopPairing(input);
   const { t } = useTranslation();
   const router = useRouter();
   const current = progress.at(-1);
-
-  useEffect(() => {
-    setInput(null);
-  }, [setInput]);
 
   const { baseRoute, cancel } = usePairingNavigation({
     connectionId: repairConnectionId,

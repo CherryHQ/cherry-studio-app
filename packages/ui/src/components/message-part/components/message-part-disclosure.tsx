@@ -38,46 +38,49 @@ export function MessagePartProcess({
 }: MessagePartProcessProps) {
   const [isOpen, setIsOpen] = useState(defaultExpanded);
   const isRunning = state === 'running';
-  const colorClassName = toneClassName[statusTone];
+  const colorClassName =
+    statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];
   const toggle = () => {
     onDisclosureToggle?.();
     setIsOpen((open) => !open);
   };
 
   return (
-    <View className={`gap-3 border-border-subtle border-b ${isOpen ? 'pb-4' : ''}`}>
+    <View className="gap-1">
       <MessagePartStatus
-        accessibilityLabel={statusText ? `${title}, ${statusText}` : title}
-        expanded={isOpen}
-        onPress={toggle}
-        testID={`${testID}-trigger`}
+        accessibilityLabel={
+          isRunning ? undefined : typeof statusText === 'string' ? `${title}, ${statusText}` : title
+        }
+        expanded={isRunning ? undefined : isOpen}
+        onPress={isRunning ? undefined : toggle}
+        testID={isRunning ? testID : `${testID}-trigger`}
       >
-        <View className="min-w-0 shrink flex-row items-center gap-1">
-          <View className="min-w-0 shrink">
-            {isRunning ? (
-              <ShimmerText className="text-sm" numberOfLines={1}>
-                {title}
-              </ShimmerText>
-            ) : (
-              <Text className={`${colorClassName} text-sm`} numberOfLines={1}>
-                {title}
-              </Text>
-            )}
-          </View>
-          <DisclosureChevron
-            expanded={isOpen}
-            className="size-3 shrink-0 text-foreground-tertiary"
-          />
-        </View>
+        <Text className={`min-w-0 shrink text-sm ${colorClassName}`} numberOfLines={1}>
+          {title}
+        </Text>
         {statusText ? (
-          <Text className={`ml-auto max-w-[50%] shrink-0 text-xs ${colorClassName}`}>
-            {statusText}
-          </Text>
+          <>
+            <Text accessible={false} className={`text-xs ${colorClassName}`}>
+              ·
+            </Text>
+            <Text className={`shrink-0 text-xs tabular-nums ${colorClassName}`} numberOfLines={1}>
+              {statusText}
+            </Text>
+          </>
+        ) : null}
+        {!isRunning ? (
+          <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         ) : null}
       </MessagePartStatus>
-      <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
-        <MessagePartStatusDensityScope density="compact">{children}</MessagePartStatusDensityScope>
-      </MessagePartCollapsible>
+      {isRunning ? (
+        <View className="gap-1">{children}</View>
+      ) : (
+        <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
+          <MessagePartStatusDensityScope density="compact">
+            {children}
+          </MessagePartStatusDensityScope>
+        </MessagePartCollapsible>
+      )}
     </View>
   );
 }
@@ -115,6 +118,8 @@ export function MessagePartReasoning({
 export function MessagePartToolGroup({
   children,
   expanded,
+  icon: Icon,
+  imageSource,
   onDisclosureToggle,
   onExpandedChange,
   state,
@@ -126,7 +131,8 @@ export function MessagePartToolGroup({
   const [localOpen, setLocalOpen] = useState(false);
   const isRunning = state === 'running';
   const isOpen = expanded ?? localOpen;
-  const colorClassName = toneClassName[statusTone];
+  const colorClassName =
+    statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];
   const statusAccessibilityText = typeof statusText === 'string' ? statusText : undefined;
   const hasStatusText =
     statusText !== undefined && statusText !== null && statusText !== false && statusText !== '';
@@ -146,6 +152,11 @@ export function MessagePartToolGroup({
         onPress={toggle}
         testID={`${testID}-trigger`}
       >
+        {imageSource ? (
+          <Image className="size-3.5 shrink-0" contentFit="contain" source={imageSource} />
+        ) : Icon ? (
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : null}
         <View className="min-w-0 shrink">
           {isRunning ? (
             <ShimmerText className="text-sm" numberOfLines={1}>
@@ -157,7 +168,7 @@ export function MessagePartToolGroup({
             </Text>
           )}
         </View>
-        <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-foreground-tertiary" />
+        <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         <View className="flex-1" />
         {hasStatusText ? (
           <Text

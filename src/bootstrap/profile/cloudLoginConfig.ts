@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { isHttpError } from '@/backend/services/http';
 import {
   configOrigin,
+  ConfigServiceHttpsEndpointSchema,
   NetworkRegionSchema,
   requestConfigServiceResolve,
 } from '@/backend/services/region';
@@ -13,28 +14,18 @@ export { configOrigin };
 // These scopes are always requested by Accounts Portal 0.2.1.
 export const sdkScopes = ['openid', 'profile', 'offline_access'];
 
-const endpoint = z
-  .url({ protocol: /^https$/ })
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return !url.username && !url.password && !url.search && !url.hash;
-    } catch {
-      return false;
-    }
-  })
-  .transform((value) => value.replace(/\/+$/, ''));
-
 const registration = z.object({
   schema_version: z.literal(1),
   requires_region_selection: z.literal(false),
   region: NetworkRegionSchema,
   endpoints: z.object({
-    issuer: endpoint,
-    portal_url: endpoint,
-    api_base_url: endpoint.optional(),
+    issuer: ConfigServiceHttpsEndpointSchema,
+    portal_url: ConfigServiceHttpsEndpointSchema,
+    api_base_url: ConfigServiceHttpsEndpointSchema.optional(),
     // Separate optional community-service metadata. Enterprise URLs cannot serve cloud tokens.
-    cloud_api_origin: endpoint.refine((value) => Boolean(configOrigin(value))).optional(),
+    cloud_api_origin: ConfigServiceHttpsEndpointSchema.refine((value) =>
+      Boolean(configOrigin(value)),
+    ).optional(),
   }),
   oidc_client_id: z.string().trim().min(1),
   redirect_uri: z.string(),
@@ -122,7 +113,7 @@ export async function resolvePublicCatalogOrigin(
       schema_version: z.literal(1),
       requires_region_selection: z.literal(false),
       region: NetworkRegionSchema,
-      endpoints: z.object({ cloud_api_origin: endpoint }),
+      endpoints: z.object({ cloud_api_origin: ConfigServiceHttpsEndpointSchema }),
     })
     .parse(data);
   const apiOrigin = configOrigin(registration.endpoints.cloud_api_origin);

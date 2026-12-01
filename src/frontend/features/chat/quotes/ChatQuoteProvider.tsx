@@ -2,16 +2,14 @@ import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/co
 import {
   type PropsWithChildren,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
-import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
+import { useComposerEvents, useComposerMeta } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { MessageSelectionActionProvider } from '@/frontend/components/Message';
 import { useNextFrame } from '@/frontend/hooks/useNextFrame';
@@ -46,7 +44,6 @@ export function ChatQuoteProvider({
 }>) {
   const { t } = useTranslation();
   const { inputRef } = useComposerMeta();
-  const { subscribeDraftEdits } = useComposerActions();
   const [quoteState] = useState(
     () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
   );
@@ -57,15 +54,8 @@ export function ChatQuoteProvider({
     text: string;
     caption: string;
   }>();
-  const mounted = useRef(true);
   const { schedule: scheduleFocusFrame } = useNextFrame();
-  useEffect(() => subscribeDraftEdits(() => setPreview(undefined)), [subscribeDraftEdits]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  useComposerEvents({ onDraftEdit: () => setPreview(undefined) });
   const clearQuote = useCallback(() => {
     if (!quoteState.get().isBusy) {
       setPreview(undefined);
@@ -92,7 +82,7 @@ export function ChatQuoteProvider({
       });
       // The native selection menu dismisses after this callback; focus once it has gone.
       scheduleFocusFrame(() => {
-        if (mounted.current && !quoteState.get().isBusy) {
+        if (!quoteState.get().isBusy) {
           inputRef.current?.focus();
           inputRef.current?.insertLink(createQuoteMentionLabel(text), `quote://${quote.id}`);
           inputRef.current?.insertText(' ');
@@ -125,7 +115,7 @@ export function ChatQuoteProvider({
   );
   const previewQuote = useCallback<ChatQuoteActions['previewQuote']>(
     ({ url, ...anchor }) => {
-      if (!mounted.current || quoteState.get().isBusy || !url.startsWith('quote://')) return;
+      if (quoteState.get().isBusy || !url.startsWith('quote://')) return;
       const quote = quoteState
         .get()
         .fields.quotes?.find((item) => item.id === url.slice('quote://'.length));

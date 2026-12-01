@@ -1,13 +1,6 @@
-import {
-  queryOptions,
-  useQueries,
-  useQueryClient,
-  useQuery as useTanStackQuery,
-} from '@tanstack/react-query';
-import { Image as ExpoImage } from 'expo-image';
+import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
 import {
   queryKeys,
   useBackendModule,
@@ -22,14 +15,6 @@ import { type PaintingBoardCoverContent, paintingBoardCover } from './paintingBo
 import { usePaintingJobs } from './usePaintingJobs';
 
 const boardPageSize = 20;
-
-export type ResolvedPaintingAttachment = ComposerAttachmentReady;
-
-export type ResolvedPaintingFiles = {
-  inputs: ResolvedPaintingAttachment[];
-  outputAspectRatio?: number;
-  outputs: ResolvedPaintingAttachment[];
-};
 
 export function usePaintingBoards() {
   const query = useInfiniteQuery('/painting-boards', { limit: boardPageSize });
@@ -122,7 +107,6 @@ export function useDeletePaintings() {
       for (const id of uniqueIds) {
         // Drop rather than invalidate: refetching a deleted painting would throw.
         queryClient.removeQueries({ queryKey: queryKeys.paintings.detail(id) });
-        queryClient.removeQueries({ queryKey: queryKeys.paintings.imageAspectRatios(id) });
         queryClient.removeQueries({ queryKey: queryKeys.paintings.resolvedFiles(id) });
       }
     },
@@ -135,52 +119,6 @@ export function usePainting(id: string | undefined) {
     enabled: Boolean(id),
     params: { id: id ?? '' },
   });
-}
-
-export function useResolvedPaintingFiles(painting: Painting | undefined) {
-  const paintings = useBackendModule('paintings');
-  const resolvedFiles = useTanStackQuery({
-    ...resolvedPaintingFilesQueryOptions(paintings, painting),
-    enabled: Boolean(painting),
-  });
-  const primaryOutput = resolvedFiles.data?.outputs[0];
-  const outputAspectRatio = useTanStackQuery({
-    ...imageAspectRatioQueryOptions(painting?.id, primaryOutput?.entry.id, primaryOutput?.uri),
-    enabled: Boolean(primaryOutput),
-  });
-  const data = useMemo<ResolvedPaintingFiles | undefined>(() => {
-    const resolved = resolvedFiles.data;
-    if (!resolved) {
-      return undefined;
-    }
-
-    const resolveAttachment = ({ entry, uri }: (typeof resolved.inputs)[number]) => ({
-      fileEntryId: entry.id,
-      id: `painting-file:${entry.id}`,
-      kind: 'image' as const,
-      mediaType: entry.mediaType,
-      name: entry.filename,
-      size: entry.size,
-      status: 'ready' as const,
-      uri,
-    });
-
-    return {
-      inputs: resolved.inputs.map(resolveAttachment),
-      outputAspectRatio: outputAspectRatio.data,
-      outputs: resolved.outputs.map(resolveAttachment),
-    };
-  }, [outputAspectRatio.data, resolvedFiles.data]);
-
-  return {
-    data,
-    error: resolvedFiles.error,
-    isLoading: resolvedFiles.isLoading || outputAspectRatio.isLoading,
-    refetch: async () => {
-      await resolvedFiles.refetch();
-      if (primaryOutput) await outputAspectRatio.refetch();
-    },
-  };
 }
 
 /** The resolved output images of each painting, keyed by painting id. */
@@ -220,25 +158,4 @@ export function resolvedPaintingFilesQueryOptions(
     ),
     staleTime: Infinity,
   });
-}
-
-function imageAspectRatioQueryOptions(
-  paintingId: string | undefined,
-  fileEntryId: string | undefined,
-  uri: string | undefined,
-) {
-  return queryOptions({
-    queryFn: () => loadImageAspectRatio(uri ?? ''),
-    queryKey: queryKeys.paintings.imageAspectRatio(paintingId ?? '', fileEntryId ?? '', uri ?? ''),
-    staleTime: Infinity,
-  });
-}
-
-async function loadImageAspectRatio(uri: string): Promise<number> {
-  try {
-    const image = await ExpoImage.loadAsync(uri);
-    return image.width > 0 && image.height > 0 ? image.width / image.height : 1;
-  } catch {
-    return 1;
-  }
 }

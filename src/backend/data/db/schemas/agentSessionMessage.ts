@@ -28,6 +28,16 @@ export type AgentMessageData = {
   translations?: MessageTranslations;
 };
 
+export const agentSessionMessageResourceIndex = 'agent_session_message_resource_idx';
+
+// Keep this filter conservative. SQLite still checks the structured parts on read.
+// Unicode escapes in older or restored JSON can encode either resource marker.
+export const agentSessionMessageResourceCandidate = sql`role = 'assistant' AND (
+  instr(data, '"fileEntryId"') > 0 OR
+  instr(data, '"desktop_dispatch_task"') > 0 OR
+  instr(data, char(92) || 'u') > 0
+)`;
+
 /**
  * Agent Session Message table - one row per message-tree node
  * (docs/references/agent/agent-persistence.md).
@@ -87,6 +97,9 @@ export const agentSessionMessageTable = sqliteTable(
   },
   (t) => [
     index('agent_session_message_session_created_idx').on(t.sessionId, t.createdAt),
+    index(agentSessionMessageResourceIndex)
+      .on(t.sessionId, t.id)
+      .where(agentSessionMessageResourceCandidate),
     // Mobile short-word search scans bounded global history windows between input events.
     index('agent_session_message_created_id_idx').on(t.createdAt, t.id),
     index('agent_session_message_turn_id_idx').on(t.turnId),

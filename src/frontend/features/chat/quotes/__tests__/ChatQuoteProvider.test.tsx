@@ -20,6 +20,10 @@ const mockSubscribe = () => () => {};
 jest.mock('@cherrystudio/ui/components', () => ({ AnchoredInfoPopover: () => null }));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerMeta: () => mockMeta,
+  useComposerEvents: jest.requireActual('@/frontend/components/Composer/hooks/useComposerEvents')
+    .useComposerEvents,
+}));
+jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
   useComposerActions: () => ({ subscribeDraftEdits: mockSubscribe }),
 }));
 // The public barrel loads the whole message renderer; the provider only needs the context.

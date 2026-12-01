@@ -232,15 +232,16 @@ describe('MessagePart', () => {
     expect(renderer!.root.findAllByProps({ children: 'Late reasoning result' })).toHaveLength(0);
   });
 
-  it('keeps the total process duration folded until the reader expands it', () => {
+  it('shows the completed process summary while its details are folded', () => {
     const onDisclosureToggle = jest.fn();
     act(() => {
       renderer = create(
         <MessagePart.Process
           onDisclosureToggle={onDisclosureToggle}
           state="complete"
+          statusText="16 s"
           testID="process"
-          title="Took 16s"
+          title="2 tool calls"
         >
           <Text>Reasoning and tools</Text>
         </MessagePart.Process>,
@@ -248,7 +249,9 @@ describe('MessagePart', () => {
     });
 
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
-    act(() => renderer!.root.findByProps({ testID: 'process-trigger' }).props.onPress());
+    const trigger = findPressableByTestId(renderer!, 'process-trigger');
+    expect(trigger.props.accessibilityLabel).toBe('2 tool calls, 16 s');
+    act(() => trigger.props.onPress());
     expect(onDisclosureToggle).toHaveBeenCalledTimes(1);
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
     expect(renderer!.root.findByProps({ children: 'Reasoning and tools' })).toBeDefined();

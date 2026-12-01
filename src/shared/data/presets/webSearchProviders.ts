@@ -76,14 +76,20 @@ const remotePresets = Object.fromEntries(
         {
           name: metadata.name,
           type: metadata.type,
-          capabilities: metadata.capabilities
-            .filter((item) => MOBILE_REMOTE_CAPABILITIES[id].includes(item.capability))
-            .map((item) => ({
-              feature: item.capability,
-              requiresApiHost: item.requiresApiHost,
-              requiresApiKey: item.apiKey === 'required',
-              apiHost: item.defaultApiHost ?? '',
-            })),
+          capabilities: metadata.capabilities.flatMap((item) => {
+            const feature = MOBILE_REMOTE_CAPABILITIES[id].find(
+              (capability) => capability === item.capability,
+            );
+            if (!feature) return [];
+            return [
+              {
+                feature,
+                requiresApiHost: item.requiresApiHost,
+                requiresApiKey: item.apiKey === 'required',
+                apiHost: item.defaultApiHost ?? '',
+              },
+            ];
+          }),
         },
       ];
     },

@@ -20,7 +20,10 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 const mockDismissInput = jest.fn();
-jest.mock('@/frontend/components/Composer', () => ({
+jest.mock('@/frontend/components/Composer', () =>
+  jest.requireActual('@/frontend/components/Composer/hooks/useComposerKeyboardInterruption'),
+);
+jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
   useComposerPresentationActions: () => ({ dismissInput: mockDismissInput }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

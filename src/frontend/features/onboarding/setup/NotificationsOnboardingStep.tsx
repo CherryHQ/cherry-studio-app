@@ -1,14 +1,9 @@
-import { getPermissionsAsync } from 'expo-notifications';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
-import type { BackgroundRunSettings } from '@/shared/contracts/backgroundExecution';
-import {
-  isNotificationBlocked,
-  type NotificationPermissionStatusLike,
-} from '@/shared/notifications/notificationPermission';
+import { useNotificationSystemSettings } from '@/frontend/data/hooks';
+import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
 import { OnboardingButton, OnboardingChoice, OnboardingPage } from '../components/OnboardingPage';
 import { useNotificationOnboardingActions } from './useNotificationOnboardingActions';
@@ -19,8 +14,11 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
   const execution = useBackendModule('backgroundExecution');
   const permissions = useBackendModule('permissions');
   const [notifications, setNotifications] = usePreference('chat.completion_notifications.enabled');
-  const [settings, setSettings] = useState<BackgroundRunSettings | null>(null);
-  const [permission, setPermission] = useState<NotificationPermissionStatusLike | null>(null);
+  const {
+    settings: { data: settings },
+    permission,
+    recordPermission,
+  } = useNotificationSystemSettings();
   const {
     act,
     continue: next,
@@ -29,36 +27,9 @@ export function NotificationsOnboardingStep({ progress }: { progress: Onboarding
   } = useNotificationOnboardingActions({
     progress,
     notifications,
-    setPermission,
+    setPermission: recordPermission,
   });
   const busy = progress.isSaving || isActing;
-
-  useEffect(() => {
-    let active = true;
-    let generation = 0;
-    const refresh = () => {
-      const current = ++generation;
-      void execution
-        .getSettings()
-        .then((value) => {
-          if (active && generation === current) setSettings(value);
-        })
-        .catch(() => {});
-      void getPermissionsAsync()
-        .then((value) => {
-          if (active && generation === current) setPermission(value);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, [execution]);
 
   const blocked = permission && isNotificationBlocked(permission);
 

@@ -24,6 +24,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
+import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
+import { getChatInputReasoningEffortOption } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import { useAfterNextFrame } from '@/frontend/hooks/useNextFrame';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -33,8 +35,6 @@ import {
   type ChatInputEffortOverlayLayout,
   getChatInputEffortOverlayLayout,
 } from '../utils/chatInputEffortLayout';
-import type { ChatInputReasoningEffort } from '../utils/chatInputReasoning';
-import { getChatInputReasoningEffortOption } from '../utils/chatInputReasoning';
 import { ChatInputEffortBackdrop } from './ChatInputEffortBackdrop/ChatInputEffortBackdrop';
 import { ChatInputEffortGauge } from './ChatInputEffortGauge';
 

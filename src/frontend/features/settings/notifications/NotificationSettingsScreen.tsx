@@ -2,14 +2,16 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { openSettings } from 'expo-linking';
-import { getPermissionsAsync, requestPermissionsAsync } from 'expo-notifications';
-import { useEffect, useState } from 'react';
+import { requestPermissionsAsync } from 'expo-notifications';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
-import { useBackgroundExecutionStatus, usePreference } from '@/frontend/data/hooks';
-import type { BackgroundRunSettings } from '@/shared/contracts/backgroundExecution';
+import {
+  useBackgroundExecutionStatus,
+  useNotificationSystemSettings,
+  usePreference,
+} from '@/frontend/data/hooks';
 import { isNotificationBlocked } from '@/shared/notifications/notificationPermission';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -27,45 +29,19 @@ export default function NotificationSettingsScreen() {
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
   const status = useBackgroundExecutionStatus();
-  const [settings, setSettings] = useState<BackgroundRunSettings | null>(null);
+  const {
+    settings: systemSettings,
+    permission,
+    recordPermission,
+  } = useNotificationSystemSettings();
+  const settings = systemSettings.isError ? null : systemSettings.data;
   const [isLiveActivityEnabled, setIsLiveActivityEnabled] = usePreference(
     'chat.background_reply.enabled',
   );
   const [isCompletionNotificationEnabled, setIsCompletionNotificationEnabled] = usePreference(
     'chat.completion_notifications.enabled',
   );
-  const [isNotificationPermissionBlocked, setIsNotificationPermissionBlocked] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    let revision = 0;
-    const refresh = (): void => {
-      const current = ++revision;
-      void execution
-        .getSettings()
-        .then((settings) => {
-          if (cancelled || current !== revision) return;
-          setSettings(settings);
-        })
-        .catch(() => {
-          if (!cancelled && current === revision) setSettings(null);
-        });
-      void getPermissionsAsync()
-        .then((permission) => {
-          if (!cancelled && current === revision)
-            setIsNotificationPermissionBlocked(isNotificationBlocked(permission));
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    return () => {
-      cancelled = true;
-      subscription.remove();
-    };
-  }, [execution]);
+  const isNotificationPermissionBlocked = permission ? isNotificationBlocked(permission) : false;
 
   const reportSettingsFailure = () => {
     toast.show({ label: t('settings.notifications.completion.settingsFailed'), variant: 'danger' });
@@ -88,7 +64,7 @@ export default function NotificationSettingsScreen() {
         // The preference is already saved; a request failure is not a save failure.
         void requestPermissionsAsync().then(
           (permission) => {
-            setIsNotificationPermissionBlocked(isNotificationBlocked(permission));
+            recordPermission(permission);
             if (isNotificationBlocked(permission)) {
               toast.show({
                 label: t('settings.notifications.completion.permissionDenied'),

@@ -2,14 +2,14 @@ import { BottomSheet, ContentState } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type {
-  ConversationInteractionResponse,
-  ConversationSnapshot,
-  ResourceValue,
+import {
+  type ConversationInteractionResponse,
+  type ConversationSnapshot,
+  type ResourceValue,
+  useConversationResourceValue,
 } from '@/frontend/appShell/conversation';
 import type { InteractionQuestion } from '@/shared/contracts/interaction';
 
-import { useConversationResourceValue } from '../hooks/useConversationResourceValue';
 import {
   type QuestionFormAnswer,
   type QuestionFormQuestion,

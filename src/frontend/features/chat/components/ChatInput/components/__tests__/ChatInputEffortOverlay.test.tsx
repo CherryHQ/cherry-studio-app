@@ -3,8 +3,9 @@ import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
+
 import { EffortSliderTrack } from '../../effortSlider/components/EffortSliderTrack';
-import type { ChatInputReasoningEffort } from '../../utils/chatInputReasoning';
 import { ChatInputEffortBackdrop } from '../ChatInputEffortBackdrop/ChatInputEffortBackdrop';
 import { ChatInputEffortOverlay } from '../ChatInputEffortOverlay';
 
@@ -50,6 +51,7 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
+    useAnimatedReaction: jest.fn(),
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: unknown) => {

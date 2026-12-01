@@ -2,9 +2,6 @@ import { isHttpUrl } from '@shared/utils/url';
 import * as z from 'zod';
 
 import {
-  REPORT_ARTIFACTS_DESCRIPTION,
-  REPORT_ARTIFACTS_TOOL_NAME,
-  reportArtifactsInputSchema,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
   webFetchInputSchema,
@@ -21,7 +18,6 @@ describe('builtin tool contracts', () => {
   it('uses model-facing builtin tool names', () => {
     expect(WEB_SEARCH_TOOL_NAME).toBe('web_search');
     expect(WEB_FETCH_TOOL_NAME).toBe('web_fetch');
-    expect(REPORT_ARTIFACTS_TOOL_NAME).toBe('report_artifacts');
   });
 
   it('references the public web search tool name from fetch input metadata', () => {
@@ -73,19 +69,5 @@ describe('builtin tool contracts', () => {
     for (const url of ['example.com', 'file:///etc/passwd', 'https://example.com']) {
       expect(webFetchInputSchema.safeParse({ urls: [url] }).success).toBe(isHttpUrl(url));
     }
-  });
-
-  it('validates final report artifacts', () => {
-    const result = reportArtifactsInputSchema.parse({
-      artifacts: [{ path: 'dist/report.pdf', description: 'Final report' }],
-      summary: 'Generated report',
-    });
-
-    expect(result.artifacts[0]).toEqual({ path: 'dist/report.pdf', description: 'Final report' });
-    expect(reportArtifactsInputSchema.safeParse({ artifacts: [] }).success).toBe(false);
-    expect(reportArtifactsInputSchema.safeParse({ artifacts: [{ path: '   ' }] }).success).toBe(
-      false,
-    );
-    expect(REPORT_ARTIFACTS_DESCRIPTION).toContain('final deliverable');
   });
 });

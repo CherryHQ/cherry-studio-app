@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, Composer, Section, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -14,27 +14,32 @@ import {
   type RemoteDraftHandoff,
   type RemoteConversationSession,
   type RemoteConversationSnapshot,
+  restoreRemoteInput,
   type useConversationDraft,
+  useRemoteDraftAttachmentRecovery,
+  type useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
 import {
   ComposerAttachments,
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerEvents,
   useComposerPresentationActions,
   useComposerState,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 
 import { ChatInputAccessories, ChatInputSurface } from '../components/ChatInput';
 import { toAgentInputParts } from '../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from './RemoteComposerMenu';
 import { RemoteModelPicker } from './RemoteModelPicker';
-import { restoreRemoteInput } from './restoreRemoteInput';
 import { UndeliveredMessageRow } from './UndeliveredMessageRow';
-import { type useRemoteDraftModel, useRemoteDraftPersistence } from './useRemoteDraftPersistence';
 
 export function RemoteComposer({
   agent,
@@ -68,18 +73,14 @@ export function RemoteComposer({
   const existing = draftId === undefined;
   const { draft: text, attachments } = useComposerState();
   const files = useBackendModule('file');
-  const { setDraft, addAttachments, setAttachments, subscribeAttachmentChanges } =
-    useComposerActions();
+  const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const { model: selectedModel, setModel } = modelSelection;
   const [choosingModel, setChoosingModel] = useState(false);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const [choosingExecution, setChoosingExecution] = useState(false);
   const canSelectModel = !existing && draft.state?.sessionModelSelection === true;
-  const created = draft.state?.created;
-  useEffect(() => {
-    if (!session && created && onSessionCreated?.(created)) created.release();
-  }, [created, session, onSessionCreated]);
+  useRemoteDraftPromotion(draft.state?.created, Boolean(session), onSessionCreated);
 
   const undelivered = existing ? snapshot.undelivered : draft.state?.undelivered;
   const startAvailability = draft.state?.start.availability;
@@ -109,17 +110,14 @@ export function RemoteComposer({
       : selectedWorkspace;
   const workspaceId =
     boundWorkspace?.kind === 'registered' ? boundWorkspace.id : snapshot.workspaceId;
-  useEffect(() => {
-    if (
-      snapshot.workspaceKind !== 'system' &&
-      workspaceId &&
-      !visibleWorkspace &&
-      workspaces.hasNextPage &&
-      !workspaces.isFetchingNextPage &&
-      !workspaces.isError
-    )
-      void workspaces.fetchNextPage();
-  }, [workspaceId, snapshot.workspaceKind, visibleWorkspace, workspaces]);
+  useAutoLoadNextPage({
+    needsMore: snapshot.workspaceKind !== 'system' && Boolean(workspaceId) && !visibleWorkspace,
+    hasNextPage: workspaces.hasNextPage,
+    isFetching: workspaces.isFetchingNextPage,
+    hasError: workspaces.isError,
+    progress: workspaces.data,
+    fetchNextPage: workspaces.fetchNextPage,
+  });
   const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
   const modelIdentity = (boundTarget ? stagedModel : selectedModel) ?? agent?.modelIdentity;
   const modelName =
@@ -153,42 +151,6 @@ export function RemoteComposer({
     !selectedWorkspace &&
     startAvailability?.state === 'disabled' &&
     startAvailability.reason === 'workspace-required';
-  const restoreDraft = useEffectEvent(async (isCurrent: () => boolean) => {
-    if (attachments.length || !preparation?.draft?.items.length) return;
-    const restored = await restoreRemoteInput(
-      {
-        parts: preparation.draft.items.map((file) => ({
-          type: 'file',
-          fileEntryId: file.fileEntryId,
-          filename: file.name,
-          mediaType: file.mediaType,
-        })),
-      },
-      (id) => files.getUri(id),
-    );
-    if (!isCurrent() || !canRestore()) return;
-    setAttachments(restored.attachments);
-    if (restored.missing.length) {
-      toast.show({
-        label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
-        variant: 'danger',
-      });
-      stageAttachments(restored.attachments);
-    }
-  });
-  const canRestore = useEffectEvent(() => attachments.length === 0);
-  const restoredKey = useRef<string | undefined>(undefined);
-  const hasPreparation = Boolean(preparation);
-  useEffect(() => {
-    if (!hasPreparation || restoredKey.current === draftKey) return;
-    let current = true;
-    void restoreDraft(() => current).then(() => {
-      if (current) restoredKey.current = draftKey;
-    });
-    return () => {
-      current = false;
-    };
-  }, [hasPreparation, draftKey]);
   const stageAttachments = (items: typeof attachments) => {
     try {
       preparation?.stage(
@@ -202,11 +164,14 @@ export function RemoteComposer({
       toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
     }
   };
-  const stage = useEffectEvent(stageAttachments);
-  useEffect(
-    () => subscribeAttachmentChanges?.((items) => stage(items)),
-    [subscribeAttachmentChanges],
-  );
+  useRemoteDraftAttachmentRecovery(draftKey, preparation, (restored) => {
+    toast.show({
+      label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
+      variant: 'danger',
+    });
+    stageAttachments(restored.attachments);
+  });
+  useComposerEvents({ onAttachmentsChange: stageAttachments });
   const uploadsReady =
     !attachments.length ||
     Boolean(

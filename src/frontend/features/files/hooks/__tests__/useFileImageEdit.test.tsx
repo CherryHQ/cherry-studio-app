@@ -9,8 +9,6 @@ import { useFileImageEdit } from '../useFileImageEdit';
 const mockEditImage = jest.fn();
 const mockDeleteFile = jest.fn();
 const mockToastShow = jest.fn();
-const mockClaimRequest = jest.fn();
-const mockScheduleFinish = jest.fn();
 const mockGetEditRequest = jest.fn();
 const mockReplacePreviewImage = jest.fn();
 const mockWarn = jest.fn();
@@ -31,10 +29,9 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 jest.mock('@/frontend/appShell/imagePreview', () => ({
-  claimImagePreviewEditRequest: (...args: unknown[]) => mockClaimRequest(...args),
   getImagePreviewEditRequest: (...args: unknown[]) => mockGetEditRequest(...args),
   replacePreviewImage: (...args: unknown[]) => mockReplacePreviewImage(...args),
-  scheduleImagePreviewEditFinish: (...args: unknown[]) => mockScheduleFinish(...args),
+  useImagePreviewEditLease: () => () => true,
 }));
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: { withContext: () => ({ warn: (...args: unknown[]) => mockWarn(...args) }) },

@@ -113,7 +113,7 @@ instead of creating feature-owned rows or sheets:
 | --- | --- | --- |
 | Summary | `MessagePart.Summary` | Renders the title, status text, tone, running shimmer, and disclosure chevron. |
 | Interaction | `MessagePart.Tool` | Owns local open/close state and connects the summary press to its detail. Business renderers do not lift this transient state. |
-| Process | `MessagePart.Process` | After streaming settles, renders one neutral total-duration disclosure before the answer. Successful replies follow the process auto-collapse preference; interrupted replies retain the existing tool-group expansion rule. |
+| Process | `MessagePart.Process` | Shows elapsed time above the running process and a call count with duration in the completed disclosure. Successful replies follow the process auto-collapse preference; interrupted replies retain the existing tool-group expansion rule. |
 | Grouping | `MessagePart.ToolGroup` | Owns the group summary row and inline step container. Defaults closed during both streaming and completion; the message retains manual group state across completion and outer folding. |
 | Detail shell | `MessagePart.Detail` | Owns the `BottomSheet`, title, dismissal, scrolling, content insets, and spacing. Tool and source details share this shell. |
 | Detail content | The part renderer | Supplies business content through shared sections; source cards and media retain their specialized renderers. |
@@ -121,7 +121,9 @@ instead of creating feature-owned rows or sheets:
 Tool summaries deliberately omit decorative icons and implementation-specific arguments. The
 adapter derives a localized action title and status text plus the semantic status tone; URLs,
 queries, and other invocation arguments remain available in the detail sheet instead of competing
-with the answer. It must not recreate the shared row geometry.
+with the answer. Command tools are the explicit exception: when a command is available inline, the
+summary row may show its trimmed first line while the detail sheet keeps the localized action title.
+It must not recreate the shared row geometry.
 
 `MessagePart.Tool` is the required outer composition for generic, MCP, web-search, write-file, and
 Meta tool calls. Those tool renderers remain separate while their detail semantics differ. A common
@@ -150,20 +152,18 @@ the same reading-interaction boundary used by inline disclosures. If an interrup
 complete input, only its retained partial preview is available; completed input always takes
 precedence over that fallback.
 
-Reasoning expands inline: `MessagePart.Reasoning` owns the toggle and the left-rail container its
-markdown renders into, so a reader keeps their place in the transcript. While a response streams,
-its process has no total-duration wrapper. Narration, reasoning, and in-loop compaction markers
-between tool calls share one collapsed tool group; other visible parts separate groups. Reasoning
-without tools retains its existing disclosure. Once the response settles, every
-visible transcript part except the final result text moves into one `MessagePart.Process`
-row whose label is the message's total wall-clock duration. The `chat.process.auto_collapse`
-preference defaults to `true`: a successfully completed reply starts with its entire process
+Inline reasoning has its own disclosure and preview. While a reply streams, the process header
+shows elapsed time from the reply's start. Narration, reasoning, and in-loop compaction between
+tool calls share a tool group. Once the reply settles, the process becomes an inline disclosure
+above the answer. Its summary counts calls inside the process and shows the recorded duration
+less approval waits when available. The `chat.process.auto_collapse` preference defaults to
+`true`: a successfully completed reply starts with its entire process
 collapsed, including any tool groups the reader opened while it streamed. Turning the preference
 off starts that outer process expanded. Paused and failed replies retain an already opened tool
 group's outer expansion. Later manual toggles are never overwritten by rerenders or preference
 changes. Inner reasoning and tool disclosures keep their existing manual behavior. Expanding the
 outer process reveals narration and tool groups in their original order.
-Messages without timing metadata use a plain process title instead of an invented duration. Source
+Messages with no timing data display the process label alone. Source
 groups use a borderless row of overlapping favicons and their source count, while their expanded
 views must use `MessagePart.Detail`. The source group stays out of layout while the assistant is
 streaming and appears once the message reaches any terminal status. New
@@ -174,13 +174,17 @@ A process uses tighter internal spacing than the separation between the process 
 both during streaming and when expanded after completion. Settled blank text parts are excluded
 from the visual partition so they cannot insert empty layout rows between status summaries.
 
-Local and remote messages use the same grouping. One or two action titles describe settled groups;
-larger mixtures use a neutral tool-activity title. Live activity labels remain visible for at least
-1.2 seconds while fast calls coalesce to the latest activity. Approval and error status changes
-bypass that delay. Pending approvals remain visible on tool groups. Individual tool rows retain
-their own failure and denial states; neither those states nor operation counts are promoted to the
-group or completed process. Opening a group mounts its single-line tool rows; only opening a remote
-tool's detail sheet reads its argument/result resources.
+Local and remote messages use the same grouping. The live tool title uses a known input target
+when available, while one or two action titles describe settled groups and larger mixtures use a
+neutral tool-activity title. Tool-group status shows approval, recognition and transcription
+progress, or preparation status next to that title. Groups with multiple tool calls show a neutral
+operation count in their status slot when no approval, progress, or preparation status takes
+precedence; single-tool groups omit counts. Live labels hold for up to 1.2 seconds before switching
+to the next activity, and a specific live status or an error bypasses that delay. Individual tool
+rows retain their own failure and denial states; failures and denials are never promoted to the
+group or completed process. Opening a group mounts its single-line tool rows. Command tools show an
+inline single-line command preview when available and share structured command detail presentation.
+Opening a remote tool's detail sheet reads its deferred arguments and result.
 
 A manual inline disclosure toggle is a reading interaction. Before changing local disclosure state,
 the part adapter notifies the list scroll controller, which leaves live-edge following and cancels

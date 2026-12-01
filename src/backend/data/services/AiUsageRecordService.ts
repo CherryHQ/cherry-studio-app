@@ -59,13 +59,13 @@ import {
 } from '@/shared/data/api/schemas/aiUsageRecords';
 import type {
   AiUsageCostBreakdown,
+  AiUsageCaptureContext,
+  AiUsageMessageRef as MessageRef,
   AiUsagePricingSnapshot,
   AiUsageRecordAttribution,
   AiUsageRecordEntry,
-  AiUsageRecordMessageKind,
   AiUsageRecordModality,
   AiUsageRecordSourceType,
-  ServingCredentialReceipt,
 } from '@/shared/data/types/aiUsageRecord';
 import { getAiUsageRecordTotalTokens } from '@/shared/data/types/aiUsageRecord';
 import type { MessageStats } from '@/shared/data/types/messageStats';
@@ -74,30 +74,11 @@ import { getAiUsageRecordTokensPerSecond } from '@/shared/utils/aiUsage';
 
 import { timestampToISO } from './utils/rowMappers';
 
-export interface SourceSnapshot {
-  type: AiUsageRecordSourceType;
-  id: string;
-  name: string | null;
-  icon: string | null;
-}
-
-export interface MessageRef {
-  kind: AiUsageRecordMessageKind;
-  id: string;
-}
-
-export interface AiUsageCaptureContext {
-  providerId: string;
-  providerName: string | null;
-  modelId: string;
-  modelName: string | null;
-  pricingSnapshot: AiUsagePricingSnapshot | null;
-  trustProviderReportedCost: boolean;
-  reportedCostCurrency: Currency | null;
-  credentialReceipt: ServingCredentialReceipt;
-  source: SourceSnapshot | null;
-  messageRef: MessageRef | null;
-}
+export type {
+  AiUsageCaptureContext,
+  AiUsageMessageRef as MessageRef,
+  AiUsageSourceSnapshot as SourceSnapshot,
+} from '@/shared/data/types/aiUsageRecord';
 
 export interface RecordAiInvocationInput {
   requestId: string;
