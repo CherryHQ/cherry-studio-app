@@ -1,12 +1,13 @@
 import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginConnections } from '@/frontend/hooks/plugin';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginCatalogEntry, PluginCredentialMethod } from '@/shared/data/types/plugin';
@@ -32,7 +33,7 @@ export function CredentialConnect({
   const refresh = useRefreshPluginConnections();
   const connections = usePluginConnections();
   const { toast } = useToast();
-  const pendingConnection = useRef<AbortController | null>(null);
+  const { isRunning: isConnecting, run } = useAsyncAction();
   const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -42,9 +43,7 @@ export function CredentialConnect({
       };
     }, []),
   );
-  useEffect(() => () => pendingConnection.current?.abort(), []);
   const [fields, setFields] = useState<Record<string, string>>({});
-  const [isConnecting, setIsConnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [invalidFields, setInvalidFields] = useState<Set<string>>(() => new Set());
   const name = t(`plugins.catalog.${entry.id}.name`);
@@ -60,7 +59,7 @@ export function CredentialConnect({
 
   async function connect() {
     if (
-      pendingConnection.current ||
+      isConnecting ||
       isConnected ||
       requiresDisconnect ||
       isCheckingConnection ||
@@ -72,36 +71,34 @@ export function CredentialConnect({
       setInvalidFields(new Set(parsed.error.issues.map((issue) => String(issue.path[0]))));
       return;
     }
-    const controller = new AbortController();
-    pendingConnection.current = controller;
-    Keyboard.dismiss();
-    setIsConnecting(true);
-    try {
-      // Keep credentials out of query/mutation caches and route parameters.
-      await plugins.connect(
-        { pluginId: entry.id, authMethod: method.id, fields: parsed.data },
-        controller.signal,
-      );
-      setIsConnected(true);
-      setFields({});
-      // Connection persistence succeeded; refresh failures must not turn it into an auth failure.
-      await refresh().catch(() => {});
-      if (!focused.current || controller.signal.aborted) return;
-      toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
-      returnToDetail();
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      toast.show({
-        label:
-          error instanceof PluginError
-            ? t(`plugins.errors.${error.reason}`)
-            : t('plugins.errors.request'),
-        variant: 'danger',
-      });
-    } finally {
-      pendingConnection.current = null;
-      setIsConnecting(false);
-    }
+    await run(async ({ signal, isCurrent }) => {
+      Keyboard.dismiss();
+      try {
+        // Keep credentials out of query/mutation caches and route parameters.
+        await plugins.connect(
+          { pluginId: entry.id, authMethod: method.id, fields: parsed.data },
+          signal,
+        );
+        if (isCurrent()) {
+          setIsConnected(true);
+          setFields({});
+        }
+        // Refresh even if the screen left after the connection was saved.
+        await refresh().catch(() => {});
+        if (!focused.current || !isCurrent()) return;
+        toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
+        returnToDetail();
+      } catch (error) {
+        if (!isCurrent()) return;
+        toast.show({
+          label:
+            error instanceof PluginError
+              ? t(`plugins.errors.${error.reason}`)
+              : t('plugins.errors.request'),
+          variant: 'danger',
+        });
+      }
+    });
   }
 
   return (

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
 /** Presentation model shared by conversation questions and MCP prompt parameters. */
 export type QuestionFormOption = { id: string; label: string; description?: string };
@@ -48,14 +50,8 @@ export function useUserQuestionForm({
   const [answers, setAnswers] = useState(() => new Map<string, AnswerDraft>());
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const submitting = useRef(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const appliedRef = useRef(false);
+  const { getState, isActive, run } = useAsyncAction();
   const question = questions[index];
   const answer = answers.get(question.id) ?? emptyAnswer;
   const locked = disabled || busy;
@@ -76,8 +72,12 @@ export function useUserQuestionForm({
       : 'skip';
   const canAct = action === 'submit' ? isComplete : action === 'next' ? answered : true;
 
+  function isLocked() {
+    return disabled || !isActive() || appliedRef.current || getState().status === 'running';
+  }
+
   function change(update: (answer: AnswerDraft) => AnswerDraft) {
-    if (disabled || submitting.current || !active.current) return;
+    if (isLocked()) return;
     setFailed(false);
     setAnswers((current) =>
       new Map(current).set(question.id, update(current.get(question.id) ?? emptyAnswer)),
@@ -97,7 +97,7 @@ export function useUserQuestionForm({
   }
 
   function navigate(next: number) {
-    if (disabled || submitting.current || !active.current) return;
+    if (isLocked()) return;
     setIndex(Math.max(0, Math.min(questions.length - 1, next)));
   }
 
@@ -108,17 +108,7 @@ export function useUserQuestionForm({
   }
 
   async function submit(drafts = answers) {
-    if (
-      disabled ||
-      submitting.current ||
-      !active.current ||
-      !isFormComplete(questions, drafts, allowSkip, isReview)
-    )
-      return;
-    submitting.current = true;
-    setAnswers(drafts);
-    setBusy(true);
-    setFailed(false);
+    if (isLocked() || !isFormComplete(questions, drafts, allowSkip, isReview)) return;
     const response = questions.map((question) => {
       const { id, input } = question;
       const answer = drafts.get(id);
@@ -131,20 +121,22 @@ export function useUserQuestionForm({
           }
         : { ...emptyAnswer, skipped: true, questionId: id };
     });
-    try {
-      const outcome = await onRespond(response);
-      // Keep an applied request locked until its owner removes it. An unconfirmed response
-      // unlocks the drafts so the user can resubmit once the owner recovers or fails it.
-      if (outcome === 'pending' && active.current) {
-        submitting.current = false;
+    await run(async ({ isCurrent }) => {
+      setAnswers(drafts);
+      setBusy(true);
+      setFailed(false);
+      try {
+        const outcome = await onRespond(response);
+        if (!isCurrent()) return;
+        // An applied request stays locked until its owner removes the form.
+        if (outcome === 'applied') appliedRef.current = true;
+        else setBusy(false);
+      } catch {
+        if (!isCurrent()) return;
         setBusy(false);
+        setFailed(true);
       }
-    } catch {
-      if (!active.current) return;
-      submitting.current = false;
-      setBusy(false);
-      setFailed(true);
-    }
+    });
   }
 
   async function respondOption(id: string) {
