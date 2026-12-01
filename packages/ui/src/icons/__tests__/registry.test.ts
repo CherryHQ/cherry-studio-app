@@ -74,4 +74,36 @@ describe('WebP icon registry', () => {
   test('returns undefined when no resolver branch matches', () => {
     expect(resolveIcon('unknown-model', 'unknown-provider')).toBeUndefined();
   });
+
+  test('loads WebP icon assets lazily and memoizes repeated lookups by identity', () => {
+    jest.isolateModules(() => {
+      let anthropicLoaded = 0;
+      let openaiLoaded = 0;
+      jest.doMock('../../icons-webp/providers/light/anthropic.webp', () => {
+        anthropicLoaded += 1;
+        return { mocked: 'anthropic-light' };
+      });
+      jest.doMock('../../icons-webp/providers/light/openai.webp', () => {
+        openaiLoaded += 1;
+        return { mocked: 'openai-light' };
+      });
+      jest.doMock('../../icons-webp/providers/dark/openai.webp', () => ({
+        mocked: 'openai-dark',
+      }));
+
+      const providers =
+        require('../../icons-webp/providers') as typeof import('../../icons-webp/providers');
+      expect(anthropicLoaded).toBe(0);
+      expect(openaiLoaded).toBe(0);
+      expect(Object.getOwnPropertyDescriptor(providers.PROVIDER_ICONS, 'openai')?.get).toEqual(
+        expect.any(Function),
+      );
+
+      const first = providers.resolveProviderIcon('anthropic');
+      const second = providers.PROVIDER_ICONS.anthropic;
+      expect(anthropicLoaded).toBe(1);
+      expect(openaiLoaded).toBe(0);
+      expect(first).toBe(second);
+    });
+  });
 });

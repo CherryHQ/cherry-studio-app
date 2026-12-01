@@ -126,6 +126,21 @@ export type BackendComposition = {
   };
 };
 
+function createLazyMmkv(id: string) {
+  let instance: ReturnType<typeof createMMKV> | undefined;
+  const open = () => {
+    if (!instance) instance = createMMKV({ id });
+    return instance;
+  };
+  return {
+    getAllKeys: () => open().getAllKeys(),
+    getBoolean: (key: string) => open().getBoolean(key),
+    getString: (key: string) => open().getString(key),
+    remove: (key: string) => open().remove(key),
+    set: (key: string, value: boolean | string | number | ArrayBuffer) => open().set(key, value),
+  };
+}
+
 export function createBackend(
   services: BackendServices,
   infrastructure: {
@@ -165,16 +180,14 @@ export function createBackend(
     files: services.fileContent,
     background: infrastructure.remoteBackground,
     journal: new RemoteAgentCommandJournal(
-      createMMKV({ id: profileScopedName('cherry-remote-agent-commands') }),
+      createLazyMmkv(profileScopedName('cherry-remote-agent-commands')),
     ),
   });
   infrastructure.documentExport.configure(createDocumentExportDependencies(exportFiles));
   const desktopStore = new DesktopConnectionService(dbService, (provider) =>
     infrastructure.providerAccounts.getCapabilities(provider),
   );
-  const connectionIntents = createMMKV({
-    id: profileScopedName('cherry-desktop-connection-intents'),
-  });
+  const connectionIntents = createLazyMmkv(profileScopedName('cherry-desktop-connection-intents'));
   infrastructure.desktopConnectionManager.configure(desktopStore, {
     isDisconnected: (id) => connectionIntents.getBoolean(id) ?? false,
     setDisconnected: (id, disconnected) => {

@@ -162,32 +162,16 @@ export function resolveProviderIcon(iconId: string): IconSource | undefined {
         : '';
   const aliasResolution =
     group === 'providers'
-      ? `  const icons = ${catalog} as Record<string, IconSource>;
-  const key = PROVIDER_ID_ALIASES[iconId] ?? iconId;
+      ? `  const key = PROVIDER_ID_ALIASES[iconId] ?? iconId;
 
-  return (
-    icons[key as ${keyType}] ??
-    icons[toKebabCase(key) as ${keyType}] ??
-    icons[toCamelCase(key) as ${keyType}]
-  );
+  return loadIcon(key) ?? loadIcon(toKebabCase(key)) ?? loadIcon(toCamelCase(key));
 `
       : group === 'models'
         ? `  const key = MODEL_ID_ALIASES[iconId] ?? iconId;
-  const icons = ${catalog} as Record<string, IconSource>;
 
-  return (
-    icons[key as ${keyType}] ??
-    icons[toKebabCase(key) as ${keyType}] ??
-    icons[toCamelCase(key) as ${keyType}]
-  );
+  return loadIcon(key) ?? loadIcon(toKebabCase(key)) ?? loadIcon(toCamelCase(key));
 `
-        : `  const icons = ${catalog} as Record<string, IconSource>;
-
-  return (
-    icons[iconId as ${keyType}] ??
-    icons[toKebabCase(iconId) as ${keyType}] ??
-    icons[toCamelCase(iconId) as ${keyType}]
-  );
+        : `  return loadIcon(iconId) ?? loadIcon(toKebabCase(iconId)) ?? loadIcon(toCamelCase(iconId));
 `;
   const objectBody = entries
     .map(({ fileName, hasDark, key }) => {
@@ -195,20 +179,46 @@ export function resolveProviderIcon(iconId: string): IconSource | undefined {
         ? `require('./dark/${fileName}.webp')`
         : `require('./light/${fileName}.webp')`;
 
-      return `  ${formatPropertyKey(key)}: {
+      return `  ${formatPropertyKey(key)}: (): IconSource => ({
     light: require('./light/${fileName}.webp'),
     dark: ${darkSource},
-  },`;
+  }),`;
     })
     .join('\n');
 
   return `${writeGeneratedHeader(entries.length, label)}${aliasImport}import type { IconSource } from '../types';
 
-export const ${catalog} = {
+const ICON_LOADERS = {
 ${objectBody}
-} as const satisfies Record<string, IconSource>;
+} as const satisfies Record<string, () => IconSource>;
 
-export type ${keyType} = keyof typeof ${catalog};
+export type ${keyType} = keyof typeof ICON_LOADERS;
+
+const iconCache = new Map<${keyType}, IconSource>();
+
+function getCachedIcon(key: ${keyType}): IconSource {
+  let source = iconCache.get(key);
+  if (!source) {
+    source = ICON_LOADERS[key]();
+    iconCache.set(key, source);
+  }
+  return source;
+}
+
+function loadIcon(key: string): IconSource | undefined {
+  return Object.prototype.hasOwnProperty.call(ICON_LOADERS, key)
+    ? getCachedIcon(key as ${keyType})
+    : undefined;
+}
+
+export const ${catalog} = {} as { readonly [K in ${keyType}]: IconSource };
+
+for (const key of Object.keys(ICON_LOADERS) as ${keyType}[]) {
+  Object.defineProperty(${catalog}, key, {
+    enumerable: true,
+    get: () => getCachedIcon(key),
+  });
+}
 
 function toCamelCase(iconId: string) {
   const parts = iconId.split('-');

@@ -1,4 +1,4 @@
-import type { AlertConfirmOptions, ToastShowOptions } from '@cherrystudio/ui/components';
+import type { AlertConfirmOptions, ToastShowOptions } from '@cherrystudio/ui/shell';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { use, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -37,7 +37,7 @@ const mockUpdate = {
   releaseNotes: jest.fn(async () => null),
 } satisfies AppUpdateModule;
 
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useAlert: () => ({ alert: mockAlert }),
   useToast: () => ({ toast: mockToast }),
 }));

@@ -23,7 +23,7 @@ const { createOverlayNavigation } = jest.requireActual<
   typeof import('../../../../../packages/ui/src/components/portal/overlay-navigation-controller')
 >('../../../../../packages/ui/src/components/portal/overlay-navigation-controller');
 let mockOverlays = createOverlayNavigation();
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Loading: () => null },
   useOverlayNavigation: () => mockOverlays,
 }));

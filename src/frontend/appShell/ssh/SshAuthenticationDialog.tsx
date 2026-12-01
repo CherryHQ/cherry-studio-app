@@ -1,4 +1,4 @@
-import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/components';
+import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
 import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

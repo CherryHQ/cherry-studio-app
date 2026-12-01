@@ -1,4 +1,4 @@
-import { Dialog } from '@cherrystudio/ui/components';
+import { Dialog } from '@cherrystudio/ui/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
@@ -27,11 +27,13 @@ jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-us' } }),
 }));
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
   Button: ({ children }: { children: ReactNode }) => children,
-  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
   Spinner: () => null,
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));
 const release: AppUpdateRelease = {
   channel: 'domestic-stores',

@@ -1,4 +1,4 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';

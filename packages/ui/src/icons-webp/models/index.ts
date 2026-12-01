@@ -9,686 +9,712 @@ import { MODEL_ID_ALIASES } from '../model-aliases';
 
 import type { IconSource } from '../types';
 
-export const MODEL_ICONS = {
-  ace: {
+const ICON_LOADERS = {
+  ace: (): IconSource => ({
     light: require('./light/ace.webp'),
     dark: require('./dark/ace.webp'),
-  },
-  adobe: {
+  }),
+  adobe: (): IconSource => ({
     light: require('./light/adobe.webp'),
     dark: require('./light/adobe.webp'),
-  },
-  ai2: {
+  }),
+  ai2: (): IconSource => ({
     light: require('./light/ai2.webp'),
     dark: require('./light/ai2.webp'),
-  },
-  ai21: {
+  }),
+  ai21: (): IconSource => ({
     light: require('./light/ai21.webp'),
     dark: require('./dark/ai21.webp'),
-  },
-  ai360: {
+  }),
+  ai360: (): IconSource => ({
     light: require('./light/ai360.webp'),
     dark: require('./light/ai360.webp'),
-  },
-  aihubmix: {
+  }),
+  aihubmix: (): IconSource => ({
     light: require('./light/aihubmix.webp'),
     dark: require('./light/aihubmix.webp'),
-  },
-  aimass: {
+  }),
+  aimass: (): IconSource => ({
     light: require('./light/aimass.webp'),
     dark: require('./light/aimass.webp'),
-  },
-  aionlabs: {
+  }),
+  aionlabs: (): IconSource => ({
     light: require('./light/aionlabs.webp'),
     dark: require('./light/aionlabs.webp'),
-  },
-  anthropic: {
+  }),
+  anthropic: (): IconSource => ({
     light: require('./light/anthropic.webp'),
     dark: require('./dark/anthropic.webp'),
-  },
-  arcee: {
+  }),
+  arcee: (): IconSource => ({
     light: require('./light/arcee.webp'),
     dark: require('./light/arcee.webp'),
-  },
-  assemblyai: {
+  }),
+  assemblyai: (): IconSource => ({
     light: require('./light/assemblyai.webp'),
     dark: require('./light/assemblyai.webp'),
-  },
-  aws: {
+  }),
+  aws: (): IconSource => ({
     light: require('./light/aws.webp'),
     dark: require('./dark/aws.webp'),
-  },
-  aya: {
+  }),
+  aya: (): IconSource => ({
     light: require('./light/aya.webp'),
     dark: require('./light/aya.webp'),
-  },
-  baai: {
+  }),
+  baai: (): IconSource => ({
     light: require('./light/baai.webp'),
     dark: require('./dark/baai.webp'),
-  },
-  baichuan: {
+  }),
+  baichuan: (): IconSource => ({
     light: require('./light/baichuan.webp'),
     dark: require('./light/baichuan.webp'),
-  },
-  baiducloud: {
+  }),
+  baiducloud: (): IconSource => ({
     light: require('./light/baiducloud.webp'),
     dark: require('./light/baiducloud.webp'),
-  },
-  bilibili: {
+  }),
+  bilibili: (): IconSource => ({
     light: require('./light/bilibili.webp'),
     dark: require('./light/bilibili.webp'),
-  },
-  bilibiliindex: {
+  }),
+  bilibiliindex: (): IconSource => ({
     light: require('./light/bilibiliindex.webp'),
     dark: require('./dark/bilibiliindex.webp'),
-  },
-  burncloud: {
+  }),
+  burncloud: (): IconSource => ({
     light: require('./light/burncloud.webp'),
     dark: require('./light/burncloud.webp'),
-  },
-  bytedance: {
+  }),
+  bytedance: (): IconSource => ({
     light: require('./light/bytedance.webp'),
     dark: require('./light/bytedance.webp'),
-  },
-  chatglm: {
+  }),
+  chatglm: (): IconSource => ({
     light: require('./light/chatglm.webp'),
     dark: require('./light/chatglm.webp'),
-  },
-  claude: {
+  }),
+  claude: (): IconSource => ({
     light: require('./light/claude.webp'),
     dark: require('./light/claude.webp'),
-  },
-  codegeex: {
+  }),
+  codegeex: (): IconSource => ({
     light: require('./light/codegeex.webp'),
     dark: require('./light/codegeex.webp'),
-  },
-  cogview: {
+  }),
+  cogview: (): IconSource => ({
     light: require('./light/cogview.webp'),
     dark: require('./light/cogview.webp'),
-  },
-  cohere: {
+  }),
+  cohere: (): IconSource => ({
     light: require('./light/cohere.webp'),
     dark: require('./light/cohere.webp'),
-  },
-  dalle: {
+  }),
+  dalle: (): IconSource => ({
     light: require('./light/dalle.webp'),
     dark: require('./light/dalle.webp'),
-  },
-  dbrx: {
+  }),
+  dbrx: (): IconSource => ({
     light: require('./light/dbrx.webp'),
     dark: require('./light/dbrx.webp'),
-  },
-  deepcogito: {
+  }),
+  deepcogito: (): IconSource => ({
     light: require('./light/deepcogito.webp'),
     dark: require('./light/deepcogito.webp'),
-  },
-  deepmind: {
+  }),
+  deepmind: (): IconSource => ({
     light: require('./light/deepmind.webp'),
     dark: require('./light/deepmind.webp'),
-  },
-  deepseek: {
+  }),
+  deepseek: (): IconSource => ({
     light: require('./light/deepseek.webp'),
     dark: require('./light/deepseek.webp'),
-  },
-  dolphin: {
+  }),
+  dolphin: (): IconSource => ({
     light: require('./light/dolphin.webp'),
     dark: require('./dark/dolphin.webp'),
-  },
-  doubao: {
+  }),
+  doubao: (): IconSource => ({
     light: require('./light/doubao.webp'),
     dark: require('./light/doubao.webp'),
-  },
-  essentialai: {
+  }),
+  essentialai: (): IconSource => ({
     light: require('./light/essentialai.webp'),
     dark: require('./light/essentialai.webp'),
-  },
-  fireworks: {
+  }),
+  fireworks: (): IconSource => ({
     light: require('./light/fireworks.webp'),
     dark: require('./light/fireworks.webp'),
-  },
-  fishaudio: {
+  }),
+  fishaudio: (): IconSource => ({
     light: require('./light/fishaudio.webp'),
     dark: require('./dark/fishaudio.webp'),
-  },
-  flux: {
+  }),
+  flux: (): IconSource => ({
     light: require('./light/flux.webp'),
     dark: require('./dark/flux.webp'),
-  },
-  gemini: {
+  }),
+  gemini: (): IconSource => ({
     light: require('./light/gemini.webp'),
     dark: require('./light/gemini.webp'),
-  },
-  gemma: {
+  }),
+  gemma: (): IconSource => ({
     light: require('./light/gemma.webp'),
     dark: require('./light/gemma.webp'),
-  },
-  glm: {
+  }),
+  glm: (): IconSource => ({
     light: require('./light/glm.webp'),
     dark: require('./dark/glm.webp'),
-  },
-  glmv: {
+  }),
+  glmv: (): IconSource => ({
     light: require('./light/glmv.webp'),
     dark: require('./light/glmv.webp'),
-  },
-  google: {
+  }),
+  google: (): IconSource => ({
     light: require('./light/google.webp'),
     dark: require('./light/google.webp'),
-  },
-  'gpt-3-5-turbo': {
+  }),
+  'gpt-3-5-turbo': (): IconSource => ({
     light: require('./light/gpt-3-5-turbo.webp'),
     dark: require('./light/gpt-3-5-turbo.webp'),
-  },
-  'gpt-4-1-mini': {
+  }),
+  'gpt-4-1-mini': (): IconSource => ({
     light: require('./light/gpt-4-1-mini.webp'),
     dark: require('./light/gpt-4-1-mini.webp'),
-  },
-  'gpt-4-1-nano': {
+  }),
+  'gpt-4-1-nano': (): IconSource => ({
     light: require('./light/gpt-4-1-nano.webp'),
     dark: require('./light/gpt-4-1-nano.webp'),
-  },
-  'gpt-4-1': {
+  }),
+  'gpt-4-1': (): IconSource => ({
     light: require('./light/gpt-4-1.webp'),
     dark: require('./light/gpt-4-1.webp'),
-  },
-  'gpt-4-5-preview': {
+  }),
+  'gpt-4-5-preview': (): IconSource => ({
     light: require('./light/gpt-4-5-preview.webp'),
     dark: require('./light/gpt-4-5-preview.webp'),
-  },
-  'gpt-4-turbo-preview': {
+  }),
+  'gpt-4-turbo-preview': (): IconSource => ({
     light: require('./light/gpt-4-turbo-preview.webp'),
     dark: require('./light/gpt-4-turbo-preview.webp'),
-  },
-  'gpt-4-turbo': {
+  }),
+  'gpt-4-turbo': (): IconSource => ({
     light: require('./light/gpt-4-turbo.webp'),
     dark: require('./light/gpt-4-turbo.webp'),
-  },
-  'gpt-4': {
+  }),
+  'gpt-4': (): IconSource => ({
     light: require('./light/gpt-4.webp'),
     dark: require('./light/gpt-4.webp'),
-  },
-  'gpt-4o-audio-preview': {
+  }),
+  'gpt-4o-audio-preview': (): IconSource => ({
     light: require('./light/gpt-4o-audio-preview.webp'),
     dark: require('./light/gpt-4o-audio-preview.webp'),
-  },
-  'gpt-4o-mini-audio-preview': {
+  }),
+  'gpt-4o-mini-audio-preview': (): IconSource => ({
     light: require('./light/gpt-4o-mini-audio-preview.webp'),
     dark: require('./light/gpt-4o-mini-audio-preview.webp'),
-  },
-  'gpt-4o-mini-realtime-preview': {
+  }),
+  'gpt-4o-mini-realtime-preview': (): IconSource => ({
     light: require('./light/gpt-4o-mini-realtime-preview.webp'),
     dark: require('./light/gpt-4o-mini-realtime-preview.webp'),
-  },
-  'gpt-4o-mini-search-preview': {
+  }),
+  'gpt-4o-mini-search-preview': (): IconSource => ({
     light: require('./light/gpt-4o-mini-search-preview.webp'),
     dark: require('./light/gpt-4o-mini-search-preview.webp'),
-  },
-  'gpt-4o-mini-transcribe': {
+  }),
+  'gpt-4o-mini-transcribe': (): IconSource => ({
     light: require('./light/gpt-4o-mini-transcribe.webp'),
     dark: require('./light/gpt-4o-mini-transcribe.webp'),
-  },
-  'gpt-4o-mini-tts': {
+  }),
+  'gpt-4o-mini-tts': (): IconSource => ({
     light: require('./light/gpt-4o-mini-tts.webp'),
     dark: require('./light/gpt-4o-mini-tts.webp'),
-  },
-  'gpt-4o-mini': {
+  }),
+  'gpt-4o-mini': (): IconSource => ({
     light: require('./light/gpt-4o-mini.webp'),
     dark: require('./light/gpt-4o-mini.webp'),
-  },
-  'gpt-4o-realtime-preview': {
+  }),
+  'gpt-4o-realtime-preview': (): IconSource => ({
     light: require('./light/gpt-4o-realtime-preview.webp'),
     dark: require('./light/gpt-4o-realtime-preview.webp'),
-  },
-  'gpt-4o-search-preview': {
+  }),
+  'gpt-4o-search-preview': (): IconSource => ({
     light: require('./light/gpt-4o-search-preview.webp'),
     dark: require('./light/gpt-4o-search-preview.webp'),
-  },
-  'gpt-4o-transcribe-diarize': {
+  }),
+  'gpt-4o-transcribe-diarize': (): IconSource => ({
     light: require('./light/gpt-4o-transcribe-diarize.webp'),
     dark: require('./light/gpt-4o-transcribe-diarize.webp'),
-  },
-  'gpt-4o-transcribe': {
+  }),
+  'gpt-4o-transcribe': (): IconSource => ({
     light: require('./light/gpt-4o-transcribe.webp'),
     dark: require('./light/gpt-4o-transcribe.webp'),
-  },
-  'gpt-4o': {
+  }),
+  'gpt-4o': (): IconSource => ({
     light: require('./light/gpt-4o.webp'),
     dark: require('./light/gpt-4o.webp'),
-  },
-  'gpt-5-1-chat-latest': {
+  }),
+  'gpt-5-1-chat-latest': (): IconSource => ({
     light: require('./light/gpt-5-1-chat-latest.webp'),
     dark: require('./light/gpt-5-1-chat-latest.webp'),
-  },
-  'gpt-5-1-chat': {
+  }),
+  'gpt-5-1-chat': (): IconSource => ({
     light: require('./light/gpt-5-1-chat.webp'),
     dark: require('./light/gpt-5-1-chat.webp'),
-  },
-  'gpt-5-1-codex-max': {
+  }),
+  'gpt-5-1-codex-max': (): IconSource => ({
     light: require('./light/gpt-5-1-codex-max.webp'),
     dark: require('./light/gpt-5-1-codex-max.webp'),
-  },
-  'gpt-5-1-codex-mini': {
+  }),
+  'gpt-5-1-codex-mini': (): IconSource => ({
     light: require('./light/gpt-5-1-codex-mini.webp'),
     dark: require('./light/gpt-5-1-codex-mini.webp'),
-  },
-  'gpt-5-1-codex': {
+  }),
+  'gpt-5-1-codex': (): IconSource => ({
     light: require('./light/gpt-5-1-codex.webp'),
     dark: require('./light/gpt-5-1-codex.webp'),
-  },
-  'gpt-5-1': {
+  }),
+  'gpt-5-1': (): IconSource => ({
     light: require('./light/gpt-5-1.webp'),
     dark: require('./light/gpt-5-1.webp'),
-  },
-  'gpt-5-2-chat-latest': {
+  }),
+  'gpt-5-2-chat-latest': (): IconSource => ({
     light: require('./light/gpt-5-2-chat-latest.webp'),
     dark: require('./light/gpt-5-2-chat-latest.webp'),
-  },
-  'gpt-5-2-codex': {
+  }),
+  'gpt-5-2-codex': (): IconSource => ({
     light: require('./light/gpt-5-2-codex.webp'),
     dark: require('./light/gpt-5-2-codex.webp'),
-  },
-  'gpt-5-2-pro': {
+  }),
+  'gpt-5-2-pro': (): IconSource => ({
     light: require('./light/gpt-5-2-pro.webp'),
     dark: require('./light/gpt-5-2-pro.webp'),
-  },
-  'gpt-5-2': {
+  }),
+  'gpt-5-2': (): IconSource => ({
     light: require('./light/gpt-5-2.webp'),
     dark: require('./light/gpt-5-2.webp'),
-  },
-  'gpt-5-3-chat-latest': {
+  }),
+  'gpt-5-3-chat-latest': (): IconSource => ({
     light: require('./light/gpt-5-3-chat-latest.webp'),
     dark: require('./light/gpt-5-3-chat-latest.webp'),
-  },
-  'gpt-5-3-codex': {
+  }),
+  'gpt-5-3-codex': (): IconSource => ({
     light: require('./light/gpt-5-3-codex.webp'),
     dark: require('./light/gpt-5-3-codex.webp'),
-  },
-  'gpt-5-4-mini': {
+  }),
+  'gpt-5-4-mini': (): IconSource => ({
     light: require('./light/gpt-5-4-mini.webp'),
     dark: require('./light/gpt-5-4-mini.webp'),
-  },
-  'gpt-5-4-nano': {
+  }),
+  'gpt-5-4-nano': (): IconSource => ({
     light: require('./light/gpt-5-4-nano.webp'),
     dark: require('./light/gpt-5-4-nano.webp'),
-  },
-  'gpt-5-4-pro': {
+  }),
+  'gpt-5-4-pro': (): IconSource => ({
     light: require('./light/gpt-5-4-pro.webp'),
     dark: require('./light/gpt-5-4-pro.webp'),
-  },
-  'gpt-5-4': {
+  }),
+  'gpt-5-4': (): IconSource => ({
     light: require('./light/gpt-5-4.webp'),
     dark: require('./light/gpt-5-4.webp'),
-  },
-  'gpt-5-5-pro': {
+  }),
+  'gpt-5-5-pro': (): IconSource => ({
     light: require('./light/gpt-5-5-pro.webp'),
     dark: require('./light/gpt-5-5-pro.webp'),
-  },
-  'gpt-5-5': {
+  }),
+  'gpt-5-5': (): IconSource => ({
     light: require('./light/gpt-5-5.webp'),
     dark: require('./light/gpt-5-5.webp'),
-  },
-  'gpt-5-6-luna': {
+  }),
+  'gpt-5-6-luna': (): IconSource => ({
     light: require('./light/gpt-5-6-luna.webp'),
     dark: require('./light/gpt-5-6-luna.webp'),
-  },
-  'gpt-5-6-sol': {
+  }),
+  'gpt-5-6-sol': (): IconSource => ({
     light: require('./light/gpt-5-6-sol.webp'),
     dark: require('./light/gpt-5-6-sol.webp'),
-  },
-  'gpt-5-6-terra': {
+  }),
+  'gpt-5-6-terra': (): IconSource => ({
     light: require('./light/gpt-5-6-terra.webp'),
     dark: require('./light/gpt-5-6-terra.webp'),
-  },
-  'gpt-5-chat-latest': {
+  }),
+  'gpt-5-chat-latest': (): IconSource => ({
     light: require('./light/gpt-5-chat-latest.webp'),
     dark: require('./light/gpt-5-chat-latest.webp'),
-  },
-  'gpt-5-chat': {
+  }),
+  'gpt-5-chat': (): IconSource => ({
     light: require('./light/gpt-5-chat.webp'),
     dark: require('./light/gpt-5-chat.webp'),
-  },
-  'gpt-5-codex': {
+  }),
+  'gpt-5-codex': (): IconSource => ({
     light: require('./light/gpt-5-codex.webp'),
     dark: require('./light/gpt-5-codex.webp'),
-  },
-  'gpt-5-mini': {
+  }),
+  'gpt-5-mini': (): IconSource => ({
     light: require('./light/gpt-5-mini.webp'),
     dark: require('./light/gpt-5-mini.webp'),
-  },
-  'gpt-5-nano': {
+  }),
+  'gpt-5-nano': (): IconSource => ({
     light: require('./light/gpt-5-nano.webp'),
     dark: require('./light/gpt-5-nano.webp'),
-  },
-  'gpt-5-pro': {
+  }),
+  'gpt-5-pro': (): IconSource => ({
     light: require('./light/gpt-5-pro.webp'),
     dark: require('./light/gpt-5-pro.webp'),
-  },
-  'gpt-5': {
+  }),
+  'gpt-5': (): IconSource => ({
     light: require('./light/gpt-5.webp'),
     dark: require('./light/gpt-5.webp'),
-  },
-  'gpt-6-astra': {
+  }),
+  'gpt-6-astra': (): IconSource => ({
     light: require('./light/gpt-6-astra.webp'),
     dark: require('./light/gpt-6-astra.webp'),
-  },
-  'gpt-audio-1-5': {
+  }),
+  'gpt-audio-1-5': (): IconSource => ({
     light: require('./light/gpt-audio-1-5.webp'),
     dark: require('./light/gpt-audio-1-5.webp'),
-  },
-  'gpt-audio-mini': {
+  }),
+  'gpt-audio-mini': (): IconSource => ({
     light: require('./light/gpt-audio-mini.webp'),
     dark: require('./light/gpt-audio-mini.webp'),
-  },
-  'gpt-audio': {
+  }),
+  'gpt-audio': (): IconSource => ({
     light: require('./light/gpt-audio.webp'),
     dark: require('./light/gpt-audio.webp'),
-  },
-  'gpt-image-1-5': {
+  }),
+  'gpt-image-1-5': (): IconSource => ({
     light: require('./light/gpt-image-1-5.webp'),
     dark: require('./light/gpt-image-1-5.webp'),
-  },
-  'gpt-image-1-mini': {
+  }),
+  'gpt-image-1-mini': (): IconSource => ({
     light: require('./light/gpt-image-1-mini.webp'),
     dark: require('./light/gpt-image-1-mini.webp'),
-  },
-  'gpt-image-1': {
+  }),
+  'gpt-image-1': (): IconSource => ({
     light: require('./light/gpt-image-1.webp'),
     dark: require('./light/gpt-image-1.webp'),
-  },
-  'gpt-image-2': {
+  }),
+  'gpt-image-2': (): IconSource => ({
     light: require('./light/gpt-image-2.webp'),
     dark: require('./light/gpt-image-2.webp'),
-  },
-  'gpt-oss-120b': {
+  }),
+  'gpt-oss-120b': (): IconSource => ({
     light: require('./light/gpt-oss-120b.webp'),
     dark: require('./light/gpt-oss-120b.webp'),
-  },
-  'gpt-oss-20b': {
+  }),
+  'gpt-oss-20b': (): IconSource => ({
     light: require('./light/gpt-oss-20b.webp'),
     dark: require('./light/gpt-oss-20b.webp'),
-  },
-  'gpt-realtime-1-5': {
+  }),
+  'gpt-realtime-1-5': (): IconSource => ({
     light: require('./light/gpt-realtime-1-5.webp'),
     dark: require('./light/gpt-realtime-1-5.webp'),
-  },
-  'gpt-realtime-2-1-mini': {
+  }),
+  'gpt-realtime-2-1-mini': (): IconSource => ({
     light: require('./light/gpt-realtime-2-1-mini.webp'),
     dark: require('./light/gpt-realtime-2-1-mini.webp'),
-  },
-  'gpt-realtime-2-1': {
+  }),
+  'gpt-realtime-2-1': (): IconSource => ({
     light: require('./light/gpt-realtime-2-1.webp'),
     dark: require('./light/gpt-realtime-2-1.webp'),
-  },
-  'gpt-realtime-2': {
+  }),
+  'gpt-realtime-2': (): IconSource => ({
     light: require('./light/gpt-realtime-2.webp'),
     dark: require('./light/gpt-realtime-2.webp'),
-  },
-  'gpt-realtime-mini': {
+  }),
+  'gpt-realtime-mini': (): IconSource => ({
     light: require('./light/gpt-realtime-mini.webp'),
     dark: require('./light/gpt-realtime-mini.webp'),
-  },
-  'gpt-realtime-translate': {
+  }),
+  'gpt-realtime-translate': (): IconSource => ({
     light: require('./light/gpt-realtime-translate.webp'),
     dark: require('./light/gpt-realtime-translate.webp'),
-  },
-  'gpt-realtime-whisper': {
+  }),
+  'gpt-realtime-whisper': (): IconSource => ({
     light: require('./light/gpt-realtime-whisper.webp'),
     dark: require('./light/gpt-realtime-whisper.webp'),
-  },
-  'gpt-realtime': {
+  }),
+  'gpt-realtime': (): IconSource => ({
     light: require('./light/gpt-realtime.webp'),
     dark: require('./light/gpt-realtime.webp'),
-  },
-  grok: {
+  }),
+  grok: (): IconSource => ({
     light: require('./light/grok.webp'),
     dark: require('./dark/grok.webp'),
-  },
-  hailuo: {
+  }),
+  hailuo: (): IconSource => ({
     light: require('./light/hailuo.webp'),
     dark: require('./light/hailuo.webp'),
-  },
-  happyhorse: {
+  }),
+  happyhorse: (): IconSource => ({
     light: require('./light/happyhorse.webp'),
     dark: require('./dark/happyhorse.webp'),
-  },
-  hunyuan: {
+  }),
+  hunyuan: (): IconSource => ({
     light: require('./light/hunyuan.webp'),
     dark: require('./light/hunyuan.webp'),
-  },
-  ibm: {
+  }),
+  ibm: (): IconSource => ({
     light: require('./light/ibm.webp'),
     dark: require('./light/ibm.webp'),
-  },
-  ideogram: {
+  }),
+  ideogram: (): IconSource => ({
     light: require('./light/ideogram.webp'),
     dark: require('./dark/ideogram.webp'),
-  },
-  inception: {
+  }),
+  inception: (): IconSource => ({
     light: require('./light/inception.webp'),
     dark: require('./dark/inception.webp'),
-  },
-  inflection: {
+  }),
+  inflection: (): IconSource => ({
     light: require('./light/inflection.webp'),
     dark: require('./dark/inflection.webp'),
-  },
-  internlm: {
+  }),
+  internlm: (): IconSource => ({
     light: require('./light/internlm.webp'),
     dark: require('./light/internlm.webp'),
-  },
-  jimeng: {
+  }),
+  jimeng: (): IconSource => ({
     light: require('./light/jimeng.webp'),
     dark: require('./light/jimeng.webp'),
-  },
-  jina: {
+  }),
+  jina: (): IconSource => ({
     light: require('./light/jina.webp'),
     dark: require('./dark/jina.webp'),
-  },
-  kimi: {
+  }),
+  kimi: (): IconSource => ({
     light: require('./light/kimi.webp'),
     dark: require('./dark/kimi.webp'),
-  },
-  kling: {
+  }),
+  kling: (): IconSource => ({
     light: require('./light/kling.webp'),
     dark: require('./light/kling.webp'),
-  },
-  kolors: {
+  }),
+  kolors: (): IconSource => ({
     light: require('./light/kolors.webp'),
     dark: require('./light/kolors.webp'),
-  },
-  kwaipilot: {
+  }),
+  kwaipilot: (): IconSource => ({
     light: require('./light/kwaipilot.webp'),
     dark: require('./light/kwaipilot.webp'),
-  },
-  lg: {
+  }),
+  lg: (): IconSource => ({
     light: require('./light/lg.webp'),
     dark: require('./light/lg.webp'),
-  },
-  ling: {
+  }),
+  ling: (): IconSource => ({
     light: require('./light/ling.webp'),
     dark: require('./light/ling.webp'),
-  },
-  liquid: {
+  }),
+  liquid: (): IconSource => ({
     light: require('./light/liquid.webp'),
     dark: require('./dark/liquid.webp'),
-  },
-  llava: {
+  }),
+  llava: (): IconSource => ({
     light: require('./light/llava.webp'),
     dark: require('./light/llava.webp'),
-  },
-  longcat: {
+  }),
+  longcat: (): IconSource => ({
     light: require('./light/longcat.webp'),
     dark: require('./dark/longcat.webp'),
-  },
-  menlo: {
+  }),
+  menlo: (): IconSource => ({
     light: require('./light/menlo.webp'),
     dark: require('./light/menlo.webp'),
-  },
-  meta: {
+  }),
+  meta: (): IconSource => ({
     light: require('./light/meta.webp'),
     dark: require('./light/meta.webp'),
-  },
-  microsoft: {
+  }),
+  microsoft: (): IconSource => ({
     light: require('./light/microsoft.webp'),
     dark: require('./light/microsoft.webp'),
-  },
-  mimo: {
+  }),
+  mimo: (): IconSource => ({
     light: require('./light/mimo.webp'),
     dark: require('./dark/mimo.webp'),
-  },
-  minimax: {
+  }),
+  minimax: (): IconSource => ({
     light: require('./light/minimax.webp'),
     dark: require('./light/minimax.webp'),
-  },
-  mistral: {
+  }),
+  mistral: (): IconSource => ({
     light: require('./light/mistral.webp'),
     dark: require('./light/mistral.webp'),
-  },
-  moonshot: {
+  }),
+  moonshot: (): IconSource => ({
     light: require('./light/moonshot.webp'),
     dark: require('./dark/moonshot.webp'),
-  },
-  morph: {
+  }),
+  morph: (): IconSource => ({
     light: require('./light/morph.webp'),
     dark: require('./light/morph.webp'),
-  },
-  nanobanana: {
+  }),
+  nanobanana: (): IconSource => ({
     light: require('./light/nanobanana.webp'),
     dark: require('./light/nanobanana.webp'),
-  },
-  nousresearch: {
+  }),
+  nousresearch: (): IconSource => ({
     light: require('./light/nousresearch.webp'),
     dark: require('./dark/nousresearch.webp'),
-  },
-  nova: {
+  }),
+  nova: (): IconSource => ({
     light: require('./light/nova.webp'),
     dark: require('./light/nova.webp'),
-  },
-  nvidia: {
+  }),
+  nvidia: (): IconSource => ({
     light: require('./light/nvidia.webp'),
     dark: require('./light/nvidia.webp'),
-  },
-  openai: {
+  }),
+  openai: (): IconSource => ({
     light: require('./light/openai.webp'),
     dark: require('./dark/openai.webp'),
-  },
-  openchat: {
+  }),
+  openchat: (): IconSource => ({
     light: require('./light/openchat.webp'),
     dark: require('./light/openchat.webp'),
-  },
-  openrouter: {
+  }),
+  openrouter: (): IconSource => ({
     light: require('./light/openrouter.webp'),
     dark: require('./light/openrouter.webp'),
-  },
-  palm: {
+  }),
+  palm: (): IconSource => ({
     light: require('./light/palm.webp'),
     dark: require('./light/palm.webp'),
-  },
-  perplexity: {
+  }),
+  perplexity: (): IconSource => ({
     light: require('./light/perplexity.webp'),
     dark: require('./light/perplexity.webp'),
-  },
-  phind: {
+  }),
+  phind: (): IconSource => ({
     light: require('./light/phind.webp'),
     dark: require('./dark/phind.webp'),
-  },
-  poolside: {
+  }),
+  poolside: (): IconSource => ({
     light: require('./light/poolside.webp'),
     dark: require('./light/poolside.webp'),
-  },
-  qiniu: {
+  }),
+  qiniu: (): IconSource => ({
     light: require('./light/qiniu.webp'),
     dark: require('./light/qiniu.webp'),
-  },
-  qwen: {
+  }),
+  qwen: (): IconSource => ({
     light: require('./light/qwen.webp'),
     dark: require('./light/qwen.webp'),
-  },
-  relace: {
+  }),
+  relace: (): IconSource => ({
     light: require('./light/relace.webp'),
     dark: require('./dark/relace.webp'),
-  },
-  rwkv: {
+  }),
+  rwkv: (): IconSource => ({
     light: require('./light/rwkv.webp'),
     dark: require('./light/rwkv.webp'),
-  },
-  sensenova: {
+  }),
+  sensenova: (): IconSource => ({
     light: require('./light/sensenova.webp'),
     dark: require('./light/sensenova.webp'),
-  },
-  skywork: {
+  }),
+  skywork: (): IconSource => ({
     light: require('./light/skywork.webp'),
     dark: require('./light/skywork.webp'),
-  },
-  sora: {
+  }),
+  sora: (): IconSource => ({
     light: require('./light/sora.webp'),
     dark: require('./light/sora.webp'),
-  },
-  spark: {
+  }),
+  spark: (): IconSource => ({
     light: require('./light/spark.webp'),
     dark: require('./light/spark.webp'),
-  },
-  stability: {
+  }),
+  stability: (): IconSource => ({
     light: require('./light/stability.webp'),
     dark: require('./light/stability.webp'),
-  },
-  stepfun: {
+  }),
+  stepfun: (): IconSource => ({
     light: require('./light/stepfun.webp'),
     dark: require('./light/stepfun.webp'),
-  },
-  suno: {
+  }),
+  suno: (): IconSource => ({
     light: require('./light/suno.webp'),
     dark: require('./dark/suno.webp'),
-  },
-  tencent: {
+  }),
+  tencent: (): IconSource => ({
     light: require('./light/tencent.webp'),
     dark: require('./light/tencent.webp'),
-  },
-  tii: {
+  }),
+  tii: (): IconSource => ({
     light: require('./light/tii.webp'),
     dark: require('./light/tii.webp'),
-  },
-  trinity: {
+  }),
+  trinity: (): IconSource => ({
     light: require('./light/trinity.webp'),
     dark: require('./dark/trinity.webp'),
-  },
-  udio: {
+  }),
+  udio: (): IconSource => ({
     light: require('./light/udio.webp'),
     dark: require('./light/udio.webp'),
-  },
-  upstage: {
+  }),
+  upstage: (): IconSource => ({
     light: require('./light/upstage.webp'),
     dark: require('./light/upstage.webp'),
-  },
-  v0: {
+  }),
+  v0: (): IconSource => ({
     light: require('./light/v0.webp'),
     dark: require('./dark/v0.webp'),
-  },
-  vertexai: {
+  }),
+  vertexai: (): IconSource => ({
     light: require('./light/vertexai.webp'),
     dark: require('./light/vertexai.webp'),
-  },
-  voyage: {
+  }),
+  voyage: (): IconSource => ({
     light: require('./light/voyage.webp'),
     dark: require('./dark/voyage.webp'),
-  },
-  wenxin: {
+  }),
+  wenxin: (): IconSource => ({
     light: require('./light/wenxin.webp'),
     dark: require('./light/wenxin.webp'),
-  },
-  xiaomimimo: {
+  }),
+  xiaomimimo: (): IconSource => ({
     light: require('./light/xiaomimimo.webp'),
     dark: require('./dark/xiaomimimo.webp'),
-  },
-  yi: {
+  }),
+  yi: (): IconSource => ({
     light: require('./light/yi.webp'),
     dark: require('./dark/yi.webp'),
-  },
-  zai: {
+  }),
+  zai: (): IconSource => ({
     light: require('./light/zai.webp'),
     dark: require('./dark/zai.webp'),
-  },
-} as const satisfies Record<string, IconSource>;
+  }),
+} as const satisfies Record<string, () => IconSource>;
 
-export type ModelIconKey = keyof typeof MODEL_ICONS;
+export type ModelIconKey = keyof typeof ICON_LOADERS;
+
+const iconCache = new Map<ModelIconKey, IconSource>();
+
+function getCachedIcon(key: ModelIconKey): IconSource {
+  let source = iconCache.get(key);
+  if (!source) {
+    source = ICON_LOADERS[key]();
+    iconCache.set(key, source);
+  }
+  return source;
+}
+
+function loadIcon(key: string): IconSource | undefined {
+  return Object.prototype.hasOwnProperty.call(ICON_LOADERS, key)
+    ? getCachedIcon(key as ModelIconKey)
+    : undefined;
+}
+
+export const MODEL_ICONS = {} as { readonly [K in ModelIconKey]: IconSource };
+
+for (const key of Object.keys(ICON_LOADERS) as ModelIconKey[]) {
+  Object.defineProperty(MODEL_ICONS, key, {
+    enumerable: true,
+    get: () => getCachedIcon(key),
+  });
+}
 
 function toCamelCase(iconId: string) {
   const parts = iconId.split('-');
@@ -713,12 +739,7 @@ export function resolveModelAssetIcon(iconId: string): IconSource | undefined {
   if (!iconId) return undefined;
 
   const key = MODEL_ID_ALIASES[iconId] ?? iconId;
-  const icons = MODEL_ICONS as Record<string, IconSource>;
 
-  return (
-    icons[key as ModelIconKey] ??
-    icons[toKebabCase(key) as ModelIconKey] ??
-    icons[toCamelCase(key) as ModelIconKey]
-  );
+  return loadIcon(key) ?? loadIcon(toKebabCase(key)) ?? loadIcon(toCamelCase(key));
 }
 export const resolveModelIconAsset = resolveModelAssetIcon;
