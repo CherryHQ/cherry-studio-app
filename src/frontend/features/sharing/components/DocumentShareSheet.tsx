@@ -5,15 +5,17 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { prepareSharedFile, shareFiles } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
+import {
+  DocumentPagePreview,
+  useDocumentExportHtmlCapture,
+  useDocumentExportPreview,
+} from '@/frontend/appShell/sharing/preview';
 import type { ExportFormat, ExportPresentation } from '@/shared/contracts/documentExport';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
-import { useDocumentExportHtmlCapture } from '../hooks/useDocumentExportHtmlCapture';
-import { useDocumentExportPreview } from '../hooks/useDocumentExportPreview';
 import { useExportPresentation } from '../hooks/useExportPresentation';
 import { useShareDelivery } from '../hooks/useShareDelivery';
 import { DocumentFilePreview } from './DocumentFilePreview';
-import { DocumentPagePreview } from './DocumentPagePreview';
 import { ShareFormatTabs } from './ShareFormatTabs';
 import { ShareSheet } from './ShareSheet';
 

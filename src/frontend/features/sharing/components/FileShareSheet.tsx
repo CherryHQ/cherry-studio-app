@@ -1,20 +1,18 @@
 import { CardStack, ContentState, Image } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
 import { prepareSharedFile, shareFiles, useExportWatermark } from '@/frontend/appShell/fileExport';
-import { getShareRequest, retainShareOperation } from '@/frontend/appShell/sharing';
+import { getShareRequest } from '@/frontend/appShell/sharing';
+import { useFileShareConversionPreview } from '@/frontend/appShell/sharing/preview';
 import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
 } from '@/frontend/components/FileEntryPreview';
-import type { HtmlConversionArtifact } from '@/shared/contracts/documentExport';
-import { DocumentExportError, HTML_CONVERSION_MAX_PAGES } from '@/shared/contracts/documentExport';
+import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
-import type { ExportWatermark } from '@/shared/contracts/fileExport';
 
-import { useHtmlConversion } from '../hooks/useHtmlConversion';
 import { useShareDelivery } from '../hooks/useShareDelivery';
 import { ShareFormatTabs, type ShareFormat } from './ShareFormatTabs';
 import { ShareSheet } from './ShareSheet';
@@ -32,15 +30,12 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
     request.files.every((file) => fileEntryPreviewKind(file.entry) === 'html');
   const areImages = request.files.every((file) => fileEntryPreviewKind(file.entry) === 'image');
   const createWatermark = useExportWatermark(watermark);
-  const { convert, surface } = useHtmlConversion(request.id);
-  const [conversion, setConversion] = useState<{
-    attempt: number;
-    format: ShareFormat;
-    watermark: string;
-    artifacts: readonly HtmlConversionArtifact[];
-    error?: unknown;
-  }>();
-  const [attempt, setAttempt] = useState(0);
+  const { convertFiles, current, isConverting, surface, retry } = useFileShareConversionPreview(
+    request,
+    format,
+    canConvert,
+    createWatermark,
+  );
   const {
     isPending,
     cancelDelivery,
@@ -49,48 +44,6 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
     performDelivery,
     saveDeliveryPhotos,
   } = useShareDelivery(request.id);
-  const convertFiles = useCallback(
-    async (signature: ExportWatermark, signal: AbortSignal) => {
-      const artifacts: HtmlConversionArtifact[] = [];
-      for (const file of request.files) {
-        const artifact = await convert(
-          file,
-          format === 'pptx' ? 'pptx' : 'image',
-          signature,
-          signal,
-        );
-        artifacts.push(artifact);
-        if (artifacts.reduce((sum, item) => sum + item.pages.length, 0) > HTML_CONVERSION_MAX_PAGES)
-          throw new DocumentExportError('size-limit');
-      }
-      return artifacts;
-    },
-    [convert, format, request.files],
-  );
-  useEffect(() => {
-    if (format === 'original' || !canConvert) return;
-    const controller = new AbortController();
-    void retainShareOperation(
-      request.id,
-      (async () => {
-        try {
-          const artifacts = await convertFiles(createWatermark(), controller.signal);
-          if (!controller.signal.aborted) setConversion({ attempt, format, watermark, artifacts });
-        } catch (error) {
-          if (!controller.signal.aborted)
-            setConversion({ attempt, format, watermark, artifacts: [], error });
-        }
-      })(),
-    );
-    return () => controller.abort();
-  }, [attempt, canConvert, convertFiles, createWatermark, format, request.id, watermark]);
-  const current =
-    conversion?.format === format &&
-    conversion.watermark === watermark &&
-    conversion.attempt === attempt
-      ? conversion
-      : undefined;
-  const isConverting = format !== 'original' && !current;
   const originals: Preview[] = request.files.map((file) => ({
     uri: file.uri,
     name: file.entry.filename,
@@ -221,7 +174,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
                   )}
                   primaryAction={{
                     children: t('common.retry'),
-                    onPress: () => setAttempt((value) => value + 1),
+                    onPress: retry,
                   }}
                 />
               </View>

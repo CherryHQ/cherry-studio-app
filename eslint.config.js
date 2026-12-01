@@ -461,7 +461,6 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/chat/runtime/useLocalConversation.ts': 1,
   'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 3,
   'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
-  'src/frontend/features/files/components/FileDocumentPreview.tsx': 2,
   'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx': 1,
   'src/frontend/features/paintings/hooks/usePaintingFocusReference.ts': 1,
   'src/frontend/features/plugin/detail/connect/useInteractiveConnect.ts': 1,
@@ -469,11 +468,6 @@ const legacyPageUseEffectLimits = {
   'src/frontend/features/settings/provider/components/ProviderConfiguration/hooks/useSavedProviderConfiguration.ts': 1,
   'src/frontend/features/settings/provider/detail/ProviderDetailScreen.tsx': 1,
   'src/frontend/features/settings/provider/detail/modelAdd/components/ProviderModelSyncTask.tsx': 1,
-  'src/frontend/features/sharing/components/DocumentPagePreview.tsx': 1,
-  'src/frontend/features/sharing/components/FileShareSheet.tsx': 1,
-  'src/frontend/features/sharing/hooks/useDocumentExportHtmlCapture.ts': 1,
-  'src/frontend/features/sharing/hooks/useDocumentExportPreview.ts': 1,
-  'src/frontend/features/sharing/hooks/useHtmlConversion.tsx': 1,
 };
 
 const pageSchedulingPlugin = {
