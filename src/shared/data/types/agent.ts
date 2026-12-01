@@ -27,7 +27,7 @@ export const AgentEmojiAvatarSchema = z
   .emoji()
   .refine((value) => /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(value));
 
-export const AgentIdSchema = z.uuidv4();
+export const AgentIdSchema = z.uuid();
 
 export const AgentSchema = z.strictObject({
   /** Emoji, bundled avatar or managed file reference. Null uses the name fallback. */

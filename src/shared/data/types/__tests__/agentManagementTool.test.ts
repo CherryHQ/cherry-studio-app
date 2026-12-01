@@ -1,4 +1,9 @@
-import { AgentMutationToolResultSchema, AgentToolRecordSchema } from '../agentManagementTool';
+import { AgentIdSchema } from '../agent';
+import {
+  AgentMutationToolResultSchema,
+  AgentToolRecordSchema,
+  AgentToolTargetSchema,
+} from '../agentManagementTool';
 
 const agent = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -55,4 +60,18 @@ test('keeps a cleared model in current and historical mutation results', () => {
       }),
     ).toEqual({ status: 'updated', agent: { ...fields, model: null } });
   }
+});
+
+test('accepts valid UUID v4, v5, and v7 agent ids and rejects non-UUID strings', () => {
+  for (const validId of [
+    '00000000-0000-4000-8000-000000000001',
+    '77ccd98a-be02-527c-9a41-866f76604a76',
+    '01950000-0000-7000-8000-000000000001',
+  ]) {
+    expect(AgentIdSchema.safeParse(validId).success).toBe(true);
+    expect(AgentToolTargetSchema.safeParse(validId).success).toBe(true);
+  }
+  expect(AgentToolTargetSchema.safeParse('current').success).toBe(true);
+  expect(AgentIdSchema.safeParse('not-a-uuid').success).toBe(false);
+  expect(AgentToolTargetSchema.safeParse('not-a-uuid').success).toBe(false);
 });
