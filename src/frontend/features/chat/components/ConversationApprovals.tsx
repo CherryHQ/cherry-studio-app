@@ -28,8 +28,11 @@ export function ConversationApprovals({ snapshot }: { snapshot: ConversationSnap
   });
   const input = useConversationResourceValue(interaction?.input, retired);
   const isOpen = Boolean(interaction) && snapshot.freshness.state === 'current';
+  const isForm = Boolean(
+    interaction && (interaction.hasForm || input.data?.kind === 'interaction-form'),
+  );
   const canRespond =
-    isOpen && interaction?.respond?.availability.state === 'enabled' && input.isSuccess;
+    !isForm && isOpen && interaction?.respond?.availability.state === 'enabled' && input.isSuccess;
   const respond = async ({ approvalId, approved }: ToolApprovalRespondInput) => {
     if (!canRespond || interaction?.id !== approvalId) return;
     const result = await interaction.respond!.execute({ kind: approved ? 'approve' : 'deny' });
@@ -37,57 +40,60 @@ export function ConversationApprovals({ snapshot }: { snapshot: ConversationSnap
       toast.show({ label: t('chat.tool.approval.failed'), variant: 'danger' });
   };
 
-  if (interaction && (interaction.hasForm || input.data?.kind === 'interaction-form')) {
-    return <RemoteInteractionRequest interaction={interaction} input={input} open={isOpen} />;
-  }
-
   return (
-    <ToolApprovalSheet
-      approvals={
-        interaction
-          ? [
-              {
-                approvalId: interaction.id,
-                displayName: interaction.title,
-                toolName: interaction.toolName,
-                input: input.data?.kind === 'json' ? input.data.value : undefined,
-              },
-            ]
-          : []
-      }
-      isOpen={isOpen}
-      canRespond={canRespond}
-      canApprove={!healthDataSharing || Boolean(recipient.data)}
-      onRespond={respond}
-    >
-      {healthDataSharing && recipient.data ? (
-        <Text className="text-base text-foreground">
-          {t('health.sharingConsent', { provider: recipient.data.name })}
-        </Text>
-      ) : null}
-      {healthDataSharing && !recipient.data ? (
-        recipient.isPending && healthDataSharing.providerId ? (
+    <>
+      <RemoteInteractionRequest
+        interaction={isForm ? interaction : undefined}
+        input={input}
+        open={isForm && isOpen}
+      />
+      <ToolApprovalSheet
+        approvals={
+          interaction && !isForm
+            ? [
+                {
+                  approvalId: interaction.id,
+                  displayName: interaction.title,
+                  toolName: interaction.toolName,
+                  input: input.data?.kind === 'json' ? input.data.value : undefined,
+                },
+              ]
+            : []
+        }
+        isOpen={!isForm && isOpen}
+        canRespond={canRespond}
+        canApprove={!healthDataSharing || Boolean(recipient.data)}
+        onRespond={respond}
+      >
+        {!isForm && healthDataSharing && recipient.data ? (
+          <Text className="text-base text-foreground">
+            {t('health.sharingConsent', { provider: recipient.data.name })}
+          </Text>
+        ) : null}
+        {!isForm && healthDataSharing && !recipient.data ? (
+          recipient.isPending && healthDataSharing.providerId ? (
+            <ContentState.Loading title={t('remoteAgent.loading')} />
+          ) : (
+            <ContentState.Error
+              title={t('health.recipientUnavailable')}
+              primaryAction={
+                healthDataSharing.providerId
+                  ? { children: t('common.retry'), onPress: () => void recipient.refetch() }
+                  : undefined
+              }
+            />
+          )
+        ) : null}
+        {!isForm && input.isPending && interaction ? (
           <ContentState.Loading title={t('remoteAgent.loading')} />
-        ) : (
+        ) : null}
+        {!isForm && input.isError ? (
           <ContentState.Error
-            title={t('health.recipientUnavailable')}
-            primaryAction={
-              healthDataSharing.providerId
-                ? { children: t('common.retry'), onPress: () => void recipient.refetch() }
-                : undefined
-            }
+            title={t('remoteAgent.interactionUnavailable')}
+            primaryAction={{ children: t('common.retry'), onPress: input.refetch }}
           />
-        )
-      ) : null}
-      {input.isPending && interaction ? (
-        <ContentState.Loading title={t('remoteAgent.loading')} />
-      ) : null}
-      {input.isError ? (
-        <ContentState.Error
-          title={t('remoteAgent.interactionUnavailable')}
-          primaryAction={{ children: t('common.retry'), onPress: input.refetch }}
-        />
-      ) : null}
-    </ToolApprovalSheet>
+        ) : null}
+      </ToolApprovalSheet>
+    </>
   );
 }

@@ -47,8 +47,13 @@ export function ConversationQuestionSheet({ snapshot }: { snapshot: Conversation
   // mounted while hidden, whether behind an approval or waiting for the source to recover.
   const open =
     snapshot.freshness.state === 'current' && Boolean(interaction) && firstPending === interaction;
-  const canRespond = open && interaction?.respond?.availability.state === 'enabled';
-  const form = interaction && input.data ? questionForm(input.data) : undefined;
+  const isForm = Boolean(
+    interaction &&
+    interaction === firstPending &&
+    (interaction.hasForm || input.data?.kind === 'interaction-form'),
+  );
+  const canRespond = !isForm && open && interaction?.respond?.availability.state === 'enabled';
+  const form = !isForm && interaction && input.data ? questionForm(input.data) : undefined;
   const request: QuestionRequest | undefined =
     interaction && form
       ? {
@@ -71,25 +76,24 @@ export function ConversationQuestionSheet({ snapshot }: { snapshot: Conversation
   if (request && request.key !== lastRequest?.key) setLastRequest(request);
   const shown = request ?? lastRequest;
 
-  if (interaction && (interaction.hasForm || input.data?.kind === 'interaction-form')) {
-    return interaction === firstPending ? (
-      <RemoteInteractionRequest interaction={interaction} input={input} open={open} />
-    ) : null;
-  }
-
   return (
     <>
+      <RemoteInteractionRequest
+        interaction={isForm ? interaction : undefined}
+        input={input}
+        open={isForm && open}
+      />
       {shown ? (
         <UserQuestionSheet
           key={shown.key}
-          open={open && shown === request}
+          open={!isForm && open && shown === request}
           questions={shown.questions}
           allowSkip={shown.allowSkip}
           disabled={!canRespond || shown !== request}
           onRespond={shown.onRespond}
         />
       ) : null}
-      {open && !form && input.isError ? (
+      {!isForm && open && !form && input.isError ? (
         <BottomSheet
           dismissible={false}
           onClose={ignoreClose}

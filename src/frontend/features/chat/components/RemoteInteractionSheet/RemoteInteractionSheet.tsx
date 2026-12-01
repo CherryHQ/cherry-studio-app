@@ -32,6 +32,7 @@ type RemoteInteractionSheetProps = {
   form: InteractionForm;
   open: boolean;
   disabled: boolean;
+  onClosed?: () => void;
   onRespond(response: FormSubmission): Promise<'applied' | 'pending' | 'rejected'>;
 };
 
@@ -39,6 +40,7 @@ export function RemoteInteractionSheet({
   form,
   open,
   disabled,
+  onClosed,
   onRespond,
 }: RemoteInteractionSheetProps) {
   const { t } = useTranslation();
@@ -66,7 +68,7 @@ export function RemoteInteractionSheet({
       outcome = 'rejected';
     } finally {
       setFailed(outcome === 'rejected');
-      if (dismiss && outcome !== 'applied') {
+      if (dismiss && outcome === 'rejected') {
         setSheetKey((key) => key + 1);
         setDismissed(false);
       }
@@ -104,6 +106,7 @@ export function RemoteInteractionSheet({
       onClose={() => {
         if (dismissActionId) void respond({ kind: 'submit', actionId: dismissActionId }, true);
       }}
+      onClosed={onClosed}
       open={visible}
       size={form.fields?.length || form.blocks?.length ? 'large' : 'medium'}
       testID="remote-interaction-sheet"

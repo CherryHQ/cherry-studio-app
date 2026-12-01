@@ -590,7 +590,8 @@ it('keeps a known form with an unreadable resource out of both legacy sheets', a
   });
   await render(test);
   expect(errorSheetOpen).toBe(true);
-  expect(sheet).toBeUndefined();
+  expect(sheet?.isOpen).toBe(false);
+  expect(sheet?.approvals).toEqual([]);
   expect(questionSheet).toBeUndefined();
   expect(dynamicSheet()).toBeUndefined();
   expect(test.respond).not.toHaveBeenCalled();
@@ -623,4 +624,40 @@ it('retains the form draft across descriptor updates and resets it on a new inpu
   await render(test);
   expect(input().props.value).toBe('workspace');
   expect(test.read).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a dismissed form closed while pending and mounted until onClosed fires after settlement', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await render(test);
+  expect(dynamicSheet()?.props.open).toBe(true);
+
+  await act(async () => dynamicSheet()!.props.onClose());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'submit', actionId: 'cancel' });
+  expect(dynamicSheet()?.props.open).toBe(false);
+
+  test.update({ ...test.snapshot, interactions: [] });
+  await render(test);
+  expect(dynamicSheet()?.props.open).toBe(false);
+  expect(renderer.root.findByProps({ form: declarativeForm }).props.disabled).toBe(true);
+
+  await act(async () => dynamicSheet()!.props.onClosed());
+  expect(dynamicSheet()).toBeUndefined();
+});
+
+it('re-opens a dismissed form when its submission is rejected', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  test.respond.mockResolvedValueOnce({ state: 'rejected', failure: { code: 'conflict' } } as never);
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await render(test);
+  await act(async () => dynamicSheet()!.props.onClose());
+  expect(dynamicSheet()?.props.open).toBe(true);
 });
