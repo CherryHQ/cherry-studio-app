@@ -2,6 +2,7 @@ import { createRef, type Ref, useImperativeHandle } from 'react';
 import { act, create } from 'react-test-renderer';
 
 import { ComposerTestProvider } from '@/frontend/components/Composer/components/__tests__/_composerTestProvider';
+import { ComposerSurface } from '@/frontend/components/Composer/components/ComposerSurface';
 import {
   useComposerActions,
   useComposerMeta,
@@ -11,6 +12,7 @@ import {
   createReadyAttachmentDraft,
   type ComposerAttachmentReady,
 } from '@/frontend/components/Composer/utils/composerAttachments';
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import {
@@ -27,7 +29,15 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@cherrystudio/ui/components', () => ({
+  Composer: (props: object) => jest.requireActual('react').createElement('Composer', props),
+  useAlert: () => ({ alert: { show: jest.fn() } }),
+  useComposerExpansion: () => null,
+  useToast: () => ({ toast: { show: mockToastShow } }),
+}));
+
 const mockFocus = jest.fn();
+const mockToastShow = jest.fn();
 
 const attachment = createReadyAttachmentDraft(
   {
@@ -49,7 +59,9 @@ type ProbeHandle = ReturnType<typeof useChatEditDraft> &
   ReturnType<typeof useChatEditing> &
   ReturnType<typeof useComposerActions> & { draft: string; attachmentCount: number };
 
-function Probe({ ref }: { ref: Ref<ProbeHandle> }) {
+type EditMessage = (messageId: string, text: string) => Promise<void>;
+
+function Probe({ ref, editMessage }: { ref: Ref<ProbeHandle>; editMessage?: EditMessage }) {
   const { inputRef } = useComposerMeta();
   useImperativeHandle(inputRef, () => ({ focus: mockFocus }) as never, []);
   const editDraft = useChatEditDraft();
@@ -67,17 +79,23 @@ function Probe({ ref }: { ref: Ref<ProbeHandle> }) {
     }),
     [editDraft, editing, composerActions, attachments.length, draft],
   );
-  return null;
+  return editMessage ? (
+    <ComposerSurface
+      onSend={({ text }) => editDraft.submitEdit(text, false, (id) => editMessage(id, text))}
+      onStop={jest.fn()}
+      streaming={false}
+    />
+  ) : null;
 }
 
-function render(initialDraft: string) {
+function render(initialDraft: string, editMessage?: EditMessage) {
   const probeRef = createRef<ProbeHandle>();
   let renderer!: ReturnType<typeof create>;
   act(() => {
     renderer = create(
       <ComposerTestProvider initialAttachments={[attachment]} initialDraft={initialDraft}>
         <ChatEditingProvider>
-          <Probe ref={probeRef} />
+          <Probe editMessage={editMessage} ref={probeRef} />
         </ChatEditingProvider>
       </ComposerTestProvider>,
     );
@@ -86,9 +104,15 @@ function render(initialDraft: string) {
 }
 
 const target: ChatEditingTarget = { messageId: 'user-1', initialText: 'Original question' };
+const missingMessage = new AgentProtocolError({
+  code: 'MESSAGE_NOT_FOUND',
+  message: 'The edited question is unavailable.',
+  retryable: false,
+});
+const acceptEdit = async () => {};
 
 describe('useChatEditDraft', () => {
-  beforeEach(() => mockFocus.mockClear());
+  beforeEach(() => jest.clearAllMocks());
   test('beginning an edit stashes the draft and attachments and loads the question', () => {
     const { probeRef, renderer } = render('Interrupted draft');
     expect(probeRef.current?.draft).toBe('Interrupted draft');
@@ -118,11 +142,11 @@ describe('useChatEditDraft', () => {
     act(() => renderer.unmount());
   });
 
-  test('successful admission restores the interrupted draft and attachments', () => {
+  test('successful admission restores the interrupted draft and attachments', async () => {
     const { probeRef, renderer } = render('Interrupted draft');
     act(() => probeRef.current?.beginEdit(target));
     act(() => probeRef.current?.setDraft(''));
-    act(() => probeRef.current?.commitEdit());
+    await act(() => probeRef.current!.submitEdit('Revised question', false, acceptEdit));
     expect(probeRef.current?.editing).toBeNull();
     expect(probeRef.current?.draft).toBe('Interrupted draft');
     expect(probeRef.current?.attachmentCount).toBe(1);
@@ -136,7 +160,7 @@ describe('useChatEditDraft', () => {
     act(() => renderer.unmount());
   });
 
-  test('successful admission preserves text and attachments added while awaiting it', () => {
+  test('successful admission preserves text and attachments added while awaiting it', async () => {
     const { probeRef, renderer } = render('Interrupted draft');
     act(() => probeRef.current?.beginEdit(target));
     act(() => {
@@ -149,7 +173,7 @@ describe('useChatEditDraft', () => {
         },
       ]);
     });
-    act(() => probeRef.current?.commitEdit());
+    await act(() => probeRef.current!.submitEdit('Revised question', false, acceptEdit));
     expect(probeRef.current?.draft).toBe('Interrupted draft\nNew text typed during admission');
     expect(probeRef.current?.attachmentCount).toBe(2);
     expect(probeRef.current?.editing).toBeNull();
@@ -158,7 +182,7 @@ describe('useChatEditDraft', () => {
 
   test.each(['cancel', 'commit'])(
     'switching questions loads the new text and keeps the original stash on %s',
-    (exit) => {
+    async (exit) => {
       const { probeRef, renderer } = render('Interrupted draft');
       act(() => probeRef.current?.beginEdit(target));
       act(() => probeRef.current?.setDraft('Revised first question'));
@@ -177,7 +201,7 @@ describe('useChatEditDraft', () => {
       expect(probeRef.current?.draft).toBe('Revised second question');
       if (exit === 'commit') {
         act(() => probeRef.current?.setDraft(''));
-        act(() => probeRef.current?.commitEdit());
+        await act(() => probeRef.current!.submitEdit('Revised second question', false, acceptEdit));
       } else act(() => probeRef.current?.cancelEdit());
       expect(probeRef.current?.draft).toBe('Interrupted draft');
       expect(probeRef.current?.attachmentCount).toBe(1);
@@ -199,29 +223,84 @@ describe('useChatEditDraft', () => {
 
     act(() => renderer.unmount());
   });
-  test('a cancel during a pending edit send owns the buffer over the stale settle', () => {
+  test.each(['cancel', 'switch'] as const)(
+    'a late missing-message rejection leaves the draft alone after %s',
+    async (action) => {
+      const { probeRef, renderer } = render('Interrupted draft');
+      act(() => probeRef.current?.beginEdit(target));
+      const { submitEdit } = probeRef.current!;
+      let reject!: (error: unknown) => void;
+      const submission = new Promise<void>((_, fail) => (reject = fail));
+      const result = submitEdit('Revised question', false, () => submission);
+
+      const next = { messageId: 'user-2', initialText: 'Second question' };
+      act(() => {
+        if (action === 'cancel') probeRef.current?.cancelEdit();
+        else probeRef.current?.beginEdit(next);
+      });
+      await act(async () => {
+        reject(missingMessage);
+        await result;
+      });
+
+      expect(probeRef.current?.editing).toEqual(action === 'cancel' ? null : next);
+      expect(probeRef.current?.draft).toBe(
+        action === 'cancel' ? 'Interrupted draft' : 'Second question',
+      );
+      expect(probeRef.current?.attachmentCount).toBe(action === 'cancel' ? 1 : 0);
+
+      const send = jest.fn(acceptEdit);
+      await submitEdit('Old request finished preparing', false, send);
+      expect(send).not.toHaveBeenCalled();
+      act(() => renderer.unmount());
+    },
+  );
+
+  test.each([
+    ['MESSAGE_NOT_FOUND', missingMessage, null, '  Revised question  \nInterrupted draft', 1],
+    [
+      'SESSION_BUSY',
+      new AgentProtocolError({ code: 'SESSION_BUSY', message: 'Busy', retryable: true }),
+      target,
+      '  Revised question  ',
+      0,
+    ],
+  ] as const)(
+    '%s preserves the attempted text and updates edit mode',
+    async (code, error, editing, draft, attachmentCount) => {
+      const editMessage = jest.fn().mockRejectedValueOnce(error);
+      const { probeRef, renderer } = render('Interrupted draft', editMessage);
+      act(() => probeRef.current?.beginEdit(target));
+      act(() => probeRef.current?.setDraft('  Revised question  '));
+
+      await act(() => renderer.root.findByType('Composer' as never).props.onSend());
+
+      expect(editMessage).toHaveBeenCalledWith(target.messageId, 'Revised question');
+      expect(probeRef.current?.editing).toEqual(editing);
+      expect(probeRef.current?.draft).toBe(draft);
+      expect(probeRef.current?.attachmentCount).toBe(attachmentCount);
+      if (code === 'MESSAGE_NOT_FOUND')
+        expect(mockToastShow).toHaveBeenCalledWith({
+          label: 'chat.history.messageUnavailable',
+          variant: 'danger',
+        });
+      act(() => renderer.unmount());
+    },
+  );
+
+  test.each([
+    ['Original question', false, 'MESSAGE_CONFLICT'],
+    ['   ', false, 'MESSAGE_CONFLICT'],
+    ['Revised question', true, 'SESSION_BUSY'],
+  ] as const)('does not submit %j while busy is %s', async (text, isBusy, code) => {
     const { probeRef, renderer } = render('Interrupted draft');
     act(() => probeRef.current?.beginEdit(target));
-    act(() => probeRef.current?.beginEditSend());
-
-    act(() => probeRef.current?.cancelEdit());
-    expect(probeRef.current?.draft).toBe('Interrupted draft');
-    // The cancelled send no longer owns the buffer: its late failure must not roll back.
-    expect(probeRef.current?.settleEditSend()).toBe(false);
-    expect(probeRef.current?.draft).toBe('Interrupted draft');
-    expect(probeRef.current?.attachmentCount).toBe(1);
-
-    act(() => renderer.unmount());
-  });
-
-  test('an uninterrupted edit send still owns the buffer when it settles', () => {
-    const { probeRef, renderer } = render('Interrupted draft');
-    act(() => probeRef.current?.beginEdit(target));
-    act(() => probeRef.current?.beginEditSend());
-    expect(probeRef.current?.settleEditSend()).toBe(true);
-    // Settling is one-shot: a repeated settle reports no ownership.
-    expect(probeRef.current?.settleEditSend()).toBe(false);
-
+    const send = jest.fn(acceptEdit);
+    await expect(probeRef.current!.submitEdit(text, isBusy, send)).rejects.toMatchObject({
+      view: { code },
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(probeRef.current?.editing).toEqual(target);
     act(() => renderer.unmount());
   });
 });

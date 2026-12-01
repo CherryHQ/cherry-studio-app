@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ComposerSendPayload } from '@/frontend/components/Composer';
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
-import type { QuoteFields } from '@/shared/contracts/agent';
+import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -17,9 +17,6 @@ import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
 let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
 let mockDraft = '';
-const mockCommitEdit = jest.fn();
-const mockBeginEditSend = jest.fn();
-const mockSettleEditSend = jest.fn(() => true);
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
@@ -27,11 +24,10 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
-    beginEditSend: mockBeginEditSend,
     editing: mockEditing,
     cancelEdit: jest.fn(),
-    commitEdit: mockCommitEdit,
-    settleEditSend: mockSettleEditSend,
+    submitEdit: (_text: string, _isBusy: boolean, send: (messageId: string) => Promise<void>) =>
+      send(mockEditing!.messageId),
   }),
 }));
 
@@ -456,18 +452,13 @@ test('image preparation failure releases its attempt without admitting or cleari
 });
 
 test.each(['Original question', '   '])(
-  'disables unchanged or blank question edits: %s',
+  'disables unchanged or blank question edits: %j',
   async (draft) => {
     mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
     mockDraft = draft;
     await mount();
     const composer = renderer.root.findByType('TextComposer' as never);
     expect(composer.props.canSend).toBe(false);
-    await expect(composer.props.onSend({ text: draft, attachments: [] })).rejects.toMatchObject({
-      view: { code: 'MESSAGE_CONFLICT' },
-    });
-    expect(mockEditMessage).not.toHaveBeenCalled();
-    expect(mockCommitEdit).not.toHaveBeenCalled();
   },
 );
 
@@ -485,7 +476,6 @@ test('editing hides attachment actions but keeps model controls and sends change
   expect(mockEditMessage).toHaveBeenCalledWith(
     expect.objectContaining({ messageId: 'question', text: 'Changed question' }),
   );
-  expect(mockCommitEdit).toHaveBeenCalledTimes(1);
 });
 
 test('busy question edit cannot be sent even when its text changed', async () => {
@@ -495,25 +485,40 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   await mount();
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
-  await expect(
-    composer.props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-  expect(mockEditMessage).not.toHaveBeenCalled();
 });
 
-test('failed edit admission retains editing state and does not restore the interrupted draft yet', async () => {
-  mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
-  mockDraft = 'Changed question';
-  mockEditMessage.mockRejectedValueOnce(new Error('Admission rejected'));
-  await mount();
-  await expect(
-    renderer.root
-      .findByType('TextComposer' as never)
-      .props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toThrow('Admission rejected');
-  expect(mockCommitEdit).not.toHaveBeenCalled();
-  expect(mockEditing?.messageId).toBe('question');
-});
+test.each(['text', 'image'] as const)(
+  '%s edit passes a missing target rejection back to the composer',
+  async (presentation) => {
+    mockImageMode = presentation === 'image';
+    mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
+    const text = 'Changed question';
+    mockDraft = text;
+    const error = new AgentProtocolError({
+      code: 'MESSAGE_NOT_FOUND',
+      message: 'The edited question is unavailable.',
+      retryable: false,
+    });
+    mockEditMessage.mockRejectedValueOnce(error);
+    await mount();
+
+    const result = mockImageMode
+      ? renderer.root.findByType('PaintingInput' as never).props.onGenerate({
+          prompt: text,
+          attachments: [],
+          modelId: 'p::m',
+          modelName: 'Model',
+          mode: 'generate',
+          paramValues: {},
+        } satisfies PaintingInputSubmission)
+      : renderer.root.findByType('TextComposer' as never).props.onSend({ text, attachments: [] });
+    await expect(result).rejects.toBe(error);
+    expect(mockEditMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'question', text }),
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  },
+);
 
 test('entering question edit removes the tools menu and restores it on cancel', async () => {
   await mount();

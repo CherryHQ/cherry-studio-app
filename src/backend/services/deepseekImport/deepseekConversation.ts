@@ -12,6 +12,19 @@ export function deepseekFileKey(conversationId: string, file: DeepseekFile): str
   return JSON.stringify([conversationId, file.id, file.export_path]);
 }
 
+function findTurnId(
+  messageId: number,
+  turns: ReadonlyMap<number, string>,
+  parents: ReadonlyMap<number, number | null>,
+): string | undefined {
+  // Repaired parent links always point to lower IDs, so following them terminates.
+  for (let id: number | null = messageId; id !== null; id = parents.get(id) ?? null) {
+    const turnId = turns.get(id);
+    if (turnId !== undefined) return turnId;
+  }
+  return undefined;
+}
+
 /**
  * Keep all branches of the repaired tree; remap conversation-local numeric IDs into Cherry-owned
  * identities. A missing time falls back to the index, then to the surrounding messages, then `now`.
@@ -42,6 +55,7 @@ export function convertDeepseekConversation(
   const createdAt = conversation.inserted_at ?? input.insertedAt ?? earliest ?? input.now;
   const lastActivityAt = Math.max(createdAt, latest ?? createdAt);
   const ids = new Map(ordered.map((message) => [message.id, createId()]));
+  const parents = new Map(ordered.map((message) => [message.id, message.parent_id]));
   const turns = new Map(
     ordered.filter((message) => message.role === 'USER').map((message) => [message.id, createId()]),
   );
@@ -127,12 +141,13 @@ export function convertDeepseekConversation(
         }
       }
     }
+    const messageId = ids.get(message.id)!;
     rows.push({
-      id: ids.get(message.id)!,
+      id: messageId,
       sessionId,
-      parentId: message.parent_id === null ? null : ids.get(message.parent_id)!,
+      parentId: message.parent_id === null ? null : (ids.get(message.parent_id) ?? null),
       siblingsGroupId: 0,
-      turnId: isUser ? turns.get(message.id)! : turns.get(message.parent_id!)!,
+      turnId: findTurnId(message.id, turns, parents) ?? messageId,
       role: isUser ? 'user' : 'assistant',
       status: excludedReply
         ? 'error'

@@ -1672,7 +1672,7 @@ export class DurableAgentHost implements AgentProtocol {
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const edited = await this.store.getMessage(session.id, parsed.messageId);
-      if (!edited || edited.role !== 'user' || !edited.turnId)
+      if (!edited || edited.role !== 'user')
         fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
       const parts = editedUserInput(edited.parts, parsed.text);
       // Question editing is a normal new submission from an explicit parent.

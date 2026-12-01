@@ -5017,6 +5017,46 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('editing a legacy question without a turn ID creates a new exchange', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      await state.store.finalizeAssistantMessage({
+        assistantMessageId: original.assistantMessageId,
+        status: 'success',
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
+      });
+      state.raw
+        .prepare('UPDATE agent_session_message SET turn_id = NULL WHERE id = ?')
+        .run(original.userMessageId);
+
+      await state.host.editUserMessage({
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        text: 'Edited legacy question',
+      });
+
+      const [question, answer] = await state.store.listMessages(state.sessionId);
+      expect(question).toMatchObject({
+        parentId: null,
+        parts: [expect.objectContaining({ type: 'text', text: 'Edited legacy question' })],
+      });
+      expect(answer).toMatchObject({ parentId: question.id, turnId: expect.any(String) });
+      expect(answer.turnId).toBe(question.turnId);
+      expect(await state.store.getMessage(state.sessionId, original.userMessageId)).toMatchObject({
+        turnId: null,
+        parts: [expect.objectContaining({ type: 'text', text: 'Question' })],
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('refuses to edit a question whose answer has not settled', async () => {
     const state = fixture();
     const original = await state.reserve('running');
