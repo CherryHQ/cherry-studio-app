@@ -379,15 +379,11 @@ export function createAppBootstrapRuntime(
         // and only for resources. Skill packages download after startup reconciles Skill storage.
         if (isEnterpriseProfile() && !(await enterpriseSync.hasSynced()))
           await measureStartupStage('startup.enterprise', () => enterpriseSync.syncResources());
-        services.sshProfile.initialize();
-        await initializeAppRuntime(services);
-        await measureStartupStage('startup.skills', initializeSkills);
-        commitStorageBoot();
-        try {
-          cleanupStorageAfterBoot();
-        } catch (error) {
-          logger.warn('Could not clean previous backup staging files', error as Error);
+        if (restoring) {
+          services.sshProfile.initialize();
         }
+        await initializeAppRuntime(services);
+        commitStorageBoot();
       } catch (error) {
         if (restoring) {
           try {
@@ -408,14 +404,25 @@ export function createAppBootstrapRuntime(
       if (host.state !== 'ready') return;
       // Starts the best-effort PostReady phase off the first-paint path.
       host.runPostReady();
+      try {
+        cleanupStorageAfterBoot();
+      } catch (error) {
+        loggerService
+          .withContext('Backup')
+          .warn('Could not clean previous backup staging files', error as Error);
+      }
       void account.verify();
-      const results = await Promise.allSettled([region.getRegion(), providerCatalog.ensureReady()]);
+      const results = await Promise.allSettled([
+        measureStartupStage('startup.skills', initializeSkills),
+        region.getRegion(),
+        providerCatalog.ensureReady(),
+      ]);
       if (host.state === 'ready') {
         for (const result of results) {
           if (result.status === 'rejected') {
             loggerService
               .withContext('AppBootstrap')
-              .warn('Regional discovery initialization failed', result.reason);
+              .warn('Post-ready background initialization failed', result.reason);
           }
         }
       }

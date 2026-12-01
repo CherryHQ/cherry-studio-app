@@ -8,7 +8,7 @@ import {
   assertStorageDatabaseExists,
   databaseDirectory,
 } from '@/backend/data/storage/storagePaths';
-import { startBlockingStartupStage } from '@/shared/core/logger/startupDiagnostics';
+import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
 import { backfillSearchableText, customSqlStatements } from './customSql';
 import { migrations } from './migrations';
@@ -53,7 +53,7 @@ export class DbService extends BaseService {
   protected override async onInit(): Promise<void> {
     this.assertOpen();
 
-    let finish = startBlockingStartupStage('startup.database.open');
+    let finish = startStartupStage('startup.database.open');
     try {
       assertStorageDatabaseExists();
       const sqlite = SQLite.openDatabaseSync(
@@ -64,16 +64,16 @@ export class DbService extends BaseService {
       this.connection = { db: createDrizzleDatabase(sqlite), sqlite };
       finish();
 
-      finish = startBlockingStartupStage('startup.database.configure');
+      finish = startStartupStage('startup.database.configure');
       await this.configurePragmas();
       finish();
-      finish = startBlockingStartupStage('startup.database.migrate');
+      finish = startStartupStage('startup.database.migrate');
       await migrate(this.db, migrations);
       finish();
-      finish = startBlockingStartupStage('startup.database.custom_migrate');
+      finish = startStartupStage('startup.database.custom_migrate');
       this.runCustomMigrations();
       finish();
-      finish = startBlockingStartupStage('startup.database.seed');
+      finish = startStartupStage('startup.database.seed');
       await seedDatabase(this);
       finish();
     } catch (error) {

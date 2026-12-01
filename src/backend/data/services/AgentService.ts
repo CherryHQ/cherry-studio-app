@@ -181,6 +181,15 @@ export class AgentService {
   async createInitialAgent(dto: CreateAgentDto): Promise<Agent | null> {
     this.validateName(dto.name);
 
+    const [existingBeforeTx] = await this.db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(isNull(agentTable.managedRemoteId))
+      .limit(1);
+    if (existingBeforeTx) {
+      return null;
+    }
+
     const row = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
         .select({ id: agentTable.id })

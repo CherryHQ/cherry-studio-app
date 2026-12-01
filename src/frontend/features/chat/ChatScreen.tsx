@@ -18,6 +18,7 @@ import {
   chatReturnToHref,
   parseChatRoute,
   getChatComposerHandoff,
+  useRestoreChatRoute,
 } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
@@ -31,7 +32,7 @@ import {
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
-import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
@@ -84,15 +85,33 @@ export function ChatScreen() {
   );
 }
 
+function ChatRouteParamSync() {
+  useRestoreChatRoute();
+  return null;
+}
+
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
 
-  if (route.status !== 'ready') {
+  const target: ChatTarget | undefined =
+    route.status === 'ready'
+      ? route.target
+      : route.status === 'empty' && lastAgentId
+        ? { kind: 'draft', agentId: lastAgentId }
+        : undefined;
+
+  if (!target) {
     return <ChatRouteResolver />;
   }
 
-  return <ResolvedChatContent target={route.target} />;
+  return (
+    <>
+      {route.status === 'empty' ? <ChatRouteParamSync /> : null}
+      <ResolvedChatContent target={target} />
+    </>
+  );
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */

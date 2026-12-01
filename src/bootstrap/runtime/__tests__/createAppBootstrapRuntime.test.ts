@@ -97,10 +97,12 @@ const mockDisposeUuRemote = jest.fn(async () => {});
 const mockDisposeDiagnostics = jest.fn(async () => {});
 const mockDisposeDeepseekImport = jest.fn(async () => {});
 const mockHasPendingDeepseekImport = jest.fn(() => false);
+const mockInitializeSkills = jest.fn(async () => undefined);
+const mockCleanupStorageAfterBoot = jest.fn();
 const mockCreateBackendServices = jest.fn((_infrastructure: unknown) => mockServices);
 const mockCreateBackend = jest.fn((_services: unknown, _dependencies: unknown) => ({
   backend: mockBackend,
-  initializeSkills: jest.fn(async () => undefined),
+  initializeSkills: mockInitializeSkills,
   hasPendingSkillStorageWork: () => false,
   hasPendingDeepseekImport: mockHasPendingDeepseekImport,
   disposeDeepseekImport: mockDisposeDeepseekImport,
@@ -122,7 +124,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
   commitStorageBoot: () => mockCommitStorageBoot(),
   failStorageBoot: () => mockFailStorageBoot(),
   rejectStorageCandidate: () => mockRejectStorageCandidate(),
-  cleanupStorageAfterBoot: jest.fn(),
+  cleanupStorageAfterBoot: () => mockCleanupStorageAfterBoot(),
 }));
 jest.mock('@/backend/services/backup/restoreStartup', () => ({
   validateRestoringStorage: () => mockValidateRestoringStorage(),
@@ -215,6 +217,9 @@ const createRuntime = () =>
     RegionService: mockRegion,
     ProviderCatalogRuntime: mockProviderCatalog,
     WebSearchService: mockWebSearch,
+    AnalyticsService: {} as never,
+    AgentSessionStore: {} as never,
+    JobHandlerRegistry: {} as never,
   });
 
 beforeEach(() => {
@@ -398,6 +403,25 @@ describe('createAppBootstrapRuntime', () => {
     await boot;
     expect(mockCommitStorageBoot).toHaveBeenCalledTimes(1);
     expect(mockFailStorageBoot).not.toHaveBeenCalled();
+  });
+
+  test('skips blocking SSH initialization, skill sync, and staging cleanup until post-ready on normal launch', async () => {
+    mockStorageBoot.mockReturnValue({ restoring: false, resetCaches: false });
+    const runtime = createRuntime();
+    try {
+      await runtime.initialize();
+
+      expect(mockServices.sshProfile.initialize).not.toHaveBeenCalled();
+      expect(mockInitializeSkills).not.toHaveBeenCalled();
+      expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
+
+      await runtime.runPostReadyTasks();
+
+      expect(mockCleanupStorageAfterBoot).toHaveBeenCalledTimes(1);
+      expect(mockInitializeSkills).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   test('a candidate that fails validation is rejected and startup continues on the current store', async () => {
