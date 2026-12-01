@@ -1,25 +1,19 @@
-import { CardStack, ContentState, Image, useToast } from '@cherrystudio/ui/components';
-import { useCallback, useRef, useState } from 'react';
+import { CardStack, ContentState, Image } from '@cherrystudio/ui/components';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
-import {
-  FileSharingError,
-  prepareSharedFile,
-  shareFiles,
-  useExportWatermark,
-  useSaveImagesToPhotos,
-} from '@/frontend/appShell/fileExport';
-import { getShareRequest, retainShareOperation } from '@/frontend/appShell/sharing';
+import { prepareSharedFile, shareFiles, useExportWatermark } from '@/frontend/appShell/fileExport';
+import { getShareRequest } from '@/frontend/appShell/sharing';
 import { useFileShareConversionPreview } from '@/frontend/appShell/sharing/preview';
 import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
 } from '@/frontend/components/FileEntryPreview';
-import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
+import { useShareDelivery } from '../hooks/useShareDelivery';
 import { ShareFormatTabs, type ShareFormat } from './ShareFormatTabs';
 import { ShareSheet } from './ShareSheet';
 
@@ -28,7 +22,6 @@ type Preview = { uri: string; name: string; original?: ResolvedFile };
 
 export function FileShareSheet({ request, onClose }: { request: Request; onClose(): void }) {
   const { t } = useTranslation();
-  const { toast } = useToast();
   const [format, setFormat] = useState<ShareFormat>('original');
   const watermark = request.watermark;
   const [index, setIndex] = useState(0);
@@ -44,13 +37,13 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
     createWatermark,
   );
   const {
-    isRunning: isPending,
-    run: runDelivery,
-    cancel: cancelDelivery,
-    getState: getDeliveryState,
-  } = useAsyncAction<'share' | 'save'>();
-  const savePhotos = useSaveImagesToPhotos();
-  const photoSaveRevision = useRef(0);
+    isPending,
+    cancelDelivery,
+    getDeliveryState,
+    photoSaveRevision,
+    performDelivery,
+    saveDeliveryPhotos,
+  } = useShareDelivery(request.id);
   const originals: Preview[] = request.files.map((file) => ({
     uri: file.uri,
     name: file.entry.filename,
@@ -63,92 +56,42 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
           artifact.pages.map((page) => ({ uri: page.file.uri, name: artifact.file.filename })),
         ) ?? []);
 
-  const readPhotoUris = (signal: AbortSignal, photoSignal: AbortSignal) =>
-    retainShareOperation(
-      request.id,
-      (async () => {
-        const linkedController = new AbortController();
-        const abortLinked = () => linkedController.abort();
-        signal.addEventListener('abort', abortLinked, { once: true });
-        photoSignal.addEventListener('abort', abortLinked, { once: true });
-        if (signal.aborted || photoSignal.aborted) linkedController.abort();
-        try {
-          linkedController.signal.throwIfAborted();
-          if (format === 'original') {
-            return request.files.map((file) => ({ uri: file.uri }));
-          }
-          const images: { uri: string }[] = [];
-          const artifacts = await convertFiles({ kind: 'none' }, linkedController.signal);
-          for (const artifact of artifacts)
-            images.push(
-              await prepareSharedFile(artifact.file, {
-                watermark: { kind: 'none' },
-                signal: linkedController.signal,
-              }),
-            );
-          return images;
-        } finally {
-          signal.removeEventListener('abort', abortLinked);
-          photoSignal.removeEventListener('abort', abortLinked);
-        }
-      })(),
-    );
+  const readPhotoUris = async (signal: AbortSignal) => {
+    if (format === 'original') return request.files.map((file) => ({ uri: file.uri }));
+    const images: { uri: string }[] = [];
+    const artifacts = await convertFiles({ kind: 'none' }, signal);
+    for (const artifact of artifacts)
+      images.push(await prepareSharedFile(artifact.file, { watermark: { kind: 'none' }, signal }));
+    return images;
+  };
 
   const perform = (action: 'share' | 'save') => {
     if (isConverting || current?.error || getDeliveryState().status === 'running') return;
     const currentArtifacts = current?.artifacts;
-    void (async () => {
-      const outcome = await runDelivery(
-        ({ signal, isCurrent }) =>
-          retainShareOperation(
-            request.id,
-            (async () => {
-              if (action === 'share') {
-                await shareFiles(
-                  format === 'original'
-                    ? request.files
-                    : currentArtifacts!.map((artifact) => artifact.file),
-                  {
-                    watermark: format === 'original' ? createWatermark() : { kind: 'none' },
-                    signal,
-                  },
-                );
-              } else if (format === 'original' || format === 'image') {
-                const revision = photoSaveRevision.current;
-                await savePhotos(async (photoSignal) => {
-                  if (signal.aborted || revision !== photoSaveRevision.current) return null;
-                  if (isCurrent()) return readPhotoUris(signal, photoSignal);
-
-                  const outcome = await runDelivery(
-                    ({ signal: deferredSignal }) => readPhotoUris(deferredSignal, photoSignal),
-                    { kind: 'save' },
-                  );
-                  if (outcome.status === 'failed') throw outcome.error;
-                  return outcome.status === 'completed' ? outcome.value : null;
-                });
-              } else {
-                const artifacts = await convertFiles({ kind: 'none' }, signal);
-                for (const artifact of artifacts) await artifact.save(signal);
-              }
-            })(),
-          ),
-        { kind: action },
-      );
-      if (outcome.status === 'completed') {
-        if (action === 'save' && format !== 'original' && format !== 'image') {
-          toast.show({ label: t('sharing.savedToLibrary'), variant: 'success' });
-        }
-      } else if (outcome.status === 'failed') {
-        toast.show({
-          label: t(
-            outcome.error instanceof FileSharingError
-              ? 'fileViewer.shareUnavailable'
-              : 'documentExport.deliveryFailed',
-          ),
-          variant: 'danger',
+    const saveToLibrary = action === 'save' && format !== 'original' && format !== 'image';
+    void performDelivery(action, saveToLibrary, async (context) => {
+      const { signal } = context;
+      if (action === 'share') {
+        await shareFiles(
+          format === 'original'
+            ? request.files
+            : currentArtifacts!.map((artifact) => artifact.file),
+          {
+            watermark: format === 'original' ? createWatermark() : { kind: 'none' },
+            signal,
+          },
+        );
+      } else if (format === 'original' || format === 'image') {
+        await saveDeliveryPhotos(context, {
+          kind: 'save',
+          revision: photoSaveRevision.current,
+          read: readPhotoUris,
         });
+      } else {
+        const artifacts = await convertFiles({ kind: 'none' }, signal);
+        for (const artifact of artifacts) await artifact.save(signal);
       }
-    })();
+    });
   };
   const renderItem = useCallback((item: Preview, frame: { width: number }) => {
     const previewSize = Math.max(48, Math.min(112, frame.width - 32));

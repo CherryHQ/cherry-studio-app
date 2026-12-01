@@ -40,6 +40,8 @@ trustPolicyExclude:
 overrides:
   # Sherpa's packaging plugin uses the app's Expo SDK rather than installing SDK 56 tooling.
   '@siteed/sherpa-onnx.rn>@expo/config-plugins': 58.0.11
+  # Align web-search with the workspace Zod 4.6.6 so Metro does not bundle two copies of Zod.
+  '@cherrystudio/web-search>zod': 4.6.6
   '@storybook/react': 10.5.1
   '@storybook/react-native-theming': 10.5.1
   '@storybook/react-native-ui': 10.5.1
@@ -47,7 +49,7 @@ overrides:
   '@valibot/to-json-schema': 1.5.0
   '@ai-sdk/anthropic': 3.0.103
   '@ai-sdk/azure': 3.0.148
-  '@ai-sdk/deepseek': 2.0.57
+  '@ai-sdk/deepseek': 2.0.79
   '@ai-sdk/google': 3.0.132
   '@ai-sdk/openai': 3.0.137
   '@ai-sdk/openai-compatible': 2.0.72

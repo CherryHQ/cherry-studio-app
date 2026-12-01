@@ -1,11 +1,5 @@
 export { useCache, usePersistCache } from './useCache';
-export {
-  useInfiniteQuery,
-  useMutation,
-  usePrefetch,
-  usePrefetchInfiniteQuery,
-  useQuery,
-} from './useDataApi';
+export { useInfiniteQuery, useMutation, usePrefetchInfiniteQuery, useQuery } from './useDataApi';
 export { useMultiplePreferences, usePreference } from './usePreference';
 export { useAutoLoadNextPage } from './useAutoLoadNextPage';
 export { useBackgroundExecutionStatus } from './useBackgroundExecutionStatus';
