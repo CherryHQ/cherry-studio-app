@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { AppState, type AppStateStatus, Text, View } from 'react-native';
+import { AppState, type AppStateStatus, Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MessageListLiveTailProvider } from '../../../list/MessageListLiveTailContext';
-import { ToolGroupPart } from '../ToolGroupPart';
-import type { ToolMessagePart } from '../toolPartState';
-import { useToolElapsed } from '../useToolElapsed';
+import { MessageListLiveTailProvider } from '../../list/MessageListLiveTailContext';
+import type { MessageListItem } from '../../types';
+import { ProcessGroupPart } from '../ProcessGroupPart';
+import type { ToolMessagePart } from '../tools/toolPartState';
+import { useMessageProcessElapsed } from '../useMessageProcessElapsed';
 
 let mockOcrState:
   | { status: 'recognizing'; kind: 'image' | 'pdf'; completedPages: number; totalPages: number }
@@ -18,8 +19,8 @@ let toolGroupRenderCount = 0;
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { seconds?: number; count?: number }) =>
-      key === 'chat.tool.elapsed'
-        ? `Elapsed ${values?.seconds}s`
+      key === 'chat.process.elapsed'
+        ? `${values?.seconds} s`
         : values?.count === undefined
           ? key
           : `${key}:${values.count}`,
@@ -31,8 +32,16 @@ jest.mock('@/frontend/hooks/file', () => ({
   useAudioTranscriptionActivity: () => mockTranscriptionActivity,
 }));
 
-jest.mock('../../../list/MessageListDisclosureContext', () => ({
+jest.mock('../../list/MessageListDisclosureContext', () => ({
   useMessageListDisclosureToggle: () => jest.fn(),
+}));
+
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => [true],
+}));
+
+jest.mock('../MessagePartRenderer', () => ({
+  MessagePartRenderer: () => null,
 }));
 
 jest.mock('@cherrystudio/ui/components', () => {
@@ -40,6 +49,13 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
     MessagePart: {
+      Process: ({ children, statusText }: { children: ReactNode; statusText?: ReactNode }) =>
+        createElement(
+          MockView,
+          null,
+          statusText ? createElement(MockText, { testID: 'process-elapsed' }, statusText) : null,
+          children,
+        ),
       ToolGroup: ({
         children,
         statusText,
@@ -69,11 +85,11 @@ function ElapsedProbe({
   startedAt: number | undefined;
   isRunning: boolean;
 }) {
-  const label = useToolElapsed(startedAt, isRunning);
+  const label = useMessageProcessElapsed(startedAt, isRunning);
   return <Text testID="elapsed-label">{label ?? ''}</Text>;
 }
 
-describe('useToolElapsed', () => {
+describe('useMessageProcessElapsed', () => {
   let renderer: ReactTestRenderer | undefined;
   let originalAppState: typeof AppState.currentState;
 
@@ -102,27 +118,27 @@ describe('useToolElapsed', () => {
     });
 
     const readText = () => renderer!.root.findByProps({ testID: 'elapsed-label' }).props.children;
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       jest.advanceTimersByTime(399);
     });
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       jest.advanceTimersByTime(1);
     });
-    expect(readText()).toBe('Elapsed 1s');
+    expect(readText()).toBe('1 s');
 
     act(() => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(readText()).toBe('Elapsed 2s');
+    expect(readText()).toBe('2 s');
 
     act(() => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(readText()).toBe('Elapsed 3s');
+    expect(readText()).toBe('3 s');
   });
 
   it('pauses ticks while scrolled away from the live tail and catches up on return', () => {
@@ -136,12 +152,12 @@ describe('useToolElapsed', () => {
       renderer = create(draw(true));
     });
     const readText = () => renderer!.root.findByProps({ testID: 'elapsed-label' }).props.children;
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(readText()).toBe('Elapsed 1s');
+    expect(readText()).toBe('1 s');
 
     act(() => {
       renderer!.update(draw(false));
@@ -151,17 +167,17 @@ describe('useToolElapsed', () => {
     act(() => {
       jest.advanceTimersByTime(4_300);
     });
-    expect(readText()).toBe('Elapsed 1s');
+    expect(readText()).toBe('1 s');
 
     act(() => {
       renderer!.update(draw(true));
     });
-    expect(readText()).toBe('Elapsed 5s');
+    expect(readText()).toBe('5 s');
 
     act(() => {
       jest.advanceTimersByTime(700);
     });
-    expect(readText()).toBe('Elapsed 6s');
+    expect(readText()).toBe('6 s');
   });
 
   it('pauses ticks in the background and catches up when AppState becomes active', () => {
@@ -175,7 +191,7 @@ describe('useToolElapsed', () => {
       renderer = create(<ElapsedProbe startedAt={10_000} isRunning />);
     });
     const readText = () => renderer!.root.findByProps({ testID: 'elapsed-label' }).props.children;
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       AppState.currentState = 'background';
@@ -186,18 +202,18 @@ describe('useToolElapsed', () => {
     act(() => {
       jest.advanceTimersByTime(3_400);
     });
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       AppState.currentState = 'active';
       appStateListener?.('active');
     });
-    expect(readText()).toBe('Elapsed 3s');
+    expect(readText()).toBe('3 s');
 
     act(() => {
       jest.advanceTimersByTime(600);
     });
-    expect(readText()).toBe('Elapsed 4s');
+    expect(readText()).toBe('4 s');
   });
 
   it('returns undefined and schedules no timers when stopped or missing a valid startedAt', () => {
@@ -220,49 +236,47 @@ describe('useToolElapsed', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('isolates 1-second updates in the ToolGroupPart leaf and skips timers when status is overridden', () => {
-    const runningTool: ToolMessagePart = {
+  it('keeps one elapsed counter in the process header through tool progress and approval', () => {
+    const reading: ToolMessagePart = {
       type: 'dynamic-tool',
       toolName: 'read_file',
       toolCallId: 'call-1',
-      input: {},
+      input: { path: 'workspace/package.json' },
       state: 'input-available',
     };
-    const draw = (tools: readonly ToolMessagePart[]) => (
-      <ToolGroupPart
-        expanded={false}
-        isStreaming
-        isThinking={false}
-        onExpandedChange={jest.fn()}
-        startedAt={10_000}
-        tools={tools}
-      >
-        <View testID="step-child" />
-      </ToolGroupPart>
+    const draw = (part: ToolMessagePart, status: MessageListItem['status'] = 'pending') => (
+      <ProcessGroupPart
+        citationText={new Map()}
+        items={[{ index: 0, key: part.toolCallId, part }]}
+        message={{
+          id: 'reply',
+          role: 'assistant',
+          status,
+          createdAt: new Date(10_000).toISOString(),
+          data: { parts: [part] },
+        }}
+        messageParts={[part]}
+        renderMode="markdown"
+      />
     );
 
     act(() => {
-      renderer = create(draw([runningTool]));
+      renderer = create(draw({ ...reading, state: 'input-streaming' }));
     });
     const readRenderedText = (node: ReactTestInstance | string): string =>
       typeof node === 'string' ? node : node.children.map(readRenderedText).join('');
-    const readStatusText = () =>
-      readRenderedText(renderer!.root.findByProps({ testID: 'tool-group-status' }));
+    const read = (testID: string) => readRenderedText(renderer!.root.findByProps({ testID }));
 
-    expect(toolGroupRenderCount).toBe(1);
-    expect(readStatusText()).toBe('Elapsed 0s');
+    expect(read('tool-group-title')).toBe('chat.toolActivity.readProjectConfig');
+    expect(read('tool-group-status')).toBe('chat.tool.preparingInput');
+    expect(read('process-elapsed')).toBe('0 s');
+    const initialRenderCount = toolGroupRenderCount;
 
     act(() => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(readStatusText()).toBe('Elapsed 1s');
-    expect(toolGroupRenderCount).toBe(1);
-
-    act(() => {
-      jest.advanceTimersByTime(2_000);
-    });
-    expect(readStatusText()).toBe('Elapsed 3s');
-    expect(toolGroupRenderCount).toBe(1);
+    expect(read('process-elapsed')).toBe('1 s');
+    expect(toolGroupRenderCount).toBe(initialRenderCount);
 
     mockOcrState = {
       status: 'recognizing',
@@ -271,40 +285,30 @@ describe('useToolElapsed', () => {
       totalPages: 4,
     };
     act(() => {
-      renderer!.update(draw([runningTool]));
+      renderer!.update(draw(reading));
     });
-    expect(readStatusText()).toBe('chat.builtinTool.file.recognizing');
-    expect(jest.getTimerCount()).toBe(0);
+    expect(read('tool-group-status')).toBe('chat.builtinTool.file.recognizing');
+    act(() => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(read('process-elapsed')).toBe('3 s');
 
     mockOcrState = undefined;
-    const approvalTool: ToolMessagePart = {
-      type: 'dynamic-tool',
-      toolName: 'read_file',
-      toolCallId: 'call-2',
-      input: {},
-      state: 'approval-requested',
-      approval: { id: 'approval-1' },
-    };
-    act(() => {
-      renderer!.update(draw([approvalTool]));
-    });
-    expect(readStatusText()).toBe('chat.toolGroup.approvalCount:1');
-    expect(jest.getTimerCount()).toBe(0);
-
     act(() => {
       renderer!.update(
-        <ToolGroupPart
-          expanded={false}
-          isStreaming={false}
-          isThinking={false}
-          onExpandedChange={jest.fn()}
-          startedAt={10_000}
-          tools={[runningTool]}
-        >
-          <View testID="step-child" />
-        </ToolGroupPart>,
+        draw({ ...reading, state: 'approval-requested', approval: { id: 'approval-1' } }),
       );
     });
+    expect(read('tool-group-status')).toBe('chat.toolGroup.approvalCount:1');
+    act(() => {
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(read('process-elapsed')).toBe('4 s');
+
+    act(() => {
+      renderer!.update(draw({ ...reading, state: 'output-available', output: {} }, 'success'));
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'process-elapsed' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'tool-group-status' })).toHaveLength(0);
     expect(jest.getTimerCount()).toBe(0);
   });
@@ -321,28 +325,28 @@ describe('useToolElapsed', () => {
       renderer = create(<ElapsedProbe startedAt={11_400} isRunning />);
     });
     const readText = () => renderer!.root.findByProps({ testID: 'elapsed-label' }).props.children;
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
     expect(jest.getTimerCount()).toBe(0);
 
     act(() => {
       AppState.currentState = 'active';
       appStateListener?.('active');
     });
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       jest.advanceTimersByTime(1_400);
     });
-    expect(readText()).toBe('Elapsed 0s');
+    expect(readText()).toBe('0 s');
 
     act(() => {
       jest.advanceTimersByTime(1_000);
     });
-    expect(readText()).toBe('Elapsed 1s');
+    expect(readText()).toBe('1 s');
 
     act(() => {
       renderer!.update(<ElapsedProbe startedAt={9_000} isRunning />);
     });
-    expect(readText()).toBe('Elapsed 3s');
+    expect(readText()).toBe('3 s');
   });
 });

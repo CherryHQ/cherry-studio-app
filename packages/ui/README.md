@@ -280,14 +280,13 @@ translations, file identifiers, or application navigation:
 </MessagePart.Tool>
 ```
 
-`MessagePart.Process` is the inline disclosure used for one total-duration row before an answer.
-The product adapter supplies its localized duration and every visible pre-result child; the
-primitive owns the quiet divider, running shimmer, disclosure state, and compact chevron.
-`defaultExpanded` supplies the initial disclosure state without overriding later manual toggles, and
-`statusText`/`statusTone` keep exceptions visible while the process is folded.
+`MessagePart.Process` shows a read-only heading above the open running process and a disclosure
+after it settles. The caller supplies localized summary text and can pass a self-updating timer
+as `statusText` while it runs. The completed trigger places the status next to the title, followed
+by a chevron. `defaultExpanded` sets its initial state.
 `MessagePart.ToolGroup` defaults closed regardless of running state. Its optional controlled
 `expanded`/`onExpandedChange` pair lets a message retain group state across outer disclosure
-unmounts; new calls and completion never override the reader's choice.
+unmounts. The caller can supply a category icon and status text.
 
 `MessagePart.Reasoning` opens the existing detail sheet at its default large height;
 it never expands content inline. `detailTitle` supplies a stable reader title. Content mounts only
