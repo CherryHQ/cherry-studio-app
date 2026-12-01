@@ -28,18 +28,28 @@ public class CrashReportingModule: Module {
 }
 
 public class CrashReportingAppDelegateSubscriber: ExpoAppDelegateSubscriber {
+  private let startupQueue = DispatchQueue(
+    label: "com.cherryhq.crash-reporting.startup",
+    qos: .utility
+  )
+
   // willFinish runs before the app's didFinish callback creates the React Native root.
   public func application(
     _ application: UIApplication,
     willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     let config = Bundle.main.infoDictionary ?? [:]
-    // Configuration records a fixed failure state; reporting must never prevent app startup.
-    _ = try? CrashReportingState.shared.configure(
-      dsn: config["CherryCrashReportingDsn"] as? String ?? "",
-      isProduction: isCrashReportingAllowed,
-      version: config["CherryCrashReportingConsentVersion"] as? String ?? ""
-    )
+    let dsn = config["CherryCrashReportingDsn"] as? String ?? ""
+    let version = config["CherryCrashReportingConsentVersion"] as? String ?? ""
+    let isProduction = isCrashReportingAllowed
+    // Configuration touches disk and initializes Sentry; run off the launch main thread under controlLock.
+    startupQueue.async {
+      _ = try? CrashReportingState.shared.configure(
+        dsn: dsn,
+        isProduction: isProduction,
+        version: version
+      )
+    }
     return true
   }
 }
