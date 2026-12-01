@@ -266,11 +266,12 @@ export class FileLibraryService {
   /** Promotes a conversation-only entry into the file library, preserving its preview revision. */
   async saveEntryToLibrary(
     entryId: FileEntryId,
-    folderId: string | null = null,
+    folderId?: string | null,
     signal?: AbortSignal,
   ): Promise<LibraryFile> {
     const id = FileEntryIdSchema.parse(entryId);
-    const targetFolderId = folderId === null ? null : z.uuid().parse(folderId);
+    const requestedFolderId =
+      folderId === undefined || folderId === null ? folderId : z.uuid().parse(folderId);
     const { promoted, libraryFile } = await this.mutate(async (tx) => {
       const [entry] = await tx
         .select()
@@ -279,6 +280,13 @@ export class FileLibraryService {
       if (!entry) throw DataApiErrorFactory.notFound('FileEntry', id);
       if (entry.libraryFileId) {
         const file = await this.requireFile(tx, entry.libraryFileId);
+        if (requestedFolderId !== undefined) {
+          await requireActiveFolder(tx, requestedFolderId);
+          if (file.folderId !== requestedFolderId)
+            throw DataApiErrorFactory.conflict(
+              'File is already saved in a different library folder.',
+            );
+        }
         const [current] = await tx
           .select()
           .from(fileEntryTable)
@@ -301,7 +309,7 @@ export class FileLibraryService {
       const libraryFileId = await placeLibraryVersion(
         tx,
         { id: entry.id, filename: entry.filename },
-        { folderId: targetFolderId },
+        { folderId: requestedFolderId ?? null },
       );
       const [updated] = await tx
         .update(fileEntryTable)

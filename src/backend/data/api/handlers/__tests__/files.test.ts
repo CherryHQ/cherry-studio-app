@@ -54,17 +54,22 @@ describe('file Data API handlers', () => {
     );
     expect(library.saveEntryToLibrary).toHaveBeenCalledWith(entryId, folderId, signal);
 
-    await expect(save({ params: { id: entryId }, body: {}, signal })).resolves.toEqual(promoted);
+    await expect(
+      save({ params: { id: entryId }, body: { folderId: null }, signal }),
+    ).resolves.toEqual(promoted);
     expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, null, signal);
 
+    await expect(save({ params: { id: entryId }, body: {}, signal })).resolves.toEqual(promoted);
+    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, undefined, signal);
+
     await expect(save({ params: { id: entryId }, signal } as never)).resolves.toEqual(promoted);
-    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, null, signal);
+    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, undefined, signal);
 
     expect(() => save({ params: { id: 'bad-id' }, body: {} } as never)).toThrow();
     expect(() =>
       save({ params: { id: entryId }, body: { folderId: 'bad-folder' } } as never),
     ).toThrow();
     expect(() => save({ params: { id: entryId }, body: { extra: true } } as never)).toThrow();
-    expect(library.saveEntryToLibrary).toHaveBeenCalledTimes(3);
+    expect(library.saveEntryToLibrary).toHaveBeenCalledTimes(4);
   });
 });

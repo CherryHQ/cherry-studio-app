@@ -71,7 +71,7 @@ export function createFileHandlers(
       POST: ({ params, body, signal }) => {
         const id = FileEntryIdSchema.parse(params.id);
         const input = SaveFileToLibrarySchema.parse(body ?? {});
-        return library.saveEntryToLibrary(id, input.folderId ?? null, signal);
+        return library.saveEntryToLibrary(id, input.folderId, signal);
       },
     },
   };

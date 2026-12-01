@@ -374,15 +374,58 @@ describe('file library folders, versions, and workspaces', () => {
       expect.arrayContaining([id(1), id(2), id(3)]),
     );
 
-    // Repeating promotion is idempotent and does not emit extra change events.
+    // Repeating promotion is idempotent when folderId is omitted or matches, and rejects conflicts.
+    const otherFolder = await library.createFolder(null, 'Archive');
     const repeatChanged = jest.fn();
     const unsubRepeat = subscribeDataApiChanges(repeatChanged);
     try {
-      await expect(library.saveEntryToLibrary(id(2), null)).resolves.toEqual(promotedFolderFile);
+      await expect(library.saveEntryToLibrary(id(2))).resolves.toEqual(promotedFolderFile);
+      await expect(library.saveEntryToLibrary(id(2), folder.id)).resolves.toEqual(
+        promotedFolderFile,
+      );
+      await expect(library.saveEntryToLibrary(id(2), null)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      await expect(library.saveEntryToLibrary(id(2), otherFolder.id)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(await library.contains(folder.id, id(2))).toBe(true);
       expect(repeatChanged).not.toHaveBeenCalled();
     } finally {
       unsubRepeat();
     }
+    validate();
+  });
+
+  it('rejects saveEntryToLibrary when the entry or target folder does not exist', async () => {
+    const folder = await library.createFolder(null, 'Inbox');
+    const convOnly = await entries.create({
+      id: id(1),
+      filename: 'chart.png',
+      mediaType: 'image/png',
+      size: 64,
+      provenance: 'imported',
+      saveToLibrary: false,
+    });
+    const inLibrary = await entries.create({
+      id: id(2),
+      filename: 'saved.png',
+      mediaType: 'image/png',
+      size: 64,
+      provenance: 'imported',
+      folderId: folder.id,
+    });
+
+    await expect(library.saveEntryToLibrary(id(99))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(library.saveEntryToLibrary(convOnly.id, id(99))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await library.fileForEntry(convOnly.id)).toBeNull();
+
+    await expect(library.saveEntryToLibrary(inLibrary.id, id(99))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await library.contains(folder.id, inLibrary.id)).toBe(true);
     validate();
   });
 });
