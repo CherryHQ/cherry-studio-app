@@ -1,27 +1,11 @@
+import { useIconStyles } from '@cherrystudio/app-icons';
 import { type ComponentProps, type ReactElement } from 'react';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { useResolveClassNames } from 'uniwind';
 
 type SidebarExpandIconProps = ComponentProps<typeof Svg> & {
   className?: string;
   size?: number | string;
 };
-
-const defaultIconSize = 24;
-
-function toDimension(value: unknown): number | undefined {
-  if (typeof value === 'number') {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const parsed = Number.parseFloat(value);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  }
-}
-
-function toColor(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
 
 /** Exact React Native rendering of desktop's expand-sidebar glyph. */
 export default function SidebarExpandIcon({
@@ -35,10 +19,18 @@ export default function SidebarExpandIcon({
   width,
   ...props
 }: SidebarExpandIconProps): ReactElement {
-  const styles = useResolveClassNames(className ?? '');
-  const resolvedWidth = width ?? size ?? toDimension(styles.width) ?? defaultIconSize;
-  const resolvedHeight = height ?? size ?? toDimension(styles.height) ?? defaultIconSize;
-  const resolvedColor = stroke ?? color ?? toColor(styles.color) ?? 'currentColor';
+  const {
+    width: resolvedWidth,
+    height: resolvedHeight,
+    color: styledColor,
+  } = useIconStyles({
+    className,
+    color: stroke ?? color,
+    height,
+    size,
+    width,
+  });
+  const resolvedColor = styledColor ?? 'currentColor';
 
   return (
     <Svg

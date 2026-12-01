@@ -1,11 +1,7 @@
-import {
-  OpenAICompatibleChatLanguageModel,
-  OpenAICompatibleEmbeddingModel,
-} from '@ai-sdk/openai-compatible';
 import type { EmbeddingModelV3, ImageModelV3, LanguageModelV3, ProviderV3 } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 
+import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
 import { createModelscopeTransport, DEFAULT_MODELSCOPE_BASE_URL } from './modelscopeTransport';
 
@@ -53,46 +49,24 @@ export function buildModelscopeTransport(
 export function createModelscopeProvider(
   settings: ModelscopeProviderSettings = {},
 ): ModelscopeProvider {
-  const { baseURL, fetch: customFetch } = settings;
+  const { baseURL } = settings;
   if (!baseURL) {
     throw new Error('ModelScope provider requires a non-empty `baseURL`.');
   }
 
-  const resolveApiKey = () =>
-    loadApiKey({
-      apiKey: settings.apiKey,
-      environmentVariableName: 'MODELSCOPE_API_KEY',
-      description: 'ModelScope',
-    });
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${resolveApiKey()}`,
-    ...settings.headers,
+  const models = createCompatibleTextModels(settings, {
+    name: MODELSCOPE_PROVIDER_NAME,
+    baseURL,
+    environmentVariableName: 'MODELSCOPE_API_KEY',
+    description: 'ModelScope',
   });
-
-  const url = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(baseURL)}${path}`;
-
-  const createChatModel = (modelId: string) =>
-    new OpenAICompatibleChatLanguageModel(modelId, {
-      provider: `${MODELSCOPE_PROVIDER_NAME}.chat`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
 
   const transport = buildModelscopeTransport(settings);
 
-  const provider = (modelId: string) => createChatModel(modelId);
+  const provider = (modelId: string) => models.chat(modelId);
   provider.specificationVersion = 'v3' as const;
-  provider.languageModel = createChatModel;
-  provider.embeddingModel = (modelId: string) =>
-    new OpenAICompatibleEmbeddingModel(modelId, {
-      provider: `${MODELSCOPE_PROVIDER_NAME}.embedding`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.languageModel = models.chat;
+  provider.embeddingModel = models.embedding;
   provider.imageModel = (modelId: string) =>
     createImageGenerationModel(modelId, { provider: MODELSCOPE_PROVIDER_NAME, transport });
 

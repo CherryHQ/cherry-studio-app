@@ -1,9 +1,9 @@
 # Desktop AI Reuse
 
-Status: **Mobile now declares published `@cherrystudio/ai-core@2.5.0` and
-`@cherrystudio/ai-sdk-provider@0.1.12` in place of local source packages; Expo and device acceptance
+Status: **Mobile declares published `@cherrystudio/ai-core@2.6.2` and
+`@cherrystudio/ai-sdk-provider@0.1.13`; Expo and device acceptance
 of those artifacts is pending. Mobile does not mirror Desktop's conversation Runtime.
-Mobile consumes `@cherrystudio/provider-registry@0.6.1` for catalog schemas, queries, and trusted
+Mobile consumes `@cherrystudio/provider-registry@0.9.0` for catalog schemas, queries, and trusted
 provider data. Mobile retains its loader, product extensions, and persisted-data projection.
 The registry compatibility baseline is `2.1.11`; device acceptance is separate from package
 and Metro checks.**
@@ -55,18 +55,18 @@ model discovery and image generation. Translation and session naming instead use
 `RuntimeTextGenerator`, as described in [Provider Integration](./provider-integration.md). `packages/ai-runtime` owns Mobile's provider configuration
 types that the published package does not expose.
 
-The published package also contains Desktop context and Agent helpers. They have no Mobile
-conversation consumer: that execution and context are owned by
-`src/backend/ai/agent/runtime/pi/`. New versions must still be reviewed against the consumed
-exports, patched AI SDK dependencies, Metro graph, and Mobile adapters.
+`src/backend/ai/agent/runtime/pi/` owns Mobile conversation execution and context management.
+Its compaction adapter uses the package's shared `compactHistory`, prompts, and output-budget
+helper. New versions must still be reviewed against the consumed exports, patched AI SDK
+dependencies, Metro graph, and Mobile adapters.
 
 Version `2.4.8` includes the resolved model in non-streaming text and image plugin contexts,
 removes the unused provider-utils runtime dependency, and requires the GPT Image 2.6-capable
 OpenAI adapter. The existing OpenRouter reranking-model factory remains available.
 
 Version `2.5.0` adds chunked context compaction, context-overflow detection, cancellation and
-summary completion checks. Mobile does not consume those compaction interfaces; its provider and
-image-generation paths are unchanged from `2.4.9`.
+summary completion checks. Version `2.6.2` includes updated context-overflow detection and depends
+on DeepSeek SDK `2.0.79` for reasoning replay on follow-up requests in the AI SDK path.
 
 ### `@cherrystudio/ai-sdk-provider`
 
@@ -79,18 +79,19 @@ continues to omit the unsupported strict-tool field. Mobile's conversation tools
 
 ### Dependency resolution
 
-The published `ai-core@2.5.0` and `ai-sdk-provider@0.1.12` require OpenAI SDK `3.0.137` or newer
+The published `ai-core@2.6.2` and `ai-sdk-provider@0.1.13` require OpenAI SDK `3.0.137` or newer
 within AI SDK 6. Mobile pins `3.0.137` with Azure `3.0.148`, which uses that same OpenAI version,
 and carries the matching image-URL response patch across all four published JavaScript entries.
 The shared SDK dependencies are pinned to `@ai-sdk/provider@3.0.19` and
 `@ai-sdk/provider-utils@4.0.64`, as required by the OpenAI adapter. Google remains at `3.0.132`
 with the existing model-path and image-routing patch.
+Mobile uses Zod `4.6.6`, matching `ai-core` and supporting the registry's published schema types.
 Expo-specific dependency choices and Pi patches remain Mobile-owned. A later Desktop version bump
 by itself is not a reason to change the Mobile graph.
 
 ## Published Provider Registry
 
-`@cherrystudio/provider-registry@0.6.1` supplies pure schemas, reasoning rules, and `createRegistry`
+`@cherrystudio/provider-registry@0.9.0` supplies pure schemas, reasoning rules, and `createRegistry`
 through its root entry. Mobile bundles trusted providers through `./data/providers`; the `./node`
 filesystem loader and the complete model catalog stay outside the application bundle. Test-only
 fixtures use the package's JSON exports.

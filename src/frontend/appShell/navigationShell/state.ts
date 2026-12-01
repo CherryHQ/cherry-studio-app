@@ -15,7 +15,6 @@ export {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
-  isMoreModuleId,
   isRootNavPathname,
   isUnpinnedModuleRoot,
   MAX_DOCK_TABS,

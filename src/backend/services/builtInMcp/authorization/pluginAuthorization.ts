@@ -58,3 +58,69 @@ export interface PluginAuthorizationRuntime {
   invalidateGrant(): void;
   stop(): Promise<void>;
 }
+
+/** Attempts and grant renewal can be interrupted independently. */
+export function createPluginAuthorizationLifetime() {
+  const lifetime = new AbortController();
+  let attempt = new AbortController();
+  let renewal = new AbortController();
+
+  function nextGeneration() {
+    const controller = new AbortController();
+    if (lifetime.signal.aborted) controller.abort(lifetime.signal.reason);
+    return controller;
+  }
+
+  return {
+    signal: lifetime.signal,
+    get attemptSignal() {
+      return attempt.signal;
+    },
+    get renewalSignal() {
+      return renewal.signal;
+    },
+    interruptAttempt() {
+      attempt.abort();
+      attempt = nextGeneration();
+    },
+    interruptRenewal() {
+      renewal.abort();
+      renewal = nextGeneration();
+    },
+    stop(order: 'lifetime-first' | 'lifetime-last' = 'lifetime-last') {
+      if (order === 'lifetime-first') lifetime.abort();
+      attempt.abort();
+      renewal.abort();
+      if (order === 'lifetime-last') lifetime.abort();
+    },
+  };
+}
+
+export function isPluginAuthorizationAbort(error: unknown): boolean {
+  // Native abort reasons can come from another realm.
+  return (
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+  );
+}
+
+export function createPluginAuthorizationQueue(signal: AbortSignal, cancelled: () => Error) {
+  let tail: Promise<unknown> = Promise.resolve();
+
+  function run<T>(operation: () => Promise<T>): Promise<T> {
+    const result = tail
+      .catch(() => {})
+      .then(async () => {
+        if (signal.aborted) throw cancelled();
+        try {
+          return await operation();
+        } catch (error) {
+          if (signal.aborted || isPluginAuthorizationAbort(error)) throw cancelled();
+          throw error;
+        }
+      });
+    tail = result;
+    return result;
+  }
+
+  return { run, drain: () => tail.catch(() => {}) };
+}

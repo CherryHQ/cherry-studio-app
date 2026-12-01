@@ -22,7 +22,7 @@ reading aids cannot cross a binding, Session, message revision, content hash or 
 - `ConversationHistoryView`: the paginated window shape the workspace and share selector consume.
   Each source owns the hook that produces it.
 - `ConversationCatalog`, `ConversationPreview` and the summaries: sidebar and Agent picker rows,
-  optional selected-session metadata, lightweight status subscriptions and bound rename/delete.
+  lightweight status subscriptions and bound rename/delete.
 - `TranscriptMessage`/`TranscriptSnapshot`: pure export values. A desktop selection resolves
   citations and freezes image bytes as `prepared-file` parts before it returns; no deferred reader,
   authenticated URL or fabricated local file ID enters document conversion. The desktop revision
@@ -38,7 +38,7 @@ disposes connection demand while metadata stays cached in Query for five minutes
 
 ## Local
 
-`local/createLocalConversationSource` owns Agent and Session lists, selected-session metadata,
+`local/createLocalConversationSource` owns Agent and Session lists,
 row previews and one-shot export reads. The previews map Host status and frontend read marks. It refreshes from the Data
 API change feed. Local chat observation, admission, history and message actions belong to the chat
 page (`features/chat/runtime`), which projects its own client state into the shared read model.

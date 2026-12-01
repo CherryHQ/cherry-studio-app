@@ -7,12 +7,20 @@
    tag on that commit. Do not commit release notes to the repository; the
    [Release workflow](../../.github/workflows/release.yml) validates the tag against `app.json` and
    runs [CI](../../.github/workflows/pr-ci.yml) on GitHub-hosted runners.
-2. In the workstation's version directory outside the repository, prepare:
-   - `release-notes-en.md` and `release-notes-zh-CN.md`, following
-     [Release Notes And Channel Coverage](#release-notes-and-channel-coverage).
-   - Store descriptions, localized update notes, screenshot assets, operations update HTML, any
-     replies to previous rejections, and `release-status.md`. Reuse accurate store materials and
-     capture changed screenshots from the app.
+2. As soon as the tag starts the workflow, the release agent on the maintainer workstation prepares
+   the release materials in the local version directory while CI and native builds run.
+   - Write `release-notes-en.md` and `release-notes-zh-CN.md` from the tagged changes. Derive App
+     Store and Google Play notes for every existing store locale from the same release notes.
+     Follow [Release Notes And Channel Coverage](#release-notes-and-channel-coverage).
+   - Draft the Feishu version page from the Chinese notes and reuse the screenshots from the
+     operations update HTML. Prepare any changed store assets, replies to prior rejections, and
+     `release-status.md` in the same window.
+3. While the builds run, verify the release commit is present in the GitCode mirror and that any
+   existing GitCode release tag resolves to the tagged GitHub commit. If the mirror is behind, use
+   the existing pull mirror with branch overwrites disabled and verify the refs after syncing.
+4. For iOS, check the tagged build's encryption dependencies against the actual App Store countries
+   and the existing app encryption declaration, if any. Raise any change that needs the app owner's
+   decision during the build window. See [Apple's export compliance guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation).
 
 ## 2. Build and stage deliverables on Mac Studio
 
@@ -57,15 +65,21 @@ workstation's `release-status.md`.
    version and build number in App Store Connect. Confirm availability in the intended internal
    TestFlight group. For external testing, assign the group and complete beta review submission when
    required. For a public App Store release, select that same build, apply the prepared localized
-   notes and required declarations, confirm the release settings, and submit for App Review.
+   notes and required declarations, verify the saved notes for each locale and confirm the release
+   settings before submitting for App Review.
 3. **Complete Google Play distribution:** Open the production draft with the AAB's version code.
    Apply the prepared localized notes and required declarations, confirm the target countries and
-   rollout settings, then send the changes for review. Check **Publishing overview** for the
-   resulting state.
-4. **Close the release operation** when both download sites are public with the intended notes and
-   identical files, the intended internal testers can access the build, and each in-scope external
-   beta or store release is available or has a platform review receipt. Record the observed states,
-   time, build numbers, evidence links, and any pending platform decisions in
+   rollout settings, and verify the saved notes for each locale before sending the changes for
+   review. Check **Publishing overview** for the resulting state.
+4. **Publish the Feishu version page** for a stable release once the download links are verified.
+   Put it under the existing release index, update the latest-version entry, and record the page
+   link in `release-status.md`. List each store's verified status so the page can go live while
+   store review is pending.
+5. **Close the release operation** when both download sites are public with the intended notes and
+   identical files, the Feishu page and index are verified for the stable release, the intended
+   internal testers can access the build, and each in-scope external beta or store release is
+   available or has a platform review receipt. Record the observed states, time, build numbers,
+   evidence links, and any pending platform decisions in
    [Release Status](#release-status). A draft, a GitCode `pre` stage, an upload still processing, a
    rejection requiring action, or a missing receipt leaves that channel open. After approval,
    perform any required manual release or rollout and record availability separately when the
@@ -173,8 +187,9 @@ with `## 下载安装`.
 <APK, checksum, installation instructions, and independent store availability.>
 ```
 
-Store copy can be shorter, but keep core features and upgrade warnings consistent across GitHub,
-GitCode, and store locales. When the wording changes, update every affected channel, including
+Translate App Store notes from the public release copy. For Google Play, shorten each translation
+to fit the store limit while retaining the main features and any required upgrade instructions.
+When the wording changes, update every affected channel, including
 notes that are already published (`pnpm release:publish --tag v<version> ...` can re-run to update
 GitHub and GitCode notes).
 
@@ -331,7 +346,7 @@ not configure groups or submit the app for an App Store public release.
 
 Keep one `release-status.md` per version outside the repository, with a row for each channel:
 GitHub, GitCode, TestFlight internal, TestFlight external, App Store, Google Play, HONOR, Xiaomi,
-OPPO, and vivo. Each row
+OPPO, and vivo. Track the Feishu version page for stable releases in the same file. Each row
 records the version/build, the status in the platform's own wording, when it was observed, and a
 link. Update a row whenever its channel changes state. Uploaded, submitted, approved, and available
 are different states; record `unknown` rather than inferring one, and do not infer the external

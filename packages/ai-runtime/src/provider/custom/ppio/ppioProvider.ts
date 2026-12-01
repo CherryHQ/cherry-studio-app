@@ -1,11 +1,7 @@
-import {
-  OpenAICompatibleChatLanguageModel,
-  OpenAICompatibleEmbeddingModel,
-} from '@ai-sdk/openai-compatible';
 import type { EmbeddingModelV3, ImageModelV3, LanguageModelV3, ProviderV3 } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 
+import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
 import { createPpioTransport, DEFAULT_PPIO_BASE_URL } from './ppioTransport';
 
@@ -51,48 +47,26 @@ export function buildPpioTransport(settings: PpioProviderSettings): ImageGenerat
  * aimed at `settings.imageBaseURL` (defaults to `DEFAULT_PPIO_BASE_URL`).
  */
 export function createPpioProvider(settings: PpioProviderSettings = {}): PpioProvider {
-  const { baseURL, fetch: customFetch } = settings;
+  const { baseURL } = settings;
   if (!baseURL) {
     throw new Error(
       'PPIO provider requires a non-empty `baseURL`. An empty value would resolve fetch paths against the renderer process origin (app://, file://) and surface as opaque "Failed to fetch" errors.',
     );
   }
 
-  const resolveApiKey = () =>
-    loadApiKey({
-      apiKey: settings.apiKey,
-      environmentVariableName: 'PPIO_API_KEY',
-      description: 'PPIO',
-    });
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${resolveApiKey()}`,
-    ...settings.headers,
+  const models = createCompatibleTextModels(settings, {
+    name: PPIO_PROVIDER_NAME,
+    baseURL,
+    environmentVariableName: 'PPIO_API_KEY',
+    description: 'PPIO',
   });
-
-  const url = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(baseURL)}${path}`;
-
-  const createChatModel = (modelId: string) =>
-    new OpenAICompatibleChatLanguageModel(modelId, {
-      provider: `${PPIO_PROVIDER_NAME}.chat`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
 
   const transport = buildPpioTransport(settings);
 
-  const provider = (modelId: string) => createChatModel(modelId);
+  const provider = (modelId: string) => models.chat(modelId);
   provider.specificationVersion = 'v3' as const;
-  provider.languageModel = createChatModel;
-  provider.embeddingModel = (modelId: string) =>
-    new OpenAICompatibleEmbeddingModel(modelId, {
-      provider: `${PPIO_PROVIDER_NAME}.embedding`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.languageModel = models.chat;
+  provider.embeddingModel = models.embedding;
   provider.imageModel = (modelId: string) =>
     createImageGenerationModel(modelId, { provider: PPIO_PROVIDER_NAME, transport });
 

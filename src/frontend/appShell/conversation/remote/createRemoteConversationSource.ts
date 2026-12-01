@@ -158,18 +158,6 @@ export function createRemoteConversationSource(
           catalogListeners.delete(listener);
         };
       },
-      readSession: (address, signal) =>
-        read(signal, async () => {
-          if (address.source.kind !== 'desktop' || address.source.connectionId !== connectionId)
-            throw new ConversationReadError({ code: 'invalid-input', retry: 'none' });
-          const session = await remote.readSession(address.sessionId, signal);
-          return {
-            ref: address,
-            agentId: session.agentId,
-            title: session.title,
-            updatedAt: session.updatedAt,
-          };
-        }),
       listAgents: (cursor, signal) =>
         read(signal, async () => {
           const page = await remote.listAgents(

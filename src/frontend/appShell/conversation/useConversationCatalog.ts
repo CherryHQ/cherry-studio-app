@@ -16,9 +16,7 @@ export function useCatalog<T>(
   enabled = true,
   options: { refetchInterval?: number | false } = {},
 ) {
-  const kind = ['selected-session', 'session-children', 'session-path'].includes(key[0]!)
-    ? 'sessions'
-    : key[0];
+  const kind = ['session-children', 'session-path'].includes(key[0]!) ? 'sessions' : key[0];
   const source = useConversationSource();
   const { availability } = useConversationSourceState();
   const queryClient = useQueryClient();
@@ -187,19 +185,4 @@ export function useConversationAgentStatus(ref: AgentRef, enabled: boolean) {
     [source, ref, enabled],
   );
   return useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot);
-}
-
-/** Reads metadata for the selected conversation only, never each visible row's history. */
-export function useConversationSummary(sessionId?: string) {
-  const source = useConversationSource();
-  const query = useCatalog(
-    ['selected-session', sessionId ?? ''],
-    async (_cursor, signal) => ({
-      items: [
-        await source.catalog.readSession!({ source: source.ref, sessionId: sessionId! }, signal),
-      ],
-    }),
-    Boolean(sessionId && source.catalog.readSession),
-  );
-  return { ...query, data: query.items[0] };
 }

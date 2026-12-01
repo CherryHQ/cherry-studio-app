@@ -1,36 +1,18 @@
 import type {
-  AiUsageRecordMessageKind,
-  AiUsageRecordSourceType,
+  AiUsageCaptureContext,
+  AiUsageMessageRef as MessageRef,
   AiUsagePricingSnapshot,
+  AiUsageSourceSnapshot as SourceSnapshot,
   ServingCredentialReceipt,
 } from '@cherrystudio/universal/data/types/aiUsageRecord';
 import { AiUsagePricingSnapshotSchema } from '@cherrystudio/universal/data/types/aiUsageRecord';
 import type { Currency, RuntimeModelPricing } from '@cherrystudio/universal/data/types/model';
 
-export interface SourceSnapshot {
-  type: AiUsageRecordSourceType;
-  id: string;
-  name: string | null;
-  icon: string | null;
-}
-
-export interface MessageRef {
-  kind: AiUsageRecordMessageKind;
-  id: string;
-}
-
-export interface AiUsageCaptureContext {
-  providerId: string;
-  providerName: string | null;
-  modelId: string;
-  modelName: string | null;
-  pricingSnapshot: AiUsagePricingSnapshot | null;
-  trustProviderReportedCost: boolean;
-  reportedCostCurrency: Currency | null;
-  credentialReceipt: ServingCredentialReceipt;
-  source: SourceSnapshot | null;
-  messageRef: MessageRef | null;
-}
+export type {
+  AiUsageCaptureContext,
+  AiUsageMessageRef as MessageRef,
+  AiUsageSourceSnapshot as SourceSnapshot,
+} from '@cherrystudio/universal/data/types/aiUsageRecord';
 
 export interface CreateAiUsageCaptureContextInput {
   providerId: string;
