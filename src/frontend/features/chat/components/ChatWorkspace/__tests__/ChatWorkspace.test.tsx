@@ -55,6 +55,7 @@ const mockToastShow = jest.fn();
 const mockTranslate = (key: string) => key;
 let mockCoverVisible: boolean | undefined;
 let mockIsLoadingOlder: boolean | undefined;
+let mockHistoryError: { errorTitle?: string; onRetry?: () => void } | undefined;
 let mockMessageListProps: MessageListProps | undefined;
 let mockAgentChatSession: {
   activeTurn: null;
@@ -309,8 +310,17 @@ jest.mock('../components/ChatForkOriginDivider', () => ({
 }));
 
 jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: ({ isLoading }: { isLoading: boolean }) => {
+  ChatOlderMessagesIndicator: ({
+    errorTitle,
+    isLoading,
+    onRetry,
+  }: {
+    errorTitle?: string;
+    isLoading: boolean;
+    onRetry?: () => void;
+  }) => {
     mockIsLoadingOlder = isLoading;
+    mockHistoryError = errorTitle ? { errorTitle, onRetry } : undefined;
     return null;
   },
 }));
@@ -869,5 +879,43 @@ describe('ChatWorkspace message rendering integration', () => {
       ),
     );
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
+  });
+
+  test('surfaces a retryable history error banner even when live messages are visible', async () => {
+    mockAgentChatSession = {
+      ...mockAgentChatSession,
+      liveMessages: [createMessage('live-1', 'assistant', 'streaming')],
+    };
+    const element = (
+      <ChatWorkspace
+        assistantName="Google Antigravity"
+        contentBottomInset={0}
+        isAssistantToolbarEnabled
+        keyboardOffset={0}
+        messageWindow={{
+          error: new Error('history failed'),
+          hasNewerMessages: false,
+          isLoadingInitial: false,
+          isLoadingNewer: false,
+          isLoadingOlder: false,
+          isRefreshing: false,
+          loadNewer: async () => undefined,
+          loadOlder: mockLoadOlder,
+          messages: [],
+          retry: mockRetry,
+        }}
+        onPendingSendDisplayed={mockPendingSendDisplayed}
+        sessionId="session-1"
+      />
+    );
+    act(() => {
+      renderer = create(element);
+    });
+
+    expect(mockHistoryError?.errorTitle).toBe('chat.history.loadFailed');
+    await act(async () => {
+      mockHistoryError?.onRetry?.();
+    });
+    expect(mockRetry).toHaveBeenCalledTimes(1);
   });
 });

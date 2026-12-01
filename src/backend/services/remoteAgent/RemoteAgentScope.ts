@@ -845,21 +845,33 @@ export class RemoteAgentScope implements RemoteAgentSource {
           );
           parts.push(
             ...(await Promise.all(
-              page.items.map(
-                async (part): Promise<AgentPart> =>
-                  (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part)) &&
-                  'content' in part &&
-                  'ref' in part.content
-                    ? {
-                        ...part,
-                        content: {
-                          text: decodeContent(
-                            await this.content(sessionId, part.content.ref, signal),
-                          ),
-                        },
-                      }
-                    : part,
-              ),
+              page.items.map(async (part): Promise<AgentPart> => {
+                if (
+                  !(
+                    (part.kind === 'text' ||
+                      part.kind === 'reasoning' ||
+                      isPresentationData(part)) &&
+                    'content' in part &&
+                    'ref' in part.content
+                  )
+                )
+                  return part;
+                try {
+                  return {
+                    ...part,
+                    content: {
+                      text: decodeContent(await this.content(sessionId, part.content.ref, signal)),
+                    },
+                  };
+                } catch (error) {
+                  if (
+                    error instanceof RemoteAgentError &&
+                    (error.code === 'RESOURCE_UNAVAILABLE' || error.code === 'NOT_FOUND')
+                  )
+                    return part;
+                  throw error;
+                }
+              }),
             )),
           );
           next = page.nextCursor ?? undefined;

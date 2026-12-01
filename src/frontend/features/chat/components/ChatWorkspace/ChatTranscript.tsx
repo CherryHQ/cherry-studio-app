@@ -32,7 +32,9 @@ type ChatTranscriptProps = Omit<
   contentTopInset?: number;
   hasOlderMessages?: boolean;
   hiddenUserTurnCount?: number;
+  historyErrorTitle?: string;
   isLoadingMore: boolean;
+  onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';
   turnNavigator?: ChatTurnNavigator;
@@ -45,9 +47,11 @@ export function ChatTranscript({
   artifactsSessionId,
   hasOlderMessages = false,
   hiddenUserTurnCount = 0,
+  historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
   onReady,
+  onRetryHistory,
   surface = 'default',
   turnNavigator,
   contentTopInset: topInsetOverride,
@@ -102,7 +106,12 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      <ChatOlderMessagesIndicator
+        errorTitle={historyErrorTitle}
+        isLoading={isLoadingMore}
+        onRetry={onRetryHistory}
+        topInset={contentTopInset}
+      />
       <ChatShareDragSelection
         listRef={listRef}
         topInset={contentTopInset}

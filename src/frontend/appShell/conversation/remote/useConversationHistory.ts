@@ -18,6 +18,7 @@ import type {
 import { useConversationSnapshot } from './useConversation';
 
 const RETIRED = new ConversationReadError({ code: 'retired', retry: 'none' });
+const MAX_VERSION_EXPIRED_RETRIES = 3;
 
 /** The shared window view plus the installed revision the presenter reconciles against. */
 export type RemoteConversationHistoryView = ConversationHistoryView & {
@@ -112,7 +113,11 @@ export function useConversationHistory(
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
+    retry: (failureCount, error) =>
+      failureCount < MAX_VERSION_EXPIRED_RETRIES &&
+      error instanceof ConversationReadError &&
+      error.failure.code === 'version-expired',
+    retryDelay: (attempt) => Math.min(500, 100 * (attempt + 1)),
     placeholderData: (previous, query) =>
       session && query?.queryKey[1] === session.scope && query.queryKey[2] === session.ref.sessionId
         ? previous

@@ -3,7 +3,7 @@ import { StrictMode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { QueryScope } from '../../contracts';
-import { createConversationReferences } from '../../conversationState';
+import { ConversationReadError, createConversationReferences } from '../../conversationState';
 import type {
   HistoryCursor,
   HistoryPage,
@@ -457,4 +457,27 @@ it('tracks hidden loaded user turns independently of unfetched older pages', asy
   expect(result.hasOlderMessages).toBe(false);
   expect(result.hasUnfetchedOlderMessages).toBe(false);
   expect(result.hiddenUserTurnCount).toBe(0);
+});
+
+it('automatically retries version-expired history reads and installs the recovered window', async () => {
+  const test = setup();
+  let attempts = 0;
+  test.session.history.openLatest = jest.fn(async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new ConversationReadError({ code: 'version-expired', retry: 'read-again' });
+    }
+    return test.window('recovered');
+  });
+
+  await render(test.session, '1');
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  await act(settle);
+
+  expect(attempts).toBeGreaterThanOrEqual(2);
+  expect(result.error).toBeUndefined();
+  expect(result.messages.map((message) => message.key)).toEqual(['recovered']);
+  expect(result.installedVersion).toBe('1');
 });

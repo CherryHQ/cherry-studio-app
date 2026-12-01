@@ -280,6 +280,15 @@ export function ChatWorkspace({
     );
   }
 
+  const historyErrorTitle = error
+    ? t(
+        (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
+          (error instanceof ConversationReadError && error.failure.code === 'not-found')
+          ? 'chat.history.messageUnavailable'
+          : 'chat.history.loadFailed',
+      )
+    : undefined;
+
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <ChatComposerClearance className="flex-1">
@@ -295,12 +304,7 @@ export function ChatWorkspace({
                     }
                   : undefined
               }
-              title={t(
-                (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
-                  (error instanceof ConversationReadError && error.failure.code === 'not-found')
-                  ? 'chat.history.messageUnavailable'
-                  : 'chat.history.loadFailed',
-              )}
+              title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
         </View>
@@ -352,7 +356,9 @@ export function ChatWorkspace({
                     surface={surface}
                     turnNavigator={editing ? undefined : turnNavigator}
                     requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
                     isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    onRetryHistory={error ? () => void retry() : undefined}
                     contentBottomInset={contentBottomInset}
                     contentTopInset={contentTopInset}
                     // A draft window has no Session yet and reports an empty key. Keying the

@@ -1968,3 +1968,87 @@ it('classifies an already closed session as retryable instead of a local file fa
   test.source.dispose();
   await test.source.drain();
 });
+
+it('keeps an unavailable history content ref unmaterialized instead of failing the whole page', async () => {
+  const test = fixture();
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.get') return { session: test.projection.session };
+    if (method === 'agent.messages.list')
+      return {
+        items: [
+          { messageId: 'u1', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+          {
+            messageId: 'a1',
+            revision: '2',
+            role: 'assistant',
+            status: 'success',
+            partsMode: 'paged',
+          },
+        ],
+        nextCursor: null,
+      };
+    if (method === 'agent.parts.list') {
+      if (params.messageId === 'u1') {
+        return {
+          items: [
+            {
+              partId: 'p-user',
+              messageId: 'u1',
+              order: 1,
+              revision: '1',
+              kind: 'text',
+              state: 'completed',
+              content: { text: 'Build iOS release' },
+            },
+          ],
+          nextCursor: null,
+        };
+      }
+      return {
+        items: [
+          {
+            partId: 'p-missing',
+            messageId: 'a1',
+            order: 1,
+            revision: '1',
+            kind: 'text',
+            state: 'completed',
+            content: {
+              ref: {
+                contentId: 'evicted-blob',
+                revision: '1',
+                byteLength: 1024,
+                sha256: 'a'.repeat(64),
+                mediaType: 'text/plain',
+              },
+            },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    if (method === 'agent.content.read') {
+      throw new RemoteFailureError({
+        reason: 'NOT_FOUND',
+        message: 'evicted',
+      });
+    }
+    throw new Error(method);
+  });
+  const signal = new AbortController().signal;
+  await test.source.readSession('s', signal);
+  const history = await test.source.history('s', '1', undefined, signal);
+  expect(history.items.map((item) => item.id)).toEqual(['u1', 'a1']);
+  expect(history.items[0].parts[0]).toMatchObject({
+    kind: 'text',
+    text: 'Build iOS release',
+    complete: true,
+  });
+  expect(history.items[1].parts[0]).toMatchObject({
+    kind: 'text',
+    text: '',
+    complete: false,
+  });
+  test.source.dispose();
+  await test.source.drain();
+});
