@@ -5,3 +5,4 @@ export {
 } from './temporaryFilePreview';
 
 export { prepareTemporaryFilePreview } from './prepareTemporaryFilePreview';
+export { useTemporaryFilePreview } from './useTemporaryFilePreview';

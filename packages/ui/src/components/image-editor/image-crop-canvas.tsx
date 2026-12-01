@@ -1,4 +1,3 @@
-import { Canvas, Group, Image as SkiaImage, useImage } from '@shopify/react-native-skia';
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -8,6 +7,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { FULL_IMAGE_CROP, moveCrop, type CropHandle } from './crop-geometry';
+import { ImageCropPreview } from './image-crop-preview/image-crop-preview';
 import type {
   ImageCrop,
   ImageEdit,
@@ -55,7 +55,6 @@ export function ImageCropCanvas({
   onCancel: () => void;
   onError: () => void;
 }) {
-  const image = useImage(source.uri, onError);
   const rotatedWidth = geometry.width;
   const rotatedHeight = geometry.height;
   const scale = Math.min(width / rotatedWidth, height / rotatedHeight);
@@ -89,20 +88,7 @@ export function ImageCropCanvas({
 
   return (
     <View style={{ width: frameWidth, height: frameHeight }}>
-      <Canvas accessible={false} style={StyleSheet.absoluteFill}>
-        <Group transform={[{ scale }]}>
-          <Group matrix={geometry.matrix}>
-            <SkiaImage
-              image={image}
-              x={0}
-              y={0}
-              width={source.width}
-              height={source.height}
-              fit="fill"
-            />
-          </Group>
-        </Group>
-      </Canvas>
+      <ImageCropPreview matrix={geometry.matrix} onError={onError} scale={scale} source={source} />
       <CropShade crop={crop} height={frameHeight} width={frameWidth} />
       <CropControl {...shared} handle="move" />
       {HANDLES.map((handle) => (

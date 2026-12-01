@@ -9,3 +9,4 @@ export {
 } from './shareRequest';
 export { useShareFile, useShareFiles } from './useShareFile';
 export { useExportConversation } from './useExportConversation';
+export { useShareRequest } from './useShareRequest';
