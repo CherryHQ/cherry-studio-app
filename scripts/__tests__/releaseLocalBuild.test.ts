@@ -49,6 +49,8 @@ aqnoYTGyfjAPBgNVHRMBAf8EBTADAQH/MAUGAytlcANBAIXCuiV7XR+X1+MmX2Se
 gZJDBr4LUSN3eKOKAt/3ugcn17DI7Nvhto19xmRkhQcqoHKe6tyhurl9Io1yZaCz
 5Q0=
 -----END CERTIFICATE-----\n`;
+const APK_SIGNING_CERTIFICATE_SHA256 =
+  '0bb919f9782f0af07b1eb9bc7dd1c63b38c58053852460a9c0de404e46c22368';
 
 const createdRoots: string[] = [];
 
@@ -356,9 +358,7 @@ describe('runLocalReleaseBuild', () => {
     const manifestText = readFileSync(join(result.archiveDir, 'build-manifest.json'), 'utf8');
     const manifest = JSON.parse(manifestText);
     expect(manifest.commitSha).toBe(commitSha);
-    expect(manifest.signing.certificateSha256).toBe(
-      '0bb919f9782f0af07b1eb9bc7dd1c63b38c58053852460a9c0de404e46c22368',
-    );
+    expect(manifest.signing.certificateSha256).toBe(APK_SIGNING_CERTIFICATE_SHA256);
     for (const secretValue of REQUIRED_RELEASE_ENV_VARS.map((key) => baseEnv[key]!)) {
       expect(manifestText).not.toContain(secretValue);
     }
@@ -533,7 +533,7 @@ describe('runLocalReleaseBuild', () => {
       appVersion: '0.6.2',
       versionCode: '130',
       channel: 'production-domestic-stores',
-      signingCertificateSha256: '00112233',
+      signingCertificateSha256: APK_SIGNING_CERTIFICATE_SHA256,
     });
   });
 
