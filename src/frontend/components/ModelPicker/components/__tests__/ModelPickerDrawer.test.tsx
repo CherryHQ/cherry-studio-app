@@ -40,6 +40,7 @@ const cloudWithLockedAmd: CloudState = {
       requires_plan: false,
       standalone: false,
       is_free: true,
+      is_default: false,
       activation_endpoint: '/api/v1/amd/desktop/entry',
       activation_required: true,
       available_features: ['agent'],

@@ -12,8 +12,10 @@ import {
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { Phase } from '@/backend/core/lifecycle/types';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import type { CacheService } from '@/backend/data/CacheService';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
@@ -27,6 +29,7 @@ import {
   cloudModelUnavailable,
   isCloudAmdModel,
   isCloudModelListed,
+  resolveCloudDefaultModelId,
   supportsCloudModelUse,
   type CloudModelUse,
   type CloudModule,
@@ -35,6 +38,7 @@ import {
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 
+import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
 import { cloudClientSignatureHeaders } from './cloudClientSignature';
 import { createCloudIdempotencyKey, loadCloudDevice, type CloudDevice } from './cloudDevice';
@@ -74,7 +78,7 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
-@DependsOn(['DbService'])
+@DependsOn(['DbService', 'PreferenceService', 'CacheService'])
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
@@ -82,6 +86,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private configuration: CloudServiceConfig | undefined;
   private version = '';
   private identityKey: string | null = null;
+  private pendingDefaultAdoption = false;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
@@ -100,7 +105,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private projectedCatalog: string | undefined;
   private writingCatalog = false;
 
-  constructor(private readonly db: DbService) {
+  constructor(
+    private readonly db: DbService,
+    private readonly preference: PreferenceService,
+    private readonly cache: CacheService,
+  ) {
     super();
   }
 
@@ -142,6 +151,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .withContext('CloudRuntime')
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
+    this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
     this.refreshing = undefined;
     this.loadingPlans = undefined;
     this.guestOrigin = undefined;
@@ -433,6 +443,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const entitledModels = models.filter((model) => isCloudModelListed(next, model.id));
     await this.project(entitledModels, signal);
     signal.throwIfAborted();
+    if (this.pendingDefaultAdoption) {
+      const defaultModelId = resolveCloudDefaultModelId(next);
+      this.pendingDefaultAdoption = false;
+      if (defaultModelId) await this.adoptDefaultModel(defaultModelId, signal);
+      signal.throwIfAborted();
+    }
     this.modelRefreshedAt = checkedAt;
     this.refreshedQuotaRevision = quotaRevision;
     this.publish({
@@ -727,6 +743,38 @@ export class CloudRuntime extends BaseService implements CloudModule {
       });
     this.projection = work;
     // Identity changes cannot await storage; requests are already revoked synchronously.
+    void work.catch(() => {});
+    return work;
+  }
+
+  private adoptDefaultModel(modelId: string, signal: AbortSignal): Promise<void> {
+    const assertWritable = () => {
+      signal.throwIfAborted();
+      storageMutationGate.assertWritable();
+    };
+    const work = this.projection
+      .catch(() => {})
+      .then(async () => {
+        signal.throwIfAborted();
+        while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
+        signal.throwIfAborted();
+        this.writingCatalog = true;
+        try {
+          await adoptCloudDefaultModel(
+            { db: this.db, preference: this.preference, cache: this.cache },
+            modelId,
+            assertWritable,
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          loggerService
+            .withContext('CloudRuntime')
+            .warn('Could not adopt the Cherry Cloud default model', error as Error);
+        } finally {
+          this.writingCatalog = false;
+        }
+      });
+    this.projection = work;
     void work.catch(() => {});
     return work;
   }

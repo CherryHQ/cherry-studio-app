@@ -13,6 +13,7 @@ const model: CloudModel = {
   requires_login: true,
   requires_plan: true,
   is_free: false,
+  is_default: false,
   standalone: false,
   provider: null,
   activation_required: false,

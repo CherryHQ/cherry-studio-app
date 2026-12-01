@@ -198,6 +198,35 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     return () => this.applyUpdates(defaults, this.getChangedKeys(defaults));
   }
 
+  /**
+   * Writes one preference inside the caller's write transaction.
+   * Invoke the returned cache publication only after that transaction commits.
+   */
+  async writeInTx<K extends PreferenceKeyType>(
+    tx: Database,
+    key: K,
+    value: PreferenceSchema[K],
+  ): Promise<() => void> {
+    if (
+      !editionCapabilities().modelSettings &&
+      ENTERPRISE_DEFAULT_MODEL_KEYS.some((entry) => entry === key)
+    ) {
+      throw DataApiErrorFactory.invalidOperation(
+        'preference.set',
+        'managed by the enterprise server',
+      );
+    }
+    await tx
+      .insert(preferenceTable)
+      .values({ key, scope: DEFAULT_PREFERENCE_SCOPE, value })
+      .onConflictDoUpdate({
+        target: [preferenceTable.scope, preferenceTable.key],
+        set: { value },
+      });
+    const updates = { [key]: value } as PreferenceUpdateMap;
+    return () => this.applyUpdates(updates, this.getChangedKeys(updates));
+  }
+
   subscribeChange<K extends PreferenceKeyType>(key: K) {
     return (listener: PreferenceListener) => {
       const listeners = this.listeners.get(key) ?? new Set<PreferenceListener>();

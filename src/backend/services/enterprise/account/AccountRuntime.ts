@@ -368,6 +368,7 @@ export class AccountRuntime implements AccountModule {
       ]),
       profileId: session.profile.profileId,
       apiOrigin: context.cloudApiOrigin,
+      justSignedIn: this.sessionRevision > 0,
     };
   };
 

@@ -415,3 +415,26 @@ test('rolls optimistic toolbar edits back after a failed write', async () => {
   expect(service.readCached(key)).toBe(toolbarDefaults);
   expect(db.rows.has(key)).toBe(false);
 });
+
+test('writeInTx writes inside the caller transaction and updates cache only when published', async () => {
+  const key = 'agent.default_model_id';
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const listener = jest.fn();
+  service.subscribeChange(key)(listener);
+
+  let publish!: () => void;
+  await db.withWriteTx(async (tx) => {
+    publish = await service.writeInTx(tx, key, 'cherryai-subscription::deepseek-free');
+  });
+
+  expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
+  expect(service.readCached(key)).toBeNull();
+  expect(listener).not.toHaveBeenCalled();
+
+  publish();
+
+  expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
+  expect(listener).toHaveBeenCalledTimes(1);
+});

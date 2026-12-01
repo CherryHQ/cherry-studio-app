@@ -4,6 +4,7 @@ import {
   cloudModelUnavailable,
   getActiveCloudEntitlements,
   CloudModelCatalogSchema,
+  resolveCloudDefaultModelId,
 } from '@/shared/contracts/cloud';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -144,6 +145,7 @@ test('reads usable rows and fields independently, applying defaults to missing o
       requires_login: true,
       requires_plan: true,
       is_free: false,
+      is_default: false,
       standalone: false,
       provider: null,
       activation_required: false,
@@ -182,4 +184,140 @@ test('defaults each field independently for models with only an ID or additional
       activation_required: false,
     },
   ]);
+});
+
+describe('catalog default model resolution', () => {
+  test('parses is_default with a false fallback for missing or invalid values', () => {
+    const { data } = CloudModelCatalogSchema.parse({
+      data: [
+        { id: 'default-model', is_default: true },
+        { id: 'non-default', is_default: false },
+        { id: 'invalid-default', is_default: 'yes' },
+        { id: 'omitted-default' },
+      ],
+    });
+    expect(data.map((model) => ({ id: model.id, is_default: model.is_default }))).toEqual([
+      { id: 'default-model', is_default: true },
+      { id: 'non-default', is_default: false },
+      { id: 'invalid-default', is_default: false },
+      { id: 'omitted-default', is_default: false },
+    ]);
+  });
+
+  test('resolves an entitled free is_default model with agent support and remaining quota', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    state.account!.entitlements[0]!.is_free = true;
+    state.account!.entitlements[0]!.model_ids = ['deepseek-free'];
+    state.account!.quota_pools[0]!.model_ids = ['deepseek-free'];
+
+    expect(
+      resolveCloudDefaultModelId(
+        { ...state, models: [{ ...base, id: 'deepseek-free', is_free: true, is_default: true }] },
+        now,
+      ),
+    ).toBe('deepseek-free');
+  });
+
+  test('also resolves when no quota pool lists the default free model', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    state.account!.entitlements[0]!.is_free = true;
+    state.account!.entitlements[0]!.model_ids = ['deepseek-free'];
+    state.account!.quota_pools = [];
+
+    expect(
+      resolveCloudDefaultModelId(
+        { ...state, models: [{ ...base, id: 'deepseek-free', is_free: true, is_default: true }] },
+        now,
+      ),
+    ).toBe('deepseek-free');
+  });
+
+  test('allows a multi-pool model when at least one pool still has remaining settled quota', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    const pool = state.account!.quota_pools[0]!;
+    state.account!.entitlements[0]!.is_free = true;
+    state.account!.entitlements[0]!.model_ids = ['deepseek-free'];
+    state.account!.quota_pools = [
+      {
+        ...pool,
+        allocation_id: 'exhausted-pool',
+        model_ids: ['deepseek-free'],
+        windows: [{ ...pool.windows[0]!, limit_units: 100, used_units: 100, remaining_units: 0 }],
+      },
+      {
+        ...pool,
+        allocation_id: 'available-pool',
+        model_ids: ['deepseek-free'],
+        windows: [
+          {
+            ...pool.windows[0]!,
+            limit_units: 100,
+            used_units: 50,
+            active_reserved_units: 50,
+            remaining_units: 0,
+          },
+        ],
+      },
+    ];
+
+    expect(
+      resolveCloudDefaultModelId(
+        { ...state, models: [{ ...base, id: 'deepseek-free', is_free: true, is_default: true }] },
+        now,
+      ),
+    ).toBe('deepseek-free');
+  });
+
+  test('returns null for paid, locked AMD, non-agent, exhausted, or guest default models', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    state.account!.entitlements[0]!.is_free = true;
+    state.account!.entitlements[0]!.model_ids = ['paid-default', 'chat-only', 'exhausted'];
+    const models = [
+      { ...base, id: 'paid-default', is_free: false, is_default: true },
+      { ...base, id: 'chat-only', is_free: true, is_default: true, available_features: ['chat'] },
+      {
+        ...base,
+        id: 'amd/locked',
+        provider: 'amd',
+        endpoint_type: 'openai-chat-completions' as const,
+        requires_plan: false,
+        is_free: true,
+        is_default: true,
+        activation_required: true,
+        activation_endpoint: '/api/v1/amd/desktop/entry',
+      },
+      { ...base, id: 'exhausted', is_free: true, is_default: true },
+    ];
+    state.account!.quota_pools[0]!.model_ids = ['exhausted'];
+    state.account!.quota_pools[0]!.windows[0]!.used_units =
+      state.account!.quota_pools[0]!.windows[0]!.limit_units;
+
+    expect(resolveCloudDefaultModelId({ ...state, models }, now)).toBeNull();
+    expect(
+      resolveCloudDefaultModelId(
+        {
+          ...state,
+          phase: 'signed_out',
+          account: null,
+          guestCatalog: 'ready',
+          models: [
+            {
+              ...base,
+              id: 'guest-default',
+              is_free: true,
+              is_default: true,
+              requires_login: false,
+              requires_plan: false,
+              standalone: true,
+            },
+          ],
+        },
+        now,
+      ),
+    ).toBeNull();
+  });
 });

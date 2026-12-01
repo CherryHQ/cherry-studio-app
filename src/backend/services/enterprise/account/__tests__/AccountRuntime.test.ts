@@ -1283,4 +1283,17 @@ describe('normalized account service admission', () => {
     expect(runtime.getCommunityIdentity()).toBeNull();
     await expect(runtime.signIn()).rejects.toMatchObject({ code: 'unavailable' });
   });
+
+  it('marks community identity as justSignedIn only after an interactive sign-in completes', async () => {
+    const restored = setup(signedIn('cloud'));
+    await restored.options.portal.ready;
+    expect(restored.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
+
+    const interactive = setup({ _tag: 'signedOut' });
+    await interactive.options.portal.ready;
+    expect(interactive.runtime.getCommunityIdentity()).toBeNull();
+    interactive.select(signedIn('cloud'));
+    await expect(interactive.runtime.signIn()).resolves.toBe(true);
+    expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+  });
 });

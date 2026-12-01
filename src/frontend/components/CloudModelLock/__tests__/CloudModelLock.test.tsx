@@ -24,6 +24,7 @@ const baseModel: CloudModel = {
   requires_login: true,
   requires_plan: false,
   is_free: true,
+  is_default: false,
   standalone: false,
   provider: 'amd',
   activation_required: true,

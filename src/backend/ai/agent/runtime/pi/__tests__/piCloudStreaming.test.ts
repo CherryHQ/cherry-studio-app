@@ -7,7 +7,9 @@ import { streamSimple as streamSimpleCompletions } from '@earendil-works/pi-ai/a
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
+import type { CacheService } from '@/backend/data/CacheService';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { cloudSnapshot } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { CloudRuntime } from '@/backend/services/cloud/CloudRuntime';
 import { projectDiagnosticTrace } from '@/backend/services/diagnostics/diagnosticMetadata';
@@ -79,7 +81,9 @@ async function setup() {
   const db = {
     withWriteTx: (write: (tx: unknown) => Promise<unknown>) => write({}),
   } as unknown as DbService;
-  const runtime = new CloudRuntime(db);
+  const preference = { readCached: () => null } as unknown as PreferenceService;
+  const cache = { getPersist: () => false } as unknown as CacheService;
+  const runtime = new CloudRuntime(db, preference, cache);
   runtime.configure(
     {
       getIdentity: () => ({ key: 'a', profileId: 'account-a', ...service }),

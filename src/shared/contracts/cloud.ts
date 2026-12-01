@@ -99,6 +99,7 @@ export const CloudModelSchema = z
     requires_login: z.boolean().catch(true),
     requires_plan: z.boolean().catch(true),
     is_free: z.boolean().catch(false),
+    is_default: z.boolean().catch(false),
     standalone: z.boolean().catch(false),
     provider: z.string().trim().min(1).nullable().catch(null),
     activation_required: z.boolean().catch(false),
@@ -246,6 +247,28 @@ export function cloudModelUnavailable(
     return 'activation_required';
   }
   return supportsCloudModelUse(model, use) ? undefined : 'not_entitled';
+}
+
+function isCloudModelQuotaExhausted(account: CloudAccount, modelId: string): boolean {
+  const pools = account.quota_pools.filter((pool) => pool.model_ids.includes(modelId));
+  if (pools.length === 0) return false;
+  // Settled usage only: remaining_units also subtracts in-flight reservations.
+  return !pools.some((pool) =>
+    pool.windows.every((window) => window.used_units < window.limit_units),
+  );
+}
+
+export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
+  if (state.phase !== 'ready' || !state.account) return null;
+  const account = state.account;
+  const match = state.models.find(
+    (model) =>
+      model.is_default &&
+      model.is_free &&
+      cloudModelUnavailable(state, model.id, 'agent', now) === undefined &&
+      !isCloudModelQuotaExhausted(account, model.id),
+  );
+  return match?.id ?? null;
 }
 
 export class CloudAccessError extends Error {
