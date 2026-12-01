@@ -71,6 +71,7 @@ const mockListScrollToEnd = jest.fn(
 const mockListScrollToIndex = jest.fn(async () => undefined);
 let mockListState = {
   contentLength: 900,
+  end: undefined as number | undefined,
   isAtEnd: true,
   positionAtIndex: (index: number) => index * 200,
   scroll: 500,
@@ -78,7 +79,10 @@ let mockListState = {
   start: 2,
 };
 const mockLegendListRef = {
-  getState: () => mockListState,
+  getState: () => {
+    const data = mockLatestListProps?.data ?? [];
+    return { ...mockListState, data, end: mockListState.end ?? data.length - 1 };
+  },
   scrollToEnd: mockListScrollToEnd,
   scrollToIndex: mockListScrollToIndex,
 } as unknown as LegendListRef;
@@ -299,6 +303,7 @@ describe('MessageList scroll-controller ownership', () => {
     });
     mockListState = {
       contentLength: 900,
+      end: undefined,
       isAtEnd: true,
       positionAtIndex: (index: number) => index * 200,
       scroll: 500,
@@ -1340,6 +1345,7 @@ describe('MessageList scroll-controller ownership', () => {
       await act(async () => completeScroll());
       await act(async () => flushAnimationFrames());
       expect(mockListScrollToEnd).not.toHaveBeenCalled();
+      expect(mockListScrollToIndex).not.toHaveBeenCalled();
       expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
 
       act(() => {
@@ -1353,6 +1359,71 @@ describe('MessageList scroll-controller ownership', () => {
       expect(mockListScrollToEnd).not.toHaveBeenCalled();
       expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
       expect(mockScrollButtonProps?.isAtBottom).toBe(false);
+    },
+  );
+
+  test.each(['none', 'keyboard transition', 'drag', 'dataset switch'] as const)(
+    'handles a send that lands before the new turn with interruption: %s',
+    async (interruption) => {
+      const history = Array.from({ length: 12 }, (_, index) =>
+        createMessage(`message-${index}`, index % 2 === 0 ? 'user' : 'assistant'),
+      );
+      act(() => {
+        renderer = create(<MessageList {...listProps(history)} />);
+      });
+      await loadList();
+      mockListScrollToEnd.mockClear();
+
+      let completeScroll!: () => void;
+      mockListScrollToEnd.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            completeScroll = resolve;
+          }),
+      );
+      const messages = [
+        ...history,
+        createMessage('sent-user', 'user'),
+        createMessage('sent-assistant', 'assistant'),
+      ];
+      act(() => {
+        renderer?.update(
+          <MessageList {...listProps(messages, { enteringMessageId: 'sent-user' })} />,
+        );
+      });
+      await act(async () => flushAnimationFrames());
+      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+
+      mockListState = { ...mockListState, contentLength: 1_100, end: 7, isAtEnd: false };
+      await act(async () => {
+        if (interruption === 'keyboard transition') mockKeyboardHandlers.onStart?.({} as never);
+        if (interruption === 'drag') mockLatestListProps?.onScrollBeginDrag?.();
+        if (interruption === 'dataset switch') {
+          renderer?.update(
+            <MessageList
+              {...listProps(messages, { dataKey: 'session-2', initialLayoutReady: false })}
+            />,
+          );
+        }
+      });
+      await act(async () => completeScroll());
+
+      if (interruption !== 'none') expect(mockListScrollToIndex).not.toHaveBeenCalled();
+      if (interruption === 'keyboard transition') {
+        await act(async () => mockKeyboardHandlers.onEnd?.({} as never));
+      }
+      if (interruption === 'none' || interruption === 'keyboard transition') {
+        expect(mockListScrollToIndex).toHaveBeenCalledWith({
+          index: history.length,
+          animated: false,
+          viewOffset: 44,
+          viewPosition: 0,
+        });
+        act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
+        await act(async () => flushAnimationFrames());
+        expect(mockListScrollToIndex).toHaveBeenCalledTimes(1);
+        expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+      }
     },
   );
 

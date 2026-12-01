@@ -40,6 +40,11 @@ type ObservedScrollAnchor = Readonly<{
   dataKey: string;
 }>;
 
+type LocalSendScroll = {
+  readonly messageId: string;
+  readyToCheck: boolean;
+};
+
 function cacheKeyFor(dataKey: string): `chat.scroll_anchor.${string}` {
   return `chat.scroll_anchor.${dataKey}`;
 }
@@ -66,6 +71,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   const observedScrollAnchorRef = useRef<ObservedScrollAnchor | null>(null);
   const processedEnteringMessageIdRef = useRef(inputs.enteringMessageId);
   const pendingEnteringMessageIdRef = useRef<string | undefined>(undefined);
+  const activeLocalSendScrollRef = useRef<LocalSendScroll | null>(null);
 
   const clearStoredAnchor = useCallback(() => {
     const dataKey = inputsRef.current.dataKey;
@@ -117,10 +123,32 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     });
   }, [follow, isKeyboardTransitioning]);
 
+  const checkLocalSendPosition = useCallback(() => {
+    const send = activeLocalSendScrollRef.current;
+    if (!send?.readyToCheck || isKeyboardTransitioning.get()) return;
+    activeLocalSendScrollRef.current = null;
+
+    const { listRef, contentTopInset } = inputsRef.current;
+    const list = listRef.current;
+    if (!list) return;
+    const { data, end } = list.getState();
+    const index = data.findIndex((message: MessageListItem) => message.id === send.messageId);
+    // The reply may already fill the viewport. Correct only if the visible range
+    // still ends before this turn, even though the list reported scroll completion.
+    if (index >= 0 && index > (end ?? -1)) {
+      return list
+        .scrollToIndex({ index, animated: false, viewOffset: contentTopInset, viewPosition: 0 })
+        .catch((error: Error) => scrollLog.warn('[SCROLL] local send correction failed', error));
+    }
+  }, [isKeyboardTransitioning]);
+
   const scrollToLiveEdge = useCallback(
-    async (reason: FollowingReason | 'local-send', options: { animated: boolean }) => {
-      // Sending positions the new turn once; its growing reply must not pull
-      // the reader down or queue another end correction during this scroll.
+    async (target: FollowingReason | { messageId: string }, options: { animated: boolean }) => {
+      const send: LocalSendScroll | null =
+        typeof target === 'string' ? null : { messageId: target.messageId, readyToCheck: false };
+      const reason = typeof target === 'string' ? target : 'local-send';
+      activeLocalSendScrollRef.current = send;
+      // Sending positions the new turn; reply growth must not start following it.
       if (reason === 'local-send') follow.enterReading(reason);
       else follow.enterFollowing(reason);
       // Native momentum events from this programmatic scroll must not complete
@@ -144,10 +172,17 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
           await list?.scrollToEnd({
             animated: options.animated && !isAtBottom,
           });
+          if (send && activeLocalSendScrollRef.current === send) {
+            send.readyToCheck = true;
+            await checkLocalSendPosition();
+          }
         }
       } catch (error) {
         scrollLog.warn('[SCROLL] liveEdgeScroll failed', error as Error, { reason });
       } finally {
+        if (send && !send.readyToCheck && activeLocalSendScrollRef.current === send) {
+          activeLocalSendScrollRef.current = null;
+        }
         liveEdgeScrollCountRef.current = Math.max(0, liveEdgeScrollCountRef.current - 1);
         if (liveEdgeScrollCountRef.current === 0 && needsStickAfterScrollRef.current) {
           needsStickAfterScrollRef.current = false;
@@ -155,7 +190,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         }
       }
     },
-    [clearStoredAnchor, follow, scheduleStickToBottom],
+    [checkLocalSendPosition, clearStoredAnchor, follow, scheduleStickToBottom],
   );
 
   /** Keeps the live edge exact whenever the viewport is in following mode. */
@@ -228,11 +263,13 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     needsStickAfterScrollRef.current = false;
     processedEnteringMessageIdRef.current = inputs.enteringMessageId;
     pendingEnteringMessageIdRef.current = undefined;
+    activeLocalSendScrollRef.current = null;
     follow.enterReading('navigation');
   }, [flushObservedScrollAnchor, follow, inputs]);
 
   const scheduleLocalSendScroll = useCallback(
     (messageId: string) => {
+      activeLocalSendScrollRef.current = null;
       pendingEnteringMessageIdRef.current = messageId;
       const current = inputsRef.current;
       // Send intent precedes the transcript update. Keep the reader's position
@@ -266,7 +303,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
           return;
         }
         pendingEnteringMessageIdRef.current = undefined;
-        void scrollToLiveEdge('local-send', { animated: true });
+        void scrollToLiveEdge({ messageId }, { animated: true });
       });
     },
     [cancelScheduledStick, clearStoredAnchor, follow, isKeyboardTransitioning, scrollToLiveEdge],
@@ -276,12 +313,20 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     const pendingMessageId = pendingEnteringMessageIdRef.current;
     if (pendingMessageId && didRestoreRef.current) {
       scheduleLocalSendScroll(pendingMessageId);
+    } else if (activeLocalSendScrollRef.current?.readyToCheck) {
+      void checkLocalSendPosition();
     } else if (follow.isFollowing()) {
       stickToBottomIfFollowing();
     } else {
       saveScrollAnchor(true);
     }
-  }, [follow, saveScrollAnchor, scheduleLocalSendScroll, stickToBottomIfFollowing]);
+  }, [
+    checkLocalSendPosition,
+    follow,
+    saveScrollAnchor,
+    scheduleLocalSendScroll,
+    stickToBottomIfFollowing,
+  ]);
 
   // The native keyboard adapter owns scrolling during its animation. A send
   // waiting for dismissal takes precedence over the ordinary layout correction.
@@ -405,11 +450,12 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         processedEnteringMessageIdRef.current = enteringMessageId;
         pendingEnteringMessageIdRef.current = undefined;
       }
-      restore = scrollToLiveEdge(enteringMessageId ? 'local-send' : 'restored-bottom', {
-        // Initial placement is hidden by the history cover. Android may not
-        // emit an animation completion event when this target is already reached.
-        animated: false,
-      });
+      // Initial placement is hidden by the history cover. Android may not
+      // emit an animation completion event when this target is already reached.
+      restore = scrollToLiveEdge(
+        enteringMessageId ? { messageId: enteringMessageId } : 'restored-bottom',
+        { animated: false },
+      );
     }
 
     void restore.then(
@@ -475,6 +521,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
       }
 
       const generation = ++restoreGenerationRef.current;
+      activeLocalSendScrollRef.current = null;
       suppressSaveRef.current = true;
       if (resizeFrameRef.current !== null) cancelAnimationFrame(resizeFrameRef.current);
       resizeFrameRef.current = requestAnimationFrame(() => {
@@ -512,6 +559,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   const enterReadingForUser = useCallback(
     (reason: ReadingReason) => {
       cancelScheduledStick();
+      activeLocalSendScrollRef.current = null;
       if (pendingEnteringMessageIdRef.current) {
         processedEnteringMessageIdRef.current = pendingEnteringMessageIdRef.current;
         pendingEnteringMessageIdRef.current = undefined;
@@ -629,6 +677,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
       saveScrollAnchor(true);
       flushObservedScrollAnchor(activeDataKeyRef.current);
       restoreGenerationRef.current += 1;
+      activeLocalSendScrollRef.current = null;
       for (const frame of [readyFrameRef, sendFrameRef, stickFrameRef, resizeFrameRef]) {
         if (frame.current !== null) {
           cancelAnimationFrame(frame.current);
