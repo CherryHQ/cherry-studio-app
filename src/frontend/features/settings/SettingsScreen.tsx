@@ -5,6 +5,7 @@ import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
+import NavDevicesIcon from '@cherrystudio/app-icons/icons/nav-devices';
 import PackageIcon from '@cherrystudio/app-icons/icons/package';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
@@ -113,6 +114,14 @@ export default function SettingsScreen() {
               onPress={() => router.push('/settings/voice')}
               testID="settings-voice"
             />
+            {Platform.OS === 'android' ? (
+              <Section.Item
+                label={t('phoneControl.title', 'Phone Control')}
+                leading={<NavDevicesIcon className="size-4 text-foreground" />}
+                onPress={() => router.push('/settings/phone-control')}
+                testID="settings-phone-control"
+              />
+            ) : null}
             {Platform.OS === 'ios' || Platform.OS === 'android' ? (
               <Section.Item
                 label={t('settings.items.notifications')}

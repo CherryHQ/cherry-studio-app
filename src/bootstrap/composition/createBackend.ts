@@ -4,6 +4,7 @@ import { createMMKV } from 'react-native-mmkv';
 import { createDiagnosticAgent } from '@/backend/ai/agent/diagnostics';
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import { checkChatModel } from '@/backend/ai/agent/modelCheck';
+import { createPhoneOperatorDecider } from '@/backend/ai/agent/phoneControl/createPhoneOperatorDecider';
 import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runtime';
 import {
   resolveProviderConnection,
@@ -53,8 +54,10 @@ import {
   type DocumentExportRuntime,
 } from '@/backend/services/documentExport';
 import { createUserContentImageStorage } from '@/backend/services/file/userContentImageStorage';
+import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { createModelsModule } from '@/backend/services/models/createModelsModule';
 import { createPaintingsModule } from '@/backend/services/paintings/createPaintingsModule';
+import { createPhoneControl } from '@/backend/services/phoneControl';
 import { createProfileModule } from '@/backend/services/profile/createProfileModule';
 import {
   replaceUserAvatar,
@@ -112,6 +115,7 @@ export type BackendComposition = {
   disposeSkills(): Promise<void>;
   disposeSystemEntry(): Promise<void>;
   disposeVoice(): Promise<void>;
+  disposePhoneControl(): Promise<void>;
   disposeAppUpdate(): Promise<void>;
   disposeAgentTemplates(): Promise<void>;
   disposeUuRemote(): Promise<void>;
@@ -129,8 +133,8 @@ export type BackendComposition = {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
-    backgroundExecution: BackgroundExecutionModule;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configurePhoneControl'>;
+    backgroundExecution: BackgroundExecutionModule & Pick<KeepAliveSource, 'acquire'>;
     remoteBackground: RemoteBackgroundExecution;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -432,6 +436,13 @@ export function createBackend(
   });
 
   infrastructure.agentHostDependencies.configureVoice(voice.module);
+  const phoneControl = createPhoneControl({
+    preference: services.preference,
+    prepareDecision: createPhoneOperatorDecider(infrastructure.languageServing),
+    keepAlive: infrastructure.backgroundExecution,
+    screenAwake: infrastructure.screenAwake,
+  });
+  infrastructure.agentHostDependencies.configurePhoneControl(phoneControl.tools);
 
   const appUpdate = createAppUpdateModule({
     getRegion: () => infrastructure.region.getRegion(),
@@ -449,6 +460,7 @@ export function createBackend(
 
   return {
     disposeVoice: voice.dispose,
+    disposePhoneControl: phoneControl.dispose,
     disposeAppUpdate: appUpdate.dispose,
     disposeAgentTemplates: agentTemplates.dispose,
     disposeUuRemote: uuRemote.dispose,
@@ -503,6 +515,7 @@ export function createBackend(
       models,
       paintings,
       permissions: services.devicePermissions,
+      phoneControl: phoneControl.module,
       plugins: createPluginsModule(services.mcpRuntime, services.mcpRuntime.pluginAuthorizations),
       profile,
       providers,

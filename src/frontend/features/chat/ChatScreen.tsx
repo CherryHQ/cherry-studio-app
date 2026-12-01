@@ -55,6 +55,7 @@ import {
 } from './components/ChatWorkspace';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
+import { PhoneControlOverlay } from './components/PhoneControlOverlay';
 import { useComposerHandoffAppend } from './composer/useComposerHandoffAppend';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
@@ -428,6 +429,12 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                         </View>
                       </ComposerDock>
                     </ChatShareComposerGuard>
+                  ) : null}
+                  {!isPreview ? (
+                    <PhoneControlOverlay
+                      composerHeight={hasComposer ? composerHeight : undefined}
+                      sessionId={sessionId}
+                    />
                   ) : null}
                   <ChatShareSelectionControls />
                 </ChatComposerDropArea>

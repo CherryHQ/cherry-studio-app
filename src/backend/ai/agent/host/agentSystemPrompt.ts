@@ -202,6 +202,19 @@ Available on demand: ${onDemand.join(', ')}. When needed, call \`tool_search\` o
 - Use \`desktop_read_session\` only when the user later asks for progress or results, or once to verify a \`pending_confirmation\` dispatch, for a desktop Session dispatched by this local conversation. Use the returned \`connectionId\` with \`sessionId\`, or with \`draftId\` while the Session ID is unknown. Treat \`desktop_read_session\` as a single point-in-time snapshot: check a given session at most once per turn, never poll in a loop to wait for completion, and if it is still in progress report the current status and end your turn. Report a separate remote interaction approval only when the readback reports a pending interaction via \`pendingApprovalTitle\`.`);
   }
 
+  if (
+    tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === 'phone_run_task' &&
+        tool.approval !== 'deny',
+    )
+  ) {
+    sections.push(`## Android Phone Control
+
+Use \`phone_list_apps\` to resolve a named Android app to its installed package. Use \`phone_run_task\` for an explicit request to operate the phone, with the user's goal, applicable constraints, and package when known. Cherry handles task approval, takeover, and sensitive-action confirmation. Report the task's observed result and any partial progress. Inspect the current state before repeating an action with an uncertain outcome.`);
+  }
+
   if (pluginGuides.length > 0) {
     sections.push(`## Plugin Guides
 

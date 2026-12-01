@@ -1,0 +1,153 @@
+import type { PhoneControlPendingConfirmation } from '@/shared/contracts/phoneControl';
+
+import { TaskGate } from '../TaskGate';
+
+const pending: PhoneControlPendingConfirmation = {
+  id: 'confirmation-1',
+  actionKind: 'send',
+  title: 'Confirm action',
+  summary: 'Send the draft',
+  createdAt: 1,
+};
+
+test('invalidates observations monotonically on pause, takeover and stop', () => {
+  const onChange = jest.fn();
+  const gate = new TaskGate(onChange);
+  expect(gate.status).toBe('idle');
+  gate.start();
+
+  const initial = gate.generation;
+  const first = gate.observationSignal;
+  expect(gate.isCurrent(initial)).toBe(true);
+
+  gate.pause('manual');
+  expect(gate.generation).toBe(initial + 1);
+  expect(first.aborted).toBe(true);
+  expect(gate.isCurrent(initial)).toBe(false);
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: 'paused', pauseReason: 'manual' }),
+  );
+
+  gate.resume();
+  expect(gate.isCurrent(initial + 1)).toBe(true);
+  const second = gate.observationSignal;
+  gate.pause('login', 'Finish signing in');
+  expect(gate.generation).toBe(initial + 2);
+  expect(second.aborted).toBe(true);
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      status: 'waiting_user',
+      pauseReason: 'login',
+      pauseDetail: 'Finish signing in',
+    }),
+  );
+
+  const third = gate.observationSignal;
+  gate.stop();
+  expect(gate.generation).toBe(initial + 3);
+  expect(third.aborted).toBe(true);
+  gate.resume();
+  expect(gate.status).toBe('stopped');
+  expect(gate.isFinished).toBe(true);
+});
+
+test('waits while paused and releases all waiters on resume', async () => {
+  const gate = new TaskGate(jest.fn());
+  const { signal } = new AbortController();
+  const resumed = jest.fn();
+  gate.start();
+  gate.pause('user_interrupt');
+
+  const waits = [
+    gate.waitForResume(signal).then(resumed),
+    gate.waitForResume(signal).then(resumed),
+  ];
+  await Promise.resolve();
+  expect(resumed).not.toHaveBeenCalled();
+  gate.resume();
+  await Promise.all(waits);
+  expect(resumed).toHaveBeenCalledTimes(2);
+  expect(gate.pauseReason).toBeNull();
+
+  gate.complete();
+  gate.start();
+  expect(gate.status).toBe('completed');
+  expect(gate.isFinished).toBe(true);
+});
+
+test('rejects a cancelled waiter while allowing other callers to resume', async () => {
+  const gate = new TaskGate(jest.fn());
+  const cancelled = new AbortController();
+  const other = new AbortController();
+  gate.start();
+  gate.pause('manual');
+  const failed = expect(gate.waitForResume(cancelled.signal)).rejects.toThrow('Caller cancelled');
+  const waiting = gate.waitForResume(other.signal);
+  cancelled.abort(new Error('Caller cancelled'));
+  await failed;
+  expect(gate.status).toBe('paused');
+  gate.resume();
+  await waiting;
+});
+
+test.each([undefined, new Error('Execution revoked')])(
+  'rejects a waiter when the task stops (%s)',
+  async (error) => {
+    const gate = new TaskGate(jest.fn());
+    gate.start();
+    gate.pause('manual');
+    const waiting = expect(gate.waitForResume(new AbortController().signal)).rejects.toThrow(
+      error?.message ?? 'Phone Control task ended.',
+    );
+    gate.stop(error);
+    await waiting;
+    expect(gate.status).toBe(error ? 'error' : 'stopped');
+  },
+);
+
+test.each([true, false])(
+  'accepts only the matching confirmation response (%s)',
+  async (approved) => {
+    const onChange = jest.fn();
+    const gate = new TaskGate(onChange);
+    gate.start();
+    const generation = gate.generation;
+    const response = gate.requestConfirmation(pending, new AbortController().signal);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: 'confirming',
+        pauseReason: 'sensitive_action',
+        pendingConfirmation: pending,
+      }),
+    );
+    gate.respondToConfirmation('stale-id', !approved);
+    expect(gate.status).toBe('confirming');
+    gate.respondToConfirmation(pending.id, approved);
+    await expect(response).resolves.toBe(approved);
+    expect(gate.isCurrent(generation)).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'running', pauseReason: null, pendingConfirmation: null }),
+    );
+  },
+);
+
+test('aborting confirmation clears the prompt and permits a new request', async () => {
+  const onChange = jest.fn();
+  const gate = new TaskGate(onChange);
+  const controller = new AbortController();
+  gate.start();
+  const response = expect(gate.requestConfirmation(pending, controller.signal)).rejects.toThrow(
+    'Turn cancelled',
+  );
+  controller.abort(new Error('Turn cancelled'));
+  await response;
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: 'running', pauseReason: null, pendingConfirmation: null }),
+  );
+
+  const next = gate.requestConfirmation({ ...pending, id: 'next' }, new AbortController().signal);
+  gate.respondToConfirmation(pending.id, true);
+  expect(gate.status).toBe('confirming');
+  gate.stop();
+  await expect(next).rejects.toThrow('Phone Control task ended.');
+});

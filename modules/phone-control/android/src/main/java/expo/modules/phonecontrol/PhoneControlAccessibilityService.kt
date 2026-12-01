@@ -1,0 +1,361 @@
+package expo.modules.phonecontrol
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Base64
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
+
+@Suppress("DEPRECATION") // Node and window recycling is still required on API 30–32.
+class PhoneControlAccessibilityService : AccessibilityService() {
+  internal data class Window(val id: Int, val packageName: String, val activityName: String?, val bounds: Rect)
+  internal data class Screen(val window: Window, val nodes: List<Map<String, Any>>, val hasPasswordField: Boolean)
+
+  private val activities = mutableMapOf<Int, Pair<String, String>>()
+  private var injectedTouchStartedAt = Long.MIN_VALUE
+  private var injectedTouchEndsAt = Long.MIN_VALUE
+  private var lastTouchAt = Long.MIN_VALUE
+  private var lastForegroundPackage: String? = null
+  private val settingsPackage by lazy {
+    Intent(Settings.ACTION_SETTINGS).resolveActivity(packageManager)?.packageName
+  }
+
+  override fun onServiceConnected() {
+    super.onServiceConnected()
+    instance = this
+  }
+
+  override fun onUnbind(intent: Intent?): Boolean {
+    if (instance === this) instance = null
+    return super.onUnbind(intent)
+  }
+
+  override fun onDestroy() {
+    if (instance === this) instance = null
+    super.onDestroy()
+  }
+
+  override fun onInterrupt() = Unit
+
+  override fun onAccessibilityEvent(event: AccessibilityEvent) {
+    val emit = eventListener ?: return
+    val displayId = eventDisplayId(event) ?: return
+    when (event.eventType) {
+      AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+          val pkg = event.packageName?.toString()
+          val activity = event.className?.toString()
+          if (pkg != null && activity != null && activities[displayId] != (pkg to activity) &&
+            isActivity(pkg, activity)) activities[displayId] = pkg to activity
+        }
+        val window = currentWindow(displayId)
+        val payload = mutableMapOf<String, Any>("displayId" to displayId)
+        window?.let {
+          payload["packageName"] = it.packageName
+          it.activityName?.let { activity -> payload["activityName"] = activity }
+        }
+        emit("onWindowStateEvent", payload)
+        if (displayId != Display.DEFAULT_DISPLAY) return
+        val foregroundPackage = window?.packageName
+        if (lastForegroundPackage != foregroundPackage && foregroundPackage != null &&
+          foregroundPackage == watchedVirtualPackage) {
+          emit("onUserTouchInterrupt", mapOf("displayId" to displayId, "reason" to "app_conflict"))
+        }
+        lastForegroundPackage = foregroundPackage
+      }
+      AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+        // Click events provide a fallback on devices that omit unmodified touchscreen starts.
+        if (displayId != Display.DEFAULT_DISPLAY ||
+          event.eventTime in injectedTouchStartedAt..injectedTouchEndsAt ||
+          (lastTouchAt != Long.MIN_VALUE && event.eventTime - lastTouchAt < 450)) return
+        lastTouchAt = event.eventTime
+        emit("onUserTouchInterrupt", mapOf("displayId" to displayId, "reason" to "user_interrupt"))
+      }
+    }
+  }
+
+  private fun isActivity(packageName: String, className: String): Boolean = try {
+    packageManager.getActivityInfo(ComponentName(packageName, className), 0)
+    true
+  } catch (_: PackageManager.NameNotFoundException) {
+    false
+  }
+
+  private fun eventDisplayId(event: AccessibilityEvent): Int? {
+    if (Build.VERSION.SDK_INT >= 33 && event.displayId >= 0) return event.displayId
+    val displays = windowsOnAllDisplays
+    var result: Int? = null
+    for (index in 0 until displays.size()) {
+      for (window in displays.valueAt(index)) {
+        if (window.id == event.windowId) result = displays.keyAt(index)
+        window.recycle()
+      }
+    }
+    // Some Android releases report touch-start without a window or display ID.
+    return result ?: if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START &&
+      watchedVirtualPackage == null) Display.DEFAULT_DISPLAY else null
+  }
+
+  internal fun currentWindow(displayId: Int): Window? =
+    withCurrentRoot(displayId) { window, _ -> window }
+
+  internal fun readScreen(displayId: Int): Screen? = withCurrentRoot(displayId) { window, root ->
+    val nodes = mutableListOf<Map<String, Any>>()
+    var hasPasswordField = false
+    visit(root) { node ->
+      if (node.isPassword || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) {
+        hasPasswordField = true
+      } else if (node.isVisibleToUser) {
+        val bounds = Rect().also(node::getBoundsInScreen)
+        if (!bounds.isEmpty && nodes.size < MAX_NODES) {
+          nodes += buildMap {
+            put("index", nodes.size)
+            node.className?.let { put("className", it.toString()) }
+            node.text?.let { put("text", it.take(MAX_NODE_TEXT).toString()) }
+            node.contentDescription?.let { put("contentDescription", it.take(MAX_NODE_TEXT).toString()) }
+            node.viewIdResourceName?.let { put("resourceId", it) }
+            put("bounds", mapOf(
+              "left" to bounds.left, "top" to bounds.top, "right" to bounds.right, "bottom" to bounds.bottom,
+            ))
+            put("center", mapOf("x" to bounds.centerX(), "y" to bounds.centerY()))
+            put("clickable", node.isClickable)
+            put("editable", node.isEditable)
+            put("scrollable", node.isScrollable)
+            if (node.isCheckable) put("checked", node.isChecked)
+            if (node.isFocusable) put("focused", node.isFocused)
+          }
+        }
+      }
+    }
+    Screen(window, nodes, hasPasswordField)
+  }
+
+  internal fun setText(displayId: Int, expectedWindow: Window, text: String): Boolean =
+    withCurrentRoot(displayId) { window, root ->
+      if (window != expectedWindow || text.length > MAX_INPUT_TEXT) return@withCurrentRoot false
+      val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+      if (focused != null) {
+        try {
+          if (focused.isEditable) return@withCurrentRoot setNodeText(focused, text)
+        } finally {
+          focused.recycle()
+        }
+      }
+      var count = 0
+      visit(root) { node ->
+        if (node.isVisibleToUser && node.isEditable) count++
+      }
+      if (count != 1) return@withCurrentRoot false
+      var applied = false
+      visit(root) { node ->
+        if (node.isVisibleToUser && node.isEditable) applied = setNodeText(node, text)
+      }
+      applied
+    } ?: false
+
+  private fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
+    if (!node.isEnabled || node.isPassword ||
+      (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return false
+    val args = Bundle().apply {
+      putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+    }
+    if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
+    if (node.isFocused || !node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return false
+    return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+  }
+
+  internal suspend fun dispatchTouch(displayId: Int, path: Path, durationMs: Long): Boolean =
+    withTimeoutOrNull(durationMs + 2_000) {
+      suspendCancellableCoroutine { continuation ->
+        val gesture = GestureDescription.Builder()
+          .setDisplayId(displayId)
+          .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+          .build()
+        if (displayId == Display.DEFAULT_DISPLAY) {
+          injectedTouchStartedAt = SystemClock.uptimeMillis()
+          injectedTouchEndsAt = injectedTouchStartedAt + durationMs + 200
+        }
+        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+          override fun onCompleted(description: GestureDescription) {
+            if (continuation.isActive) continuation.resume(true)
+          }
+          override fun onCancelled(description: GestureDescription) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+              injectedTouchEndsAt = Long.MIN_VALUE
+              eventListener?.invoke("onUserTouchInterrupt", mapOf(
+                "displayId" to displayId, "reason" to "user_interrupt",
+              ))
+            }
+            if (continuation.isActive) continuation.resume(false)
+          }
+        }, null)
+        if (!dispatched) {
+          if (displayId == Display.DEFAULT_DISPLAY) injectedTouchEndsAt = Long.MIN_VALUE
+          continuation.resume(false)
+        }
+      }
+    } ?: false
+
+  internal suspend fun screenshot(displayId: Int, window: Window, size: Point): String? = withTimeoutOrNull(2_000) {
+    suspendCancellableCoroutine { continuation ->
+      val executor = Dispatchers.Default.asExecutor()
+      val callback = object : TakeScreenshotCallback {
+        override fun onSuccess(result: ScreenshotResult) {
+          val buffer = result.hardwareBuffer
+          val jpeg = try {
+            if (continuation.isActive) {
+              Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.let { hardwareBitmap ->
+                try {
+                  hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)?.let { bitmap ->
+                    try {
+                      if (Build.VERSION.SDK_INT >= 34 && window.bounds != Rect(0, 0, size.x, size.y)) {
+                        val displayBitmap = Bitmap.createBitmap(size.x, size.y, Bitmap.Config.ARGB_8888)
+                        try {
+                          Canvas(displayBitmap).drawBitmap(bitmap, null, window.bounds, Paint(Paint.FILTER_BITMAP_FLAG))
+                          encodePhoneControlJpeg(displayBitmap)
+                        } finally {
+                          displayBitmap.recycle()
+                        }
+                      } else encodePhoneControlJpeg(bitmap)
+                    } finally {
+                      bitmap.recycle()
+                    }
+                  }
+                } finally {
+                  hardwareBitmap.recycle()
+                }
+              }
+            } else null
+          } catch (_: RuntimeException) {
+            null
+          } finally {
+            buffer.close()
+          }
+          if (continuation.isActive) continuation.resume(jpeg)
+        }
+
+        override fun onFailure(errorCode: Int) {
+          if (continuation.isActive) continuation.resume(null)
+        }
+      }
+      try {
+        if (Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow(window.id, executor, callback)
+        else takeScreenshot(displayId, executor, callback)
+      } catch (_: SecurityException) {
+        if (continuation.isActive) continuation.resume(null)
+      }
+    }
+  }
+
+  private inline fun <T> withCurrentRoot(
+    displayId: Int,
+    read: (Window, AccessibilityNodeInfo) -> T,
+  ): T? {
+    if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
+    val displayWindows = if (displayId == Display.DEFAULT_DISPLAY) windows else {
+      val displays = windowsOnAllDisplays
+      for (index in 0 until displays.size()) {
+        if (displays.keyAt(index) != displayId) displays.valueAt(index).forEach { it.recycle() }
+      }
+      displays[displayId] ?: return null
+    }
+    try {
+      val blocking = displayWindows.any {
+        it.type == AccessibilityWindowInfo.TYPE_SYSTEM && (it.isActive || it.isFocused)
+      }
+      if (blocking) return null
+      val apps = displayWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+      val selected = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: return null
+      val root = selected.root ?: return null
+      try {
+        val packageName = root.packageName?.toString() ?: return null
+        if (packageName == settingsPackage || isProtectedPhoneControlPackage(packageName)) return null
+        val activity = activities[displayId]?.takeIf { it.first == packageName }?.second
+        val bounds = Rect().also(selected::getBoundsInScreen)
+        return read(Window(selected.id, packageName, activity, bounds), root)
+      } finally {
+        root.recycle()
+      }
+    } finally {
+      displayWindows.forEach { it.recycle() }
+    }
+  }
+
+  private fun visit(root: AccessibilityNodeInfo, accept: (AccessibilityNodeInfo) -> Unit) {
+    var visited = 0
+    fun descend(node: AccessibilityNodeInfo, depth: Int) {
+      if (depth > MAX_DEPTH || visited >= MAX_VISITED_NODES) return
+      visited++
+      accept(node)
+      for (index in 0 until node.childCount) {
+        if (visited >= MAX_VISITED_NODES) break
+        val child = node.getChild(index) ?: continue
+        try { descend(child, depth + 1) } finally { child.recycle() }
+      }
+    }
+    descend(root, 0)
+  }
+
+  companion object {
+    private const val MAX_NODES = 250
+    private const val MAX_NODE_TEXT = 320
+    private const val MAX_INPUT_TEXT = 16_384
+    private const val MAX_VISITED_NODES = 1_500
+    private const val MAX_DEPTH = 35
+
+    internal var instance: PhoneControlAccessibilityService? = null
+      private set
+    internal var eventListener: ((String, Map<String, Any>) -> Unit)? = null
+    internal var watchedVirtualPackage: String? = null
+  }
+}
+
+private val PROTECTED_PACKAGES = setOf(
+  "android",
+  "com.android.settings",
+  "com.android.systemui",
+  "com.android.permissioncontroller",
+  "com.google.android.permissioncontroller",
+  "com.miui.securitycenter",
+  "com.miui.securityadd",
+)
+
+internal fun isProtectedPhoneControlPackage(packageName: String): Boolean = packageName in PROTECTED_PACKAGES
+
+internal fun encodePhoneControlJpeg(bitmap: Bitmap): String? {
+  val width = bitmap.width.coerceAtMost(960)
+  val height = (bitmap.height * (width.toDouble() / bitmap.width)).roundToInt().coerceAtLeast(1)
+  val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+  try {
+    return ByteArrayOutputStream().use { output ->
+      if (scaled.compress(Bitmap.CompressFormat.JPEG, 78, output)) {
+        Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+      } else null
+    }
+  } finally {
+    if (scaled !== bitmap) scaled.recycle()
+  }
+}

@@ -45,6 +45,7 @@ import { createInternalEntry, discardInternalEntries } from '@/backend/services/
 import { createNativeModelImageProcessor } from '@/backend/services/file/modelImageProcessor';
 import { createJsSandbox } from '@/backend/services/jsSandbox';
 import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skill';
@@ -266,9 +267,15 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   private voice: VoiceModule | undefined;
+  private phoneControl?: PhoneControlToolPort;
 
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
+    this.lazyTools = undefined;
+  }
+
+  configurePhoneControl(phoneControl: PhoneControlToolPort): void {
+    this.phoneControl = phoneControl;
     this.lazyTools = undefined;
   }
 
@@ -281,6 +288,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
+      phoneControl: this.phoneControl,
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,

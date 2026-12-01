@@ -63,6 +63,8 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'http_request',
   'inspect_office_file',
   'location_get_current',
+  'phone_list_apps',
+  'phone_run_task',
   'read_file',
   'read_office_content',
   'run_office_script',
@@ -98,8 +100,8 @@ export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[numb
 
 export type BuiltInToolDescriptor = {
   capabilityId: BuiltInToolCapabilityId;
-  /** Application-owned approval policy shared by every Agent. */
-  defaultApproval: AgentToolApproval;
+  /** Application-owned approval policy. `allow` maps to automatic Runtime approval. */
+  defaultApproval: AgentToolApproval | 'allow';
   /**
    * False keeps the Agent's global `auto` approval mode from promoting this
    * tool's `ask`: enabling a capability is not consent to spend or destroy.
@@ -116,7 +118,7 @@ export type BuiltInToolDescriptor = {
   /** Needs a default web search provider configured for this capability. */
   requiresWebSearchCapability?: WebSearchCapability;
   /** `read` marks a tool that changes nothing outside the conversation; absent is a write. */
-  effect?: 'read';
+  effect?: 'read' | 'write';
 };
 
 const DEFAULTS = {
@@ -128,7 +130,7 @@ const DEFAULTS = {
 
 function describe(
   capabilityId: BuiltInToolCapabilityId,
-  defaultApproval: AgentToolApproval,
+  defaultApproval: BuiltInToolDescriptor['defaultApproval'],
   overrides: Partial<Omit<BuiltInToolDescriptor, 'capabilityId' | 'defaultApproval'>> = {},
 ): BuiltInToolDescriptor {
   return { ...DEFAULTS, capabilityId, defaultApproval, ...overrides };
@@ -243,6 +245,12 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('location_get_current', 'auto', {
     permissionScopes: ['location.read'],
     effect: 'read',
+  }),
+  describe('phone_list_apps', 'allow', { platforms: ['android'], effect: 'read' }),
+  describe('phone_run_task', 'ask', {
+    platforms: ['android'],
+    effect: 'write',
+    autoApprovalEligible: false,
   }),
   describe('web_search', 'auto', {
     requiresWebSearchCapability: 'searchKeywords',

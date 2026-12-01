@@ -1,0 +1,274 @@
+import type { PhoneControlPendingConfirmation } from '@/shared/contracts/phoneControl';
+
+import { PhoneControlDriver, type PhoneControlObservation } from '../PhoneControlDriver';
+import {
+  PhoneOperatorAgent,
+  type PhoneOperatorDecider,
+  type PhoneOperatorModel,
+  type PreparePhoneOperatorDecider,
+} from '../PhoneOperatorAgent';
+import { TaskGate } from '../TaskGate';
+
+const packageName = 'com.example.notes';
+const turnModel = { providerId: 'chat', modelId: 'turn' };
+const preferredModel = { providerId: 'vision', modelId: 'preferred' };
+const complete = { type: 'complete', summary: 'Verified the requested screen' } as const;
+const tap = { type: 'tap', x: 50, y: 25 } as const;
+const swipe = { type: 'swipe', from: { x: 50, y: 200 }, to: { x: 50, y: 50 } } as const;
+const screenshot = 'aW1hZ2U=';
+
+type Decision = Awaited<ReturnType<PhoneOperatorDecider>>;
+
+function observe(
+  text: string,
+  includeScreenshot: boolean,
+  capturedAt: number,
+): PhoneControlObservation {
+  return {
+    packageName,
+    appLabel: 'Notes',
+    displayId: 0,
+    width: 360,
+    height: 640,
+    capturedAt,
+    screenshotBase64: includeScreenshot ? screenshot : undefined,
+    uiTree: [
+      {
+        index: 0,
+        text,
+        bounds: { left: 0, top: 0, right: 100, bottom: 50 },
+        center: { x: 50, y: 25 },
+        clickable: true,
+        editable: false,
+        scrollable: false,
+      },
+    ],
+  };
+}
+
+function setup() {
+  const decide = jest.fn<ReturnType<PhoneOperatorDecider>, Parameters<PhoneOperatorDecider>>();
+  const driver = new PhoneControlDriver();
+  let currentLabel = 'Open draft';
+  let capturedAt = 0;
+  const capture = jest
+    .spyOn(driver, 'captureState')
+    .mockImplementation(async (_displayId, includeScreenshot) =>
+      observe(currentLabel, includeScreenshot, ++capturedAt),
+    );
+  const perform = jest.spyOn(driver, 'performAction').mockResolvedValue({ ok: true });
+  const onChange = jest.fn<void, Parameters<ConstructorParameters<typeof TaskGate>[0]>>();
+  const gate = new TaskGate(onChange);
+  const controller = new AbortController();
+  const options: Parameters<PhoneOperatorAgent['run']>[0] = {
+    request: { goal: 'Find the notes', model: turnModel, maxSteps: 12 },
+    apps: [{ packageName, label: 'Notes' }],
+    confirmSensitiveActions: true,
+    gate,
+    signal: controller.signal,
+    getSurface: () => ({ mode: 'foreground_accessibility', displayId: 0 }),
+    onSurface: jest.fn(),
+    onObservation: jest.fn(),
+    onAction: jest.fn(),
+    onStep: jest.fn(),
+  };
+  const prepareDecision = jest.fn<
+    ReturnType<PreparePhoneOperatorDecider>,
+    Parameters<PreparePhoneOperatorDecider>
+  >(async () => decide);
+  const agent = new PhoneOperatorAgent(driver, prepareDecision);
+  gate.start();
+
+  return {
+    gate,
+    onChange,
+    decide,
+    prepareDecision,
+    capture,
+    perform,
+    setLabel: (label: string) => {
+      currentLabel = label;
+    },
+    run: (visionModel?: PhoneOperatorModel) => agent.run({ ...options, visionModel }),
+  };
+}
+
+test('uses the tree between screenshots, refreshes after failure, and bounds decision memory', async () => {
+  const task = setup();
+  let actions = 0;
+  task.decide.mockImplementation(async (input) => {
+    if (input.isVerifying) return { type: 'complete', summary: input.observation.uiTree[0]!.text! };
+    if (actions === 10) {
+      task.setLabel('Expected result');
+      return { type: 'complete', summary: 'Unverified model claim' };
+    }
+    return { type: 'action', action: swipe, description: 'Scroll notes ' + ++actions };
+  });
+  task.perform
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ok: false, message: 'gesture_cancelled' });
+
+  const result = await task.run();
+  const inputs = task.decide.mock.calls.map(([input]) => input);
+  expect(task.capture.mock.calls).toEqual([
+    [0, true],
+    [0, false],
+    [0, true],
+    ...Array.from({ length: 8 }, () => [0, false]),
+    [0, true],
+  ]);
+  expect(inputs.slice(0, 3).map(({ observation }) => observation.screenshotBase64)).toEqual([
+    screenshot,
+    undefined,
+    screenshot,
+  ]);
+  expect(inputs[1]?.observation.uiTree[0]?.text).toBe('Open draft');
+  expect(inputs[2]?.feedback).toContain('gesture_cancelled');
+  expect(inputs[10]?.isVerifying).toBe(false);
+  expect(inputs[11]).toMatchObject({
+    isVerifying: true,
+    remainingActions: 2,
+    observation: {
+      capturedAt: 12,
+      screenshotBase64: screenshot,
+      uiTree: [{ text: 'Expected result' }],
+    },
+  });
+  expect(inputs[11]?.recentSteps.map(({ stepIndex }) => stepIndex)).toEqual([
+    3, 4, 5, 6, 7, 8, 9, 10,
+  ]);
+  expect(task.perform).toHaveBeenCalledTimes(10);
+  expect(result).toMatchObject({ status: 'completed', summary: 'Expected result' });
+  expect(result.steps).toHaveLength(10);
+  expect(result.steps[1]?.detail).toBe('Action failed: gesture_cancelled');
+  expect(task.gate.status).toBe('completed');
+});
+
+test.each(['manual', 'user_interrupt'] as const)(
+  'discards an in-flight decision on %s and reobserves after resume',
+  async (reason) => {
+    const task = setup();
+    const entered = Promise.withResolvers<AbortSignal>();
+    const stale = Promise.withResolvers<Decision>();
+    const waiting = Promise.withResolvers<void>();
+    task.decide
+      .mockImplementationOnce((_input, signal) => {
+        entered.resolve(signal);
+        return stale.promise;
+      })
+      .mockResolvedValue(complete);
+    const waitForResume = task.gate.waitForResume.bind(task.gate);
+    jest.spyOn(task.gate, 'waitForResume').mockImplementation((signal) => {
+      if (task.gate.status === 'paused') waiting.resolve();
+      return waitForResume(signal);
+    });
+
+    const result = task.run();
+    const oldSignal = await entered.promise;
+    const generation = task.gate.generation;
+    task.gate.pause(reason);
+    expect(oldSignal.aborted).toBe(true);
+    expect(task.gate.generation).toBe(generation + 1);
+
+    stale.resolve({ type: 'action', action: tap, description: 'Open the old draft' });
+    await waiting.promise;
+    expect(task.perform).not.toHaveBeenCalled();
+    expect(task.capture).toHaveBeenCalledTimes(1);
+    expect(task.decide).toHaveBeenCalledTimes(1);
+
+    task.setLabel('Fresh draft');
+    task.gate.resume();
+    await expect(result).resolves.toMatchObject({ status: 'completed', steps: [] });
+    const [freshInput, freshSignal] = task.decide.mock.calls[1]!;
+    expect(freshInput.isVerifying).toBe(false);
+    expect(freshInput.observation).toEqual(observe('Fresh draft', true, 2));
+    expect(freshSignal).not.toBe(oldSignal);
+    expect(task.perform).not.toHaveBeenCalled();
+  },
+);
+
+test.each([true, false])(
+  'waits for a decision before dispatching a sensitive target (approved: %s)',
+  async (approved) => {
+    const task = setup();
+    const confirming = Promise.withResolvers<PhoneControlPendingConfirmation>();
+    task.onChange.mockImplementation(({ pendingConfirmation }) => {
+      if (pendingConfirmation) confirming.resolve(pendingConfirmation);
+    });
+    task.setLabel('Send message');
+    task.decide
+      .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Tap the primary button' })
+      .mockResolvedValue(complete);
+    const result = task.run();
+    const confirmation = await confirming.promise;
+    expect(confirmation).toMatchObject({
+      actionKind: 'send',
+      packageName,
+      targetDescription: 'Send message',
+    });
+    expect(task.gate.status).toBe('confirming');
+    expect(task.perform).not.toHaveBeenCalled();
+
+    task.gate.respondToConfirmation(confirmation.id, approved);
+    if (approved) {
+      await expect(result).resolves.toMatchObject({
+        status: 'completed',
+        steps: [{ action: 'tap' }],
+      });
+      expect(task.perform).toHaveBeenCalledTimes(1);
+      expect(task.perform).toHaveBeenCalledWith(tap, 0, packageName);
+      expect(task.capture.mock.calls).toEqual([
+        [0, true],
+        [0, false],
+        [0, false],
+        [0, true],
+      ]);
+    } else {
+      await expect(result).resolves.toMatchObject({
+        status: 'stopped',
+        summary: 'The user declined the sensitive action.',
+        steps: [],
+      });
+      expect(task.capture).toHaveBeenCalledTimes(1);
+      expect(task.perform).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test('reobserves without tapping when the approved target changes before dispatch', async () => {
+  const task = setup();
+  const confirming = Promise.withResolvers<PhoneControlPendingConfirmation>();
+  task.onChange.mockImplementation(({ pendingConfirmation }) => {
+    if (pendingConfirmation) confirming.resolve(pendingConfirmation);
+  });
+  task.setLabel('Send message');
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Send the note' })
+    .mockResolvedValueOnce({ type: 'error', summary: 'The button is no longer visible' });
+
+  const result = task.run();
+  const confirmation = await confirming.promise;
+  task.setLabel('Delete message');
+  task.gate.respondToConfirmation(confirmation.id, true);
+
+  await expect(result).resolves.toMatchObject({ status: 'error', steps: [] });
+  const [next] = task.decide.mock.calls[1]!;
+  expect(next.feedback).toContain('target changed');
+  expect(next.observation.uiTree[0]?.text).toBe('Delete message');
+  expect(next.observation.screenshotBase64).toBe(screenshot);
+  expect(task.perform).not.toHaveBeenCalled();
+});
+
+test.each([preferredModel, undefined])(
+  'forwards the optional vision preference to the decision adapter: %j',
+  async (visionModel) => {
+    const task = setup();
+    task.decide.mockResolvedValue(complete);
+    await expect(task.run(visionModel)).resolves.toMatchObject({ status: 'completed' });
+    expect(task.prepareDecision).toHaveBeenCalledWith(
+      turnModel,
+      expect.any(AbortSignal),
+      visionModel,
+    );
+  },
+);

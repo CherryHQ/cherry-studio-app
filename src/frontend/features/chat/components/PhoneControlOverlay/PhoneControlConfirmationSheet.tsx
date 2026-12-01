@@ -1,0 +1,136 @@
+import { BottomSheet, Button, useToast } from '@cherrystudio/ui/components';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Text, View } from 'react-native';
+
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import type {
+  PhoneControlModule,
+  PhoneControlPendingConfirmation,
+  PhoneControlSensitiveActionKind,
+} from '@/shared/contracts/phoneControl';
+
+const ACTION_KINDS = {
+  send: ['phoneControl.confirmation.kind.send', 'Send'],
+  pay: ['phoneControl.confirmation.kind.pay', 'Payment'],
+  order: ['phoneControl.confirmation.kind.order', 'Order'],
+  delete: ['phoneControl.confirmation.kind.delete', 'Delete'],
+  publish: ['phoneControl.confirmation.kind.publish', 'Publish'],
+  other: ['phoneControl.confirmation.kind.other', 'Sensitive action'],
+} as const satisfies Record<PhoneControlSensitiveActionKind, readonly [string, string]>;
+
+const ignoreClose = () => undefined;
+
+type Confirmation = PhoneControlPendingConfirmation;
+type Respond = PhoneControlModule['respondToConfirmation'];
+
+export function PhoneControlConfirmationSheet({
+  appLabel,
+  confirmation,
+  isFocused,
+  onRespond,
+}: {
+  appLabel: string;
+  confirmation: Confirmation | null;
+  isFocused: boolean;
+  onRespond: Respond;
+}) {
+  // Keep the request visible through the controlled close animation.
+  const [shown, setShown] = useState(confirmation);
+  if (confirmation && confirmation !== shown) setShown(confirmation);
+  if (!shown) return null;
+
+  return (
+    <ConfirmationSheet
+      appLabel={appLabel}
+      confirmation={shown}
+      key={shown.id}
+      onClosed={() => {
+        if (!confirmation) setShown(null);
+      }}
+      onRespond={onRespond}
+      open={isFocused && confirmation !== null}
+    />
+  );
+}
+
+function ConfirmationSheet({
+  appLabel,
+  confirmation,
+  onClosed,
+  onRespond,
+  open,
+}: {
+  appLabel: string;
+  confirmation: Confirmation;
+  onClosed: () => void;
+  onRespond: Respond;
+  open: boolean;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const { isRunning, run } = useAsyncAction();
+  const [kindKey, kindLabel] = ACTION_KINDS[confirmation.actionKind];
+  const submit = async (approved: boolean) => {
+    const outcome = await run(() => onRespond(confirmation.id, approved));
+    if (outcome.status === 'failed') {
+      toast.show({
+        label: t('phoneControl.confirmation.responseFailed', 'Could not send your decision'),
+        variant: 'danger',
+      });
+    }
+  };
+
+  return (
+    <BottomSheet
+      dismissible={false}
+      footer={
+        <View className="flex-row gap-3">
+          <View className="flex-1">
+            <Button
+              disabled={!open || isRunning}
+              onPress={() => void submit(false)}
+              variant="secondary"
+            >
+              <Button.Label>{t('common.cancel')}</Button.Label>
+            </Button>
+          </View>
+          <View className="flex-1">
+            <Button disabled={!open || isRunning} onPress={() => void submit(true)}>
+              <Button.Label>{t('phoneControl.confirmation.confirm', 'Confirm')}</Button.Label>
+            </Button>
+          </View>
+        </View>
+      }
+      onClose={ignoreClose}
+      onClosed={onClosed}
+      open={open}
+      size="content"
+      title={t('phoneControl.confirmation.title', 'Confirm phone action')}
+    >
+      <View className="gap-3 px-5 pt-2 pb-4">
+        <View className="flex-row flex-wrap items-center gap-2">
+          <View className="rounded-full bg-secondary px-2 py-1">
+            <Text className="font-medium text-xs text-foreground">{t(kindKey, kindLabel)}</Text>
+          </View>
+          <Text className="shrink text-sm text-muted-foreground">
+            {confirmation.appLabel ?? confirmation.packageName ?? appLabel}
+          </Text>
+        </View>
+        <Text className="text-base text-foreground" selectable>
+          {confirmation.summary}
+        </Text>
+        {confirmation.targetDescription ? (
+          <View className="gap-1">
+            <Text className="font-medium text-xs text-muted-foreground">
+              {t('phoneControl.confirmation.target', 'Target')}
+            </Text>
+            <Text className="text-sm text-foreground" selectable>
+              {confirmation.targetDescription}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    </BottomSheet>
+  );
+}

@@ -108,6 +108,7 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: unknown) =
   disposeSystemEntry: mockDisposeSystemEntry,
   disposeSkills: mockDisposeSkills,
   disposeVoice: mockDisposeVoice,
+  disposePhoneControl: jest.fn(async () => {}),
   disposeAppUpdate: mockDisposeAppUpdate,
   disposeAgentTemplates: mockDisposeAgentTemplates,
   disposeUuRemote: mockDisposeUuRemote,

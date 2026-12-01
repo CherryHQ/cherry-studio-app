@@ -1,0 +1,218 @@
+export type PhoneControlMode = 'foreground_accessibility' | 'virtual_display';
+
+export type PhoneControlTaskStatus =
+  | 'idle'
+  | 'running'
+  | 'paused'
+  | 'waiting_user'
+  | 'confirming'
+  | 'completed'
+  | 'stopped'
+  | 'error';
+
+export type PhoneControlTakeoverReason =
+  | 'login'
+  | 'captcha'
+  | 'payment'
+  | 'system_dialog'
+  | 'user_interrupt'
+  | 'app_conflict'
+  | 'shell_disconnected'
+  | 'sensitive_action'
+  | 'manual'
+  | 'unknown';
+
+export type PhoneControlPipState = 'collapsed' | 'expanded' | 'closed';
+export type PhoneControlCapsuleState = 'hidden' | 'edge' | 'ball' | 'pill' | 'card';
+
+export type PhoneControlActionType =
+  | 'tap'
+  | 'long_press'
+  | 'swipe'
+  | 'input_text'
+  | 'back'
+  | 'home'
+  | 'recents'
+  | 'launch_app'
+  | 'wait';
+
+export type PhoneControlSensitiveActionKind =
+  | 'send'
+  | 'pay'
+  | 'order'
+  | 'delete'
+  | 'publish'
+  | 'other';
+
+export type PhoneControlOemFamily =
+  | 'xiaomi'
+  | 'oppo'
+  | 'vivo'
+  | 'samsung'
+  | 'huawei'
+  | 'google'
+  | 'other';
+
+export interface PhoneControlSelfCheck {
+  platformSupported: boolean;
+  androidApiLevel: number | null;
+  manufacturer: string | null;
+  model: string | null;
+  oemFamily: PhoneControlOemFamily;
+  accessibilityEnabled: boolean;
+  overlayPermissionGranted: boolean;
+  batteryOptimizationIgnored: boolean;
+  supportsRestrictedSettingsUnlock: boolean;
+  wirelessDebuggingSettingsAvailable: boolean;
+  wirelessShellConnected: boolean;
+  canCreateVirtualDisplay: boolean;
+  canCaptureScreen: boolean;
+  canDispatchTouch: boolean;
+  independentFocusSupported: boolean;
+  imeIsolationSupported: boolean;
+  needsXiaomiSecuritySetting: boolean;
+  needsOemShellSecuritySetting: boolean;
+  recommendedMode: PhoneControlMode;
+  issues: string[];
+  checkedAt: number;
+}
+
+export interface PhoneControlAppInfo {
+  packageName: string;
+  label: string;
+  isSystemApp?: boolean;
+}
+
+type PhoneControlPoint = { x: number; y: number };
+
+export interface PhoneControlUiTreeNode {
+  index: number;
+  className?: string;
+  text?: string;
+  contentDescription?: string;
+  resourceId?: string;
+  bounds: { left: number; top: number; right: number; bottom: number };
+  center: PhoneControlPoint;
+  clickable: boolean;
+  editable: boolean;
+  scrollable: boolean;
+  checked?: boolean;
+  focused?: boolean;
+}
+
+export interface PhoneControlScreenSnapshot {
+  displayId: number;
+  /** Dimensions and node bounds use display pixels. A screenshot can be smaller. */
+  width: number;
+  height: number;
+  packageName?: string;
+  activityName?: string;
+  appLabel?: string;
+  uiTree: PhoneControlUiTreeNode[];
+  hasPasswordField?: boolean;
+  screenshotBase64?: string;
+  mimeType?: 'image/jpeg' | 'image/png';
+  capturedAt: number;
+}
+
+type PhoneControlAction =
+  | { type: 'tap' | 'long_press'; x: number; y: number; durationMs?: number }
+  | { type: 'swipe'; from: PhoneControlPoint; to: PhoneControlPoint; durationMs?: number }
+  | { type: 'input_text'; text: string }
+  | { type: 'launch_app'; packageName: string }
+  | { type: 'wait'; durationMs: number }
+  | { type: 'back' | 'home' | 'recents' };
+
+export type PhoneControlActionRequest = PhoneControlAction & {
+  displayId?: number;
+  /** If provided, the current window must belong to this package before input is dispatched. */
+  expectedPackageName?: string;
+};
+
+export interface PhoneControlActionResult {
+  ok: boolean;
+  message?: string;
+}
+
+export interface PhoneControlPendingConfirmation {
+  id: string;
+  actionKind: PhoneControlSensitiveActionKind;
+  title: string;
+  summary: string;
+  appLabel?: string;
+  packageName?: string;
+  targetDescription?: string;
+  createdAt: number;
+}
+
+export interface PhoneControlTaskStep {
+  stepIndex: number;
+  action: PhoneControlActionType;
+  detail?: string;
+  timestamp: number;
+}
+
+export interface PhoneControlPairingOptions {
+  /** The six-digit code entered by the device owner in Cherry. Preserve leading zeros. */
+  pairingCode?: string;
+  pairingPort?: number;
+  connectPort?: number;
+  resetPairing?: boolean;
+}
+
+export interface PhoneControlPairingResult {
+  ok: boolean;
+  paired: boolean;
+  connected: boolean;
+  method?: 'auto_dialog' | 'manual_code' | 'existing_shell';
+  message?: string;
+}
+
+export interface PhoneControlState {
+  status: PhoneControlTaskStatus;
+  mode: PhoneControlMode;
+  taskId: string | null;
+  conversationId: string | null;
+  goal: string | null;
+  targetPackageName: string | null;
+  targetAppLabel: string | null;
+  displayId: number | null;
+  stepCount: number;
+  maxSteps: number | null;
+  currentActionLabel: string | null;
+  recentSteps: readonly PhoneControlTaskStep[];
+  latestScreenshotBase64: string | null;
+  latestScreenshotUpdatedAt: number | null;
+  pauseReason: PhoneControlTakeoverReason | null;
+  pauseDetail: string | null;
+  pendingConfirmation: PhoneControlPendingConfirmation | null;
+  pipState: PhoneControlPipState;
+  capsuleState: PhoneControlCapsuleState;
+  errorMessage: string | null;
+  lastSelfCheck: PhoneControlSelfCheck | null;
+}
+
+export interface PhoneControlModule {
+  getSnapshot(): PhoneControlState;
+  subscribe(listener: () => void): () => void;
+  runSelfCheck(): Promise<PhoneControlSelfCheck>;
+  listInstalledApps(): Promise<PhoneControlAppInfo[]>;
+  openAccessibilitySettings(): Promise<boolean>;
+  openOverlaySettings(): Promise<boolean>;
+  openWirelessDebuggingSettings(): Promise<boolean>;
+  openXiaomiAutostartSettings(): Promise<boolean>;
+  openXiaomiSecuritySettings(): Promise<boolean>;
+  openAppDetailsSettings(): Promise<boolean>;
+  openBatteryOptimizationSettings(): Promise<boolean>;
+  openOemBackgroundSettings(): Promise<boolean>;
+  openOemDeveloperSecuritySettings(): Promise<boolean>;
+  pairAndConnectWirelessShell(
+    options?: PhoneControlPairingOptions,
+  ): Promise<PhoneControlPairingResult>;
+  pauseTask(): Promise<void>;
+  resumeTask(): Promise<void>;
+  stopTask(): Promise<void>;
+  setPipState(state: PhoneControlPipState): void;
+  respondToConfirmation(id: string, approved: boolean): Promise<void>;
+  bringTargetAppToForeground(): Promise<boolean>;
+}

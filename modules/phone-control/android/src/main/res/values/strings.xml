@@ -1,0 +1,8 @@
+<resources>
+  <string name="phone_control_service_label">Cherry Phone Control</string>
+  <string name="phone_control_service_description">Lets Cherry read the screen and interact with apps when you use Phone Control.</string>
+  <string name="phone_control_capsule_label">Cherry Phone Control</string>
+  <string name="phone_control_takeover_label">Action needed</string>
+  <string name="phone_control_stop">Stop</string>
+  <string name="phone_control_user_done">Done</string>
+</resources>

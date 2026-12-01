@@ -16,6 +16,7 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
+import type { PhoneControlMode } from '@/shared/contracts/phoneControl';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
@@ -113,6 +114,12 @@ export interface PreferenceSchema {
   'desktop.dispatch.last_target': DesktopDispatchLastTarget | null;
 
   'feature.paintings.default_model_id': string | null;
+  'feature.phone_control.enabled': boolean;
+  'feature.phone_control.mode': PhoneControlMode;
+  'feature.phone_control.vision_model_id': string | null;
+  'feature.phone_control.confirm_sensitive_actions': boolean;
+  'feature.phone_control.keep_screen_awake': boolean;
+  'feature.phone_control.floating_capsule_enabled': boolean;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
   'feature.voice.dictation_engine': VoiceEngineId | null;
@@ -182,6 +189,12 @@ export const PreferenceDefaults = {
   'desktop.dispatch.last_target': null,
 
   'feature.paintings.default_model_id': null,
+  'feature.phone_control.enabled': false,
+  'feature.phone_control.mode': 'foreground_accessibility',
+  'feature.phone_control.vision_model_id': null,
+  'feature.phone_control.confirm_sensitive_actions': true,
+  'feature.phone_control.keep_screen_awake': true,
+  'feature.phone_control.floating_capsule_enabled': true,
   'feature.translate.model_id': null,
   'chat.deepseek.safety_check': false,
   'feature.voice.dictation_engine': null,
@@ -249,6 +262,12 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'chat.background_reply.enabled',
   'chat.completion_notifications.enabled',
   'desktop.dispatch.last_target',
+  'feature.phone_control.enabled',
+  'feature.phone_control.mode',
+  'feature.phone_control.vision_model_id',
+  'feature.phone_control.confirm_sensitive_actions',
+  'feature.phone_control.keep_screen_awake',
+  'feature.phone_control.floating_capsule_enabled',
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',

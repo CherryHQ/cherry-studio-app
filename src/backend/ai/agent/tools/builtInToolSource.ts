@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import {
   canRequestDevicePermission,
   canUseDevicePermission,
@@ -84,6 +85,7 @@ import {
   type PaintingToolDependencies,
   resolveConfiguredPaintingModel,
 } from './painting';
+import { createPhoneListAppsTool, createPhoneRunTaskTool } from './phoneControlTools';
 import { createReadFileContentReader, createReadFileTool } from './readFileTool';
 import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
@@ -136,6 +138,7 @@ export type SystemCapabilitySource = {
 export type SystemCapabilitySourceDependencies = DeviceToolDependencies &
   WebSearchToolDependencies & {
     voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+    phoneControl?: PhoneControlToolPort;
     agents: AgentManagementData;
     skillLibrary: Pick<AgentGlobalSkillService, 'list' | 'countLibrary'>;
     trash: FileLibraryTrashAccess;
@@ -158,6 +161,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies &
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  phoneControl?: PhoneControlToolPort;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
   ai: PaintingToolDependencies['ai'];
@@ -197,7 +201,7 @@ export function createSystemCapabilitySource(
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
         : undefined;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
-      const catalog = createCatalog(
+      const catalog = await createCatalog(
         deps,
         scope,
         resources,
@@ -209,6 +213,8 @@ export function createSystemCapabilitySource(
         workspaceName,
         acceptsImages,
         transcriptionEngine ?? null,
+        model,
+        sessionId,
       );
       if (services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
@@ -316,7 +322,7 @@ export function resolveApproval(
     return { approval: 'ask', autoApprovalEligible: false };
   }
   return {
-    approval: descriptor.defaultApproval,
+    approval: descriptor.defaultApproval === 'allow' ? 'auto' : descriptor.defaultApproval,
     autoApprovalEligible: descriptor.autoApprovalEligible,
   };
 }
@@ -333,7 +339,7 @@ function isPlatformSupported(descriptor: BuiltInToolDescriptor, platform: string
  * `generate_image` bakes the resolved drawing model into its input schema, so
  * the catalog cannot be a module constant.
  */
-function createCatalog(
+async function createCatalog(
   deps: SystemCapabilitySourceDependencies,
   scope: BuiltInToolScope,
   resources: TurnToolResources,
@@ -345,7 +351,18 @@ function createCatalog(
   workspaceName: string | undefined,
   acceptsImages: boolean,
   transcriptionEngine: VoiceEngineId | null,
-): Map<string, RuntimeTool> {
+  model: RuntimeModel,
+  sessionId: string | undefined,
+): Promise<Map<string, RuntimeTool>> {
+  const phoneControl =
+    deps.platform === 'android' &&
+    deps.phoneControl &&
+    (await deps.preference.get('feature.phone_control.enabled').catch((error: unknown) => {
+      logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
+      return false;
+    })) === true
+      ? deps.phoneControl
+      : undefined;
   const deviceDeps: DeviceToolDependencies = { devicePermissions: deps.devicePermissions };
   const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
   const tools = [
@@ -396,6 +413,12 @@ function createCatalog(
     ...createLocationTools(deviceDeps),
     ...createWebTools({ webSearch: deps.webSearch }),
     createHttpRequestTool(),
+    ...(phoneControl
+      ? [
+          createPhoneListAppsTool(phoneControl),
+          createPhoneRunTaskTool(phoneControl, model, sessionId),
+        ]
+      : []),
     createGenerateImageTool(
       {
         ...deps.painting,
@@ -517,6 +540,7 @@ function resolveDependencies(
 ): SystemCapabilitySourceDependencies {
   return {
     voice: overrides.voice ?? services.voice,
+    phoneControl: overrides.phoneControl ?? services.phoneControl,
     agents: overrides.agents ?? agentService,
     skillLibrary: overrides.skillLibrary ?? agentGlobalSkillService,
     trash: overrides.trash ?? services.trash,

@@ -120,6 +120,59 @@ describe('createSystemCapabilitySource', () => {
     },
   );
 
+  test('offers Android Phone Control only with both the preference and the execution port', async () => {
+    const phoneControl: NonNullable<SystemCapabilityServices['phoneControl']> = {
+      listApps: jest.fn(),
+      runTask: jest.fn().mockResolvedValue({ status: 'completed', summary: 'Verified', steps: [] }),
+    };
+    const android = { platform: 'android', phoneControl, sessionId: 'conversation' };
+    const phoneTools = (tools: readonly RuntimeTool[]) =>
+      tools.filter((tool) => tool.providerName.startsWith('phone_'));
+    expect(phoneTools(await resolve({}, android))).toEqual([]);
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { platform: 'android' })),
+    ).toEqual([]);
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, platform: 'ios' })),
+    ).toEqual([]);
+
+    const tools = phoneTools(await resolve({ phoneControlEnabled: true }, android));
+    expect(
+      tools.map(({ providerName, approval, effect, autoApprovalEligible }) => [
+        providerName,
+        approval,
+        effect,
+        autoApprovalEligible,
+      ]),
+    ).toEqual([
+      ['phone_list_apps', 'auto', 'read', true],
+      ['phone_run_task', 'ask', 'write', false],
+    ]);
+    const signal = new AbortController().signal;
+    const runTask = tools.find((tool) => tool.providerName === 'phone_run_task')!;
+    await expect(
+      runTask.execute({
+        input: { goal: 'Check the weather', package_name: 'com.example.weather' },
+        turnId: 'turn',
+        toolCallId: 'phone-call',
+        signal,
+      }),
+    ).resolves.toEqual({
+      value: { status: 'completed', summary: 'Verified', steps: [] },
+      artifacts: [],
+    });
+    expect(phoneControl.runTask).toHaveBeenCalledWith(
+      {
+        goal: 'Check the weather',
+        targetPackageName: 'com.example.weather',
+        model: MODEL,
+        conversationId: 'conversation',
+        maxSteps: 12,
+      },
+      signal,
+    );
+  });
+
   test('offers the always-available catalog when nothing is granted or configured', async () => {
     const tools = await resolve({ deviceAccess: {}, paintingModel: null });
 
@@ -1002,6 +1055,7 @@ type Scenario = {
   deviceAccess?: Partial<Record<DevicePermissionScope, SystemPermissionState>>;
   jsSandbox?: JsSandbox;
   paintingModel?: ConfiguredPaintingModel | null;
+  phoneControlEnabled?: boolean;
   supportsToolCalling?: boolean;
   voice?: SystemCapabilitySourceDependencies['voice'];
   webSearchProviders?: { fetchUrls?: boolean; searchKeywords?: boolean };
@@ -1014,6 +1068,7 @@ async function resolve(
     askUser?: AskUserQuestion;
     platform?: string;
     ssh?: SystemCapabilityServices['ssh'];
+    phoneControl?: SystemCapabilityServices['phoneControl'];
     mcpManagement?: SystemCapabilityServices['mcpManagement'];
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
@@ -1081,6 +1136,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
     } as unknown as SystemCapabilitySourceDependencies['painting'],
     preference: {
       get: jest.fn(async (key: string) => {
+        if (key === 'feature.phone_control.enabled') return scenario.phoneControlEnabled ?? false;
         if (key === 'chat.web_search.default_search_keywords_provider') {
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }

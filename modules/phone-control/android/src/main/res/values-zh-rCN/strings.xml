@@ -1,0 +1,8 @@
+<resources>
+  <string name="phone_control_service_label">Cherry 手机操控</string>
+  <string name="phone_control_service_description">使用手机操控时，允许 Cherry 查看屏幕并操作应用。</string>
+  <string name="phone_control_capsule_label">Cherry 手机操控</string>
+  <string name="phone_control_takeover_label">需要你处理</string>
+  <string name="phone_control_stop">不做了</string>
+  <string name="phone_control_user_done">处理好了</string>
+</resources>

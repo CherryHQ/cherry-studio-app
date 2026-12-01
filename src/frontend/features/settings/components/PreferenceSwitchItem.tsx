@@ -17,14 +17,18 @@ type BooleanPreferenceKey = {
 export function PreferenceSwitchItem({
   preferenceKey,
   labelKey,
+  labelDefaultValue,
   failedKey,
+  failedDefaultValue,
   options,
   testID,
   ...pressProps
 }: SectionItemPressProps & {
   preferenceKey: BooleanPreferenceKey;
   labelKey: string;
+  labelDefaultValue?: string;
   failedKey: string;
+  failedDefaultValue?: string;
   options?: PreferenceUpdateOptions;
   testID?: string;
 }) {
@@ -37,7 +41,7 @@ export function PreferenceSwitchItem({
     try {
       await setValue(next, options);
     } catch {
-      toast.show({ label: t(failedKey), variant: 'danger' });
+      toast.show({ label: t(failedKey, { defaultValue: failedDefaultValue }), variant: 'danger' });
     } finally {
       setIsSaving(false);
     }
@@ -46,7 +50,7 @@ export function PreferenceSwitchItem({
     <Section.SwitchItem
       {...pressProps}
       disabled={isSaving}
-      label={t(labelKey)}
+      label={t(labelKey, { defaultValue: labelDefaultValue })}
       onValueChange={(next) => void change(next)}
       testID={testID}
       value={value}

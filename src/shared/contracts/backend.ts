@@ -14,6 +14,7 @@ import type { McpModule } from './mcp';
 import type { ModelsModule } from './models';
 import type { PaintingsModule } from './paintings';
 import type { PermissionsModule } from './permissions';
+import type { PhoneControlModule } from './phoneControl';
 import type { PluginsModule } from './plugins';
 import type { ProfileModule } from './profile';
 import type { ProvidersModule } from './providers';
@@ -47,6 +48,7 @@ export interface Backend {
   readonly models: ModelsModule;
   readonly paintings: PaintingsModule;
   readonly permissions: PermissionsModule;
+  readonly phoneControl: PhoneControlModule;
   readonly plugins: PluginsModule;
   readonly profile: ProfileModule;
   readonly providers: ProvidersModule;

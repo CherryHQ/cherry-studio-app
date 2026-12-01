@@ -9,6 +9,7 @@ export * from './mcp';
 export * from './models';
 export * from './paintings';
 export * from './permissions';
+export * from './phoneControl';
 export * from './profile';
 export * from './providers';
 export * from './webSearch';
