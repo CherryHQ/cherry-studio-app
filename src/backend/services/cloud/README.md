@@ -132,12 +132,13 @@ responses. They use the same boundary without buffering the response or construc
 - The `/v1/models` catalog may mark one model `is_default: true`. Only after an interactive
   community sign-in (`justSignedIn: true`) whose catalog exposes a usable, free, not
   quota-exhausted `is_default` model for `agent` use, `adoptCloudDefaultModel` writes
-  `agent.default_model_id` and updates the untouched initial seeded Agent once per installation,
-  recording `cloud.default_model_adopted` in the backend persist cache. Existing installations
-  (configured defaults, non-Cloud models/providers, disabled CherryAI provider, sessions, usage,
-  paintings, desktop connections, or altered/extra Agents) and cold-start session restorations are
-  left unchanged. `feature.translate.model_id` and `agent.session_naming.model_id` stay `null` so
-  they continue falling back to `agent.default_model_id`.
+  `agent.default_model_id`, updates the untouched initial seeded Agent, and atomically records
+  `cloud.default_model_adopted` in SQLite `app_state` once per installation. Existing installations
+  (configured defaults, non-Cloud models/providers including IAM auth configs, disabled CherryAI
+  provider, sessions, usage, paintings, desktop connections, MCP servers, skills, files, or
+  altered/extra Agents) and cold-start session restorations are left unchanged.
+  `feature.translate.model_id` and `agent.session_naming.model_id` stay `null` so they continue
+  falling back to `agent.default_model_id`.
 
 ## Signed model discovery and guest inference
 

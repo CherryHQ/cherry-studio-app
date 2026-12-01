@@ -35,7 +35,11 @@ export * from './pluginAuthorization';
 export * from './userModel';
 export * from './userProvider';
 
-export { appStateTable, ENTERPRISE_SYNC_STATE_KEY } from './appState';
+export {
+  appStateTable,
+  CLOUD_DEFAULT_MODEL_ADOPTED_KEY,
+  ENTERPRISE_SYNC_STATE_KEY,
+} from './appState';
 export { fileEntryTable } from './file';
 export * from './fileLibrary';
 export { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from './preference';

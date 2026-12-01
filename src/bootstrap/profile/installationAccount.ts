@@ -128,6 +128,15 @@ function createAccount(): AccountRuntime {
       isStale: () => store.getBoolean('browser-session-stale') ?? false,
       setStale: (stale) => store.set('browser-session-stale', stale),
     },
+    pendingCommunitySignIn: {
+      mark: () => store.set('pending-community-sign-in', true),
+      clear: () => store.remove('pending-community-sign-in'),
+      consume: () => {
+        const pending = store.getBoolean('pending-community-sign-in') ?? false;
+        if (pending) store.remove('pending-community-sign-in');
+        return pending;
+      },
+    },
     createApi: (baseUrl, session) => createEnterpriseApi({ baseUrl, session }),
     createPrivateApi: createPrivateAccountApi,
     credentials: {

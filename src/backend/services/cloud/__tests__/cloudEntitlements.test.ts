@@ -320,4 +320,60 @@ describe('catalog default model resolution', () => {
       ),
     ).toBeNull();
   });
+
+  test('resolves a standalone chat-only default model and rejects pools with zero-limit or partially exhausted windows', () => {
+    const state = cloudSnapshot();
+    const base = state.models[0]!;
+    const pool = state.account!.quota_pools[0]!;
+    const win = pool.windows[0]!;
+    state.account!.entitlements = [];
+    state.account!.quota_pools = [
+      {
+        ...pool,
+        allocation_id: 'mixed-windows',
+        model_ids: ['standalone-default'],
+        windows: [
+          { ...win, window_type: 'rolling', limit_units: 100, used_units: 20, remaining_units: 80 },
+          {
+            ...win,
+            window_type: 'calendar_day',
+            limit_units: 100,
+            used_units: 100,
+            remaining_units: 0,
+          },
+        ],
+      },
+      {
+        ...pool,
+        allocation_id: 'zero-limit',
+        model_ids: ['standalone-default'],
+        windows: [{ ...win, limit_units: 0, used_units: 0, remaining_units: 0 }],
+      },
+    ];
+
+    const standaloneChatDefault = {
+      ...base,
+      id: 'standalone-default',
+      requires_plan: false,
+      is_free: true,
+      is_default: true,
+      standalone: true,
+      available_features: ['chat'],
+    };
+
+    expect(
+      resolveCloudDefaultModelId({ ...state, models: [standaloneChatDefault] }, now),
+    ).toBeNull();
+
+    state.account!.quota_pools.push({
+      ...pool,
+      allocation_id: 'available-pool',
+      model_ids: ['standalone-default'],
+      windows: [{ ...win, limit_units: 100, used_units: 10, remaining_units: 90 }],
+    });
+
+    expect(resolveCloudDefaultModelId({ ...state, models: [standaloneChatDefault] }, now)).toBe(
+      'standalone-default',
+    );
+  });
 });

@@ -4,14 +4,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { eq } from 'drizzle-orm';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import {
+  agentGlobalSkillTable,
   agentSessionTable,
   agentTable,
   aiUsageRecordTable,
+  appStateTable,
+  CLOUD_DEFAULT_MODEL_ADOPTED_KEY,
   DEFAULT_PREFERENCE_SCOPE,
   desktopConnectionTable,
+  fileEntryTable,
+  mcpServerTable,
   paintingBoardTable,
   paintingTable,
   preferenceTable,
@@ -51,7 +55,6 @@ const defaultCloudModel: CloudModel = {
 
 let db: TestDb;
 let preference: PreferenceService;
-let cache: CacheService;
 let initialAgentId: string;
 
 beforeEach(async () => {
@@ -65,8 +68,6 @@ beforeEach(async () => {
   ]);
   preference = new PreferenceService(db.dbService);
   await preference._doInit();
-  cache = new CacheService(createInMemoryBackendCacheStorage());
-  await cache._doInit();
   await installTestHost({
     DbService: db.dbService,
     PreferenceService: preference,
@@ -87,11 +88,15 @@ afterEach(async () => {
 });
 
 async function runAdopt() {
-  return adoptCloudDefaultModel(
-    { db: db.dbService, preference, cache },
-    DEFAULT_MODEL_ID,
-    () => {},
-  );
+  return adoptCloudDefaultModel({ db: db.dbService, preference }, DEFAULT_MODEL_ID, () => {});
+}
+
+async function readAdoptedState() {
+  const [row] = await db.database
+    .select({ value: appStateTable.value })
+    .from(appStateTable)
+    .where(eq(appStateTable.key, CLOUD_DEFAULT_MODEL_ADOPTED_KEY));
+  return row?.value;
 }
 
 test('adopts the Cloud default model once for a brand-new installation', async () => {
@@ -108,7 +113,7 @@ test('adopts the Cloud default model once for a brand-new installation', async (
     expect(preference.readCached('agent.session_naming.model_id')).toBeNull();
     expect(preference.readCached('feature.paintings.default_model_id')).toBeNull();
     expect(prefListener).toHaveBeenCalledTimes(1);
-    expect(cache.getPersist('cloud.default_model_adopted')).toBe(true);
+    await expect(readAdoptedState()).resolves.toBe(true);
     expect(dataChanges).toContainEqual(['/agents', `/agents/${initialAgentId}`]);
 
     const [storedPref] = await db.database
@@ -150,7 +155,7 @@ describe('leaves existing installations untouched', () => {
     expect(preference.readCached('agent.default_model_id')).toBe(
       key === 'agent.default_model_id' ? 'openai::gpt-4o' : null,
     );
-    expect(cache.getPersist('cloud.default_model_adopted')).toBe(false);
+    await expect(readAdoptedState()).resolves.toBeUndefined();
   });
 
   test('skips when preference DB has a configured value outside cache', async () => {
@@ -168,7 +173,7 @@ describe('leaves existing installations untouched', () => {
 
     await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
-    expect(cache.getPersist('cloud.default_model_adopted')).toBe(false);
+    await expect(readAdoptedState()).resolves.toBeUndefined();
   });
 
   test('skips when a non-Cloud model exists even if disabled and hidden', async () => {
@@ -323,22 +328,145 @@ describe('leaves existing installations untouched', () => {
     await expect(runAdopt()).resolves.toBe(false);
     expect(preference.readCached('agent.default_model_id')).toBeNull();
   });
+
+  test.each([
+    {
+      label: 'Vertex AI IAM config',
+      providerId: 'vertexai',
+      authConfig: { type: 'iam-gcp' as const, project: 'my-proj', location: 'us-central1' },
+    },
+    {
+      label: 'AWS Bedrock IAM config',
+      providerId: 'aws-bedrock',
+      authConfig: { type: 'iam-aws' as const, region: 'us-east-1', accessKeyId: 'AKIA' },
+    },
+    {
+      label: 'Azure OpenAI IAM config',
+      providerId: 'azure-openai',
+      authConfig: { type: 'iam-azure' as const, apiVersion: '2024-10-01' },
+    },
+  ])('skips when a disabled preset provider has $label', async ({ providerId, authConfig }) => {
+    await db.database.insert(userProviderTable).values({
+      providerId,
+      presetProviderId: providerId,
+      name: providerId,
+      authConfig,
+      isEnabled: false,
+      orderKey: 'z0',
+    });
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
+
+  test('allows adoption when disabled preset IAM providers only have empty template authConfig', async () => {
+    await db.database.insert(userProviderTable).values({
+      providerId: 'vertexai',
+      presetProviderId: 'vertexai',
+      name: 'Vertex AI',
+      authConfig: { type: 'iam-gcp', project: '', location: '' },
+      isEnabled: false,
+      orderKey: 'z0',
+    });
+
+    await expect(runAdopt()).resolves.toBe(true);
+    expect(preference.readCached('agent.default_model_id')).toBe(DEFAULT_UNIQUE_MODEL_ID);
+  });
+
+  test.each([
+    { label: 'instructions edited', patch: { instructions: 'Always answer concisely' } },
+    { label: 'avatar changed', patch: { avatar: '🤖' } },
+    { label: 'mode changed', patch: { mode: 'minimal' as const } },
+    { label: 'toolApprovalMode changed', patch: { toolApprovalMode: 'default' as const } },
+  ])('skips when the initial agent was altered ($label)', async ({ patch }) => {
+    await db.database.update(agentTable).set(patch).where(eq(agentTable.id, initialAgentId));
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
+
+  test('skips when an MCP server, global skill, or file entry exists', async () => {
+    const mcpId = mockRandomUUID();
+    await db.database.insert(mcpServerTable).values({
+      id: mcpId,
+      name: 'Remote MCP',
+      origin: 'remote',
+      endpointUrl: 'https://mcp.example',
+    });
+    await expect(runAdopt()).resolves.toBe(false);
+    await db.database.delete(mcpServerTable).where(eq(mcpServerTable.id, mcpId));
+
+    const skillId = mockRandomUUID();
+    await db.database.insert(agentGlobalSkillTable).values({
+      id: skillId,
+      name: 'custom-skill',
+      folderName: 'custom-skill',
+      source: 'marketplace',
+      contentHash: 'directory-sha256:abc',
+      manifest: [],
+      profile: { declaredTools: [] },
+    });
+    await expect(runAdopt()).resolves.toBe(false);
+    await db.database.delete(agentGlobalSkillTable).where(eq(agentGlobalSkillTable.id, skillId));
+
+    const fileId = mockRandomUUID();
+    await db.database.insert(fileEntryTable).values({
+      id: fileId,
+      filename: 'notes.md',
+      mediaType: 'text/markdown',
+      size: 12,
+    });
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+  });
 });
 
-test('rolls back writes and skips cache or Data API publication when assertCurrent aborts mid-tx', async () => {
+test('aborts adoption when an optimistic user preference write starts mid-transaction', async () => {
+  let checks = 0;
+  let userWrite: Promise<void> | undefined;
+
+  const adopted = await adoptCloudDefaultModel(
+    { db: db.dbService, preference },
+    DEFAULT_MODEL_ID,
+    () => {
+      if (++checks === 2) {
+        userWrite = preference.set('agent.default_model_id', 'openai::gpt-4o');
+      }
+    },
+  );
+
+  expect(adopted).toBe(false);
+  await userWrite;
+  expect(preference.readCached('agent.default_model_id')).toBe('openai::gpt-4o');
+  await expect(readAdoptedState()).resolves.toBeUndefined();
+
+  const [storedPref] = await db.database
+    .select()
+    .from(preferenceTable)
+    .where(eq(preferenceTable.key, 'agent.default_model_id'));
+  expect(storedPref?.value).toBe('openai::gpt-4o');
+
+  const [agentRow] = await db.database
+    .select()
+    .from(agentTable)
+    .where(eq(agentTable.id, initialAgentId));
+  expect(agentRow?.model).toBeNull();
+});
+
+test('rolls back writes and skips marker or Data API publication when assertCurrent aborts mid-tx', async () => {
   const dataChanges: string[][] = [];
   const unsubscribeData = subscribeDataApiChanges((paths) => dataChanges.push([...paths]));
   let checks = 0;
 
   try {
     await expect(
-      adoptCloudDefaultModel({ db: db.dbService, preference, cache }, DEFAULT_MODEL_ID, () => {
+      adoptCloudDefaultModel({ db: db.dbService, preference }, DEFAULT_MODEL_ID, () => {
         if (++checks >= 3) throw new Error('account changed');
       }),
     ).rejects.toThrow('account changed');
 
     expect(preference.readCached('agent.default_model_id')).toBeNull();
-    expect(cache.getPersist('cloud.default_model_adopted')).toBe(false);
+    await expect(readAdoptedState()).resolves.toBeUndefined();
     expect(dataChanges).toEqual([]);
 
     const [storedPref] = await db.database

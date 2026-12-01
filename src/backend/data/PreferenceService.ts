@@ -56,6 +56,10 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   private cache: PreferenceUpdateMap = { ...PreferenceDefaults };
   private listeners = new Map<PreferenceKeyType, Set<PreferenceListener>>();
   private updateTail: Promise<void> = Promise.resolve();
+  private inFlightOptimistic = new Map<
+    PreferenceKeyType,
+    { rollback: PreferenceValue | undefined }
+  >();
 
   constructor(private readonly dbService: DbService) {
     super();
@@ -72,6 +76,7 @@ export class PreferenceService extends BaseService implements PreferenceClient {
    */
   protected override async onInit() {
     this.cache = { ...PreferenceDefaults };
+    this.inFlightOptimistic.clear();
 
     const rows = await this.db
       .select({
@@ -224,7 +229,14 @@ export class PreferenceService extends BaseService implements PreferenceClient {
         set: { value },
       });
     const updates = { [key]: value } as PreferenceUpdateMap;
-    return () => this.applyUpdates(updates, this.getChangedKeys(updates));
+    return () => {
+      const inFlight = this.inFlightOptimistic.get(key);
+      if (inFlight) {
+        inFlight.rollback = value;
+        return;
+      }
+      this.applyUpdates(updates, this.getChangedKeys(updates));
+    };
   }
 
   subscribeChange<K extends PreferenceKeyType>(key: K) {
@@ -260,18 +272,30 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     const previousValues = this.pickCachedValues(keys);
 
     if (options.optimistic) {
+      for (const key of keys) {
+        this.inFlightOptimistic.set(key, { rollback: previousValues[key] });
+      }
       this.applyUpdates(updates, keys);
     }
 
     try {
       await this.persistUpdates(updates, keys);
 
-      if (!options.optimistic) {
+      if (options.optimistic) {
+        for (const key of keys) {
+          this.inFlightOptimistic.delete(key);
+        }
+      } else {
         this.applyUpdates(updates, keys);
       }
     } catch (error) {
       if (options.optimistic) {
-        this.restoreValues(previousValues, keys);
+        const rollbackValues: PreferenceUpdateMap = {};
+        for (const key of keys) {
+          rollbackValues[key] = this.inFlightOptimistic.get(key)?.rollback ?? previousValues[key];
+          this.inFlightOptimistic.delete(key);
+        }
+        this.restoreValues(rollbackValues, keys);
       }
 
       throw error;

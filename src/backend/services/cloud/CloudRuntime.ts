@@ -12,7 +12,6 @@ import {
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { Phase } from '@/backend/core/lifecycle/types';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { CacheService } from '@/backend/data/CacheService';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
@@ -78,7 +77,7 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
-@DependsOn(['DbService', 'PreferenceService', 'CacheService'])
+@DependsOn(['DbService', 'PreferenceService'])
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
@@ -108,7 +107,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
   constructor(
     private readonly db: DbService,
     private readonly preference: PreferenceService,
-    private readonly cache: CacheService,
   ) {
     super();
   }
@@ -761,7 +759,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         this.writingCatalog = true;
         try {
           await adoptCloudDefaultModel(
-            { db: this.db, preference: this.preference, cache: this.cache },
+            { db: this.db, preference: this.preference },
             modelId,
             assertWritable,
           );

@@ -1284,7 +1284,7 @@ describe('normalized account service admission', () => {
     await expect(runtime.signIn()).rejects.toMatchObject({ code: 'unavailable' });
   });
 
-  it('marks community identity as justSignedIn only after an interactive sign-in completes', async () => {
+  it('marks community identity as justSignedIn only after an interactive sign-in completes without premature emissions', async () => {
     const restored = setup(signedIn('cloud'));
     await restored.options.portal.ready;
     expect(restored.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
@@ -1292,8 +1292,108 @@ describe('normalized account service admission', () => {
     const interactive = setup({ _tag: 'signedOut' });
     await interactive.options.portal.ready;
     expect(interactive.runtime.getCommunityIdentity()).toBeNull();
-    interactive.select(signedIn('cloud'));
-    await expect(interactive.runtime.signIn()).resolves.toBe(true);
-    expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.signIn()).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('marks community identity as justSignedIn after a cold-start receiveRedirect without premature emissions', async () => {
+    const interactive = setup({ _tag: 'signedOut' });
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.receiveRedirect('cb://?code=1')).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('preserves justSignedIn once when switching from an enterprise profile back to community Cloud', async () => {
+    let pending = false;
+    const pendingCommunitySignIn = {
+      mark: jest.fn(() => {
+        pending = true;
+      }),
+      clear: jest.fn(() => {
+        pending = false;
+      }),
+      consume: jest.fn(() => {
+        const current = pending;
+        pending = false;
+        return current;
+      }),
+    };
+
+    const failingSwitch = setup(signedIn('cloud'), enterpriseProfile);
+    failingSwitch.options.reload.mockRejectedValueOnce(new Error('reload failed'));
+    const failingRuntime = new AccountRuntime({
+      ...failingSwitch.options,
+      pendingCommunitySignIn,
+    });
+    await expect(failingRuntime.switchSpace()).rejects.toThrow('reload failed');
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(1);
+    expect(pendingCommunitySignIn.clear).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(false);
+
+    // Leaving enterprise via signOut does not arm justSignedIn for LOCAL_PROFILE.
+    await failingRuntime.signOut();
+    expect(pending).toBe(false);
+
+    const switching = setup(signedIn('cloud'), enterpriseProfile);
+    const switchingRuntime = new AccountRuntime({
+      ...switching.options,
+      pendingCommunitySignIn,
+    });
+    await expect(switchingRuntime.switchSpace()).resolves.toBe(false);
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(2);
+    expect(switching.options.reload).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(true);
+
+    // Constructing LOCAL_PROFILE after reload consumes the flag once for that community launch.
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const localAfterReload = setup(signedIn('cloud'), LOCAL_PROFILE, ready);
+    const reloadedRuntime = new AccountRuntime({
+      ...localAfterReload.options,
+      pendingCommunitySignIn,
+    });
+    expect(pending).toBe(false);
+    resolveReady();
+    await ready;
+    expect(reloadedRuntime.getCommunityIdentity()?.justSignedIn).toBe(true);
+
+    const coldRestart = setup(signedIn('cloud'), LOCAL_PROFILE);
+    const coldRuntime = new AccountRuntime({
+      ...coldRestart.options,
+      pendingCommunitySignIn,
+    });
+    await coldRestart.options.portal.ready;
+    expect(coldRuntime.getCommunityIdentity()?.justSignedIn).toBe(false);
   });
 });
