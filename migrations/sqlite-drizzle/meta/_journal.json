@@ -120,6 +120,13 @@
       "when": 1794986416033,
       "tag": "0016_agent_session_model",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796094472755,
+      "tag": "0017_agent_message_resource_index",
+      "breakpoints": true
     }
   ]
 }
