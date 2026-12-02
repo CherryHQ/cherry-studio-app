@@ -60,11 +60,10 @@ export function useAppSearchResults(request: StoredSearchRequest) {
     };
   }, [filters, query, reloadVersion, request]);
 
-  const resetResults = useCallback(() => {
+  const cancelRequests = useCallback(() => {
     searchAbortRef.current?.abort();
     cancelPagination();
     requestNumberRef.current += 1;
-    setGroups([]);
     setNextCursor(undefined);
     setLoadingGroupKey(undefined);
   }, [cancelPagination]);
@@ -72,20 +71,24 @@ export function useAppSearchResults(request: StoredSearchRequest) {
   const changeQuery = useCallback(
     (value: string) => {
       if (value === query) return;
-      resetResults();
+      cancelRequests();
       setQuery(value);
-      setPhase(value.trim() || request.loadRecent ? 'loading' : 'idle');
+      const nextPhase = value.trim() || request.loadRecent ? 'loading' : 'idle';
+      if (nextPhase === 'idle') setGroups([]);
+      setPhase(nextPhase);
     },
-    [query, request.loadRecent, resetResults],
+    [cancelRequests, query, request.loadRecent],
   );
   const changeFilters = useCallback(
     (value: unknown) => {
       if (Object.is(value, filters)) return;
-      resetResults();
+      cancelRequests();
       setFilters(value);
-      setPhase(query.trim() || request.loadRecent ? 'loading' : 'idle');
+      const nextPhase = query.trim() || request.loadRecent ? 'loading' : 'idle';
+      if (nextPhase === 'idle') setGroups([]);
+      setPhase(nextPhase);
     },
-    [filters, query, request.loadRecent, resetResults],
+    [cancelRequests, filters, query, request.loadRecent],
   );
 
   const loadMore = useCallback(
@@ -117,10 +120,11 @@ export function useAppSearchResults(request: StoredSearchRequest) {
     [filters, groups, nextCursor, phase, query, request, runPagination],
   );
   const retry = useCallback(() => {
-    resetResults();
+    cancelRequests();
+    setGroups([]);
     setPhase('loading');
     setReloadVersion((current) => current + 1);
-  }, [resetResults]);
+  }, [cancelRequests]);
 
   return {
     changeFilters,

@@ -58,6 +58,8 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: { settle: 'settle' },
+  pressMotion: { pressIn: { duration: 110, easing: 'settle' }, pressOut: { damping: 32 } },
+  spring: { tactile: { damping: 32 } },
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -168,7 +170,7 @@ describe('VerticalNavRail', () => {
     expect(divider.props.style).toEqual({ width: StyleSheet.hairlineWidth });
 
     const surface = renderer!.root.findByType('Surface' as never);
-    expect(surface.props.shape).toBe('pill');
+    expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
       'vertical-rail-tab-agents',

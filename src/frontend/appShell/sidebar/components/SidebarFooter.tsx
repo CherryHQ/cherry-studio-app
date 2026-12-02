@@ -7,7 +7,7 @@ import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
@@ -56,9 +56,9 @@ export function SidebarFooter({
     opacity: progress.get(),
     transform: [{ translateY: 8 * (1 - progress.get()) }],
   }));
-  const shell = useOptionalNavigationShell();
+  const layout = useOptionalNavigationShellLayout();
 
-  if (shell?.shellMode === 'wide-rail' && !isSelecting) {
+  if (layout?.shellMode === 'wide-rail' && !isSelecting) {
     return null;
   }
 

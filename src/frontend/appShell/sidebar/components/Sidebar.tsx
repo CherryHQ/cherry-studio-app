@@ -1,3 +1,4 @@
+import { duration, easing } from '@cherrystudio/ui/motion';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import type { DrawerContentComponentProps } from 'expo-router/drawer';
 import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
@@ -11,6 +12,14 @@ import {
   useState,
 } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
@@ -262,7 +271,6 @@ function SidebarContent({
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
       Keyboard.dismiss();
-      drawer?.closeDrawer();
       const href = sessionSearchResultHref(result);
       if (isOnSettings) {
         router.dismissTo(href);
@@ -271,9 +279,14 @@ function SidebarContent({
         router.navigate(href);
       }
     },
-    [drawer, isOnSettings, returnToChat, router],
+    [isOnSettings, returnToChat, router],
   );
-  const openSessionSearch = useSessionSearch(searchRequest, openSearchResult);
+  const closeDrawerForSearchResult = useCallback(() => drawer?.closeDrawer(), [drawer]);
+  const openSessionSearch = useSessionSearch(
+    searchRequest,
+    openSearchResult,
+    closeDrawerForSearchResult,
+  );
 
   const actions = useMemo<SidebarActions>(
     () => ({
@@ -324,6 +337,50 @@ function SidebarContent({
   const isSearching = Boolean(
     SearchPanel && column.kind === 'permanent' && column.content === 'search',
   );
+  const [isSearchVisible, setIsSearchVisible] = useState(isSearching);
+  const reducedMotion = useReducedMotion();
+  const searchOpacity = useSharedValue(reducedMotion && isSearching ? 1 : 0);
+  const searchOverlayStyle = useAnimatedStyle(() => ({ opacity: searchOpacity.get() }));
+
+  // Keep the panel mounted for the fade only while it is still supplied and motion is enabled.
+  if (isSearchVisible !== isSearching && (isSearching || !SearchPanel || reducedMotion)) {
+    setIsSearchVisible(isSearching);
+  }
+
+  useLayoutEffect(() => {
+    if (reducedMotion || !isSearchVisible) {
+      searchOpacity.set(isSearching ? 1 : 0);
+      return;
+    }
+    if (isSearching) {
+      searchOpacity.set(
+        withTiming(1, {
+          duration: duration.fast,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.System,
+        }),
+      );
+      return;
+    }
+
+    let current = true;
+    const finishClose = () => {
+      // Reopening can commit while the completion is queued on the React Native runtime.
+      if (current) setIsSearchVisible(false);
+    };
+    searchOpacity.set(
+      withTiming(
+        0,
+        { duration: duration.instant, easing: easing.settle, reduceMotion: ReduceMotion.System },
+        (finished) => {
+          if (finished) scheduleOnRN(finishClose);
+        },
+      ),
+    );
+    return () => {
+      current = false;
+    };
+  }, [isSearching, isSearchVisible, reducedMotion, searchOpacity]);
 
   return (
     <SidebarActionsContext value={actions}>
@@ -350,15 +407,21 @@ function SidebarContent({
               onDockHeightChange={setDockHeight}
             />
           </View>
-          {isSearching && SearchPanel ? (
-            <View className="absolute inset-0" style={{ backgroundColor: surfaceColor }}>
+          {isSearchVisible && SearchPanel ? (
+            <Animated.View
+              accessibilityElementsHidden={!isSearching}
+              className="absolute inset-0"
+              importantForAccessibility={isSearching ? 'auto' : 'no-hide-descendants'}
+              pointerEvents={isSearching ? 'auto' : 'none'}
+              style={[{ backgroundColor: surfaceColor }, searchOverlayStyle]}
+            >
               <SearchPanel
                 isSelected={isOpenResult}
                 onClose={closeSearch}
                 onSelect={openSearchResult}
                 request={searchRequest}
               />
-            </View>
+            </Animated.View>
           ) : null}
         </View>
       </SidebarSelectionProvider>

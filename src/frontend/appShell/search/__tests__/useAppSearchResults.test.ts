@@ -41,11 +41,14 @@ describe('search route requests', () => {
   });
 
   test('keeps text responsive while debouncing expensive queries and cancelling the previous request', async () => {
+    const recents = [{ key: 'recent', items: ['recent'] }];
+    const results = [{ key: 'sessions', items: ['current'] }];
     const pending = deferred<AppSearchPage<unknown>>();
-    search.mockReturnValueOnce(pending.promise);
-    await render({ debounceMs: 250 });
+    search.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ groups: results });
+    await render({ debounceMs: 250, loadRecent: () => ({ groups: recents }) });
     await act(async () => observed.changeQuery('计'));
     expect(observed.query).toBe('计');
+    expect(observed.groups).toBe(recents);
     await act(async () => jest.advanceTimersByTime(200));
     await act(async () => observed.changeQuery('计划'));
     await act(async () => jest.advanceTimersByTime(249));
@@ -56,12 +59,66 @@ describe('search route requests', () => {
 
     await act(async () => observed.changeQuery('新计划'));
     expect(search.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(observed.groups).toBe(recents);
     await act(async () => pending.resolve({ groups: [{ key: 'old', items: ['stale'] }] }));
-    expect(observed.groups).toEqual([]);
+    expect(observed.groups).toBe(recents);
     expect(observed.phase).toBe('loading');
     await act(async () => jest.advanceTimersByTime(250));
     expect(search.mock.calls[1][0].query).toBe('新计划');
     expect(observed.phase).toBe('ready');
+    expect(observed.groups).toBe(results);
+  });
+
+  test('keeps the old results while applying filters and drops them when cleared to idle', async () => {
+    const original = [{ key: 'sessions', items: ['original'], nextCursor: 'group-page' }];
+    const filtered = [{ key: 'sessions', items: ['filtered'] }];
+    const pagination = deferred<AppSearchPage<unknown>>();
+    const filterSearch = deferred<AppSearchPage<unknown>>();
+    const clearedSearch = deferred<AppSearchPage<unknown>>();
+    search
+      .mockResolvedValueOnce({ groups: original, nextCursor: 'next-page' })
+      .mockReturnValueOnce(pagination.promise)
+      .mockReturnValueOnce(filterSearch.promise)
+      .mockReturnValueOnce(clearedSearch.promise);
+    await render({
+      debounceMs: 250,
+      filter: { component: () => null, context: undefined, initialValue: 'all' },
+    });
+    await act(async () => observed.changeQuery('plan'));
+    await act(async () => jest.advanceTimersByTime(250));
+    await act(async () => observed.loadMore('sessions'));
+    expect(observed.loadingGroupKey).toBe('sessions');
+
+    await act(async () => observed.changeFilters('messages'));
+    expect(search.mock.calls[1][0].signal.aborted).toBe(true);
+    expect(observed.phase).toBe('loading');
+    expect(observed.groups).toBe(original);
+    expect(observed.loadingGroupKey).toBeUndefined();
+    await act(async () => {
+      observed.loadMore();
+      observed.loadMore('sessions');
+      pagination.resolve({ groups: [{ key: 'sessions', items: ['stale page'] }] });
+      jest.advanceTimersByTime(249);
+    });
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(observed.groups).toBe(original);
+
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(search.mock.calls[2][0]).toMatchObject({ query: 'plan', filters: 'messages' });
+    expect(observed.groups).toBe(original);
+    await act(async () => filterSearch.resolve({ groups: filtered }));
+    expect(observed.phase).toBe('ready');
+    expect(observed.groups).toBe(filtered);
+
+    await act(async () => observed.changeQuery('another plan'));
+    await act(async () => jest.advanceTimersByTime(250));
+    await act(async () => observed.changeQuery('  '));
+    expect(search.mock.calls[3][0].signal.aborted).toBe(true);
+    expect(observed.phase).toBe('idle');
+    expect(observed.groups).toEqual([]);
+    await act(async () => clearedSearch.resolve({ groups: original }));
+    expect(observed.phase).toBe('idle');
+    expect(observed.groups).toEqual([]);
   });
 
   test('loads recents immediately and cancels a pending query when cleared', async () => {

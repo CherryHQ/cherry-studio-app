@@ -2,6 +2,7 @@ import type { AppSearchOutcome, AppSearchRequest } from './types';
 
 type AppSearchSession<TItem, TFilters, TFilterContext> = {
   id: string;
+  onSelectionStart?: () => void;
   pendingOutcome?: AppSearchOutcome<TItem>;
   request: AppSearchRequest<TItem, TFilters, TFilterContext>;
   resolve: (outcome: AppSearchOutcome<TItem>) => void;
@@ -19,6 +20,7 @@ export const APP_SEARCH_SETTLE_DELAY_MS = APP_SEARCH_TRANSITION_DURATION_MS + 16
 
 export function createAppSearchSession<TItem, TFilters, TFilterContext>(
   request: AppSearchRequest<TItem, TFilters, TFilterContext>,
+  onSelectionStart?: () => void,
 ): {
   outcome: Promise<AppSearchOutcome<TItem>>;
   sessionId?: string;
@@ -34,6 +36,7 @@ export function createAppSearchSession<TItem, TFilters, TFilterContext>(
   });
   const session: AppSearchSession<TItem, TFilters, TFilterContext> = {
     id: sessionId,
+    onSelectionStart,
     request,
     resolve: resolveOutcome,
   };
@@ -78,6 +81,7 @@ export function selectAppSearchItem(sessionId: string, item: unknown) {
 
   if (session && !session.pendingOutcome) {
     session.pendingOutcome = { item, type: 'selected' };
+    session.onSelectionStart?.();
   }
 }
 
