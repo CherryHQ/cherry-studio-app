@@ -10,7 +10,11 @@ import {
 } from '@cherrystudio/ai-runtime/provider';
 import type { AiBaseRequest, ListModelsRequest } from '@cherrystudio/ai-runtime/runtime';
 import { createAiUsageCaptureContext } from '@cherrystudio/ai-runtime/utils';
-import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-registry';
+import {
+  ENDPOINT_TYPE,
+  type ImageGenerationMode,
+  type ParamValues,
+} from '@cherrystudio/provider-registry';
 import { fetch as expoFetch } from 'expo/fetch';
 
 import { application } from '@/backend/core/application/Application';
@@ -34,6 +38,7 @@ import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
+import { downloadGeneratedImage } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
 import { resolveAiSdkServing } from './generation/providerConfig';
 import { normalizeAiError } from './normalizeAiError';
@@ -92,9 +97,19 @@ export function mergeProviderModelsWithRegistry(
   return missing.length > 0 ? [...remote, ...missing] : remote;
 }
 
-/** `auto` is the picker's "let the model decide" sentinel, not a wire value. */
 function resolveImageRequestSize(size: string | undefined): string | undefined {
-  return size === 'auto' ? undefined : size;
+  const trimmed = typeof size === 'string' ? size.trim() : undefined;
+  if (!trimmed || trimmed === 'auto') return undefined;
+
+  const pixels = /^(-?\d+)\s*[xX×*]\s*(-?\d+)$/.exec(trimmed);
+  if (!pixels) return trimmed;
+
+  const width = Number(pixels[1]);
+  const height = Number(pixels[2]);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    return undefined;
+  }
+  return `${width}x${height}`;
 }
 
 function createCaptureContext(input: {
@@ -216,14 +231,17 @@ export class AiService extends BaseService {
 
   async generateImage(request: AiImageRequest): Promise<AiImageResult> {
     const signal = request.requestOptions?.signal;
+    signal?.throwIfAborted();
     const { provider, model } = await this.getProviderAndModel(request);
-    const { sdkConfig, credentialReceipt } = await resolveAiSdkServing({
+    const { connection, sdkConfig, credentialReceipt } = await resolveAiSdkServing({
       provider,
       model,
       providerService: this.services.provider,
       apiKeyOverride: request.apiKeyOverride,
+      modality: 'image',
     });
     const { structured, vendorBag } = splitImageParamValues(request.paramValues);
+    const size = resolveImageRequestSize(structured.size);
     const registryProviderId = provider.presetProviderId ?? provider.id;
     const vendorTransport = this.services.providerRegistry.getImageGenerationSupport(
       registryProviderId,
@@ -243,10 +261,15 @@ export class AiService extends BaseService {
           modelDescriptor,
         }
       : vendorBag;
+    const wireProviderId =
+      sdkConfig.providerId === 'newapi' &&
+      connection.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT
+        ? 'google'
+        : sdkConfig.providerId;
     const imageProviderOptions = buildImageProviderOptions({
-      aiSdkProviderId: sdkConfig.providerId,
+      aiSdkProviderId: wireProviderId,
       modelId: sdkConfig.modelId,
-      paramValues: request.paramValues,
+      paramValues: { ...request.paramValues, size },
       provider,
       vendorBag: transportVendorBag,
       requestTimeoutMs: request.requestTimeoutMs,
@@ -256,8 +279,17 @@ export class AiService extends BaseService {
     const providerSettings = hasInputImages
       ? { ...sdkConfig.providerSettings, fetch: expoFetch }
       : sdkConfig.providerSettings;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
+    const { baseURL } = sdkConfig.providerSettings;
+    const apiKey =
+      'apiKey' in sdkConfig.providerSettings ? sdkConfig.providerSettings.apiKey : undefined;
+    const imageDownloadSettings =
+      wireProviderId === 'google'
+        ? { baseURL }
+        : wireProviderId === 'openai-compatible' || wireProviderId === 'newapi'
+          ? { baseURL, apiKey }
+          : undefined;
     const { generateImage: aiCoreGenerateImage } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
       require('@cherrystudio/ai-core') as typeof import('@cherrystudio/ai-core');
     const result = await aiCoreGenerateImage<AppProviderSettingsMap>(
       sdkConfig.providerId,
@@ -266,7 +298,7 @@ export class AiService extends BaseService {
         model: sdkConfig.modelId,
         prompt: hasInputImages ? { images: inputImages, text: request.prompt } : request.prompt,
         n: structured.n ?? 1,
-        size: resolveImageRequestSize(structured.size) as `${number}x${number}` | undefined,
+        size: size as `${number}x${number}` | undefined,
         aspectRatio: structured.aspectRatio as `${number}:${number}` | undefined,
         seed: structured.seed,
         maxRetries:
@@ -274,6 +306,12 @@ export class AiService extends BaseService {
             ? 0
             : (request.requestOptions?.maxRetries ?? 0),
         abortSignal: signal,
+        ...(imageDownloadSettings && {
+          experimental_download: (files) =>
+            Promise.all(
+              files.map(({ url }) => downloadGeneratedImage(url, imageDownloadSettings, signal)),
+            ),
+        }),
         ...(Object.keys(imageProviderOptions).length > 0 && {
           providerOptions: imageProviderOptions,
         }),
@@ -293,11 +331,7 @@ export class AiService extends BaseService {
           ),
       },
     ).catch((error: unknown) => {
-      if (signal?.aborted) throw error;
-      const apiKey =
-        sdkConfig.providerSettings && 'apiKey' in sdkConfig.providerSettings
-          ? sdkConfig.providerSettings.apiKey
-          : undefined;
+      signal?.throwIfAborted();
       throw new AiRequestError(
         createAiFailure(
           normalizeAiError(error, typeof apiKey === 'string' ? [apiKey] : [], {
@@ -308,6 +342,7 @@ export class AiService extends BaseService {
       );
     });
 
+    signal?.throwIfAborted();
     return {
       images: result.images.map((image) => ({
         base64: image.base64,

@@ -80,4 +80,34 @@ describe('AiHubMix chat reasoning HTTP boundary', () => {
 
     expect(request.url).toBe(expectedUrl);
   });
+
+  it('uses the configured Gemini endpoint for image generation independently of chat', async () => {
+    const request = await captureRequest((fetch) =>
+      createAihubmix({
+        apiKey: 'sk',
+        endpointBaseURLs: {
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: 'https://image-proxy.example.com/google/v1beta',
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: 'https://chat-proxy.example.com/v1',
+        },
+        fetch,
+      })
+        .imageModel('gemini-3-pro-image-preview')
+        .doGenerate({
+          prompt: 'A fox',
+          aspectRatio: '16:9',
+          n: 1,
+          size: undefined,
+          seed: undefined,
+          files: undefined,
+          mask: undefined,
+          providerOptions: { aihubmix: { imageResolution: '2K' } },
+        }),
+    );
+    expect(request.url).toBe(
+      'https://image-proxy.example.com/google/v1beta/models/gemini-3-pro-image-preview:generateContent',
+    );
+    expect(request.body).toMatchObject({
+      generationConfig: { imageConfig: { aspectRatio: '16:9', imageSize: '2K' } },
+    });
+  });
 });

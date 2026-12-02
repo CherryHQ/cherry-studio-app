@@ -71,6 +71,7 @@ interface BuilderContext {
   model: Model;
   connection: ResolvedProviderConnection;
   baseConfig: BaseConfig;
+  modality?: 'image' | 'text';
   endpoint?: string;
   endpointType?: EndpointType;
   aiSdkProviderId: StringKeys<AppProviderSettingsMap>;
@@ -85,6 +86,7 @@ type ApiKeyBuilderContext = BuilderContext & {
 
 interface ResolveProviderAiSdkConfigOptions {
   apiKeyOverride?: string;
+  modality?: BuilderContext['modality'];
   resolvedConnection?: ResolvedProviderConnection;
   resolvedEndpoint?: ResolvedEndpoint;
   sessionId?: string;
@@ -100,6 +102,7 @@ export interface ResolveAiSdkServingInput {
   model: Model;
   providerService: Pick<ProviderService, 'getAuthConfig' | 'resolveApiKey'>;
   apiKeyOverride?: string;
+  modality?: BuilderContext['modality'];
   /** Pass the connection when the caller already resolved it to validate the request. */
   connection?: ResolvedProviderConnection;
 }
@@ -182,6 +185,7 @@ export async function resolveAiSdkServing({
   model,
   providerService,
   apiKeyOverride,
+  modality,
   connection = resolveProviderConnection(provider, model),
 }: ResolveAiSdkServingInput): Promise<ResolvedAiSdkServing> {
   const requestId = Crypto.randomUUID();
@@ -192,7 +196,7 @@ export async function resolveAiSdkServing({
       getAuthConfig: (providerId) => providerService.getAuthConfig(providerId),
       resolveApiKey: (providerId, override) => providerService.resolveApiKey(providerId, override),
     },
-    { apiKeyOverride, resolvedConnection: connection, sessionId: requestId },
+    { apiKeyOverride, modality, resolvedConnection: connection, sessionId: requestId },
   );
   return {
     connection,
@@ -247,6 +251,7 @@ export async function resolveProviderAiSdkConfig(
     model,
     connection,
     baseConfig: { baseURL, apiKey: '' },
+    modality: options?.modality,
     apiKeyOverride: options?.apiKeyOverride,
     endpoint,
     endpointType,
@@ -691,6 +696,18 @@ function buildDashScopeConfig(ctx: BuilderContext): ProviderConfig<'dashscope'> 
 }
 
 function buildCherryInConfig(ctx: BuilderContext): ProviderConfig {
+  // The published CherryIN SDK guesses the image protocol from the model id.
+  if (
+    ctx.modality === 'image' &&
+    ctx.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT &&
+    isImageGenerationModel(ctx.model)
+  ) {
+    return {
+      providerId: 'google',
+      endpoint: ctx.endpoint,
+      providerSettings: { ...ctx.baseConfig, headers: { ...ctx.connection.headers } },
+    };
+  }
   const anthropicBaseURL = formatApiHost(
     getBaseUrl(ctx.actualProvider, ENDPOINT_TYPE.ANTHROPIC_MESSAGES),
   );

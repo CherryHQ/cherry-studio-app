@@ -1,11 +1,64 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildDashScopeTransport } from '../dashscope/dashscopeProvider';
+import { isDashScopeImageDescriptorSupported } from '../dashscope/dashscopeTransport';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+it.each([
+  ['qwen-image-2.1-pro', true],
+  ['qwen-image-2.1-turbo', true],
+  ['qwen-image-edit-max', true],
+  ['qwen-image-max', false],
+  ['qwen-image-plus', false],
+] as const)('submits %s with the multimodal Qwen request shape', async (modelId, edit) => {
+  const descriptor = {
+    id: modelId,
+    endpoint: '/api/v1/services/aigc/multimodal-generation/generation',
+    isSync: true,
+  };
+  expect(isDashScopeImageDescriptorSupported(descriptor)).toBe(true);
+  const imageUrl = 'https://images.example.com/qwen.png';
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ output: { choices: [{ message: { content: [{ image: imageUrl }] } }] } }),
+    );
+  const transport = buildDashScopeTransport({ apiKey: 'token', fetch });
+  const result = await transport.submit({
+    modelId,
+    prompt: 'A fox',
+    n: 1,
+    size: '1024x1024',
+    seed: undefined,
+    mask: undefined,
+    files: edit
+      ? [{ type: 'file', mediaType: 'image/png', data: new Uint8Array([1, 2, 3]) }]
+      : undefined,
+    providerParams: { addWatermark: false },
+    modelDescriptor: descriptor,
+  });
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe(`https://dashscope.aliyuncs.com${descriptor.endpoint}`);
+  expect(new Headers(init.headers).has('X-DashScope-Async')).toBe(false);
+  expect(JSON.parse(init.body)).toEqual({
+    model: modelId,
+    input: {
+      messages: [
+        {
+          role: 'user',
+          content: [{ text: 'A fox' }, ...(edit ? [{ image: 'data:image/png;base64,AQID' }] : [])],
+        },
+      ],
+    },
+    parameters: { size: '1024*1024', watermark: false },
+  });
+  expect(result).toEqual({ imageUrls: [imageUrl] });
+});
+
 describe.each([
   ['async', 'qwen-image', false],
   ['sync', 'qwen-image-2.0', true],
