@@ -1,3 +1,5 @@
+import { extensionRegistry } from '@cherrystudio/ai-core/provider';
+import { registerProviderExtensions } from '@cherrystudio/ai-runtime/provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
@@ -114,6 +116,34 @@ describe('createSystemModelSupport', () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it('registers provider extensions on demand when QwenCloud is checked before factory evaluation', () => {
+    const { isModelSupportedBySystem } = supportWith(jest.fn().mockReturnValue(false));
+    extensionRegistry.unregister('dashscope');
+    try {
+      expect(
+        isModelSupportedBySystem(
+          createProvider({ presetProviderId: 'qwencloud' }),
+          createModel({
+            apiModelId: 'qwen-image-2.0',
+            capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+            imageGeneration: {
+              modes: {
+                generate: {
+                  supports: {},
+                  vendorTransport: {
+                    endpoint: '/api/v1/services/aigc/multimodal-generation/generation',
+                  },
+                },
+              },
+            },
+          }),
+        ),
+      ).toBe(true);
+    } finally {
+      registerProviderExtensions();
+    }
   });
 
   it('accepts endpoint-declared image models without consulting language serving', () => {
