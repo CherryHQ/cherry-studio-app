@@ -1,7 +1,9 @@
+import { BottomSheet, Button, Input } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { ConversationApprovals } from '../ConversationApprovals';
 import { ConversationQuestionSheet } from '../ConversationQuestionSheet';
@@ -42,14 +44,25 @@ let sheet: {
   approvals: { approvalId: string; input: unknown }[];
 };
 let errorSheetOpen = false;
-jest.mock('@cherrystudio/ui/components', () => ({
-  BottomSheet: () => {
-    errorSheetOpen = true;
-    return null;
-  },
-  ContentState: { Loading: () => null, Error: () => null },
-  useToast: () => ({ toast: { show: mockToast } }),
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
+  return {
+    BottomSheet: (props: { children: React.ReactNode; open: boolean; testID?: string }) => {
+      if (!props.testID && props.open) errorSheetOpen = true;
+      return props.open ? createElement(View, { testID: props.testID }, props.children) : null;
+    },
+    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+    ContentState: { Loading: () => null, Error: () => null },
+    Input: TextInput,
+    SelectionIndicator: () => null,
+    useToast: () => ({ toast: { show: mockToast } }),
+  };
+});
+jest.mock('@/frontend/components/Composer', () => ({
+  useComposerKeyboardInterruption: () => undefined,
 }));
+jest.mock('@/frontend/components/MarkdownText', () => ({ MarkdownText: () => null }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../ToolApprovalSheet', () => ({
   ToolApprovalSheet: (props: typeof sheet) => {
@@ -108,6 +121,8 @@ function fixture() {
   };
 }
 async function render(test: ReturnType<typeof fixture>) {
+  sheet = undefined!;
+  questionSheet = undefined;
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
@@ -445,4 +460,204 @@ it('keeps the question visible but blocks responses while an approval takes prio
   expect(questionSheet?.questions).toBe(questions);
   expect(questionSheet?.open).toBe(false);
   expect(questionSheet?.disabled).toBe(true);
+});
+
+const declarativeForm: InteractionForm = {
+  version: 1,
+  formType: 'approval',
+  title: 'Allow configuration?',
+  subtitle: 'Access requested by Desktop',
+  actions: [
+    { id: 'allow-once', label: 'Allow once', tone: 'primary', submitMode: 'validate-required' },
+    {
+      id: 'allow-always',
+      label: 'Always allow',
+      tone: 'secondary',
+      submitMode: 'validate-required',
+      description: 'Remember this decision',
+    },
+    { id: 'cancel', label: 'Cancel', tone: 'destructive', submitMode: 'always', isDismiss: true },
+  ],
+  notices: [
+    { tone: 'info', text: 'Review this request' },
+    { tone: 'warning', text: 'This applies to future sessions', actionId: 'allow-always' },
+  ],
+  fields: [{ kind: 'text', id: 'scope', label: 'Scope', defaultValue: 'workspace' }],
+  dismissActionId: 'cancel',
+};
+
+function dynamicSheet() {
+  return renderer.root
+    .findAllByType(BottomSheet)
+    .find(({ props }) => props.testID === 'remote-interaction-sheet');
+}
+function formAction(id: string) {
+  return renderer.root
+    .findAllByType(Button)
+    .find(({ props }) => props.testID === `remote-interaction-action-${id}`)!;
+}
+
+it.each([
+  ['decision', true],
+  ['question', false],
+] as const)(
+  'routes a Desktop %s form to its dynamic actions only (hasForm: %s)',
+  async (kind, hasForm) => {
+    const test = fixture();
+    test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+    test.update({
+      ...test.snapshot,
+      interactions: test.snapshot.interactions.map((item) => ({ ...item, kind, hasForm })),
+    });
+    await render(test);
+
+    expect(dynamicSheet()?.props).toMatchObject({ open: true, title: declarativeForm.title });
+    expect(sheet?.isOpen).not.toBe(true);
+    expect(questionSheet).toBeUndefined();
+    expect(test.read).toHaveBeenCalledTimes(1);
+    const global = dynamicSheet()!.findAllByProps({ testID: 'remote-interaction-notice' })[0];
+    expect(global.findAllByProps({ children: 'Review this request' }).length).toBeGreaterThan(0);
+    const always = formAction('allow-always');
+    expect(
+      always.parent?.findAllByProps({ children: 'This applies to future sessions' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      formAction('allow-once').parent?.findAllByProps({
+        children: 'This applies to future sessions',
+      }),
+    ).toHaveLength(0);
+    await act(async () => formAction('allow-once').props.onPress());
+    expect(test.respond).toHaveBeenCalledWith({
+      kind: 'submit',
+      actionId: 'allow-once',
+      values: { scope: 'workspace' },
+    });
+    await act(async () => dynamicSheet()!.props.onClose());
+    expect(test.respond).toHaveBeenLastCalledWith({ kind: 'submit', actionId: 'cancel' });
+  },
+);
+
+it('keeps a flagged Desktop question behind a local approval and opens it when the head clears', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  const desktop = {
+    ...test.snapshot.interactions[0],
+    kind: 'question' as const,
+    hasForm: true,
+  };
+  const localRespond = jest.fn(async () => ({ state: 'applied' as const, value: undefined }));
+  const local = {
+    ...desktop,
+    id: 'local',
+    kind: 'decision' as const,
+    toolName: 'health_data',
+    hasForm: undefined,
+    healthDataSharing: { providerId: 'model-provider' },
+    input: {
+      kind: 'inline' as const,
+      value: { kind: 'json' as const, complete: true as const, value: { range: 'today' } },
+    },
+    respond: { availability: { state: 'enabled' as const }, execute: localRespond },
+  };
+  test.update({ ...test.snapshot, interactions: [local, desktop] });
+  await render(test);
+  expect(sheet.isOpen).toBe(true);
+  expect(sheet.approvals).toMatchObject([
+    { approvalId: 'local', toolName: 'health_data', input: { range: 'today' } },
+  ]);
+  expect(dynamicSheet()).toBeUndefined();
+  expect(test.read).not.toHaveBeenCalled();
+  expect(mockRecipientQuery).toHaveBeenCalledWith('/providers/:id', {
+    enabled: true,
+    params: { id: 'model-provider' },
+  });
+  await act(async () => sheet.onRespond({ approvalId: 'local', approved: false }));
+  expect(localRespond).toHaveBeenCalledWith({ kind: 'deny' });
+  expect(test.respond).not.toHaveBeenCalled();
+  test.update({ ...test.snapshot, interactions: [{ ...local, state: 'denied' }, desktop] });
+  await render(test);
+  expect(sheet.isOpen).toBe(false);
+  expect(dynamicSheet()?.props.open).toBe(true);
+  expect(test.read).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a known form with an unreadable resource out of both legacy sheets', async () => {
+  const test = fixture();
+  test.read.mockRejectedValue(new Error('invalid form'));
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await render(test);
+  expect(errorSheetOpen).toBe(true);
+  expect(sheet?.isOpen).toBe(false);
+  expect(sheet?.approvals).toEqual([]);
+  expect(questionSheet).toBeUndefined();
+  expect(dynamicSheet()).toBeUndefined();
+  expect(test.respond).not.toHaveBeenCalled();
+});
+
+it('retains the form draft across descriptor updates and resets it on a new input revision', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  const interaction = { ...test.snapshot.interactions[0], hasForm: true };
+  test.update({ ...test.snapshot, interactions: [interaction] });
+  await render(test);
+  const input = () => dynamicSheet()!.findByType(Input);
+  act(() => input().props.onChangeText('Edited scope'));
+
+  test.update({
+    ...test.snapshot,
+    interactions: [{ ...interaction, input: { ...interaction.input } }],
+  });
+  await render(test);
+  expect(input().props.value).toBe('Edited scope');
+  expect(test.read).toHaveBeenCalledTimes(1);
+  expect(test.read.mock.calls[0][0].aborted).toBe(false);
+
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      { ...interaction, input: { kind: 'deferred', key: 'new-revision', read: test.read } },
+    ],
+  });
+  await render(test);
+  expect(input().props.value).toBe('workspace');
+  expect(test.read).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a dismissed form closed while pending and mounted until onClosed fires after settlement', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await render(test);
+  expect(dynamicSheet()?.props.open).toBe(true);
+
+  await act(async () => dynamicSheet()!.props.onClose());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'submit', actionId: 'cancel' });
+  expect(dynamicSheet()?.props.open).toBe(false);
+
+  test.update({ ...test.snapshot, interactions: [] });
+  await render(test);
+  expect(dynamicSheet()?.props.open).toBe(false);
+  expect(renderer.root.findByProps({ form: declarativeForm }).props.disabled).toBe(true);
+
+  await act(async () => dynamicSheet()!.props.onClosed());
+  expect(dynamicSheet()).toBeUndefined();
+});
+
+it('re-opens a dismissed form when its submission is rejected', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: declarativeForm });
+  test.respond.mockResolvedValueOnce({ state: 'rejected', failure: { code: 'conflict' } } as never);
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await render(test);
+  await act(async () => dynamicSheet()!.props.onClose());
+  expect(dynamicSheet()?.props.open).toBe(true);
 });

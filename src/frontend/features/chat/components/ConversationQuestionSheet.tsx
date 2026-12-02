@@ -10,6 +10,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import type { InteractionQuestion } from '@/shared/contracts/interaction';
 
+import { RemoteInteractionRequest } from './RemoteInteractionSheet';
 import {
   type QuestionFormAnswer,
   type QuestionFormQuestion,
@@ -35,19 +36,24 @@ const ignoreClose = () => undefined;
 export function ConversationQuestionSheet({ snapshot }: { snapshot: ConversationSnapshot }) {
   const { t } = useTranslation();
   const retired = snapshot.freshness.state === 'retired';
+  const firstPending = snapshot.interactions.find((item) => item.state === 'pending');
   const pending = snapshot.interactions.find(
     (item) => item.state === 'pending' && item.kind === 'question',
   );
-  const interaction = retired ? undefined : pending;
+  const interaction =
+    retired || (pending?.hasForm && pending !== firstPending) ? undefined : pending;
   const input = useConversationResourceValue(interaction?.input, retired);
   // Stale sources expose the chat's navigation and connection recovery controls. Keep the form
   // mounted while hidden, whether behind an approval or waiting for the source to recover.
   const open =
-    snapshot.freshness.state === 'current' &&
-    Boolean(interaction) &&
-    snapshot.interactions.find((item) => item.state === 'pending') === interaction;
-  const canRespond = open && interaction?.respond?.availability.state === 'enabled';
-  const form = interaction && input.data ? questionForm(input.data) : undefined;
+    snapshot.freshness.state === 'current' && Boolean(interaction) && firstPending === interaction;
+  const isForm = Boolean(
+    interaction &&
+    interaction === firstPending &&
+    (interaction.hasForm || input.data?.kind === 'interaction-form'),
+  );
+  const canRespond = !isForm && open && interaction?.respond?.availability.state === 'enabled';
+  const form = !isForm && interaction && input.data ? questionForm(input.data) : undefined;
   const request: QuestionRequest | undefined =
     interaction && form
       ? {
@@ -72,17 +78,22 @@ export function ConversationQuestionSheet({ snapshot }: { snapshot: Conversation
 
   return (
     <>
+      <RemoteInteractionRequest
+        interaction={isForm ? interaction : undefined}
+        input={input}
+        open={isForm && open}
+      />
       {shown ? (
         <UserQuestionSheet
           key={shown.key}
-          open={open && shown === request}
+          open={!isForm && open && shown === request}
           questions={shown.questions}
           allowSkip={shown.allowSkip}
           disabled={!canRespond || shown !== request}
           onRespond={shown.onRespond}
         />
       ) : null}
-      {open && !form && input.isError ? (
+      {!isForm && open && !form && input.isError ? (
         <BottomSheet
           dismissible={false}
           onClose={ignoreClose}
