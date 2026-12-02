@@ -1,4 +1,5 @@
-import MarkdownIt, { type Env } from 'markdown-it';
+import type MarkdownIt from 'markdown-it';
+import type { Env } from 'markdown-it';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryToolMetadata } from '@/shared/data/types/uiParts';
@@ -129,7 +130,17 @@ export function resolveMessageCitations(
   return { sourceNumberById, textByPartIndex };
 }
 
-const citationLinkParser = new MarkdownIt({ html: false, linkify: false });
+let citationLinkParser: InstanceType<typeof MarkdownIt> | undefined;
+
+function getCitationLinkParser() {
+  if (!citationLinkParser) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- only speech citation stripping needs the Markdown parser
+    const Parser = require('markdown-it') as typeof MarkdownIt;
+    citationLinkParser = new Parser({ html: false, linkify: false });
+  }
+  return citationLinkParser;
+}
+
 const CITATION_OR_LINK_LABEL = /\[(?:(\d{1,3})\]|cite:([^\]\r\n]+)\])?|cite([^]+)/g;
 
 function normalizeLineEndingsWithIndexMap(text: string): {
@@ -203,6 +214,7 @@ export function stripMessageCitations(
     const normalizedText = crlfMap ? crlfMap.normalizedText : text;
     const mapOffset = (offset: number) => (crlfMap ? crlfMap.toOriginalIndex[offset]! : offset);
 
+    const citationLinkParser = getCitationLinkParser();
     const env: Env = {};
     if (normalizedText.includes(']:'))
       citationLinkParser.block.parse(normalizedText, citationLinkParser, env, []);

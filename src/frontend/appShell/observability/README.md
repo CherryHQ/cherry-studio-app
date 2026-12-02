@@ -46,10 +46,12 @@ separately from Observe performance metrics and the Sentry privacy switch.
 ## Sentry
 
 `configureSentry` connects JavaScript error reporting to the app-owned
-[native crash reporting module](../../../../modules/crash-reporting/README.md). The root layout
-composes `Sentry.wrap` with `ObserveRoot.wrap`. iOS crashes, Android Java/NDK crashes, native hang
-detection, and JavaScript uncaught errors remain supported. Performance tracing, session replay,
-session tracking, automatic breadcrumbs, screenshots, view hierarchies, and log streaming are disabled.
+[native crash reporting module](../../../../modules/crash-reporting/README.md). JavaScript errors
+reach Sentry through uncaught-error handlers, `AppErrorBoundary`, and the logger's error reporter.
+The root layout uses `ObserveRoot.wrap` for first-render metrics when Observe is linked. iOS
+crashes, Android Java/NDK crashes, and native hang detection remain supported. Performance
+tracing, session replay, session tracking, automatic breadcrumbs, screenshots, view hierarchies,
+and log streaming are disabled.
 
 ### Consent
 

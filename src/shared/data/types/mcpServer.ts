@@ -7,4 +7,11 @@
  * rather than another import migration, and until then there is exactly one
  * declaration rather than two copies that can drift.
  */
-export * from '@cherrystudio/universal/data/types/mcpServer';
+export {
+  BuiltInMcpIdSchema,
+  BuiltInMcpServerSchema,
+  McpOAuthReferenceSchema,
+  McpServerSchema,
+  RemoteMcpServerSchema,
+} from '@cherrystudio/universal/data/types/mcpServer';
+export type { McpServer, RemoteMcpServer } from '@cherrystudio/universal/data/types/mcpServer';

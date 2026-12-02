@@ -1,7 +1,15 @@
-import MarkdownIt, { type Env } from 'markdown-it';
+import type MarkdownIt from 'markdown-it';
+import type { Env } from 'markdown-it';
 
 // Parse block boundaries only; native Markdown still owns all ordinary text rendering.
-const parser = new MarkdownIt({ html: true, linkify: false });
+let parser: InstanceType<typeof MarkdownIt> | undefined;
+
+// Messages without a Mermaid fence return early, so the parser loads on first real use.
+function getParser() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep markdown-it off the startup path
+  parser ??= new (require('markdown-it') as typeof MarkdownIt)({ html: true, linkify: false });
+  return parser;
+}
 
 export type MermaidMarkdownPart =
   | { kind: 'markdown'; key: string; markdown: string }
@@ -13,7 +21,7 @@ export function splitMermaidBlocks(markdown: string, isStreaming: boolean): Merm
   if (!/^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid\b/im.test(markdown)) return unchanged;
 
   const environment: Env = {};
-  const tokens = parser.parse(markdown, environment);
+  const tokens = getParser().parse(markdown, environment);
   const lines = markdown.split(/\r\n?|\n/);
   const lineStarts = [0];
   for (const match of markdown.matchAll(/\r\n?|\n/g)) {

@@ -27,7 +27,7 @@ import {
   SpeechPlaybackInsetProvider,
   SpeechPlaybackOverlay,
 } from '@/frontend/appShell/speechPlayback';
-import { AppSearchPanel } from '@/frontend/features/search';
+import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export const unstable_settings = { initialRouteName: '(content)' };
@@ -76,7 +76,7 @@ function DrawerShell() {
               <ChatDockLayoutProvider>
                 <SidebarToggleProvider>
                   <View className="flex-1 flex-row">
-                    {canDock ? <DockedSidebar searchPanel={AppSearchPanel} /> : null}
+                    {canDock ? <DockedSidebar searchPanel={SidebarSearchPanel} /> : null}
                     <SpeechPlaybackInsetProvider>
                       <View className="min-w-0 flex-1">
                         <Stack

@@ -17,14 +17,14 @@ import {
   Sidebar,
   useSidebarColumn,
 } from '@/frontend/appShell/sidebar';
-import { AppSearchPanel } from '@/frontend/features/search';
+import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
 // Keep a stable render callback and render Sidebar as a component so React owns
 // its hook lifecycle.
 function renderSidebar(props: DrawerContentComponentProps) {
-  return <Sidebar navigation={props.navigation} searchPanel={AppSearchPanel} />;
+  return <Sidebar navigation={props.navigation} searchPanel={SidebarSearchPanel} />;
 }
 
 // Module-level so the drawer's memoized pan gesture is not rebuilt per render.

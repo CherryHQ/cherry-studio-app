@@ -1,8 +1,18 @@
-import MarkdownIt from 'markdown-it';
+import type MarkdownIt from 'markdown-it';
 
 import { replaceInlineTextRanges } from './replaceInlineTextRanges';
 
-const parser = new MarkdownIt({ html: true, linkify: false }).disable('html_inline');
+let parser: InstanceType<typeof MarkdownIt> | undefined;
+
+// Speech is never needed during launch, so the Markdown parser loads on first use.
+function getParser() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep markdown-it off the startup path
+  parser ??= new (require('markdown-it') as typeof MarkdownIt)({
+    html: true,
+    linkify: false,
+  }).disable('html_inline');
+  return parser;
+}
 const HTTP_SCHEME = /^https?:\/\//i;
 const URL_HOST = /^(?:[^/?#]*@)?(\[[\da-f:.]+\]|[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*)/iu;
 const CJK_TEXT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -168,9 +178,10 @@ function omitProseFormulas(text: string) {
 function omitFormulas(markdown: string) {
   if (!/\$\$|\\[([]/.test(markdown)) return markdown;
   const source = markdown.replace(/\r\n?/g, '\n');
-  const blocks: ReturnType<typeof parser.parse> = [];
+  const blockParser = getParser();
+  const blocks: ReturnType<typeof blockParser.parse> = [];
   // Reuse Markdown's block boundaries before parsing the cleaned inline content.
-  parser.block.parse(source, parser, {}, blocks);
+  blockParser.block.parse(source, blockParser, {}, blocks);
   const lines = source.split('\n');
   const result: string[] = [];
   let start = 0;
@@ -198,7 +209,7 @@ export function speakableText(markdown: string): string {
     omitted = [];
   };
 
-  for (const token of parser.parse(omitFormulas(markdown), {})) {
+  for (const token of getParser().parse(omitFormulas(markdown), {})) {
     if (token.type === 'inline') {
       let linkDepth = 0;
       let isOmittingAutolink = false;

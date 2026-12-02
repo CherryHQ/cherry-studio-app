@@ -91,6 +91,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       '@siteed/sherpa-onnx.rn',
       './plugins/withDiagnostics',
       './plugins/withCloudSigning',
+      ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
       './scripts/withReportingAutolinking.js',
     ]

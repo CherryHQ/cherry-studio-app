@@ -9,6 +9,32 @@ import {
   type CitationSource,
 } from '../messageCitations';
 
+test('initializes one Markdown parser only when stripping citation markers for speech', () => {
+  const loadParser = jest.fn(() =>
+    jest.fn(jest.requireActual<typeof import('markdown-it').default>('markdown-it')),
+  );
+  jest.doMock('markdown-it', loadParser);
+  try {
+    jest.isolateModules(() => {
+      const { resolveMessageCitations, stripMessageCitations } =
+        jest.requireActual<typeof import('../messageCitations')>('../messageCitations');
+      const parts = [
+        { type: 'text', text: 'Answer [cite:source-1].' },
+        { type: 'source-url', sourceId: 'source-1', url: 'https://example.com' },
+      ] satisfies CherryMessagePart[];
+      resolveMessageCitations(parts);
+      expect(loadParser).not.toHaveBeenCalled();
+
+      expect(stripMessageCitations(parts).get(0)).toBe('Answer.');
+      stripMessageCitations(parts);
+      expect(loadParser).toHaveBeenCalledTimes(1);
+      expect(loadParser.mock.results[0].value).toHaveBeenCalledTimes(1);
+    });
+  } finally {
+    jest.dontMock('markdown-it');
+  }
+});
+
 describe('resolveMessageCitations', () => {
   test('makes native provider citations clickable while retaining plain-text numbering', () => {
     const parts: CherryMessagePart[] = [
