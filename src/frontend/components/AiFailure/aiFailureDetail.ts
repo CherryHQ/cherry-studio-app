@@ -1,3 +1,7 @@
+import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
+
+const PLACEHOLDER_SOURCE_CODES = new Set(['provider_error', 'runtime_error']);
+
 export type AiFailureData = {
   code?: string;
   message?: string | null;
@@ -31,6 +35,14 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
   const sourceCode = readText(source?.code);
   const message = readText(data.message);
   const responseBody = readText(context?.responseBody);
+  let displaySourceCode = sourceCode;
+  if (
+    layer === 'provider' &&
+    (sourceCode === undefined || PLACEHOLDER_SOURCE_CODES.has(sourceCode))
+  ) {
+    const provider = readProviderErrorDiagnostics(responseBody, message);
+    displaySourceCode = provider.providerCode ?? provider.providerType ?? sourceCode;
+  }
 
   const facts: AiFailureFact[] = [];
   const addFact = (labelKey: string, value: string | number | undefined) => {
@@ -39,7 +51,9 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
   addFact('chat.errorPart.detail.reason', readText(data.reasonCode));
   addFact(
     'chat.errorPart.detail.source',
-    layer && sourceCode ? `${layer} \u00B7 ${sourceCode}` : (layer ?? sourceCode),
+    layer && displaySourceCode
+      ? `${layer} \u00B7 ${displaySourceCode}`
+      : (layer ?? displaySourceCode),
   );
   addFact('chat.errorPart.detail.name', readText(source?.name) ?? readText(data.name));
   addFact('chat.errorPart.detail.status', readInteger(context?.statusCode));

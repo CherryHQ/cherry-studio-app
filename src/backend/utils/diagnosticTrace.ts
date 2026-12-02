@@ -3,7 +3,10 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
+import {
+  diagnosticProviderCode,
+  readProviderErrorDiagnostics,
+} from '@/shared/utils/providerDiagnostics';
 
 export type TraceAttributes = Record<string, string | number | boolean | undefined>;
 export type TraceEndStatus = Exclude<TraceSpanStatus, 'running'>;
@@ -77,7 +80,10 @@ export function sanitizeTraceAttributes(
       continue;
     let safe: string | number | boolean;
     if (typeof value === 'string') {
-      const identifier = diagnosticIdentifier(value);
+      const identifier =
+        key === 'error.provider.code' || key === 'error.provider.type'
+          ? diagnosticProviderCode(value)
+          : diagnosticIdentifier(value);
       if (!identifier) continue;
       safe = identifier;
     } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))

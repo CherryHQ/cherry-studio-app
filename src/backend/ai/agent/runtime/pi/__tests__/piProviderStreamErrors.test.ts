@@ -31,6 +31,7 @@ import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { withPiApiKeyFallback } from '../piApiKeyFallback';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
+import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn as StreamFn } from '../piModelTypes';
 import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
 
@@ -148,6 +149,46 @@ const success: StreamFn = (model) => {
 };
 
 describe('Pi provider stream errors', () => {
+  // Synthetic 503 JSON fixtures, not captured upstream responses.
+  test.each([
+    {
+      error: {
+        err_code: -10003,
+        message: 'Parameter error. Please check your request parameters.',
+      },
+      providerCode: '-10003',
+    },
+    { error: { param: 'model', message: 'Upstream unavailable' }, providerCode: undefined },
+  ])(
+    'keeps the Anthropic HTTP 503 body and classification for $error',
+    async ({ error, providerCode }) => {
+      const body = JSON.stringify({ error });
+      const result = await streamSimpleAnthropic(
+        model('anthropic-messages') as Model<'anthropic-messages'>,
+        normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 1 }] }),
+        {
+          apiKey: 'fixture',
+          maxRetries: 0,
+          fetch: async () =>
+            new Response(body, {
+              status: 503,
+              headers: { 'content-type': 'application/json' },
+            }),
+        },
+      ).result();
+
+      const terminalError = readPiTerminalError(result);
+      expect(terminalError?.context?.responseBody).toBe(body);
+      expect(terminalError?.code).toBe('provider_error');
+      const attributes = piModelTerminalErrorAttributes(result);
+      expect(attributes).toMatchObject({
+        'http.status_code': 503,
+        'error.category': 'provider_unavailable',
+      });
+      expect(attributes['error.provider.code']).toBe(providerCode);
+    },
+  );
+
   test.each([
     { message: '网络连接已中断', retryable: true, expected: true },
     { message: '503 service unavailable', retryable: false, expected: false },
