@@ -54,7 +54,7 @@ const proPlan: CloudPlanSummary = {
   display_name: 'Cherry Pro',
   subscription_price: {
     product_name: 'Cherry Pro',
-    currency: 'USD',
+    currency: 'CNY',
     interval: 'month',
     unit_amount: 1999,
   },
@@ -148,7 +148,7 @@ test('starts with the requested plan and switches the price and action to the se
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
   expect(proTab.props.accessibilityState.selected).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('$19.99/mo');
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('CN¥19.99/mo');
   act(() => plusTab.props.onPress());
   expect(plusTab.props.accessibilityState.selected).toBe(true);
   expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('$9.99/mo');
@@ -156,6 +156,45 @@ test('starts with the requested plan and switches the price and action to the se
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
+});
+
+test.each([
+  ['cloud.billing.subscribeAlipay', proPlan],
+  ['cloud.billing.subscribeWeb', plusPlan],
+] as const)('shows the localized %s button with an external-link icon', (labelKey, plan) => {
+  const onPrimaryAction = jest.fn();
+  const root = renderSheet({
+    summary: { ...freeSummary, availablePaidPlans: [plan], featuredAvailablePlan: plan },
+    actionProps: { primaryCtaLabel: i18n.t(labelKey), showExternalIcon: true, onPrimaryAction },
+  });
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+
+  expect(primary.props.children).toBe(en[labelKey]);
+  expect(primary.props.icon.type).toBe(
+    jest.requireMock('@cherrystudio/app-icons/icons/external-link'),
+  );
+  act(() => primary.props.onPress());
+  expect(onPrimaryAction).toHaveBeenCalledWith(plan);
+});
+
+test('updates the billing action presentation when the selected plan changes', () => {
+  const root = renderSheet({
+    summary: { ...freeSummary, availablePaidPlans: [plusPlan, proPlan] },
+    actionProps: (plan) =>
+      plan?.subscription_price?.currency === 'CNY'
+        ? { primaryCtaLabel: i18n.t('cloud.billing.subscribeAlipay'), showExternalIcon: true }
+        : {},
+  });
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
+
+  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.icon).toBeUndefined();
+
+  act(() => proTab.props.onPress());
+
+  expect(primary.props.children).toBe(en['cloud.billing.subscribeAlipay']);
+  expect(primary.props.icon).toBeDefined();
 });
 
 test('shows the active plan and enables restore when the billing channel supplies it', () => {
@@ -167,13 +206,23 @@ test('shows the active plan and enables restore when the billing channel supplie
     activePlan: plusPlan,
     activeExpiresAt: '2027-01-15T12:00:00Z',
   };
-  const actionProps = { channelSummaryLabel: 'Billing channel', onPrimaryAction, onRestore };
+  const actionProps = {
+    channelSummaryLabel: i18n.t('cloud.billing.channelAppStore'),
+    legalFootnote: i18n.t('cloud.billing.managePlatformNote'),
+    onPrimaryAction,
+    onRestore,
+  };
   const root = renderSheet({ summary, actionProps });
   const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(
     Date.parse(summary.activeExpiresAt),
   );
   expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
-    expect.arrayContaining([`Active · Expires ${date}`, 'Billing channel', '$9.99/mo']),
+    expect.arrayContaining([
+      `Active · Expires ${date}`,
+      en['cloud.billing.channelAppStore'],
+      '$9.99/mo',
+      en['cloud.billing.managePlatformNote'],
+    ]),
   );
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 
@@ -189,6 +238,23 @@ test('shows the active plan and enables restore when the billing channel supplie
   expect(restore.props.variant).toBe('ghost');
   act(() => restore.props.onPress());
   expect(onRestore).toHaveBeenCalledTimes(1);
+});
+
+test('shows the web billing channel and web management footnote for an active subscription', () => {
+  const root = renderSheet({
+    summary: { ...freeSummary, isSubscribed: true, activePlan: plusPlan },
+    actionProps: {
+      channelSummaryLabel: i18n.t('cloud.billing.channelWeb'),
+      legalFootnote: i18n.t('cloud.billing.manageWebNote'),
+      showExternalIcon: true,
+    },
+  });
+
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
+    expect.arrayContaining([en['cloud.billing.channelWeb'], en['cloud.billing.manageWebNote']]),
+  );
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeDefined();
+  expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 });
 
 test('gives signed-out users the sign-in action', () => {
