@@ -460,6 +460,7 @@
   "chat.errorPart.detail.model": "模型",
   "chat.errorPart.detail.name": "錯誤類型",
   "chat.errorPart.detail.provider": "供應商",
+  "chat.errorPart.detail.providerCode": "供應商錯誤碼",
   "chat.errorPart.detail.reason": "原因",
   "chat.errorPart.detail.responseBody": "供應商響應",
   "chat.errorPart.detail.source": "來源",

@@ -469,6 +469,7 @@
   "chat.errorPart.detail.model": "Модель",
   "chat.errorPart.detail.name": "Тип ошибки",
   "chat.errorPart.detail.provider": "Поставщик",
+  "chat.errorPart.detail.providerCode": "Код ошибки поставщика",
   "chat.errorPart.detail.reason": "причина",
   "chat.errorPart.detail.responseBody": "Ответ провайдера",
   "chat.errorPart.detail.source": "Источник",
