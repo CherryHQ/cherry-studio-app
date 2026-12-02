@@ -19,9 +19,10 @@ config.watchFolders.push(path.resolve(__dirname, 'packages'));
 const legacyBrowserMapPackages =
   /\/node_modules\/(@libp2p|@chainsafe|@multiformats|@earendil-works|@anthropic-ai)\/[^/]+\//;
 const browserRedirect = (context, moduleName) => {
-  const match = legacyBrowserMapPackages.exec(context.originModulePath);
+  const originModulePath = context.originModulePath.replaceAll('\\', '/');
+  const match = legacyBrowserMapPackages.exec(originModulePath);
   if (!match) return null;
-  const packageRoot = context.originModulePath.slice(0, match.index + match[0].length - 1);
+  const packageRoot = originModulePath.slice(0, match.index + match[0].length - 1);
   let browser;
   try {
     browser = require(path.join(packageRoot, 'package.json')).browser;
@@ -30,7 +31,9 @@ const browserRedirect = (context, moduleName) => {
   }
   if (typeof browser !== 'object' || browser === null) return null;
   const key = moduleName.startsWith('.')
-    ? `./${path.relative(packageRoot, path.resolve(path.dirname(context.originModulePath), moduleName))}`
+    ? `./${path
+        .relative(packageRoot, path.resolve(path.dirname(originModulePath), moduleName))
+        .replaceAll('\\', '/')}`
     : moduleName;
   const replacement = browser[key];
   return typeof replacement === 'string' ? path.join(packageRoot, replacement) : null;

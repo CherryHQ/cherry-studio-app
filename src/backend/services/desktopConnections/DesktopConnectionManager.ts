@@ -909,6 +909,42 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     const connectionFailures: DesktopConnectionFailure[] = [];
     let incompatible = false;
     try {
+      const p2pUrl = process.env.EXPO_PUBLIC_CHERRY_P2P_SIGNAL_URL;
+      if (p2pUrl && deviceId && id) {
+        const attempt = AbortSignal.any([round.signal, AbortSignal.timeout(11_000)]);
+        let session: DesktopSession | undefined;
+        try {
+          const { openP2pConnection } = await import('./p2pConnection');
+          const { stream, candidates } = await openP2pConnection(
+            p2pUrl,
+            desktopIdentity,
+            deviceId,
+            identity,
+            attempt,
+          );
+          session = await DesktopSession.connect({
+            stream,
+            address: 'p2p',
+            desktopIdentity,
+            identity,
+            signal: attempt,
+          });
+          await session.authenticate(deviceId, attempt);
+          attempt.throwIfAborted();
+          void candidates()
+            .then((route) => logger.info('Desktop P2P ICE path selected', route))
+            .catch(() => {});
+          return session;
+        } catch (error) {
+          session?.close();
+          if (error instanceof RemoteFailureError && error.reason === 'UNAUTHENTICATED') {
+            throw new DesktopAuthorizationError(error.failure);
+          }
+          logger.debug('Desktop P2P attempt failed', {
+            reason: error instanceof Error ? error.name : 'unknown',
+          });
+        }
+      }
       for (;;) {
         round.signal.throwIfAborted();
         if (attempted.size >= 32) throw new DesktopUnreachableError(failures);

@@ -1,0 +1,423 @@
+diff --git a/dist/identity-CkOB26MD.js b/dist/identity-CkOB26MD.js
+new file mode 100644
+index 0000000..21ca71d
+--- /dev/null
++++ b/dist/identity-CkOB26MD.js
+@@ -0,0 +1,19 @@
++import { generateKeyPair, privateKeyFromProtobuf, privateKeyToProtobuf } from "@libp2p/crypto/keys";
++import { peerIdFromPrivateKey } from "@libp2p/peer-id";
++//#region src/identity.ts
++async function createDeviceIdentity() {
++	return privateKeyToProtobuf(await generateKeyPair("Ed25519"));
++}
++function readDeviceIdentity(bytes) {
++	const privateKey = privateKeyFromProtobuf(bytes);
++	if (privateKey.type !== "Ed25519") throw new Error("Remote identity must be Ed25519");
++	return {
++		privateKey,
++		peerId: peerIdFromPrivateKey(privateKey)
++	};
++}
++function deviceIdentityId(bytes) {
++	return readDeviceIdentity(bytes).peerId.toString();
++}
++//#endregion
++export { deviceIdentityId as n, readDeviceIdentity as r, createDeviceIdentity as t };
+diff --git a/dist/p2p.d.ts b/dist/p2p.d.ts
+new file mode 100644
+index 0000000..90e1b3b
+--- /dev/null
++++ b/dist/p2p.d.ts
+@@ -0,0 +1,87 @@
++import { AbstractMessageStream } from "@libp2p/utils";
++import { Logger } from "@libp2p/interface";
++//#region src/p2p.d.ts
++declare const p2pLabel = "cherry-remote-v1";
++declare const p2pStun = "stun:stun.cloudflare.com:3478";
++declare const p2pSignalTimeout = 15000;
++declare const p2pSignalBytes = 65536;
++type P2pSignal = {
++  kind: 'listen' | 'offer' | 'answer';
++  desktop: string;
++  phone: string;
++  deviceId: string;
++  attempt: string;
++  at: number;
++  sdp: string;
++};
++type SignedP2pSignal = P2pSignal & {
++  signature: string;
++};
++declare function signP2pSignal(identity: Uint8Array, value: P2pSignal): Promise<SignedP2pSignal>;
++declare function readP2pSignal(input: unknown): Promise<SignedP2pSignal | undefined>;
++declare function p2pSignalUrl(input: string): string;
++declare function waitP2pMessage(socket: WebSocket, signal: AbortSignal): Promise<unknown>;
++declare function p2pChallenge(socket: WebSocket, signal: AbortSignal): Promise<string>;
++type P2pDescription = {
++  type: string;
++  sdp?: string;
++};
++interface P2pChannel {
++  readonly label: string;
++  readonly ordered: boolean;
++  readonly readyState: string;
++  onmessage: ((event: {
++    data: unknown;
++  }) => void) | null;
++  onopen: (() => void) | null;
++  onclose: (() => void) | null;
++  onerror: (() => void) | null;
++  send(bytes: ArrayBuffer): void;
++  close(): void;
++}
++interface P2pPeer {
++  readonly localDescription: P2pDescription | null;
++  readonly iceGatheringState: string;
++  onicegatheringstatechange: (() => void) | null;
++  ondatachannel: ((event: {
++    channel: P2pChannel;
++  }) => void) | null;
++  createDataChannel(label: string, options: {
++    ordered: boolean;
++  }): P2pChannel;
++  createOffer(): Promise<P2pDescription>;
++  createAnswer(): Promise<P2pDescription>;
++  setLocalDescription(description: P2pDescription): Promise<void>;
++  setRemoteDescription(description: P2pDescription): Promise<void>;
++  close(): void;
++}
++declare function gatherP2pDescription(peer: P2pPeer, description: P2pDescription, signal: AbortSignal): Promise<string>;
++declare function openP2pDataChannel(channel: P2pChannel, peer: P2pPeer, log: Logger, direction: 'inbound' | 'outbound', signal: AbortSignal): Promise<P2pDataStream>;
++declare function dialP2p(peer: P2pPeer, endpoint: string, desktop: string, deviceId: string, identity: Uint8Array, log: Logger, signal: AbortSignal): Promise<P2pDataStream>;
++interface P2pDataPort {
++  send(bytes: Uint8Array): void;
++  close(): void;
++  bind(receive: (bytes: Uint8Array) => void, closed: () => void): void;
++}
++/** One outstanding frame bounds messages in the mobile native bridge as well as in SCTP. */
++declare class P2pDataStream extends AbstractMessageStream {
++  private readonly port;
++  private awaitingCredit;
++  private paused;
++  private creditOwed;
++  private ended;
++  constructor(port: P2pDataPort, log: Logger, direction: 'inbound' | 'outbound');
++  private readonly receiveFrame;
++  sendData(data: Parameters<AbstractMessageStream['sendData']>[0]): {
++    sentBytes: number;
++    canSendMore: boolean;
++  };
++  sendPause(): void;
++  sendResume(): void;
++  private sendCredit;
++  private readonly finish;
++  sendReset(): void;
++  close(): Promise<void>;
++}
++//#endregion
++export { P2pChannel, P2pDataPort, P2pDataStream, P2pPeer, P2pSignal, SignedP2pSignal, dialP2p, gatherP2pDescription, openP2pDataChannel, p2pChallenge, p2pLabel, p2pSignalBytes, p2pSignalTimeout, p2pSignalUrl, p2pStun, readP2pSignal, signP2pSignal, waitP2pMessage };
+\ No newline at end of file
+diff --git a/dist/p2p.js b/dist/p2p.js
+new file mode 100644
+index 0000000..ee8222e
+--- /dev/null
++++ b/dist/p2p.js
+@@ -0,0 +1,276 @@
++import { n as deviceIdentityId, r as readDeviceIdentity } from "./identity-CkOB26MD.js";
++import { peerIdFromString } from "@libp2p/peer-id";
++import { AbstractMessageStream } from "@libp2p/utils";
++//#region src/p2p.ts
++const p2pLabel = "cherry-remote-v1";
++const p2pStun = "stun:stun.cloudflare.com:3478";
++const p2pSignalTimeout = 15e3;
++const p2pSignalBytes = 65536;
++const frameBytes = 16384;
++const streamBufferBytes = 4194304;
++function signatureInput(value) {
++	const { kind, desktop, phone, deviceId, attempt, at, sdp } = value;
++	return new TextEncoder().encode(JSON.stringify([
++		p2pLabel,
++		kind,
++		desktop,
++		phone,
++		deviceId,
++		attempt,
++		at,
++		sdp
++	]));
++}
++async function signP2pSignal(identity, value) {
++	const bytes = await readDeviceIdentity(identity).privateKey.sign(signatureInput(value));
++	const signature = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
++	return {
++		...value,
++		signature
++	};
++}
++async function readP2pSignal(input) {
++	try {
++		if (typeof input !== "string" || input.length > 65536) return;
++		const value = JSON.parse(input);
++		const { kind, desktop, phone, deviceId, attempt, at, sdp, signature } = value;
++		if (kind !== "listen" && kind !== "offer" && kind !== "answer") return;
++		if (typeof desktop !== "string" || !desktop || desktop.length > 128) return;
++		if (typeof phone !== "string" || phone.length > 128 || typeof deviceId !== "string" || deviceId.length > 128) return;
++		if (typeof attempt !== "string" || !/^[0-9a-f]{32}$/.test(attempt)) return;
++		if (!Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 3e4) return;
++		if (typeof sdp !== "string" || sdp.length > 32768 || (kind === "listen" ? phone || deviceId || sdp : !phone || !deviceId || !sdp)) return;
++		if (typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)) return;
++		const peer = peerIdFromString(kind === "offer" ? phone : desktop);
++		if (peer.type !== "Ed25519") return;
++		const bytes = Uint8Array.from(signature.match(/../g), (part) => parseInt(part, 16));
++		if (await peer.publicKey.verify(signatureInput(value), bytes)) return {
++			kind,
++			desktop,
++			phone,
++			deviceId,
++			attempt,
++			at,
++			sdp,
++			signature
++		};
++	} catch {
++		return;
++	}
++}
++function p2pSignalUrl(input) {
++	const url = new URL(input);
++	if (url.protocol !== "wss:" && !(url.protocol === "ws:" && url.hostname === "127.0.0.1") || url.username || url.password || url.search || url.hash) throw new Error("P2P signaling requires a WSS URL");
++	return url.href;
++}
++function waitP2pMessage(socket, signal) {
++	signal.throwIfAborted();
++	return new Promise((resolve, reject) => {
++		const dispose = () => {
++			socket.removeEventListener("message", message);
++			socket.removeEventListener("close", failed);
++			socket.removeEventListener("error", failed);
++			signal.removeEventListener("abort", failed);
++		};
++		const message = (event) => {
++			dispose();
++			resolve(event.data);
++		};
++		const failed = () => {
++			dispose();
++			reject(signal.reason ?? /* @__PURE__ */ new Error("P2P signaling disconnected"));
++		};
++		socket.addEventListener("message", message);
++		socket.addEventListener("close", failed);
++		socket.addEventListener("error", failed);
++		signal.addEventListener("abort", failed, { once: true });
++	});
++}
++async function p2pChallenge(socket, signal) {
++	const challenge = await waitP2pMessage(socket, signal);
++	if (typeof challenge !== "string" || !/^[0-9a-f]{32}$/.test(challenge)) throw new Error("Invalid P2P challenge");
++	return challenge;
++}
++async function gatherP2pDescription(peer, description, signal) {
++	await peer.setLocalDescription(description);
++	signal.throwIfAborted();
++	if (peer.iceGatheringState !== "complete") await new Promise((resolve, reject) => {
++		const cleanup = () => {
++			clearTimeout(timer);
++			peer.onicegatheringstatechange = null;
++			signal.removeEventListener("abort", abort);
++		};
++		const ready = () => {
++			cleanup();
++			resolve();
++		};
++		const abort = () => {
++			cleanup();
++			reject(signal.reason);
++		};
++		const timer = setTimeout(ready, 3500);
++		peer.onicegatheringstatechange = () => {
++			if (peer.iceGatheringState === "complete") ready();
++		};
++		signal.addEventListener("abort", abort, { once: true });
++	});
++	const sdp = peer.localDescription?.sdp;
++	if (!sdp || !/(^|\n)a=candidate:/.test(sdp)) throw new Error("No P2P ICE candidates were gathered");
++	return sdp;
++}
++function openP2pDataChannel(channel, peer, log, direction, signal) {
++	signal.throwIfAborted();
++	if (channel.label !== "cherry-remote-v1" || !channel.ordered) {
++		channel.close();
++		return Promise.reject(/* @__PURE__ */ new Error("Unexpected P2P DataChannel"));
++	}
++	const stream = new P2pDataStream({
++		send(bytes) {
++			channel.send(Uint8Array.from(bytes).buffer);
++		},
++		close() {
++			channel.close();
++			peer.close();
++		},
++		bind(receive, closed) {
++			channel.onmessage = ({ data }) => {
++				if (data instanceof ArrayBuffer) receive(new Uint8Array(data));
++				else closed();
++			};
++			channel.onclose = channel.onerror = closed;
++		}
++	}, log, direction);
++	return new Promise((resolve, reject) => {
++		const abort = () => {
++			channel.onopen = null;
++			stream.abort(/* @__PURE__ */ new Error("P2P DataChannel cancelled"));
++			reject(signal.reason);
++		};
++		const ready = () => {
++			channel.onopen = null;
++			signal.removeEventListener("abort", abort);
++			resolve(stream);
++		};
++		signal.addEventListener("abort", abort, { once: true });
++		channel.onopen = ready;
++		if (channel.readyState === "open") ready();
++	});
++}
++async function dialP2p(peer, endpoint, desktop, deviceId, identity, log, signal) {
++	let socket;
++	let opened = false;
++	try {
++		signal.throwIfAborted();
++		socket = new WebSocket(p2pSignalUrl(endpoint));
++		const challenge = p2pChallenge(socket, signal);
++		challenge.catch(() => {});
++		const connecting = openP2pDataChannel(peer.createDataChannel(p2pLabel, { ordered: true }), peer, log, "outbound", signal);
++		connecting.catch(() => {});
++		const sdp = await gatherP2pDescription(peer, await peer.createOffer(), signal);
++		const offer = await signP2pSignal(identity, {
++			kind: "offer",
++			desktop,
++			deviceId,
++			phone: deviceIdentityId(identity),
++			attempt: await challenge,
++			sdp,
++			at: Date.now()
++		});
++		signal.throwIfAborted();
++		const message = waitP2pMessage(socket, signal);
++		message.catch(() => {});
++		socket.send(JSON.stringify(offer));
++		const answer = await readP2pSignal(await message);
++		if (answer?.kind !== "answer" || answer.desktop !== offer.desktop || answer.phone !== offer.phone || answer.deviceId !== offer.deviceId || answer.attempt !== offer.attempt) throw new Error("Invalid P2P answer");
++		socket.close();
++		await peer.setRemoteDescription({
++			type: "answer",
++			sdp: answer.sdp
++		});
++		const stream = await connecting;
++		signal.throwIfAborted();
++		opened = true;
++		return stream;
++	} finally {
++		socket?.close();
++		if (!opened) peer.close();
++	}
++}
++/** One outstanding frame bounds messages in the mobile native bridge as well as in SCTP. */
++var P2pDataStream = class extends AbstractMessageStream {
++	port;
++	awaitingCredit = false;
++	paused = false;
++	creditOwed = false;
++	ended = false;
++	constructor(port, log, direction) {
++		super({
++			direction,
++			log,
++			maxMessageSize: 16383,
++			maxReadBufferLength: streamBufferBytes,
++			maxWriteBufferLength: streamBufferBytes,
++			inactivityTimeout: 6e4
++		});
++		this.port = port;
++		port.bind(this.receiveFrame, this.finish);
++	}
++	receiveFrame = (bytes) => {
++		if (this.ended) return;
++		try {
++			if (bytes.length === 1 && bytes[0] === 0 && this.awaitingCredit) {
++				this.awaitingCredit = false;
++				this.onMuxerDrain();
++			} else if (bytes.length >= 2 && bytes.length <= frameBytes && bytes[0] === 1 && !this.creditOwed) {
++				this.creditOwed = true;
++				this.onData(bytes.subarray(1));
++				this.sendCredit();
++			} else throw new Error("Invalid P2P frame");
++		} catch (error) {
++			this.abort(error);
++		}
++	};
++	sendData(data) {
++		if (this.awaitingCredit) return {
++			sentBytes: 0,
++			canSendMore: false
++		};
++		const sentBytes = Math.min(16383, data.byteLength);
++		const frame = new Uint8Array(sentBytes + 1);
++		frame[0] = 1;
++		frame.set(data.subarray(0, sentBytes), 1);
++		this.awaitingCredit = true;
++		this.port.send(frame);
++		return {
++			sentBytes,
++			canSendMore: false
++		};
++	}
++	sendPause() {
++		this.paused = true;
++	}
++	sendResume() {
++		this.paused = false;
++		this.sendCredit();
++	}
++	sendCredit() {
++		if (!this.ended && !this.paused && this.creditOwed) {
++			this.creditOwed = false;
++			this.port.send(Uint8Array.of(0));
++		}
++	}
++	finish = () => {
++		if (this.ended) return;
++		this.ended = true;
++		this.onTransportClosed();
++		this.port.close();
++	};
++	sendReset() {
++		this.finish();
++	}
++	async close() {
++		this.finish();
++	}
++};
++//#endregion
++export { P2pDataStream, dialP2p, gatherP2pDescription, openP2pDataChannel, p2pChallenge, p2pLabel, p2pSignalBytes, p2pSignalTimeout, p2pSignalUrl, p2pStun, readP2pSignal, signP2pSignal, waitP2pMessage };
+diff --git a/package.json b/package.json
+index 2ef5eb7..eaba456 100644
+--- a/package.json
++++ b/package.json
+@@ -17,6 +17,10 @@
+     ".": {
+       "types": "./dist/index.d.ts",
+       "default": "./dist/index.js"
++    },
++    "./p2p": {
++      "types": "./dist/p2p.d.ts",
++      "default": "./dist/p2p.js"
+     }
+   },
+   "publishConfig": {
+@@ -44,4 +48,4 @@
+     "test": "vitest run",
+     "typecheck": "pnpm --workspace-root exec tsrs --noEmit -p packages/remote-transport/tsconfig.json"
+   }
+-}
+\ No newline at end of file
++}
