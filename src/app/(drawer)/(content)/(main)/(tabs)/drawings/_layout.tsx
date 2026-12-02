@@ -4,6 +4,7 @@ import { headerScreenOptions } from '@/frontend/appShell/header';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
@@ -16,12 +17,12 @@ export default function DrawingsStackLayout() {
   return (
     <NavRouteHeaderScope destination="drawings">
       <Stack
-        screenOptions={{
+        screenOptions={withCrossTabStackOptions({
           ...headerScreenOptions,
           contentStyle: { backgroundColor },
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
-        }}
+        })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />

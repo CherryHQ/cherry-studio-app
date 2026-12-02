@@ -1,6 +1,10 @@
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
-export { mainModuleStackRouterOverride, mainTabsRouterOverride } from './mainTabsRouter';
+export {
+  mainModuleStackRouterOverride,
+  mainTabsRouterOverride,
+  withCrossTabStackOptions,
+} from './mainTabsRouter';
 export { NavCardBadge } from './NavCardBadge';
 export { NavigationShellProvider } from './NavigationShellProvider';
 export { NavIcon } from './NavIcon';

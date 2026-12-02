@@ -5,6 +5,7 @@ import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -17,13 +18,13 @@ export default function DevicesStackLayout() {
     <NavRouteHeaderScope destination="devices">
       <DesktopPairingProvider>
         <Stack
-          screenOptions={{
+          screenOptions={withCrossTabStackOptions({
             ...headerScreenOptions,
             contentStyle: { backgroundColor },
             headerStyle: getRootHeaderStyle(backgroundColor),
             headerTransparent: isLiquidGlassAvailable,
             headerTintColor: foregroundColor,
-          }}
+          })}
           UNSTABLE_router={mainModuleStackRouterOverride}
         />
       </DesktopPairingProvider>

@@ -84,6 +84,21 @@ describe('RouteHeader.android', () => {
     expect(getLeadingAction().accessibilityLabel).toBe('common.close');
   });
 
+  it('opens the sidebar when Remote Chat is the root screen', async () => {
+    mockNavigationRoutes = {
+      routeNames: ['index', 'remote'],
+      routes: [{ name: 'remote' }],
+    };
+    await renderRouteHeader(<RouteHeader title="Remote Chat" />, 'drawer', undefined, [
+      'index',
+      'remote',
+    ]);
+
+    expect(getLeadingActions().map((action) => action.testID)).toEqual([
+      'main-header-open-sidebar',
+    ]);
+  });
+
   it.each([
     { rootAction: 'drawer', sidebar: { action: 'open', setCollapsed: jest.fn() } },
     { rootAction: 'drawer', sidebar: null },
@@ -301,11 +316,14 @@ describe('RouteHeader.android', () => {
     element: ReactElement,
     rootAction: 'back' | 'close' | 'drawer' | 'none' = 'back',
     sidebar: SidebarToggle | null = { action: 'open', setCollapsed: jest.fn() },
+    rootRouteNames?: readonly string[],
   ) {
     await act(async () => {
       const tree = (
         <SidebarToggleContext value={sidebar ?? undefined}>
-          <RouteHeaderProvider rootAction={rootAction}>{element}</RouteHeaderProvider>
+          <RouteHeaderProvider rootAction={rootAction} rootRouteNames={rootRouteNames}>
+            {element}
+          </RouteHeaderProvider>
         </SidebarToggleContext>
       );
 

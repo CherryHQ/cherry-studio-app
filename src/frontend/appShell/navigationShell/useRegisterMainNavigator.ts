@@ -85,9 +85,10 @@ export function planMainNavigation(
         Array.isArray(nestedState.routeNames) &&
         nestedState.routeNames.includes('index')
       ) {
-        const { crossTabReturnKey: _ignored, ...cleanState } = nestedState as NavigationState & {
-          crossTabReturnKey?: string;
-        };
+        const { crossTabReturnEntries: _ignored, ...cleanState } =
+          nestedState as NavigationState & {
+            crossTabReturnEntries?: unknown;
+          };
         const existingIndexRoute = nestedState.routes.find((route) => route.name === 'index');
         actions.push({
           state: { ...cleanState, index: 0, routes: [existingIndexRoute ?? { name: 'index' }] },

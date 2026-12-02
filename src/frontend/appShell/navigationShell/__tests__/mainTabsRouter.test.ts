@@ -15,7 +15,11 @@ import {
   TabRouter,
 } from 'expo-router/react-navigation';
 
-import { mainModuleStackRouterOverride, mainTabsRouterOverride } from '../mainTabsRouter';
+import {
+  mainModuleStackRouterOverride,
+  mainTabsRouterOverride,
+  withCrossTabStackOptions,
+} from '../mainTabsRouter';
 
 const tabRouter = TabRouter({ backBehavior: 'history', initialRouteName: '(chat)' });
 const router = { ...tabRouter, ...mainTabsRouterOverride(tabRouter) };
@@ -26,7 +30,7 @@ type StackState = StackNavigationState<ParamListBase>;
 
 const routeNames = ['(chat)', 'agents', 'skills', 'more', 'plugins'];
 const routerOptions = { routeNames, routeGetIdList: {} };
-const chatRoute = { key: 'chat-key', name: '(chat)' };
+const chatRoute = { key: '(chat):0', name: '(chat)' };
 const moreRoute = { key: 'more-key', name: 'more' };
 const pluginsRoute = { key: 'plugins-key', name: 'plugins' };
 
@@ -98,7 +102,10 @@ function reduce(state: TabsState, action: NavigationAction): TabsState {
 function reduceModuleStack(state: StackState, action: NavigationAction) {
   return moduleStackRouter.getStateForAction(state, action, {
     routeNames: state.routeNames,
-    routeGetIdList: {},
+    routeGetIdList: {
+      '[agentId]/edit': ({ params }) =>
+        typeof params?.agentId === 'string' ? params.agentId : undefined,
+    },
   });
 }
 
@@ -116,7 +123,10 @@ const tabsEntry: RouterRegistryEntry = {
 };
 
 const tabsNode = createRouteNode('(tabs)', [
-  createRouteNode('(chat)', [createRouteNode('index')]),
+  createRouteNode(
+    '(chat)',
+    ['index', 'remote'].map((name) => createRouteNode(name)),
+  ),
   createRouteNode(
     'agents',
     ['index', 'new', '[agentId]/edit'].map((name) => createRouteNode(name)),
@@ -147,14 +157,10 @@ function pushModuleScreen(
   screen: string,
   params?: Record<string, string>,
 ): TabsState {
-  const registry = new Map([[state.key, tabsEntry]]);
-  for (const { state: stack } of state.routes) {
-    if (stack?.stale === false) registry.set(stack.key, stackEntry);
-  }
   const action = resolveNavigationDestination({
     action: { type: 'PUSH', payload: {} },
     navigationState: state,
-    registry,
+    registry: createTabsRegistry(state),
     routeNode: tabsNode,
     targetState: { routes: [{ name: tab, state: { routes: [{ name: screen, params }] } }] },
   });
@@ -168,13 +174,154 @@ function pushModuleScreen(
   return { ...state, routes };
 }
 
+function createTabsRegistry(state: TabsState) {
+  const registry = new Map([[state.key, tabsEntry]]);
+  for (const { state: stack } of state.routes) {
+    if (stack?.stale === false) registry.set(stack.key, stackEntry);
+  }
+  return registry;
+}
+
 function getModuleStack(tabs: TabsState, name: string): StackState {
   const stack = tabs.routes.find((route) => route.name === name)?.state;
   if (stack?.stale !== false) throw new Error(`Expected the ${name} stack to be mounted`);
   return stack as StackState;
 }
 
+function createSkillLibraryOverAgents() {
+  const chatStack = createModuleStack('stack-chat', 'remote');
+  const agentsStack = createModuleStack('stack-agents', '[agentId]/edit');
+  const tabs = createTabsState([
+    { ...chatRoute, state: chatStack },
+    { key: 'agents-key', name: 'agents', state: agentsStack },
+  ]);
+  return pushModuleScreen(tabs, 'skills', 'library');
+}
+
 describe('mainTabsRouterOverride', () => {
+  it.each([
+    { type: 'NAVIGATE', payload: { name: '(chat)', pop: true } },
+    TabActions.replace('(chat)'),
+  ])('clears intervening tab history on $type to chat', (action) => {
+    const state = createSkillLibraryOverAgents();
+
+    const next = reduce(state, action);
+
+    expect(next.routes[next.index]?.key).toBe(chatRoute.key);
+    expect(next.history).toEqual([{ type: 'route', key: chatRoute.key }]);
+    expect(getModuleStack(next, '(chat)')).toBe(getModuleStack(state, '(chat)'));
+    expect(getModuleStack(next, 'agents').routes).toEqual(
+      getModuleStack(state, 'agents').routes.slice(0, 1),
+    );
+    expect(getModuleStack(next, 'skills').routes.map(({ name }) => name)).toEqual(['index']);
+  });
+
+  it('dismisses outer Settings to Remote Chat and resets the intervening agents tab', () => {
+    const chatStack = createModuleStack('stack-chat', 'remote');
+    const agentsStack = createModuleStack('stack-agents', '[agentId]/edit');
+    const tabs = createTabsState([
+      { ...chatRoute, state: chatStack },
+      { key: 'agents-key', name: 'agents', state: agentsStack },
+    ]);
+    const main = createModuleStack('stack-main');
+    const mainState = {
+      ...main,
+      routeNames: ['(tabs)'],
+      routes: [{ ...main.routes[0]!, name: '(tabs)', state: tabs }],
+    };
+    const shell = createModuleStack('stack-shell', 'settings');
+    const shellState = {
+      ...shell,
+      routeNames: ['(main)', 'settings'],
+      routes: [{ ...shell.routes[0]!, name: '(main)', state: mainState }, shell.routes[1]!],
+    };
+    const registry = createTabsRegistry(tabs);
+    registry.set(shellState.key, stackEntry);
+    registry.set(mainState.key, stackEntry);
+    const remoteParams = { sessionId: 'remote-session-1' };
+    const chatTarget = {
+      name: '(chat)',
+      state: { routes: [{ name: 'remote', params: remoteParams }] },
+    };
+    const tabsTarget = { name: '(tabs)', state: { routes: [chatTarget] } };
+    const action = resolveNavigationDestination({
+      action: { type: 'NAVIGATE', payload: { pop: true } },
+      navigationState: shellState,
+      registry,
+      routeNode: createRouteNode('shell', [
+        createRouteNode('(main)', [tabsNode]),
+        createRouteNode('settings'),
+      ]),
+      targetState: { routes: [{ name: '(main)', state: { routes: [tabsTarget] } }] },
+    });
+    const result = reduceModuleStack(shellState, action);
+    if (!isActionHandled(result)) throw new Error('Expected Settings to be dismissed');
+
+    expect(result.state.routes.map(({ name }) => name)).toEqual(['(main)']);
+    const nextTabs = result.state.routes[0]?.state?.routes[0]?.state as TabsState;
+    expect(nextTabs.history).toEqual([{ type: 'route', key: chatRoute.key }]);
+    expect(getModuleStack(nextTabs, 'agents').routes).toEqual(agentsStack.routes.slice(0, 1));
+    const nextChat = getModuleStack(nextTabs, '(chat)');
+    expect(nextTabs.routes[nextTabs.index]?.key).toBe(chatRoute.key);
+    expect(nextChat.routes[nextChat.index]).toMatchObject({
+      key: chatStack.routes[1]?.key,
+      name: 'remote',
+      params: remoteParams,
+    });
+  });
+
+  it('dismisses to local chat with a single index after entering Remote Chat cold', () => {
+    const chatStack = createModuleStack('stack-chat', 'remote');
+    const state = createTabsState([
+      { ...chatRoute, state: { ...chatStack, index: 0, routes: chatStack.routes.slice(1) } },
+      moreRoute,
+    ]);
+    const action = resolveNavigationDestination({
+      action: { type: 'NAVIGATE', payload: { pop: true } },
+      navigationState: state,
+      registry: createTabsRegistry(state),
+      routeNode: tabsNode,
+      targetState: { routes: [{ name: '(chat)', state: { routes: [{ name: 'index' }] } }] },
+    });
+
+    const nextChat = getModuleStack(reduce(state, action), '(chat)');
+
+    expect(nextChat.index).toBe(0);
+    expect(nextChat.routes.map(({ name }) => name)).toEqual(['index']);
+  });
+
+  it('replaces the skills library with local chat and delivers the composer handoff at index', () => {
+    const state = createSkillLibraryOverAgents();
+    const chatStack = getModuleStack(state, '(chat)');
+    const params = { agentId: 'agent-1', composerHandoff: 'handoff-1' };
+    const action = resolveNavigationDestination({
+      action: { type: 'REPLACE', payload: {} },
+      navigationState: state,
+      registry: createTabsRegistry(state),
+      routeNode: tabsNode,
+      targetState: { routes: [{ name: '(chat)', state: { routes: [{ name: 'index', params }] } }] },
+    });
+    expect(action.payload.state?.routes.map(({ name }) => name)).toEqual([
+      'index',
+      'remote',
+      'index',
+    ]);
+
+    const next = reduce(state, action);
+
+    expect(next.routes[next.index]?.key).toBe(chatRoute.key);
+    expect(next.history).toEqual([{ type: 'route', key: chatRoute.key }]);
+    expect(getModuleStack(next, '(chat)')).toMatchObject({
+      index: 0,
+      routes: [{ ...chatStack.routes[0], params }],
+    });
+    for (const name of ['agents', 'skills']) {
+      const stack = getModuleStack(next, name);
+      expect(stack.index).toBe(0);
+      expect(stack.routes.map((route) => route.name)).toEqual(['index']);
+    }
+  });
+
   it('dismisses agents to chat with the agentId and keeps the agents root mounted', () => {
     const agentsStack = createModuleStack('stack-agents', 'new');
     const agentsRoute = { key: 'agents-key', name: 'agents', state: agentsStack };
@@ -410,7 +557,9 @@ describe('mainTabsRouterOverride', () => {
       );
       const stack = getModuleStack(agents, 'agents');
       expect(stack.routes.map((route) => route.name)).toEqual(['index', 'new']);
-      expect(stack).toHaveProperty('crossTabReturnKey', stack.routes[1]?.key);
+      expect(stack).toHaveProperty('crossTabReturnEntries', [
+        { key: stack.routes[1]?.key, ownRoute: true },
+      ]);
 
       const back = CommonActions.goBack();
       expect(reduceModuleStack(stack, back)).toBe(RouterActionHandling.Unhandled);
@@ -424,7 +573,7 @@ describe('mainTabsRouterOverride', () => {
       expect(restored.index).toBe(0);
       expect(restored.routes).toEqual([root]);
       expect(restored.routes[0]).toBe(root);
-      expect(restored).not.toHaveProperty('crossTabReturnKey');
+      expect(restored).not.toHaveProperty('crossTabReturnEntries');
     },
   );
 
@@ -432,7 +581,7 @@ describe('mainTabsRouterOverride', () => {
     const agents = reduce(createChatWithAgents(), TabActions.jumpTo('agents'));
     const editor = pushModuleScreen(agents, 'agents', '[agentId]/edit', { agentId: 'agent-1' });
     const editorStack = getModuleStack(editor, 'agents');
-    const chat = reduce(editor, TabActions.replace('(chat)'));
+    const chat = reduce(editor, TabActions.jumpTo('(chat)'));
     const form = pushModuleScreen(chat, 'agents', 'new');
     const formStack = getModuleStack(form, 'agents');
     expect(formStack.index).toBe(2);
@@ -446,7 +595,51 @@ describe('mainTabsRouterOverride', () => {
     expect(restored.index).toBe(editorStack.index);
     expect(restored.routes).toEqual(editorStack.routes);
     expect(restored.routes[1]).toBe(editorStack.routes[1]);
-    expect(restored).not.toHaveProperty('crossTabReturnKey');
+    expect(restored).not.toHaveProperty('crossTabReturnEntries');
+  });
+
+  it('backs through both callers of the same getId-reused agent editor in visit order', () => {
+    const chat = createChatWithAgents();
+    const params = { agentId: 'agent-1' };
+    const firstEditor = pushModuleScreen(chat, 'agents', '[agentId]/edit', params);
+    const firstStack = getModuleStack(firstEditor, 'agents');
+    const editorKey = firstStack.routes[1]?.key;
+    const marketplace = pushModuleScreen(firstEditor, 'skills', 'index');
+    const secondEditor = pushModuleScreen(marketplace, 'agents', '[agentId]/edit', params);
+    const secondStack = getModuleStack(secondEditor, 'agents');
+
+    expect(secondStack.routes.map(({ key }) => key)).toEqual(
+      firstStack.routes.map(({ key }) => key),
+    );
+    expect(firstStack).toHaveProperty('crossTabReturnEntries', [
+      { key: editorKey, ownRoute: true },
+    ]);
+    expect(secondStack).toHaveProperty('crossTabReturnEntries', [
+      { key: editorKey, ownRoute: true },
+      { key: editorKey, ownRoute: false },
+    ]);
+
+    const back = CommonActions.goBack();
+    expect(reduceModuleStack(secondStack, back)).toBe(RouterActionHandling.Unhandled);
+    const backToMarketplace = reduce(secondEditor, back);
+    expect(backToMarketplace.routes[backToMarketplace.index]?.name).toBe('skills');
+    const retained = getModuleStack(backToMarketplace, 'agents');
+    expect(retained.routes).toBe(secondStack.routes);
+    expect(retained.index).toBe(secondStack.index);
+    expect(retained).toHaveProperty('crossTabReturnEntries', [{ key: editorKey, ownRoute: true }]);
+
+    const backToEditor = reduce(backToMarketplace, back);
+    expect(backToEditor.routes[backToEditor.index]?.name).toBe('agents');
+    expect(reduceModuleStack(getModuleStack(backToEditor, 'agents'), back)).toBe(
+      RouterActionHandling.Unhandled,
+    );
+    const backToChat = reduce(backToEditor, back);
+    expect(backToChat.routes[backToChat.index]?.name).toBe('(chat)');
+    expect(getModuleStack(backToChat, 'agents')).toMatchObject({
+      index: 0,
+      routes: firstStack.routes.slice(0, 1),
+    });
+    expect(getModuleStack(backToChat, 'agents')).not.toHaveProperty('crossTabReturnEntries');
   });
 
   it.each([false, true])(
@@ -477,7 +670,9 @@ describe('mainTabsRouterOverride', () => {
 
       expect(backToLibrary.state.index).toBe(1);
       expect(backToLibrary.state.routes).toEqual([marketplaceIndex, libraryRoute]);
-      expect(backToLibrary.state).toHaveProperty('crossTabReturnKey', libraryRoute?.key);
+      expect(backToLibrary.state).toHaveProperty('crossTabReturnEntries', [
+        { key: libraryRoute?.key, ownRoute: true },
+      ]);
       expect(reduceModuleStack(backToLibrary.state, back)).toBe(RouterActionHandling.Unhandled);
 
       const routes = skill.routes.slice();
@@ -489,7 +684,7 @@ describe('mainTabsRouterOverride', () => {
       expect(restoredSkills.index).toBe(0);
       expect(restoredSkills.routes).toEqual([marketplaceIndex]);
       expect(restoredSkills.routes[0]).toBe(marketplaceIndex);
-      expect(restoredSkills).not.toHaveProperty('crossTabReturnKey');
+      expect(restoredSkills).not.toHaveProperty('crossTabReturnEntries');
 
       expect(reduceModuleStack(agentsStack, back)).toBe(RouterActionHandling.Unhandled);
       const backToMarketplace = reduce(backToAgentEdit, back);
@@ -501,7 +696,7 @@ describe('mainTabsRouterOverride', () => {
           ? getModuleStack(chat, 'agents').routes[0]
           : expect.objectContaining({ name: 'index', key: expect.stringMatching(/^index:/) }),
       ]);
-      expect(restoredAgents).not.toHaveProperty('crossTabReturnKey');
+      expect(restoredAgents).not.toHaveProperty('crossTabReturnEntries');
     },
   );
 
@@ -512,7 +707,7 @@ describe('mainTabsRouterOverride', () => {
       const marketplace = pushModuleScreen(chat, 'skills', 'index');
       const agentEdit = pushModuleScreen(marketplace, 'agents', '[agentId]/edit');
       const library = pushModuleScreen(agentEdit, 'skills', 'library');
-      expect(getModuleStack(library, 'skills')).toHaveProperty('crossTabReturnKey');
+      expect(getModuleStack(library, 'skills')).toHaveProperty('crossTabReturnEntries');
 
       const dismissed = reduce(
         { ...library, history: hasChatHistory ? library.history : library.history?.slice(1) },
@@ -525,7 +720,7 @@ describe('mainTabsRouterOverride', () => {
         const stack = getModuleStack(dismissed, tab);
         expect(stack.index).toBe(0);
         expect(stack.routes.map((route) => route.name)).toEqual(['index']);
-        expect(stack).not.toHaveProperty('crossTabReturnKey');
+        expect(stack).not.toHaveProperty('crossTabReturnEntries');
       }
       expect(getModuleStack(dismissed, 'skills').routes[0]).toBe(
         getModuleStack(marketplace, 'skills').routes[0],
@@ -538,7 +733,7 @@ describe('mainTabsRouterOverride', () => {
     (actionType) => {
       const agents = pushModuleScreen(createChatWithAgents(), 'agents', 'new');
       const stack = getModuleStack(agents, 'agents');
-      expect(stack).toHaveProperty('crossTabReturnKey');
+      expect(stack).toHaveProperty('crossTabReturnEntries');
       const action =
         actionType === 'RESET'
           ? CommonActions.reset({ ...stack, index: 0, routes: stack.routes.slice(0, 1) })
@@ -547,14 +742,14 @@ describe('mainTabsRouterOverride', () => {
       const result = reduceModuleStack(stack, { ...action, target: stack.key });
       if (!isActionHandled(result)) throw new Error(`Expected ${actionType} to be handled`);
       expect(result.state.routes).toEqual(stack.routes.slice(0, 1));
-      expect(result.state).not.toHaveProperty('crossTabReturnKey');
+      expect(result.state).not.toHaveProperty('crossTabReturnEntries');
     },
   );
 
   it('clears the cross-tab return marker on a dock replace and keeps the mounted detail', () => {
     const agents = pushModuleScreen(createChatWithAgents(), 'agents', 'new');
     const stack = getModuleStack(agents, 'agents');
-    expect(stack).toHaveProperty('crossTabReturnKey');
+    expect(stack).toHaveProperty('crossTabReturnEntries');
 
     const skills = reduce(agents, TabActions.replace('skills'));
 
@@ -562,8 +757,28 @@ describe('mainTabsRouterOverride', () => {
     const preserved = getModuleStack(skills, 'agents');
     expect(preserved.routes).toBe(stack.routes);
     expect(preserved.index).toBe(stack.index);
-    expect(preserved).not.toHaveProperty('crossTabReturnKey');
+    expect(preserved).not.toHaveProperty('crossTabReturnEntries');
     expect(isActionHandled(reduceModuleStack(preserved, CommonActions.goBack()))).toBe(true);
+  });
+
+  it('keeps the older cross-tab entry when a local POP removes the latest entry', () => {
+    const editor = pushModuleScreen(createChatWithAgents(), 'agents', '[agentId]/edit', {
+      agentId: 'agent-1',
+    });
+    const marketplace = pushModuleScreen(editor, 'skills', 'index');
+    const form = pushModuleScreen(marketplace, 'agents', 'new');
+    const stack = getModuleStack(form, 'agents');
+    const backToEditor = reduceModuleStack(stack, StackActions.pop());
+    if (!isActionHandled(backToEditor)) throw new Error('Expected to pop the form');
+
+    expect(backToEditor.state.index).toBe(1);
+    expect(backToEditor.state.routes).toEqual(stack.routes.slice(0, 2));
+    expect(backToEditor.state).toHaveProperty('crossTabReturnEntries', [
+      { key: stack.routes[1]?.key, ownRoute: true },
+    ]);
+    expect(reduceModuleStack(backToEditor.state, CommonActions.goBack())).toBe(
+      RouterActionHandling.Unhandled,
+    );
   });
 
   it.each([
@@ -585,7 +800,7 @@ describe('mainTabsRouterOverride', () => {
         name,
         state: {
           ...stack,
-          crossTabReturnKey: details[0]?.key,
+          crossTabReturnEntries: details.map(({ key }) => ({ key, ownRoute: true })),
           routes: [
             { ...root, params: name === 'skills' ? { sessionId: 'session-0' } : undefined },
             ...details,
@@ -631,7 +846,7 @@ describe('mainTabsRouterOverride', () => {
         routeKeySeq: 3,
       });
       expect(focused?.state?.routes).toEqual([{ key: root.key, name: 'index', params }]);
-      expect(focused?.state).not.toHaveProperty('crossTabReturnKey');
+      expect(focused?.state).not.toHaveProperty('crossTabReturnEntries');
       expect(nextState.history).toEqual(
         [chat, more, destination].map(({ key }) => ({ key, type: 'route' })),
       );
@@ -644,4 +859,42 @@ describe('mainTabsRouterOverride', () => {
       expect(backToMore.routes[backToMore.index]).toBe(more);
     },
   );
+});
+
+describe('withCrossTabStackOptions', () => {
+  it('disables the native swipe only on the most recent cross-tab entry', () => {
+    const stack = createModuleStack('stack-agents', '[agentId]/edit');
+    const [root, editor] = stack.routes;
+    const form = { name: 'new', key: 'new:agents-2' };
+    const editorEntry = { key: editor!.key, ownRoute: true };
+    const options = { gestureEnabled: true, headerShown: false };
+    const screenOptions = withCrossTabStackOptions(options);
+    const state = {
+      ...stack,
+      index: 2,
+      routes: [...stack.routes, form],
+      crossTabReturnEntries: [editorEntry, { key: form.key, ownRoute: true }],
+    };
+    const navigation = { getState: () => state };
+
+    expect(screenOptions({ navigation, route: form })).toEqual({
+      ...options,
+      gestureEnabled: false,
+    });
+    expect(screenOptions({ navigation, route: editor! })).toBe(options);
+    expect(screenOptions({ navigation, route: root! })).toBe(options);
+
+    const backToEditor = { ...stack, crossTabReturnEntries: [editorEntry] };
+    expect(screenOptions({ navigation: { getState: () => backToEditor }, route: editor! })).toEqual(
+      {
+        ...options,
+        gestureEnabled: false,
+      },
+    );
+    expect(screenOptions({ navigation: { getState: () => stack }, route: editor! })).toBe(options);
+    expect(screenOptions({ navigation: { getState: () => stack }, route: {} })).toBe(options);
+    expect(screenOptions({ navigation: { getState: () => undefined }, route: editor! })).toBe(
+      options,
+    );
+  });
 });

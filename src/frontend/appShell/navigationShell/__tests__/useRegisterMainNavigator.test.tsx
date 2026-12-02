@@ -241,7 +241,10 @@ describe('useRegisterMainNavigator', () => {
         stale: false,
         type: 'stack',
       };
-      const activeStack = { ...stack, crossTabReturnKey: routes.at(-1)?.key };
+      const activeStack = {
+        ...stack,
+        crossTabReturnEntries: routes.slice(-1).map(({ key }) => ({ key, ownRoute: true })),
+      };
       mockState = wrapInDrawer(
         makeMainWithTabs({
           index: 1,
@@ -295,7 +298,7 @@ describe('useRegisterMainNavigator', () => {
         ]);
         expect(result.state.routeKeySeq).toBe(stack.routeKeySeq + 1);
       }
-      expect(result.state).not.toHaveProperty('crossTabReturnKey');
+      expect(result.state).not.toHaveProperty('crossTabReturnEntries');
     },
   );
 

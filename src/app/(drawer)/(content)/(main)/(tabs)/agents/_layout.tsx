@@ -5,6 +5,7 @@ import { FormContentFrame, useIsFormContentConstrained } from '@/frontend/appShe
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
+  withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
@@ -28,13 +29,13 @@ export default function AgentsStackLayout() {
     <NavRouteHeaderScope destination="agents">
       <Stack
         screenLayout={FormContentFrame}
-        screenOptions={{
+        screenOptions={withCrossTabStackOptions({
           ...headerScreenOptions,
           contentStyle: { backgroundColor },
           // Wide-window search is a content row; the header must reserve its own space.
           headerTransparent: isLiquidGlassAvailable && !isFormContentConstrained,
           headerTintColor: foregroundColor,
-        }}
+        })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />

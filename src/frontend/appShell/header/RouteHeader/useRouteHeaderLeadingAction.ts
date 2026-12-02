@@ -12,20 +12,21 @@ import { type SidebarToggle, useSidebarToggle } from '@/frontend/appShell/sideba
 import SidebarExpandIcon from '../../icons/SidebarExpandIcon';
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import type { RouteHeaderRootAction } from './RouteHeader.types';
-import { useRouteHeaderRootAction } from './RouteHeaderProvider';
+import { useRouteHeaderRootAction, useRouteHeaderRootRouteNames } from './RouteHeaderProvider';
 import { useOpenDrawer } from './useOpenDrawer';
 
 /** Resolves child screens to back and route roots to their declared action. */
 function useRouteHeaderLeadingKind(): RouteHeaderRootAction {
   const rootAction = useRouteHeaderRootAction();
+  const rootRouteNames = useRouteHeaderRootRouteNames();
   const isStackChild = useNavigationState((state) => {
     if (state.index > 0) return true;
     const activeRouteName = state.routes?.[state.index]?.name;
     return Boolean(
       activeRouteName &&
-      activeRouteName !== 'index' &&
+      !rootRouteNames.includes(activeRouteName) &&
       Array.isArray(state.routeNames) &&
-      state.routeNames.includes('index'),
+      rootRouteNames.some((name) => state.routeNames.includes(name)),
     );
   });
 
