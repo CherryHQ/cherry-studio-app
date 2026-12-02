@@ -45,7 +45,7 @@ export function ComposerInput({
 }: ComposerInputProps) {
   const { value } = useComposerState('Composer.Input');
   const { changeText } = useComposerActions('Composer.Input');
-  const editorInput = useComposerEditorInput();
+  const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';
   const editorInset = editorInput?.style;
   const fieldStyle = editorInput && inputLayout === 'fill' ? undefined : style;
@@ -154,7 +154,7 @@ export function ComposerInput({
         cursorColor={typeof selectionTint === 'string' ? selectionTint : undefined}
         selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
         // Set once. Every later change goes through the sync effect above.
-        defaultValue={value}
+        defaultValue={value || undefined}
         // Turning `google.com` into a link as the user types would mint the one
         // entity this field is supposed to reserve for mentions.
         linkRegex={null}

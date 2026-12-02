@@ -1,4 +1,4 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState } from '@cherrystudio/ui/shell';
 import { type LayoutChangeEvent, View } from 'react-native';
 
 type RecoveryScreenProps = {

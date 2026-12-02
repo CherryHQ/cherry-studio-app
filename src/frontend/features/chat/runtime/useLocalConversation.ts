@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
-import type {
-  ConversationHistoryView,
-  ConversationMessage,
-  ConversationSnapshot,
+import {
+  type ConversationHistoryView,
+  type ConversationMessage,
+  type ConversationSnapshot,
+  usePersistedConversationReconciliation,
 } from '@/frontend/appShell/conversation';
-import { useApiClient, useBackendModule } from '@/frontend/data';
-import { useSshTarget } from '@/frontend/hooks/ssh';
-import { collectToolCitationSources, type CitationSource } from '@/frontend/utils/messageCitations';
-import type { AgentContextUsage } from '@/shared/contracts/agent';
-import type { ListAgentSessionMessagesQueryParams } from '@/shared/data/api/schemas/agentSessionMessages';
+import type { MessageListItem } from '@/frontend/components/Message';
+import { useApiClient } from '@/frontend/data';
+import type { AgentContextUsage, AgentMessagePart } from '@/shared/contracts/agent';
 
-import { mergeAgentMessageViews, toAgentMessageListItem } from './agentMessageProjection';
+import { mergeAgentMessageViews } from './agentMessageProjection';
 import { useAgentChatClient, useAgentSessionState } from './ChatProvider';
+import { createLocalCitationReader } from './localCitationReader';
 import { createLocalConversationProjector } from './localConversationView';
 import {
   type LiveSiblingViews,
@@ -26,6 +26,17 @@ import {
   useAgentMessageHistoryWindow,
 } from './useAgentMessageHistoryWindow';
 
+const EMPTY_RESOURCE_MESSAGES: readonly MessageListItem[] = [];
+
+function hasLiveResourcePart(part: AgentMessagePart) {
+  return (
+    part.type === 'file' ||
+    (part.type === 'dynamic-tool' &&
+      part.toolRef.source === 'builtin' &&
+      part.toolRef.capabilityId === 'desktop_dispatch_task')
+  );
+}
+
 /**
  * The local chat's read model: client state projected to a snapshot, the Session-keyed history
  * window, and the two merged by message id. No observation is opened here; the client subscribes
@@ -38,13 +49,12 @@ export function useLocalConversation(input: {
 }): {
   snapshot: ConversationSnapshot;
   messages: readonly ConversationMessage[];
+  liveResourceMessages: readonly MessageListItem[];
   messageWindow: ConversationHistoryView;
   contextUsages?: readonly AgentContextUsage[];
 } {
   const { sessionId, title, navigation } = input;
   const apiClient = useApiClient();
-  const ssh = useBackendModule('ssh');
-  const sshTarget = useSshTarget(sessionId);
   const { client, onSessionChanged } = useAgentChatClient();
   const state = useAgentSessionState(sessionId);
   const window = useAgentMessageHistoryWindow(sessionId, navigation, {
@@ -59,28 +69,23 @@ export function useLocalConversation(input: {
   const [owned, setOwned] = useState(() => ({
     sessionId,
     client,
-    ssh,
     projector: sessionId
-      ? createLocalConversationProjector({ client, sessionId, onSessionChanged, ssh })
+      ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined,
   }));
   let projector = owned.projector;
-  if (owned.sessionId !== sessionId || owned.client !== client || owned.ssh !== ssh) {
+  if (owned.sessionId !== sessionId || owned.client !== client) {
     projector = sessionId
-      ? createLocalConversationProjector({ client, sessionId, onSessionChanged, ssh })
+      ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined;
-    setOwned({ sessionId, client, ssh, projector });
+    setOwned({ sessionId, client, projector });
   }
   const { messages: history } = window;
-  // Live rows can arrive or settle after the history already holds them, so
-  // reconcile on live changes too, not only on history refetches.
-  useEffect(() => {
-    if (sessionId) client.reconcilePersistedMessages(sessionId, history);
-  }, [client, history, sessionId, state.liveMessages]);
+  usePersistedConversationReconciliation(client, sessionId, history, state.liveMessages);
   const snapshot = useMemo<ConversationSnapshot>(
     () =>
       projector
-        ? projector.snapshot(state, title, sshTarget)
+        ? projector.snapshot(state, title)
         : {
             title: title ?? '',
             freshness: { state: 'loading' },
@@ -88,7 +93,7 @@ export function useLocalConversation(input: {
             executions: [],
             interactions: [],
           },
-    [projector, state, title, sshTarget],
+    [projector, state, title],
   );
   const historyMessages = useMemo(
     () => (projector ? projector.history(history, state) : []),
@@ -118,54 +123,39 @@ export function useLocalConversation(input: {
     if (window.hasNewerMessages) return historyMessages;
     return branchMessages.map((message) => projector.message(message, state));
   }, [projector, branchMessages, historyMessages, state, window.hasNewerMessages]);
-  const liveMessagesRef = useRef(state.liveMessages);
-  useEffect(() => {
-    liveMessagesRef.current = state.liveMessages;
-  }, [state.liveMessages]);
-  const readCitations = useCallback<NonNullable<ConversationHistoryView['readCitations']>>(
-    async (messageId, ids, signal) => {
-      if (!sessionId) return [];
-      const missing = new Set(ids);
-      const sources: CitationSource[] = [];
-      let before = liveMessagesRef.current.some(
-        (message) => message.id === messageId && message.status === 'streaming',
-      );
-      let query: ListAgentSessionMessagesQueryParams = before
-        ? {}
-        : { aroundMessageId: messageId, aroundMode: 'exact' };
-      const visited = new Set<string>();
-      while (missing.size) {
-        const page = await apiClient.get(`/agent-sessions/${sessionId}/messages`, {
-          query: { ...query, limit: 200 },
-          signal,
-        });
-        signal.throwIfAborted();
-        for (const message of page.items) {
-          if (message.id === messageId) {
-            before = true;
-            continue;
-          }
-          if (!before) continue;
-          for (const source of collectToolCitationSources(
-            toAgentMessageListItem(message)?.data.parts ?? [],
-          ))
-            if (missing.delete(source.id)) sources.push(source);
-        }
-        if (!page.nextCursor || visited.has(page.nextCursor)) break;
-        visited.add(page.nextCursor);
-        query = { cursor: page.nextCursor, direction: 'older' };
-      }
-      return sources;
-    },
+  // The drawer follows the selected live branch even while the transcript shows an older page.
+  const liveResourceMessages = useMemo(() => {
+    if (!projector || !state.liveMessages.length) return EMPTY_RESOURCE_MESSAGES;
+    const liveIds = new Set(state.liveMessages.map(({ id }) => id));
+    const items = branchMessages
+      .filter(
+        ({ id, role, parts }) =>
+          role === 'assistant' && liveIds.has(id) && parts.some(hasLiveResourcePart),
+      )
+      .map((message) => projector.message(message, state).display);
+    return items.length ? items : EMPTY_RESOURCE_MESSAGES;
+  }, [branchMessages, projector, state]);
+  const citationReader = useMemo(
+    () => (sessionId ? createLocalCitationReader(apiClient, sessionId) : undefined),
     [apiClient, sessionId],
   );
+  const readCitations = useCallback<NonNullable<ConversationHistoryView['readCitations']>>(
+    (messageId, ids, signal) => {
+      if (!sessionId || !citationReader) return Promise.resolve([]);
+      const { liveMessages, transcriptRevision } = client.getState(sessionId);
+      return citationReader(messageId, ids, signal, liveMessages, transcriptRevision);
+    },
+    [citationReader, client, sessionId],
+  );
+  const citationRevision = state.transcriptRevision?.toString();
   const messageWindow = useMemo<ConversationHistoryView>(
-    () => ({ ...window, messages: historyMessages, readCitations }),
-    [window, historyMessages, readCitations],
+    () => ({ ...window, revision: citationRevision, messages: historyMessages, readCitations }),
+    [window, citationRevision, historyMessages, readCitations],
   );
   return {
     snapshot,
     messages,
+    liveResourceMessages,
     messageWindow,
     contextUsages: state.status === 'ready' ? state.contextUsages : undefined,
   };

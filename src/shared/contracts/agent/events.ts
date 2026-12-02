@@ -50,6 +50,8 @@ export const AgentContextUsageSchema = z.strictObject({
   estimated: z.boolean().optional(),
   /** The selected answer has an execution copy that can be compacted. */
   canCompact: z.boolean().optional(),
+  /** Compaction status of the working copy that owns this answer. */
+  contextStatus: AgentContextStatusSchema.optional(),
 });
 export type AgentContextUsage = z.infer<typeof AgentContextUsageSchema>;
 

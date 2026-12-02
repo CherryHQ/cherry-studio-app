@@ -33,7 +33,6 @@ describe('getSendErrorLabelKey', () => {
 
   test('leaves codes without composer copy to the generic send failure', () => {
     expect(getSendErrorLabelKey(protocolError('APPROVAL_NOT_FOUND'))).toBeUndefined();
-    expect(getSendErrorLabelKey(protocolError('MESSAGE_NOT_FOUND'))).toBeUndefined();
   });
 
   test('ignores errors that are not protocol errors', () => {

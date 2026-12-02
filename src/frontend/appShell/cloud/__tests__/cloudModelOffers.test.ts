@@ -9,10 +9,11 @@ const model: CloudModel = {
   context_window: 8000,
   max_output_tokens: 512,
   capabilities: [],
-  available_features: ['agent'],
+  available_features: ['chat'],
   requires_login: true,
   requires_plan: true,
   is_free: false,
+  is_default: false,
   standalone: false,
   provider: null,
   activation_required: false,
@@ -96,6 +97,31 @@ test('login, personal subscription and AMD activation are separate admission dec
   );
 });
 
+test('paid chat-only offers are visible to an entitled account in provider settings and Agent', () => {
+  const state = {
+    ...user,
+    account: {
+      ...user.account!,
+      entitlements: [
+        { plan_id: 'plus', status: 'active' as const, is_free: false, model_ids: [model.id] },
+      ],
+    },
+  };
+  expect(getCloudModelOffers(state).get(model.id)).toMatchObject({ model, reason: undefined });
+  expect(getCloudModelOffers(state, 'agent').get(model.id)?.reason).toBeUndefined();
+  expect(getCloudModelOffers(state, 'general').has(model.id)).toBe(false);
+});
+
+test.each([guest, user])(
+  'shows only translation-capable offers for general use in $phase',
+  (state) => {
+    const translatable = { ...model, id: 'translate', available_features: ['chat', 'translate'] };
+    const catalog = { ...state, models: [model, translatable] };
+    expect([...getCloudModelOffers(catalog, 'general').keys()]).toEqual([translatable.id]);
+    expect([...getCloudModelOffers(catalog).keys()]).toEqual([model.id, translatable.id]);
+  },
+);
+
 test.each([true, false])('missing plan access explains the requirement (is_free=%s)', (is_free) => {
   const state = { ...user, models: [{ ...model, is_free }] };
   const offer = getCloudModelOffers(state).get(model.id);
@@ -127,4 +153,30 @@ test('activation follows the advertised endpoint and the availability of the AMD
     isAmd: false,
     reason: 'activation_required',
   });
+});
+
+test('attaches ready AMD status only to AMD offers', () => {
+  const readyStatus = {
+    status: 'unregistered' as const,
+    action: 'register' as const,
+    activated: false,
+    registration_enabled: true,
+    environment: 'production' as const,
+  };
+  const readyOffers = getCloudModelOffers(
+    { ...user, amd: { phase: 'ready', status: readyStatus } },
+    'agent',
+  );
+  expect(readyOffers.get(amd.id)?.amdStatus).toEqual(readyStatus);
+  expect(readyOffers.get(model.id)?.amdStatus).toBeUndefined();
+
+  for (const amdState of [
+    undefined,
+    { phase: 'loading' as const },
+    { phase: 'error' as const },
+    { phase: 'unsupported' as const },
+  ]) {
+    const offers = getCloudModelOffers({ ...user, amd: amdState }, 'agent');
+    expect(offers.get(amd.id)?.amdStatus).toBeUndefined();
+  }
 });

@@ -23,7 +23,11 @@ import {
   SidebarColumnProvider,
   SidebarToggleProvider,
 } from '@/frontend/appShell/sidebar';
-import { AppSearchPanel } from '@/frontend/features/search';
+import {
+  SpeechPlaybackInsetProvider,
+  SpeechPlaybackOverlay,
+} from '@/frontend/appShell/speechPlayback';
+import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export const unstable_settings = { initialRouteName: '(content)' };
@@ -72,22 +76,25 @@ function DrawerShell() {
               <ChatDockLayoutProvider>
                 <SidebarToggleProvider>
                   <View className="flex-1 flex-row">
-                    {canDock ? <DockedSidebar searchPanel={AppSearchPanel} /> : null}
-                    <View className="min-w-0 flex-1">
-                      <Stack
-                        screenOptions={{ headerShown: false, contentStyle: { backgroundColor } }}
-                      >
-                        <Stack.Screen name="(content)" />
-                        <Stack.Screen
-                          name={NAV_ROUTE_MANIFEST.settings.stackRoute}
-                          options={
-                            isWide
-                              ? { animation: 'none', gestureEnabled: false, headerShown: false }
-                              : { gestureEnabled: true, headerShown: false }
-                          }
-                        />
-                      </Stack>
-                    </View>
+                    {canDock ? <DockedSidebar searchPanel={SidebarSearchPanel} /> : null}
+                    <SpeechPlaybackInsetProvider>
+                      <View className="min-w-0 flex-1">
+                        <Stack
+                          screenOptions={{ headerShown: false, contentStyle: { backgroundColor } }}
+                        >
+                          <Stack.Screen name="(content)" />
+                          <Stack.Screen
+                            name={NAV_ROUTE_MANIFEST.settings.stackRoute}
+                            options={
+                              isWide
+                                ? { animation: 'none', gestureEnabled: false, headerShown: false }
+                                : { gestureEnabled: true, headerShown: false }
+                            }
+                          />
+                        </Stack>
+                        <SpeechPlaybackOverlay />
+                      </View>
+                    </SpeechPlaybackInsetProvider>
                   </View>
                 </SidebarToggleProvider>
               </ChatDockLayoutProvider>

@@ -54,6 +54,76 @@ it('distinguishes completed tool arguments from a completed invocation and keeps
   });
   expect(projected.state).toBe('success');
 });
+
+it('uses inline command inputs as previews across command tools and keeps deferred or non-command inputs out', () => {
+  const baseInput = {
+    partId: 'input',
+    revision: '1',
+    kind: 'tool-input' as const,
+    state: 'completed' as const,
+  };
+  const view = projectMessage(
+    's',
+    message,
+    [
+      {
+        ...baseInput,
+        partId: 'bash-part',
+        toolName: 'bash',
+        toolCallId: 'command-bash',
+        content: { text: JSON.stringify({ command: 'printf "hi  there"\n pwd' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'pwsh-part',
+        toolName: 'pwsh',
+        toolCallId: 'command-pwsh',
+        content: { text: JSON.stringify({ command: 'Get-Location' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'exec-part',
+        toolName: 'commandExecution',
+        toolCallId: 'command-exec',
+        content: { text: JSON.stringify({ command: 'ls -la' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'read-part',
+        toolName: 'read',
+        toolCallId: 'read-1',
+        content: { text: JSON.stringify({ command: 'ignored' }) },
+      },
+      {
+        ...baseInput,
+        partId: 'deferred',
+        toolName: 'Bash',
+        toolCallId: 'command-deferred',
+        content: {
+          ref: {
+            contentId: 'c',
+            revision: '1',
+            byteLength: '4097',
+            mediaType: 'application/json',
+            sha256: '0'.repeat(64),
+          },
+        },
+      },
+    ],
+    issueResource,
+  );
+
+  expect(view.parts).toEqual([
+    expect.objectContaining({ callId: 'command-bash', preview: 'printf "hi  there" …' }),
+    expect.objectContaining({ callId: 'command-pwsh', preview: 'Get-Location' }),
+    expect.objectContaining({ callId: 'command-exec', preview: 'ls -la' }),
+    expect.objectContaining({ callId: 'read-1', input: 'opaque-resource' }),
+    expect.objectContaining({ callId: 'command-deferred', input: 'opaque-resource' }),
+  ]);
+  expect(view.parts[3]).not.toHaveProperty('preview');
+  expect(view.parts[4]).not.toHaveProperty('preview');
+});
+
 it('exposes desktop data-file parts as metadata without claiming downloadable bytes', () => {
   const projected = projectMessage(
     's',

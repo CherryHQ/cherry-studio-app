@@ -1,9 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/components';
-import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { UuRemoteTarget, UuRemoteWindowMode } from '@/shared/contracts/uuRemote';
 
 import { useUuRemoteFeedback } from './useUuRemoteFeedback';
@@ -13,31 +13,22 @@ export function useUuRemoteAction(prepare?: (signal: AbortSignal) => Promise<boo
   const { alert } = useAlert();
   const { t } = useTranslation();
   const showError = useUuRemoteFeedback();
-  const opening = useRef<AbortController | null>(null);
-  const [isOpening, setIsOpening] = useState(false);
-
-  useEffect(() => () => opening.current?.abort(), []);
+  const { isRunning: isOpening, run: runAction } = useAsyncAction();
 
   function reportError(error: unknown, target?: UuRemoteTarget) {
     showError(error, target ? () => open(target, 'fullscreen') : undefined);
   }
 
   async function run(target: UuRemoteTarget, operation: () => Promise<unknown>) {
-    if (opening.current) return;
-    const controller = new AbortController();
-    opening.current = controller;
-    setIsOpening(true);
-    try {
-      if (prepare && !(await prepare(controller.signal))) return;
-      if (controller.signal.aborted) return;
+    const outcome = await runAction(async ({ signal }) => {
+      if (prepare && !(await prepare(signal))) return;
+      if (signal.aborted) return;
       await KeyboardController.dismiss();
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       await operation();
-    } catch (error) {
-      if (!controller.signal.aborted) reportError(error, target);
-    } finally {
-      opening.current = null;
-      if (!controller.signal.aborted) setIsOpening(false);
+    });
+    if (outcome.status === 'failed') {
+      reportError(outcome.error, target);
     }
   }
 

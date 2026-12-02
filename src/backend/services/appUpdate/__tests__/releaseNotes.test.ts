@@ -4,7 +4,9 @@ import { normalizeReleaseNotes, readReleaseNotes } from '../releaseNotes';
 
 const mockRequest = jest.fn();
 jest.mock('@/backend/services/http', () => ({
-  createHttpClient: () => ({ request: (request: unknown) => mockRequest(request) }),
+  createHttpClient: ({ baseUrl }: { baseUrl: string }) => ({
+    request: (request: unknown) => mockRequest(baseUrl, request),
+  }),
 }));
 
 const apk: ApkUpdateRelease = {
@@ -27,6 +29,11 @@ const domestic: AppUpdateRelease = {
   latestVersion: apk.latestVersion,
   notes: apk.notes,
   notesSource: 'gitcode',
+};
+const githubDomestic: AppUpdateRelease = {
+  ...domestic,
+  notes: '## Fixes\n\n- One',
+  notesSource: 'github',
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -67,12 +74,28 @@ test('notes language stays independent from an overseas APK source', async () =>
   await expect(readReleaseNotes(globalApk, 'zh-CN')).resolves.toBe('中文说明');
 });
 
+test('Chinese interfaces read same-tag GitCode notes for a GitHub-backed OPPO release', async () => {
+  mockRequest.mockResolvedValue({ data: { body: '# 更新日志\n\n## 修复\n\n- 一项' } });
+
+  await expect(readReleaseNotes(githubDomestic, 'zh-CN')).resolves.toBe('## 修复\n\n- 一项');
+  expect(mockRequest).toHaveBeenCalledWith(
+    'https://api.gitcode.com/api/v5',
+    expect.objectContaining({ path: '/repos/CherryHQ/cherry-studio-app/releases/tags/v1.10.0' }),
+  );
+});
+
+test('non-Chinese interfaces keep the GitHub notes for an OPPO release', async () => {
+  await expect(readReleaseNotes(githubDomestic, 'en-US')).resolves.toBe(githubDomestic.notes);
+  expect(mockRequest).not.toHaveBeenCalled();
+});
+
 test.each([apk, domestic])(
   'other interfaces read the same-tag English notes for $channel',
   async (release) => {
     mockRequest.mockResolvedValue({ data: { body: '# Title\n\n## Fixes\n\n- One' } });
     await expect(readReleaseNotes(release, 'en-US')).resolves.toBe('## Fixes\n\n- One');
     expect(mockRequest).toHaveBeenCalledWith(
+      'https://api.github.com',
       expect.objectContaining({ path: '/repos/CherryHQ/cherry-studio-app/releases/tags/v1.10.0' }),
     );
   },
@@ -98,7 +121,8 @@ test.each<AppUpdateRelease>([
     storeUrl: 'https://apps.apple.com/us/app/id1',
   },
   { ...domestic, store: 'honor', notesSource: 'store', notes: 'Vendor notes' },
-])('store release $id uses its own notes without a GitHub request', async (store) => {
+])('store release $id uses its own notes in either language', async (store) => {
   await expect(readReleaseNotes(store, 'en-US')).resolves.toBe(store.notes);
+  await expect(readReleaseNotes(store, 'zh-CN')).resolves.toBe(store.notes);
   expect(mockRequest).not.toHaveBeenCalled();
 });

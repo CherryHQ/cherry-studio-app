@@ -2,6 +2,7 @@ import {
   type InfiniteData,
   keepPreviousData,
   type QueryClient,
+  type UseQueryOptions,
   useQueryClient,
   useInfiniteQuery as useTanStackInfiniteQuery,
   useMutation as useTanStackMutation,
@@ -64,7 +65,7 @@ type RefreshOption<TPath extends ApiPath, TMethod extends MutationMethod> =
 function callerQueryOverrides(options?: {
   gcTime?: number;
   refetchOnMount?: boolean | 'always';
-  retry?: boolean | number;
+  retry?: UseQueryOptions['retry'];
   staleTime?: number;
 }) {
   return {
@@ -82,6 +83,8 @@ export function useQuery<TPath extends ApiPath>(
     /** Keep the previous key's data on screen while the new key loads. */
     keepPreviousData?: boolean;
     query?: QueryParamsForPath<TPath, 'GET'>;
+    /** Group a related read under the same invalidation path. */
+    queryKey?: DataApiQueryKey;
     /**
      * Poll while mounted. A function form receives the latest data and returns
      * the next delay, or `false` to stop (e.g. once a job reaches a terminal
@@ -90,7 +93,7 @@ export function useQuery<TPath extends ApiPath>(
     refetchInterval?:
       | number
       | ((data: ResponseForPath<TPath, 'GET'> | undefined) => number | false);
-    retry?: boolean | number;
+    retry?: UseQueryOptions['retry'];
     staleTime?: number;
   },
 ) {
@@ -109,7 +112,7 @@ export function useQuery<TPath extends ApiPath>(
       dataApi.get(resolvedPath as ConcreteApiPaths, {
         query: query as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
       }) as Promise<ResponseForPath<TPath, 'GET'>>,
-    queryKey: buildQueryKey(resolvedPath, query),
+    queryKey: options?.queryKey ?? buildQueryKey(resolvedPath, query),
     ...(refetchInterval === undefined
       ? {}
       : {
@@ -131,36 +134,6 @@ export function useQuery<TPath extends ApiPath>(
     isRefreshing: result.isFetching && !result.isLoading,
     refetch: result.refetch,
   };
-}
-
-export function usePrefetch() {
-  const dataApi = useApiClient();
-  const queryClient = useQueryClient();
-
-  return useCallback(
-    <TPath extends ApiPath>(
-      path: TPath,
-      options?: ParamsOption<TPath, 'GET'> & {
-        query?: QueryParamsForPath<TPath, 'GET'>;
-        staleTime?: number;
-      },
-    ) => {
-      const resolvedPath = resolveTemplate(
-        path,
-        options?.params as Record<string, string | number> | undefined,
-      );
-      const query = options?.query;
-      return queryClient.prefetchQuery({
-        queryFn: () =>
-          dataApi.get(resolvedPath as ConcreteApiPaths, {
-            query: query as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-          }) as Promise<ResponseForPath<TPath, 'GET'>>,
-        queryKey: buildQueryKey(resolvedPath, query),
-        staleTime: options?.staleTime,
-      });
-    },
-    [dataApi, queryClient],
-  );
 }
 
 export function useMutation<

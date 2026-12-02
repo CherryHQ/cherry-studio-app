@@ -1,9 +1,9 @@
 export { DeviceConnectionDetailScreen } from './DeviceConnectionDetailScreen';
 export { DeviceConnectionScannerScreen } from './DeviceConnectionScannerScreen';
 export { DeviceConnectionsScreen } from './DeviceConnectionsScreen';
-export { DesktopPairingProvider } from './DesktopPairingProvider';
+export { DesktopPairingProvider } from '@/frontend/appShell/devicePairing';
 export { DeviceConnectionPairingScreen } from './DeviceConnectionPairingScreen';
-export { useDesktopPairingInput } from './DesktopPairingProvider';
+export { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 export { useDesktopPairing } from './useDesktopPairing';
 export { usePairingInvitationInput } from './usePairingInvitationInput';
 export { useScannerPermissions } from './useScannerPermissions';

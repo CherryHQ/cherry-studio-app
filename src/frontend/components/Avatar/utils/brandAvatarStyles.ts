@@ -1,4 +1,7 @@
-import { type IconSource, resolveProviderIcon } from '@cherrystudio/ui/icons';
+import type { IconSource } from '@cherrystudio/ui/icons';
+import { GENERAL_ICONS } from '@cherrystudio/ui/icons/general';
+import { MODEL_ICONS } from '@cherrystudio/ui/icons/models';
+import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 
 export interface BrandAvatarDisplayConfig {
   scale: number;
@@ -11,59 +14,62 @@ const PROVIDER_BRAND_ICON_SCALE = 0.8125;
 // Keep a square mark inside the circle, including its corner details.
 const CIRCULAR_PROVIDER_BRAND_ICON_SCALE = 0.7;
 
+const FULL_FRAME_PROVIDER_IDS = [
+  '3min-top',
+  'abacus',
+  'aihubmix',
+  'aionlabs',
+  'anthropic',
+  'aws-bedrock',
+  'cherryin',
+  'coze',
+  'felo',
+  'groq',
+  'higress',
+  'lmstudio',
+  'mcpso',
+  'minimax-agent',
+  'netease-youdao',
+  'paddleocr',
+  'radeon-cloud',
+  'tesseract-js',
+  'zero-one',
+] as const;
+
+let fullFrameProviderIcons: Set<IconSource> | undefined;
+let providerCanvasScales: Map<IconSource, number> | undefined;
+
 // Key by the resolved asset pair: aliases and model-to-provider fallbacks must
 // use the layout of the image actually displayed, not the configured provider.
-const FULL_FRAME_PROVIDER_ICONS = new Set(
-  [
-    '3min-top',
-    'abacus',
-    'aihubmix',
-    'aionlabs',
-    'anthropic',
-    'aws-bedrock',
-    'cherryin',
-    'coze',
-    'felo',
-    'groq',
-    'higress',
-    'lmstudio',
-    'mcpso',
-    'minimax-agent',
-    'netease-youdao',
-    'paddleocr',
-    'radeon-cloud',
-    'tesseract-js',
-    'zero-one',
-  ].flatMap((id) => {
-    const icon = resolveProviderIcon(id);
-    return icon ? [icon] : [];
-  }),
-);
+function getFullFrameProviderIcons(): Set<IconSource> {
+  if (!fullFrameProviderIcons) {
+    fullFrameProviderIcons = new Set(FULL_FRAME_PROVIDER_IDS.map((id) => PROVIDER_ICONS[id]));
+  }
+  return fullFrameProviderIcons;
+}
 
 // These provider fallbacks use untrimmed general/model canvases. Compensate
 // their existing 72px canvas at display time without changing the image files.
-const PROVIDER_CANVAS_SCALES = new Map<IconSource, number>(
-  (
-    [
-      ['opencode', 72 / 46],
-      ['mimo', 72 / 48],
-    ] as const
-  ).flatMap(([id, scale]) => {
-    const icon = resolveProviderIcon(id);
-    return icon ? [[icon, scale] as const] : [];
-  }),
-);
+function getProviderCanvasScales(): Map<IconSource, number> {
+  if (!providerCanvasScales) {
+    providerCanvasScales = new Map<IconSource, number>([
+      [GENERAL_ICONS['open-code'], 72 / 46],
+      [MODEL_ICONS.mimo, 72 / 48],
+    ]);
+  }
+  return providerCanvasScales;
+}
 
 export function getBrandAvatarIconDisplayConfig(
   icon: IconSource,
   shape: 'circle' | 'rounded' = 'rounded',
 ): BrandAvatarDisplayConfig {
-  if (FULL_FRAME_PROVIDER_ICONS.has(icon)) {
+  if (getFullFrameProviderIcons().has(icon)) {
     return { scale: 1 };
   }
 
   const inset = shape === 'circle' ? CIRCULAR_PROVIDER_BRAND_ICON_SCALE : PROVIDER_BRAND_ICON_SCALE;
-  return { scale: inset * (PROVIDER_CANVAS_SCALES.get(icon) ?? 1) };
+  return { scale: inset * (getProviderCanvasScales().get(icon) ?? 1) };
 }
 
 export function getBrandAvatarFallback(label: string) {

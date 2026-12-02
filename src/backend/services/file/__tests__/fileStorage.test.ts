@@ -433,6 +433,31 @@ describe('fileStorage', () => {
     expect(onFileChange).toHaveBeenCalledTimes(1);
   });
 
+  test('forwards saveToLibrary: false and skips library invalidation for conversation-only bytes', async () => {
+    const entries = createEntryStore();
+    const bytes = Uint8Array.from([1, 2, 3]);
+
+    const entry = await createInternalEntry(entries, {
+      data: bytes,
+      mediaType: 'image/png',
+      name: 'chart.png',
+      provenance: 'imported',
+      saveToLibrary: false,
+      source: 'bytes',
+    });
+
+    expect(entries.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: 'chart.png',
+        mediaType: 'image/png',
+        provenance: 'imported',
+        saveToLibrary: false,
+      }),
+      undefined,
+    );
+    expect(onFileChange).toHaveBeenCalledWith([`/files/entries/${entry.id}`]);
+  });
+
   test('rejects a text filename that escapes the managed directory', async () => {
     await expect(
       createInternalEntry(createEntryStore(), {

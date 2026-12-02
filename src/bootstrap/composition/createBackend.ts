@@ -3,6 +3,7 @@ import { createMMKV } from 'react-native-mmkv';
 
 import { createDiagnosticAgent } from '@/backend/ai/agent/diagnostics';
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
+import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
 import { checkChatModel } from '@/backend/ai/agent/modelCheck';
 import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runtime';
 import {
@@ -104,8 +105,12 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
+import { createDeferredProviderAccountAdapter } from './createDeferredProviderAccountAdapter';
+import { createLazyServicePort } from './createLazyServicePort';
+
 export type BackendComposition = {
   backend: Backend;
+  resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
   hasPendingSkillStorageWork(): boolean;
   hasPendingDeepseekImport(): boolean;
@@ -126,6 +131,21 @@ export type BackendComposition = {
     systemModelSupport: SystemModelSupportFilter;
   };
 };
+
+function createLazyMmkv(id: string) {
+  let instance: ReturnType<typeof createMMKV> | undefined;
+  const open = () => {
+    if (!instance) instance = createMMKV({ id });
+    return instance;
+  };
+  return {
+    getAllKeys: () => open().getAllKeys(),
+    getBoolean: (key: string) => open().getBoolean(key),
+    getString: (key: string) => open().getString(key),
+    remove: (key: string) => open().remove(key),
+    set: (key: string, value: boolean | string | number | ArrayBuffer) => open().set(key, value),
+  };
+}
 
 export function createBackend(
   services: BackendServices,
@@ -155,11 +175,19 @@ export function createBackend(
 ): BackendComposition {
   const { dbService } = infrastructure;
   const deepseekImport = new DeepseekImportRuntime(dbService, services.preference);
+  const runtimeAccounts = createDeferredProviderAccountAdapter(
+    () => infrastructure.languageServing.providerAccounts,
+  );
   infrastructure.providerAccounts.configure(
     new ProviderAccountService(dbService),
     [cherryInAccountDefinition],
-    infrastructure.languageServing.providerAccounts,
+    runtimeAccounts.port,
   );
+  const getLanguageServing = () => {
+    // Model work can use saved OAuth credentials before the account UI is opened.
+    runtimeAccounts.prepare();
+    return infrastructure.languageServing;
+  };
   // Capture this host's database; late work never resolves a replacement host.
   const exportFiles = new FileEntryService(dbService);
   infrastructure.remoteAgent.configure({
@@ -167,16 +195,13 @@ export function createBackend(
     files: services.fileContent,
     background: infrastructure.remoteBackground,
     journal: new RemoteAgentCommandJournal(
-      createMMKV({ id: profileScopedName('cherry-remote-agent-commands') }),
+      createLazyMmkv(profileScopedName('cherry-remote-agent-commands')),
     ),
   });
-  infrastructure.documentExport.configure(createDocumentExportDependencies(exportFiles));
   const desktopStore = new DesktopConnectionService(dbService, (provider) =>
     infrastructure.providerAccounts.getCapabilities(provider),
   );
-  const connectionIntents = createMMKV({
-    id: profileScopedName('cherry-desktop-connection-intents'),
-  });
+  const connectionIntents = createLazyMmkv(profileScopedName('cherry-desktop-connection-intents'));
   infrastructure.desktopConnectionManager.configure(desktopStore, {
     isDisconnected: (id) => connectionIntents.getBoolean(id) ?? false,
     setDisconnected: (id, disconnected) => {
@@ -184,14 +209,12 @@ export function createBackend(
       else connectionIntents.remove(id);
     },
   });
-  infrastructure.desktopConnections.configure(
-    desktopStore,
-    () => infrastructure.providerRegistryUpdater.ensureReady(),
-    infrastructure.desktopConnectionManager,
-  );
-  const { filterModelsSupportedBySystem, isModelSupportedBySystem } = createSystemModelSupport(
-    infrastructure.languageServing,
-  );
+  let desktopConnections: DesktopConnectionRuntime | undefined;
+  let documentExport: DocumentExportRuntime | undefined;
+  const { filterModelsSupportedBySystem, isModelSupportedBySystem } = createSystemModelSupport({
+    supportsLanguageModel: (provider, model) =>
+      infrastructure.languageServing.supportsLanguageModel(provider, model),
+  });
   const systemModelSupport: SystemModelSupportFilter = {
     filter: async (candidateModels) =>
       filterModelsSupportedBySystem(candidateModels, await services.provider.list()),
@@ -200,7 +223,7 @@ export function createBackend(
     ai: {
       listModels: async (input) => {
         const provider = await services.provider.getByProviderId(input.providerId);
-        const models = await infrastructure.languageServing.listAuthenticatedModels?.(
+        const models = await getLanguageServing().listAuthenticatedModels?.(
           provider,
           input.requestOptions.signal,
         );
@@ -211,7 +234,7 @@ export function createBackend(
       infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
       (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
     checkChatModel: (model, options) =>
-      checkChatModel(infrastructure.languageServing, model, {
+      checkChatModel(getLanguageServing(), model, {
         ...options,
         onUsage: async (report, requestId) => {
           try {
@@ -250,7 +273,9 @@ export function createBackend(
     },
   });
   const diagnostics = createDiagnosticsModule({
-    bundle: infrastructure.diagnostics,
+    get bundle() {
+      return infrastructure.diagnostics;
+    },
     resolveConnection: resolveProviderConnection,
     resolveServiceUrl: resolveProviderServiceUrl,
     model: services.model,
@@ -282,7 +307,10 @@ export function createBackend(
       };
     },
     agent: createDiagnosticAgent({
-      runtime: infrastructure.languageServing,
+      runtime: {
+        preflightModel: (model) => infrastructure.languageServing.preflightModel(model),
+        open: () => getLanguageServing().open(),
+      },
       onUsage: async (report) => {
         try {
           await services.aiUsageRecord.recordInvocation({
@@ -297,7 +325,9 @@ export function createBackend(
     }),
   });
   const paintings = createPaintingsModule({
-    scopes: infrastructure.resourceScopes,
+    get scopes() {
+      return infrastructure.resourceScopes;
+    },
     db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
     files: services.fileContent,
     jobs: {
@@ -313,7 +343,10 @@ export function createBackend(
     getModel: (id) => services.model.getById(id),
   });
   const mcpServerMutations = createMcpServerMutations({
-    runtime: services.mcpRuntime,
+    runtime: {
+      invalidateServer: (...args) => services.mcpRuntime.invalidateServer(...args),
+      forgetOAuthAuthorization: (id) => services.mcpRuntime.forgetOAuthAuthorization(id),
+    },
     servers: services.mcpServer,
   });
   const providers = createProvidersModule({
@@ -410,7 +443,6 @@ export function createBackend(
       ),
   });
 
-  services.agent.configureSkills(skills);
   const appLanguage = (preference: string | null) =>
     resolveAppLanguage(
       preference,
@@ -433,7 +465,18 @@ export function createBackend(
       ),
   });
 
-  infrastructure.agentHostDependencies.configureVoice(voice.module);
+  let configuredAgent: MobileAgentHost | undefined;
+  const resolveAgent = () => {
+    if (configuredAgent) return configuredAgent;
+    getLanguageServing();
+    const agent = services.agent;
+    agent.configureSkills(skills);
+    infrastructure.agentHostDependencies.configureVoice(voice.module);
+    return (configuredAgent = agent);
+  };
+  // The conversation provider captures this port during render.
+  const agent = createLazyServicePort<Backend['agent']>(resolveAgent);
+  let plugins: Backend['plugins'] | undefined;
 
   const appUpdate = createAppUpdateModule({
     getRegion: () => infrastructure.region.getRegion(),
@@ -450,6 +493,7 @@ export function createBackend(
   });
 
   return {
+    resolveAgent,
     disposeVoice: voice.dispose,
     disposeAppUpdate: appUpdate.dispose,
     disposeAgentTemplates: agentTemplates.dispose,
@@ -474,21 +518,47 @@ export function createBackend(
     },
     backend: {
       account: infrastructure.account,
-      teamAgent: infrastructure.teamAgent,
-      cloud: infrastructure.cloud,
+      get teamAgent() {
+        return infrastructure.teamAgent;
+      },
+      get cloud() {
+        return infrastructure.cloud;
+      },
       appUpdate,
-      backgroundExecution: infrastructure.backgroundExecution,
+      get backgroundExecution() {
+        return infrastructure.backgroundExecution;
+      },
       backup: infrastructure.backup,
       deepseekImport,
       systemEntry: systemEntry.module,
-      agent: services.agent,
+      agent,
       agentTemplates,
       remoteAgent: infrastructure.remoteAgent,
-      desktopConnections: infrastructure.desktopConnections,
+      get desktopConnections() {
+        if (!desktopConnections) {
+          const runtime = infrastructure.desktopConnections;
+          runtime.configure(
+            desktopStore,
+            (options) => infrastructure.providerRegistryUpdater.ensureReady(options),
+            infrastructure.desktopConnectionManager,
+          );
+          desktopConnections = runtime;
+        }
+        return desktopConnections;
+      },
       uuRemote: uuRemote.module,
-      ssh: infrastructure.ssh,
+      get ssh() {
+        return infrastructure.ssh;
+      },
       diagnostics: diagnostics.module,
-      documentExport: infrastructure.documentExport,
+      get documentExport() {
+        if (!documentExport) {
+          const runtime = infrastructure.documentExport;
+          runtime.configure(createDocumentExportDependencies(exportFiles));
+          documentExport = runtime;
+        }
+        return documentExport;
+      },
       file: {
         observeFileOcr: services.fileContent.observeFileOcr,
         createInternalEntry: services.fileContent.createInternalEntry,
@@ -502,18 +572,26 @@ export function createBackend(
         getUri: services.fileContent.getUri,
         resolveUris: services.fileContent.resolveUris,
       },
-      mcp: services.mcpRuntime,
+      get mcp() {
+        return services.mcpRuntime;
+      },
       models,
       paintings,
       permissions: services.devicePermissions,
-      plugins: createPluginsModule(services.mcpRuntime, services.mcpRuntime.pluginAuthorizations),
+      get plugins() {
+        if (!plugins) {
+          const runtime = services.mcpRuntime;
+          plugins = createPluginsModule(runtime, runtime.pluginAuthorizations);
+        }
+        return plugins;
+      },
       profile,
       providers,
       skills,
       translation: createTranslationModule({
         ai: {
           generateText: (request, options) =>
-            infrastructure.languageServing.generateText(request, {
+            getLanguageServing().generateText(request, {
               ...options,
               onUsage: async (report) => {
                 try {
@@ -530,11 +608,17 @@ export function createBackend(
               },
             }),
         },
+        cloud: {
+          getState: () => infrastructure.cloud.getState(),
+          refresh: (mode) => infrastructure.cloud.refresh(mode),
+        },
         preference: services.preference,
         models: services.model,
-        screenAwake: infrastructure.screenAwake,
+        screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
       }),
-      webSearch: services.webSearch,
+      get webSearch() {
+        return services.webSearch;
+      },
       voice: voice.module,
     },
     dataApiDependencies: {

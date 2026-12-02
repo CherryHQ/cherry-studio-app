@@ -1,11 +1,14 @@
 import { randomUUID } from 'expo-crypto';
 
+import { raceAbort } from '@/backend/utils/raceAbort';
 import { PluginError, type PluginAuthorizationState } from '@/shared/contracts/plugins';
 import type { PluginConnectionStatus } from '@/shared/data/types/plugin';
 
-import type {
-  PluginAuthorizationRuntime,
-  PluginAuthorizationStore,
+import {
+  createPluginAuthorizationLifetime,
+  isPluginAuthorizationAbort,
+  type PluginAuthorizationRuntime,
+  type PluginAuthorizationStore,
 } from '../../authorization/pluginAuthorization';
 import type { PluginCredential } from '../../authorization/pluginCredential';
 import { withoutPluginDiagnostics, type RecordPluginOperation } from '../../pluginDiagnostics';
@@ -17,6 +20,8 @@ import {
 } from './feishuCredentials';
 import { feishuOauth } from './feishuOauth';
 import { getFeishuToolPolicy } from './feishuTools';
+
+const cancelled = () => new PluginError('cancelled', 'Feishu authorization cancelled.');
 
 type AuthorizationState = {
   application?: FeishuApplication;
@@ -33,9 +38,7 @@ type AuthorizationState = {
 /** One method runtime owns in-memory attempts and shared renewal. Restart interrupted flows. */
 export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
   private operations: Promise<unknown> = Promise.resolve();
-  private readonly lifetime = new AbortController();
-  private attempt = new AbortController();
-  private renewal = new AbortController();
+  private readonly lifecycle = createPluginAuthorizationLifetime();
   private readonly resolutions = new Map<string, Promise<PluginCredential>>();
   private state: AuthorizationState | undefined;
 
@@ -48,18 +51,11 @@ export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
     const result = this.operations
       .catch(() => {})
       .then(() => {
-        this.lifetime.signal.throwIfAborted();
+        this.lifecycle.signal.throwIfAborted();
         return operation();
       })
       .catch((error: unknown) => {
-        if (
-          this.lifetime.signal.aborted ||
-          // Native abort reasons can come from another realm and fail instanceof Error.
-          (typeof error === 'object' &&
-            error !== null &&
-            'name' in error &&
-            error.name === 'AbortError')
-        )
+        if (this.lifecycle.signal.aborted || isPluginAuthorizationAbort(error))
           throw new PluginError('cancelled', 'Feishu authorization cancelled.');
         throw error;
       });
@@ -231,11 +227,10 @@ export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
     authorizationId: string,
     callerSignal?: AbortSignal,
   ): Promise<PluginCredential> {
-    if (callerSignal?.aborted)
-      return Promise.reject(new PluginError('cancelled', 'Feishu authorization cancelled.'));
+    if (callerSignal?.aborted) return Promise.reject(cancelled());
     const shared = this.resolutions.get(authorizationId);
-    if (shared) return callerSignal ? waitForCaller(shared, callerSignal) : shared;
-    const signal = this.renewal.signal;
+    if (shared) return callerSignal ? raceAbort(shared, callerSignal, cancelled) : shared;
+    const signal = this.lifecycle.renewalSignal;
     const operation = this.serialize(async () => {
       signal.throwIfAborted();
       const current = await this.store.getGrant(authorizationId);
@@ -276,11 +271,11 @@ export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
           this.resolutions.delete(authorizationId);
       })
       .catch(() => {});
-    return callerSignal ? waitForCaller(operation, callerSignal) : operation;
+    return callerSignal ? raceAbort(operation, callerSignal, cancelled) : operation;
   }
 
   get attemptSignal() {
-    return this.attempt.signal;
+    return this.lifecycle.attemptSignal;
   }
 
   async describeConnection(authorizationId: string): Promise<PluginConnectionStatus> {
@@ -352,43 +347,19 @@ export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
     });
   }
 
-  /** stop() aborts the current attempt and renewal; generations replaced afterwards start aborted. */
-  private nextGeneration() {
-    const controller = new AbortController();
-    if (this.lifetime.signal.aborted) controller.abort(this.lifetime.signal.reason);
-    return controller;
-  }
-
   interrupt() {
-    this.attempt.abort();
-    this.attempt = this.nextGeneration();
+    this.lifecycle.interruptAttempt();
   }
 
   invalidateGrant() {
-    this.renewal.abort();
-    this.renewal = this.nextGeneration();
+    this.lifecycle.interruptRenewal();
     this.resolutions.clear();
   }
 
   async stop() {
-    this.attempt.abort();
-    this.renewal.abort();
-    this.lifetime.abort();
+    this.lifecycle.stop();
     await this.operations.catch(() => {});
     this.state = undefined;
     this.resolutions.clear();
   }
-}
-
-/** Cancellation releases this waiter immediately and consumes the shared operation's late result. */
-function waitForCaller<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(new PluginError('cancelled', 'Feishu authorization cancelled.'));
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }

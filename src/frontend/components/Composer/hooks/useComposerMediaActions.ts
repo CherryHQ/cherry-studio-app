@@ -1,4 +1,9 @@
-import * as ImagePicker from 'expo-image-picker';
+// Named imports stay lazy, so the picker's native module resolves on first use, not with the composer.
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from 'expo-image-picker';
 import { useCallback } from 'react';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
@@ -21,7 +26,7 @@ export function useComposerMediaActions() {
         return;
       }
 
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+      const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
 
       if (result.canceled) {
         return;
@@ -32,12 +37,11 @@ export function useComposerMediaActions() {
   }, [addAttachments, requestCameraAccess, runInputReplacement]);
   const openPhotoLibrary = useCallback(async () => {
     await runInputReplacement(async () => {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const result = await launchImageLibraryAsync({
         allowsMultipleSelection: true,
         mediaTypes: ['images'],
         orderedSelection: true,
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+        preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
         quality: 1,
       });
 

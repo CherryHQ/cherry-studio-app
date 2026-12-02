@@ -16,15 +16,19 @@ import type {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
+  isStorageOutOfMemoryError,
   laneKey,
   type RuntimeConversationEvent,
   type RuntimeConversationSnapshot,
   type RuntimeContextUsage,
   type RuntimeLane,
+  type RuntimePendingApproval,
+  type RuntimePendingQuestion,
 } from '../durableTypes';
 import type { RuntimeToolProgress } from '../types';
 import { projectPiTurn, readPiSubmission } from './piDurableProjection';
-import type { PiDurableRuntime } from './PiDurableRuntime';
+import { canonicalJson, type PiDurableRuntime } from './PiDurableRuntime';
+import { hasLiveTool, PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { hasResponseContent } from './piStreamEvents';
 
 type InputView = {
@@ -32,12 +36,21 @@ type InputView = {
   metadata: JsonObject | undefined;
   terminalEntries?: readonly EntryRecord[];
 };
+type TrackedApproval = RuntimePendingApproval & { taskId: number };
+type TrackedQuestion = RuntimePendingQuestion & { taskId: number };
 const logger = loggerService.withContext('PiDurableObserver');
 
 /** A disposable presentation mount. Cherry owns settled history; Pi supplies current execution. */
 export class PiDurableObserver {
   private stream: WatchHandle<ConversationView> | undefined;
   private unsubscribeSubmissions: (() => void) | undefined;
+  private unsubscribeInteractions: (() => void) | undefined;
+  private interactionsDirty = true;
+  private approvals: readonly TrackedApproval[] = [];
+  private questions: readonly TrackedQuestion[] = [];
+  private pendingApprovals: RuntimePendingApproval[] = [];
+  private pendingQuestion: RuntimePendingQuestion | null = null;
+  private readonly approvalIds = new Map<string, string>();
   private view: ConversationView | undefined;
   private processing: Promise<void> = Promise.resolve();
   private ready = false;
@@ -49,6 +62,13 @@ export class PiDurableObserver {
   private readonly settled = new Set<SubmissionId>();
   private newest: EntryId | undefined;
   private contextInput: { entry: EntryId; messageId: string } | undefined;
+  private usageEstimate:
+    | {
+        conversationId: ConversationView['conversation']['id'];
+        through: EntryId;
+        value: Pick<RuntimeContextUsage, 'tokens' | 'estimated'>;
+      }
+    | undefined;
   private contextUsage: RuntimeContextUsage | null = null;
   private live: Readonly<LiveState> = {};
   private retrying = false;
@@ -73,12 +93,21 @@ export class PiDurableObserver {
       (records) => {
         for (const record of records)
           if (record.type === 'input') this.pendingSubmissions.set(record.id, record);
-        if (this.ready && this.pendingSubmissions.size) this.flushSubmissions();
+        if (this.ready && this.pendingSubmissions.size) this.flushCommits();
       },
     );
     try {
       const stream = await this.runtime.watch(laneKey(this.lane));
       this.stream = stream;
+      // Custom docs are outside the watch. Attach before the initial read so a racing commit
+      // invalidates it and schedules another projection, even without a new LiveDoc frame.
+      this.unsubscribeInteractions = this.runtime.observePendingInteractions(
+        stream.value.conversation.id,
+        () => {
+          this.interactionsDirty = true;
+          if (this.ready) this.flushCommits();
+        },
+      );
       await this.advance(stream.value, true);
       const snapshot = this.snapshot();
       this.ready = true;
@@ -87,10 +116,11 @@ export class PiDurableObserver {
       });
       // The initial read may already see a terminal record. Deliver it after the snapshot too.
       if (
+        this.interactionsDirty ||
         this.pendingSubmissions.size ||
         [...this.inputs.values()].some(({ record }) => isTerminal(record))
       )
-        this.flushSubmissions();
+        this.flushCommits();
       return snapshot;
     } catch (error) {
       await this.stop();
@@ -103,6 +133,8 @@ export class PiDurableObserver {
     this.ready = false;
     this.unsubscribeSubmissions?.();
     this.unsubscribeSubmissions = undefined;
+    this.unsubscribeInteractions?.();
+    this.unsubscribeInteractions = undefined;
     const stream = this.stream;
     this.stream = undefined;
     await stream?.stop();
@@ -113,9 +145,16 @@ export class PiDurableObserver {
     this.entries.clear();
     this.settled.clear();
     this.toolStates.clear();
+    this.approvalIds.clear();
+    this.interactionsDirty = true;
+    this.approvals = [];
+    this.questions = [];
+    this.pendingApprovals = [];
+    this.pendingQuestion = null;
     this.nestedTools.clear();
     this.newest = undefined;
     this.contextInput = undefined;
+    this.usageEstimate = undefined;
     this.contextUsage = null;
     this.live = {};
     this.retrying = false;
@@ -130,10 +169,10 @@ export class PiDurableObserver {
     return input ? this.project(input, true) : undefined;
   }
 
-  private flushSubmissions() {
+  private flushCommits() {
     // Commit observers only buffer synchronously. All Session reads happen on this async queue.
     void this.enqueue().catch((error) => {
-      logger.error('Could not project committed Pi inputs', {
+      logger.error('Could not project committed Pi state', {
         sessionId: this.lane.sessionId,
         slot: this.lane.slot,
         error,
@@ -146,8 +185,13 @@ export class PiDurableObserver {
       const next = view ?? this.view;
       if (!this.stopped && next) await this.advance(next);
     });
-    this.processing = pending.catch(() => {});
-    return pending;
+    const reported = pending.catch((error: unknown) => {
+      if (!this.stopped && isStorageOutOfMemoryError(error))
+        this.listener({ type: 'projection.failed', error });
+      throw error;
+    });
+    this.processing = reported.catch(() => {});
+    return reported;
   }
 
   private async advance(view: ConversationView, initial = false) {
@@ -186,37 +230,21 @@ export class PiDurableObserver {
       }
 
       const through = view.entries.at(-1)?.id ?? view.before;
-      const previousInput = this.contextInput;
-      if (initial && through !== undefined) {
-        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
-        if (latest?.record.entry !== undefined)
-          this.contextInput = {
-            entry: latest.record.entry,
-            messageId: readPiSubmission(latest.metadata).assistantMessageId,
-          };
-      }
-      // A terminal notification can precede its watch frame. Keep its anchor after the input
-      // leaves this.inputs, but publish a count only once the frame includes that input.
-      for (const input of this.inputs.values()) {
-        const entry = input.record.entry;
+      let contextUsage = previousUsage;
+      try {
+        contextUsage = await this.readContextUsage(view.conversation.id, through);
+      } catch (error) {
         if (
-          entry !== undefined &&
-          (this.contextInput === undefined || entry > this.contextInput.entry)
+          initial ||
+          isStorageOutOfMemoryError(error) ||
+          (error as { name?: string } | undefined)?.name === 'AbortError'
         )
-          this.contextInput = {
-            entry,
-            messageId: readPiSubmission(input.metadata).assistantMessageId,
-          };
+          throw error;
+        logger.warn('Could not update Pi context usage', error as Error, {
+          sessionId: this.lane.sessionId,
+          slot: this.lane.slot,
+        });
       }
-      if (initial || through !== this.newest || this.contextInput !== previousInput)
-        this.contextUsage =
-          this.contextInput && through !== undefined && this.contextInput.entry <= through
-            ? {
-                messageId: this.contextInput.messageId,
-                canCompact: true,
-                ...(await this.runtime.contextUsageEstimate(laneKey(this.lane), through)),
-              }
-            : null;
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
       for (const entry of view.entries) {
@@ -251,6 +279,7 @@ export class PiDurableObserver {
         if (terminal) input.terminalEntries = entries;
         for (const entry of entries) this.entries.set(entry.id, entry);
       }
+      if (this.interactionsDirty) await this.readInteractions(view.conversation.id);
       if (this.stopped) return;
       const previousRun = this.live.run;
       this.logProgress(live);
@@ -264,12 +293,27 @@ export class PiDurableObserver {
       this.live = live;
       this.view = view;
       this.newest = through;
+      this.contextUsage = contextUsage;
+      const previousApprovals = this.pendingApprovals;
+      const previousQuestion = this.pendingQuestion;
+      this.pendingApprovals = this.approvals
+        .filter((item) => hasLiveTool(live, item.toolCallId, item.taskId))
+        .map(({ taskId: _taskId, ...item }) => item);
+      const activeQuestion = this.questions.find((item) =>
+        hasLiveTool(live, item.toolCallId, item.taskId),
+      );
+      this.pendingQuestion = activeQuestion
+        ? (({ taskId: _taskId, ...item }) => item)(activeQuestion)
+        : null;
+      this.approvalIds.clear();
+      for (const approval of this.pendingApprovals)
+        this.approvalIds.set(approval.toolCallId, approval.id);
       this.toolStates.clear();
       for (const tool of live.tools ?? []) {
         if (tool.status !== 'done')
           this.toolStates.set(
             tool.callId,
-            tool.status === 'running' ? 'running' : 'input-available',
+            tool.status === 'running' || tool.status === 'waiting' ? 'running' : 'input-available',
           );
         else if (tool.entry === undefined) this.toolStates.set(tool.callId, 'interrupted');
       }
@@ -285,11 +329,27 @@ export class PiDurableObserver {
               : 'ok'
             : tool.status === 'done'
               ? 'interrupted'
-              : tool.status,
+              : tool.status === 'waiting' || tool.status === 'sleeping'
+                ? 'pending'
+                : tool.status,
         });
       }
       if (initial) return;
 
+      if (
+        this.pendingApprovals.length !== previousApprovals.length ||
+        this.pendingApprovals.some(
+          (approval, index) =>
+            approval !== previousApprovals[index] &&
+            canonicalJson(approval) !== canonicalJson(previousApprovals[index]!),
+        )
+      )
+        this.listener({ type: 'approvals.updated', approvals: this.pendingApprovals });
+      if (
+        this.pendingQuestion !== previousQuestion &&
+        canonicalJson(this.pendingQuestion) !== canonicalJson(previousQuestion)
+      )
+        this.listener({ type: 'question.updated', question: this.pendingQuestion });
       if (this.contextStatus() !== previousContext)
         this.listener({ type: 'context.updated', status: this.contextStatus() });
       if (
@@ -343,6 +403,71 @@ export class PiDurableObserver {
     }
   }
 
+  private async readContextUsage(
+    conversationId: ConversationView['conversation']['id'],
+    through: EntryId | undefined,
+  ): Promise<RuntimeContextUsage | null> {
+    if (conversationId !== this.view?.conversation.id) {
+      this.contextInput = undefined;
+      this.usageEstimate = undefined;
+      if (through !== undefined) {
+        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
+        if (latest?.record.entry !== undefined)
+          this.contextInput = {
+            entry: latest.record.entry,
+            messageId: readPiSubmission(latest.metadata).assistantMessageId,
+          };
+      }
+    }
+    // A terminal notification can precede its watch frame. Retain the anchor after settlement
+    // and publish a count only once the frame includes the input.
+    for (const input of this.inputs.values()) {
+      const entry = input.record.entry;
+      if (
+        entry !== undefined &&
+        (this.contextInput === undefined || entry > this.contextInput.entry)
+      )
+        this.contextInput = {
+          entry,
+          messageId: readPiSubmission(input.metadata).assistantMessageId,
+        };
+    }
+    if (through === undefined || !this.contextInput || this.contextInput.entry > through)
+      return null;
+    // Committed entries are immutable. A different tail or conversation identifies a new range.
+    if (
+      this.usageEstimate?.conversationId !== conversationId ||
+      this.usageEstimate.through !== through
+    ) {
+      const value = await this.runtime.contextUsageEstimate(laneKey(this.lane), through);
+      this.usageEstimate = { conversationId, through, value };
+    }
+    return {
+      messageId: this.contextInput.messageId,
+      canCompact: true,
+      ...this.usageEstimate.value,
+    };
+  }
+
+  private async readInteractions(conversationId: ConversationView['conversation']['id']) {
+    this.interactionsDirty = false;
+    try {
+      const [approvals, questions] = await Promise.all([
+        this.runtime.snapshotDocument(PiPendingApprovalsDoc, conversationId),
+        this.runtime.snapshotDocument(PiPendingQuestionsDoc, conversationId),
+      ]);
+      this.approvals = Object.entries(approvals?.items ?? {})
+        .map(([id, { key: _key, ...item }]) => ({ id, ...item }))
+        .sort((a, b) => a.requestedAt - b.requestedAt || a.id.localeCompare(b.id));
+      this.questions = Object.values(questions?.items ?? {})
+        .map(({ key: _key, ...item }) => item)
+        .sort((a, b) => a.requestedAt - b.requestedAt || a.toolCallId.localeCompare(b.toolCallId));
+    } catch (error) {
+      this.interactionsDirty = true;
+      throw error;
+    }
+  }
+
   private queueKey() {
     return [...this.inputs.values()]
       .filter((input) => input.record.status === 'queued')
@@ -357,6 +482,8 @@ export class PiDurableObserver {
       activeTurn: active && !isTerminal(active.record) ? this.project(active) : null,
       contextStatus: this.contextStatus(),
       contextUsage: this.contextUsage,
+      pendingApprovals: this.pendingApprovals,
+      pendingQuestion: this.pendingQuestion,
       queue: [...this.inputs.values()]
         .filter((input) => input.record.status === 'queued')
         .sort(
@@ -447,6 +574,7 @@ export class PiDurableObserver {
           )),
       fullReasoning,
       toolStates: this.toolStates,
+      approvalIds: this.approvalIds,
       nestedTools: this.nestedTools,
       ...(active && partial
         ? {

@@ -1,14 +1,13 @@
 import type { ImageEdit } from '@cherrystudio/ui/components';
 import { useToast } from '@cherrystudio/ui/components';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  claimImagePreviewEditRequest,
   getImagePreviewEditRequest,
   replacePreviewImage,
-  scheduleImagePreviewEditFinish,
+  useImagePreviewEditLease,
 } from '@/frontend/appShell/imagePreview';
 import { useBackendModule } from '@/frontend/data';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -23,25 +22,17 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
   const files = useBackendModule('file');
   const { toast } = useToast();
   const { t } = useTranslation();
-  const [file, setFile] = useState(initialFile);
+  const [editedFile, setEditedFile] = useState<FileViewerSource>();
+  const file = editedFile ?? initialFile;
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
-  const mounted = useRef(true);
+  const isActive = useImagePreviewEditLease(requestId);
   const request =
     initialFile.kind === 'managed'
       ? getImagePreviewEditRequest(requestId, initialFile.entry.id)
       : undefined;
   const canEdit = Boolean(request && canEditFileImage(file.entry.mediaType));
-
-  useEffect(() => {
-    mounted.current = true;
-    if (requestId) claimImagePreviewEditRequest(requestId);
-    return () => {
-      mounted.current = false;
-      if (requestId) scheduleImagePreviewEditFinish(requestId);
-    };
-  }, [requestId]);
 
   const cancel = () => {
     if (!saving.current) setIsEditing(false);
@@ -61,14 +52,14 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
         { ...edit, fileEntryId: file.entry.id },
         request.controller.signal,
       );
-      if (!mounted.current || !replacePreviewImage(requestId, file.entry.id, replacement)) {
+      if (!isActive() || !replacePreviewImage(requestId, file.entry.id, replacement)) {
         throw new Error('The image no longer belongs to the source draft.');
       }
       adopted = true;
-      setFile({ ...replacement, kind: 'managed' });
+      setEditedFile({ ...replacement, kind: 'managed' });
       setIsEditing(false);
     } catch (error) {
-      if (mounted.current && !request.controller.signal.aborted) {
+      if (isActive() && !request.controller.signal.aborted) {
         logger.warn('Failed to edit a preview image', error as Error);
         toast.show({ label: t('imageEditor.saveFailed'), variant: 'danger' });
       }
@@ -81,7 +72,7 @@ export function useFileImageEdit(initialFile: FileViewerSource, requestId?: stri
         }
       }
       saving.current = false;
-      if (mounted.current) setIsSaving(false);
+      if (isActive()) setIsSaving(false);
     }
   };
 

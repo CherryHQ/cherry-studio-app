@@ -280,14 +280,13 @@ translations, file identifiers, or application navigation:
 </MessagePart.Tool>
 ```
 
-`MessagePart.Process` is the inline disclosure used for one total-duration row before an answer.
-The product adapter supplies its localized duration and every visible pre-result child; the
-primitive owns the quiet divider, running shimmer, disclosure state, and compact chevron.
-`defaultExpanded` supplies the initial disclosure state without overriding later manual toggles, and
-`statusText`/`statusTone` keep exceptions visible while the process is folded.
+`MessagePart.Process` shows a read-only heading above the open running process and a disclosure
+after it settles. The caller supplies localized summary text and can pass a self-updating timer
+as `statusText` while it runs. The completed trigger places the status next to the title, followed
+by a chevron. `defaultExpanded` sets its initial state.
 `MessagePart.ToolGroup` defaults closed regardless of running state. Its optional controlled
 `expanded`/`onExpandedChange` pair lets a message retain group state across outer disclosure
-unmounts; new calls and completion never override the reader's choice.
+unmounts. The caller can supply a category icon and status text.
 
 `MessagePart.Reasoning` opens the existing detail sheet at its default large height;
 it never expands content inline. `detailTitle` supplies a stable reader title. Content mounts only
@@ -939,8 +938,9 @@ Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholde
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
 stays fixed through manual expansion and clears when the dock unmounts. Pass the page color as
-`backgroundClassName` so the compact dock, including its gutters and bottom padding, hides the
-transcript beneath it; it fades out as manual expansion presents.
+`backgroundClassName` so the compact dock paints a solid floor below the composer with a short soft
+fade into its bottom edge (keeping the composer's sides and glass body translucent over the
+transcript while hiding messages beneath the dock); it fades out as manual expansion presents.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
 returning `null` outside that screen-local boundary. The dock follows live keyboard geometry,
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
@@ -1048,8 +1048,7 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and
   `ambientMotion` (`pulseDuration`, `shimmerDuration`).
 
-Components pair curves and durations and name the pairing after the gesture rather than exporting
-a private curve, which is what `composer-motion.ts` does. This vocabulary covers package
+Components name curve and duration pairings after the gesture. This vocabulary covers package
 components; app-local easings remain outside it.
 
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color

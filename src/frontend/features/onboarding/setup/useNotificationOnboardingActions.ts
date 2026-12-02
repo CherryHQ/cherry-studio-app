@@ -1,11 +1,13 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { getPermissionsAsync, requestPermissionsAsync } from 'expo-notifications';
-import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { NotificationPermissionStatusLike } from '@/shared/notifications/notificationPermission';
 
 import type { OnboardingProgress } from './useOnboardingProgress';
+
+type NotificationAction = 'settings' | 'permission';
 
 export function useNotificationOnboardingActions({
   progress,
@@ -18,42 +20,34 @@ export function useNotificationOnboardingActions({
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [isActing, setIsActing] = useState(false);
-  const activeAction = useRef<{ kind: 'settings' | 'permission' } | null>(null);
-  const mounted = useRef(true);
+  const {
+    cancel,
+    getState,
+    isActive,
+    isRunning: isActing,
+    run,
+  } = useAsyncAction<NotificationAction>();
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      activeAction.current = null;
-    };
-  }, []);
-
-  const run = async (
-    kind: 'settings' | 'permission',
+  const perform = async (
+    kind: NotificationAction,
     work: (isCurrent: () => boolean) => Promise<unknown>,
   ) => {
-    if (!mounted.current || activeAction.current || progress.isSaving) return;
-    const action = { kind };
-    activeAction.current = action;
-    const isCurrent = () => activeAction.current === action;
-    setIsActing(true);
-    try {
-      await work(isCurrent);
-    } catch {
-      if (isCurrent()) toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
-    } finally {
-      if (isCurrent()) {
-        activeAction.current = null;
-        setIsActing(false);
-      }
-    }
+    if (progress.isSaving) return;
+    await run(
+      async ({ isCurrent }) => {
+        try {
+          await work(isCurrent);
+        } catch {
+          if (isCurrent()) toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
+        }
+      },
+      { kind },
+    );
   };
 
-  const act = (work: () => Promise<unknown>) => run('settings', work);
+  const act = (work: () => Promise<unknown>) => perform('settings', work);
   const continueOnboarding = () =>
-    run('permission', async (isCurrent) => {
+    perform('permission', async (isCurrent) => {
       if (notifications) {
         let next = await getPermissionsAsync();
         if (!isCurrent()) return;
@@ -67,11 +61,9 @@ export function useNotificationOnboardingActions({
     });
 
   const skip = async () => {
-    if (!mounted.current || progress.isSaving) return;
-    if (activeAction.current?.kind === 'permission') {
-      activeAction.current = null;
-      setIsActing(false);
-    }
+    if (!isActive() || progress.isSaving) return;
+    const action = getState();
+    if (action.status === 'running' && action.kind === 'permission') cancel();
     await progress.advance('login');
   };
 

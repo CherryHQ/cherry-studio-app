@@ -11,6 +11,9 @@ const mockPermissions = {
   getStatuses: jest.fn(async () => ({
     'photos.write': { state: 'granted', canAskAgain: false },
   })),
+  request: jest.fn(async () => ({
+    'photos.write': { state: 'granted', canAskAgain: false },
+  })),
 };
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -61,6 +64,39 @@ test('saves each original image to Photos even when sharing watermark is enabled
       ['file:///original.jpg'],
       ['file:///original.webp'],
     ]);
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+test('a skipped read after permission confirmation gives no feedback and allows another save', async () => {
+  const ref = createRef<SaveImages>();
+  const read = jest.fn(async () => null);
+  mockPermissions.getStatuses.mockResolvedValueOnce({
+    'photos.write': { state: 'undetermined', canAskAgain: true },
+  });
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<Probe ref={ref} />);
+  });
+  try {
+    await act(async () => {
+      await ref.current!(read);
+    });
+    expect(read).not.toHaveBeenCalled();
+
+    const [{ onConfirm }] = mockAlert.confirm.mock.calls[0];
+    await act(async () => {
+      await onConfirm();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(mockCreateAsset).not.toHaveBeenCalled();
+    expect(mockToast.show).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await ref.current!(async () => [{ uri: 'file:///retry.png' }]);
+    });
+    expect(mockCreateAsset).toHaveBeenCalledWith('file:///retry.png');
   } finally {
     act(() => renderer.unmount());
   }

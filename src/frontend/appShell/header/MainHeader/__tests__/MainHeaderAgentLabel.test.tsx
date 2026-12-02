@@ -59,6 +59,8 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
     pathname: '/',
     params: { agentId: target.agentId },
   }),
+  chatReturnToHref: jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute')
+    .chatReturnToHref,
   teamChatHref: (target: { bindingId: string; agentId?: string }) => ({
     pathname: '/team',
     params: target,
@@ -230,6 +232,19 @@ describe('MainHeaderAgentLabel', () => {
     });
     expect(renderer!.root.findAllByProps({ accessibilityRole: 'radio' })).toHaveLength(0);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('preserves the current session for sign-in from the Agent editor', async () => {
+    mockSessionId = 'session / 1';
+    await act(async () => {
+      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+    });
+    await act(async () =>
+      renderer!.root.findByProps({ testID: 'current-agent-label' }).props.onPress(),
+    );
+    expect(renderer!.root.findByType('AgentEditor').props.loginReturnTo).toBe(
+      '/?sessionId=session%20%2F%201',
+    );
   });
 
   it.each([

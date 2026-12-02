@@ -1,15 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
+import { type ReactElement, useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
+import { cacheService } from '@/frontend/data/CacheService';
+import { useAgentApiById } from '@/frontend/hooks/agent/useAgents';
 import type { Backend } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { PreferenceClient } from '@/shared/data/preference';
 
 import { AppBootstrapGate } from '../AppBootstrapGate';
-import { AppBootstrapProvider, useAppBootstrapState } from '../AppBootstrapProvider';
+import {
+  AppBootstrapPostReady,
+  AppBootstrapProvider,
+  useAppBootstrapState,
+} from '../AppBootstrapProvider';
 
 // Jest normally skips the production React Compiler. Exercise the provider after
 // compilation so a cached runtime factory cannot silently break startup retry.
@@ -54,7 +60,10 @@ jest.mock('@/bootstrap/runtime/createAppBootstrapRuntime', () => ({
   createAppBootstrapRuntime: jest.fn(),
 }));
 
-function makeRuntime(initializeImplementation: () => Promise<void>): {
+function makeRuntime(
+  initializeImplementation: () => Promise<void>,
+  dataApi: Partial<ApiClient> = {},
+): {
   dispose: jest.Mock;
   initialize: jest.Mock;
   runPostReadyTasks: jest.Mock;
@@ -74,7 +83,7 @@ function makeRuntime(initializeImplementation: () => Promise<void>): {
         skills: { subscribeChanges: () => () => {} },
         backup: { getState: () => backupState, subscribe: () => () => {} },
       } as unknown as Backend,
-      dataApi: {} as ApiClient,
+      dataApi: dataApi as ApiClient,
       preference: {} as PreferenceClient,
       dispose,
       initialize,
@@ -230,5 +239,188 @@ describe('AppBootstrapProvider startup gate', () => {
 
     await act(async () => renderer?.unmount());
     expect(next.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test('defers post-ready tasks until AppBootstrapPostReady marks startup ready', async () => {
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    const queuedFrames = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+    globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      const id = nextFrameId++;
+      queuedFrames.set(id, callback);
+      return id;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = ((id: number) => {
+      queuedFrames.delete(id);
+    }) as typeof cancelAnimationFrame;
+
+    try {
+      const { runPostReadyTasks, runtime } = makeRuntime(async () => undefined);
+      let renderer: ReactTestRenderer | undefined;
+      const tree = (ready: boolean) =>
+        withQueryClient(
+          <AppBootstrapProvider createRuntime={() => runtime} deferPostReady>
+            <AppBootstrapPostReady ready={ready} />
+            <AppBootstrapGate>
+              <Text>gate-open</Text>
+            </AppBootstrapGate>
+          </AppBootstrapProvider>,
+        );
+
+      await act(async () => {
+        renderer = create(tree(false));
+      });
+      await flush();
+
+      expect(renderer && hasText(renderer, 'gate-open')).toBe(true);
+      expect(runPostReadyTasks).not.toHaveBeenCalled();
+
+      await act(async () => {
+        renderer?.update(tree(true));
+      });
+      expect(runPostReadyTasks).not.toHaveBeenCalled();
+
+      await act(async () => {
+        const callbacks = [...queuedFrames.values()];
+        queuedFrames.clear();
+        for (const callback of callbacks) callback(0);
+      });
+      expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        renderer?.update(tree(false));
+        renderer?.update(tree(true));
+        const callbacks = [...queuedFrames.values()];
+        queuedFrames.clear();
+        for (const callback of callbacks) callback(0);
+      });
+      expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
+
+      await act(async () => renderer?.unmount());
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+    }
+  });
+});
+
+describe('last chat agent prefetch', () => {
+  const agentId = 'agent-remembered';
+  let renderer: ReactTestRenderer | undefined;
+  let setTimer: jest.SpiedFunction<typeof setTimeout>;
+  let clearTimer: jest.SpiedFunction<typeof clearTimeout>;
+
+  function expectPrefetchTimerCleared() {
+    const timerIndex = setTimer.mock.calls.findIndex(([, delay]) => delay === 40);
+    expect(timerIndex).toBeGreaterThanOrEqual(0);
+    expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[timerIndex].value);
+  }
+
+  async function mount(get: jest.Mock, child = <Text>gate-open</Text>) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: 30_000 } },
+    });
+    const { runtime, runPostReadyTasks } = makeRuntime(async () => undefined, {
+      get: get as ApiClient['get'],
+    });
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <AppBootstrapProvider createRuntime={() => runtime}>
+            <StatusProbe />
+            <AppBootstrapGate>{child}</AppBootstrapGate>
+          </AppBootstrapProvider>
+        </QueryClientProvider>,
+      );
+    });
+    return { queryClient, runPostReadyTasks };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    setTimer = jest.spyOn(globalThis, 'setTimeout');
+    clearTimer = jest.spyOn(globalThis, 'clearTimeout');
+    cacheService.setPersist('chat.last_agent_id', agentId);
+  });
+
+  afterEach(async () => {
+    await act(async () => renderer?.unmount());
+    renderer = undefined;
+    cacheService.deletePersist('chat.last_agent_id');
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
+    jest.useRealTimers();
+  });
+
+  test('the first gated commit already has the prefetched agent for the composer', async () => {
+    const response = Promise.withResolvers<{ id: string }>();
+    const get = jest.fn(() => response.promise);
+    const commits: (string | undefined)[] = [];
+
+    function ComposerAgentProbe() {
+      const { agent } = useAgentApiById(agentId);
+      useLayoutEffect(() => {
+        commits.push(agent?.id);
+      }, [agent]);
+      return null;
+    }
+
+    await mount(get, <ComposerAgentProbe />);
+    expect(get).toHaveBeenCalledWith(`/agents/${agentId}`);
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+    expect(commits).toEqual([]);
+
+    await act(async () => {
+      response.resolve({ id: agentId });
+    });
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(commits[0]).toBe(agentId);
+    expect(get).toHaveBeenCalledTimes(1);
+    expectPrefetchTimerCleared();
+  });
+
+  test('opens the gate at 40 ms if prefetch hangs and lets the read finish in the background', async () => {
+    const response = Promise.withResolvers<{ id: string }>();
+    const { queryClient } = await mount(jest.fn(() => response.promise));
+    await act(async () => jest.advanceTimersByTimeAsync(39));
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+
+    await act(async () => jest.advanceTimersByTimeAsync(1));
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(queryClient.getQueryData([`/agents/${agentId}`])).toBeUndefined();
+
+    await act(async () => response.resolve({ id: agentId }));
+    expect(queryClient.getQueryData([`/agents/${agentId}`])).toEqual({ id: agentId });
+  });
+
+  test('reaches ready after the prefetch rejects and clears its timeout', async () => {
+    const response = Promise.withResolvers<never>();
+    await mount(jest.fn(() => response.promise));
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+
+    await act(async () => response.reject(new Error('agent read failed')));
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expectPrefetchTimerCleared();
+  });
+
+  test('skips the prefetch when there is no saved agent ID', async () => {
+    cacheService.deletePersist('chat.last_agent_id');
+    const get = jest.fn();
+    await mount(get);
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(get).not.toHaveBeenCalled();
+    expect(setTimer.mock.calls.some(([, delay]) => delay === 40)).toBe(false);
+  });
+
+  test('does not start post-ready tasks when disposed while prefetching', async () => {
+    const response = Promise.withResolvers<{ id: string }>();
+    const { runPostReadyTasks } = await mount(jest.fn(() => response.promise));
+    await act(async () => renderer?.unmount());
+    renderer = undefined;
+
+    await act(async () => response.resolve({ id: agentId }));
+    expect(runPostReadyTasks).not.toHaveBeenCalled();
+    expectPrefetchTimerCleared();
   });
 });

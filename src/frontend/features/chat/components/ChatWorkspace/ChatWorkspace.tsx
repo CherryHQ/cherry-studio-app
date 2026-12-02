@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
@@ -10,6 +10,8 @@ import {
   ConversationReadError,
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
+import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -31,7 +33,6 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
-import { useConversationFeedbackHint } from './hooks/useConversationFeedbackHint';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
@@ -50,13 +51,16 @@ type ChatWorkspaceProps = {
   assistantEmoji?: string;
   assistantName?: string;
   isAssistantToolbarEnabled: boolean;
+  isArtifactsDrawerEnabled?: boolean;
+  artifactsMessages?: readonly MessageListItem[];
   contentBottomInset: number;
+  contentTopInset?: number;
   draftModelSetup?: ChatDraftModelSetup;
   /** Copied message inside this Session that closes the inherited prefix. */
   forkBoundaryMessageId?: string;
   /** Direct source Session named by the fork-origin divider. */
   forkedFromSessionId?: string;
-  keyboardOffset: number;
+  keyboardOffset: number | undefined;
   feedbackHintBottomOffset?: SharedValue<number>;
   messageWindow: ConversationHistoryView;
   /** History and live rows already reconciled by the source; the workspace only presents them. */
@@ -65,8 +69,11 @@ type ChatWorkspaceProps = {
   sessionId?: string;
   /** Remote reading aids use this stable source-owned namespace instead of local persistence. */
   readingAidScope?: string;
+  /** Connected desktop host id when presenting a remote conversation. */
+  connectionId?: string;
   /** Translation is enabled only when its source can identify a stable message origin. */
   isTranslationEnabled?: boolean;
+  surface?: 'default' | 'sheet';
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
@@ -86,6 +93,7 @@ export function ChatWorkspace({
   assistantEmoji,
   assistantName,
   contentBottomInset,
+  contentTopInset,
   draftModelSetup,
   forkBoundaryMessageId,
   forkedFromSessionId,
@@ -93,9 +101,13 @@ export function ChatWorkspace({
   feedbackHintBottomOffset,
   messageWindow,
   isAssistantToolbarEnabled,
+  isArtifactsDrawerEnabled,
+  artifactsMessages,
   sessionId,
+  connectionId,
   isTranslationEnabled = false,
   readingAidScope,
+  surface = 'default',
   renderUsage,
 }: ChatWorkspaceProps) {
   const { beginSelection } = useChatShareSelectionActions();
@@ -107,6 +119,7 @@ export function ChatWorkspace({
     isLoadingInitial,
     isLoadingOlder,
     isLoadingNewer,
+    isRefreshing,
     loadOlder,
     loadNewer,
     messages,
@@ -125,18 +138,18 @@ export function ChatWorkspace({
     feedbackHintBottomOffset,
   );
   const listKey = sessionId ?? pendingSend?.sessionId;
-  useEndReadingWithConversation(sessionId);
+  const speechSource = useMemo(
+    () =>
+      sessionId
+        ? connectionId
+          ? ({ kind: 'desktop', connectionId, sessionId } as const)
+          : ({ kind: 'local', sessionId } as const)
+        : undefined,
+    [connectionId, sessionId],
+  );
+  useEndReadingWithConversation(speechSource);
   const { t } = useTranslation();
-  useEffect(() => {
-    if (
-      pendingSend &&
-      pendingSend.messages.every((pending) =>
-        mergedMessages.some((message) => message.key === pending.id),
-      )
-    ) {
-      onPendingSendDisplayed(pendingSend.messages[0].id);
-    }
-  }, [mergedMessages, onPendingSendDisplayed, pendingSend]);
+  useComposerDeliveryReceipt(pendingSend, mergedMessages, onPendingSendDisplayed);
   const { editing } = useChatEditing();
   const projectedMessages = useMemo(() => {
     const projected = mergedMessages
@@ -268,13 +281,29 @@ export function ChatWorkspace({
     );
   }
 
+  const canRetryHistory = Boolean(
+    error && !(error instanceof ConversationReadError && error.failure.retry === 'none'),
+  );
+  const historyErrorTitle = error
+    ? t(
+        (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
+          (error instanceof ConversationReadError && error.failure.code === 'not-found')
+          ? 'chat.history.messageUnavailable'
+          : 'chat.history.loadFailed',
+      )
+    : undefined;
+
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <ChatComposerClearance className="flex-1">
         <View className="flex-1 justify-center px-8 py-16">
           <BackgroundPressExclusion>
             <ContentState.Error
-              primaryAction={{ children: t('agent.actions.retry'), onPress: () => void retry() }}
+              primaryAction={
+                canRetryHistory
+                  ? { children: t('agent.actions.retry'), onPress: () => void retry() }
+                  : undefined
+              }
               secondaryAction={
                 returnToLatest
                   ? {
@@ -283,12 +312,7 @@ export function ChatWorkspace({
                     }
                   : undefined
               }
-              title={t(
-                (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
-                  (error instanceof ConversationReadError && error.failure.code === 'not-found')
-                  ? 'chat.history.messageUnavailable'
-                  : 'chat.history.loadFailed',
-              )}
+              title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
         </View>
@@ -308,9 +332,11 @@ export function ChatWorkspace({
       >
         <AssistantMessageActionsProvider
           key={`assistant-actions-${listKey}`}
+          assistantName={assistantPresentation.name}
           isAssistantToolbarEnabled={isAssistantToolbarEnabled}
           onShare={beginSelection}
           sessionId={sessionId}
+          speechSource={speechSource}
           snapshot={live}
           messages={mergedMessages}
         >
@@ -325,12 +351,25 @@ export function ChatWorkspace({
               <MessageFailureReportProvider onReport={reportMessage}>
                 <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                   <ChatTranscript
+                    artifactsMessages={artifactsMessages}
+                    artifactsSessionId={
+                      executionSource === 'local' &&
+                      surface === 'default' &&
+                      isArtifactsDrawerEnabled
+                        ? sessionId
+                        : undefined
+                    }
                     onTargetRestored={onQuoteTargetRestored}
                     onReady={onQuoteWindowReady}
+                    surface={surface}
                     turnNavigator={editing ? undefined : turnNavigator}
                     requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
                     isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
                     contentBottomInset={contentBottomInset}
+                    contentTopInset={contentTopInset}
                     // A draft window has no Session yet and reports an empty key. Keying the
                     // first send by its pending Session keeps the list on one dataset across
                     // the draft-to-Session handoff instead of starting as a keyless list.

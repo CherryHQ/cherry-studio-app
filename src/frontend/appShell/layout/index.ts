@@ -1,7 +1,5 @@
 export {
-  ChatDockFooter,
   ChatDockLayoutProvider,
-  useChatDockFooterHeight,
   useChatHeaderHeight,
   useReportChatHeaderHeight,
 } from './ChatDockLayout';
@@ -21,6 +19,6 @@ export {
   WindowFoldRegion,
 } from './FoldRegion';
 export { PaneChromeProvider, usePaneChrome } from './PaneChrome';
-export { isAcross, resolvePaneSplit, type PaneSplit } from './paneSplit';
+export { isAcross } from './paneSplit';
 export { useCanDockSidebar, useWindowClass } from './useWindowClass';
 export { resolveFilePaneWidth, type WindowClass, windowRegionWidths } from './windowClass';

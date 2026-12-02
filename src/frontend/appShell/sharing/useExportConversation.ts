@@ -1,7 +1,8 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { readableFilename } from '@/shared/data/types/file';
 
 import { type ConversationRef, useConversationSource } from '../conversation';
@@ -13,25 +14,15 @@ export function useExportConversation(ref: ConversationRef) {
   const readTranscript = ref.source.kind === 'local' ? source.catalog.readTranscript : undefined;
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [isExporting, setIsExporting] = useState(false);
-  const pending = useRef<AbortController | undefined>(undefined);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      pending.current?.abort();
-    };
-  }, [source, ref.sessionId]);
+  const { isRunning: isExporting, run } = useAsyncAction({
+    resetKey: `${ref.source.kind}:${ref.sessionId}`,
+  });
   const exportConversation = useCallback(async () => {
-    if (pending.current || !readTranscript) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setIsExporting(true);
-    try {
+    if (!readTranscript) return;
+    const outcome = await run(async ({ signal }) => {
       await shareTextFile(async () => {
-        const snapshot = await readTranscript(ref, controller.signal);
-        controller.signal.throwIfAborted();
+        const snapshot = await readTranscript(ref, signal);
+        signal.throwIfAborted();
         const title = snapshot.title?.trim() || t('chat.share.documentTitle');
         return {
           filename: readableFilename(title, { extension: 'md', fallback: 'conversation' }),
@@ -55,22 +46,20 @@ export function useExportConversation(ref: ConversationRef) {
             },
           }),
         };
-      }, controller.signal);
-    } catch (error) {
-      if (mounted.current && !controller.signal.aborted)
-        toast.show({
-          label:
-            error instanceof ConversationExportError
-              ? error.code === 'empty'
-                ? t('session.export.empty')
-                : t('session.export.unsettled')
-              : t('session.export.failed'),
-          variant: 'danger',
-        });
-    } finally {
-      if (pending.current === controller) pending.current = undefined;
-      if (mounted.current) setIsExporting(false);
+      }, signal);
+    });
+    if (outcome.status === 'failed') {
+      const error = outcome.error;
+      toast.show({
+        label:
+          error instanceof ConversationExportError
+            ? error.code === 'empty'
+              ? t('session.export.empty')
+              : t('session.export.unsettled')
+            : t('session.export.failed'),
+        variant: 'danger',
+      });
     }
-  }, [readTranscript, ref, t, toast]);
+  }, [readTranscript, ref, run, t, toast]);
   return { exportConversation, isExporting, canExport: Boolean(readTranscript) };
 }

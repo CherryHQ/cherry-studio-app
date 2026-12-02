@@ -50,4 +50,59 @@ describe('useWebSearchProviderCheck', () => {
     });
     act(() => renderer!.unmount());
   });
+
+  test('ignores rapid synchronous double-taps and suppresses feedback after unmount', async () => {
+    let settle!: (value: { error?: string; valid: boolean }) => void;
+    let rejectPending!: (reason?: unknown) => void;
+    mockCheckProvider
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectPending = reject;
+          }),
+      );
+
+    let state!: ReturnType<typeof useWebSearchProviderCheck>;
+    function Harness() {
+      state = useWebSearchProviderCheck('exa', 'searchKeywords');
+      return null;
+    }
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(<Harness />);
+    });
+
+    let firstCheck!: Promise<void>;
+    let secondCheck!: Promise<void>;
+    act(() => {
+      firstCheck = state.startCheck({ apiKeys: ['first-key'] });
+      secondCheck = state.startCheck({ apiKeys: ['first-key'] });
+    });
+    expect(state.isChecking).toBe(true);
+    expect(mockCheckProvider).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      settle({ valid: true });
+      await Promise.all([firstCheck, secondCheck]);
+    });
+    expect(state.isChecking).toBe(false);
+
+    let unmountCheck!: Promise<void>;
+    act(() => {
+      unmountCheck = state.startCheck({ apiKeys: ['second-key'] });
+    });
+    act(() => renderer.unmount());
+    await act(async () => {
+      rejectPending(new Error('late error'));
+      await unmountCheck;
+    });
+    expect(mockAlertShow).not.toHaveBeenCalled();
+  });
 });

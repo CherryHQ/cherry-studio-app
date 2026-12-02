@@ -1,8 +1,9 @@
 import { useAlert } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { Model } from '@/shared/data/types/model';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -21,9 +22,8 @@ type UseProviderModelCheckOptions = {
   selectedModelId?: string;
 };
 
-type ProviderModelCheckState = {
-  isChecking: boolean;
-  modelStatus: ProviderModelHealthCheckStatus | null;
+type ProviderModelCheckResultState = {
+  modelStatus: ProviderModelHealthCheckStatus;
   providerId: string;
   /** What the result is about, so it stops being shown once it isn't. */
   selectionKey: string;
@@ -39,11 +39,8 @@ export function useProviderModelCheck({
   const { t } = useTranslation();
   const { alert } = useAlert();
   const modelsBackend = useBackendModule('models');
-  const [checkState, setCheckState] = useState<ProviderModelCheckState>(() =>
-    createProviderModelCheckState(providerId),
-  );
-  const runIdRef = useRef(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const { isRunning: isChecking, run } = useAsyncAction({ resetKey: providerId });
+  const [resultState, setResultState] = useState<ProviderModelCheckResultState | null>(null);
   const selectedModel = useMemo(
     () => resolveProviderModelCheckModel(models, selectedModelId),
     [models, selectedModelId],
@@ -55,64 +52,46 @@ export function useProviderModelCheck({
     [apiKeys, selectedApiKeyId],
   );
   const selectionKey = createProviderModelCheckSelectionKey({ selectedApiKey, selectedModel });
-  const isChecking = checkState.providerId === providerId && checkState.isChecking;
   // A result belongs to the model and key it ran with. Changing either means
   // the answer on screen is no longer the current question.
   const modelStatus =
-    checkState.providerId === providerId &&
-    checkState.selectionKey === selectionKey &&
-    checkState.modelStatus
-      ? checkState.modelStatus
+    resultState &&
+    resultState.providerId === providerId &&
+    resultState.selectionKey === selectionKey
+      ? resultState.modelStatus
       : (createProviderModelHealthPendingStatuses(selectedModel ? [selectedModel] : [])[0] ?? null);
 
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
-      runIdRef.current += 1;
-    };
-  }, []);
-
   const startCheck = useCallback(async () => {
-    if (!providerId || !selectedModel || isChecking) {
+    if (!providerId || !selectedModel) {
       return;
     }
 
-    abortControllerRef.current?.abort();
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-    const runId = runIdRef.current + 1;
-    runIdRef.current = runId;
-    setCheckState({
-      isChecking: true,
-      modelStatus: { model: selectedModel, status: 'checking' },
-      providerId,
-      selectionKey,
-    });
-
-    try {
+    const outcome = await run(async ({ signal, isCurrent }) => {
+      setResultState({
+        modelStatus: { model: selectedModel, status: 'checking' },
+        providerId,
+        selectionKey,
+      });
       const results = await modelsBackend.checkHealth({
         ...(selectedApiKey?.key !== undefined && { apiKey: selectedApiKey.key }),
         modelIds: [selectedModel.id],
         onResult: (result) => {
-          if (runIdRef.current === runId) {
-            setCheckState({ isChecking: true, modelStatus: result, providerId, selectionKey });
+          if (isCurrent()) {
+            setResultState({ modelStatus: result, providerId, selectionKey });
           }
         },
         providerId,
-        signal: abortController.signal,
+        signal,
         timeoutMs: providerModelCheckTimeoutMs,
       });
+      return results[0] ?? { model: selectedModel, status: 'failed' as const };
+    });
 
-      if (runIdRef.current !== runId) {
-        return;
-      }
-
-      const result = results[0] ?? { model: selectedModel, status: 'failed' as const };
-      setCheckState({ isChecking: false, modelStatus: result, providerId, selectionKey });
-
+    if (outcome.status === 'completed') {
+      const result = outcome.value;
+      setResultState({ modelStatus: result, providerId, selectionKey });
       // Success shows where the check was started; only a failure needs an explanation.
-      if (result?.status !== 'success') {
+      if (result.status !== 'success') {
         alert.show({
           description: result.reason
             ? t(`onboarding.check.${result.reason}`)
@@ -120,42 +99,24 @@ export function useProviderModelCheck({
           title: t('settings.provider.models.checkFailed'),
         });
       }
-    } catch (error) {
-      if (!abortController.signal.aborted && runIdRef.current === runId) {
-        setCheckState({
-          isChecking: false,
-          modelStatus: {
-            error: error instanceof Error ? error.message : undefined,
-            model: selectedModel,
-            status: 'failed',
-          },
-          providerId,
-          selectionKey,
-        });
-        alert.show({
-          description:
-            error instanceof Error
-              ? error.message
-              : t('settings.provider.models.checkFailedStatus'),
-          title: t('settings.provider.models.checkFailed'),
-        });
-      }
-    } finally {
-      if (runIdRef.current === runId) {
-        abortControllerRef.current = null;
-        setCheckState((current) => ({ ...current, isChecking: false }));
-      }
+    } else if (outcome.status === 'failed') {
+      const error = outcome.error;
+      setResultState({
+        modelStatus: {
+          error: error instanceof Error ? error.message : undefined,
+          model: selectedModel,
+          status: 'failed',
+        },
+        providerId,
+        selectionKey,
+      });
+      alert.show({
+        description:
+          error instanceof Error ? error.message : t('settings.provider.models.checkFailedStatus'),
+        title: t('settings.provider.models.checkFailed'),
+      });
     }
-  }, [
-    isChecking,
-    modelsBackend,
-    providerId,
-    selectedApiKey,
-    selectedModel,
-    selectionKey,
-    alert,
-    t,
-  ]);
+  }, [alert, modelsBackend, providerId, run, selectedApiKey, selectedModel, selectionKey, t]);
 
   return {
     isChecking,
@@ -163,15 +124,6 @@ export function useProviderModelCheck({
     selectedApiKey,
     selectedModel,
     startCheck,
-  };
-}
-
-function createProviderModelCheckState(providerId: string): ProviderModelCheckState {
-  return {
-    isChecking: false,
-    modelStatus: null,
-    providerId,
-    selectionKey: '',
   };
 }
 

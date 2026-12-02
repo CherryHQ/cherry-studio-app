@@ -10,7 +10,6 @@ import {
   useMemo,
 } from 'react';
 import { Keyboard } from 'react-native';
-import { v7 as uuidv7 } from 'uuid';
 
 import { usePreference } from '@/frontend/data/hooks';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
@@ -45,8 +44,6 @@ type ChatSourceNavigation = {
   setViewMode(mode: 'sessions' | 'agents'): Promise<void>;
   /** Opens the phone's own chats, or a paired desktop's when an id is given. */
   selectDevice(connectionId?: string): void;
-  openRemote(target: RemoteChatTarget): void;
-  startRemoteChat(agentId?: string): void;
 };
 const Context = createContext<ChatSourceNavigation | null>(null);
 
@@ -116,16 +113,9 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     (target: RemoteChatTarget) => {
       Keyboard.dismiss();
       lastRemote.current = target;
-      if (pathname === '/remote') {
-        router.setParams({
-          connectionId: target.connectionId,
-          agentId: target.agentId,
-          sessionId: target.sessionId,
-          draftId: target.draftId,
-        });
-      } else router.replace(remoteChatHref(target));
+      router.replace(remoteChatHref(target));
     },
-    [pathname, router],
+    [router],
   );
   const selectDevice = useCallback(
     (connectionId?: string) => {
@@ -159,16 +149,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     },
     [localRoute, openRemote, remoteTarget, router, source, teamTarget],
   );
-  const startRemoteChat = useCallback(
-    (agentId?: string) => {
-      openRemote({
-        connectionId: remoteTarget.connectionId,
-        agentId: agentId ?? remoteTarget.agentId,
-        draftId: uuidv7(),
-      });
-    },
-    [openRemote, remoteTarget],
-  );
 
   useEffect(() => {
     const first = connections.find((connection) => connection.status === 'paired');
@@ -192,8 +172,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       openLocal,
       openTeam,
       selectDevice,
-      openRemote,
-      startRemoteChat,
       viewMode: source === 'remote' ? remoteViewMode : localViewMode,
       remoteViewMode,
       setViewMode,
@@ -207,8 +185,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       openLocal,
       openTeam,
       selectDevice,
-      openRemote,
-      startRemoteChat,
       localViewMode,
       remoteViewMode,
       setViewMode,

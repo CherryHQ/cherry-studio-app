@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ComposerSendPayload } from '@/frontend/components/Composer';
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
-import type { QuoteFields } from '@/shared/contracts/agent';
+import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -17,9 +17,6 @@ import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
 let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
 let mockDraft = '';
-const mockCommitEdit = jest.fn();
-const mockBeginEditSend = jest.fn();
-const mockSettleEditSend = jest.fn(() => true);
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
@@ -27,11 +24,10 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
-    beginEditSend: mockBeginEditSend,
     editing: mockEditing,
     cancelEdit: jest.fn(),
-    commitEdit: mockCommitEdit,
-    settleEditSend: mockSettleEditSend,
+    submitEdit: (_text: string, _isBusy: boolean, send: (messageId: string) => Promise<void>) =>
+      send(mockEditing!.messageId),
   }),
 }));
 
@@ -69,6 +65,11 @@ const mockControls = {
 };
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
+  name: 'Router',
+  username: 'operator',
+  host: 'router.local',
+  port: 22,
+  remoteDirectory: '/srv/logs',
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
@@ -92,6 +93,7 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockSsh,
 }));
 jest.mock('expo-router', () => ({
+  useFocusEffect: jest.fn(),
   useRouter: () => ({ setParams: mockNoop }),
   useLocalSearchParams: () => ({}),
   useIsFocused: () => true,
@@ -116,8 +118,15 @@ jest.mock('@/frontend/hooks/plugin', () => ({
   usePluginCatalog: () => ({}),
   usePluginConnections: () => ({}),
 }));
-jest.mock('@/frontend/hooks/ssh', () => ({ sshErrorLabel: () => 'ssh.error.connection' }));
+jest.mock('@/frontend/hooks/ssh', () => ({
+  ...jest.requireActual('@/frontend/hooks/ssh'),
+  sshErrorLabel: () => 'ssh.error.connection',
+}));
 jest.mock('@/frontend/components/Composer', () => ({
+  useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
+  useComposerDraftModelHandoff: jest.requireActual(
+    '@/frontend/components/Composer/hooks/useComposerDraftModelHandoff',
+  ).useComposerDraftModelHandoff,
   ComposerAttachments: () => null,
   useComposerActions: () => ({ setDraft: mockNoop }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
@@ -127,14 +136,32 @@ jest.mock('@/frontend/components/McpApp', () => ({
   useMcpAppConversation: () => undefined,
   McpAppContextNotice: () => null,
 }));
+const mockUseModelPickerDataCalls: unknown[] = [];
+const mockUseSelectedModelItemCalls: unknown[] = [];
+
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: () => ({
-    hasLoadedCatalog: mockHasLoadedCatalog,
-    getModelItem: (id: string | null) =>
-      id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
-        ? { ...mockModelItem, modelId: id, model: { id } }
-        : undefined,
-  }),
+  useModelPickerData: (options: unknown) => {
+    mockUseModelPickerDataCalls.push(options);
+    return {
+      hasLoadedCatalog: mockHasLoadedCatalog,
+      getModelItem: (id: string | null) =>
+        id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
+          ? { ...mockModelItem, modelId: id, model: { id } }
+          : undefined,
+    };
+  },
+  useSelectedModelItem: ({ enabled, modelId }: { enabled?: boolean; modelId: string | null }) => {
+    mockUseSelectedModelItemCalls.push({ enabled, modelId });
+    return {
+      error: undefined,
+      hasResolved: true,
+      isLoading: false,
+      item:
+        enabled !== false && modelId && (!mockHasLoadedCatalog || mockCatalogModels.has(modelId))
+          ? { ...mockModelItem, modelId, model: { id: modelId } }
+          : undefined,
+    };
+  },
   ModelPickerDrawer: () => null,
 }));
 jest.mock('@/shared/utils/modelPurpose', () => ({
@@ -167,9 +194,7 @@ jest.mock('../hooks/useChatInputMcpPrompts', () => ({ useChatInputMcpPrompts: ()
 jest.mock('../hooks/useChatInputReasoningEfforts', () => ({
   useChatInputReasoningEfforts: () => [],
 }));
-jest.mock('../hooks/useChatInputReasoningEffortSelection', () => ({
-  useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
-}));
+
 jest.mock('../hooks/useChatInputModelPicker', () => ({
   useChatInputModelPicker: (props: typeof mockPickerApi) => {
     mockPickerApi = props;
@@ -203,6 +228,8 @@ beforeEach(() => {
   mockGetRememberedTarget.mockReset();
   mockDecideRememberedTarget.mockReset();
   mockDraft = '';
+  mockUseModelPickerDataCalls.length = 0;
+  mockUseSelectedModelItemCalls.length = 0;
   mockControls.canSend = true;
   mockControls.isBusy = false;
   mockEditMessage.mockResolvedValue(undefined);
@@ -322,6 +349,8 @@ test('one SSH restore confirmation lets the original message use the selected ta
   });
   expect(mockSend).not.toHaveBeenCalled();
   const dialog = renderer.root.findByType('Dialog' as never);
+  expect(dialog.findByProps({ children: 'operator@router.local:22 · /srv/logs' })).toBeDefined();
+  expect(dialog.findByProps({ children: 'ssh.permissions.chatNotice' })).toBeDefined();
   expect(dialog.findAllByType('Button' as never)).toHaveLength(2);
   const confirm = dialog.findByProps({ children: 'ssh.restoreTarget.confirm' });
   await act(async () => {
@@ -423,18 +452,13 @@ test('image preparation failure releases its attempt without admitting or cleari
 });
 
 test.each(['Original question', '   '])(
-  'disables unchanged or blank question edits: %s',
+  'disables unchanged or blank question edits: %j',
   async (draft) => {
     mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
     mockDraft = draft;
     await mount();
     const composer = renderer.root.findByType('TextComposer' as never);
     expect(composer.props.canSend).toBe(false);
-    await expect(composer.props.onSend({ text: draft, attachments: [] })).rejects.toMatchObject({
-      view: { code: 'MESSAGE_CONFLICT' },
-    });
-    expect(mockEditMessage).not.toHaveBeenCalled();
-    expect(mockCommitEdit).not.toHaveBeenCalled();
   },
 );
 
@@ -452,7 +476,6 @@ test('editing hides attachment actions but keeps model controls and sends change
   expect(mockEditMessage).toHaveBeenCalledWith(
     expect.objectContaining({ messageId: 'question', text: 'Changed question' }),
   );
-  expect(mockCommitEdit).toHaveBeenCalledTimes(1);
 });
 
 test('busy question edit cannot be sent even when its text changed', async () => {
@@ -462,25 +485,40 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   await mount();
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
-  await expect(
-    composer.props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-  expect(mockEditMessage).not.toHaveBeenCalled();
 });
 
-test('failed edit admission retains editing state and does not restore the interrupted draft yet', async () => {
-  mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
-  mockDraft = 'Changed question';
-  mockEditMessage.mockRejectedValueOnce(new Error('Admission rejected'));
-  await mount();
-  await expect(
-    renderer.root
-      .findByType('TextComposer' as never)
-      .props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toThrow('Admission rejected');
-  expect(mockCommitEdit).not.toHaveBeenCalled();
-  expect(mockEditing?.messageId).toBe('question');
-});
+test.each(['text', 'image'] as const)(
+  '%s edit passes a missing target rejection back to the composer',
+  async (presentation) => {
+    mockImageMode = presentation === 'image';
+    mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
+    const text = 'Changed question';
+    mockDraft = text;
+    const error = new AgentProtocolError({
+      code: 'MESSAGE_NOT_FOUND',
+      message: 'The edited question is unavailable.',
+      retryable: false,
+    });
+    mockEditMessage.mockRejectedValueOnce(error);
+    await mount();
+
+    const result = mockImageMode
+      ? renderer.root.findByType('PaintingInput' as never).props.onGenerate({
+          prompt: text,
+          attachments: [],
+          modelId: 'p::m',
+          modelName: 'Model',
+          mode: 'generate',
+          paramValues: {},
+        } satisfies PaintingInputSubmission)
+      : renderer.root.findByType('TextComposer' as never).props.onSend({ text, attachments: [] });
+    await expect(result).rejects.toBe(error);
+    expect(mockEditMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'question', text }),
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  },
+);
 
 test('entering question edit removes the tools menu and restores it on cancel', async () => {
   await mount();
@@ -634,4 +672,15 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
     );
   });
   expect(renderer.root.findByType('TextSurface' as never).props.compactDisabled).toBe(false);
+});
+
+test('keeps full model catalog disabled on initial single-model mount until user changes draft or parallel models', async () => {
+  mockAgentModel = 'p::m' as UniqueModelId;
+  await act(async () => {
+    renderer = create(<ChatInput agentId="a" controls={mockControls as never} />);
+  });
+
+  expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
+  expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
+  expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
 });

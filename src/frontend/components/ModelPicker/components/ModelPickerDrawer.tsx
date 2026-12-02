@@ -1,24 +1,11 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
-import {
-  ActionMenu,
-  BottomSheet,
-  type BottomSheetSize,
-  type BottomSheetSizes,
-  Button,
-  ContentState,
-  SearchField,
-} from '@cherrystudio/ui/components';
-import { useGlobalSearchParams } from 'expo-router';
+import { ActionMenu, Button, ContentState } from '@cherrystudio/ui/components';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
-import {
-  chatReturnToHref,
-  parseChatRoute,
-  type ChatRouteParamsInput,
-} from '@/frontend/appShell/navigation/chat';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
@@ -32,23 +19,23 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 
 import { useModelPickerData } from '../hooks/useModelPickerData';
+import { buildLocalModelPickerList } from '../utils/buildLocalModelPickerList';
 import {
   MODEL_PICKER_BADGES,
+  modelPickerBadgeLabelKeys,
   matchesModelPickerBadges,
   type ModelPickerBadge,
 } from '../utils/modelPickerBadges';
 import { addCloudOffers, EMPTY_CHERRY_AI_GROUP } from '../utils/modelPickerCloudOffers';
 import type { ModelPickerModelItem } from '../utils/modelPickerData';
-import { buildModelPickerListItems } from '../utils/modelPickerListItems';
 import type { ModelTypeFilter } from '../utils/modelTypeFilter';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
 import { ModelPickerFilterIcon } from './ModelPickerFilterIcon';
 import { ModelPickerList } from './ModelPickerList';
+import { ModelPickerSearch, ModelPickerSheet } from './ModelPickerSheet';
 
 export type ModelPickerDrawerVariant = 'default' | 'chat' | 'usage';
-
-const modelPickerSizes = ['large', 'full'] as const satisfies BottomSheetSizes;
 
 type ModelPickerDrawerProps = {
   cloudUse?: CloudModelUse;
@@ -100,23 +87,20 @@ export function ModelPickerDrawer({
   variant = 'default',
 }: ModelPickerDrawerProps) {
   const { t } = useTranslation();
-  const [sheetSize, setSheetSize] = useState<BottomSheetSize>('large');
+  const insets = useSafeAreaInsets();
   const [searchText, setSearchText] = useState('');
   const [selectedBadge, setSelectedBadge] = useState<ModelPickerBadge | null>(null);
   const deferredSearchText = useDeferredValue(searchText);
   // The sheet renders through a portal at the app root, outside the screen's PolicyScope.
   const { allowedModelIds } = useModelChoice();
-  const handleSearchFocus = useCallback(() => setSheetSize('full'), []);
-  const handleClose = useCallback(() => {
-    setSheetSize('large');
+
+  const reset = useCallback(() => {
     setSearchText('');
     setSelectedBadge(null);
-    onClose();
-  }, [onClose]);
+  }, []);
 
   return (
-    <BottomSheet
-      avoidKeyboard
+    <ModelPickerSheet
       headerAction={
         // A mode entered and left like selecting photos, not a setting the sheet keeps.
         multiSelect ? (
@@ -136,12 +120,9 @@ export function ModelPickerDrawer({
           </Button>
         ) : undefined
       }
-      onClose={handleClose}
-      onSizeChange={setSheetSize}
+      onClose={onClose}
+      onReset={reset}
       open={open}
-      size={sheetSize}
-      sizes={modelPickerSizes}
-      testID="model-picker"
       title={
         multiSelect?.enabled
           ? t('modelPicker.multiSelect.title', {
@@ -151,31 +132,34 @@ export function ModelPickerDrawer({
           : (title ?? t('modelPicker.title'))
       }
     >
-      <ModelRegistryGate>
-        <ModelPickerDrawerContent
-          cloudUse={cloudUse}
-          loginReturnTo={loginReturnTo}
-          allowedModelIds={allowedModelIds}
-          deferredSearchText={deferredSearchText}
-          emptyText={emptyText}
-          isModelVisible={isModelVisible}
-          modelType={modelType}
-          onAddProvider={onAddProvider}
-          onClose={handleClose}
-          onSelect={onSelect}
-          onSearchFocus={handleSearchFocus}
-          onSearchTextChange={setSearchText}
-          open={open}
-          providerId={providerId}
-          searchText={searchText}
-          multiSelect={multiSelect?.enabled ? multiSelect : undefined}
-          selectedModelId={selectedModelId}
-          selectedBadge={selectedBadge}
-          setSelectedBadge={setSelectedBadge}
-          variant={variant}
-        />
-      </ModelRegistryGate>
-    </BottomSheet>
+      {({ close, expand }) => (
+        <ModelRegistryGate>
+          <ModelPickerDrawerContent
+            cloudUse={cloudUse}
+            loginReturnTo={loginReturnTo}
+            allowedModelIds={allowedModelIds}
+            bottomInset={insets.bottom}
+            deferredSearchText={deferredSearchText}
+            emptyText={emptyText}
+            isModelVisible={isModelVisible}
+            modelType={modelType}
+            onAddProvider={onAddProvider}
+            onClose={close}
+            onSelect={onSelect}
+            onSearchFocus={expand}
+            onSearchTextChange={setSearchText}
+            open={open}
+            providerId={providerId}
+            searchText={searchText}
+            multiSelect={multiSelect?.enabled ? multiSelect : undefined}
+            selectedModelId={selectedModelId}
+            selectedBadge={selectedBadge}
+            setSelectedBadge={setSelectedBadge}
+            variant={variant}
+          />
+        </ModelRegistryGate>
+      )}
+    </ModelPickerSheet>
   );
 }
 
@@ -183,6 +167,7 @@ function ModelPickerDrawerContent({
   cloudUse,
   loginReturnTo,
   allowedModelIds,
+  bottomInset,
   deferredSearchText,
   emptyText,
   isModelVisible,
@@ -217,6 +202,7 @@ function ModelPickerDrawerContent({
   | 'variant'
 > & {
   allowedModelIds: ReadonlySet<string> | null;
+  bottomInset: number;
   deferredSearchText: string;
   onSearchFocus: () => void;
   onSearchTextChange: (value: string) => void;
@@ -260,7 +246,7 @@ function ModelPickerDrawerContent({
   const hasConditions = deferredSearchText.trim().length > 0 || hasActiveFilters;
   const showBadges = variant !== 'default';
   const canOfferCherryAi =
-    variant === 'chat' &&
+    variant !== 'usage' &&
     !isEnterpriseProfile() &&
     allowedModelIds === null &&
     !isModelVisible &&
@@ -274,15 +260,13 @@ function ModelPickerDrawerContent({
     refresh: refreshCloud,
     signInAgain,
   } = useCloudModelBrowser(canOfferCherryAi && open, cloudUse);
-  const { sessionId, agentId, workspaceDraftId, sshDraftId } =
-    useGlobalSearchParams<ChatRouteParamsInput>();
-  const chat = parseChatRoute({ sessionId, agentId, workspaceDraftId, sshDraftId });
-  const returnTo = loginReturnTo ?? (chat.status === 'ready' ? chatReturnToHref(chat.target) : '/');
+  const returnTo = loginReturnTo ?? '/';
+  const resumeAfterLogin = variant === 'chat' && Boolean(loginReturnTo);
   const pressCloudOffer = useCallback(
     (id: string) => {
-      press(id, returnTo, onClose, Boolean(loginReturnTo));
+      press(id, returnTo, onClose, resumeAfterLogin);
     },
-    [loginReturnTo, onClose, press, returnTo],
+    [onClose, press, resumeAfterLogin, returnTo],
   );
   const amdName = t('cloud.amd.title');
   const keywords = useMemo(() => toSearchKeywords(deferredSearchText), [deferredSearchText]);
@@ -296,7 +280,7 @@ function ModelPickerDrawerContent({
   useReturnedCloudModel({
     pathname: '/',
     destination: returnTo,
-    enabled: Boolean(loginReturnTo) && open && hasLoadedCatalog,
+    enabled: resumeAfterLogin && open && hasLoadedCatalog,
     state: cloudState,
     account: accountState,
     resume: (id) => {
@@ -306,25 +290,18 @@ function ModelPickerDrawerContent({
       const offer = offers.get(id);
       if (offer && !offer.reason && !item && canOfferCherryAi) return undefined;
       return () => {
-        if (item && !item.cloudUnavailable && canOfferCherryAi && offer && !offer.reason)
-          onSelect(item);
+        if (item && canOfferCherryAi && offer && !offer.reason) onSelect(item);
         else if (canOfferCherryAi) pressCloudOffer(id);
       };
     },
   });
   const showCherryAiEntry =
+    variant === 'chat' &&
     canOfferCherryAi &&
     hasLoadedCatalog &&
     !hasActiveFilters &&
     !displayGroups.some((group) => group.provider.id === CLOUD_PROVIDER_ID) &&
     matchesSearchKeywords(keywords, [CLOUD_PROVIDER_NAME, amdName]);
-  const listItems = useMemo(
-    () =>
-      buildModelPickerListItems(
-        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
-      ),
-    [displayGroups, showCherryAiEntry],
-  );
   const showCloudEntry =
     showCherryAiEntry ||
     (canOfferCherryAi && (cloudState.phase === 'error' || cloudState.guestCatalog === 'error'));
@@ -352,6 +329,29 @@ function ModelPickerDrawerContent({
       onClose,
       returnTo,
       signInAgain,
+    ],
+  );
+  const picker = useMemo(
+    () =>
+      buildLocalModelPickerList(
+        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
+        {
+          onSelect,
+          onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
+          cloudHeader: cherryAiEntry,
+          showBadges,
+          t,
+        },
+      ),
+    [
+      canOfferCherryAi,
+      cherryAiEntry,
+      displayGroups,
+      onSelect,
+      pressCloudOffer,
+      showBadges,
+      showCherryAiEntry,
+      t,
     ],
   );
   const waitingForCatalog = isLoading || (!hasLoadedCatalog && !error);
@@ -386,21 +386,7 @@ function ModelPickerDrawerContent({
 
   return (
     <View className="min-h-0 flex-1">
-      <View className="flex-row items-center gap-2 px-5 pb-2">
-        <View className="min-w-0 flex-1">
-          <SearchField
-            accessibilityLabel={t('modelPicker.searchPlaceholder')}
-            clearAccessibilityLabel={t('common.clear')}
-            onChangeText={onSearchTextChange}
-            onClear={() => onSearchTextChange('')}
-            onFocus={onSearchFocus}
-            onSubmitEditing={Keyboard.dismiss}
-            placeholder={t('modelPicker.searchPlaceholder')}
-            testID="model-picker-search"
-            value={searchText}
-            variant="subtle"
-          />
-        </View>
+      <ModelPickerSearch value={searchText} onChange={onSearchTextChange} onFocus={onSearchFocus}>
         {showBadges ? (
           <ActionMenu
             items={[
@@ -430,9 +416,9 @@ function ModelPickerDrawerContent({
             />
           </ActionMenu>
         ) : null}
-      </View>
+      </ModelPickerSearch>
       <View className="min-h-0 flex-1">
-        {!waitingForCatalog && error && listItems.length === 0 ? (
+        {!waitingForCatalog && error && picker.listItems.length === 0 ? (
           <View className="flex-1 justify-center px-6 py-8">
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
@@ -441,7 +427,7 @@ function ModelPickerDrawerContent({
           </View>
         ) : (
           <ModelPickerList
-            cherryAiEntry={cherryAiEntry}
+            bottomInset={bottomInset}
             emptyAction={emptyAction}
             emptyIcon={
               hasLoadedCatalog ? (
@@ -458,22 +444,14 @@ function ModelPickerDrawerContent({
             }
             isLoading={waitingForCatalog}
             isOpen={open}
-            listItems={listItems}
+            {...picker}
             loadingText={t('settings.provider.models.loading')}
-            onCloudOffer={canOfferCherryAi ? pressCloudOffer : undefined}
-            onSelect={onSelect}
             maxSelectedCount={multiSelect?.maxCount}
             selectedModelIds={multiSelect?.selectedModelIds}
             selectedModelId={selectedModelId}
-            showBadges={showBadges}
           />
         )}
       </View>
     </View>
   );
 }
-
-const modelPickerBadgeLabelKeys = {
-  free: 'models.capability.free',
-  vision: 'models.capability.imageRecognition',
-} as const satisfies Record<ModelPickerBadge, string>;

@@ -7,11 +7,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
-import { MessageList, type MessageListHandle } from '@/frontend/components/Message';
+import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
+import {
+  MessageList,
+  type MessageListHandle,
+  type MessageListItem,
+} from '@/frontend/components/Message';
 
 import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
 import type { ChatTurnNavigator } from './chatTurns';
+import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
+import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
@@ -21,22 +28,36 @@ type ChatTranscriptProps = Omit<
   ComponentProps<typeof MessageList>,
   'bottomAccessoryHeight' | 'contentTopInset' | 'visualBottomAccessoryHeight'
 > & {
+  artifactsMessages?: readonly MessageListItem[];
+  artifactsSessionId?: string;
+  contentTopInset?: number;
   hasOlderMessages?: boolean;
   hiddenUserTurnCount?: number;
+  historyErrorTitle?: string;
   isLoadingMore: boolean;
+  isRetryingHistory?: boolean;
+  onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
+  surface?: 'default' | 'sheet';
   turnNavigator?: ChatTurnNavigator;
 };
 
 const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 };
 
 export function ChatTranscript({
+  artifactsMessages,
+  artifactsSessionId,
   hasOlderMessages = false,
   hiddenUserTurnCount = 0,
+  historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
+  isRetryingHistory = false,
   onReady,
+  onRetryHistory,
+  surface = 'default',
   turnNavigator,
+  contentTopInset: topInsetOverride,
   ...list
 }: ChatTranscriptProps) {
   const composer = useComposerExpansion();
@@ -64,7 +85,10 @@ export function ChatTranscript({
     setHeaderHeight(reportedHeaderHeight);
   }
   const { top } = useSafeAreaInsets();
-  const contentTopInset = resolveHeaderContentInset(headerHeight, top + mainHeaderRowHeight);
+  const speechInset = useSpeechPlaybackInset();
+  const contentTopInset =
+    (topInsetOverride ?? resolveHeaderContentInset(headerHeight, top + mainHeaderRowHeight)) +
+    speechInset;
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
     renderGateKey: list.dataKey,
     requiresInitialHistoryLayout: requiresInitialLayout,
@@ -73,16 +97,32 @@ export function ChatTranscript({
   for (const message of list.messages) {
     if (message.role === 'user') userTurnCount += 1;
   }
+  const showTranscriptOverlays = !isSelecting && !isCoverVisible && !composer?.state.isPresented;
   const showTurnDirectory = Boolean(
+    showTranscriptOverlays &&
     turnNavigator &&
-    (userTurnCount >= 2 || hasOlderMessages || list.hasNewerMessages) &&
-    !isSelecting &&
-    !isCoverVisible &&
-    !composer?.state.isPresented,
+    (userTurnCount >= 2 || hasOlderMessages || list.hasNewerMessages),
   );
   return (
-    <View className="min-h-0 flex-1 bg-chat-background">
+    <View
+      className={
+        surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
+      }
+    >
       <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10 px-4 py-1.5"
+          pointerEvents="box-none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatHistoryErrorBanner
+            isRetrying={isRetryingHistory}
+            onRetry={onRetryHistory}
+            title={historyErrorTitle}
+          />
+        </View>
+      ) : null}
       <ChatShareDragSelection
         listRef={listRef}
         topInset={contentTopInset}
@@ -104,6 +144,19 @@ export function ChatTranscript({
           }}
         />
       </ChatShareDragSelection>
+      {artifactsSessionId && showTranscriptOverlays ? (
+        <ChatArtifactsDrawer
+          key={artifactsSessionId}
+          bottomAccessoryHeight={liveDockHeight ?? bottomAccessoryHeight}
+          contentBottomInset={list.contentBottomInset}
+          contentTopInset={contentTopInset}
+          dockLift={dockLift}
+          hasTurnDirectory={showTurnDirectory}
+          keyboardOffset={list.keyboardOffset ?? 0}
+          messages={artifactsMessages ?? list.messages}
+          sessionId={artifactsSessionId}
+        />
+      ) : null}
       {showTurnDirectory && turnNavigator ? (
         <ChatTurnDirectory
           key={turnNavigator.scope}
@@ -111,7 +164,7 @@ export function ChatTranscript({
           contentBottomInset={list.contentBottomInset}
           contentTopInset={contentTopInset}
           dockLift={dockLift}
-          keyboardOffset={list.keyboardOffset}
+          keyboardOffset={list.keyboardOffset ?? 0}
           navigator={turnNavigator}
           scrollProgress={scrollProgress}
           scrollToMessage={scrollToMessage}

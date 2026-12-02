@@ -171,12 +171,26 @@ export class BackgroundActivityEnvironment extends BaseService {
       }
       const dark = new File(widgetsDirectory, 'cherry-studio-logo-dark.png');
       const light = new File(widgetsDirectory, 'cherry-studio-logo-light.png');
-      dark.writeSync(CHERRY_ACTIVITY_LOGO_DARK_BASE64, { encoding: 'base64' });
-      light.writeSync(CHERRY_ACTIVITY_LOGO_LIGHT_BASE64, { encoding: 'base64' });
+      writeLogoFileIfNeeded(dark, CHERRY_ACTIVITY_LOGO_DARK_BASE64);
+      writeLogoFileIfNeeded(light, CHERRY_ACTIVITY_LOGO_LIGHT_BASE64);
       return { dark: dark.uri, light: light.uri };
     } catch (error) {
       logger.warn('Background activity logo preparation failed', error as Error);
       return undefined;
     }
   }
+}
+
+function base64ByteLength(encoded: string): number {
+  let padding = 0;
+  if (encoded.endsWith('==')) padding = 2;
+  else if (encoded.endsWith('=')) padding = 1;
+  return (encoded.length * 3) / 4 - padding;
+}
+
+function writeLogoFileIfNeeded(file: File, encoded: string): void {
+  if (file.exists === true && file.size === base64ByteLength(encoded)) {
+    return;
+  }
+  file.writeSync(encoded, { encoding: 'base64' });
 }

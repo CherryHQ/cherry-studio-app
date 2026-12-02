@@ -16,9 +16,7 @@ export function useCatalog<T>(
   enabled = true,
   options: { refetchInterval?: number | false } = {},
 ) {
-  const kind = ['selected-session', 'session-children', 'session-path'].includes(key[0]!)
-    ? 'sessions'
-    : key[0];
+  const kind = ['session-children', 'session-path'].includes(key[0]!) ? 'sessions' : key[0];
   const source = useConversationSource();
   const { availability } = useConversationSourceState();
   const queryClient = useQueryClient();
@@ -101,6 +99,21 @@ export function useConversationAgents(enabled = true) {
   const { catalog } = useConversationSource();
   return useCatalog(['agents'], catalog.listAgents, enabled);
 }
+
+export function useResolvedConversationAgent(agentId?: string, fallbackToFirst = true) {
+  const agents = useConversationAgents();
+  const { fetchNextPage, hasNextPage, isFetching, isError, items } = agents;
+  const agent = agentId
+    ? items.find((item) => item.id === agentId)
+    : fallbackToFirst
+      ? items[0]
+      : undefined;
+  useEffect(() => {
+    if (agentId && !agent && hasNextPage && !isFetching && !isError)
+      void fetchNextPage({ cancelRefetch: false });
+  }, [agentId, agent, fetchNextPage, hasNextPage, isFetching, isError]);
+  return { agent, agents };
+}
 export function useConversationSessions(
   agent?: AgentRef,
   enabled = true,
@@ -172,19 +185,4 @@ export function useConversationAgentStatus(ref: AgentRef, enabled: boolean) {
     [source, ref, enabled],
   );
   return useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot);
-}
-
-/** Reads metadata for the selected conversation only, never each visible row's history. */
-export function useConversationSummary(sessionId?: string) {
-  const source = useConversationSource();
-  const query = useCatalog(
-    ['selected-session', sessionId ?? ''],
-    async (_cursor, signal) => ({
-      items: [
-        await source.catalog.readSession!({ source: source.ref, sessionId: sessionId! }, signal),
-      ],
-    }),
-    Boolean(sessionId && source.catalog.readSession),
-  );
-  return { ...query, data: query.items[0] };
 }

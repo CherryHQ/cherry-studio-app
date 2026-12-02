@@ -37,6 +37,15 @@ describe('file-library backup validation', () => {
         versions: [version, { ...version, id: 'second-entry', library_file_id: 'second' }],
       }),
     ).not.toThrow();
+    expect(() =>
+      validateFileLibraryReferences({
+        ...valid(),
+        versions: [
+          version,
+          { id: 'conv-only', library_file_id: null, deleted_at: null, trashed_with: null },
+        ],
+      }),
+    ).not.toThrow();
   });
   it.each([
     { ...valid(), folders: [{ ...folder, parent_id: 'folder' }] },
@@ -44,6 +53,16 @@ describe('file-library backup validation', () => {
     { ...valid(), files: [{ ...file, current_entry_id: 'missing' }] },
     { ...valid(), versions: [{ ...version, library_file_id: 'missing' }] },
     { ...valid(), versions: [{ ...version, deleted_at: 2 }] },
+    {
+      ...valid(),
+      versions: [{ id: 'conv-only', library_file_id: null, deleted_at: 2, trashed_with: null }],
+    },
+    {
+      ...valid(),
+      versions: [
+        { id: 'conv-only', library_file_id: null, deleted_at: null, trashed_with: 'file' },
+      ],
+    },
     { ...valid(), folders: [{ ...folder, name: '../escape' }] },
     { ...valid(), folders: [{ ...folder, deleted_at: 2 }] },
     { ...valid(), versions: [{ ...version, deleted_at: 2, trashed_with: 'missing' }] },

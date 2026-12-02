@@ -35,6 +35,7 @@ import type {
 } from '../types';
 import { PiCodemodeArtifactsEntry } from './piCodemodeFiles';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
+import { readPiCompactionFailure } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import { applyPiReplyEdits, PI_REPLY_EDIT_KIND } from './piReplyEditing';
 import { readPiWebResult } from './PiWebResponse';
@@ -81,6 +82,17 @@ export const PiConfigurationSchema = z
       .default([]),
     options: RuntimeOptionsSchema,
     tools: z.array(PiToolBlueprintSchema),
+    mcpNamespaces: z
+      .array(
+        z.object({
+          serverId: z.string().min(1),
+          name: z.string().min(1),
+          description: z.string(),
+          instructions: z.string().optional(),
+        }),
+      )
+      .optional(),
+    compaction: z.object({ enabled: z.boolean().optional() }).optional(),
     webTools: z
       .object({
         modelTools: z.enum(['preferred', 'fallback', 'disabled']).optional(),
@@ -321,6 +333,7 @@ export function projectPiTurn(options: {
   fullReasoning?: boolean;
   inherited?: boolean;
   toolStates?: ReadonlyMap<string, 'running' | 'input-available' | 'interrupted'>;
+  approvalIds?: ReadonlyMap<string, string>;
   nestedTools?: ReadonlyMap<
     string,
     { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
@@ -425,6 +438,8 @@ export function projectPiTurn(options: {
       // A growing file body streams as a bounded preview instead of its full partial input.
       const inputPreview =
         streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
+      const approvalId =
+        !streaming && options.active ? options.approvalIds?.get(block.id) : undefined;
       const part: Extract<RuntimeOutputPart, { type: 'tool' }> = {
         id,
         type: 'tool',
@@ -436,7 +451,10 @@ export function projectPiTurn(options: {
         displayName: target?.displayName ?? block.name,
         state: streaming
           ? 'input-streaming'
-          : (options.toolStates?.get(block.id) ?? 'input-available'),
+          : approvalId
+            ? 'awaiting-approval'
+            : (options.toolStates?.get(block.id) ?? 'input-available'),
+        ...(approvalId ? { approvalId } : {}),
         ...(inputPreview ? { inputPreview } : { input: RuntimeJsonValueSchema.parse(args) }),
       };
       parts.push(part);
@@ -644,15 +662,18 @@ export function projectPiTurn(options: {
         : /interrupt|orphan/.test(record.reason)
           ? 'interrupted'
           : 'failed';
-    error ??= {
-      code: record.reason,
-      message:
-        typeof record.detail === 'string'
-          ? record.detail
-          : 'The Agent run ended without an answer.',
-      retryable: status !== 'cancelled',
-      origin: 'runtime',
-    };
+    const compactionFailure =
+      record.reason === 'model_error' ? readPiCompactionFailure(record.detail) : undefined;
+    error = compactionFailure ??
+      error ?? {
+        code: record.reason,
+        message:
+          typeof record.detail === 'string'
+            ? record.detail
+            : 'The Agent run ended without an answer.',
+        retryable: status !== 'cancelled',
+        origin: 'runtime',
+      };
   } else status = hasAssistant ? 'interrupted' : 'completed';
   // Validate completed turns that own an actual model answer; coalesced placeholders and retained retry prefixes stay valid.
   const hasRetainedOutput =

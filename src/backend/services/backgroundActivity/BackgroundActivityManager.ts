@@ -112,8 +112,10 @@ type BackgroundActivityEnvironmentPort = {
 @DependsOn(['KeepAliveCoordinator', 'BackgroundActivityEnvironment'])
 @AppStatePolicy('background-presentation')
 export class BackgroundActivityManager extends BaseService {
+  private allReadyController?: AbortController;
   private appState: typeof AppState.currentState = AppState.currentState;
   private disposed = false;
+  private logoPromise?: Promise<BackgroundActivityNativePresentation['logoUris']>;
   private logoUris: BackgroundActivityNativePresentation['logoUris'];
   private operationTail: Promise<void> = Promise.resolve();
   private sessions = new Set<SessionRecord>();
@@ -129,14 +131,14 @@ export class BackgroundActivityManager extends BaseService {
   }
 
   protected override async onInit(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     this.appState = AppState.currentState;
-    const appState = this.registerAppStateListener(this.handleAppStateChange);
-    const presentationEnabled = this.registerDisposable(
+    this.registerAppStateListener(this.handleAppStateChange);
+    this.registerDisposable(
       this.environment.subscribePresentationEnabled(this.handlePresentationEnabledChange),
     );
     const systemActivities = this.keepAlive.systemActivities;
-    const systemPresentation =
-      systemActivities &&
+    if (systemActivities) {
       this.registerDisposable(
         systemActivities.onChange((url) => {
           if (this.disposed) return;
@@ -147,32 +149,32 @@ export class BackgroundActivityManager extends BaseService {
           }
         }),
       );
-    const visibleTask = this.registerDisposable(
+    }
+    this.registerDisposable(
       this.environment.subscribeVisibleTask((deepLinkUrl) => {
         if (this.disposed) return;
         this.visibleTask = deepLinkUrl;
         void this.dismissTask(deepLinkUrl);
       }),
     );
-    const cancel = () => {
-      // Dependent owners have not started yet. Retire this initialization's
-      // listeners now, before a replacement can install its own subscriptions.
-      this.disposed = true;
-      appState.dispose();
-      presentationEnabled.dispose();
-      systemPresentation?.dispose();
-      visibleTask.dispose();
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
+  }
+
+  protected override async onAllReady(): Promise<void> {
+    if (this.disposed) return;
+    const controller = new AbortController();
+    this.allReadyController = controller;
     try {
-      await this.clearOrphanedSurfaces(signal);
-      signal?.throwIfAborted();
-      // Environments without a logo surface resolve `undefined`; no platform check here.
-      const logoUris = await this.environment.prepareLogos();
-      signal?.throwIfAborted();
-      this.logoUris = logoUris;
+      await this.clearOrphanedSurfaces(controller.signal);
+      controller.signal.throwIfAborted();
+      await this.ensureLogos(controller.signal);
+      controller.signal.throwIfAborted();
+    } catch (error) {
+      if (controller.signal.aborted || this.disposed) return;
+      throw error;
     } finally {
-      signal?.removeEventListener('abort', cancel);
+      if (this.allReadyController === controller) {
+        this.allReadyController = undefined;
+      }
     }
   }
 
@@ -252,6 +254,7 @@ export class BackgroundActivityManager extends BaseService {
   protected override async onStop(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.allReadyController?.abort(new Error('BackgroundActivityManager stopped'));
 
     for (const entry of [...this.settled]) this.forgetSettled(entry);
     const records = [...this.sessions];
@@ -409,6 +412,11 @@ export class BackgroundActivityManager extends BaseService {
       return;
     }
     try {
+      if (!this.logoUris) {
+        void this.ensureLogos().catch((error: unknown) => {
+          logger.warn('Background activity logo preparation failed', error as Error);
+        });
+      }
       const handle = record.presenter.start(this.toNativeProps(record), record.deepLinkUrl);
       record.surface = { handle, status: 'active' };
       record.lastNativeUpdateAt = Date.now();
@@ -557,6 +565,30 @@ export class BackgroundActivityManager extends BaseService {
       record.lease.release();
       record.lease = undefined;
     }
+  }
+
+  private ensureLogos(
+    signal?: AbortSignal,
+  ): Promise<BackgroundActivityNativePresentation['logoUris']> {
+    if (this.logoUris) return Promise.resolve(this.logoUris);
+    if (!this.logoPromise) {
+      const pending = this.environment
+        .prepareLogos()
+        .then((logoUris) => {
+          if (!this.disposed && !signal?.aborted) {
+            this.logoUris = logoUris;
+          }
+          return logoUris;
+        })
+        .catch((error) => {
+          if (this.logoPromise === pending) {
+            this.logoPromise = undefined;
+          }
+          throw error;
+        });
+      this.logoPromise = pending;
+    }
+    return this.logoPromise;
   }
 
   private async clearOrphanedSurfaces(signal?: AbortSignal): Promise<void> {

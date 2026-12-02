@@ -10,13 +10,16 @@ import { type BackgroundActivityPresenter, noopBackgroundActivityPresenter } fro
 
 /**
  * Wraps a feature-registered expo-widgets Live Activity factory as a presenter.
- * The factory arrives through composition; platforms whose activity module
- * resolves to `undefined` fall back to the no-op presenter.
+ * Composition loads the native factory at first presentation or orphan cleanup.
+ * Platforms without a factory get the no-op presenter.
  */
 export function createLiveActivityPresenter<Props extends BackgroundActivityBaseProps & object>(
-  factory: LiveActivityFactory<Props> | undefined,
+  loadFactory: (() => LiveActivityFactory<Props>) | undefined,
 ): BackgroundActivityPresenter<Props> {
-  if (!factory) return noopBackgroundActivityPresenter();
+  if (!loadFactory) return noopBackgroundActivityPresenter();
+
+  let factory: LiveActivityFactory<Props> | undefined;
+  const getFactory = () => (factory ??= loadFactory());
 
   return {
     // Request while visible, then keep the same activity through app transitions.
@@ -25,11 +28,12 @@ export function createLiveActivityPresenter<Props extends BackgroundActivityBase
     requiresPredecessorRetirement: true,
     shouldHoldLeaseUntilDelivery: true,
     clearOrphans: async () => {
-      const activities = factory.getInstances();
+      const activities = getFactory().getInstances();
       await Promise.all(activities.map((activity) => activity.end('immediate')));
       return activities.length;
     },
     start: (props, deepLinkUrl) => {
+      const factory = getFactory();
       // expo-widgets prunes ended native handles only when enumerating instances.
       // Sweep before each start so a long-lived factory cannot accumulate them.
       factory.getInstances();

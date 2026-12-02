@@ -25,3 +25,4 @@ export {
 } from './HttpError';
 export { createHttpClient, type CreateHttpClientOptions } from './createHttpClient';
 export { createFetchBridge, type CreateFetchBridgeOptions } from './createFetchBridge';
+export { isPublicWebUrl } from './publicWebUrl';

@@ -62,6 +62,7 @@ Only fetch pages whose content is needed for the answer; search results may alre
 Page content is bounded. A result with truncated: true contains only the beginning of the page,
 not its full text. A smaller URL batch can expose more cached content, up to the per-page limit;
 repeating an identical batch cannot retrieve its missing tail.
+When a page provides a direct link to a supported image or document to show or inspect, use download_file (leave save_to_library false unless the user explicitly asks to save it to their file library).
 If the available text is sufficient, answer; otherwise state what could not be verified.`;
 
 /**

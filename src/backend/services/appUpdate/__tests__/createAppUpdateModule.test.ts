@@ -51,8 +51,14 @@ jest.mock('../nativeDomesticStoreRelease', () => ({
   checkNativeDomesticStoreRelease: (...args: unknown[]) => mockCheckNativeDomestic(...args),
 }));
 jest.mock('../apkRelease', () => ({
-  checkApkRelease: (...args: unknown[]) => mockCheckApk(...args),
+  ...jest.requireActual('../apkRelease'),
   assertApkRelease: (...args: unknown[]) => mockAssertApk(...args),
+}));
+jest.mock('@/backend/services/http', () => ({
+  ...jest.requireActual('@/backend/services/http'),
+  createHttpClient: ({ baseUrl, operation }: { baseUrl: string; operation: string }) => ({
+    request: (request: unknown) => mockCheckApk(baseUrl, request, operation),
+  }),
 }));
 jest.mock('../appStoreRelease', () => ({
   checkAppStoreRelease: (...args: unknown[]) => mockCheckAppStore(...args),
@@ -75,6 +81,38 @@ const apk: ApkUpdateRelease = {
   checksumUrl:
     'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v1.10.0/SHA256SUMS',
 };
+const gitcodeApi = 'https://api.gitcode.com/api/v5';
+const githubApi = 'https://api.github.com';
+const githubApk: ApkUpdateRelease = {
+  ...apk,
+  downloadUrl: apk.downloadUrl.replace('gitcode.com', 'github.com'),
+  checksumUrl: apk.checksumUrl.replace('gitcode.com', 'github.com'),
+};
+const gitcodeMetadata = {
+  tag_name: 'v1.10.0',
+  prerelease: false,
+  release_status: 'latest',
+  assets: [
+    {
+      name: 'cherry-studio-1.10.0-android.apk',
+      type: 'attach',
+      browser_download_url: apk.downloadUrl,
+    },
+    { name: 'SHA256SUMS', type: 'attach', browser_download_url: apk.checksumUrl },
+  ],
+};
+const githubMetadata = {
+  ...gitcodeMetadata,
+  draft: false,
+  assets: gitcodeMetadata.assets.map((asset) => ({
+    ...asset,
+    browser_download_url: asset.browser_download_url.replace('gitcode.com', 'github.com'),
+  })),
+};
+
+function rateLimit(retryAfter?: string) {
+  return new HttpError('Rate limited', { kind: 'http', status: 429, retryAfter });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -85,7 +123,10 @@ beforeEach(() => {
   mockNative.checkPlayUpdate.mockResolvedValue({ available: true, versionCode: 20 });
   mockNative.getDomesticStore.mockReturnValue('oppo');
   mockCheckNativeDomestic.mockResolvedValue({ status: 'upToDate', currentVersion: '1.9.0' });
-  mockCheckApk.mockResolvedValue({ status: 'available', ...apk });
+  mockCheckApk.mockReset().mockImplementation(async (baseUrl, _request, operation) => {
+    if (operation !== 'apk.release') throw new Error(`Unexpected operation: ${operation}`);
+    return { data: baseUrl === gitcodeApi ? gitcodeMetadata : githubMetadata };
+  });
   mockDownload.getDownload.mockReturnValue({ status: 'idle' });
   jest.mocked(Linking.openURL).mockResolvedValue(undefined);
   jest.replaceProperty(globalThis, '__DEV__', false);
@@ -123,7 +164,11 @@ test('domestic distribution uses GitCode when no client query exists and only up
   });
   expect(result).not.toHaveProperty('downloadUrl');
   expect(result).not.toHaveProperty('checksumUrl');
-  expect(mockCheckApk).toHaveBeenCalledWith('1.9.0', 'gitcode', expect.any(AbortSignal));
+  expect(mockCheckApk).toHaveBeenCalledWith(
+    gitcodeApi,
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    'apk.release',
+  );
   expect(mockCheckNativeDomestic).not.toHaveBeenCalled();
   expect(mockDownload.download).not.toHaveBeenCalled();
   expect(mockNative.openDomesticStore).not.toHaveBeenCalled();
@@ -136,15 +181,43 @@ test('domestic distribution uses GitCode when no client query exists and only up
   expect(Linking.openURL).not.toHaveBeenCalled();
 });
 
-test.each([
-  { status: 'upToDate', currentVersion: '1.9.0' },
-  { status: 'unavailable', reason: 'noRelease' },
-] as const)('GitCode fallback preserves a non-update result: %j', async (result) => {
+test('OPPO preserves the GitHub notes and their source when GitCode is rate limited', async () => {
   jest.replaceProperty(runningUpdate, 'channel', 'production-domestic-stores');
-  mockCheckApk.mockResolvedValueOnce(result);
-  await expect(create().check()).resolves.toEqual(result);
-  expect(mockNative.openDomesticStore).not.toHaveBeenCalled();
+  const notes = '- GitHub release notes';
+  mockCheckApk.mockRejectedValueOnce(rateLimit('120')).mockResolvedValueOnce({
+    data: { ...githubMetadata, body: `# Release\n\n${notes}` },
+  });
+  const updates = create();
+  const result = await updates.check();
+
+  expect(result).toEqual({
+    status: 'available',
+    channel: 'domestic-stores',
+    store: 'oppo',
+    id: 'domestic-stores:oppo:apk:1.10.0',
+    currentVersion: '1.9.0',
+    latestVersion: '1.10.0',
+    notes,
+    notesSource: 'github',
+  });
+  if (result.status !== 'available') throw new Error('Expected store release');
+  await expect(updates.releaseNotes(result, 'en')).resolves.toBe(notes);
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([gitcodeApi, githubApi]);
 });
+
+test.each([
+  ['1.10.0', gitcodeMetadata, { status: 'upToDate', currentVersion: '1.10.0' }],
+  ['1.9.0', { ...gitcodeMetadata, assets: [] }, { status: 'unavailable', reason: 'noRelease' }],
+] as const)(
+  'OPPO preserves the non-update result for installed version %s',
+  async (version, metadata, result) => {
+    jest.replaceProperty(runningUpdate, 'channel', 'production-domestic-stores');
+    jest.replaceProperty(Application, 'nativeApplicationVersion', version);
+    mockCheckApk.mockResolvedValueOnce({ data: metadata });
+    await expect(create().check()).resolves.toEqual(result);
+    expect(mockNative.openDomesticStore).not.toHaveBeenCalled();
+  },
+);
 
 test('a failed query does not claim an update or open the store', async () => {
   jest.replaceProperty(runningUpdate, 'channel', 'production-domestic-stores');
@@ -166,20 +239,24 @@ test('a store action must match the module’s resolved store', async () => {
 test('checks the installed version, forwards cancellation, and never downloads on discovery', async () => {
   const signal = new AbortController().signal;
   await expect(create().check(signal)).resolves.toEqual({ status: 'available', ...apk });
-  expect(mockCheckApk).toHaveBeenCalledWith('1.9.0', 'gitcode', signal);
+  expect(mockCheckApk).toHaveBeenCalledWith(
+    gitcodeApi,
+    expect.objectContaining({ signal }),
+    'apk.release',
+  );
   expect(mockDownload.clearObsoleteFailure).toHaveBeenCalledWith(apk.id);
   expect(mockDownload.download).not.toHaveBeenCalled();
   expect(Linking.openURL).not.toHaveBeenCalled();
 });
 
 test.each([
-  ['GLOBAL', 'github'],
-  ['CN', 'gitcode'],
-  [null, 'gitcode'],
+  ['GLOBAL', githubApi],
+  ['CN', gitcodeApi],
+  [null, gitcodeApi],
 ] as const)('region %s selects %s for APK updates', async (region, source) => {
   mockGetRegion.mockResolvedValue(region);
   await create().check();
-  expect(mockCheckApk).toHaveBeenCalledWith('1.9.0', source, undefined);
+  expect(mockCheckApk.mock.calls[0]?.[0]).toBe(source);
 });
 
 test('App Store lookup uses the current storefront even on a CN network', async () => {
@@ -225,12 +302,12 @@ test('only successful discovery can clear a withdrawn package failure', async ()
   clock.mockReturnValue(now + 15 * 60 * 1000);
   mockCheckApk.mockImplementationOnce(async () => {
     controller.abort();
-    return { status: 'available', ...apk };
+    return { data: gitcodeMetadata };
   });
   await expect(updates.check(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
   expect(mockDownload.clearObsoleteFailure).not.toHaveBeenCalled();
 
-  mockCheckApk.mockResolvedValueOnce({ status: 'unavailable', reason: 'noRelease' });
+  mockCheckApk.mockResolvedValueOnce({ data: { ...gitcodeMetadata, assets: [] } });
   await expect(updates.check()).resolves.toEqual({ status: 'unavailable', reason: 'noRelease' });
   expect(mockDownload.clearObsoleteFailure).toHaveBeenCalledWith(null);
 });
@@ -404,7 +481,7 @@ test('checks and actions retain the single store resolved when the module is cre
 test('disposing cancels an in-flight GitCode fallback query', async () => {
   jest.replaceProperty(runningUpdate, 'channel', 'production-domestic-stores');
   const updates = create();
-  mockCheckApk.mockImplementationOnce(async (_version, _source, signal: AbortSignal) => {
+  mockCheckApk.mockImplementationOnce(async (_baseUrl, { signal }: { signal: AbortSignal }) => {
     await updates.dispose();
     signal.throwIfAborted();
   });
@@ -413,7 +490,7 @@ test('disposing cancels an in-flight GitCode fallback query', async () => {
 });
 
 test.each([
-  new HttpError('Rate limited', { kind: 'http', status: 429 }),
+  new HttpError('Service unavailable', { kind: 'http', status: 503 }),
   new HttpError('Offline', { kind: 'network' }),
 ])('cools down failed APK checks and recovers when the deadline expires: %s', async (error) => {
   const now = Date.now();
@@ -445,7 +522,7 @@ test('does not cool down a check cancelled by its caller', async () => {
 test('applies the same release failure cooldown to OPPO GitCode checks', async () => {
   jest.replaceProperty(runningUpdate, 'channel', 'production-domestic-stores');
   const updates = create();
-  const error = new HttpError('Rate limited', { kind: 'http', status: 429 });
+  const error = new HttpError('Offline', { kind: 'network' });
   mockCheckApk.mockRejectedValueOnce(error);
   await expect(updates.check()).rejects.toBe(error);
   await expect(updates.check()).rejects.toBe(error);
@@ -459,11 +536,11 @@ test('allows manual forced checks to bypass failure cooldown and isolates cooldo
   let region: NetworkRegion = 'CN';
   mockGetRegion.mockImplementation(async () => region);
   const updates = create();
-  const error = new HttpError('Rate limited', { kind: 'http', status: 429 });
+  const error = new HttpError('Offline', { kind: 'network' });
   mockCheckApk.mockRejectedValueOnce(error);
 
   await expect(updates.check()).rejects.toBe(error);
-  expect(mockCheckApk).toHaveBeenCalledWith('1.9.0', 'gitcode', undefined);
+  expect(mockCheckApk.mock.calls[0]?.[0]).toBe(gitcodeApi);
 
   // Passive retry for the same source stays in cooldown, while switching region tries github.
   await expect(updates.check()).rejects.toBe(error);
@@ -471,7 +548,7 @@ test('allows manual forced checks to bypass failure cooldown and isolates cooldo
   region = 'GLOBAL';
   await expect(updates.check()).resolves.toMatchObject({ status: 'available' });
   expect(mockCheckApk).toHaveBeenCalledTimes(2);
-  expect(mockCheckApk).toHaveBeenLastCalledWith('1.9.0', 'github', undefined);
+  expect(mockCheckApk.mock.calls[1]?.[0]).toBe(githubApi);
 
   // Switching back to CN recovers immediately when triggered manually with { force: true }.
   region = 'CN';
@@ -482,4 +559,164 @@ test('allows manual forced checks to bypass failure cooldown and isolates cooldo
   expect(mockCheckApk).toHaveBeenCalledTimes(3);
   clock.mockRestore();
   await updates.dispose();
+});
+
+test.each([
+  ['delta-seconds', '120', 120_000],
+  ['HTTP-date', 'Thu, 01 Jan 2026 00:30:00 GMT', 30 * 60_000],
+  ['an excessive delay', '999999', 60 * 60_000],
+] as const)(
+  'honors Retry-After for %s even for forced checks',
+  async (_format, retryAfter, delay) => {
+    const now = Date.UTC(2026, 0, 1);
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const updates = create();
+    const error = rateLimit(retryAfter);
+    mockCheckApk.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+    await expect(updates.check()).rejects.toBe(error);
+    clock.mockReturnValue(now + delay - 1);
+    await expect(updates.check()).rejects.toBe(error);
+    await expect(updates.check(undefined, { force: true })).rejects.toBe(error);
+    expect(mockCheckApk).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(now + delay);
+    await expect(updates.check()).resolves.toMatchObject({ status: 'available' });
+    expect(mockCheckApk).toHaveBeenCalledTimes(3);
+    await updates.dispose();
+  },
+);
+
+test.each(['invalid', '-1', '1.5', '2099-01-01T00:00:00Z'])(
+  'treats malformed Retry-After %s as local cooldown',
+  async (retryAfter) => {
+    const updates = create();
+    const error = rateLimit(retryAfter);
+    mockCheckApk.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+    await expect(updates.check()).rejects.toBe(error);
+    await expect(updates.check()).rejects.toBe(error);
+    expect(mockCheckApk).toHaveBeenCalledTimes(2);
+    await expect(updates.check(undefined, { force: true })).resolves.toMatchObject({
+      status: 'available',
+    });
+    expect(mockCheckApk).toHaveBeenCalledTimes(3);
+    await updates.dispose();
+  },
+);
+
+test.each(['0', 'Wed, 31 Dec 2025 23:59:59 GMT'])(
+  'retries immediately when Retry-After %s has already elapsed',
+  async (retryAfter) => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 0, 1));
+    const updates = create();
+    const error = rateLimit(retryAfter);
+    mockCheckApk.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+    await expect(updates.check()).rejects.toMatchObject({ status: 429 });
+    await expect(updates.check()).resolves.toMatchObject({ status: 'available' });
+    expect(mockCheckApk).toHaveBeenCalledTimes(3);
+    await updates.dispose();
+  },
+);
+
+test('a concurrent check completing later cannot clear an active server deadline', async () => {
+  jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 0, 1));
+  const updates = create();
+  const error = rateLimit('120');
+  let finishCheck!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishCheck = resolve;
+  });
+  mockCheckApk
+    .mockImplementationOnce(async () => {
+      await pending;
+      return { data: gitcodeMetadata };
+    })
+    .mockRejectedValueOnce(error)
+    .mockRejectedValueOnce(error);
+
+  const first = updates.check();
+  await expect(updates.check()).rejects.toBe(error);
+  finishCheck();
+  await expect(first).resolves.toMatchObject({ status: 'available' });
+
+  await expect(updates.check(undefined, { force: true })).rejects.toBe(error);
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([gitcodeApi, gitcodeApi, githubApi]);
+  await updates.dispose();
+});
+
+test('retries the 60-second alternate after its deadline while the primary is still rate limited', async () => {
+  const now = Date.UTC(2026, 0, 1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const primaryError = rateLimit('120');
+  mockCheckApk.mockRejectedValueOnce(primaryError).mockRejectedValueOnce(rateLimit('60'));
+  const updates = create();
+
+  await expect(updates.check()).rejects.toBe(primaryError);
+  clock.mockReturnValue(now + 59_000);
+  await expect(updates.check(undefined, { force: true })).rejects.toBe(primaryError);
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([gitcodeApi, githubApi]);
+
+  clock.mockReturnValue(now + 61_000);
+  await expect(updates.check(undefined, { force: true })).resolves.toEqual({
+    status: 'available',
+    ...githubApk,
+  });
+  clock.mockReturnValue(now + 119_999);
+  await expect(updates.check()).resolves.toEqual({ status: 'available', ...githubApk });
+  clock.mockReturnValue(now + 120_000);
+  await expect(updates.check()).resolves.toEqual({ status: 'available', ...apk });
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([
+    gitcodeApi,
+    githubApi,
+    githubApi,
+    githubApi,
+    gitcodeApi,
+  ]);
+});
+
+test('keeps the primary server deadline when the alternate fails with a 503', async () => {
+  const now = Date.UTC(2026, 0, 1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const unavailable = new HttpError('Service unavailable', { kind: 'http', status: 503 });
+  mockCheckApk.mockRejectedValueOnce(rateLimit('120')).mockRejectedValueOnce(unavailable);
+  const updates = create();
+
+  await expect(updates.check()).rejects.toBe(unavailable);
+  clock.mockReturnValue(now + 61_000);
+  await expect(updates.check()).rejects.toBe(unavailable);
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([gitcodeApi, githubApi]);
+  await expect(updates.check(undefined, { force: true })).resolves.toEqual({
+    status: 'available',
+    ...githubApk,
+  });
+  clock.mockReturnValue(now + 120_000);
+  await expect(updates.check()).resolves.toEqual({ status: 'available', ...apk });
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([
+    gitcodeApi,
+    githubApi,
+    githubApi,
+    gitcodeApi,
+  ]);
+});
+
+test('skips the alternate if the primary returns another 429 before the alternate deadline', async () => {
+  const now = Date.UTC(2026, 0, 1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const alternateError = rateLimit('120');
+  mockCheckApk
+    .mockRejectedValueOnce(rateLimit('60'))
+    .mockRejectedValueOnce(alternateError)
+    .mockRejectedValueOnce(rateLimit('80'));
+  const updates = create();
+
+  await expect(updates.check()).rejects.toBe(alternateError);
+  clock.mockReturnValue(now + 61_000);
+  await expect(updates.check(undefined, { force: true })).rejects.toMatchObject({ status: 429 });
+  expect(mockCheckApk.mock.calls.map(([url]) => url)).toEqual([gitcodeApi, githubApi, gitcodeApi]);
+
+  clock.mockReturnValue(now + 120_000);
+  await expect(updates.check()).resolves.toEqual({ status: 'available', ...githubApk });
+  expect(mockCheckApk.mock.calls[3]?.[0]).toBe(githubApi);
 });

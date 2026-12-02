@@ -14,6 +14,7 @@ import {
   FileLibraryQuerySchema,
   CreateFileFolderSchema,
   MoveLibraryFilesSchema,
+  SaveFileToLibrarySchema,
   UpdateFileFolderSchema,
   UpdateLibraryFileSchema,
 } from '@/shared/data/api/schemas/files';
@@ -65,6 +66,13 @@ export function createFileHandlers(
     },
     '/files/entries/:id': {
       GET: ({ params }) => entries.getById(FileEntryIdSchema.parse(params.id)),
+    },
+    '/files/entries/:id/save-to-library': {
+      POST: ({ params, body, signal }) => {
+        const id = FileEntryIdSchema.parse(params.id);
+        const input = SaveFileToLibrarySchema.parse(body ?? {});
+        return library.saveEntryToLibrary(id, input.folderId, signal);
+      },
     },
   };
 }

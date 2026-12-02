@@ -152,8 +152,8 @@ import { Button, Section, TextField } from '@cherrystudio/ui/components';
 ```
 
 `@cherrystudio/app-icons` owns the Lucide SVG/Uniwind adapter. Runtime icons use default deep
-imports such as `@cherrystudio/app-icons/icons/check`; its package root exports icon types only so
-Metro does not traverse the full Lucide set. Feature code owns business state,
+imports such as `@cherrystudio/app-icons/icons/check`; its package root exports only icon types and
+`useIconStyles` so Metro does not traverse the full Lucide set. Feature code owns business state,
 translations, query behavior, and workflow-specific composition. A local `Pressable` wrapper is
 appropriate only while its interaction remains specific to that feature; repeated product
 interaction behavior moves into CherryUI through the workflow in

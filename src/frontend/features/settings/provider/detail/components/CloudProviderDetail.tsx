@@ -18,7 +18,7 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { SettingsScrollPage } from '../../../components/SettingsScrollPage';
 import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 
-/** Plan models are supplied by the account, without editable connection or model settings. */
+/** Browses the published CherryAI catalog and shows access for the current account. */
 export function CloudProviderDetail() {
   const { t } = useTranslation();
   const path = `/settings/provider/${CLOUD_PROVIDER_ID}`;
@@ -29,7 +29,7 @@ export function CloudProviderDetail() {
     press,
     refresh,
     signInAgain,
-  } = useCloudModelBrowser(!isEnterpriseProfile());
+  } = useCloudModelBrowser(!isEnterpriseProfile(), undefined, { autoRefresh: false });
   useFocusEffect(
     useCallback(() => {
       refresh();

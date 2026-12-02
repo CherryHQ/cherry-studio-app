@@ -54,6 +54,32 @@ function definition(id: string): PluginDefinition {
   };
 }
 
+it('validates bundled definitions only when first needed', () => {
+  jest.isolateModules(() => {
+    const { PluginIdSchema } = jest.requireActual<typeof import('@/shared/data/types/plugin')>(
+      '@/shared/data/types/plugin',
+    );
+    const parse = jest.spyOn(PluginIdSchema, 'parse');
+    try {
+      const registry = jest.requireActual<typeof import('../pluginRegistry')>('../pluginRegistry');
+      expect(parse).not.toHaveBeenCalled();
+      expect(
+        registry.resolveBuiltInPluginGuides([{ serverId: 'custom', rawToolName: 'read' }]),
+      ).toEqual([]);
+      expect(parse).not.toHaveBeenCalled();
+
+      const catalog = registry.getBuiltInPluginCatalog();
+      expect(catalog).toHaveLength(6);
+      expect(parse).toHaveBeenCalledWith('feishu');
+      const parseCount = parse.mock.calls.length;
+      expect(registry.getBuiltInPluginCatalog()).toEqual(catalog);
+      expect(parse).toHaveBeenCalledTimes(parseCount);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+});
+
 it('registers another plugin with both credentials and OAuth without changing the catalog workflow', () => {
   const registry = createPluginRegistry(
     ['one', 'two', 'three', 'vendor.future-plugin'].map(definition),

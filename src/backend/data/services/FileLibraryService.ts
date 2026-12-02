@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import * as z from 'zod';
 
 import { application } from '@/backend/core/application/Application';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
@@ -17,9 +18,10 @@ import { publishFileEntryChanges } from '@/backend/data/fileEntryChanges';
 import { DataApiErrorFactory, toDataApiError } from '@/shared/data/api/errors';
 import type { TrashItem, TrashKind } from '@/shared/data/api/schemas/trash';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
-import type { FileEntry } from '@/shared/data/types/file';
+import { type FileEntry, type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 import {
   FileFolderSchema,
+  LibraryFileSchema,
   fileNameKey,
   workspacePathSegments,
   type FileFolder,
@@ -30,6 +32,7 @@ import {
 import { FileEntryService, rowToFileEntry } from './FileEntryService';
 import {
   availableLibraryName,
+  placeLibraryVersion,
   requireActiveFolder,
   requireWorkspaceDestination,
 } from './utils/fileLibraryRows';
@@ -258,6 +261,76 @@ export class FileLibraryService {
       .set({ folderId, name, nameKey: fileNameKey(name) })
       .where(eq(libraryFileTable.id, id));
     return true;
+  }
+
+  /** Promotes a conversation-only entry into the file library, preserving its preview revision. */
+  async saveEntryToLibrary(
+    entryId: FileEntryId,
+    folderId?: string | null,
+    signal?: AbortSignal,
+  ): Promise<LibraryFile> {
+    const id = FileEntryIdSchema.parse(entryId);
+    const requestedFolderId =
+      folderId === undefined || folderId === null ? folderId : z.uuid().parse(folderId);
+    const { promoted, libraryFile } = await this.mutate(async (tx) => {
+      const [entry] = await tx
+        .select()
+        .from(fileEntryTable)
+        .where(and(eq(fileEntryTable.id, id), isNull(fileEntryTable.deletedAt)));
+      if (!entry) throw DataApiErrorFactory.notFound('FileEntry', id);
+      if (entry.libraryFileId) {
+        const file = await this.requireFile(tx, entry.libraryFileId);
+        if (requestedFolderId !== undefined) {
+          await requireActiveFolder(tx, requestedFolderId);
+          if (file.folderId !== requestedFolderId)
+            throw DataApiErrorFactory.conflict(
+              'File is already saved in a different library folder.',
+            );
+        }
+        const [current] = await tx
+          .select()
+          .from(fileEntryTable)
+          .where(and(eq(fileEntryTable.id, file.currentEntryId), isNull(fileEntryTable.deletedAt)));
+        const [countRow] = await tx
+          .select({ count: sql<number>`count(*)` })
+          .from(fileEntryTable)
+          .where(and(eq(fileEntryTable.libraryFileId, file.id), isNull(fileEntryTable.deletedAt)));
+        return {
+          promoted: false,
+          libraryFile: LibraryFileSchema.parse({
+            id: file.id,
+            folderId: file.folderId,
+            name: file.name,
+            entry: rowToFileEntry(current ?? entry),
+            versionCount: countRow?.count ?? 1,
+          }),
+        };
+      }
+      const libraryFileId = await placeLibraryVersion(
+        tx,
+        { id: entry.id, filename: entry.filename },
+        { folderId: requestedFolderId ?? null },
+      );
+      const [updated] = await tx
+        .update(fileEntryTable)
+        .set({ libraryFileId, updatedAt: sql`${fileEntryTable.updatedAt}` })
+        .where(eq(fileEntryTable.id, entry.id))
+        .returning();
+      if (!updated) throw DataApiErrorFactory.notFound('FileEntry', id);
+      const file = await this.requireFile(tx, libraryFileId);
+      return {
+        promoted: true,
+        libraryFile: LibraryFileSchema.parse({
+          id: file.id,
+          folderId: file.folderId,
+          name: file.name,
+          entry: rowToFileEntry(updated),
+          versionCount: 1,
+        }),
+      };
+    }, signal);
+    if (promoted) publishFileEntryChanges([id]);
+    return libraryFile;
   }
 
   async workspace(sessionId: string): Promise<FileFolder | null> {

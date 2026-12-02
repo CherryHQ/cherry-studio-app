@@ -4,7 +4,7 @@ import {
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
@@ -18,6 +18,7 @@ import {
   chatReturnToHref,
   parseChatRoute,
   getChatComposerHandoff,
+  useRestoreChatRoute,
 } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
@@ -26,11 +27,12 @@ import {
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
+  useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
-import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
@@ -55,7 +57,6 @@ import {
 } from './components/ChatWorkspace';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
-import { useComposerHandoffAppend } from './composer/useComposerHandoffAppend';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
@@ -84,15 +85,33 @@ export function ChatScreen() {
   );
 }
 
+function ChatRouteParamSync() {
+  useRestoreChatRoute();
+  return null;
+}
+
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
 
-  if (route.status !== 'ready') {
+  const target: ChatTarget | undefined =
+    route.status === 'ready'
+      ? route.target
+      : route.status === 'empty' && lastAgentId
+        ? { kind: 'draft', agentId: lastAgentId }
+        : undefined;
+
+  if (!target) {
     return <ChatRouteResolver />;
   }
 
-  return <ResolvedChatContent target={route.target} />;
+  return (
+    <>
+      {route.status === 'empty' ? <ChatRouteParamSync /> : null}
+      <ResolvedChatContent target={target} />
+    </>
+  );
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
@@ -114,10 +133,13 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const isFocused = useIsFocused() && !isPreview;
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
-  const workspace = useFileWorkspace({
-    sessionId,
-    workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
-  });
+  const workspace = useFileWorkspace(
+    {
+      sessionId,
+      workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
+    },
+    { loadFolders: false },
+  );
   const draftHandoff = useAgentChatDraftHandoff(sessionId);
   const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
   const session = useAgentSession(sessionId);
@@ -159,11 +181,12 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
   );
-  const { snapshot, messages, messageWindow, contextUsages } = useLocalConversation({
-    sessionId,
-    title: session.data?.name,
-    navigation: quoteNavigation.navigation ?? (target.kind === 'session' ? target : undefined),
-  });
+  const { snapshot, messages, messageWindow, contextUsages, liveResourceMessages } =
+    useLocalConversation({
+      sessionId,
+      title: session.data?.name,
+      navigation: quoteNavigation.navigation ?? (target.kind === 'session' ? target : undefined),
+    });
   // With several answers to the last question, the next message continues the one shown.
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&
@@ -196,10 +219,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     [api, isPreview, openTurn, sessionId],
   );
   const readCitations = messageWindow.readCitations;
-  const readCitationsRef = useRef(readCitations);
-  useEffect(() => {
-    readCitationsRef.current = readCitations;
-  }, [readCitations]);
   const shareTarget = useMemo<ChatShareTarget | undefined>(
     () =>
       sessionId
@@ -240,7 +259,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                     ...message,
                     modelName: resolveMessageModel(message)?.name,
                     citationSources: missing.length
-                      ? await readCitationsRef.current?.(message.id, missing, signal)
+                      ? await readCitations?.(message.id, missing, signal)
                       : undefined,
                   };
                 }),
@@ -253,7 +272,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
             },
           }
         : undefined,
-    [api, sessionId],
+    [api, readCitations, sessionId],
   );
   const isSessionAvailable =
     Boolean(sessionId) && !session.error && (session.isLoading || Boolean(session.data));
@@ -364,6 +383,8 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                           assistantAvatarUri={agent.agent?.avatarUri}
                           assistantName={agent.agent?.name}
                           isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
+                          isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
+                          artifactsMessages={liveResourceMessages}
                           contentBottomInset={contentBottomInset}
                           draftModelSetup={
                             hasComposer && target.kind === 'draft' && agent.agent
@@ -408,7 +429,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                                 !messageWindow.isLoadingInitial &&
                                 !messageWindow.error,
                             })}
-                            dismissKeyboardOnSend
+                            dismissKeyboardOnSend={false}
                             imageResult={
                               messageWindow.hasNewerMessages
                                 ? undefined

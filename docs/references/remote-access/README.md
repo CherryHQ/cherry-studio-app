@@ -64,10 +64,10 @@ native module ownership and the network-independent pairing migration.
 
 ## Shared packages
 
-- `@cherrystudio/remote-protocol@0.8.0` comes from npm. Its published exports include the Agent,
+- `@cherrystudio/remote-protocol@0.10.0` comes from npm. Its published exports include the Agent,
   read-only Task, configuration, failure, connection, and v2/v3 pairing QR contracts; Mobile owns only
   its consumers and adapters.
-- `@cherrystudio/remote-transport@0.2.6` comes from npm and depends on the matching protocol
+- `@cherrystudio/remote-transport@0.2.8` comes from npm and depends on the matching protocol
   version. The app loads it through dynamic `import()` so the ESM `@libp2p/*` chain never rides
   along with the service registry. Metro applies the libp2p legacy browser maps so native bundles
   use the pure-JS entries. Android pairing and configuration sync were verified against the former
@@ -86,7 +86,7 @@ pending-message presentation. Desktop intake and attachment-draft tables are rem
 ## Scheduled task results
 
 [Scheduled Task Result Conversations](./scheduled-task-results.md) describes how desktop-created
-task results appear in a separate, expandable Remote task list and a read-only transcript.
+task results appear in a separate, expandable Remote task list and how to continue their conversations.
 
 ## Session read cache
 
@@ -134,7 +134,10 @@ RemoteAgentRuntime → SessionSync (in-memory desktop state) / RemoteAgentAction
 - Remote session state is never written to SQLite. Every new subscription installs a desktop
   checkpoint. The command journal receives its MMKV storage from composition and never resolves
   a replacement host through `application.get` during late work.
-- Local Agent/MCP execution and `DocumentExportRuntime` have no desktop connection dependency.
+- Local Agent turns can use desktop delegation tools when a paired device grants Agent access.
+  Dispatch always requires approval, and readback is limited to receipts owned by the local
+  conversation and its selected branch. Local MCP execution and `DocumentExportRuntime` have no
+  desktop connection dependency.
 
 ## Persistence
 
@@ -238,6 +241,22 @@ The desktop validates all question keys and nonblank answers against the current
 execution and input digest, then passes the original input plus answers to its existing runtime.
 The mobile adapter materializes the form into the common interaction resource and reuses the
 question sheet. Exact response parameters and command IDs survive receipt recovery.
+
+When the desktop advertises `agentSessionModelSelection`, a new conversation's composer can
+search `agent.models.list` by Agent and provider or model name. It uses the local chat model button,
+sheet and provider-grouped list. Search expands the sheet, and scrolling loads the next desktop
+page. The inherited Agent default remains selectable. An explicit selection accompanies
+`agent.sessions.create`. The phone saves the choice with the unsent draft and retains it in the
+start journal after submission. Adding an attachment creates the desktop Session during preupload
+and binds its model at that point. If creation rejects the model, the user can choose another and
+keep the attachments. Changing the model on an undelivered start uses its original Agent, workspace and input,
+including when the failure appears on another draft. A successful retry clears the consumed
+draft’s model and preserves the other draft’s input, attachments and selection. Following the
+Agent default omits the model. If the desktop loses selection support during preupload, the phone
+looks up the original create receipt. It reuses a confirmed Session and retains the command ID
+while the outcome is unknown. After confirmed non-creation the user can keep the files and switch
+to the default, or remove the files. An undelivered first message can likewise be resent with the
+default after explicit confirmation. New drafts on older desktops keep the existing creation flow.
 
 `agent.workspaces.list` advertises `systemWorkspace: true` when supported. Creation accepts
 `workspace: { kind: 'system' }` or `{ kind: 'registered', id }`; only the desktop resolves the

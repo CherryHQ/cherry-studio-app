@@ -7,4 +7,32 @@
  * rather than another import migration, and until then there is exactly one
  * declaration rather than two copies that can drift.
  */
-export * from '@cherrystudio/universal/data/types/aiUsageRecord';
+export {
+  AiUsageCostBreakdownSchema,
+  AiUsagePricingSnapshotSchema,
+  AiUsageRecordAttributionSchema,
+  AiUsageRecordAuthMethodSchema,
+  AiUsageRecordCostSourceSchema,
+  AiUsageRecordEntrySchema,
+  AiUsageRecordKindSchema,
+  AiUsageRecordMessageKindSchema,
+  AiUsageRecordModalitySchema,
+  AiUsageRecordSourceTypeSchema,
+  getAiUsageRecordTotalTokens,
+} from '@cherrystudio/universal/data/types/aiUsageRecord';
+export type {
+  AiUsageCaptureContext,
+  AiUsageCostBreakdown,
+  AiUsageMessageRef,
+  AiUsagePricingSnapshot,
+  AiUsageRecordAttribution,
+  AiUsageRecordAuthMethod,
+  AiUsageRecordCostSource,
+  AiUsageRecordEntry,
+  AiUsageRecordKind,
+  AiUsageRecordMessageKind,
+  AiUsageRecordModality,
+  AiUsageRecordSourceType,
+  AiUsageSourceSnapshot,
+  ServingCredentialReceipt,
+} from '@cherrystudio/universal/data/types/aiUsageRecord';

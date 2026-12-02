@@ -13,3 +13,4 @@ export { useAccount } from './useAccount';
 export { AccountSignInFields } from './AccountSignInFields';
 export { useAccountSignInForm } from './useAccountSignInForm';
 export { useAccountErrorReporter } from './useAccountErrorReporter';
+export { refreshAccountProvider, useProviderAccount } from './useProviderAccount';

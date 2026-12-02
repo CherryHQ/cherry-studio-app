@@ -28,7 +28,7 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/hooks/agent', () =>
   jest.requireActual('@/frontend/hooks/agent/useAgentSessions'),
 );
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Error: () => null, Loading: () => mockLoading() },
 }));
 jest.mock('react-i18next', () => ({

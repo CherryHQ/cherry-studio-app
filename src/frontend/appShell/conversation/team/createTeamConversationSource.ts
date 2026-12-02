@@ -12,7 +12,7 @@ import {
   createConversationState,
   ConversationReadError,
 } from '../conversationState';
-import { teamSessionId, teamSessionRef } from './teamReferences';
+import { teamSessionId } from './teamReferences';
 
 export function createTeamConversationSource(
   bindingId: string,
@@ -118,14 +118,6 @@ export function createTeamConversationSource(
               row.status === 'fulfilled' ? row.value.map(summary) : [],
             ),
           };
-        }),
-      readSession: (address, signal) =>
-        read(signal, async () => {
-          const target = teamSessionRef(address.sessionId);
-          const list = await module.listSessions(target.agentId, signal);
-          const session = list.find((row) => row.sessionId === target.sessionId);
-          if (!session) throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
-          return summary(session);
         }),
       previewSession: (address) => {
         const session = sessions.get(address.sessionId);

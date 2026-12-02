@@ -56,6 +56,13 @@ test('transient context and runtime events round-trip without diagnostic payload
       type: 'context.usage.updated',
       usages: [{ messageId: 'answer', tokens: 12_000, estimated: true }],
     },
+    {
+      type: 'context.usage.updated',
+      usages: [
+        { messageId: 'answer', tokens: 12_000, contextStatus: 'compacting' },
+        { messageId: 'alternate', tokens: 4_000, contextStatus: 'compaction-failed' },
+      ],
+    },
     { type: 'context.usage.updated', usages: [] },
     { type: 'runtime.failed' },
     { type: 'runtime.failed', retryable: false },
@@ -74,6 +81,7 @@ test('context usage preserves zero and rejects invalid counts or runtime interna
     { ...usage, tokens: -1 },
     { ...usage, tokens: Infinity },
     { ...usage, messageId: '' },
+    { ...usage, contextStatus: 'running' },
     { ...usage, messages: ['private context'] },
   ])
     expect(AgentContextUsageSchema.safeParse(invalid).success).toBe(false);
@@ -481,7 +489,7 @@ describe('Agent tool and managed-file contracts', () => {
       additionalMessages: [
         { ...assistantMessage, id: 'settled-sibling', status: 'success', siblingsGroupId: 1 },
       ],
-      contextUsages: [{ messageId: 'assistant-1', tokens: 100 }],
+      contextUsages: [{ messageId: 'assistant-1', tokens: 100, contextStatus: 'compacting' }],
     } as const;
 
     expect(AgentSessionSnapshotSchema.parse(roundTrip(snapshot))).toEqual(snapshot);

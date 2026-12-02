@@ -29,6 +29,7 @@ export type AgentPickerSheetProps = {
   currentAgentSource?: ConversationSourceRef['kind'];
   catalog: AgentPickerCatalog;
   emptyState?: ReactNode;
+  description?: string;
   searchable?: boolean;
   onSelect(agentId: string, agent: AgentPickerItem): void;
   onEdit?(agentId: string): void;
@@ -44,6 +45,7 @@ export function AgentPickerSheet({
   currentAgentSource,
   catalog,
   emptyState,
+  description,
   searchable = false,
   onSelect,
   onEdit,
@@ -123,6 +125,9 @@ export function AgentPickerSheet({
         contentContainerClassName="px-4 pt-2 pb-4"
         showsVerticalScrollIndicator={false}
       >
+        {description ? (
+          <Text className="px-3 pb-3 text-sm text-muted-foreground">{description}</Text>
+        ) : null}
         {isLoading ? (
           <ContentState.Loading title={t('agent.list.loading')} />
         ) : isError ? (

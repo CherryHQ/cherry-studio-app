@@ -71,10 +71,11 @@ export const textInputBoxStyle = {
   maxHeight: COMPOSER_MAX_TEXT_HEIGHT,
   paddingVertical: textPaddingVertical,
 } as const;
-// Leave the row's breathing room outside the native field when it shows one line.
-export const compactTextInputBoxStyle = {
-  maxHeight: composerActionSize - 2 * textPaddingVertical,
-  paddingVertical: 0,
+export const compactTextInputBoxStyle = { ...textInputBoxStyle, paddingVertical: 0 } as const;
+// A wrapping placeholder alone should not grow the resting composer.
+export const compactPlaceholderBoxStyle = {
+  ...compactTextInputBoxStyle,
+  maxHeight: composerActionSize,
 } as const;
 // The paste wrapper shrink-wraps its child by default, which would pull the
 // field in from the surface's right edge and leave the caret short of it.

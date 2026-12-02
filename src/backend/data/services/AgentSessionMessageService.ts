@@ -15,14 +15,25 @@ import { alias } from 'drizzle-orm/sqlite-core';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import { agentSessionMessageTable, agentSessionTable, agentTable } from '@/backend/data/db/schemas';
-import type { AgentMessageSibling, AgentMessageView } from '@/shared/contracts/agent';
+import {
+  agentSessionMessageResourceCandidate,
+  agentSessionMessageResourceIndex,
+  agentSessionMessageTable,
+  agentSessionTable,
+  agentTable,
+} from '@/backend/data/db/schemas';
+import {
+  type AgentMessageSibling,
+  type AgentMessageView,
+  AgentToolResultSchema,
+} from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   AGENT_SESSION_MESSAGES_DEFAULT_LIMIT,
   AgentTranscriptSelectionSchema,
   type AgentTranscriptSelection,
   type AgentSessionMessagePage,
+  type AgentSessionResources,
   type AgentSessionTurns,
   type ListAgentSessionMessagesQueryParams,
   ListAgentSessionMessagesQuerySchema,
@@ -38,10 +49,19 @@ import {
   CONVERSATION_TURN_PREVIEW_LENGTH,
   formatConversationTurnPreview,
 } from '@/shared/utils/conversationTurnPreview';
+import {
+  buildDesktopTaskPipViewModel,
+  desktopTaskPipTargetKey,
+} from '@/shared/utils/desktopTaskPipModel';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { messageTreeOrder, messagePathIdsSql, messagePathRowsSql } from './utils/agentMessageTree';
+import {
+  activeNodeIdSql,
+  messagePathIdsSql,
+  messagePathRowsSql,
+  messageTreeOrder,
+} from './utils/agentMessageTree';
 import {
   agentMessageViewColumns,
   type AgentMessageViewRow,
@@ -209,6 +229,75 @@ export class AgentSessionMessageService {
     };
   }
 
+  /** Read the selected path and all its resources in one SQLite snapshot. */
+  async readResources(sessionId: string): Promise<AgentSessionResources> {
+    const selectedLeafWithCandidates = sql`CASE
+      WHEN EXISTS (SELECT 1 FROM resource_candidates) THEN ${activeNodeIdSql(sessionId)}
+    END`;
+    const rows = await this.db.values<
+      [
+        messageId: string | null,
+        toolCallId: string | null,
+        inputJson: string | null,
+        outputJson: string | null,
+        fileEntryId: string | null,
+      ]
+    >(sql`
+      WITH resource_candidates AS MATERIALIZED (
+        SELECT id FROM agent_session_message INDEXED BY ${sql.identifier(agentSessionMessageResourceIndex)}
+        WHERE session_id = ${sessionId} AND ${agentSessionMessageResourceCandidate}
+      ), assistant_parts AS (
+        SELECT message.id AS message_id, path.distance, CAST(part.key AS INTEGER) AS part_index,
+          CASE WHEN part.type = 'object' THEN part.value ELSE '{}' END AS body
+        FROM (${messagePathRowsSql(sessionId, selectedLeafWithCandidates)}) AS path
+        JOIN resource_candidates AS candidate ON candidate.id = path.id
+        JOIN agent_session_message AS message ON message.id = candidate.id
+        CROSS JOIN json_each(CASE WHEN json_valid(message.data) THEN message.data ELSE '{}' END, '$.parts') AS part
+      )
+      SELECT resource.message_id, resource.tool_call_id, resource.input, resource.output, resource.file_entry_id
+      FROM agent_session AS session
+      LEFT JOIN (
+        SELECT message_id, distance, part_index, json_extract(body, '$.toolCallId') AS tool_call_id,
+          body -> '$.input' AS input, body -> '$.output' AS output, NULL AS file_entry_id
+        FROM assistant_parts
+        WHERE json_extract(body, '$.type') IN ('dynamic-tool', 'tool-desktop_dispatch_task')
+          AND json_extract(body, '$.toolRef.source') = 'builtin'
+          AND json_extract(body, '$.toolRef.capabilityId') = 'desktop_dispatch_task'
+          AND json_extract(body, '$.state') = 'output-available'
+          AND json_type(body, '$.toolCallId') = 'text'
+        UNION ALL
+        SELECT message_id, distance, part_index, NULL, NULL, NULL, file_entry.id
+        FROM assistant_parts
+        JOIN file_entry ON file_entry.id = json_extract(body, '$.fileEntryId')
+          AND file_entry.deleted_at IS NULL
+        WHERE json_extract(body, '$.type') = 'file'
+          AND json_type(body, '$.fileEntryId') = 'text'
+          AND (json_extract(body, '$.purpose') IS NULL OR json_extract(body, '$.purpose') = 'artifact')
+      ) AS resource ON 1 = 1
+      WHERE session.id = ${sessionId}
+      ORDER BY resource.distance ASC, resource.part_index DESC, resource.message_id DESC
+    `);
+    if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
+
+    const dispatches: AgentSessionResources['dispatches'] = [];
+    const fileIds = new Set<string>();
+    const dispatchKeys = new Set<string>();
+    for (const [messageId, toolCallId, inputJson, outputJson, fileEntryId] of rows) {
+      if (fileEntryId !== null) fileIds.add(fileEntryId);
+      if (messageId === null || toolCallId === null) continue;
+
+      const input: unknown = inputJson === null ? undefined : JSON.parse(inputJson);
+      const rawOutput: unknown = outputJson === null ? undefined : JSON.parse(outputJson);
+      const parsed = AgentToolResultSchema.safeParse(rawOutput);
+      const output = parsed.success ? parsed.data.value : rawOutput;
+      const key = desktopTaskPipTargetKey(buildDesktopTaskPipViewModel({ input, output }));
+      if (!key || dispatchKeys.has(key)) continue;
+      dispatchKeys.add(key);
+      dispatches.push({ messageId, toolCallId, input, output });
+    }
+    return { dispatches, files: [...fileIds].map((fileEntryId) => ({ fileEntryId })) };
+  }
+
   async readTurns(sessionId: string): Promise<AgentSessionTurns> {
     // The leaf and all previews come from the same database snapshot. Return only the first
     // readable text part's bounded prefix, without materializing message bodies in JavaScript.
@@ -323,13 +412,18 @@ export class AgentSessionMessageService {
     };
   }
 
-  private readRows(
+  private async readRows(
     sessionId: string,
     limit: number,
     direction: 'asc' | 'desc',
     cursor: { key: number; id: string } | null,
     settledOnly = false,
   ): Promise<AgentMessageViewRow[]> {
+    if (direction === 'desc') {
+      const older = await this.readOlderRows(sessionId, limit, cursor?.id ?? null, settledOnly);
+      if (older) return older;
+      // An older cursor from a previous branch still resolves by its depth.
+    }
     // Cursor IDs anchor tree position; reservation timestamps do not encode execution order.
     const db = this.db;
     const order = messageTreeOrder(db, sessionId);
@@ -356,6 +450,58 @@ export class AgentSessionMessageService {
       )
       .orderBy(sort(order.depth), sort(agentSessionMessageTable.id))
       .limit(limit);
+  }
+
+  private async readOlderRows(
+    sessionId: string,
+    limit: number,
+    cursorId: string | null,
+    settledOnly: boolean,
+  ): Promise<AgentMessageViewRow[] | null> {
+    const db = this.db;
+    const message = agentSessionMessageTable;
+    const eligible =
+      and(eq(message.sessionId, sessionId), this.settledTurnFilter(settledOnly)) ??
+      eq(message.sessionId, sessionId);
+    // included_before is NULL until the cursor is reached; keep the cursor row as an
+    // included = 0 marker so an on-branch empty boundary does not fall back to depth order.
+    const page = db.$with('older_page').as(
+      db.select({
+        id: sql<string>`path.id`.as('page_id'),
+        distance: sql<number>`path.distance`.as('distance'),
+        included: sql<number>`path.included`.as('included'),
+      }).from(sql`(
+          WITH RECURSIVE path(id, parent_id, distance, included_before, included) AS (
+            SELECT ${message.id}, ${message.parentId}, 0,
+              CASE WHEN ${cursorId} IS NULL OR ${message.id} = ${cursorId} THEN 0 END,
+              CASE WHEN ${cursorId} IS NULL AND ${eligible} THEN 1 ELSE 0 END
+            FROM ${message}
+            WHERE ${message.id} = ${activeNodeIdSql(sessionId)} AND ${message.sessionId} = ${sessionId}
+            UNION ALL
+            SELECT ${message.id}, ${message.parentId}, path.distance + 1,
+              CASE
+                WHEN path.included_before IS NOT NULL THEN path.included_before + path.included
+                WHEN ${message.id} = ${cursorId} AND ${message.sessionId} = ${sessionId} THEN 0
+              END,
+              CASE WHEN path.included_before IS NOT NULL AND ${eligible} THEN 1 ELSE 0 END
+            FROM path JOIN ${message} ON ${message.id} = path.parent_id
+            WHERE path.included_before IS NULL OR path.included_before + path.included < ${limit}
+          )
+          SELECT id, distance, included FROM path
+          WHERE included = 1 OR (id = ${cursorId} AND included_before = 0)
+        ) AS path`),
+    );
+    const rows = await db
+      .with(page)
+      .select({
+        included: page.included,
+        message: agentMessageViewColumns,
+      })
+      .from(page)
+      .leftJoin(message, and(eq(page.included, 1), eq(message.id, page.id)))
+      .orderBy(asc(page.distance));
+    if (cursorId && !rows.length) return null;
+    return rows.flatMap((row) => (row.included === 1 && row.message ? [row.message] : []));
   }
 
   private async isOnSelectedPath(sessionId: string, messageId: string): Promise<boolean> {

@@ -55,6 +55,13 @@ test('background audio needs a new device-local decision rather than prior guida
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain('app.background_audio.consent');
 });
 
+test('iOS continued processing defaults on and keeps the device choice on restore', () => {
+  const key = 'app.ios_continued_processing.enabled';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getDefaultValue(key)).toBe(true);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
 test('screen awake is a known, device-local opt-in with a valid key shape', () => {
   const key = 'app.keep_screen_on.enabled';
   expect(isPreferenceKey(key)).toBe(true);
@@ -64,9 +71,17 @@ test('screen awake is a known, device-local opt-in with a valid key shape', () =
   expect(key).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
 });
 
+test('the last desktop dispatch target is device-local and defaults to null', () => {
+  const key = 'desktop.dispatch.last_target';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getDefaultValue(key)).toBeNull();
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
 test('dictation is opt-in and voice engine choices stay on the device', () => {
   expect(getDefaultValue('feature.voice.dictation_engine')).toBeNull();
   expect(getDefaultValue('feature.voice.speech_engine')).toBeNull();
+  expect(getDefaultValue('feature.voice.background_reading')).toBe(false);
   expect(getDefaultValue('feature.voice.system_voice')).toBe('');
   expect(getDefaultValue('feature.voice.transcription_engine')).toBe('sensevoice');
   expect(getDefaultValue('feature.voice.transcription_language')).toBeNull();
@@ -75,6 +90,7 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
     expect.arrayContaining([
       'feature.voice.dictation_engine',
       'feature.voice.speech_engine',
+      'feature.voice.background_reading',
       'feature.voice.transcription_engine',
       'feature.voice.system_voice',
     ]),

@@ -55,6 +55,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'library_list_trash',
   'library_restore_item',
   'generate_image',
+  'download_file',
   'health_get_summary',
   'health_list_workouts',
   'health_list_data_types',
@@ -73,12 +74,18 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'reminder_update_item',
   'run_js',
   'transcribe_audio',
+  'ssh_list_connections',
   'ssh_execute',
   'ssh_list_files',
   'ssh_read_file',
   'ssh_write_file',
   'ssh_download_file',
   'ssh_upload_file',
+  'desktop_list_devices',
+  'desktop_list_agents',
+  'desktop_list_workspaces',
+  'desktop_dispatch_task',
+  'desktop_read_session',
   'web_fetch',
   'web_search',
   'write_file',
@@ -135,26 +142,35 @@ function describe(
  * mode.
  */
 export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
-  describe('ssh_execute', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_list_files', 'ask', {
+  describe('ssh_list_connections', 'auto', { effect: 'read', platforms: ['ios', 'android'] }),
+  describe('ssh_execute', 'auto', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
+  describe('ssh_list_files', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_read_file', 'ask', {
+  describe('ssh_read_file', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_write_file', 'ask', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
-  describe('ssh_download_file', 'ask', {
+  describe('ssh_write_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
-  describe('ssh_upload_file', 'ask', {
+  describe('ssh_download_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
+  describe('ssh_upload_file', 'auto', {
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
+  describe('desktop_list_devices', 'auto', { effect: 'read' }),
+  describe('desktop_list_agents', 'auto', { effect: 'read' }),
+  describe('desktop_list_workspaces', 'auto', { effect: 'read' }),
+  describe('desktop_dispatch_task', 'ask', { autoApprovalEligible: false }),
+  describe('desktop_read_session', 'auto', { effect: 'read' }),
   describe('agent_set_avatar', 'ask'),
   describe('agent_list_mcp_servers', 'auto', { effect: 'read' }),
   describe('agent_set_mcp_binding', 'ask'),
@@ -238,6 +254,7 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     effect: 'read',
   }),
   describe('http_request', 'ask'),
+  describe('download_file', 'auto'),
   describe('generate_image', 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,

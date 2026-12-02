@@ -86,11 +86,28 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
     jest.restoreAllMocks();
   });
 
-  test('sweeps orphaned surfaces and prepares the environment logo at initialization', async () => {
+  test('defers orphan sweep and logo preparation from initialization to all-ready', async () => {
     const first = createMockPresenter();
     const second = createMockPresenter();
     first.presenter.clearOrphans.mockResolvedValueOnce(2);
-    const manager = await createManager([first.presenter, second.presenter]);
+    const manager = new BackgroundActivityManager(
+      { acquire: mockAcquire },
+      {
+        getColorScheme: () => 'dark',
+        isPresentationEnabled: () => isPresentationEnabled,
+        subscribePresentationEnabled,
+        prepareLogos: mockPrepareLogos,
+        presenters: [first.presenter, second.presenter],
+        subscribeVisibleTask,
+      },
+    );
+
+    await manager._doInit();
+    expect(first.presenter.clearOrphans).not.toHaveBeenCalled();
+    expect(second.presenter.clearOrphans).not.toHaveBeenCalled();
+    expect(mockPrepareLogos).not.toHaveBeenCalled();
+
+    await manager._doAllReady();
     await flushOperations();
 
     expect(first.presenter.clearOrphans).toHaveBeenCalledTimes(1);
@@ -99,8 +116,36 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
     await manager._doStop();
   });
 
+  test('starts lazy logo preparation when a session starts before all-ready and shares it with all-ready', async () => {
+    const { presenter } = createMockPresenter();
+    const manager = new BackgroundActivityManager(
+      { acquire: mockAcquire },
+      {
+        getColorScheme: () => 'dark',
+        isPresentationEnabled: () => isPresentationEnabled,
+        subscribePresentationEnabled,
+        prepareLogos: mockPrepareLogos,
+        presenters: [presenter],
+        subscribeVisibleTask,
+      },
+    );
+
+    await manager._doInit();
+    manager.startSession({
+      presenter,
+      props: makeProps('early'),
+      tag: 'chat.early',
+    });
+    expect(presenter.start).toHaveBeenCalledTimes(1);
+    expect(mockPrepareLogos).toHaveBeenCalledTimes(1);
+
+    await manager._doAllReady();
+    expect(mockPrepareLogos).toHaveBeenCalledTimes(1);
+    await manager._doStop();
+  });
+
   test.each(['orphans', 'logos'] as const)(
-    'retires a cancelled initialization while %s are pending without touching its replacement',
+    'retires a cancelled all-ready sweep while %s are pending without touching its replacement',
     async (stage) => {
       const first = createMockPresenter();
       const second = createMockPresenter();
@@ -154,11 +199,10 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
           presenters: [first.presenter, second.presenter],
         },
       );
-      const controller = new AbortController();
-      const initializing = manager._doInit(controller.signal);
+      await manager._doInit();
+      const allReady = manager._doAllReady();
       await started;
-      const reason = new Error('Initialization cancelled');
-      controller.abort(reason);
+      await manager._doStop();
 
       expect(removeAppState).toHaveBeenCalledTimes(1);
       expect(removePresentation).toHaveBeenCalledTimes(1);
@@ -176,8 +220,7 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
       const replacementPresentation = presentationEnabledListener;
       const replacementVisibleTask = visibleTaskListener;
       release();
-      await expect(initializing).rejects.toBe(reason);
-      await manager._doStop();
+      await allReady;
 
       if (stage === 'orphans') {
         expect(second.presenter.clearOrphans).not.toHaveBeenCalled();
@@ -1123,6 +1166,7 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
       },
     );
     await manager._doInit();
+    await manager._doAllReady();
     return manager;
   }
 

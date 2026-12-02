@@ -315,3 +315,28 @@ deleted file mode 100644
 -}
 -
 -} // namespace RNSkia
+diff --git a/cpp/api/JsiSkSurface.h b/cpp/api/JsiSkSurface.h
+--- a/cpp/api/JsiSkSurface.h
++++ b/cpp/api/JsiSkSurface.h
+@@ -70,15 +70,17 @@
+   // TODO-API: Properties?
+   double width() { return static_cast<double>(getObject()->width()); }
+   double height() { return static_cast<double>(getObject()->height()); }
+-
++
+-  std::shared_ptr<JsiSkCanvas> getCanvas() {
++  std::shared_ptr<JsiSkCanvas> getCanvas(JsiOptional<bool> retainSurface) {
+     auto surface = getObject();
+     auto canvas =
+         std::make_shared<JsiSkCanvas>(getContext(), surface->getCanvas());
+     // Keep a reference to the owning surface so the canvas can read pixels back
+     // through a snapshot on Graphite (which lacks synchronous canvas readback).
+-    canvas->setSurface(surface);
++    if (retainSurface.value_or(true)) {
++      canvas->setSurface(surface);
++    }
+     return canvas;
+   }
+-
++
+   void flush(JsiOptional<bool> syncParam) {

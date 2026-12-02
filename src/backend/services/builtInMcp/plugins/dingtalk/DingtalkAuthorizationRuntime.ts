@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   PluginError,
   type PluginAuthorizationState,
@@ -8,9 +9,11 @@ import {
 } from '@/shared/contracts/plugins';
 import type { PluginConnectionStatus } from '@/shared/data/types/plugin';
 
-import type {
-  PluginAuthorizationRuntime,
-  PluginAuthorizationStore,
+import {
+  createPluginAuthorizationLifetime,
+  createPluginAuthorizationQueue,
+  type PluginAuthorizationRuntime,
+  type PluginAuthorizationStore,
 } from '../../authorization/pluginAuthorization';
 import type { PluginCredential } from '../../authorization/pluginCredential';
 import { withoutPluginDiagnostics, type RecordPluginOperation } from '../../pluginDiagnostics';
@@ -52,10 +55,7 @@ const cancelled = () => new PluginError('cancelled', 'Dingtalk authorization can
 
 /** Serializes device-code consumption, grant-scoped renewal and explicit behavior authorization. */
 export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime {
-  private operations: Promise<unknown> = Promise.resolve();
-  private readonly lifetime = new AbortController();
-  private attempt = new AbortController();
-  private renewal = new AbortController();
+  private readonly lifecycle = createPluginAuthorizationLifetime();
   private pending?: Pending;
   private permission?: { id: string; value: DingtalkPermission };
   private readonly resolutions = new Map<string, Promise<PluginCredential>>();
@@ -66,28 +66,10 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
     private readonly diagnostics: RecordPluginOperation = withoutPluginDiagnostics,
   ) {}
 
-  private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operations
-      .catch(() => {})
-      .then(async () => {
-        if (this.lifetime.signal.aborted) throw cancelled();
-        try {
-          return await operation();
-        } catch (error) {
-          if (
-            this.lifetime.signal.aborted ||
-            (typeof error === 'object' &&
-              error !== null &&
-              'name' in error &&
-              error.name === 'AbortError')
-          )
-            throw cancelled();
-          throw error;
-        }
-      });
-    this.operations = result;
-    return result;
-  }
+  private readonly authorizationQueue = createPluginAuthorizationQueue(
+    this.lifecycle.signal,
+    cancelled,
+  );
 
   private project(): PluginAuthorizationState {
     let pending = this.pending;
@@ -117,18 +99,18 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
   }
 
   getState() {
-    return this.serialize(async () => this.project());
+    return this.authorizationQueue.run(async () => this.project());
   }
   get attemptSignal() {
-    return this.attempt.signal;
+    return this.lifecycle.attemptSignal;
   }
   private get renewalSignal() {
-    return this.renewal.signal;
+    return this.lifecycle.renewalSignal;
   }
 
   begin() {
     const signal = this.attemptSignal;
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       this.project();
       if (this.pending && ['waiting', 'review', 'ready'].includes(this.pending.status))
@@ -205,7 +187,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
 
   poll(attemptId: string) {
     const signal = this.attemptSignal;
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       this.project();
       const pending = this.pending;
@@ -316,7 +298,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
 
   confirm(attemptId: string) {
     const signal = this.attemptSignal;
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       const pending = this.requireReview(attemptId);
       try {
@@ -340,7 +322,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
   }
 
   prepare(attemptId: string, signal: AbortSignal) {
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       const pending = this.requireReview(attemptId);
       if (
@@ -373,7 +355,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
   }
 
   commit(attemptId: string, accountLabel: string, signal: AbortSignal) {
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       const pending = this.requireReview(attemptId);
       if (pending.status !== 'ready')
@@ -429,7 +411,9 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
     let operation = this.resolutions.get(id);
     if (!operation) {
       const signal = this.renewalSignal;
-      operation = this.serialize(async () => asCredential(await this.resolve(id, signal)));
+      operation = this.authorizationQueue.run(async () =>
+        asCredential(await this.resolve(id, signal)),
+      );
       this.resolutions.set(id, operation);
       const current = operation;
       void operation
@@ -438,7 +422,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
         })
         .catch(() => {});
     }
-    return callerSignal ? waitForCaller(operation, callerSignal) : operation;
+    return callerSignal ? raceAbort(operation, callerSignal, cancelled) : operation;
   }
 
   async describeConnection(id: string): Promise<PluginConnectionStatus> {
@@ -461,7 +445,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
   }
 
   requestAuthorization(id: string, challenge: PluginCredential) {
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       const value = DingtalkPermissionSchema.safeParse(challenge);
       if (!value.success || !(await this.store.getGrant(id))) return;
       // Preserve the first challenge until the user finishes it; concurrent tools cannot retarget it.
@@ -472,7 +456,7 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
 
   rejectCredential(id: string, rejected: PluginCredential) {
     const signal = this.renewalSignal;
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       const current = DingtalkUserCredentialSchema.safeParse(
         (await this.store.getGrant(id))?.credential,
@@ -509,51 +493,29 @@ export class DingtalkAuthorizationRuntime implements PluginAuthorizationRuntime 
 
   cancel() {
     this.interrupt();
-    return this.serialize(async () => {
+    return this.authorizationQueue.run(async () => {
       this.pending = undefined;
       this.permission = undefined;
       this.store.notifyChanged();
       return this.project();
     });
   }
-  /** stop() aborts the current attempt and renewal; generations replaced afterwards start aborted. */
-  private nextGeneration() {
-    const controller = new AbortController();
-    if (this.lifetime.signal.aborted) controller.abort(this.lifetime.signal.reason);
-    return controller;
-  }
   interrupt() {
-    this.attempt.abort();
-    this.attempt = this.nextGeneration();
+    this.lifecycle.interruptAttempt();
   }
   invalidateGrant() {
-    this.renewal.abort();
-    this.renewal = this.nextGeneration();
+    this.lifecycle.interruptRenewal();
     this.resolutions.clear();
     this.failures.clear();
     this.permission = undefined;
     this.store.notifyChanged();
   }
   async stop() {
-    this.attempt.abort();
-    this.renewal.abort();
-    this.lifetime.abort();
-    await this.operations.catch(() => {});
+    this.lifecycle.stop();
+    await this.authorizationQueue.drain();
     this.pending = undefined;
     this.permission = undefined;
     this.resolutions.clear();
     this.failures.clear();
   }
-}
-
-function waitForCaller<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(cancelled());
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }

@@ -1,23 +1,30 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { RemoteConversationSource } from '@/frontend/appShell/conversation/remote';
+import {
+  remoteDraftKey,
+  type RemoteConversationSource,
+  writeRemoteDraftModel,
+} from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
+import { cacheService } from '@/frontend/data/CacheService';
 
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
 
-const mockOpen = jest.fn();
+jest.mock('@/frontend/components/Composer', () => ({}));
+
 const mockSetParams = jest.fn();
 let mockFocused = true;
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
   useIsFocused: () => mockFocused,
 }));
-jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  useChatSource: () => ({ openRemote: mockOpen }),
-}));
 let submitted = false;
-const source: Pick<RemoteConversationSource, 'hasSubmission'> = { hasSubmission: () => submitted };
+const source: Pick<RemoteConversationSource, 'draftScope' | 'hasSubmission' | 'ref'> = {
+  draftScope: 'binding',
+  ref: { kind: 'desktop', connectionId: 'desktop' },
+  hasSubmission: () => submitted,
+};
 let navigation: ReturnType<typeof useRemoteChatNavigation>;
 let renderer: ReactTestRenderer;
 function Probe({ target }: { target: RemoteChatTarget }) {
@@ -29,8 +36,12 @@ function Probe({ target }: { target: RemoteChatTarget }) {
 }
 const draft = { connectionId: 'desktop', agentId: 'a', draftId: 'draft' };
 const created = {
-  source: { kind: 'desktop', connectionId: 'desktop' },
-  sessionId: 'created',
+  inputDraftId: 'draft',
+  agentId: 'a',
+  conversation: {
+    source: { kind: 'desktop', connectionId: 'desktop' },
+    sessionId: 'created',
+  },
 } as const;
 async function render(target: RemoteChatTarget) {
   await act(async () => {
@@ -69,7 +80,6 @@ it.each([{ connectionId: 'desktop' }, draft])(
     expect(navigation.identity).toBe(identity);
     expect(navigation.draftId).toBe(draftId);
     expect(returnTarget.connectionId).toBe(target.connectionId);
-    expect(mockOpen).not.toHaveBeenCalled();
     expect(mockSetParams).not.toHaveBeenCalled();
   },
 );
@@ -103,11 +113,15 @@ it('retargets an unsent draft without changing its composer or desktop identity'
   await render(draft);
   const identity = navigation.identity;
   await act(async () => navigation.selectAgent('b'));
-  expect(mockOpen).toHaveBeenLastCalledWith({ ...draft, agentId: 'b' });
-  await render(mockOpen.mock.lastCall![0]);
+  expect(mockSetParams).toHaveBeenLastCalledWith({
+    ...draft,
+    agentId: 'b',
+    sessionId: undefined,
+  });
+  await render(mockSetParams.mock.lastCall![0]);
   expect(navigation.identity).toBe(identity);
   expect(navigation.draftId).toBe('draft');
-  expect(mockSetParams).not.toHaveBeenCalled();
+  expect(mockSetParams).toHaveBeenCalledTimes(1);
 });
 
 it('separates a submitted draft and rejects its late result even before route rendering', async () => {
@@ -116,21 +130,22 @@ it('separates a submitted draft and rejects its late result even before route re
   // Admission is newer than the rendered header.
   submitted = true;
   await act(async () => navigation.selectAgent('b'));
-  const target = mockOpen.mock.lastCall![0];
-  expect(target).toMatchObject({ connectionId: 'desktop', agentId: 'b' });
+  const target = mockSetParams.mock.lastCall![0];
+  expect(target).toMatchObject({ connectionId: 'desktop', agentId: 'b', sessionId: undefined });
   expect(target.draftId).not.toBe('draft');
   expect(oldResult(created)).toBe(false);
   await render(target);
   expect(oldResult(created)).toBe(false);
-  expect(mockSetParams).not.toHaveBeenCalled();
+  expect(mockSetParams).toHaveBeenCalledTimes(1);
 });
 
 it('selecting from an existing conversation opens a new draft instead of changing its Agent', async () => {
   await render({ connectionId: 'desktop', sessionId: 'existing' });
   await act(async () => navigation.selectAgent('b'));
-  expect(mockOpen).toHaveBeenCalledWith({
+  expect(mockSetParams).toHaveBeenLastCalledWith({
     connectionId: 'desktop',
     agentId: 'b',
+    sessionId: undefined,
     draftId: expect.any(String),
   });
 });
@@ -150,12 +165,70 @@ it('accepts only the current focused draft handoff and preserves its composer ac
   expect(result(created)).toBe(false);
 });
 
-it('new chat invalidates a pending handoff synchronously', async () => {
+it('hands off an adopted start without transferring the viewing draft or clearing its saved choice', async () => {
+  const b = { ...draft, draftId: 'b', agentId: 'other' };
+  const keyA = remoteDraftKey(source, 'draft:draft');
+  const keyB = remoteDraftKey(source, 'draft:b');
+  const model = { providerId: 'provider', modelId: 'm', providerName: 'Provider', name: 'Model' };
+  writeRemoteDraftModel(keyA, 'a', model);
+  writeRemoteDraftModel(keyB, 'other', model);
+  cacheService.setPersist('remote_agent.drafts', { [keyB]: 'unsent B' });
+  await render(b);
+  const identityB = navigation.identity;
+  await act(async () => {
+    expect(navigation.onSessionCreated(created)).toBe(true);
+  });
+  expect(mockSetParams).toHaveBeenCalledWith({
+    agentId: 'a',
+    sessionId: 'created',
+    draftId: undefined,
+  });
+  await render({ ...b, agentId: 'a', draftId: undefined, sessionId: 'created' });
+  expect(navigation.identity).toBe('session:created');
+  await render(b);
+  expect(navigation.identity).toBe(identityB);
+  expect(cacheService.getPersist('remote_agent.draft_models')[keyA]).toBeUndefined();
+  expect(cacheService.getPersist('remote_agent.draft_models')[keyB]).toEqual({
+    agentId: 'other',
+    model,
+  });
+  expect(cacheService.getPersist('remote_agent.drafts')[keyB]).toBe('unsent B');
+});
+
+it('preserves saved input for legacy handoffs with no recorded owner', async () => {
+  const key = remoteDraftKey(source, 'draft:draft');
+  const model = { providerId: 'legacy', providerName: 'Legacy', modelId: 'm', name: 'M' };
+  writeRemoteDraftModel(key, 'a', model);
+  await render(draft);
+  await act(async () => {
+    expect(navigation.onSessionCreated({ ...created, inputDraftId: undefined })).toBe(true);
+  });
+  expect(cacheService.getPersist('remote_agent.draft_models')[key]?.model).toEqual(model);
+  await render({ ...draft, draftId: undefined, sessionId: 'created' });
+  expect(navigation.identity).toBe('session:created');
+});
+
+it('new chat invalidates a pending handoff synchronously and clears sessionId on the screen', async () => {
+  await render({ connectionId: 'desktop', sessionId: 'existing' });
+  await act(async () => navigation.startNewChat('a'));
+  expect(mockSetParams).toHaveBeenLastCalledWith({
+    connectionId: 'desktop',
+    agentId: 'a',
+    sessionId: undefined,
+    draftId: expect.any(String),
+  });
+
+  mockSetParams.mockClear();
   await render(draft);
   const result = navigation.onSessionCreated;
   await act(async () => navigation.startNewChat('a'));
   expect(result(created)).toBe(false);
-  expect(mockOpen.mock.lastCall![0].draftId).not.toBe('draft');
+  expect(mockSetParams.mock.lastCall![0]).toMatchObject({
+    connectionId: 'desktop',
+    agentId: 'a',
+    sessionId: undefined,
+  });
+  expect(mockSetParams.mock.lastCall![0].draftId).not.toBe('draft');
 });
 
 it('accepts recovered creation from a child effect after mount, and ignores it while blurred', async () => {

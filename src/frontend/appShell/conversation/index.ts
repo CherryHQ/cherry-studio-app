@@ -43,11 +43,14 @@ export {
 } from './ConversationSourceBoundary';
 export {
   useConversationAgents,
+  useResolvedConversationAgent,
   useConversationSessions,
   useConversationSessionChildren,
   useConversationSessionPath,
   useConversationPreview,
   useConversationAgentStatus,
-  useConversationSummary,
   useConversationWorkspaces,
 } from './useConversationCatalog';
+export { useConversationResourceValue } from './useConversationResourceValue';
+export { useConversationClientLifecycle } from './useConversationClientLifecycle';
+export { usePersistedConversationReconciliation } from './usePersistedConversationReconciliation';

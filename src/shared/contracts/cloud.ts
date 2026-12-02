@@ -99,6 +99,7 @@ export const CloudModelSchema = z
     requires_login: z.boolean().catch(true),
     requires_plan: z.boolean().catch(true),
     is_free: z.boolean().catch(false),
+    is_default: z.boolean().catch(false),
     standalone: z.boolean().catch(false),
     provider: z.string().trim().min(1).nullable().catch(null),
     activation_required: z.boolean().catch(false),
@@ -184,12 +185,11 @@ function isEffectiveEntitlement(entry: CloudAccount['entitlements'][number], now
 export function supportsCloudModelUse(model: CloudModel, use: CloudModelUse): boolean {
   const features = model.available_features;
   return use === 'agent'
-    ? features.includes('agent') ||
-        ((isCloudAmdModel(model) || model.standalone) && features.includes('chat'))
+    ? features.includes('agent') || features.includes('chat')
     : features.includes('chat') && features.includes('translate');
 }
 
-/** Model visibility follows the entitlement and the features required for the selected use. */
+/** A model is eligible for local projection if the account can use it for any requested use. */
 export function isCloudModelListed(
   state: CloudState,
   modelId: string,
@@ -248,6 +248,41 @@ export function cloudModelUnavailable(
   return supportsCloudModelUse(model, use) ? undefined : 'not_entitled';
 }
 
+function isCloudModelQuotaExhausted(account: CloudAccount, modelId: string): boolean {
+  const pools = account.quota_pools.filter((pool) => pool.model_ids.includes(modelId));
+  if (pools.length === 0) return false;
+  // Settled usage only: remaining_units also subtracts in-flight reservations.
+  return !pools.some((pool) =>
+    pool.windows.every((window) => window.used_units < window.limit_units),
+  );
+}
+
+export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
+  if (state.phase !== 'ready' || !state.account) return null;
+  const account = state.account;
+  const match = state.models.find(
+    (model) =>
+      model.is_default &&
+      model.is_free &&
+      cloudModelUnavailable(state, model.id, 'agent', now) === undefined &&
+      !isCloudModelQuotaExhausted(account, model.id),
+  );
+  return match?.id ?? null;
+}
+
+/** For an existing model reference, defer incomplete catalog checks to request-time admission. */
+export function isCloudModelDefinitelyUnavailable(
+  state: CloudState,
+  modelId: string,
+  use: CloudModelUse,
+): boolean {
+  if (state.accountIssue) return true;
+  const reason = cloudModelUnavailable(state, modelId, use);
+  if (reason !== 'unavailable') return reason !== undefined;
+  return (
+    state.phase === 'ready' || (state.phase === 'signed_out' && state.guestCatalog === 'ready')
+  );
+}
 export class CloudAccessError extends Error {
   readonly retryable = false;
   readonly code: string;

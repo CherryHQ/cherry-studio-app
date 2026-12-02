@@ -65,6 +65,8 @@ export const FileEntrySchema = z
     /** User-visible name including extension, e.g. `report.pdf`. */
     filename: SafeNameSchema,
     id: FileEntryIdSchema,
+    /** Present (`true`) only for conversation-scoped entries not yet saved to the file library; omitted for library entries. */
+    isConversationOnly: z.literal(true).optional(),
     mediaType: MediaTypeSchema,
     /** How the bytes came to exist: imported, generated, exported, or unproven. */
     provenance: FileEntryProvenanceSchema,

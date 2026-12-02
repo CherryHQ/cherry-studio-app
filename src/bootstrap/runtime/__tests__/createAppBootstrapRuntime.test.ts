@@ -1,8 +1,11 @@
 import { Platform } from 'react-native';
 
 import { application } from '@/backend/core/application/Application';
+import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
+import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { TeamAgentRuntime } from '@/backend/services/teamAgent';
+import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
 const mockBackend = { kind: 'backend' };
@@ -15,6 +18,8 @@ const mockAgent = {
   quiesce: jest.fn(),
   interrupt: jest.fn(async (_reason: Error) => {}),
   hasPendingStorageWork: () => false,
+  configureSkills: jest.fn(),
+  getSessionStatusIds: jest.fn(() => ['session']),
 };
 const mockAgentRuntime = { kind: 'agent-runtime' };
 const mockAi = { kind: 'ai' };
@@ -31,6 +36,8 @@ const mockEnterpriseSync = {
   configure: jest.fn(),
   hasPendingStorageWork: jest.fn(() => false),
   stop: jest.fn(async () => {}),
+  hasSynced: jest.fn(async () => true),
+  syncResources: jest.fn(async () => {}),
 };
 const mockAccountState = { isEnterprise: true, needsSignIn: false };
 const mockAccountListeners = new Set<() => void>();
@@ -55,7 +62,7 @@ const mockFailStorageBoot = jest.fn();
 const mockRejectStorageCandidate = jest.fn();
 const mockValidateRestoringStorage = jest.fn(async () => {});
 const mockDocumentExport = { kind: 'document-export' };
-const mockRemoteAgent = { kind: 'agent-controller' };
+const mockRemoteAgent = { kind: 'agent-controller', configure: jest.fn() };
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
@@ -67,14 +74,17 @@ const mockPreference = {
   readCached: jest.fn(() => false),
   subscribeChange: jest.fn((_key: string) => (_listener: () => void) => () => {}),
 };
-const mockDesktopConnectionManager = { kind: 'desktop-connection-manager' };
-const mockProviderAccounts = { kind: 'provider-accounts' };
+const mockDesktopConnectionManager = { kind: 'desktop-connection-manager', configure: jest.fn() };
+const mockProviderAccounts = { kind: 'provider-accounts', configure: jest.fn() };
 const mockProviderRegistryUpdater = { kind: 'provider-registry-updater' };
 const mockRegion = { getRegion: jest.fn(async () => 'GLOBAL') };
 const mockProviderCatalog = {
   hasPendingStorageWork: jest.fn(() => false),
   ensureReady: jest.fn(async () => {}),
 };
+const mockIsEnterpriseProfile = jest.fn(() => false);
+const mockLoadAssistantActivity = jest.fn();
+const mockLoadPaintingActivity = jest.fn();
 const mockWebSearch = { kind: 'web-search' };
 const mockBackgroundActivityEnvironment = { configure: jest.fn() };
 const mockKeepAlive = { acquire: jest.fn() };
@@ -99,10 +109,13 @@ const mockDisposeUuRemote = jest.fn(async () => {});
 const mockDisposeDiagnostics = jest.fn(async () => {});
 const mockDisposeDeepseekImport = jest.fn(async () => {});
 const mockHasPendingDeepseekImport = jest.fn(() => false);
+const mockInitializeSkills = jest.fn(async () => undefined);
+const mockCleanupStorageAfterBoot = jest.fn();
 const mockCreateBackendServices = jest.fn((_infrastructure: unknown) => mockServices);
-const mockCreateBackend = jest.fn((_services: unknown, _dependencies: unknown) => ({
+const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) => ({
   backend: mockBackend,
-  initializeSkills: jest.fn(async () => undefined),
+  resolveAgent: () => (mockCreateBackendServices.mock.lastCall?.[0] as BackendInfrastructure).agent,
+  initializeSkills: mockInitializeSkills,
   hasPendingSkillStorageWork: () => false,
   hasPendingDeepseekImport: mockHasPendingDeepseekImport,
   disposeDeepseekImport: mockDisposeDeepseekImport,
@@ -124,7 +137,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
   commitStorageBoot: () => mockCommitStorageBoot(),
   failStorageBoot: () => mockFailStorageBoot(),
   rejectStorageCandidate: () => mockRejectStorageCandidate(),
-  cleanupStorageAfterBoot: jest.fn(),
+  cleanupStorageAfterBoot: () => mockCleanupStorageAfterBoot(),
 }));
 jest.mock('@/backend/services/backup/restoreStartup', () => ({
   validateRestoringStorage: () => mockValidateRestoringStorage(),
@@ -152,7 +165,7 @@ jest.mock('@/bootstrap/composition/createBackendServices', () => ({
   createBackendServices: (infrastructure: unknown) => mockCreateBackendServices(infrastructure),
 }));
 jest.mock('@/bootstrap/composition/createBackend', () => ({
-  createBackend: (services: unknown, dependencies: unknown) =>
+  createBackend: (services: unknown, dependencies: object) =>
     mockCreateBackend(services, dependencies),
 }));
 // The real registry imports device tools, but this suite only exercises runtime wiring.
@@ -164,13 +177,17 @@ jest.mock('@/backend/services/permissions', () => ({
   },
 }));
 // The real layouts touch the ExpoWidgets native module at import time.
-jest.mock('@/frontend/appShell/backgroundActivity/AssistantActivity/AssistantActivity', () => ({
-  __esModule: true,
-  default: { getInstances: jest.fn(() => []), start: jest.fn() },
-}));
-jest.mock('@/frontend/appShell/backgroundActivity/PaintingActivity/PaintingActivity', () => ({
-  __esModule: true,
-  default: { getInstances: jest.fn(() => []), start: jest.fn() },
+jest.mock('@/frontend/appShell/backgroundActivity/AssistantActivity/AssistantActivity', () => {
+  mockLoadAssistantActivity();
+  return { __esModule: true, default: { getInstances: jest.fn(() => []), start: jest.fn() } };
+});
+jest.mock('@/frontend/appShell/backgroundActivity/PaintingActivity/PaintingActivity', () => {
+  mockLoadPaintingActivity();
+  return { __esModule: true, default: { getInstances: jest.fn(() => []), start: jest.fn() } };
+});
+jest.mock('@/shared/data/activeProfile', () => ({
+  ...jest.requireActual('@/shared/data/activeProfile'),
+  isEnterpriseProfile: () => mockIsEnterpriseProfile(),
 }));
 
 /**
@@ -217,11 +234,16 @@ const createRuntime = () =>
     RegionService: mockRegion,
     ProviderCatalogRuntime: mockProviderCatalog,
     WebSearchService: mockWebSearch,
+    AnalyticsService: {} as never,
+    AgentSessionStore: {} as never,
+    JobHandlerRegistry: {} as never,
   });
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockAccountListeners.clear();
+  mockAccountState.needsSignIn = false;
+  mockIsEnterpriseProfile.mockReturnValue(false);
   mockProviderCatalog.hasPendingStorageWork.mockReturnValue(false);
   mockHasPendingDeepseekImport.mockReturnValue(false);
   mockStorageBoot.mockReturnValue({ restoring: false, resetCaches: false });
@@ -229,9 +251,143 @@ beforeEach(() => {
 
 afterEach(async () => {
   await application.uninstall();
+  jest.restoreAllMocks();
 });
 
 describe('createAppBootstrapRuntime', () => {
+  const postReadyServices = [
+    'AgentHostDependencies',
+    'AgentRuntime',
+    'AiService',
+    'CloudRuntime',
+    'DiagnosticBundleService',
+    'EnterpriseSyncService',
+    'JobRuntime',
+    'McpRuntimeService',
+    'MobileAgentHost',
+    'ProviderRegistryUpdaterService',
+    'ScreenAwakeRuntime',
+    'SshRuntime',
+    'TrashRuntime',
+  ];
+
+  test('constructs the three frontend ports and disposes without resolving unused PostReady services', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntime();
+    expect(runtime.backend).toBe(mockBackend);
+    expect(runtime.dataApi).toBe(mockDataApi);
+    expect(runtime.preference).toBe(mockPreference);
+    await runtime.dispose();
+
+    for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+    expect(mockEnterpriseSync.stop).not.toHaveBeenCalled();
+  });
+
+  test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
+    const realServices = jest.requireActual<
+      typeof import('@/bootstrap/composition/createBackendServices')
+    >('@/bootstrap/composition/createBackendServices');
+    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/createBackend')>(
+      '@/bootstrap/composition/createBackend',
+    );
+    mockCreateBackendServices.mockImplementationOnce(
+      (infra) =>
+        realServices.createBackendServices(
+          infra as BackendInfrastructure,
+        ) as unknown as typeof mockServices,
+    );
+    mockCreateBackend.mockImplementationOnce(
+      (services, infra) =>
+        realBackend.createBackend(
+          services as Parameters<typeof realBackend.createBackend>[0],
+          infra as Parameters<typeof realBackend.createBackend>[1],
+        ) as unknown as ReturnType<typeof mockCreateBackend>,
+    );
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntime();
+    try {
+      const agent = runtime.backend.agent;
+      for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+
+      expect(runtime.backend.ssh).toBe(mockSsh);
+      expect(get).toHaveBeenCalledWith('SshRuntime');
+      expect(get).not.toHaveBeenCalledWith('MobileAgentHost');
+      expect(agent.getSessionStatusIds()).toEqual(['session']);
+      expect(get).toHaveBeenCalledWith('AgentRuntime');
+      expect(get).toHaveBeenCalledWith('MobileAgentHost');
+      expect(get).not.toHaveBeenCalledWith('McpRuntimeService');
+      expect(agent.getSessionStatusIds()).toEqual(['session']);
+      expect(mockAgent.configureSkills).toHaveBeenCalledTimes(1);
+      expect(mockAgentHostDependencies.configureVoice).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test('configures Cloud on first use and finishes service wiring before PostReady hooks', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runPostReady = jest.spyOn(ApplicationHost.prototype, 'runPostReady');
+    const runtime = createRuntime();
+    try {
+      await runtime.initialize();
+      for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as { cloud: unknown };
+      expect(infrastructure.cloud).toBe(mockCloud);
+      expect(infrastructure.cloud).toBe(mockCloud);
+      expect(mockCloud.configure).toHaveBeenCalledTimes(1);
+      expect(mockEnterpriseSync.configure).not.toHaveBeenCalled();
+
+      await runtime.runPostReadyTasks();
+      expect(get.mock.calls.filter(([token]) => token === 'CloudRuntime')).toHaveLength(1);
+      expect(get).toHaveBeenCalledWith('MobileAgentHost');
+      expect(mockEnterpriseSync.configure.mock.invocationCallOrder[0]).toBeLessThan(
+        runPostReady.mock.invocationCallOrder[0]!,
+      );
+    } finally {
+      await runtime.dispose();
+    }
+    expect(mockEnterpriseSync.stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not start enterprise work after disposal begins during gate initialization', async () => {
+    mockIsEnterpriseProfile.mockReturnValue(true);
+    let releaseInstall!: () => void;
+    jest.spyOn(application, 'install').mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseInstall = resolve;
+        }),
+    );
+    const runtime = createRuntime();
+
+    const initializing = runtime.initialize();
+    const disposing = runtime.dispose();
+    releaseInstall();
+    await Promise.all([initializing, disposing]);
+
+    expect(mockEnterpriseSync.configure).not.toHaveBeenCalled();
+    expect(mockEnterpriseSync.syncResources).not.toHaveBeenCalled();
+    expect(mockInitializeAppRuntime).not.toHaveBeenCalled();
+  });
+
+  test('loads Live Activity modules when their presenter first needs them', async () => {
+    const runtime = createRuntime();
+    const config = mockBackgroundActivityEnvironment.configure.mock
+      .calls[0]![0] as BackgroundActivityEnvironmentConfig;
+    try {
+      expect(mockLoadAssistantActivity).not.toHaveBeenCalled();
+      expect(mockLoadPaintingActivity).not.toHaveBeenCalled();
+      await config.assistantPresenter.clearOrphans();
+      expect(mockLoadAssistantActivity).toHaveBeenCalledTimes(1);
+      expect(mockLoadPaintingActivity).not.toHaveBeenCalled();
+      await config.paintingPresenter.clearOrphans();
+      expect(mockLoadPaintingActivity).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   test('includes a pending DeepSeek import in backup admission', async () => {
     const runtime = createRuntime();
     try {
@@ -307,26 +463,47 @@ describe('createAppBootstrapRuntime', () => {
     }
   });
 
-  test('drains first enterprise sync before uninstalling its host', async () => {
-    let finish!: () => void;
+  test('starts first enterprise sync within the gate and drains it before uninstalling', async () => {
+    mockIsEnterpriseProfile.mockReturnValue(true);
+    mockEnterpriseSync.hasSynced.mockResolvedValueOnce(false);
+    let finishSync!: () => void;
+    let finishStop!: () => void;
+    const syncing = new Promise<void>((reachedSync) => {
+      mockEnterpriseSync.syncResources.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishSync = resolve;
+            reachedSync();
+          }),
+      );
+    });
     mockEnterpriseSync.stop.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
-          finish = resolve;
+          finishStop = resolve;
         }),
     );
     const runtime = createRuntime();
     const uninstall = jest.spyOn(application, 'uninstall');
+    const initializing = runtime.initialize();
     try {
+      await Promise.race([syncing, initializing]);
+      expect(mockEnterpriseSync.configure).toHaveBeenCalledWith(
+        mockEnterpriseAccount.createEnterpriseSession,
+      );
+      expect(mockInitializeAppRuntime).not.toHaveBeenCalled();
+      finishSync();
+      await initializing;
+
       const disposing = runtime.dispose();
-      await Promise.resolve();
       expect(uninstall).not.toHaveBeenCalled();
-      finish();
+      finishStop();
       await disposing;
       expect(uninstall).toHaveBeenCalledTimes(1);
     } finally {
-      finish();
-      uninstall.mockRestore();
+      finishSync?.();
+      finishStop?.();
+      await runtime.dispose();
     }
   });
 
@@ -402,6 +579,25 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockFailStorageBoot).not.toHaveBeenCalled();
   });
 
+  test('skips blocking SSH initialization, skill sync, and staging cleanup until post-ready on normal launch', async () => {
+    mockStorageBoot.mockReturnValue({ restoring: false, resetCaches: false });
+    const runtime = createRuntime();
+    try {
+      await runtime.initialize();
+
+      expect(mockServices.sshProfile.initialize).not.toHaveBeenCalled();
+      expect(mockInitializeSkills).not.toHaveBeenCalled();
+      expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
+
+      await runtime.runPostReadyTasks();
+
+      expect(mockCleanupStorageAfterBoot).toHaveBeenCalledTimes(1);
+      expect(mockInitializeSkills).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   test('a candidate that fails validation is rejected and startup continues on the current store', async () => {
     mockStorageBoot.mockReturnValue({ restoring: true, resetCaches: true });
     mockValidateRestoringStorage.mockRejectedValueOnce(new Error('hash mismatch'));
@@ -445,6 +641,7 @@ describe('createAppBootstrapRuntime', () => {
     const runtime = createRuntime();
 
     await runtime.initialize();
+    await runtime.runPostReadyTasks();
 
     // No `dbService`: the data services resolve it through `application`, so the
     // composition is only handed the infrastructure it cannot reach that way.
@@ -512,6 +709,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(runtime.backend).toBe(mockBackend);
     expect(runtime.dataApi).toBe(mockDataApi);
     expect(runtime.preference).toBe(mockPreference);
+    await runtime.dispose();
   });
 
   test('interrupts Agent work once when the enterprise session is refused', async () => {

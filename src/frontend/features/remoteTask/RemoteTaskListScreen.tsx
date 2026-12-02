@@ -8,7 +8,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
@@ -23,6 +23,7 @@ import {
 import { useRemoteTaskSessions, useRemoteTasks } from '@/frontend/appShell/conversation/remote';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { RemoteTaskView } from '@/shared/contracts/remoteAgent';
 
@@ -50,16 +51,14 @@ function TaskList({ connectionId }: { connectionId: string }) {
   const missingAgent = tasks.items.some(
     (task) => !agents.items.some((agent) => agent.id === task.agentId),
   );
-  useEffect(() => {
-    if (
-      focused &&
-      missingAgent &&
-      agents.hasNextPage &&
-      !agents.isFetchingNextPage &&
-      !agents.isError
-    )
-      void agents.fetchNextPage();
-  }, [focused, missingAgent, agents]);
+  useAutoLoadNextPage({
+    needsMore: focused && missingAgent,
+    hasNextPage: agents.hasNextPage,
+    isFetching: agents.isFetchingNextPage,
+    hasError: agents.isError,
+    progress: agents.data,
+    fetchNextPage: agents.fetchNextPage,
+  });
   const language = i18n.resolvedLanguage ?? i18n.language;
   const dates = useMemo(
     () =>

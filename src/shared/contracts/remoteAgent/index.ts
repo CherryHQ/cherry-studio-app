@@ -1,4 +1,4 @@
-export type { RemoteCommand, RemoteStartOperation } from './views';
+export type { RemoteCommand, RemoteDispatchReceipt, RemoteStartOperation } from './views';
 export type { RemoteAgentModule, RemoteAgentSource, RemoteHistoryIndexItem } from './module';
 export type { RemoteTaskQueries, RemoteTaskTrigger, RemoteTaskView } from './tasks';
 export type {
@@ -7,7 +7,10 @@ export type {
   RemoteAttachmentDraftView,
   RemoteWorkspaceSelection,
   RemoteStartInput,
+  RemoteModelOption,
+  RemoteModelSelection,
   RemoteSourceState,
+  RemoteSessionLivePreview,
   RemoteSessionView,
   RemoteSessionReadPreview,
   RemoteResource,

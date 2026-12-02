@@ -46,6 +46,7 @@ import {
   remoteTranscriptMessage,
   undeliveredMessage,
 } from './remoteConversationViews';
+import { retryOnVersionExpired } from './revisionRetry';
 
 export const REMOTE_INPUT_POLICY = {
   attachments: false,
@@ -104,9 +105,7 @@ export function createRemoteConversationSession(
   assertSource: () => void,
   onDispose: () => void,
   bootstrapVerified = false,
-  access: 'interactive' | 'read-only' = 'interactive',
 ): RemoteConversationSession {
-  const isReadOnly = access === 'read-only';
   const scope = source.scope as QueryScope;
   const refs = createConversationReferences(scope, ref.sessionId);
   const lifetime = new AbortController();
@@ -142,12 +141,30 @@ export function createRemoteConversationSession(
         : new ConversationReadError(remoteConversationFailure(error));
     }
   };
+  const retryRead = async <T>(
+    signal: AbortSignal,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    const scoped = AbortSignal.any([signal, lifetime.signal]);
+    try {
+      assertCurrent(signal);
+      return await retryOnVersionExpired(scoped, () => work(scoped));
+    } catch (error) {
+      if (disposed || source.getState().status === 'retired')
+        throw new ConversationReadError({ code: 'retired', retry: 'none' });
+      throw error instanceof ConversationReadError
+        ? error
+        : new ConversationReadError(remoteConversationFailure(error));
+    }
+  };
   const resource = (value: string): ResourceRead => ({
     kind: 'deferred',
     key: refs.issue('resource', value),
     read: async (signal) => {
       const result = await read(signal, (signal) => source.readResource(value, signal));
-      return result.kind === 'text' ? { ...result, complete: true } : result;
+      return result.kind === 'text' || result.kind === 'json'
+        ? { ...result, complete: true }
+        : result;
     },
   });
   // Unchanged messages keep their rows so the list re-renders only what moved. Live views keep
@@ -247,22 +264,18 @@ export function createRemoteConversationSession(
   }
   function snapshot(): RemoteConversationSnapshot {
     const sourceState = source.getState();
-    const send = isReadOnly
-      ? undefined
-      : action<ConversationInput, Submission>(
-          'send',
-          latest?.sendTarget,
-          (target, input) => {
-            const value = remoteInput(input);
-            return source.send(target, value.text, value.attachments);
-          },
-          { conversation: ref },
-        );
-    const undelivered = isReadOnly
-      ? undefined
-      : source
-          .getCommands()
-          .findLast((command) => command.kind === 'send' && command.sessionId === ref.sessionId);
+    const send = action<ConversationInput, Submission>(
+      'send',
+      latest?.sendTarget,
+      (target, input) => {
+        const value = remoteInput(input);
+        return source.send(target, value.text, value.attachments);
+      },
+      { conversation: ref },
+    );
+    const undelivered = source
+      .getCommands()
+      .findLast((command) => command.kind === 'send' && command.sessionId === ref.sessionId);
     return {
       title: session.title,
       agentId: session.agentId,
@@ -304,8 +317,7 @@ export function createRemoteConversationSession(
                 },
               }
             : {}),
-          ...(!isReadOnly &&
-          ['running', 'awaiting-approval', 'finalizing'].includes(execution.state)
+          ...(['running', 'awaiting-approval', 'finalizing'].includes(execution.state)
             ? {
                 cancel: action(
                   `cancel:${execution.id}`,
@@ -316,39 +328,38 @@ export function createRemoteConversationSession(
               }
             : {}),
         })) ?? [],
-      interactions: !isReadOnly
-        ? (latest?.interactions.map((interaction) => ({
-            id: interaction.id,
-            ...(interaction.executionId ? { execution: interaction.executionId } : {}),
-            kind: interaction.kind ?? 'decision',
-            title: interaction.title,
-            state: interaction.state,
-            input: resource(interaction.input),
-            ...(interaction.state === 'pending'
-              ? {
-                  respond: action<ConversationInteractionResponse, void>(
-                    `respond:${interaction.id}`,
-                    interaction.respondTarget,
-                    (target, decision) => {
-                      if (decision.kind === 'user-answer')
-                        throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
-                      return source.respond(target, decision);
-                    },
-                    undefined,
-                  ),
-                }
-              : {}),
-          })) ?? [])
-        : [],
+      interactions:
+        latest?.interactions.map((interaction) => ({
+          id: interaction.id,
+          ...(interaction.executionId ? { execution: interaction.executionId } : {}),
+          kind: interaction.kind ?? 'decision',
+          title: interaction.title,
+          state: interaction.state,
+          input: resource(interaction.input),
+          ...(interaction.state === 'pending'
+            ? {
+                respond: action<ConversationInteractionResponse, void>(
+                  `respond:${interaction.id}`,
+                  interaction.respondTarget,
+                  (target, decision) => {
+                    if (decision.kind === 'user-answer')
+                      throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+                    return source.respond(target, decision);
+                  },
+                  undefined,
+                ),
+              }
+            : {}),
+        })) ?? [],
       actions: {
         inputPolicy: {
           ...REMOTE_INPUT_POLICY,
-          attachments: !isReadOnly && sourceState.attachments === true,
+          attachments: sourceState.attachments === true,
         },
         send,
       },
       attachmentPreparation:
-        !isReadOnly && sourceState.preupload && source.stageAttachments
+        sourceState.preupload && source.stageAttachments
           ? {
               draft: sourceState.attachmentDrafts?.find(
                 (draft) => draft.key === `session:${ref.sessionId}`,
@@ -362,7 +373,7 @@ export function createRemoteConversationSession(
             }
           : undefined,
       upload:
-        !isReadOnly && sourceState.upload?.sessionId === ref.sessionId
+        sourceState.upload?.sessionId === ref.sessionId
           ? {
               ...sourceState.upload,
               cancel: () => source.cancelUpload?.(sourceState.upload!.id),
@@ -370,7 +381,6 @@ export function createRemoteConversationSession(
           : undefined,
       undelivered:
         undelivered &&
-        send &&
         undeliveredMessage(undelivered, operationId(undelivered.id), send, () => {
           assertCurrent();
           source.discard(undelivered.id);
@@ -392,7 +402,7 @@ export function createRemoteConversationSession(
     if (status === 'retired') lifetime.abort();
     publish();
   });
-  const unoperations = isReadOnly ? () => {} : source.subscribeOperations(publish);
+  const unoperations = source.subscribeOperations(publish);
   const historyRoot = (version: string): HistoryPosition => ({
     revision: refs.issue<HistoryVersion>('history', version, String(historyReset)),
   });
@@ -454,6 +464,42 @@ export function createRemoteConversationSession(
     }
   }
 
+  async function readEarlierCitations(
+    historyVersion: string,
+    messageId: string,
+    ids: readonly string[],
+    signal: AbortSignal,
+    isStreaming = false,
+  ): Promise<CitationSource[]> {
+    const missing = new Set(ids);
+    const found: CitationSource[] = [];
+    // A streaming message is beyond persisted history. Otherwise skip every later row.
+    let before = isStreaming;
+    let cursor: string | undefined;
+    const visited = new Set<string>();
+    do {
+      const page = await source.history(ref.sessionId, historyVersion, cursor, signal);
+      for (const message of page.items) {
+        if (message.id === messageId) {
+          before = true;
+          continue;
+        }
+        if (!before) continue;
+        for (const tool of projectHistory(message).tools ?? []) {
+          for (const source of await readToolCitations(tool, signal)) {
+            if (missing.delete(source.id)) found.push(source);
+          }
+          if (!missing.size) return found;
+        }
+      }
+      cursor = page.next;
+      if (cursor && visited.has(cursor))
+        throw new ConversationReadError({ code: 'internal', retry: 'none' });
+      if (cursor) visited.add(cursor);
+    } while (cursor && missing.size);
+    return found;
+  }
+
   const handle: RemoteConversationSession = {
     readingAidScope: JSON.stringify([source.draftScope, ref.sessionId]),
     ref,
@@ -494,36 +540,10 @@ export function createRemoteConversationSession(
       readCitations: (messageId, ids, signal) =>
         read(signal, async (signal) => {
           const fixed = await source.readSession(ref.sessionId, signal);
-          const missing = new Set(ids);
-          const found: CitationSource[] = [];
-          // A running message is beyond persisted history. Otherwise skip every later row.
-          let before =
-            latest?.messages.some(
-              (message) => message.id === messageId && message.state === 'streaming',
-            ) ?? false;
-          let cursor: string | undefined;
-          const visited = new Set<string>();
-          do {
-            const page = await source.history(ref.sessionId, fixed.historyVersion, cursor, signal);
-            for (const message of page.items) {
-              if (message.id === messageId) {
-                before = true;
-                continue;
-              }
-              if (!before) continue;
-              for (const tool of projectHistory(message).tools ?? []) {
-                for (const source of await readToolCitations(tool, signal)) {
-                  if (missing.delete(source.id)) found.push(source);
-                }
-                if (!missing.size) return found;
-              }
-            }
-            cursor = page.next;
-            if (cursor && visited.has(cursor))
-              throw new ConversationReadError({ code: 'internal', retry: 'none' });
-            if (cursor) visited.add(cursor);
-          } while (cursor && missing.size);
-          return found;
+          const isStreaming = latest?.messages.some(
+            (message) => message.id === messageId && message.state === 'streaming',
+          );
+          return readEarlierCitations(fixed.historyVersion, messageId, ids, signal, isStreaming);
         }),
       peekLatest: () => {
         assertCurrent();
@@ -540,60 +560,76 @@ export function createRemoteConversationSession(
       },
       subscribePreview: (listener) => source.subscribeReads(ref.sessionId, listener),
       readTurns: async (cursor, signal) => {
-        const position = cursor ?? historyRoot((await readHistoryHead(signal)).historyVersion);
-        const { id: version, version: epoch } = refs.resolve(position.revision, 'history');
-        if (epoch !== String(historyReset))
-          throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-        const page = await read(signal, (signal) =>
-          source.historyIndex(ref.sessionId, version, position.cursor, signal, true),
-        );
-        if (page.next && page.next === position.cursor)
-          throw new ConversationReadError({ code: 'internal', retry: 'none' });
-        return {
-          items: page.items.flatMap(({ id, role, preview }) =>
-            role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
-          ),
-          next: page.next
-            ? { revision: position.revision, cursor: page.next, newer: position }
-            : undefined,
+        const readTurnsPage = async (position: HistoryPosition, readSignal: AbortSignal) => {
+          const { id: version, version: epoch } = refs.resolve(position.revision, 'history');
+          if (epoch !== String(historyReset))
+            throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+          const page = await read(readSignal, (innerSignal) =>
+            source.historyIndex(ref.sessionId, version, position.cursor, innerSignal, true),
+          );
+          if (page.next && page.next === position.cursor)
+            throw new ConversationReadError({ code: 'internal', retry: 'none' });
+          return {
+            items: page.items.flatMap(({ id, role, preview }) =>
+              role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
+            ),
+            next: page.next
+              ? { revision: position.revision, cursor: page.next, newer: position }
+              : undefined,
+          };
         };
+        if (cursor) return readTurnsPage(cursor, signal);
+        return retryRead(signal, async (readSignal) =>
+          readTurnsPage(
+            historyRoot((await readHistoryHead(readSignal)).historyVersion),
+            readSignal,
+          ),
+        );
       },
-      openLatest: async (signal) => {
-        const verified = bootstrap;
-        bootstrap = undefined;
-        const fixed = verified ?? (await readHistoryHead(signal));
-        return openHistoryWindow(historyRoot(fixed.historyVersion), signal);
-      },
-      openAround: async (message, signal, hint) => {
+      openLatest: (signal) =>
+        retryRead(signal, async (readSignal) => {
+          const verified = bootstrap;
+          bootstrap = undefined;
+          const fixed = verified ?? (await readHistoryHead(readSignal));
+          return openHistoryWindow(historyRoot(fixed.historyVersion), readSignal);
+        }),
+      openAround: (message, signal, hint) => {
         const { id } = refs.resolve(message, 'message');
-        const fixed = await readHistoryHead(signal);
-        const root = historyRoot(fixed.historyVersion);
-        let position = root;
-        if (hint?.revision === root.revision) {
-          position = hint;
-        } else {
-          // A directory cursor belongs to one revision. Recover a stale location using IDs
-          // alone, then load the target page's bodies only once.
-          const visited = new Set<string>();
-          while (true) {
-            const index = await read(signal, (signal) =>
-              source.historyIndex(ref.sessionId, fixed.historyVersion, position.cursor, signal),
-            );
-            if (index.items.some((item) => item.id === id)) break;
-            if (!index.next)
-              throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
-            if (visited.has(index.next))
-              throw new ConversationReadError({ code: 'internal', retry: 'none' });
-            visited.add(index.next);
-            position = { revision: root.revision, cursor: index.next, newer: position };
+        return retryRead(signal, async (readSignal) => {
+          const fixed = await readHistoryHead(readSignal);
+          const root = historyRoot(fixed.historyVersion);
+          let position = root;
+          if (hint?.revision === root.revision) {
+            position = hint;
+          } else {
+            // A directory cursor belongs to one revision. Recover a stale location using IDs
+            // alone, then load the target page's bodies only once.
+            const visited = new Set<string>();
+            while (true) {
+              const index = await read(readSignal, (innerSignal) =>
+                source.historyIndex(
+                  ref.sessionId,
+                  fixed.historyVersion,
+                  position.cursor,
+                  innerSignal,
+                ),
+              );
+              if (index.items.some((item) => item.id === id)) break;
+              if (!index.next)
+                throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+              if (visited.has(index.next))
+                throw new ConversationReadError({ code: 'internal', retry: 'none' });
+              visited.add(index.next);
+              position = { revision: root.revision, cursor: index.next, newer: position };
+            }
           }
-        }
-        const window = await openHistoryWindow(position, signal);
-        if (!window.initial.items.some((item) => item.display.id === id)) {
-          window.dispose();
-          throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
-        }
-        return window;
+          const window = await openHistoryWindow(position, readSignal);
+          if (!window.initial.items.some((item) => item.display.id === id)) {
+            window.dispose();
+            throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+          }
+          return window;
+        });
       },
       prepareSelection: async (messageIds, signal) => {
         const ids = new Set(messageIds);
@@ -625,8 +661,9 @@ export function createRemoteConversationSession(
           const ids = citationIds(row.display.data.parts ?? []);
           const sources: CitationSource[] = [];
           if (ids.length) {
-            for (const tool of row.tools ?? [])
+            for (const tool of row.tools ?? []) {
               sources.push(...(await readToolCitations(tool, signal)));
+            }
             const known = new Set([
               ...sources.map((source) => source.id),
               ...message.parts.flatMap((part) =>
@@ -636,8 +673,13 @@ export function createRemoteConversationSession(
               ),
             ]);
             const missing = ids.filter((id) => !known.has(id));
-            if (missing.length)
-              sources.push(...(await handle.history.readCitations!(message.id, missing, signal)));
+            if (missing.length) {
+              // Selected rows may skip a newer source with the same ID.
+              const earlier = await read(signal, (signal) =>
+                readEarlierCitations(fixed.historyVersion, message.id, missing, signal),
+              );
+              sources.push(...earlier);
+            }
           }
           transcript.citationSources = sources;
           for (const part of transcript.parts) {

@@ -6,7 +6,7 @@ import { ChatSourceProvider, useChatSource } from '../ChatSourceProvider';
 let mockPathname = '/';
 let mockParams: Record<string, string> = {};
 let mockLocalViewMode: 'sessions' | 'agents' = 'sessions';
-let mockConnections: { id: string; available: boolean }[] = [];
+let mockConnections: { id: string; status: string }[] = [];
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 const mockSetLocalViewMode = jest.fn(async (mode: 'sessions' | 'agents') => {
@@ -145,7 +145,7 @@ describe('ChatSourceProvider', () => {
   });
 
   test('restores the most recent phone source when leaving remote via selectDevice()', () => {
-    mockConnections = [{ id: 'pc', available: true }];
+    mockConnections = [{ id: 'pc', status: 'paired' }];
     navigate('/team', { bindingId: 'ent-1', sessionId: 't1' });
     render();
 
@@ -176,5 +176,29 @@ describe('ChatSourceProvider', () => {
     rerender();
     act(() => snapshot.selectDevice());
     expect(mockReplace).toHaveBeenLastCalledWith({ pathname: '/', params: { sessionId: 'l1' } });
+  });
+
+  test('replaces the /remote route cleanly without calling router.setParams when switching desktops', () => {
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    render();
+    act(() => snapshot.selectDevice('pc2'));
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc2' },
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
+  });
+
+  test('replaces the /remote route with the first paired desktop when no connectionId is set', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/remote', {});
+    render();
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc1' },
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
   });
 });

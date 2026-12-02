@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useEffect, useRef } from 'react';
+import { type RefObject, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
 
@@ -27,7 +27,7 @@ export function ChatInputSkillSheet({
   onAdd(): void;
   onClose(): void;
   onClosed?: () => void;
-  onSelect(): void;
+  onSelect(): boolean;
   open: boolean;
   returnFocusRef?: RefObject<ViewInstance | null>;
 }) {
@@ -36,15 +36,11 @@ export function ChatInputSkillSheet({
   const { draft } = useComposerState();
   const selected = readSkillMentions(draft).skills;
   const initialFocusRef = useRef<ViewInstance>(null);
-  const selectionAccepted = useRef(false);
   // Follow installations while the picker is open.
   const { skills, error, isLoading, refetch, hasNext, loadNext, isLoadingMore } = useSkillsApi(
     { agentId, scope: 'composer' },
     { enabled: Boolean(agentId) },
   );
-  useEffect(() => {
-    if (open) selectionAccepted.current = false;
-  }, [open]);
   useFocusEffect(
     useCallback(
       () => () => {
@@ -55,13 +51,11 @@ export function ChatInputSkillSheet({
   );
 
   function select(skill: SkillListItem, isSelected: boolean) {
-    if (!open || selectionAccepted.current || (!isSelected && selected.length >= 8)) return;
-    selectionAccepted.current = true;
+    if (!open || (!isSelected && selected.length >= 8) || !onSelect()) return;
     if (!isSelected) {
       inputRef.current?.insertLink(createMentionLabel(skill.name), createSkillMentionUrl(skill.id));
       inputRef.current?.insertText(' ');
     }
-    onSelect();
   }
 
   const content = (

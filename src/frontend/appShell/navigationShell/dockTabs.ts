@@ -65,7 +65,6 @@ export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = 
 ] as const;
 
 const PINNABLE_SET = new Set<string>(NAVIGATION_PINNABLE_TAB_IDS);
-const MORE_MODULE_SET = new Set<string>(MORE_MODULE_IDS);
 const REQUIRED_MIDDLE_TABS = new Set<NavigationPinTabId>(['agents']);
 
 const ROOT_PATHNAME_TO_DEST: readonly [string, NavDestinationId][] = NAV_DESTINATION_IDS.flatMap(
@@ -106,6 +105,35 @@ export function canUnpinTab(
 ): boolean {
   const normalized = normalizePinnedTabs(pinnedTabs);
   return !REQUIRED_MIDDLE_TABS.has(id) && normalized.includes(id);
+}
+
+export type DockPopoverActions = {
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
+  canUnpin: boolean;
+  currentIndex: number;
+};
+
+export function resolveDockPopoverActions(
+  pinnedTabs: readonly NavigationPinTabId[],
+  id: NavigationPinTabId,
+): DockPopoverActions {
+  const normalized = normalizePinnedTabs(pinnedTabs);
+  const currentIndex = normalized.indexOf(id);
+  return {
+    canMoveLeft: currentIndex > 0,
+    canMoveRight: currentIndex >= 0 && currentIndex < normalized.length - 1,
+    canUnpin: !REQUIRED_MIDDLE_TABS.has(id) && currentIndex >= 0,
+    currentIndex,
+  };
+}
+
+export function hasDockPopoverActions(
+  pinnedTabs: readonly NavigationPinTabId[],
+  id: NavigationPinTabId,
+): boolean {
+  const { canMoveLeft, canMoveRight, canUnpin } = resolveDockPopoverActions(pinnedTabs, id);
+  return canMoveLeft || canMoveRight || canUnpin;
 }
 
 export function pinTab(
@@ -222,10 +250,6 @@ export function resolveDockDragPreview(
 export function resolveMoreModules(pinnedTabs: readonly NavigationPinTabId[]): MoreModuleId[] {
   const pinned = new Set(normalizePinnedTabs(pinnedTabs));
   return MORE_MODULE_IDS.filter((id) => !pinned.has(id));
-}
-
-export function isMoreModuleId(id: string): id is MoreModuleId {
-  return MORE_MODULE_SET.has(id);
 }
 
 /** Maps a drawer-shell pathname to its top-level navigation destination, if any. */

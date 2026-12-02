@@ -4,6 +4,7 @@ import { AgentProtocolError } from '@/shared/contracts/agent';
 import { PluginError } from '@/shared/contracts/plugins';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
+import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
 
 import { projectDiagnosticLog, projectDiagnosticTrace } from '../diagnosticMetadata';
 import { projectDiagnosticLine } from '../sourceCollector';
@@ -345,6 +346,10 @@ test('preserves request budgets and failure facts together through capture and a
   const attributes = sanitizeTraceAttributes({
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.type': 'invalid_request_error',
+    'error.provider.code': 'unsupported_parameter',
+    'error.provider.param': 'max_tokens',
     'gen_ai.provider.id': 'test-provider',
     'gen_ai.provider.api': 'openai-completions',
     'gen_ai.model.context_window': 128_000,
@@ -373,6 +378,8 @@ test('preserves request budgets and failure facts together through capture and a
   expect(exported?.attributes).toMatchObject({
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
   });
@@ -386,6 +393,10 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
     attributes: {
       'error.product_reason': 'context_length',
       'error.source.code': 'provider_error',
+      'error.provider.type': 'Bearer private',
+      'gen_ai.request.message_roles': 'user|private',
+      'error.provider.param': 'private_field',
+      'cherry.gateway.request_id': 'client-request-1',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -406,6 +417,40 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       },
     })?.attributes,
   ).toEqual({});
+});
+
+test('projects safe final Responses request facts through capture and archive export', () => {
+  const attributes = sanitizeTraceAttributes({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    ...summarizeResponsesRequestParameters({
+      reasoning: { effort: 'high', summary: 'concise' },
+      include: ['reasoning.encrypted_content', 'private-include'],
+      max_output_tokens: 1024,
+      text: { format: { type: 'json_schema', description: 'private schema description' } },
+    }),
+  });
+  const record = { ...trace, name: 'pi.generate_content', attributes };
+  expect(projectDiagnosticTrace(record)?.attributes).toEqual({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.reasoning.effort': 'high',
+    'gen_ai.request.reasoning.summary': 'concise',
+    'gen_ai.request.include': 'reasoning.encrypted_content',
+    'gen_ai.request.max_tokens': 1024,
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    'gen_ai.request.text.format.type': 'json_schema',
+  });
+
+  expect(
+    projectDiagnosticTrace({
+      ...record,
+      attributes: {
+        'gen_ai.request.include': 'reasoning.encrypted_content|private-value',
+        'gen_ai.request.reasoning.summary': 'private-value',
+        'gen_ai.request.text.format.type': 'private-value',
+      },
+    })?.attributes,
+  ).toEqual({ 'gen_ai.request.include': 'reasoning.encrypted_content' });
 });
 
 test('retains observed compaction lifecycle facts without its error or summary text', () => {

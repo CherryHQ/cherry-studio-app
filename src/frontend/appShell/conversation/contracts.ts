@@ -30,6 +30,7 @@ export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): (
 export type ConversationFailure = {
   code:
     | 'target-unavailable'
+    | 'model-unavailable'
     | 'invalid-input'
     | 'conflict'
     | 'not-found'
@@ -114,7 +115,6 @@ export type ResourceRead =
   | { kind: 'deferred'; key: string; read(signal: AbortSignal): Promise<ResourceValue> };
 export type ConversationInteractionResponse =
   | InteractionResponse
-  | { kind: 'approve'; sshDiagnosticsGrant: true }
   | { kind: 'user-answer'; answer: AgentUserAnswers };
 export type ConversationInteraction = {
   execution?: string;
@@ -126,10 +126,6 @@ export type ConversationInteraction = {
   state: 'pending' | 'approved' | 'denied' | 'expired';
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };
-  /** Identified from the local tool reference, never from model-authored arguments. */
-  sshCommand?: boolean;
-  /** Only a locally bound, still-current SSH target can offer this narrower future grant. */
-  canGrantSshDiagnostics?: boolean;
   input: ResourceRead;
   respond?: ConversationAction<ConversationInteractionResponse, void>;
 };
@@ -248,6 +244,7 @@ export type AgentSummary = {
   groupName?: string;
   configuration: 'available' | 'unavailable' | 'unknown';
   modelName?: string | null;
+  modelIdentity?: { providerId: string; modelId: string };
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
@@ -282,7 +279,6 @@ export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
   subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
-  readSession?(ref: ConversationRef, signal: AbortSignal): Promise<ConversationSummary>;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

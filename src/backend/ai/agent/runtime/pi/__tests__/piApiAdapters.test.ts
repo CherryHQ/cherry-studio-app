@@ -23,6 +23,7 @@ import {
   type PiLanguageEndpointType,
   type SupportedPiApi,
 } from '../piApiAdapters';
+import { piModelPayloadAttributes } from '../piModelDiagnostics';
 import { createPiModelResolver } from '../piModelResolver';
 import type { PiStreamFn } from '../piModelTypes';
 import { emptyAssistantMessage } from '../piStreamEvents';
@@ -123,6 +124,7 @@ describe('Pi API adapters', () => {
       });
     });
     const stream = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'test',
       fetch,
       headers: {},
@@ -370,6 +372,7 @@ describe('Pi API adapters', () => {
       .mockResolvedValue(testCase.streamSimple as unknown as PiStreamFn);
 
     const streamFn = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'secret-key',
       fetch: mockFetch,
       headers: { 'X-App': 'Cherry' },
@@ -425,6 +428,7 @@ describe('Pi API adapters', () => {
     mockAzureResponsesStreamSimple.mockReturnValue(mockStreamResult);
 
     const streamFn = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'azure-key',
       azureApiVersion: '2025-04-01-preview',
       fetch: mockFetch,
@@ -467,6 +471,7 @@ describe('Pi API adapters', () => {
         ? undefined
         : jest.spyOn(globalThis, 'fetch').mockImplementation(fetch);
       const streamFn = await bindPiStream(adapter, {
+        shouldStream: true,
         apiKey: '',
         fetch,
         headers: { 'X-App': 'Cherry' },
@@ -515,6 +520,7 @@ describe('Pi API adapters', () => {
       });
     });
     const streamFn = await bindPiStream(adapter, {
+      shouldStream: true,
       fetch,
       headers: { Authorization: 'Bearer kimi-access' },
       maxRetries: 0,
@@ -532,6 +538,7 @@ describe('Pi API adapters', () => {
     const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.ANTHROPIC_MESSAGES);
     jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockAnthropicStreamSimple);
     const streamFn = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: '',
       fetch: mockFetch,
       headers: { aUtHoRiZaTiOn: 'Bearer gateway-token' },
@@ -553,6 +560,7 @@ describe('Pi API adapters', () => {
     const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.ANTHROPIC_MESSAGES);
     jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockAnthropicStreamSimple);
     const streamFn = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'key',
       fetch: mockFetch,
       headers: {},
@@ -567,11 +575,16 @@ describe('Pi API adapters', () => {
       },
     });
     const piModel = { api: 'anthropic-messages' } as PiModel<SupportedPiApi>;
+    const messages = [
+      { role: 'user', content: 'private question' },
+      { role: 'private-role', content: 'private answer' },
+    ];
     await streamFn(piModel, context, {
       trace,
       maxTokens: 2048,
       onPayload: async () => ({
         model: 'rewritten-model',
+        messages,
         max_tokens: 8192,
         tool_choice: { type: 'none' },
       }),
@@ -579,6 +592,7 @@ describe('Pi API adapters', () => {
     const options = mockAnthropicStreamSimple.mock.calls.at(-1)![2];
     expect(await options.onPayload({}, piModel)).toEqual({
       model: 'rewritten-model',
+      messages,
       max_tokens: 2048,
       tool_choice: { type: 'none' },
       thinking: { type: 'enabled', budget_tokens: 2047 },
@@ -586,15 +600,62 @@ describe('Pi API adapters', () => {
     expect(options).not.toHaveProperty('trace');
     trace?.end('ok');
     expect(records.at(-1)?.attributes).toEqual({
+      'gen_ai.request.model': 'rewritten-model',
+      'gen_ai.request.message_roles': 'user|other',
       'gen_ai.request.max_tokens': 2048,
       'gen_ai.request.max_tokens_field': 'max_tokens',
     });
+  });
+
+  test('marks a withheld wire model and bounds the roles without reviving the configured alias', () => {
+    const { traces, records } = createTraceRecorder();
+    const trace = traces.startTrace(
+      'pi.generate_content',
+      {},
+      { 'gen_ai.request.model': 'configured-alias' },
+    );
+    const messages = Array.from({ length: 10 }, () => ({ role: 'assistant', content: 'private' }));
+    trace?.setAttributes(
+      piModelPayloadAttributes({ model: 'private model label', messages }, 'openai-completions'),
+    );
+    trace?.end('error');
+    expect(records.at(-1)?.attributes).toMatchObject({
+      'gen_ai.request.model_omitted': true,
+      'gen_ai.request.message_roles':
+        'assistant|assistant|assistant|assistant|omitted|assistant|assistant|assistant|assistant',
+    });
+    expect(records.at(-1)?.attributes['gen_ai.request.model']).toBeUndefined();
+    expect(JSON.stringify(records.at(-1))).not.toContain('private');
+  });
+
+  test('projects safe Responses request options without leaking user-authored values', () => {
+    const attributes = piModelPayloadAttributes(
+      {
+        input: [{ role: 'user', content: 'private input' }],
+        reasoning: { effort: 'high', summary: 'concise' },
+        include: ['reasoning.encrypted_content', 'private-include'],
+        max_output_tokens: 1024,
+        text: { format: { type: 'json_schema', description: 'private schema description' } },
+      },
+      'openai-responses',
+    );
+    expect(attributes).toEqual({
+      'gen_ai.request.message_roles': 'user',
+      'gen_ai.request.reasoning.effort': 'high',
+      'gen_ai.request.reasoning.summary': 'concise',
+      'gen_ai.request.include': 'reasoning.encrypted_content',
+      'gen_ai.request.max_tokens': 1024,
+      'gen_ai.request.max_tokens_field': 'max_output_tokens',
+      'gen_ai.request.text.format.type': 'json_schema',
+    });
+    expect(JSON.stringify(attributes)).not.toContain('private');
   });
 
   test('applies Gemini tool compatibility after an existing payload hook without registry parameters', async () => {
     const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS);
     jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockOpenAiCompletionsStreamSimple);
     const stream = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'key',
       fetch: mockFetch,
       headers: {},
@@ -863,6 +924,7 @@ describe('Pi API adapters', () => {
         : completion([{ content: 'Done' }], 'stop');
     });
     const stream = await bindPiStream(adapter, {
+      shouldStream: true,
       apiKey: 'key',
       fetch,
       headers: {},
@@ -967,6 +1029,7 @@ describe('Pi API adapters', () => {
         .spyOn(adapter, 'loadStreamSimple')
         .mockResolvedValue(streamSimple as unknown as PiStreamFn);
       const streamFn = await bindPiStream(adapter, {
+        shouldStream: true,
         apiKey: 'private-key',
         fetch: mockFetch,
         headers: {},

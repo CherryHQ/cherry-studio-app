@@ -1,6 +1,12 @@
+import { useLocalSearchParams } from 'expo-router';
 import { type RefObject, useState } from 'react';
 import { Keyboard, type ViewInstance } from 'react-native';
 
+import {
+  type ChatRouteParamsInput,
+  chatReturnToHref,
+  parseChatRoute,
+} from '@/frontend/appShell/navigation/chat';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
@@ -20,6 +26,8 @@ export function MainHeader({
   selection?: { selectedCount: number; onExit(): void };
 }) {
   const { agent, openNewSession } = useMainHeaderAgent();
+  const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
+  const editorReturnTo = route.status === 'ready' ? chatReturnToHref(route.target) : undefined;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editingAgentId, setEditingAgentId] = useState<string>();
   return (
@@ -49,6 +57,7 @@ export function MainHeader({
       {editingAgentId ? (
         <AgentEditor
           agentId={editingAgentId}
+          loginReturnTo={editorReturnTo}
           onClose={() => setEditingAgentId(undefined)}
           presentation="sheet"
         />

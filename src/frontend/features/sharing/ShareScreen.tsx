@@ -1,14 +1,9 @@
 import { Alert, BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import {
-  claimShareRequest,
-  getShareRequest,
-  scheduleShareFinish,
-} from '@/frontend/appShell/sharing';
+import { useShareRequest } from '@/frontend/appShell/sharing';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { DocumentShareSheet } from './components/DocumentShareSheet';
@@ -30,12 +25,7 @@ export function ShareScreen() {
 
 function ShareRoute({ requestId }: { requestId?: string }) {
   const { t } = useTranslation();
-  const [request] = useState(() => getShareRequest(requestId));
-  useEffect(() => {
-    if (!request) return;
-    claimShareRequest(request.id);
-    return () => scheduleShareFinish(request.id);
-  }, [request]);
+  const request = useShareRequest(requestId);
   return (
     <View className="flex-1">
       {request?.kind === 'document' ? (

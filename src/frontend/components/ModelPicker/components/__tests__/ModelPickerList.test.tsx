@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { type ReactNode } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -5,6 +6,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
+import { buildLocalModelPickerList } from '../../utils/buildLocalModelPickerList';
+import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
 import { ModelPickerList } from '../ModelPickerList';
 
 jest.mock('@cherrystudio/ui/components', () => {
@@ -15,6 +18,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         <MockText>{children}</MockText>
       </MockPressable>
     ),
+    SelectionIndicator: () => null,
     ContentState: {
       Empty: ({ description, title }: { description?: string; title?: string }) => (
         <MockText>{title ?? description}</MockText>
@@ -29,16 +33,21 @@ jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+let mockLegendListProps: { contentContainerStyle?: { paddingBottom?: number } } | undefined;
+
 jest.mock('@legendapp/list/react-native', () => ({
   LegendList: ({
+    contentContainerStyle,
     data,
     extraData,
     renderItem,
   }: {
+    contentContainerStyle?: { paddingBottom?: number };
     data: readonly { key: string }[];
     extraData: unknown;
     renderItem: (input: { item: { key: string }; extraData: unknown }) => ReactNode;
   }) => {
+    mockLegendListProps = { contentContainerStyle };
     const { View: MockView } = jest.requireActual('react-native');
     return data.map((item) => (
       <MockView key={item.key}>{renderItem({ item, extraData })}</MockView>
@@ -52,8 +61,58 @@ describe('ModelPickerList', () => {
   let renderer: ReactTestRenderer | undefined;
 
   afterEach(() => {
+    mockLegendListProps = undefined;
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('adds bottomInset to the scroll content container padding', () => {
+    const provider = { id: 'provider', name: 'Provider' };
+    const modelId = createUniqueModelId(provider.id, 'model');
+    const listItems: ModelPickerListItem[] = [
+      {
+        isFirstGroup: true,
+        key: provider.id,
+        provider,
+        title: provider.name,
+        type: 'groupHeader',
+      },
+      { key: modelId, name: 'Model', selectionId: modelId, type: 'model' },
+    ];
+
+    act(() => {
+      renderer = create(
+        <ModelPickerList
+          bottomInset={34}
+          listItems={listItems}
+          onPressRow={jest.fn()}
+          selectedModelId={null}
+        />,
+      );
+    });
+    expect(mockLegendListProps?.contentContainerStyle?.paddingBottom).toBe(58);
+  });
+
+  test('marks the selected model and returns the pressed identity for identically named rows', () => {
+    const onPressRow = jest.fn();
+    act(() => {
+      renderer = create(
+        <ModelPickerList
+          listItems={[
+            { type: 'model', key: 'a/chat', name: 'Chat', selectionId: 'a::chat' },
+            { type: 'model', key: 'b/chat', name: 'Chat', selectionId: 'b::chat' },
+          ]}
+          onPressRow={onPressRow}
+          selectedModelId="b::chat"
+        />,
+      );
+    });
+    const rows = renderer!.root
+      .findAllByProps({ accessibilityLabel: 'Chat' })
+      .filter((node) => typeof node.props.onPress === 'function');
+    expect(rows.some((row) => row.props.accessibilityState.selected)).toBe(true);
+    act(() => rows.find((row) => !row.props.accessibilityState.selected)!.props.onPress());
+    expect(onPressRow).toHaveBeenCalledWith('a/chat');
   });
 
   test('offers provider setup only after loading finishes', () => {
@@ -65,7 +124,7 @@ describe('ModelPickerList', () => {
         isLoading={isLoading}
         listItems={[]}
         loadingText="Loading"
-        onSelect={jest.fn()}
+        onPressRow={jest.fn()}
         selectedModelId={null}
       />
     );
@@ -82,73 +141,108 @@ describe('ModelPickerList', () => {
   });
 
   test.each([
-    ['signed_out', 'account.login.signIn'],
-    ['activation_required', 'cloud.amd.shortName'],
-    ['subscription_required', 'cloud.subscription'],
+    ['signed_out non-AMD', { reason: 'signed_out', isAmd: false }, 'account.login.signIn'],
+    ['signed_out AMD', { reason: 'signed_out', isAmd: true }, 'cloud.amd.tag'],
+    [
+      'activation_required without status',
+      { reason: 'activation_required', isAmd: true },
+      'cloud.amd.tag',
+    ],
+    [
+      'activation_required with register action',
+      {
+        reason: 'activation_required',
+        isAmd: true,
+        amdStatus: {
+          status: 'unregistered' as const,
+          action: 'register' as const,
+          activated: false,
+          registration_enabled: true,
+          environment: 'production' as const,
+        },
+      },
+      'cloud.amd.action.register',
+    ],
+    [
+      'subscription_required',
+      { reason: 'subscription_required', isAmd: false },
+      'cloud.subscription',
+    ],
   ] as const)(
     'a free model with %s shows the free badge and handles access on tap',
-    (reason, lockLabel) => {
+    (_label, config, lockLabel) => {
       const provider = { id: CLOUD_PROVIDER_ID, name: CLOUD_PROVIDER_NAME };
-      const isAmd = reason === 'activation_required';
+      const { amdStatus, isAmd, reason } = config as {
+        reason: 'signed_out' | 'activation_required' | 'subscription_required';
+        isAmd: boolean;
+        amdStatus?: {
+          status: 'unregistered';
+          action: 'register';
+          activated: boolean;
+          registration_enabled: boolean;
+          environment: 'production';
+        };
+      };
       const modelId = isAmd ? 'amd/gpt-oss' : 'gpt-oss';
       const id = createUniqueModelId(provider.id, modelId);
       const onCloudOffer = jest.fn();
       const onSelect = jest.fn();
 
+      const picker = buildLocalModelPickerList(
+        [
+          {
+            key: provider.id,
+            provider,
+            title: provider.name,
+            items: [
+              {
+                isCloudFree: true,
+                key: id,
+                model: {
+                  capabilities: [],
+                  id,
+                  modelId,
+                  name: 'GPT-OSS',
+                  providerId: provider.id,
+                },
+                provider,
+                offer: {
+                  isAmd,
+                  amdStatus,
+                  reason,
+                  canViewUsage: false,
+                  model: {
+                    id: modelId,
+                    display_name: 'GPT-OSS',
+                    endpoint_type: 'openai-chat-completions',
+                    requires_login: true,
+                    requires_plan: !isAmd,
+                    standalone: false,
+                    is_free: true,
+                    is_default: false,
+                    provider: isAmd ? 'amd' : null,
+                    activation_endpoint: isAmd ? '/api/v1/amd/desktop/entry' : null,
+                    activation_required: isAmd,
+                    context_window: 4096,
+                    max_output_tokens: 512,
+                    capabilities: [],
+                    available_features: ['agent'],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        { onCloudOffer, onSelect, showBadges: true, t: ((key: string) => key) as TFunction },
+      );
+
       act(() => {
         renderer = create(
           <ModelPickerList
-            listItems={[
-              {
-                isFirstGroup: true,
-                key: provider.id,
-                provider,
-                title: provider.name,
-                type: 'groupHeader',
-              },
-              {
-                item: {
-                  isCloudFree: true,
-                  key: id,
-                  model: {
-                    capabilities: [],
-                    id,
-                    modelId,
-                    name: 'GPT-OSS',
-                    providerId: provider.id,
-                  },
-                  modelId: id,
-                  provider,
-                  offer: {
-                    isAmd,
-                    reason,
-                    canViewUsage: false,
-                    model: {
-                      id: modelId,
-                      display_name: 'GPT-OSS',
-                      endpoint_type: 'openai-chat-completions',
-                      requires_login: true,
-                      requires_plan: !isAmd,
-                      standalone: false,
-                      is_free: true,
-                      provider: isAmd ? 'amd' : null,
-                      activation_endpoint: isAmd ? '/api/v1/amd/desktop/entry' : null,
-                      activation_required: isAmd,
-                      context_window: 4096,
-                      max_output_tokens: 512,
-                      capabilities: [],
-                      available_features: ['agent'],
-                    },
-                  },
-                },
-                key: id,
-                type: 'model',
-              },
-            ]}
-            onCloudOffer={onCloudOffer}
-            onSelect={onSelect}
-            selectedModelId={null}
-            showBadges
+            {...picker}
+            maxSelectedCount={1}
+            selectedModelId={id}
+            selectedModelIds={[id]}
           />,
         );
       });
@@ -160,6 +254,7 @@ describe('ModelPickerList', () => {
         lockLabel,
       ]);
       expect(row?.props.accessibilityLabel).toBe(`GPT-OSS, models.capability.free, ${lockLabel}`);
+      expect(row?.props.accessibilityState).toEqual({ selected: false, disabled: false });
       expect(row?.props.disabled).toBe(false);
       act(() => row?.props.onPress());
       expect(onCloudOffer).toHaveBeenCalledWith(modelId);

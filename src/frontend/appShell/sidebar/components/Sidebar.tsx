@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import { useUniwind } from 'uniwind';
@@ -16,7 +17,9 @@ import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import { useChatSource, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import type { AppSearchPanelProps } from '@/frontend/appShell/search';
+import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { appSidebar } from '@/frontend/utils/constants';
 
 import { type SidebarActions, SidebarActionsContext } from '../context';
 import type { SessionSearchResult } from '../hooks/sessionSearch';
@@ -26,7 +29,7 @@ import {
   useSessionSearch,
   useSessionSearchRequest,
 } from '../hooks/useSessionSearch';
-import { OverlaySidebarPresenceProvider } from '../hooks/useSidebarPresence';
+import { OverlaySidebarPresenceProvider, useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarColumn } from '../SidebarColumn';
 import { SidebarSelectionProvider } from '../SidebarSelectionProvider';
 import { SidebarBody } from './SidebarBody';
@@ -49,6 +52,8 @@ function getContentStack(navigation: SidebarNavigation) {
   return route?.state as NavigationState | undefined;
 }
 
+const SIDEBAR_WARMUP_DELAY_MS = 250;
+
 /** The overlay uses the Drawer navigator for its native animation and close lifecycle. */
 export function Sidebar({
   navigation,
@@ -63,13 +68,51 @@ export function Sidebar({
   if (canDock) return null;
   return (
     <OverlaySidebarPresenceProvider>
-      <SidebarContent
-        drawer={navigation}
+      <DeferredOverlaySidebar
+        navigation={navigation}
         cancelPending={cancelPending}
         waitForClose={waitForClose}
         searchPanel={searchPanel}
       />
     </OverlaySidebarPresenceProvider>
+  );
+}
+
+function DeferredOverlaySidebar({
+  cancelPending,
+  navigation,
+  searchPanel,
+  waitForClose,
+}: SidebarProps & {
+  cancelPending: () => void;
+  navigation: SidebarNavigation;
+  waitForClose: SidebarActions['prepareExternalNavigation'];
+}) {
+  const presence = useSidebarPresence();
+  const coverVisible = useStartupCoverVisible();
+  const [mounted, setMounted] = useState(() => presence !== 'closed' || !coverVisible);
+
+  if (presence !== 'closed' && !mounted) {
+    setMounted(true);
+  }
+
+  useEffect(() => {
+    if (mounted || coverVisible) return;
+    const timer = setTimeout(() => setMounted(true), SIDEBAR_WARMUP_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [coverVisible, mounted]);
+
+  if (!mounted) {
+    return <View className="flex-1" />;
+  }
+
+  return (
+    <SidebarContent
+      drawer={navigation}
+      cancelPending={cancelPending}
+      waitForClose={waitForClose}
+      searchPanel={searchPanel}
+    />
   );
 }
 
@@ -116,6 +159,7 @@ function SidebarContent({
   waitForClose: SidebarActions['prepareExternalNavigation'];
 }) {
   const router = useRouter();
+  const [dockHeight, setDockHeight] = useState<number>(appSidebar.dockHeight);
   // Compare the exact route (including a nested page) and the context carried by its entry.
   const page =
     '/' +
@@ -289,9 +333,13 @@ function SidebarContent({
             className="flex-1"
             importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
           >
-            <SidebarBody />
+            <SidebarBody dockHeight={dockHeight} />
             <SidebarHeader />
-            <SidebarFooter />
+            <SidebarFooter
+              covered={isSearching || (isOverlay && (isOnSettings || page === '/search'))}
+              dockHeight={dockHeight}
+              onDockHeightChange={setDockHeight}
+            />
           </View>
           {isSearching && SearchPanel ? (
             <View className="absolute inset-0" style={{ backgroundColor: surfaceColor }}>

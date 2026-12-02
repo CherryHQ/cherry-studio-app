@@ -1,7 +1,11 @@
 import { type ComponentProps, type ReactNode, useMemo } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationMessage, ConversationSnapshot } from '@/frontend/appShell/conversation';
+import {
+  ConversationReadError,
+  type ConversationMessage,
+  type ConversationSnapshot,
+} from '@/frontend/appShell/conversation';
 import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 
@@ -55,6 +59,7 @@ const mockToastShow = jest.fn();
 const mockTranslate = (key: string) => key;
 let mockCoverVisible: boolean | undefined;
 let mockIsLoadingOlder: boolean | undefined;
+let mockHistoryError: { title: string; isRetrying?: boolean; onRetry?: () => void } | undefined;
 let mockMessageListProps: MessageListProps | undefined;
 let mockAgentChatSession: {
   activeTurn: null;
@@ -71,7 +76,7 @@ jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 
-jest.mock('../hooks/useConversationFeedbackHint', () => ({
+jest.mock('@/frontend/appShell/feedback', () => ({
   useConversationFeedbackHint: jest.fn(),
 }));
 jest.mock('../hooks/useConversationFeedback', () => ({
@@ -80,7 +85,7 @@ jest.mock('../hooks/useConversationFeedback', () => ({
 
 jest.mock('../../../voice/useMessageSpeech', () => ({
   useEndReadingWithConversation: jest.fn(),
-  useMessageSpeech: () => ({ isSpeaking: false, toggle: jest.fn() }),
+  useMessageSpeech: () => ({ phase: 'idle', isSpeaking: false, toggle: jest.fn() }),
 }));
 jest.mock('../translation/MessageTranslationProvider', () => ({
   MessageTranslationProvider: ({ children }: { children: ReactNode }) => children,
@@ -315,6 +320,17 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   },
 }));
 
+jest.mock('../components/ChatHistoryErrorBanner', () => ({
+  ChatHistoryErrorBanner: (props: {
+    title: string;
+    isRetrying?: boolean;
+    onRetry?: () => void;
+  }) => {
+    mockHistoryError = props;
+    return null;
+  },
+}));
+
 function createMessage(
   id: string,
   role: AgentMessageView['role'],
@@ -411,6 +427,7 @@ describe('ChatWorkspace message rendering integration', () => {
     };
     mockCoverVisible = undefined;
     mockIsLoadingOlder = undefined;
+    mockHistoryError = undefined;
     mockMessageListProps = undefined;
     readyFrame = undefined;
     requestAnimationFrameSpy = jest
@@ -869,5 +886,57 @@ describe('ChatWorkspace message rendering integration', () => {
       ),
     );
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
+  });
+
+  test('surfaces a retryable history error banner even when live messages are visible', async () => {
+    mockAgentChatSession = {
+      ...mockAgentChatSession,
+      liveMessages: [createMessage('live-1', 'assistant', 'streaming')],
+    };
+    const renderErrorWorkspace = (error: Error, isRefreshing = false) => (
+      <ChatWorkspace
+        assistantName="Google Antigravity"
+        contentBottomInset={0}
+        isAssistantToolbarEnabled
+        keyboardOffset={0}
+        messageWindow={{
+          error,
+          hasNewerMessages: false,
+          isLoadingInitial: false,
+          isLoadingNewer: false,
+          isLoadingOlder: false,
+          isRefreshing,
+          loadNewer: async () => undefined,
+          loadOlder: mockLoadOlder,
+          messages: [],
+          retry: mockRetry,
+        }}
+        onPendingSendDisplayed={mockPendingSendDisplayed}
+        sessionId="session-1"
+      />
+    );
+    act(() => {
+      renderer = create(renderErrorWorkspace(new Error('history failed')));
+    });
+
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.isRetrying).toBe(false);
+    await act(async () => {
+      mockHistoryError?.onRetry?.();
+    });
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      renderer!.update(renderErrorWorkspace(new Error('history failed'), true));
+    });
+    expect(mockHistoryError?.isRetrying).toBe(true);
+
+    act(() => {
+      renderer!.update(
+        renderErrorWorkspace(new ConversationReadError({ code: 'retired', retry: 'none' })),
+      );
+    });
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.onRetry).toBeUndefined();
   });
 });
