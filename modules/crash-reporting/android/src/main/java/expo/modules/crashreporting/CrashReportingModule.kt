@@ -45,9 +45,12 @@ internal object CrashReportingState {
   private val cacheDir get() = File(context.cacheDir, "cherry-crash-reporting")
 
   @Synchronized
-  fun configure(context: Context, dsn: String, isProduction: Boolean, version: String): Map<String, Any> {
+  fun configure(
+    context: Context, dsn: String, isProduction: Boolean, version: String,
+    applicationInfo: ApplicationInfo? = null,
+  ): Map<String, Any> {
     return try {
-      configureOwner(context, dsn, isProduction, version)
+      configureOwner(context, dsn, isProduction, version, applicationInfo)
     } catch (error: Throwable) {
       recordStartupFailure()
       configured = false
@@ -62,9 +65,12 @@ internal object CrashReportingState {
     Sentry.close()
   }
 
-  private fun configureOwner(context: Context, dsn: String, isProduction: Boolean, version: String): Map<String, Any> {
+  private fun configureOwner(
+    context: Context, dsn: String, isProduction: Boolean, version: String,
+    startupApplicationInfo: ApplicationInfo?,
+  ): Map<String, Any> {
     this.context = context
-    val applicationInfo = context.packageManager.getApplicationInfo(
+    val applicationInfo = startupApplicationInfo ?: context.packageManager.getApplicationInfo(
       context.packageName, PackageManager.GET_META_DATA
     )
     val metadata = applicationInfo.metaData
