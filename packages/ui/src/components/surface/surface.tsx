@@ -4,6 +4,7 @@ import { SurfaceFrame } from './surface-frame/surface-frame';
 import type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
 
 const toneClassNames: Record<SurfaceTone, string> = {
+  chrome: 'bg-card/95 border border-border',
   default: 'bg-card',
   'sidebar-accent': 'bg-sidebar-accent',
   'sidebar-primary': 'bg-sidebar-primary',
@@ -25,7 +26,9 @@ export function Surface({
   const toneClassName = toneClassNames[tone];
   const toneStyle = useResolveClassNames(toneClassName);
   const tintColor =
-    typeof toneStyle.backgroundColor === 'string' ? toneStyle.backgroundColor : undefined;
+    tone !== 'chrome' && typeof toneStyle.backgroundColor === 'string'
+      ? toneStyle.backgroundColor
+      : undefined;
   const shapeSpec = shapeSpecs[shape];
 
   return (

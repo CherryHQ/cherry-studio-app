@@ -67,5 +67,6 @@ export function useTactilePress({
     animatedStyle,
     handlePressIn,
     handlePressOut,
+    scale,
   };
 }

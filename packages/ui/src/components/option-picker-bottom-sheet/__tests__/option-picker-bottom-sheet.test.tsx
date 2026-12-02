@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { BottomSheet } from '../../bottom-sheet';
 import { Section } from '../../section';
 import { OptionPickerBottomSheet } from '../option-picker-bottom-sheet';
 
@@ -121,5 +122,36 @@ describe('OptionPickerBottomSheet', () => {
 
     expect(onValueChange).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('reports closure after the sheet settles', () => {
+    const onClose = jest.fn();
+    const onClosed = jest.fn();
+    const onValueChange = jest.fn();
+    const picker = (open: boolean) => (
+      <OptionPickerBottomSheet
+        onClose={onClose}
+        onClosed={onClosed}
+        onValueChange={onValueChange}
+        open={open}
+        options={[{ label: 'System', value: 'system' }]}
+        selectedValue="system"
+        size="compact"
+        title="Language"
+      />
+    );
+
+    act(() => {
+      renderer = create(picker(true));
+    });
+    act(() => renderer!.root.findByType(Section.RadioItem).props.onPress());
+    act(() => renderer!.update(picker(false)));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClosed).not.toHaveBeenCalled();
+
+    act(() => renderer!.root.findByType(BottomSheet).props.onClosed());
+
+    expect(onClosed).toHaveBeenCalledTimes(1);
   });
 });

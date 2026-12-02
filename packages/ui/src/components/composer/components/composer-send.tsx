@@ -1,6 +1,14 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
+import { useLayoutEffect, useRef } from 'react';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
+import { spring } from '../../../motion';
 import { cn } from '../../../utils';
 import type { ComposerSendProps } from '../composer.types';
 import { useComposerActions, useComposerState } from '../hooks/use-composer-context';
@@ -19,7 +27,20 @@ export function ComposerSend({ testID }: ComposerSendProps) {
   const { send, stop } = useComposerActions('Composer.Send');
   const isStopping = streaming && stop !== undefined;
   const isActive = isStopping || canSend;
-  const Icon = isStopping ? PauseIcon : SendIcon;
+  const target = isStopping ? 1 : 0;
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(target);
+  const previousTarget = useRef(target);
+  useLayoutEffect(() => {
+    if (reduced) {
+      progress.set(target);
+    } else if (previousTarget.current !== target) {
+      progress.set(withSpring(target, spring.morph));
+    }
+    previousTarget.current = target;
+  }, [progress, reduced, target]);
+  const sendIconStyle = useAnimatedStyle(() => iconStyle(1 - progress.get()));
+  const pauseIconStyle = useAnimatedStyle(() => iconStyle(progress.get()));
 
   const handlePress = () => {
     if (isStopping) {
@@ -45,14 +66,30 @@ export function ComposerSend({ testID }: ComposerSendProps) {
       style={sendStyle}
       testID={testID}
     >
-      <Icon
-        className={cn(
-          isStopping ? 'size-6' : 'size-8',
-          isActive ? 'text-foreground' : 'text-foreground-disabled',
-        )}
-      />
+      <Animated.View
+        className="absolute inset-0 items-center justify-center"
+        pointerEvents="none"
+        style={sendIconStyle}
+      >
+        <SendIcon
+          className={cn('size-8', isActive ? 'text-foreground' : 'text-foreground-disabled')}
+        />
+      </Animated.View>
+      <Animated.View
+        className="absolute inset-0 items-center justify-center"
+        pointerEvents="none"
+        style={pauseIconStyle}
+      >
+        <PauseIcon className="size-6 text-foreground" />
+      </Animated.View>
     </ComposerAction>
   );
 }
 
 ComposerSend.displayName = 'Composer.Send';
+
+function iconStyle(progress: number) {
+  'worklet';
+  const opacity = Math.min(1, Math.max(0, progress));
+  return { opacity, transform: [{ scale: 0.85 + 0.15 * opacity }] };
+}

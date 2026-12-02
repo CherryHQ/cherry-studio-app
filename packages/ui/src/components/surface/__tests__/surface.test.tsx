@@ -25,12 +25,25 @@ describe('Surface', () => {
   });
 
   test.each([
-    ['circle', 'sidebar-accent', 'bg-sidebar-accent rounded-full', 9999],
-    ['pill', 'sidebar-primary', 'bg-sidebar-primary rounded-full', 9999],
-    ['rounded', 'default', 'bg-card rounded-2xl', 16],
+    [
+      'circle',
+      'sidebar-accent',
+      'bg-sidebar-accent rounded-full',
+      9999,
+      'resolved:bg-sidebar-accent',
+    ],
+    [
+      'pill',
+      'sidebar-primary',
+      'bg-sidebar-primary rounded-full',
+      9999,
+      'resolved:bg-sidebar-primary',
+    ],
+    ['rounded', 'default', 'bg-card rounded-2xl', 16, 'resolved:bg-card'],
+    ['pill', 'chrome', 'bg-card/95 border border-border rounded-full', 9999, undefined],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
-    (shape, tone, className, cornerRadius) => {
+    (shape, tone, className, cornerRadius, tintColor) => {
       act(() => {
         renderer = create(
           <Surface interactive shape={shape} testID="surface" tone={tone}>
@@ -44,7 +57,7 @@ describe('Surface', () => {
         cornerRadius,
         interactive: true,
         testID: 'surface',
-        tintColor: `resolved:${tone === 'default' ? 'bg-card' : `bg-${tone}`}`,
+        tintColor,
       });
       expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
     },

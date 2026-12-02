@@ -1,7 +1,14 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import type { ComponentPropsWithRef } from 'react';
+import { type ComponentPropsWithRef, useLayoutEffect, useRef } from 'react';
 import { View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
+import { spring } from '../../motion';
 import { cn } from '../../utils';
 import { LockedMark } from '../locked/locked-mark';
 
@@ -61,11 +68,39 @@ export function SelectionIndicator({
       importantForAccessibility="no"
       ref={ref}
     >
-      {!selected ? null : control === 'radio' ? (
+      <SelectionMark control={control} selected={selected} />
+    </View>
+  );
+}
+
+function SelectionMark({
+  control,
+  selected,
+}: Pick<SelectionIndicatorProps, 'control' | 'selected'>) {
+  const target = selected ? 1 : 0;
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(target);
+  const previousTarget = useRef(target);
+  useLayoutEffect(() => {
+    if (reduced) {
+      progress.set(target);
+    } else if (previousTarget.current !== target) {
+      progress.set(withSpring(target, spring.morph));
+    }
+    previousTarget.current = target;
+  }, [progress, reduced, target]);
+  const style = useAnimatedStyle(() => {
+    const visibility = Math.min(1, Math.max(0, progress.get()));
+    return { opacity: visibility, transform: [{ scale: 0.75 + 0.25 * visibility }] };
+  });
+
+  return (
+    <Animated.View style={style}>
+      {control === 'radio' ? (
         <View className="size-2.5 rounded-full bg-background" />
       ) : (
         <CheckIcon className="size-4 text-background" />
       )}
-    </View>
+    </Animated.View>
   );
 }

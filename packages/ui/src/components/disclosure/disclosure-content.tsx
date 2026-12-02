@@ -1,20 +1,25 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type StyleProp, type ViewStyle, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { duration, easing } from '../../motion';
 
-const timing = { duration: duration.base, easing: easing.settle };
+const heightTiming = { duration: duration.base, easing: easing.settle };
+const openOpacityTiming = { duration: duration.fast - 40, easing: easing.settle };
+const closeOpacityTiming = { duration: duration.instant, easing: easing.settle };
 
 export type DisclosureContentProps = {
   children?: ReactNode;
   onAnimatingChange?: (animating: boolean) => void;
+  onClosed?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -23,6 +28,7 @@ export type DisclosureContentProps = {
 export function DisclosureContent({
   children,
   onAnimatingChange,
+  onClosed,
   style,
   testID,
 }: DisclosureContentProps) {
@@ -36,11 +42,14 @@ export function DisclosureContent({
   const height = useSharedValue(0);
   const opacity = useSharedValue(0);
   const reduced = useReducedMotion();
+  const hasStartedOpenRef = useRef(false);
   const animatingRef = useRef(false);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
+  const onClosedRef = useRef(onClosed);
   useLayoutEffect(() => {
     onAnimatingChangeRef.current = onAnimatingChange;
-  });
+    onClosedRef.current = onClosed;
+  }, [onAnimatingChange, onClosed]);
   const setAnimating = useCallback((next: boolean) => {
     if (animatingRef.current === next) return;
     animatingRef.current = next;
@@ -61,12 +70,15 @@ export function DisclosureContent({
       setRetained(null);
       setMeasured(0);
       setAnimating(false);
+      onClosedRef.current?.();
     };
 
     if (!mounted) {
       setAnimating(false);
       return;
     }
+    if (!expanded) hasStartedOpenRef.current = false;
+
     if (expanded) {
       if (targetHeight <= 0) {
         setAnimating(false);
@@ -78,22 +90,27 @@ export function DisclosureContent({
         setAnimating(false);
       } else {
         setAnimating(true);
-        opacity.set(withTiming(1, timing));
+        // A new measurement retargets the clip without restarting the fade.
+        if (!hasStartedOpenRef.current) {
+          cancelAnimation(opacity);
+          opacity.set(withDelay(50, withTiming(1, openOpacityTiming)));
+        }
         height.set(
-          withTiming(targetHeight, timing, (finished) => {
+          withTiming(targetHeight, heightTiming, (finished) => {
             if (finished) scheduleOnRN(finishOpen);
           }),
         );
       }
+      hasStartedOpenRef.current = true;
     } else if (reduced) {
       opacity.set(0);
       height.set(0);
       finishClose();
     } else {
       setAnimating(true);
-      opacity.set(withTiming(0, timing));
+      opacity.set(withTiming(0, closeOpacityTiming));
       height.set(
-        withTiming(0, timing, (finished) => {
+        withTiming(0, heightTiming, (finished) => {
           if (finished) scheduleOnRN(finishClose);
         }),
       );
