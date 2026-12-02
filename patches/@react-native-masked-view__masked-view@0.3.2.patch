@@ -1,3 +1,157 @@
+diff --git a/android/src/main/java/org/reactnative/maskedview/RNCMaskedView.java b/android/src/main/java/org/reactnative/maskedview/RNCMaskedView.java
+--- a/android/src/main/java/org/reactnative/maskedview/RNCMaskedView.java
++++ b/android/src/main/java/org/reactnative/maskedview/RNCMaskedView.java
+@@ -11,7 +11,8 @@
+ import com.facebook.react.views.view.ReactViewGroup;
+-
++
+ public class RNCMaskedView extends ReactViewGroup {
+-  private static final String TAG = "RNCMaskedView";
++  private static final int MAX_MASK_EDGE = 4096;
++  private static final long MAX_MASK_BYTES = 16L * 1024 * 1024;
+-
++
+   private Bitmap mBitmapMask = null;
+   private boolean mBitmapMaskInvalidated = false;
+@@ -28,20 +29,35 @@
+-
++
+   @Override
+   protected void dispatchDraw(Canvas canvas) {
+-    super.dispatchDraw(canvas);
+-
+-    if (mBitmapMaskInvalidated) {
+-      // redraw mask element to support animated elements
+-      updateBitmapMask();
+-
++    final boolean canDrawMask = fitsCanvas(canvas, getWidth(), getHeight());
++    if (!canDrawMask) {
++      recycleBitmapMask();
++      mBitmapMaskInvalidated = true;
++      View maskView = getChildAt(0);
++      if (maskView != null) {
++        maskView.setVisibility(View.INVISIBLE);
++      }
++    } else if (mBitmapMaskInvalidated && updateBitmapMask(canvas)) {
+       mBitmapMaskInvalidated = false;
+     }
+-
++
+-    // draw the mask
+-    if (mBitmapMask != null) {
+-      setLayerType(mRenderingMode, mPaint);
+-      mPaint.setXfermode(mPorterDuffXferMode);
++    super.dispatchDraw(canvas);
++
++    if (!canDrawMask || mBitmapMask == null || mBitmapMask.isRecycled()
++        || !fitsCanvas(canvas, mBitmapMask.getWidth(), mBitmapMask.getHeight())
++        || mBitmapMask.getAllocationByteCount() > MAX_MASK_BYTES) {
++      return;
++    }
++
++    setLayerType(mRenderingMode, mPaint);
++    mPaint.setXfermode(mPorterDuffXferMode);
++    try {
+       canvas.drawBitmap(mBitmapMask, 0, 0, mPaint);
++    } catch (RuntimeException | OutOfMemoryError ignored) {
++      // RecordingCanvas can reject a bitmap even after the dimension and byte checks.
++      recycleBitmapMask();
++      mBitmapMaskInvalidated = true;
++    } finally {
+       mPaint.setXfermode(null);
+     }
+   }
+@@ -77,33 +93,69 @@
+     mBitmapMaskInvalidated = true;
+   }
+-
++
+-  private void updateBitmapMask() {
++  @Override
++  protected void onDetachedFromWindow() {
++    recycleBitmapMask();
++    super.onDetachedFromWindow();
++  }
++
++  private void recycleBitmapMask() {
++    if (mBitmapMask != null) {
++      mBitmapMask.recycle();
++      mBitmapMask = null;
++    }
++  }
++
++  private boolean updateBitmapMask(Canvas canvas) {
++    recycleBitmapMask();
+     View maskView = getChildAt(0);
+-    if (maskView != null) {
+-      maskView.setVisibility(View.VISIBLE);
+-      if (this.mBitmapMask != null) {
+-        this.mBitmapMask.recycle();
++    if (maskView == null) {
++      return true;
++    }
++    try {
++      if (fitsCanvas(canvas, maskView.getMeasuredWidth(), maskView.getMeasuredHeight())) {
++        maskView.setVisibility(View.VISIBLE);
++        mBitmapMask = getBitmapFromView(maskView);
+       }
+-      this.mBitmapMask = getBitmapFromView(maskView);
++    } catch (RuntimeException | OutOfMemoryError ignored) {
++      recycleBitmapMask();
++      return false;
++    } finally {
+       maskView.setVisibility(View.INVISIBLE);
+     }
++    return true;
+   }
+-
++
++  private static boolean fitsCanvas(Canvas canvas, int width, int height) {
++    return isSafeMaskSize(width, height)
++        && width <= canvas.getMaximumBitmapWidth()
++        && height <= canvas.getMaximumBitmapHeight();
++  }
++
++  private static boolean isSafeMaskSize(int width, int height) {
++    return width > 0 && height > 0 && width <= MAX_MASK_EDGE && height <= MAX_MASK_EDGE
++        && (long) width * height * 4 <= MAX_MASK_BYTES;
++  }
++
+   public static Bitmap getBitmapFromView(final View view) {
+-    view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+-
+-    if (view.getMeasuredWidth() <= 0 || view.getMeasuredHeight() <= 0) {
++    final int width = view.getMeasuredWidth();
++    final int height = view.getMeasuredHeight();
++    if (!isSafeMaskSize(width, height)) {
+       return null;
+     }
+-
++
+-    final Bitmap bitmap = Bitmap.createBitmap(view.getMeasuredWidth(),
+-            view.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
+-
+-    final Canvas canvas = new Canvas(bitmap);
+-
+-    view.draw(canvas);
+-
+-    return bitmap;
++    view.layout(0, 0, width, height);
++    final Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
++    boolean didDraw = false;
++    try {
++      view.draw(new Canvas(bitmap));
++      didDraw = true;
++      return bitmap;
++    } finally {
++      if (!didDraw) {
++        bitmap.recycle();
++      }
++    }
+   }
+-
++
+   public void setRenderingMode(String renderingMode) {
 diff --git a/types/index.d.ts b/types/index.d.ts
 index 6a66a1e..cc8f63c 100644
 --- a/types/index.d.ts

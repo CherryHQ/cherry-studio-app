@@ -419,22 +419,24 @@ test('missing resources stay retryable, while successful bytes are reused for la
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-test('HTML displays embedded PNG/JPEG without captions and rejects active data formats', async () => {
-  const { html } = await renderHtml(
+test('HTML displays valid embedded images without captions and omits malformed or active images', async () => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3ioAAAAASUVORK5CYII=';
+  const { html, issues } = await renderHtml(
     normalizeDocument({
       kind: 'markdown',
-      source:
-        '![internal-name.png](data:image/png;base64,AA==)\n\n![internal-name.jpg](data:image/jpeg;base64,AQ==)\n\n![bad](data:image/svg+xml;base64,PHN2Zz4=)',
+      source: `![internal-name.png](data:image/png;base64,${png})\n\n![malformed](data:image/jpeg;base64,AQ==)\n\n![bad](data:image/svg+xml;base64,PHN2Zz4=)`,
     }),
     presentation,
     new Map(),
     async () => new Uint8Array(),
     new AbortController().signal,
   );
-  expect(html).toContain('src="data:image/png;base64,AA=="');
-  expect(html).toContain('src="data:image/jpeg;base64,AQ=="');
+  expect(html).toContain(`src="data:image/png;base64,${png}"`);
+  expect(html).not.toContain('src="data:image/jpeg');
   expect(html).not.toContain('internal-name');
   expect(html).not.toContain('src="data:image/svg');
+  expect(issues).toEqual([{ code: 'image-unavailable', label: 'Image' }]);
 });
 
 test('Markdown image examples inside code never fetch resources', async () => {
@@ -499,7 +501,7 @@ test('more than 32 image sources remain in the complete HTML export', async () =
   expect(markdown).toContain('Photo 32');
 });
 
-test('repeated embedded images do not impose an output text budget', async () => {
+test('repeated image references count against the embedded HTML byte budget', async () => {
   const document = normalizeDocument({
     kind: 'markdown',
     source: Array.from(
@@ -516,9 +518,9 @@ test('repeated embedded images do not impose an output text budget', async () =>
     jest.fn(),
     new AbortController().signal,
   );
-  expect(issues).toEqual([]);
-  expect(html.length).toBeGreaterThan(24 * 1024 * 1024);
-  expect(html.match(/<img src="data:image\/png;base64,/g)).toHaveLength(25);
+  expect(issues).toHaveLength(10);
+  expect(html.length).toBeLessThan(16 * 1024 * 1024);
+  expect(html.match(/<img src="data:image\/png;base64,/g)).toHaveLength(15);
   expect(html).not.toContain('Photo 24');
 });
 

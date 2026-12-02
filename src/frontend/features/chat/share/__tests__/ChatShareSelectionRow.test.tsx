@@ -1,21 +1,18 @@
-import MaskedView from '@react-native-masked-view/masked-view';
 import { type PropsWithChildren } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatShareSelectionRow } from '../ChatShareControls';
 
-jest.mock('@react-native-masked-view/masked-view', () => ({
-  __esModule: true,
-  default: ({ children }: PropsWithChildren) => children,
-}));
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children }: PropsWithChildren) => children,
   BackgroundPressExclusion: ({ children }: PropsWithChildren) => children,
   SelectionIndicator: () => null,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
+jest.mock('@/frontend/hooks/useThemeColor', () => ({
+  useThemeColor: (colors: string[]) => colors.map(() => 'black'),
+}));
 jest.mock('../../components/ChatWorkspace/context/ChatMessageRowContext', () => ({
   useChatMessageRow: () => ({}),
 }));
@@ -27,40 +24,43 @@ jest.mock('../chatShareSelection', () => ({
   useIsChatShareSelecting: () => true,
 }));
 
-test.each(['user', 'assistant'] as const)('bounds selection masks for a long %s row', (role) => {
-  let row!: ReactTestRenderer;
-  act(() => {
-    row = create(
-      <ChatShareSelectionRow message={{ data: {}, id: 'long', role, status: 'success' }}>
-        <Text>{'line\n'.repeat(2000)}</Text>
-      </ChatShareSelectionRow>,
-    );
-  });
-  try {
-    const masks = row.root.findAllByType(MaskedView);
-    if (role === 'user') {
-      expect(masks).toHaveLength(0);
-    } else {
-      expect(masks).toHaveLength(1);
-      const mask = masks[0]!;
-      const expectCappedMask = () =>
-        expect(StyleSheet.flatten(mask.props.style).maxHeight).toBe(234);
-      const resize = (height: number) =>
-        act(() => {
-          mask.props.children.props.onLayout({ nativeEvent: { layout: { height } } });
-        });
-
-      expectCappedMask();
-      resize(235);
-      expect(mask.props.maskElement.props.style.experimental_backgroundImage).toContain(
-        'linear-gradient',
+test.each(['user', 'assistant'] as const)(
+  'clips only assistant excerpts in a long %s row',
+  (role) => {
+    let row!: ReactTestRenderer;
+    act(() => {
+      row = create(
+        <ChatShareSelectionRow message={{ data: {}, id: 'long', role, status: 'success' }}>
+          <Text>{'line\n'.repeat(2000)}</Text>
+        </ChatShareSelectionRow>,
       );
-      expectCappedMask();
+    });
+    try {
+      const excerpt = row.root
+        .findAllByType(View)
+        .find((view) => StyleSheet.flatten(view.props.style)?.maxHeight === 234);
+      if (role === 'user') {
+        expect(excerpt).toBeUndefined();
+        return;
+      }
+
+      expect(excerpt?.props.style).toMatchObject({ maxHeight: 234, overflow: 'hidden' });
+      const content = excerpt!.findAllByType(View).find((view) => view.props.onLayout)!;
+      const fade = () =>
+        excerpt!.findAllByType(View).find((view) => view.props.style?.experimental_backgroundImage);
+      const resize = (height: number) =>
+        act(() => content.props.onLayout({ nativeEvent: { layout: { height } } }));
+
+      expect(fade()).toBeUndefined();
+      resize(235);
+      expect(fade()?.props).toMatchObject({
+        pointerEvents: 'none',
+        style: { experimental_backgroundImage: 'linear-gradient(to bottom, transparent, black)' },
+      });
       resize(234);
-      expect(mask.props.maskElement.props.style).toEqual({ backgroundColor: 'black' });
-      expectCappedMask();
+      expect(fade()).toBeUndefined();
+    } finally {
+      act(() => row.unmount());
     }
-  } finally {
-    act(() => row.unmount());
-  }
-});
+  },
+);
