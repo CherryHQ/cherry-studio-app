@@ -449,7 +449,7 @@
   "chat.contextUsage.accessibilityLabel": "コンテキスト使用量：{{percent}}。詳細を開く。",
   "chat.contextUsage.accessibilityUnavailable": "コンテキスト使用量を取得できません。詳細を開く。",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "コンテキスト使用率：{{percent}}。総容量：{{capacity}}トークン。",
+  "chat.contextUsage.summary": "コンテキスト使用率：{{percent}}。入力上限：{{capacity}}トークン。",
   "chat.draft.greeting": "今日は一緒に何を作りましょうか?",
   "chat.draft.noAvailableModel": "利用可能なモデルはありません",
   "chat.draft.noProviderTitle": "プロバイダーを接続",

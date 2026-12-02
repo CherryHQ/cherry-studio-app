@@ -1198,6 +1198,73 @@ test('screen-awake port failures do not throw into generation transitions', asyn
 });
 
 describe('durable context usage', () => {
+  test('publishes compaction status only on the working copy that owns the answer', async () => {
+    const f = fixture();
+    const answerId = uuid();
+    const siblingId = uuid();
+    await f.host.initialize();
+    await f.host.startSession({
+      sessionId: f.sessionId,
+      agentId: f.agentId,
+      userMessageId: uuid(),
+      assistantMessageId: answerId,
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      additionalReplies: [
+        { modelId: createUniqueModelId('provider', 'second-model'), assistantMessageId: siblingId },
+      ],
+      parts: [{ type: 'text', text: 'Compare' }],
+    });
+    const events: AgentEvent[] = [];
+    const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const answer = { messageId: answerId, tokens: 90_000 };
+      const sibling = { messageId: siblingId, tokens: 4_000 };
+      const firstLane = f.listeners.get(laneKey(runtimeLane(f.sessionId, 0)))!;
+      const siblingLane = laneKey(runtimeLane(f.sessionId, 1));
+      const secondLane = f.listeners.get(siblingLane)!;
+      firstLane({ type: 'context.usage.updated', usage: answer });
+      secondLane({ type: 'context.usage.updated', usage: sibling });
+
+      firstLane({ type: 'context.updated', status: 'compacting' });
+      const compactingAnswer = { ...answer, contextStatus: 'compacting' };
+      expect(events.slice(-2)).toEqual([
+        { type: 'context.updated', status: 'compacting' },
+        { type: 'context.usage.updated', usages: [compactingAnswer, sibling] },
+      ]);
+
+      const failedSibling = { ...sibling, contextStatus: 'compaction-failed' };
+      secondLane({
+        type: 'snapshot',
+        snapshot: {
+          activeTurn: f.copies.get(siblingLane)!.turns.at(-1)!,
+          queue: [],
+          contextUsage: sibling,
+          contextStatus: 'compaction-failed',
+        },
+      });
+      expect(events).toContainEqual({ type: 'context.updated', status: 'compaction-failed' });
+      expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+        type: 'context.usage.updated',
+        usages: [compactingAnswer, failedSibling],
+      });
+
+      firstLane({ type: 'context.updated', status: null });
+      expect(events.slice(-2)).toEqual([
+        { type: 'context.updated', status: null },
+        { type: 'context.usage.updated', usages: [answer, failedSibling] },
+      ]);
+      const reopened = await f.host.observeSession(f.sessionId, () => {});
+      try {
+        expect(reopened.snapshot.contextUsages).toEqual([answer, failedSibling]);
+      } finally {
+        reopened.unsubscribe();
+      }
+    } finally {
+      observed.unsubscribe();
+      await f.host.close();
+    }
+  });
+
   test('publishes idle context changes and includes the latest count when observing again', async () => {
     const f = fixture();
     const turn = await f.reserve();

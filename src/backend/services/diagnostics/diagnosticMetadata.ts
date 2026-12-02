@@ -9,6 +9,8 @@ import {
   diagnosticMessageRoles,
   diagnosticProviderCode,
   diagnosticRequestParameter,
+  diagnosticResponsesRequestOption,
+  RESPONSES_REQUEST_OPTION_ATTRIBUTES,
 } from '@/shared/utils/providerDiagnostics';
 
 const LOG_MESSAGES = new Set([
@@ -101,6 +103,7 @@ const TRACE_NUMBER_FIELDS = new Set([
 ]);
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
+  ...RESPONSES_REQUEST_OPTION_ATTRIBUTES,
   'error.type',
   'error.code',
   'error.source.code',
@@ -150,6 +153,8 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'error.provider.code' || key === 'error.provider.type')
     return diagnosticProviderCode(value);
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
+  if (RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key))
+    return diagnosticResponsesRequestOption(key, value);
   if (key === 'cherry.gateway.request_id') return diagnosticGatewayRequestId(value);
   if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;

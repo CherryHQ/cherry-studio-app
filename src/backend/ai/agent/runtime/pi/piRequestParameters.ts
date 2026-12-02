@@ -66,6 +66,16 @@ export function applyPiRequestParameters(
         : value,
     );
   }
+  // An omitted reasoning field can delegate to the provider's default.
+  if (
+    isStandardResponsesApi(api) &&
+    (!parameters.model.reasoning ||
+      reasoning.kind === 'off' ||
+      parameters.selection === 'none' ||
+      parameters.selection === 'off')
+  ) {
+    removeDanglingReasoningInclude(result);
+  }
 
   const modelId = getLowerBaseModelName(
     parameters.model.apiModelId ??
@@ -167,12 +177,23 @@ export function applyPiRequestCompatibility(
   };
 }
 
+function isStandardResponsesApi(api: SupportedPiApi): boolean {
+  return api === 'openai-responses' || api === 'azure-openai-responses';
+}
+
+function removeDanglingReasoningInclude(payload: Record<string, unknown>): void {
+  const { reasoning, include } = payload;
+  if (reasoning !== undefined || !Array.isArray(include)) return;
+  const remaining = include.filter((item) => item !== 'reasoning.encrypted_content');
+  if (remaining.length === include.length) return;
+  if (remaining.length === 0) delete payload.include;
+  else payload.include = remaining;
+}
+
 function toPiReasoningPath(api: SupportedPiApi, target: string): string | undefined {
   if (target === 'sendReasoning') return undefined;
   if (target === 'reasoningEffort') {
-    return api === 'openai-responses' || api === 'azure-openai-responses'
-      ? 'reasoning.effort'
-      : 'reasoning_effort';
+    return isStandardResponsesApi(api) ? 'reasoning.effort' : 'reasoning_effort';
   }
   if (target === 'reasoningSummary') return 'reasoning.summary';
   if (api === 'anthropic-messages') {

@@ -452,7 +452,7 @@
   "chat.contextUsage.accessibilityLabel": "Context usage: {{percent}}. Open details.",
   "chat.contextUsage.accessibilityUnavailable": "Context usage unavailable. Open details.",
   "chat.contextUsage.capacityShort": "{{value}} k token",
-  "chat.contextUsage.summary": "Context usage: {{percent}}. Total context: {{capacity}} tokens.",
+  "chat.contextUsage.summary": "Context usage: {{percent}}. Input limit: {{capacity}} tokens.",
   "chat.draft.greeting": "What should we create together today?",
   "chat.draft.noAvailableModel": "No models available",
   "chat.draft.noProviderTitle": "Connect a provider",
