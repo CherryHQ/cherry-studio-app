@@ -392,6 +392,7 @@
   "chat.builtinTool.code.runJs": "Εκτέλεση JavaScript",
   "chat.builtinTool.file.characters": "Χαρακτήρες",
   "chat.builtinTool.file.created": "Δημιουργήθηκε το αρχείο",
+  "chat.builtinTool.file.download": "Λήψη αρχείου",
   "chat.builtinTool.file.edit": "Επεξεργασία αρχείου",
   "chat.builtinTool.file.edited": "Το αρχείο επεξεργάστηκε",
   "chat.builtinTool.file.filename": "Αρχείο",

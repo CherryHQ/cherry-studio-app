@@ -118,11 +118,8 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   }, [follow, isKeyboardTransitioning]);
 
   const scrollToLiveEdge = useCallback(
-    async (reason: FollowingReason | 'local-send', options: { animated: boolean }) => {
-      // Sending positions the new turn once; its growing reply must not pull
-      // the reader down or queue another end correction during this scroll.
-      if (reason === 'local-send') follow.enterReading(reason);
-      else follow.enterFollowing(reason);
+    async (reason: FollowingReason, options: { animated: boolean }) => {
+      follow.enterFollowing(reason);
       // Native momentum events from this programmatic scroll must not complete
       // an earlier drag and accidentally opt the reader back into following.
       isMomentumScrollingRef.current = false;
@@ -151,7 +148,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         liveEdgeScrollCountRef.current = Math.max(0, liveEdgeScrollCountRef.current - 1);
         if (liveEdgeScrollCountRef.current === 0 && needsStickAfterScrollRef.current) {
           needsStickAfterScrollRef.current = false;
-          scheduleStickToBottom();
+          if (follow.isFollowing()) scheduleStickToBottom();
         }
       }
     },
@@ -245,7 +242,6 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         return;
       }
       processedEnteringMessageIdRef.current = messageId;
-      follow.enterReading('local-send');
       clearStoredAnchor();
       cancelScheduledStick();
 
@@ -269,7 +265,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         void scrollToLiveEdge('local-send', { animated: true });
       });
     },
-    [cancelScheduledStick, clearStoredAnchor, follow, isKeyboardTransitioning, scrollToLiveEdge],
+    [cancelScheduledStick, clearStoredAnchor, isKeyboardTransitioning, scrollToLiveEdge],
   );
 
   const handleKeyboardEnd = useCallback(() => {
@@ -405,9 +401,9 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         processedEnteringMessageIdRef.current = enteringMessageId;
         pendingEnteringMessageIdRef.current = undefined;
       }
+      // Initial placement is hidden by the history cover. Android may not
+      // emit an animation completion event when this target is already reached.
       restore = scrollToLiveEdge(enteringMessageId ? 'local-send' : 'restored-bottom', {
-        // Initial placement is hidden by the history cover. Android may not
-        // emit an animation completion event when this target is already reached.
         animated: false,
       });
     }

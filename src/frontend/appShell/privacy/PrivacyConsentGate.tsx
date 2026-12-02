@@ -1,4 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
 
 import { useFirstUseEligibility } from '@/frontend/appShell/navigation';

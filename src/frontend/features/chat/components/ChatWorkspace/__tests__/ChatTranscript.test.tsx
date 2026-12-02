@@ -69,6 +69,18 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   ChatOlderMessagesIndicator: () => null,
 }));
 
+jest.mock('../components/ChatHistoryErrorBanner', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    ChatHistoryErrorBanner: (props: {
+      title: string;
+      isRetrying?: boolean;
+      onRetry?: () => void;
+    }) => React.createElement(View, { testID: 'history-error-banner', ...props }),
+  };
+});
+
 jest.mock('../hooks/useMessageListInitialRenderGate', () => ({
   useMessageListInitialRenderGate: () => ({
     isCoverVisible: mockCoverVisible,
@@ -261,6 +273,65 @@ describe('ChatTranscript', () => {
       );
     });
     expect(mockTurnDirectory.mock.lastCall?.[0].turnCount).toBe(3);
+  });
+
+  test('renders history error banner below the header inset only when unobstructed and not loading', () => {
+    const banners = () =>
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'history-error-banner',
+      );
+    const onRetryHistory = jest.fn();
+    mockHeaderHeight = 84;
+    const renderBanner = (overrides: Partial<Parameters<typeof ChatTranscript>[0]> = {}) =>
+      transcript({
+        historyErrorTitle: 'Failed to load history',
+        isRetryingHistory: true,
+        onRetryHistory,
+        ...overrides,
+      });
+
+    act(() => {
+      renderer = create(renderBanner());
+    });
+    expect(banners()).toHaveLength(1);
+    expect(banners()[0].props).toMatchObject({
+      title: 'Failed to load history',
+      isRetrying: true,
+      onRetry: onRetryHistory,
+    });
+    const wrappers = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        node.props.pointerEvents === 'box-none' &&
+        node.props.style?.top === 84,
+    );
+    expect(wrappers).toHaveLength(1);
+    expect(
+      wrappers[0].findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'history-error-banner',
+      ),
+    ).toHaveLength(1);
+
+    mockIsSelecting = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockIsSelecting = false;
+    mockCoverVisible = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockCoverVisible = false;
+    mockComposerPresented = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockComposerPresented = false;
+    act(() => renderer!.update(renderBanner({ isLoadingMore: true })));
+    expect(banners()).toHaveLength(0);
+
+    act(() => renderer!.update(renderBanner({ isLoadingMore: false })));
+    expect(banners()).toHaveLength(1);
   });
 });
 

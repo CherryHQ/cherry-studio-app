@@ -3,7 +3,7 @@ import { StrictMode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { QueryScope } from '../../contracts';
-import { createConversationReferences } from '../../conversationState';
+import { ConversationReadError, createConversationReferences } from '../../conversationState';
 import type {
   HistoryCursor,
   HistoryPage,
@@ -457,4 +457,164 @@ it('tracks hidden loaded user turns independently of unfetched older pages', asy
   expect(result.hasOlderMessages).toBe(false);
   expect(result.hasUnfetchedOlderMessages).toBe(false);
   expect(result.hiddenUserTurnCount).toBe(0);
+});
+
+it('retries and disposes stale windows when retainedExtent replay hits version-expired', async () => {
+  jest.useFakeTimers();
+  try {
+    const test = setup();
+    const olderCursor = 'older-1' as HistoryCursor;
+    const firstWindow = test.window('v1');
+    firstWindow.initial.older = olderCursor;
+    firstWindow.read = jest.fn(async () => test.window('older-v1').initial);
+
+    const expiredSecondWindow = test.window('v2-stale');
+    expiredSecondWindow.initial.older = 'older-2' as HistoryCursor;
+    expiredSecondWindow.read = jest.fn(async () => {
+      throw new ConversationReadError({ code: 'version-expired', retry: 'read-again' });
+    });
+
+    const recoveredSecondWindow = test.window('v2-fresh');
+    recoveredSecondWindow.initial.older = 'older-2b' as HistoryCursor;
+    recoveredSecondWindow.read = jest.fn(async () => test.window('older-v2').initial);
+
+    let phase: 'first' | 'second-expired' | 'second-recovered' = 'first';
+    test.session.history.openLatest = jest.fn(async () => {
+      if (phase === 'first') return firstWindow;
+      if (phase === 'second-expired') {
+        phase = 'second-recovered';
+        return expiredSecondWindow;
+      }
+      return recoveredSecondWindow;
+    });
+
+    const renderWithFakeTimers = async (revision: string) => {
+      await act(async () => {
+        const tree = (
+          <StrictMode>
+            <QueryClientProvider client={queryClient}>
+              <Probe session={test.session} revision={revision} />
+            </QueryClientProvider>
+          </StrictMode>
+        );
+        if (renderer) renderer.update(tree);
+        else renderer = create(tree);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await act(() => jest.advanceTimersByTimeAsync(0));
+    };
+
+    await renderWithFakeTimers('1');
+    await act(async () => {
+      await result.loadOlder();
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(result.messages.map((message) => message.key)).toEqual(['older-v1', 'v1']);
+
+    phase = 'second-expired';
+    await renderWithFakeTimers('2');
+    await act(() => jest.advanceTimersByTimeAsync(150));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+
+    expect(expiredSecondWindow.dispose).toHaveBeenCalledTimes(1);
+    expect(result.error).toBeUndefined();
+    expect(result.messages.map((message) => message.key)).toEqual(['older-v2', 'v2-fresh']);
+    expect(result.installedVersion).toBe('2');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('recovers version-expired paging by rebuilding the window without retrying the expired cursor', async () => {
+  const test = setup();
+  const expiredCursor = 'older-expired' as HistoryCursor;
+  let phase: 'first' | 'rebuilt' = 'first';
+  const expiredRead = jest.fn(async () => {
+    phase = 'rebuilt';
+    throw new ConversationReadError({ code: 'version-expired', retry: 'read-again' });
+  });
+  const firstWindow = {
+    ...test.window('v1'),
+    initial: { ...test.window('v1').initial, older: expiredCursor },
+    read: expiredRead,
+  };
+  const rebuiltRead = jest.fn(async () => test.window('older-rebuilt').initial);
+  const rebuiltWindow = {
+    ...test.window('v2'),
+    initial: { ...test.window('v2').initial, older: 'older-v2' as HistoryCursor },
+    read: rebuiltRead,
+  };
+
+  test.session.history.openLatest = jest.fn(async () =>
+    phase === 'first' ? firstWindow : rebuiltWindow,
+  );
+
+  await render(test.session, '1');
+  expect(result.messages.map((message) => message.key)).toEqual(['v1']);
+
+  await act(async () => {
+    await result.loadOlder();
+    await settle();
+  });
+  await act(settle);
+
+  expect(expiredRead).toHaveBeenCalledTimes(1);
+  expect(rebuiltRead).toHaveBeenCalledTimes(1);
+  expect(result.error).toBeUndefined();
+  expect(result.messages.map((message) => message.key)).toEqual(['older-rebuilt', 'v2']);
+});
+
+it('surfaces version-expired when automatic paging rebuilds are exhausted', async () => {
+  const test = setup();
+  let currentStage = 0;
+  test.session.history.openLatest = jest.fn(async () => {
+    const stage = currentStage;
+    const read = jest.fn(async (cursor: HistoryCursor) => {
+      const pageNumber = Number(String(cursor).replace('older-page-', ''));
+      if (pageNumber <= stage) {
+        return {
+          ...test.window(`page-${pageNumber}`).initial,
+          older: `older-page-${pageNumber + 1}` as HistoryCursor,
+        };
+      }
+      currentStage = Math.max(currentStage, pageNumber);
+      throw new ConversationReadError({ code: 'version-expired', retry: 'read-again' });
+    });
+    return {
+      ...test.window('head'),
+      initial: {
+        ...test.window('head').initial,
+        older: 'older-page-1' as HistoryCursor,
+      },
+      read,
+    };
+  });
+
+  await render(test.session, '1');
+  const openCallsBeforePaging = (test.session.history.openLatest as jest.Mock).mock.calls.length;
+
+  // Recovery #1 and #2 succeed by reopening at a newer snapshot with deeper extent.
+  for (let i = 0; i < 2; i += 1) {
+    await act(async () => {
+      await result.loadOlder();
+      await settle();
+    });
+    await act(settle);
+    expect(result.error).toBeUndefined();
+  }
+  const openCallsAfterTwoRecoveries = (test.session.history.openLatest as jest.Mock).mock.calls
+    .length;
+  expect(openCallsAfterTwoRecoveries).toBe(openCallsBeforePaging + 2);
+
+  // Recovery #3 exceeds MAX_PAGING_VERSION_RECOVERIES and surfaces the error instead of rebuilding.
+  await act(async () => {
+    await result.loadOlder();
+    await settle();
+  });
+  await act(settle);
+
+  expect(test.session.history.openLatest).toHaveBeenCalledTimes(openCallsAfterTwoRecoveries);
+  expect(result.error).toBeInstanceOf(ConversationReadError);
+  expect((result.error as ConversationReadError).failure.code).toBe('version-expired');
 });

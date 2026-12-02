@@ -13,7 +13,7 @@ jest.mock('@logger', () => {
 });
 
 // Reproduce RN's capability mismatch through the real Axios fetch adapter: credentials is an
-// instance property, and the global Response supports text() but has no readable body stream.
+// instance property, and the global Response has no readable body stream.
 class LegacyRequest {
   readonly url: string;
   readonly method: string;
@@ -34,13 +34,13 @@ class LegacyResponse {
   readonly status: number;
   readonly statusText: string;
   readonly headers: Headers;
-  private readonly content: string;
+  private readonly content: string | ArrayBuffer;
 
   constructor(body?: BodyInit | null, init: ResponseInit = {}) {
     this.status = init.status ?? 200;
     this.statusText = init.statusText ?? '';
     this.headers = new Headers(init.headers);
-    this.content = body == null ? '' : String(body);
+    this.content = body instanceof ArrayBuffer ? body : (body ?? '').toString();
     if (body != null && !this.headers.has('content-type')) {
       this.headers.set('content-type', 'text/plain;charset=UTF-8');
     }
@@ -50,7 +50,13 @@ class LegacyResponse {
   }
 
   async text(): Promise<string> {
-    return this.content;
+    return typeof this.content === 'string' ? this.content : new TextDecoder().decode(this.content);
+  }
+
+  async arrayBuffer(): Promise<ArrayBuffer> {
+    return typeof this.content === 'string'
+      ? new TextEncoder().encode(this.content).buffer
+      : this.content;
   }
 }
 
@@ -159,6 +165,47 @@ describe('shared native fetch boundary', () => {
     expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(controller.signal.aborted).toBe(false);
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns bounded binary data intact without global stream support', async () => {
+    const bytes = Uint8Array.of(0x89, 0x00, 0xff);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 1));
+        controller.enqueue(bytes.subarray(1));
+        controller.close();
+      },
+    });
+    mockFetch.mockResolvedValueOnce(nativeResponse(body));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/',
+        responseType: 'arraybuffer',
+        maxResponseBytes: 3,
+      }),
+    ).resolves.toEqual({ data: bytes.buffer, status: 200, headers: {} });
+    expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it('rejects an oversized binary stream without waiting for the rest of the response', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(0x89, 0x00, 0xff));
+      },
+    });
+    mockFetch.mockResolvedValueOnce(nativeResponse(body, 200, { 'Content-Length': '2' }));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/',
+        responseType: 'arraybuffer',
+        maxResponseBytes: 2,
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_response', code: 'RESPONSE_TOO_LARGE' });
+    expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 
   it.each(['success', 'all'] as const)(

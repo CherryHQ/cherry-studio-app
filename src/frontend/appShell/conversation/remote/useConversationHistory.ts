@@ -1,5 +1,13 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { useMessageRenderWindow } from '@/frontend/hooks/chat/useMessageRenderWindow';
 import { getOlderLoadAction } from '@/frontend/hooks/chat/utils/messageHistoryWindowStrategy';
@@ -15,9 +23,11 @@ import type {
   MessageRef,
   RemoteConversationSession,
 } from './remoteContracts';
+import { isVersionExpiredError, MAX_VERSION_EXPIRED_RETRIES, waitWithAbort } from './revisionRetry';
 import { useConversationSnapshot } from './useConversation';
 
 const RETIRED = new ConversationReadError({ code: 'retired', retry: 'none' });
+const MAX_PAGING_VERSION_RECOVERIES = 2;
 
 /** The shared window view plus the installed revision the presenter reconciles against. */
 export type RemoteConversationHistoryView = ConversationHistoryView & {
@@ -72,6 +82,11 @@ export function useConversationHistory(
     [session, consumer, version, around, navigationKey, retryGeneration, retired],
   );
   const extentKey = JSON.stringify([session?.scope, session?.ref.sessionId, around, navigationKey]);
+  const recoveryKey = JSON.stringify([extentKey, version]);
+  const pagingRecoveryRef = useRef<{ key: string; count: number }>({ key: '', count: 0 });
+  useEffect(() => {
+    pagingRecoveryRef.current = { key: recoveryKey, count: 0 };
+  }, [recoveryKey]);
   const [retainedExtent, setRetainedExtent] = useState(() => ({
     key: extentKey,
     older: 0,
@@ -128,13 +143,33 @@ export function useConversationHistory(
   const displays = useMemo(() => messages.map((message) => message.display), [messages]);
   const renderWindow = useMessageRenderWindow(displays);
   const { hasNextPage, hasPreviousPage, isFetching, fetchNextPage, fetchPreviousPage } = query;
+  const loadPage = useCallback(
+    async (
+      direction: 'older' | 'newer',
+      fetchPage: typeof fetchNextPage | typeof fetchPreviousPage,
+    ) => {
+      const startKey = recoveryKey;
+      const outcome = await fetchPage({ cancelRefetch: false });
+      if (
+        outcome.isError &&
+        isVersionExpiredError(outcome.error) &&
+        pagingRecoveryRef.current.key === startKey &&
+        pagingRecoveryRef.current.count < MAX_PAGING_VERSION_RECOVERIES
+      ) {
+        pagingRecoveryRef.current.count += 1;
+        extent[direction] += 1;
+        setRetryGeneration((value) => value + 1);
+      }
+    },
+    [extent, recoveryKey],
+  );
   const loadOlder = useCallback(async () => {
     if (!around && getOlderLoadAction(renderWindow) === 'reveal') renderWindow.revealMore();
-    else if (hasNextPage && !isFetching) await fetchNextPage({ cancelRefetch: false });
-  }, [around, renderWindow, hasNextPage, isFetching, fetchNextPage]);
+    else if (hasNextPage && !isFetching) await loadPage('older', fetchNextPage);
+  }, [around, renderWindow, hasNextPage, isFetching, loadPage, fetchNextPage]);
   const loadNewer = useCallback(async () => {
-    if (hasPreviousPage && !isFetching) await fetchPreviousPage({ cancelRefetch: false });
-  }, [hasPreviousPage, isFetching, fetchPreviousPage]);
+    if (hasPreviousPage && !isFetching) await loadPage('newer', fetchPreviousPage);
+  }, [hasPreviousPage, isFetching, loadPage, fetchPreviousPage]);
   const visibleStartIndex =
     retired || around ? 0 : Math.max(0, messages.length - renderWindow.visibleMessages.length);
   let hiddenUserTurnCount = 0;
@@ -180,6 +215,7 @@ export function useConversationHistory(
     loadOlder,
     loadNewer,
     retry: async () => {
+      pagingRecoveryRef.current = { key: recoveryKey, count: 0 };
       setRetryGeneration((value) => value + 1);
     },
     ...(around ? { returnToLatest: () => setLatestKey(navigationKey) } : {}),
@@ -222,40 +258,57 @@ function createHistoryReader(
       const signal = AbortSignal.any([caller, lifetime.signal]);
       signal.throwIfAborted();
       if (!cursor) {
+        const openWindow = async () => {
+          if (around && session.history.openAround) {
+            const target = createConversationReferences(
+              session.scope,
+              session.ref.sessionId,
+            ).issue<MessageRef>('message', around);
+            return position
+              ? await session.history.openAround(target, signal, position)
+              : await session.history.openAround(target, signal);
+          }
+          return await session.history.openLatest(signal);
+        };
         let opened: HistoryWindow;
-        if (around && session.history.openAround) {
-          const target = createConversationReferences(
-            session.scope,
-            session.ref.sessionId,
-          ).issue<MessageRef>('message', around);
-          opened = position
-            ? await session.history.openAround(target, signal, position)
-            : await session.history.openAround(target, signal);
-        } else {
-          opened = await session.history.openLatest(signal);
-        }
-        if (signal.aborted) {
-          opened.dispose();
-          signal.throwIfAborted();
+        let page: HistoryPage;
+        for (let attempt = 0; ; attempt += 1) {
+          opened = await openWindow();
+          try {
+            signal.throwIfAborted();
+            // Rebuild the loaded depth with the new window's cursors, never the expired ones.
+            page = { ...opened.initial };
+            const items = [page.items];
+            for (const direction of ['older', 'newer'] as const) {
+              const requested = extent[direction];
+              let loaded = 0;
+              while (loaded < requested && page[direction]) {
+                const next = await opened.read(page[direction]!, signal);
+                signal.throwIfAborted();
+                if (direction === 'older') items.unshift(next.items);
+                else items.push(next.items);
+                page[direction] = next[direction];
+                loaded++;
+              }
+              extent[direction] = loaded;
+            }
+            page.items = items.flat();
+            break;
+          } catch (error) {
+            opened.dispose();
+            if (
+              attempt < MAX_VERSION_EXPIRED_RETRIES &&
+              !signal.aborted &&
+              isVersionExpiredError(error)
+            ) {
+              await waitWithAbort(Math.min(500, 100 * (attempt + 1)), signal);
+              continue;
+            }
+            throw error;
+          }
         }
         window?.dispose();
         window = opened;
-        // Rebuild the loaded depth with the new window's cursors, never the expired ones.
-        const page = { ...opened.initial };
-        const items = [page.items];
-        for (const direction of ['older', 'newer'] as const) {
-          const requested = extent[direction];
-          let loaded = 0;
-          while (loaded < requested && page[direction]) {
-            const next = await opened.read(page[direction]!, signal);
-            signal.throwIfAborted();
-            if (direction === 'older') items.unshift(next.items);
-            else items.push(next.items);
-            page[direction] = next[direction];
-            loaded++;
-          }
-        }
-        page.items = items.flat();
         remember(page);
         return { page, version };
       }

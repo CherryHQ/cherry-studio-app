@@ -1,4 +1,4 @@
-import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/components';
+import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/shell';
 import {
   useGlobalSearchParams,
   usePathname,

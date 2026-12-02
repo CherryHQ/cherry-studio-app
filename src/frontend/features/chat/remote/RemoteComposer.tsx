@@ -237,7 +237,7 @@ export function RemoteComposer({
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
-        dismissKeyboardOnSend
+        dismissKeyboardOnSend={false}
         onSend={async (input) => {
           if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
           const result = await action.execute({ parts: toAgentInputParts(input) });

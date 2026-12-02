@@ -101,6 +101,23 @@ config = withUniwindConfig(config, {
   dtsFile: './src/types/uniwind-types.d.ts',
 });
 
+const previousGetTransformOptions = config.transformer?.getTransformOptions;
+config.transformer = {
+  ...config.transformer,
+  getTransformOptions: async (entryPoints, options, getDependenciesOf) => {
+    const base = previousGetTransformOptions
+      ? await previousGetTransformOptions(entryPoints, options, getDependenciesOf)
+      : {};
+    return {
+      ...base,
+      transform: {
+        ...base?.transform,
+        inlineRequires: true,
+      },
+    };
+  },
+};
+
 // Cached transforms can reference generated worklet files from a different EAS build directory.
 if (process.env.EAS_BUILD === '1') {
   config.cacheStores = [];

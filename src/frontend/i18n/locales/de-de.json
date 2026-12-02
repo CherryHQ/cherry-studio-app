@@ -392,6 +392,7 @@
   "chat.builtinTool.code.runJs": "JavaScript ausführen",
   "chat.builtinTool.file.characters": "Zeichen",
   "chat.builtinTool.file.created": "Datei erstellt",
+  "chat.builtinTool.file.download": "Datei herunterladen",
   "chat.builtinTool.file.edit": "Datei bearbeiten",
   "chat.builtinTool.file.edited": "Datei bearbeitet",
   "chat.builtinTool.file.filename": "Datei",

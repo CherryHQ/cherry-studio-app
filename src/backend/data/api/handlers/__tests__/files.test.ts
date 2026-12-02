@@ -40,4 +40,36 @@ describe('file Data API handlers', () => {
     expect(() => handlers['/files/entries/:id'].GET({ params: { id: 'not-a-uuid' } })).toThrow();
     expect(entries.getById).toHaveBeenCalledTimes(1);
   });
+
+  it('validates save-to-library inputs and delegates promotion to FileLibraryService', async () => {
+    const folderId = '00000000-0000-7000-8000-000000000002';
+    const promoted = { id: entryId, folderId, name: 'photo.png' };
+    const library = { saveEntryToLibrary: jest.fn(async () => promoted) };
+    const handlers = createFileHandlers({} as never, {} as never, library as never);
+    const save = handlers['/files/entries/:id/save-to-library'].POST;
+    const signal = new AbortController().signal;
+
+    await expect(save({ params: { id: entryId }, body: { folderId }, signal })).resolves.toEqual(
+      promoted,
+    );
+    expect(library.saveEntryToLibrary).toHaveBeenCalledWith(entryId, folderId, signal);
+
+    await expect(
+      save({ params: { id: entryId }, body: { folderId: null }, signal }),
+    ).resolves.toEqual(promoted);
+    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, null, signal);
+
+    await expect(save({ params: { id: entryId }, body: {}, signal })).resolves.toEqual(promoted);
+    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, undefined, signal);
+
+    await expect(save({ params: { id: entryId }, signal } as never)).resolves.toEqual(promoted);
+    expect(library.saveEntryToLibrary).toHaveBeenLastCalledWith(entryId, undefined, signal);
+
+    expect(() => save({ params: { id: 'bad-id' }, body: {} } as never)).toThrow();
+    expect(() =>
+      save({ params: { id: entryId }, body: { folderId: 'bad-folder' } } as never),
+    ).toThrow();
+    expect(() => save({ params: { id: entryId }, body: { extra: true } } as never)).toThrow();
+    expect(library.saveEntryToLibrary).toHaveBeenCalledTimes(4);
+  });
 });

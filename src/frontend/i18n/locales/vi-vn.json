@@ -390,6 +390,7 @@
   "chat.builtinTool.code.runJs": "Chạy JavaScript",
   "chat.builtinTool.file.characters": "Ký tự",
   "chat.builtinTool.file.created": "Tệp đã được tạo",
+  "chat.builtinTool.file.download": "Tải tệp xuống",
   "chat.builtinTool.file.edit": "Chỉnh sửa tập tin",
   "chat.builtinTool.file.edited": "Tập tin đã được chỉnh sửa",
   "chat.builtinTool.file.filename": "Tập tin",

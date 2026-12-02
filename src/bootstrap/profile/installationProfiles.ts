@@ -10,11 +10,19 @@ import { INHERITABLE_PREFERENCE_KEYS } from '@/shared/data/preference';
 import { setDiagnosticProfile } from '../runtime/diagnosticContext';
 
 let registry: ProfileRegistry | undefined;
+let profileStore: ReturnType<typeof createMMKV> | undefined;
+
+function getProfileStore(): ReturnType<typeof createMMKV> {
+  if (!profileStore) {
+    profileStore = createMMKV({ id: 'cherry-installation-profiles' });
+  }
+  return profileStore;
+}
 
 /** Installation-owned; outlives every profile and runtime reload. */
 export function installationProfiles(): ProfileRegistry {
   if (!registry) {
-    const store = createMMKV({ id: 'cherry-installation-profiles' });
+    const store = getProfileStore();
     registry = new ProfileRegistry(
       { read: () => store.getString('registry'), write: (value) => store.set('registry', value) },
       randomUUID,
@@ -35,7 +43,7 @@ export function installationProfiles(): ProfileRegistry {
 /** Runs from the entry point before any profile-owned store opens. */
 export function selectActiveProfile(): void {
   const profile = installationProfiles().getActive();
-  const store = createMMKV({ id: 'cherry-installation-profiles' });
+  const store = getProfileStore();
   if (store.getString('cache-owner') !== profile.id) {
     // An absent owner also clears caches left by an older installation. Publish ownership only
     // after cleanup succeeds; a failure must retry before the next profile can read old content.

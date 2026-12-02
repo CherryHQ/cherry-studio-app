@@ -19,6 +19,7 @@ export type ReadCacheEntry = {
   sessionId: string;
   grantId: string;
   generation: number;
+  epochGeneration: number;
   invalidated: boolean;
   active: number;
   touched: number;
@@ -49,6 +50,7 @@ export class RemoteSessionReadCache {
         grantId,
         sessionId,
         generation: 0,
+        epochGeneration: 0,
         invalidated: false,
         active: 0,
         touched: this.now(),
@@ -118,6 +120,7 @@ export class RemoteSessionReadCache {
   setEpoch(entry: ReadCacheEntry, epoch: string) {
     if (entry.epoch !== undefined && entry.epoch !== epoch) {
       entry.generation++;
+      entry.epochGeneration++;
       entry.historyVersion = undefined;
       for (const [key, value] of entry.values) {
         if (key === 'window' || key.startsWith('["parts"')) {

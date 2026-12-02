@@ -1,6 +1,6 @@
 # Splash Screen And Startup Readiness
 
-> Updated: 2026-11-27
+> Updated: 2026-12-01
 >
 > Dependency baseline updated 2026-09-11: Expo `57.0.21`, `expo-splash-screen` `57.0.8`, iOS 17.0+, Android API 26+
 
@@ -40,8 +40,8 @@ coordinator records a warning (`startup.content.timeout`) and dismisses the nati
 
 ## Initial Content Signal
 
-`StartupRouteReadyReporter` waits for the active navigation root to lay out, then waits two animation
-frames before reporting content ready. Route data such as Agents, Sessions, transcript history, and
+`StartupRouteReadyReporter` waits for the active navigation root to lay out, then waits one animation
+frame before reporting content ready. Route data such as Agents, Sessions, transcript history, and
 providers loads independently and cannot extend the startup gate. The three-second coordinator
 timeout remains a fallback for navigation trees that never report layout.
 

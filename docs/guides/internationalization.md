@@ -36,7 +36,7 @@ and Turkish.
 English (`en-us.json`) is the canonical source; Chinese provides semantic context. Catalogs are
 flat, sorted JSON objects. The whole dotted key is literal: i18next uses `keySeparator: false`.
 The resource registry uses lazy static `require` loaders so all languages work offline in Metro
-while loading only the active and fallback locales at startup.
+while loading only the active locale at startup (falling back to the default locale on demand).
 
 The initial additional locales combine matching existing desktop translations with Google
 Translate drafts and targeted terminology/plural corrections. Traditional Chinese also uses

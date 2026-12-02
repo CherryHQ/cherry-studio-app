@@ -119,6 +119,7 @@ beforeEach(async () => {
   } as notifications.NotificationPermissionsStatus);
   runtime = new AndroidBackgroundActivityRuntime(environment);
   await runtime._doInit();
+  await runtime._doAllReady();
 });
 
 afterEach(async () => {
@@ -127,7 +128,26 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-test('retires cancelled startup registrations without stopping or clearing a replacement', async () => {
+test('defers native listener registration and notification sweep from initialization to all-ready', async () => {
+  await runtime._doStop();
+  jest.clearAllMocks();
+  const coldRuntime = new AndroidBackgroundActivityRuntime(environment);
+  try {
+    await coldRuntime._doInit();
+    expect(native.on).not.toHaveBeenCalled();
+    expect(AppState.addEventListener).not.toHaveBeenCalled();
+    expect(mockTaskNative.clearBackgroundTaskNotifications).not.toHaveBeenCalled();
+
+    await coldRuntime._doAllReady();
+    expect(native.on).toHaveBeenCalledTimes(2);
+    expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
+    expect(mockTaskNative.clearBackgroundTaskNotifications).toHaveBeenCalledTimes(1);
+  } finally {
+    await coldRuntime._doStop();
+  }
+});
+
+test('retires cancelled all-ready registrations without stopping or clearing a replacement', async () => {
   await runtime._doStop();
   runtime = new AndroidBackgroundActivityRuntime(environment);
   let finishSweep!: () => void;
@@ -141,29 +161,31 @@ test('retires cancelled startup registrations without stopping or clearing a rep
       finishSweep = resolve;
     });
   });
-  const controller = new AbortController();
-  const initializing = runtime._doInit(controller.signal);
+  await runtime._doInit();
+  const allReady = runtime._doAllReady();
   await sweeping;
-  controller.abort(new Error('Host replaced'));
+  const stopping = runtime._doStop();
   expect(listeners.size).toBe(0);
   expect(serviceStoppedListeners.size).toBe(0);
 
   const replacement = new AndroidBackgroundActivityRuntime(environment);
   try {
     await replacement._doInit();
+    await replacement._doAllReady();
     replacement.acquire('replacement');
     await flush();
     expect(running).toBe(true);
     const stopCalls = native.stop.mock.calls.length;
     finishSweep();
-    await expect(initializing).rejects.toThrow('Host replaced');
-    await runtime._doStop();
+    await allReady;
+    await stopping;
 
     expect(native.stop).toHaveBeenCalledTimes(stopCalls);
     expect(running).toBe(true);
   } finally {
     finishSweep();
-    await initializing.catch(() => {});
+    await allReady.catch(() => {});
+    await stopping.catch(() => {});
     await replacement._doStop();
   }
 });

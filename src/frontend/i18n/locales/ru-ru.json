@@ -396,6 +396,7 @@
   "chat.builtinTool.code.runJs": "Выполнить JavaScript",
   "chat.builtinTool.file.characters": "Символы",
   "chat.builtinTool.file.created": "Файл создан",
+  "chat.builtinTool.file.download": "Скачать файл",
   "chat.builtinTool.file.edit": "Редактировать файл",
   "chat.builtinTool.file.edited": "Файл отредактирован",
   "chat.builtinTool.file.filename": "Файл",

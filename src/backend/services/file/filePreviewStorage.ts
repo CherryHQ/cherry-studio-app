@@ -41,8 +41,8 @@ export async function createInternalEntryWithPreview(
     const { previewUri, uri } = await resolveFilePreviewUris(entry);
     signal?.throwIfAborted();
     if (
-      input.source === 'base64' &&
-      input.provenance === 'generated' &&
+      ((input.source === 'base64' && input.provenance === 'generated') ||
+        (input.source === 'bytes' && entry.mediaType.startsWith('image/'))) &&
       (!previewUri || previewUri === uri)
     ) {
       // A thumbnail failure is harmless only if the renderer can display the original.
