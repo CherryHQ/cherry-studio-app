@@ -463,6 +463,7 @@
   "chat.errorPart.detail.model": "Μοντέλο",
   "chat.errorPart.detail.name": "Τύπος σφάλματος",
   "chat.errorPart.detail.provider": "Πάροχος",
+  "chat.errorPart.detail.providerCode": "Κωδικός σφάλματος παρόχου",
   "chat.errorPart.detail.reason": "αιτία",
   "chat.errorPart.detail.responseBody": "Απάντηση παρόχου",
   "chat.errorPart.detail.source": "Πηγή",

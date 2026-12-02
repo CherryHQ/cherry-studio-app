@@ -265,10 +265,10 @@ describe('ErrorPart', () => {
     expect(renderer.root.findAllByType('MessagePartDetail')).toHaveLength(0);
   });
 
-  test('displays provider error facts and copies the entire provider response', async () => {
+  test('displays the upstream code alongside the source type and copies the response', async () => {
     // Synthetic 503 response fixture with a structured parameter path.
     const responseBody =
-      '{"error":{"err_code":-10003,"param":"thinking.display","message":"Parameter error."}}';
+      '{"error":{"type":"api_error","err_code":-10003,"param":"thinking.display","message":"Parameter error."}}';
     const renderer = render(
       <ErrorPart
         part={errorPart({
@@ -276,7 +276,7 @@ describe('ErrorPart', () => {
           message: 'Parameter error.',
           reasonCode: 'provider_unavailable',
           retryable: true,
-          source: { layer: 'provider', code: 'provider_error' },
+          source: { layer: 'provider', code: 'api_error' },
           context: { statusCode: 503, responseBody },
         })}
       />,
@@ -285,7 +285,8 @@ describe('ErrorPart', () => {
     act(() => renderer.root.findByType('MessagePartError').props.onPress());
     const detail = renderer.root.findByType('MessagePartDetail');
     expect(detail.findByType('MessagePartValueSection').props.value).toMatchObject({
-      'chat.errorPart.detail.source': 'provider · -10003',
+      'chat.errorPart.detail.source': 'provider · api_error',
+      'chat.errorPart.detail.providerCode': '-10003',
       'chat.errorPart.detail.status': 503,
     });
     const copy = detail.findByProps({

@@ -157,11 +157,21 @@ describe('Pi provider stream errors', () => {
         message: 'Parameter error. Please check your request parameters.',
       },
       providerCode: '-10003',
+      sourceCode: 'provider_error',
     },
-    { error: { param: 'model', message: 'Upstream unavailable' }, providerCode: undefined },
+    {
+      error: { type: 'api_error', err_code: -10003, message: 'Parameter error.' },
+      providerCode: '-10003',
+      sourceCode: 'api_error',
+    },
+    {
+      error: { param: 'model', message: 'Upstream unavailable' },
+      providerCode: undefined,
+      sourceCode: 'provider_error',
+    },
   ])(
     'keeps the Anthropic HTTP 503 body and classification for $error',
-    async ({ error, providerCode }) => {
+    async ({ error, providerCode, sourceCode }) => {
       const body = JSON.stringify({ error });
       const result = await streamSimpleAnthropic(
         model('anthropic-messages') as Model<'anthropic-messages'>,
@@ -179,7 +189,7 @@ describe('Pi provider stream errors', () => {
 
       const terminalError = readPiTerminalError(result);
       expect(terminalError?.context?.responseBody).toBe(body);
-      expect(terminalError?.code).toBe('provider_error');
+      expect(terminalError?.code).toBe(sourceCode);
       const attributes = piModelTerminalErrorAttributes(result);
       expect(attributes).toMatchObject({
         'http.status_code': 503,

@@ -466,6 +466,7 @@
   "chat.errorPart.detail.model": "Model",
   "chat.errorPart.detail.name": "Tip de eroare",
   "chat.errorPart.detail.provider": "Furnizor",
+  "chat.errorPart.detail.providerCode": "Codul de eroare al furnizorului",
   "chat.errorPart.detail.reason": "Motiv",
   "chat.errorPart.detail.responseBody": "Răspunsul furnizorului",
   "chat.errorPart.detail.source": "Sursă",

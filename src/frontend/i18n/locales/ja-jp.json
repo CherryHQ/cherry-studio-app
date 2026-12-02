@@ -460,6 +460,7 @@
   "chat.errorPart.detail.model": "モデル",
   "chat.errorPart.detail.name": "エラーの種類",
   "chat.errorPart.detail.provider": "プロバイダー",
+  "chat.errorPart.detail.providerCode": "プロバイダーのエラーコード",
   "chat.errorPart.detail.reason": "原因",
   "chat.errorPart.detail.responseBody": "プロバイダーの応答",
   "chat.errorPart.detail.source": "ソース",

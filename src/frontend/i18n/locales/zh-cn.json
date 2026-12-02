@@ -460,6 +460,7 @@
   "chat.errorPart.detail.model": "模型",
   "chat.errorPart.detail.name": "错误类型",
   "chat.errorPart.detail.provider": "服务商",
+  "chat.errorPart.detail.providerCode": "服务商错误码",
   "chat.errorPart.detail.reason": "原因",
   "chat.errorPart.detail.responseBody": "服务商响应",
   "chat.errorPart.detail.source": "来源",

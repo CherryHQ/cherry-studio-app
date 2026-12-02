@@ -463,6 +463,7 @@
   "chat.errorPart.detail.model": "Model",
   "chat.errorPart.detail.name": "Hata türü",
   "chat.errorPart.detail.provider": "Sağlayıcı",
+  "chat.errorPart.detail.providerCode": "Sağlayıcı hata kodu",
   "chat.errorPart.detail.reason": "Neden",
   "chat.errorPart.detail.responseBody": "Sağlayıcı yanıtı",
   "chat.errorPart.detail.source": "Kaynak",
