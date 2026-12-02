@@ -1,10 +1,11 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { BlurTargetView, BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import { useUniwind } from 'uniwind';
+import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -40,6 +41,9 @@ export function ShareSheet({
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const surface = useThemeColor(theme === 'dark' ? 'popover' : 'background');
+  const { backgroundColor: clearSurface } = useResolveClassNames(
+    theme === 'dark' ? 'bg-popover/0' : 'bg-background/0',
+  );
   const blurTarget = useRef<ViewInstance>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
   const bottomInset = formatControls ? Math.max(MIN_PREVIEW_BOTTOM_INSET, controlsHeight + 24) : 0;
@@ -105,14 +109,10 @@ export function ShareSheet({
                   }}
                 />
               ))}
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  {
-                    opacity: 0.35,
-                    experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${surface} 72%)`,
-                  },
-                ]}
+              <LinearGradient
+                colors={[clearSurface ?? 'transparent', surface, surface]}
+                locations={[0, 0.72, 1]}
+                style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
               />
             </View>
             <View
