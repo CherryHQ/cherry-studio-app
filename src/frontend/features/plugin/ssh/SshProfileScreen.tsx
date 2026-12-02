@@ -79,7 +79,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [replaceCredential, setReplaceCredential] = useState(!profile);
-  const [pickAgent, setPickAgent] = useState(false);
+  const [agentPickerState, setAgentPickerState] = useState<'open' | 'closing'>();
   const [hostProbe, setHostProbe] = useState<SshHostProbe | null>(null);
   const readPermissionLabel = t('ssh.permissions.read');
   const writePermissionLabel = t('ssh.permissions.writeAndExecute');
@@ -232,7 +232,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       id: 'use-with-ai',
                       label: t('ssh.useWithAi'),
                       disabled: !canConnect,
-                      onPress: () => setPickAgent(true),
+                      onPress: () => setAgentPickerState('open'),
                     },
                     { id: 'remove', label: t('common.remove'), destructive: true, onPress: remove },
                   ],
@@ -463,10 +463,14 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             }}
           />
         ) : null}
-        {pickAgent && profile ? (
+        {agentPickerState && profile ? (
           <SshAgentPicker
             profile={profile}
-            onClose={() => setPickAgent(false)}
+            open={agentPickerState === 'open'}
+            onClose={() => setAgentPickerState('closing')}
+            onClosed={() =>
+              setAgentPickerState((current) => (current === 'closing' ? undefined : current))
+            }
             onSelect={(agentId) => void openWithAi(agentId)}
           />
         ) : null}

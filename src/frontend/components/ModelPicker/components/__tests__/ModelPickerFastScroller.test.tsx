@@ -74,7 +74,9 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { ScrollView, View },
-    FadeOut: { duration: () => ({ reduceMotion: () => undefined }) },
+    Easing: { bezier: jest.fn(), linear: jest.fn() },
+    FadeIn: { duration: (ms: number) => ({ reduceMotion: (mode: string) => ['in', ms, mode] }) },
+    FadeOut: { duration: (ms: number) => ({ reduceMotion: (mode: string) => ['out', ms, mode] }) },
     ReduceMotion: { System: 'system' },
     useSharedValue: (initial: unknown) => {
       const ref = useRef(initial);
@@ -144,6 +146,21 @@ describe('ModelPickerFastScroller interactions', () => {
     finishTap();
     expect(onNavigate).toHaveBeenCalledWith(1);
     expect(preview()).toHaveLength(0);
+  });
+
+  test('centers the first preview before measurement and reuses the measured height on the next press', () => {
+    beginTap(80);
+    const firstPreview = preview()[0]!;
+    expect(firstPreview.props.entering).toEqual(['in', 120, 'system']);
+    expect(firstPreview.props.exiting).toEqual(['out', 120, 'system']);
+    expect(firstPreview.props.style.top).toBe(7);
+    act(() => firstPreview.props.onLayout({ nativeEvent: { layout: { height: 146 } } }));
+    expect(preview()[0]!.props.style.top).toBe(7);
+
+    act(() => firstPreview.props.onLayout({ nativeEvent: { layout: { height: 150 } } }));
+    finishTap(false);
+    beginTap(80);
+    expect(preview()[0]!.props.style.top).toBe(5);
   });
 
   test('uses the current native scroll offset to resolve the pressed provider', () => {

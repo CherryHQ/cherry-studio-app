@@ -8,7 +8,7 @@ const sizes = ['medium', 'full'] as const;
 export function ModelPickerSheet({
   open,
   title,
-  onClose,
+  onClose: requestClose,
   onReset,
   headerAction,
   footer,
@@ -30,11 +30,12 @@ export function ModelPickerSheet({
     setSize('medium');
     onReset();
   }, [onReset]);
-  const close = useCallback(() => {
+  const handleInteractiveClose = useCallback(() => {
+    // Interactive dismissal has already settled. Controlled closes wait for onClosed.
     reset();
     setMounted(false);
-    onClose();
-  }, [reset, onClose]);
+    requestClose();
+  }, [requestClose, reset]);
   if (!mounted) return null;
   return (
     <BottomSheet
@@ -42,10 +43,12 @@ export function ModelPickerSheet({
       bodyInset="none"
       footer={footer}
       headerAction={headerAction}
-      onClose={close}
+      onClose={handleInteractiveClose}
       onClosed={() => {
-        reset();
-        if (!open) setMounted(false);
+        if (!open) {
+          reset();
+          setMounted(false);
+        }
       }}
       onSizeChange={setSize}
       open={open}
@@ -55,7 +58,7 @@ export function ModelPickerSheet({
       testID="model-picker"
       title={title}
     >
-      {children({ expand, close })}
+      {children({ expand, close: requestClose })}
     </BottomSheet>
   );
 }

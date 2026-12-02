@@ -1,3 +1,4 @@
+import { duration } from '@cherrystudio/ui/motion';
 import * as Haptics from 'expo-haptics';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  FadeIn,
   FadeOut,
   ReduceMotion,
   useAnimatedScrollHandler,
@@ -31,9 +33,12 @@ const RAIL_INSET = 8;
 const NAVIGATION_ITEM_HEIGHT = 48;
 const MAXIMUM_PROVIDER_ICON_SIZE = 20;
 const LONG_PRESS_DURATION_MS = 500;
+// The preview's 144-point minimum content height plus its border.
+const ESTIMATED_PREVIEW_HEIGHT = 146;
 const accessibilityActions = [{ name: 'increment' }, { name: 'decrement' }] as const;
-// Press feedback appears immediately; only release fades, with a reduced-motion fallback.
-const providerPreviewExit = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+// Fade on press and release while provider changes during a hold keep the same bubble.
+const providerPreviewEnter = FadeIn.duration(duration.instant).reduceMotion(ReduceMotion.System);
+const providerPreviewExit = FadeOut.duration(duration.instant).reduceMotion(ReduceMotion.System);
 
 export const MODEL_PICKER_FAST_SCROLLER_WIDTH = 48;
 
@@ -62,7 +67,7 @@ export function ModelPickerFastScroller({
   const previewAnchorIndex = useSharedValue(-1);
   const [measuredRailHeight, setMeasuredRailHeight] = useState(0);
   const [pressPreview, setPressPreview] = useState<{ index: number; centerY: number } | null>(null);
-  const [previewHeight, setPreviewHeight] = useState(0);
+  const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
   const contentHeight = anchors.length * NAVIGATION_ITEM_HEIGHT + RAIL_INSET * 2;
   const highlightedIndex = pressPreview?.index ?? activeIndex;
   const activeAnchor = anchors[highlightedIndex] ?? anchors[0];
@@ -330,6 +335,7 @@ export function ModelPickerFastScroller({
           <Animated.View
             accessibilityElementsHidden
             className="absolute right-16"
+            entering={providerPreviewEnter}
             exiting={providerPreviewExit}
             importantForAccessibility="no-hide-descendants"
             onLayout={handlePreviewLayout}
