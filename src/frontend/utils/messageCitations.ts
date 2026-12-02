@@ -46,6 +46,36 @@ export type ResolvedMessageCitations = {
   textByPartIndex: ReadonlyMap<number, ResolvedCitationText>;
 };
 
+const CITATION_ID = '[A-Za-z0-9_-]+';
+const WEB_CITATION_ID = '[0-9A-Fa-f]{8}-[1-9][0-9]*';
+const CITATION_LIST_SEPARATOR = String.raw`[\t\p{Zs},;]+`;
+const SELECTION_PADDING = String.raw`[\t\p{Zs}]*`;
+const SELECTION_END = `(?=${SELECTION_PADDING}$)`;
+
+function citationList(id: string) {
+  const item = `(?:cite:)?${id}`;
+  return `${item}(?:${CITATION_LIST_SEPARATOR}${item})*`;
+}
+
+const INTERNAL_CITATION_TOKEN = new RegExp(
+  [
+    String.raw`\[cite:${citationList(CITATION_ID)}\]`,
+    String.raw`^${SELECTION_PADDING}cite:${citationList(WEB_CITATION_ID)}(?:\]|${SELECTION_END})`,
+    String.raw`\[cite:(?:${citationList(WEB_CITATION_ID)}|${CITATION_ID})?${SELECTION_END}`,
+    String.raw`(?:\uE200|^${SELECTION_PADDING})cite\uE202${CITATION_ID}(?:\uE202${CITATION_ID})*(?:\uE201|${SELECTION_END})`,
+  ].join('|'),
+  'gu',
+);
+
+/** Remove internal citation tokens from a plain-text quote selection. */
+export function stripInternalCitationTokens(text: string): string {
+  const edits = Array.from(text.matchAll(INTERNAL_CITATION_TOKEN), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  return edits.length ? replaceInlineTextRanges(text, edits) : text;
+}
+
 /** Resolve only confirmed sources; native numbering is local to this message. */
 export function resolveMessageCitations(
   parts: readonly CherryMessagePart[],

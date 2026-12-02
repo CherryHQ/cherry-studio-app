@@ -13,6 +13,7 @@ import { useComposerEvents, useComposerMeta } from '@/frontend/components/Compos
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { MessageSelectionActionProvider } from '@/frontend/components/Message';
 import { useNextFrame } from '@/frontend/hooks/useNextFrame';
+import { stripInternalCitationTokens } from '@/frontend/utils/messageCitations';
 import type { MessageQuote, QuoteFields } from '@/shared/contracts/agent';
 
 import {
@@ -71,8 +72,10 @@ export function ChatQuoteProvider({
   );
   const quoteSelection = useCallback(
     ({ messageId, text }: { messageId: string; text: string }) => {
-      if (quoteState.get().isBusy || !text.trim()) return;
-      const quote: MessageQuote = { id: uuidv7(), sourceMessageId: messageId, text };
+      if (quoteState.get().isBusy) return;
+      const cleanedText = stripInternalCitationTokens(text);
+      if (!cleanedText.trim()) return;
+      const quote: MessageQuote = { id: uuidv7(), sourceMessageId: messageId, text: cleanedText };
       update({
         fields: {
           quotes: [...(quoteState.get().fields.quotes ?? []), quote],
@@ -84,7 +87,7 @@ export function ChatQuoteProvider({
       scheduleFocusFrame(() => {
         if (!quoteState.get().isBusy) {
           inputRef.current?.focus();
-          inputRef.current?.insertLink(createQuoteMentionLabel(text), `quote://${quote.id}`);
+          inputRef.current?.insertLink(createQuoteMentionLabel(quote.text), `quote://${quote.id}`);
           inputRef.current?.insertText(' ');
         }
       });
