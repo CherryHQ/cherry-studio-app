@@ -1,6 +1,7 @@
 import {
   connectionMethods,
   pairingMethods,
+  p2pMethods,
   remoteAuthorizationSchema,
   remoteFailureSchema,
   remoteLimits,
@@ -40,6 +41,7 @@ type SendBudget = { readonly limit: number; readonly times: number[] };
 export const desktopMethods = {
   ...connectionMethods(remoteAuthorizationSchema),
   ...pairingMethods(remoteAuthorizationSchema),
+  ...p2pMethods,
   ...configurationMethods,
   ...agentMethods,
 };
@@ -86,6 +88,7 @@ export class DesktopSession {
   agentSessionModelSelection?: boolean;
   agentMessageSummariesVersion?: number;
   connectionEndpointsVersion?: number;
+  connectionP2PVersion?: number;
   static async connect(options: DesktopSessionOptions): Promise<DesktopSession> {
     let session: DesktopSession | undefined;
     try {
@@ -112,6 +115,7 @@ export class DesktopSession {
       session.agentAttachmentSelections = hello.agentAttachmentSelections;
       session.agentMessageSummariesVersion = hello.agentMessageSummariesVersion;
       session.connectionEndpointsVersion = hello.connectionEndpointsVersion;
+      session.connectionP2PVersion = hello.connectionP2PVersion;
       options.signal.throwIfAborted();
       return session;
     } catch (error) {

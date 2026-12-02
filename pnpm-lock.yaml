@@ -106,6 +106,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@cherrystudio/relay-protocol': file:vendor/remote-access/relay-protocol.tgz
+  '@cherrystudio/remote-protocol': file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz
   '@siteed/sherpa-onnx.rn>@expo/config-plugins': 58.0.11
   '@cherrystudio/web-search>zod': 4.6.6
   '@storybook/react': 10.6.9
@@ -267,12 +269,15 @@ importers:
       '@cherrystudio/provider-registry':
         specifier: 0.9.0
         version: 0.9.0(zod@4.6.6)
+      '@cherrystudio/relay-client':
+        specifier: file:vendor/remote-access/relay-client.tgz
+        version: file:vendor/remote-access/relay-client.tgz
       '@cherrystudio/remote-protocol':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.6)
+        specifier: file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz
+        version: file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.2.8
-        version: 0.2.8(zod@4.6.6)
+        specifier: file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz
+        version: file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -612,6 +617,9 @@ importers:
       react-native-web:
         specifier: ~0.21.4
         version: 0.21.4(encoding@0.1.13)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      react-native-webrtc:
+        specifier: 155.0.1
+        version: 155.0.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(supports-color@8.1.1)
       react-native-webview:
         specifier: 14.0.1
         version: 14.0.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1898,13 +1906,23 @@ packages:
     peerDependencies:
       zod: ^4.4.3
 
-  '@cherrystudio/remote-protocol@0.10.0':
-    resolution: {integrity: sha512-SbMhjC8Oj/hqTglk+fdOHNUTtB65YOmIblbneFVIf197wPUsP+gynAKl4FxkDxZdB83mGriqnVBe5TaPq9HGNQ==}
+  '@cherrystudio/relay-client@file:vendor/remote-access/relay-client.tgz':
+    resolution: {integrity: sha512-H09/EoDQ6sfWi8lG98LS33S5D30F1XeYPppCmmMKXgSHd9LlwiuJ+VV0Pz0Y35q8czb4IG73vJiujH9feOadgA==, tarball: file:vendor/remote-access/relay-client.tgz}
+    version: 0.0.0
+
+  '@cherrystudio/relay-protocol@file:vendor/remote-access/relay-protocol.tgz':
+    resolution: {integrity: sha512-mAiCo22Q+25K5v4EaQnGf6+BDLqHG+XXtVxEA7CwO9vmDAuLZ9l2X7Pl8UeK/rER2MzKsm5qzEvAhQPb2mGxcw==, tarball: file:vendor/remote-access/relay-protocol.tgz}
+    version: 0.0.0
+
+  '@cherrystudio/remote-protocol@file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz':
+    resolution: {integrity: sha512-RV6XAhzMoI8X6S+FFzE3ls3nSGtN1aJn+6BGzOJG0alJugkF5G2a3pr4CIENWJPEbk6fHdsHJPiJ800Qi2NUPw==, tarball: file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz}
+    version: 0.12.0
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-transport@0.2.8':
-    resolution: {integrity: sha512-NqTXdYUHc1lgedsFDOCQqWDND35UVCcE2lylCdoLL3FirIdR6SBxXdrar5/7lZ/TqpeUUpPU1FmurjsydoghbA==}
+  '@cherrystudio/remote-transport@file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz':
+    resolution: {integrity: sha512-B6MT7d+crKGCrw2dI9viEU4aijCn2G5djqYsVq4q4GCS3J4HbteAx5oBMZEEZjO3LoJHsnoXFFJQYQOECApntQ==, tarball: file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz}
+    version: 0.2.9
 
   '@cherrystudio/web-search@0.9.0':
     resolution: {integrity: sha512-iP0M5d7/c34dja11BBNotdrEzN6/POFrxgn6HSesYYqOYiajCSG8sCp7nls2XQ9qj1POzq6zxNEgOFOIMgi8Tg==}
@@ -6759,6 +6777,15 @@ packages:
       supports-color:
         optional: true
 
+  debug@4.3.4:
+    resolution: {integrity: sha512-PRWFHuSU3eDtQJPvnNY7Jcket1j0t5OuOsFzPPzsekD52Zl8qUfFIPEiswXqIvHWGVHOgX+7G/vCNNhehwxfkQ==}
+    engines: {node: '>=6.0'}
+    peerDependencies:
+      supports-color: '*'
+    peerDependenciesMeta:
+      supports-color:
+        optional: true
+
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
     engines: {node: '>=6.0'}
@@ -9564,6 +9591,9 @@ packages:
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
 
+  ms@2.1.2:
+    resolution: {integrity: sha512-sGkPx+VjMtmA6MX27oA4FBFELFCZZ4S4XqeGOXCv68tT+jb3vk/RyaKWP0PTKyWtmLSM0b+adUTEvbs1PEaH2w==}
+
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
@@ -10457,6 +10487,11 @@ packages:
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
+
+  react-native-webrtc@155.0.1:
+    resolution: {integrity: sha512-xQ71L3l1yE9o7H0VWupktdib08OXt5hnGspQYTSW1S3sYqXQHkYx8ZY9HNjw8o1FfBZuoFJ/ypGTUzky6YHnsQ==}
+    peerDependencies:
+      react-native: '>=0.60.0'
 
   react-native-webview@14.0.1:
     resolution: {integrity: sha512-lBUuvFk459Mo+5vUNqwzGvn+I8rDJE6zvOulG2hWWudeEOJfWTsQwOfuYnRu+27djUIXrESFfC+EQE3PGu+FWA==}
@@ -12978,14 +13013,22 @@ snapshots:
       semver: 7.8.5
       zod: 4.6.6
 
-  '@cherrystudio/remote-protocol@0.10.0(zod@4.6.6)':
+  '@cherrystudio/relay-client@file:vendor/remote-access/relay-client.tgz':
+    dependencies:
+      '@cherrystudio/relay-protocol': file:vendor/remote-access/relay-protocol.tgz
+      '@libp2p/interface': 3.3.0
+      '@libp2p/utils': 7.4.1
+
+  '@cherrystudio/relay-protocol@file:vendor/remote-access/relay-protocol.tgz': {}
+
+  '@cherrystudio/remote-protocol@file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-transport@0.2.8(zod@4.6.6)':
+  '@cherrystudio/remote-transport@file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz(zod@4.6.6)':
     dependencies:
-      '@cherrystudio/remote-protocol': 0.10.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2
@@ -18067,6 +18110,12 @@ snapshots:
     optionalDependencies:
       supports-color: 8.1.1
 
+  debug@4.3.4(supports-color@8.1.1):
+    dependencies:
+      ms: 2.1.2
+    optionalDependencies:
+      supports-color: 8.1.1
+
   debug@4.4.3(supports-color@8.1.1):
     dependencies:
       ms: 2.1.3
@@ -21493,6 +21542,8 @@ snapshots:
 
   ms@2.0.0: {}
 
+  ms@2.1.2: {}
+
   ms@2.1.3: {}
 
   ms@4.0.0-nightly.202508271359: {}
@@ -22413,6 +22464,14 @@ snapshots:
       styleq: 0.1.3
     transitivePeerDependencies:
       - encoding
+
+  react-native-webrtc@155.0.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(supports-color@8.1.1):
+    dependencies:
+      base64-js: 1.5.1
+      debug: 4.3.4(supports-color@8.1.1)
+      react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
+    transitivePeerDependencies:
+      - supports-color
 
   react-native-webview@14.0.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
