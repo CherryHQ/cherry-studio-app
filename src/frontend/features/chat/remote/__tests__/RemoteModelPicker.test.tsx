@@ -17,6 +17,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachments: () => null,
   useComposerState: () => ({ draft: '', attachments: [] }),
   useComposerActions: () => ({}),
+  useComposerEvents: () => undefined,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
 jest.mock('../../components/ChatInput', () => ({
@@ -24,9 +25,14 @@ jest.mock('../../components/ChatInput', () => ({
   ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
-jest.mock('../useRemoteDraftPersistence', () => ({ useRemoteDraftPersistence: () => {} }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
-jest.mock('@/frontend/appShell/conversation/remote', () => ({ useRemoteModels: jest.fn() }));
+jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined }));
+jest.mock('@/frontend/appShell/conversation/remote', () => ({
+  useRemoteModels: jest.fn(),
+  useRemoteDraftAttachmentRecovery: () => undefined,
+  useRemoteDraftPersistence: () => undefined,
+  useRemoteDraftPromotion: () => undefined,
+}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ...jest.requireActual('@/frontend/components/ModelPicker/components/ModelPickerSheet'),
   ...jest.requireActual('@/frontend/components/ModelPicker/utils/modelPickerListItems'),
