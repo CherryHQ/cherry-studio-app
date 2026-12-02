@@ -43,6 +43,10 @@ let mockSessionIsLoading: boolean;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
 
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),

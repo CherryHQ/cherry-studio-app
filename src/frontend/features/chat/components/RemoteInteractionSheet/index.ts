@@ -1,1 +1,2 @@
-export { RemoteInteractionRequest } from './RemoteInteractionRequest';
+export { remoteInteractionActionLabel } from './remoteInteractionActionLabel';
+export { type FormSubmission, useRemoteInteractionForm } from './useRemoteInteractionForm';

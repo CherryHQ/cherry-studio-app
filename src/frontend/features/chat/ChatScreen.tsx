@@ -23,7 +23,6 @@ import {
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
-  ComposerDock,
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
@@ -55,6 +54,7 @@ import {
   type ChatTurnNavigator,
   ChatWorkspace,
 } from './components/ChatWorkspace';
+import { ConversationInteractionHost } from './components/ConversationInteractionDock';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
@@ -410,10 +410,14 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                   {!hasComposer && sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
                   {hasComposer ? (
                     <ChatShareComposerGuard>
-                      <ComposerDock
-                        backgroundClassName="bg-chat-background"
-                        layoutMode="expandable-overlay"
-                        onHeightChange={setComposerHeight}
+                      <ConversationInteractionHost
+                        composerDockProps={{
+                          backgroundClassName: 'bg-chat-background',
+                          layoutMode: 'expandable-overlay',
+                          onHeightChange: setComposerHeight,
+                        }}
+                        sessionId={sessionId}
+                        snapshot={snapshot}
                       >
                         <View>
                           {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
@@ -445,7 +449,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                             selectionHandoff={target.selectionHandoff}
                           />
                         </View>
-                      </ComposerDock>
+                      </ConversationInteractionHost>
                     </ChatShareComposerGuard>
                   ) : null}
                   <ChatShareSelectionControls />
