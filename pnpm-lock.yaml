@@ -265,11 +265,11 @@ importers:
         specifier: 0.9.0
         version: 0.9.0(zod@4.6.6)
       '@cherrystudio/remote-protocol':
-        specifier: file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz
-        version: file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz(zod@4.6.6)
+        specifier: 0.12.0
+        version: 0.12.0(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.2.8
-        version: 0.2.8(zod@4.6.6)
+        specifier: 0.2.9
+        version: 0.2.9(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -1895,19 +1895,13 @@ packages:
     peerDependencies:
       zod: ^4.4.3
 
-  '@cherrystudio/remote-protocol@0.10.0':
-    resolution: {integrity: sha512-SbMhjC8Oj/hqTglk+fdOHNUTtB65YOmIblbneFVIf197wPUsP+gynAKl4FxkDxZdB83mGriqnVBe5TaPq9HGNQ==}
+  '@cherrystudio/remote-protocol@0.12.0':
+    resolution: {integrity: sha512-VCTKd7rhY2YMOz/dyFIw6cz2Dn6bGqVaTondO8vyH0C8jbFwraNfxFK4glzLEcSI/3keDneI9G6EY+ch3fE3jw==}
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-protocol@file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz':
-    resolution: {integrity: sha512-hMYFlT8rh5/63xVwa5LljeTn9W/jbE1ZDCvmHD3EWXFyZpoS6d+T9yyP70ugjsR7WIjIKsDWcnigXVcywSaaFA==, tarball: file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz}
-    version: 0.11.0
-    peerDependencies:
-      zod: ^4.3.4
-
-  '@cherrystudio/remote-transport@0.2.8':
-    resolution: {integrity: sha512-NqTXdYUHc1lgedsFDOCQqWDND35UVCcE2lylCdoLL3FirIdR6SBxXdrar5/7lZ/TqpeUUpPU1FmurjsydoghbA==}
+  '@cherrystudio/remote-transport@0.2.9':
+    resolution: {integrity: sha512-lacSPOqwTHHMbuCXxDgRys/pqTYzIKYLvRNOTITdthXZqhkEjnQLoSpGQ+FrK4mgqdmkxKjdWxFzJ5Kb811CVg==}
 
   '@cherrystudio/web-search@0.9.0':
     resolution: {integrity: sha512-iP0M5d7/c34dja11BBNotdrEzN6/POFrxgn6HSesYYqOYiajCSG8sCp7nls2XQ9qj1POzq6zxNEgOFOIMgi8Tg==}
@@ -13135,19 +13129,14 @@ snapshots:
       semver: 7.8.5
       zod: 4.6.6
 
-  '@cherrystudio/remote-protocol@0.10.0(zod@4.6.6)':
+  '@cherrystudio/remote-protocol@0.12.0(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-protocol@file:vendor/cherrystudio-remote-protocol-0.11.0-local.1.tgz(zod@4.6.6)':
+  '@cherrystudio/remote-transport@0.2.9(zod@4.6.6)':
     dependencies:
-      json-canonicalize: 3.0.1
-      zod: 4.6.6
-
-  '@cherrystudio/remote-transport@0.2.8(zod@4.6.6)':
-    dependencies:
-      '@cherrystudio/remote-protocol': 0.10.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': 0.12.0(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2
