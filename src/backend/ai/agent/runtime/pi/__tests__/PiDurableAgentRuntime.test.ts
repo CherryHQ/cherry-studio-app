@@ -20,6 +20,7 @@ import {
   GenerationTask,
   LiveDoc,
   MemoryStorage,
+  StorageRequestError,
   SystemEntry,
   UserEntry,
   type JsonObject,
@@ -3530,38 +3531,47 @@ describe('Persistent Agent facade', () => {
       await runtime.close();
     }
   });
-  test('retains an unreadable usage receipt while delivering later receipts, then retries it after repair', async () => {
-    const state = fixture();
-    const delivered: (string | null)[] = [];
-    let unreadable = true;
-    state.ports.recordUsage = async (owner) => {
-      if (owner.requestId === 'unreadable' && unreadable)
-        throw new ZodError([
-          { code: 'custom', path: ['owner'], message: 'Invalid historical owner' },
-        ]);
-      delivered.push(owner.requestId);
-    };
-    let runtime = state.create();
-    await runtime.initialize(state.database, state.ports);
-    try {
-      await runtime.ensureConversation(seed);
-      await submitAndWait(runtime, input('unreadable'));
-      await runtime.drainUsage();
-      await submitAndWait(runtime, input('healthy'));
-      await runtime.drainUsage();
-      expect(delivered).toEqual(['healthy']);
-
-      await runtime.close();
-      unreadable = false;
-      runtime = state.create();
+  test.each([
+    [
+      'invalid owner',
+      new ZodError([{ code: 'custom', path: ['owner'], message: 'Invalid historical owner' }]),
+    ],
+    [
+      'conversation read OOM',
+      new StorageRequestError('Read failed', { cause: new Error('SQLITE_NOMEM') }),
+    ],
+  ])(
+    'retains a usage receipt with %s while delivering later receipts, then retries it after repair',
+    async (_reason, failure) => {
+      const state = fixture();
+      const delivered: (string | null)[] = [];
+      let unreadable = true;
+      state.ports.recordUsage = async (owner) => {
+        if (owner.requestId === 'unreadable' && unreadable) throw failure;
+        delivered.push(owner.requestId);
+      };
+      let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
-      await runtime.drainUsage();
-      await runtime.drainUsage();
-      expect(delivered).toEqual(['healthy', 'unreadable']);
-    } finally {
-      await runtime.close();
-    }
-  });
+      try {
+        await runtime.ensureConversation(seed);
+        await submitAndWait(runtime, input('unreadable'));
+        await runtime.drainUsage();
+        await submitAndWait(runtime, input('healthy'));
+        await runtime.drainUsage();
+        expect(delivered).toEqual(['healthy']);
+
+        await runtime.close();
+        unreadable = false;
+        runtime = state.create();
+        await runtime.initialize(state.database, state.ports);
+        await runtime.drainUsage();
+        await runtime.drainUsage();
+        expect(delivered).toEqual(['healthy', 'unreadable']);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('does not swallow usage persistence errors', async () => {
     const state = fixture();
@@ -3574,6 +3584,35 @@ describe('Persistent Agent facade', () => {
       await runtime.ensureConversation(seed);
       await submitAndWait(runtime, input('pending-usage'));
       await expect(runtime.drainUsage()).rejects.toThrow('Usage storage unavailable');
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('retires a stale conversation copy when another lane fails usage delivery', async () => {
+    const state = fixture();
+    const staleLane = runtimeLane('stale-session');
+    const staleSeed = { ...seed, lane: staleLane };
+    let failUsage = true;
+    const delivered: (string | null)[] = [];
+    state.ports.recordUsage = async (owner) => {
+      if (failUsage) throw new Error('SQLITE_NOMEM');
+      delivered.push(owner.requestId);
+    };
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation(seed);
+      await runtime.ensureConversation(staleSeed);
+      await submitAndWait(runtime, input('other-lane-usage'));
+
+      await runtime.discardConversation(staleLane);
+      await expect(runtime.hasConversation(staleLane)).resolves.toBe(false);
+      expect(delivered).toEqual([]);
+
+      failUsage = false;
+      await runtime.drainUsage();
+      expect(delivered).toEqual(['other-lane-usage']);
     } finally {
       await runtime.close();
     }

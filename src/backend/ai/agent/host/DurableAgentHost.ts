@@ -66,9 +66,11 @@ import { applyReplyEdits } from '@/shared/utils/assistantReply';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
+  LANES_PER_SESSION,
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  isStorageOutOfMemoryError,
   laneKey,
   raceAbort,
   runtimeLane,
@@ -208,8 +210,11 @@ export class DurableAgentHost implements AgentProtocol {
   /** Keyed by {@link laneKey}. */
   private readonly live = new Map<string, LiveSession>();
   private readonly attachments = new Map<string, Promise<LiveSession>>();
-  /** Recovery or observation failed validation. Keep that Session's receipts and deny execution. */
-  private readonly recoveryFailures = new Set<string>();
+  /** Keep unreadable Sessions' receipts and deny further execution. */
+  private readonly recoveryFailures = new Map<
+    string,
+    'invalid_observation' | 'storage_out_of_memory'
+  >();
   private readonly admissions = new Map<string, Admission>();
   private readonly prepared = new Map<string, PreparedInput>();
   private readonly admittedArtifactFiles = new Map<string, Set<FileEntryId>>();
@@ -242,6 +247,7 @@ export class DurableAgentHost implements AgentProtocol {
   private suspended = false;
   /** A failing stored turn can only trigger one automatic reopen until new input is admitted. */
   private storageRecovery: 'idle' | 'scheduled' | 'attempted' = 'idle';
+  private storageOutOfMemory = false;
   private autoReopen:
     | {
         kind: 'storage' | 'lease' | 'storage-failed';
@@ -345,11 +351,15 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async initializeGeneration() {
-    if (!this.ports.durableStorage || !this.ports.recordDurableUsage)
+    if (this.storageOutOfMemory) throw recoveryFailureError();
+    const { durableStorage } = this.ports;
+    if (!durableStorage || !this.ports.recordDurableUsage)
       throw new Error('Persistent Agent storage and usage ports are required.');
     let initialized = false;
-    // A new runtime generation retries the original data; isolation is never persisted as repair.
-    this.recoveryFailures.clear();
+    let usageDeliveryError: unknown;
+    // A reopen can retry validation errors. Rows that exhausted storage memory stay isolated.
+    for (const [sessionId, reason] of this.recoveryFailures)
+      if (reason === 'invalid_observation') this.recoveryFailures.delete(sessionId);
     const execution: RuntimeExecutionPorts = {
       scriptSandbox: this.ports.scriptSandbox?.(),
       imageProcessor: this.ports.imageProcessor,
@@ -370,7 +380,8 @@ export class DurableAgentHost implements AgentProtocol {
             return this.ports.writeToolOutput!({ ...output, folderId }, signal);
           }
         : undefined,
-      onFailure: (error) => void this.recoverStorageFailure(error),
+      onFailure: (error, cause) => void this.recoverStorageFailure(error, cause),
+      shouldRestoreLane: ({ sessionId }) => !this.recoveryFailures.has(sessionId),
       onRecoveryFailure: (lane, error) => this.isolateInvalidSession(lane, error, 'ai.recovery'),
       traceModel: async (identity) => {
         const session = await this.store.getSession(identity.sessionId);
@@ -447,48 +458,84 @@ export class DurableAgentHost implements AgentProtocol {
         }
       },
       recordUsage: async (identity, report) => {
-        if (!initialized) this.controller.signal.throwIfAborted();
-        const prepared = identity.requestId
-          ? this.prepared.get(executionKey(identity, identity.requestId))
-          : undefined;
-        const session = await this.store.getSession(identity.sessionId);
-        const agentId = prepared?.plan.agent.id ?? session?.agentId;
-        // Deleted owners are never reconstructed from the disposable execution log.
-        if (!agentId) return;
-        let assistantMessageId: string | undefined;
-        if (identity.requestId) {
-          assistantMessageId = this.conversations.assistantMessageIdForRequest
-            ? await this.conversations.assistantMessageIdForRequest(identity, identity.requestId)
-            : (
-                await this.conversations.history(identity, {
-                  limit: 1,
-                  requestIds: [identity.requestId],
-                })
-              ).turns[0]?.assistantMessageId;
+        try {
+          if (!initialized) this.controller.signal.throwIfAborted();
+          const prepared = identity.requestId
+            ? this.prepared.get(executionKey(identity, identity.requestId))
+            : undefined;
+          const session = await this.store.getSession(identity.sessionId);
+          const agentId = prepared?.plan.agent.id ?? session?.agentId;
+          // Deleted owners are never reconstructed from the disposable execution log.
+          if (!agentId) return;
+          let assistantMessageId: string | undefined;
+          if (identity.requestId) {
+            try {
+              assistantMessageId = this.conversations.assistantMessageIdForRequest
+                ? await this.conversations.assistantMessageIdForRequest(
+                    identity,
+                    identity.requestId,
+                  )
+                : (
+                    await this.conversations.history(identity, {
+                      limit: 1,
+                      requestIds: [identity.requestId],
+                    })
+                  ).turns[0]?.assistantMessageId;
+            } catch (error) {
+              if (!isStorageOutOfMemoryError(error)) throw error;
+              logger.warn(
+                'Recording Agent usage without an assistant message after a storage OOM',
+                {
+                  error,
+                  sessionId: identity.sessionId,
+                  requestId: identity.requestId,
+                },
+              );
+            }
+          }
+          if (!initialized) this.controller.signal.throwIfAborted();
+          await this.ports.recordDurableUsage!(identity, report, {
+            agentId,
+            agentName: prepared?.plan.agent.name ?? null,
+            assistantMessageId: assistantMessageId ?? null,
+          });
+        } catch (error) {
+          // Startup's usage drain also reads individual owners and writes to cherry.db.
+          if (!initialized) usageDeliveryError = error;
+          throw error;
         }
-        if (!initialized) this.controller.signal.throwIfAborted();
-        await this.ports.recordDurableUsage!(identity, report, {
-          agentId,
-          agentName: prepared?.plan.agent.name ?? null,
-          assistantMessageId: assistantMessageId ?? null,
-        });
       },
+    };
+    const runGlobalDurableStorage = async <T>(run: () => Promise<T>): Promise<T> => {
+      try {
+        return await run();
+      } catch (error) {
+        if (
+          error !== usageDeliveryError &&
+          !this.controller.signal.aborted &&
+          isStorageOutOfMemoryError(error)
+        )
+          this.storageOutOfMemory = true;
+        throw error;
+      }
     };
     const recovery = this.ports.traces?.startTrace('ai.recovery');
     try {
       this.controller.signal.throwIfAborted();
-      const database = await this.ports.durableStorage.open();
+      const database = await runGlobalDurableStorage(() => durableStorage.open());
       if (this.controller.signal.aborted) {
         await database.close();
         this.controller.signal.throwIfAborted();
       }
-      await this.conversations.initialize(database, execution, this.controller.signal);
+      await runGlobalDurableStorage(() =>
+        this.conversations.initialize(database, execution, this.controller.signal),
+      );
       this.controller.signal.throwIfAborted();
-      const copies = await this.conversations.sessions();
+      const copies = await runGlobalDurableStorage(() => this.conversations.sessions());
       this.controller.signal.throwIfAborted();
       // Upstream abort enables scheduling too. Attach current owners before retiring stale copies.
       // Every unfinished copy is observed from here on, so later reads need no engine-wide scan.
-      const unfinished = await this.conversations.unfinishedLanes();
+      const unfinished = await runGlobalDurableStorage(() => this.conversations.unfinishedLanes());
       this.controller.signal.throwIfAborted();
       recovery?.setAttributes({
         'agent.recovery.session_count': copies.length,
@@ -496,13 +543,16 @@ export class DurableAgentHost implements AgentProtocol {
       });
       for (const lane of unfinished) {
         if (this.recoveryFailures.has(lane.sessionId)) continue;
-        const current = await this.isCurrentConversation(lane);
-        this.controller.signal.throwIfAborted();
-        if (!current) continue;
         try {
-          await this.attach(lane);
+          const current = await this.isCurrentConversation(lane);
+          this.controller.signal.throwIfAborted();
+          if (current) await this.attach(lane);
         } catch (error) {
           this.controller.signal.throwIfAborted();
+          if (isStorageOutOfMemoryError(error)) {
+            await this.isolateInvalidSession(lane, error, 'ai.recovery');
+            continue;
+          }
           if (
             !(error instanceof AgentProtocolError) ||
             error.view.code !== 'SESSION_RECOVERY_FAILED'
@@ -512,18 +562,26 @@ export class DurableAgentHost implements AgentProtocol {
       }
       for (const { lane } of copies) {
         if (this.recoveryFailures.has(lane.sessionId)) continue;
-        const current = await this.isCurrentConversation(lane);
-        this.controller.signal.throwIfAborted();
-        if (!current) await this.conversations.discardConversation(lane);
+        try {
+          const current = await this.isCurrentConversation(lane);
+          this.controller.signal.throwIfAborted();
+          if (!current) await this.conversations.discardConversation(lane);
+        } catch (error) {
+          this.controller.signal.throwIfAborted();
+          if (!isStorageOutOfMemoryError(error)) throw error;
+          await this.isolateInvalidSession(lane, error, 'ai.recovery');
+        }
       }
       // Working copies outlive the process: continuing a conversation reuses its native context.
       await this.reconcileUnsettled(undefined, this.controller.signal, { isolateInvalid: true });
       this.controller.signal.throwIfAborted();
-      await this.conversations.drainUsage();
+      await runGlobalDurableStorage(() => this.conversations.drainUsage());
       this.controller.signal.throwIfAborted();
-      const work = await this.conversations.watchWork((active) => {
-        if (!this.suspended) this.protectWork(active);
-      });
+      const work = await runGlobalDurableStorage(() =>
+        this.conversations.watchWork((active) => {
+          if (!this.suspended) this.protectWork(active);
+        }),
+      );
       if (this.controller.signal.aborted || this.suspended) {
         await work.unsubscribe();
         this.controller.signal.throwIfAborted();
@@ -551,6 +609,7 @@ export class DurableAgentHost implements AgentProtocol {
           await this.suspendInternal(error instanceof Error ? error : new Error(String(error)));
         }
       }
+      if (this.storageOutOfMemory) throw recoveryFailureError();
       throw error;
     }
   }
@@ -622,7 +681,9 @@ export class DurableAgentHost implements AgentProtocol {
   ) {
     if (this.controller.signal.aborted) return;
     const recoveryExhausted =
-      attemptedRecovery || (isForegroundStorageFailure && this.storageRecovery === 'attempted');
+      this.storageOutOfMemory ||
+      attemptedRecovery ||
+      (isForegroundStorageFailure && this.storageRecovery === 'attempted');
     this.publishRuntimeEvent(
       recoveryExhausted ? { type: 'runtime.failed', retryable: false } : { type: 'runtime.failed' },
     );
@@ -635,6 +696,7 @@ export class DurableAgentHost implements AgentProtocol {
     try {
       if (
         this.storageRecovery === 'scheduled' &&
+        !this.storageOutOfMemory &&
         !this.controller.signal.aborted &&
         this.ports.shouldRecoverStorage?.() &&
         !storageMutationGate.isFrozen
@@ -680,7 +742,8 @@ export class DurableAgentHost implements AgentProtocol {
         return;
     }
     const blockedByTerminalStorage =
-      this.suspended && !this.accepting && this.storageRecovery === 'attempted';
+      this.storageOutOfMemory ||
+      (this.suspended && !this.accepting && this.storageRecovery === 'attempted');
     const canAutoReopen =
       !this.controller.signal.aborted &&
       !blockedByTerminalStorage &&
@@ -728,7 +791,7 @@ export class DurableAgentHost implements AgentProtocol {
           error as Error,
         );
         if (!operation.cancelled && !this.controller.signal.aborted)
-          this.publishRuntimeEvent({ type: 'runtime.failed' });
+          this.publishStorageFailureEvent(false, false);
       }
     })().finally(() => {
       if (this.autoReopen === operation) this.autoReopen = undefined;
@@ -816,13 +879,16 @@ export class DurableAgentHost implements AgentProtocol {
     }));
   }
 
-  private async recoverStorageFailure(error: { code: string; message: string }) {
-    if (this.controller.signal.aborted || this.storageRecovery === 'scheduled') return;
+  private async recoverStorageFailure(error: { code: string; message: string }, cause?: unknown) {
+    if (this.controller.signal.aborted || this.storageOutOfMemory) return;
+    this.storageOutOfMemory = isStorageOutOfMemoryError(cause) || isStorageOutOfMemoryError(error);
+    if (this.storageRecovery === 'scheduled') return;
     const isForegroundStorageFailure =
+      !this.storageOutOfMemory &&
       error.code === 'runtime_storage_failed' &&
       Boolean(this.ports.shouldRecoverStorage?.()) &&
       !storageMutationGate.isFrozen;
-    const failure = new Error(error.message);
+    const failure = new Error(error.message, { cause });
     let failedDuringRecovery = false;
     if (this.autoReopen) {
       if (this.autoReopen.kind === 'lease' && !this.autoReopen.cancelled) {
@@ -911,6 +977,7 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async reopenSuspended(resetStorageRecovery: boolean) {
+    if (this.storageOutOfMemory) throw recoveryFailureError();
     if (this.resuming) return this.resuming;
     if (!this.suspended || this.controller.signal.aborted) return;
     this.resuming = (async () => {
@@ -1264,7 +1331,7 @@ export class DurableAgentHost implements AgentProtocol {
             })
           : await this.store.reserveSubmission({ ...reservation, parentMessageId: parent });
     } catch (error) {
-      if (initial) {
+      if (initial && !isStorageOutOfMemoryError(error)) {
         await this.detachConversation(sessionId).catch(() => undefined);
       }
       throw error;
@@ -1360,7 +1427,8 @@ export class DurableAgentHost implements AgentProtocol {
       }
     } catch (error) {
       // Admission can fail after its native commit. Re-read before marking a reservation interrupted.
-      await this.reconcileUnsettled(sessionId);
+      if (!isStorageOutOfMemoryError(error) && !this.recoveryFailures.has(sessionId))
+        await this.reconcileUnsettled(sessionId);
       throw error;
     }
     if (!primary.plan.hasMessages && !renameFork)
@@ -1663,7 +1731,8 @@ export class DurableAgentHost implements AgentProtocol {
           async () => reserved,
         );
       } catch (error) {
-        await this.reconcileUnsettled(source.id);
+        if (!isStorageOutOfMemoryError(error) && !this.recoveryFailures.has(source.id))
+          await this.reconcileUnsettled(source.id);
         throw error;
       }
     });
@@ -1913,8 +1982,14 @@ export class DurableAgentHost implements AgentProtocol {
   private async attachedLanes(sessionId: string) {
     this.assertSessionRecovered(sessionId);
     const first = runtimeLane(sessionId);
-    if (!this.live.has(laneKey(first)) && (await this.isCurrentConversation(first)))
-      await this.attach(first);
+    try {
+      if (!this.live.has(laneKey(first)) && (await this.isCurrentConversation(first)))
+        await this.attach(first);
+    } catch (error) {
+      if (!isStorageOutOfMemoryError(error)) throw error;
+      await this.isolateInvalidSession(first, error, 'ai.observe');
+      throw recoveryFailureError();
+    }
     return this.liveStates(sessionId);
   }
 
@@ -2317,6 +2392,8 @@ export class DurableAgentHost implements AgentProtocol {
           plan.resources.grantFile(fileEntryId);
         }
         const prepared = { sessionId, turnId: identity.turnId, plan };
+        signal.throwIfAborted();
+        this.assertSessionRecovered(sessionId);
         if (!hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, prepared);
         } else {
@@ -2364,6 +2441,8 @@ export class DurableAgentHost implements AgentProtocol {
     return {
       ...tool,
       execute: async (call) => {
+        call.signal.throwIfAborted();
+        this.assertSessionRecovered(identity.sessionId);
         const span = this.ports.traces?.startTrace(
           'pi.execute_tool',
           { ...identity, agentId: plan.agent.id },
@@ -2576,14 +2655,20 @@ export class DurableAgentHost implements AgentProtocol {
     signal?.throwIfAborted();
     const sessionCopies = new Map<string, RuntimeLane[]>();
     const resolved = new Map<string, RuntimeDurableTurn>();
-    const invalidSessions = new Set(options?.isolateInvalid ? this.recoveryFailures : []);
-    const reportInvalid = (
+    const invalidSessions = new Set(options?.isolateInvalid ? this.recoveryFailures.keys() : []);
+    const reportInvalid = async (
       error: unknown,
       context: { sessionId: string; assistantMessageId?: string },
     ) => {
       signal?.throwIfAborted();
-      // Startup can isolate validation failures; commands and backups must still read strictly.
-      if (!options?.isolateInvalid || !(error instanceof RuntimeCorruptLaneError)) throw error;
+      // Startup can isolate unreadable sessions; commands and backups still read strictly.
+      if (!options?.isolateInvalid) throw error;
+      if (isStorageOutOfMemoryError(error)) {
+        await this.isolateInvalidSession(runtimeLane(context.sessionId), error, 'ai.recovery');
+        invalidSessions.add(context.sessionId);
+        return;
+      }
+      if (!(error instanceof RuntimeCorruptLaneError)) throw error;
       logger.error('Agent operation failed', {
         error,
         operation: 'ai.reconcile',
@@ -2617,7 +2702,7 @@ export class DurableAgentHost implements AgentProtocol {
         if (selected?.turn.identity.turnId === row.turnId)
           resolved.set(row.assistantMessageId, selected.turn);
       } catch (error) {
-        reportInvalid(error, row);
+        await reportInvalid(error, row);
         // Do not repair or settle a partial promoted chain when one native read is invalid.
         invalidSessions.add(row.sessionId);
       }
@@ -2631,7 +2716,7 @@ export class DurableAgentHost implements AgentProtocol {
         );
         signal?.throwIfAborted();
       } catch (error) {
-        reportInvalid(error, { sessionId });
+        await reportInvalid(error, { sessionId });
         invalidSessions.add(sessionId);
       }
     }
@@ -2689,7 +2774,7 @@ export class DurableAgentHost implements AgentProtocol {
         });
       } catch (error) {
         // Keep unreadable output untouched and continue recovering unrelated reservations.
-        reportInvalid(error, row);
+        await reportInvalid(error, row);
       }
     }
   }
@@ -2794,12 +2879,19 @@ export class DurableAgentHost implements AgentProtocol {
     const operation = (this.settlements.get(sessionId) ?? Promise.resolve())
       .then(async () => {
         // Pi has already settled and will not deliver this result again to the live observer.
-        await this.persistTurn(turn).catch(() => this.persistTurn(turn));
+        await this.persistTurn(turn).catch((error: unknown) => {
+          if (isStorageOutOfMemoryError(error)) throw error;
+          return this.persistTurn(turn);
+        });
         const execution = this.sessionExecutions.get(sessionId);
         if (execution && turn.status === 'completed') execution.completed = true;
         await this.presentSettled(turn);
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        if (isStorageOutOfMemoryError(error) && !this.controller.signal.aborted) {
+          await this.isolateInvalidSession(turn.identity, error, 'ai.settlement');
+          return;
+        }
         logger.warn(
           'Agent result remains in Pi until Cherry settlement can be retried',
           error as Error,
@@ -2890,7 +2982,7 @@ export class DurableAgentHost implements AgentProtocol {
       },
       this.controller.signal,
     ).catch(async (error: unknown) => {
-      if (error instanceof RuntimeCorruptLaneError) {
+      if (error instanceof RuntimeCorruptLaneError || isStorageOutOfMemoryError(error)) {
         await this.isolateInvalidSession(lane, error, 'ai.observe');
         this.assertSessionRecovered(lane.sessionId);
       }
@@ -2907,32 +2999,68 @@ export class DurableAgentHost implements AgentProtocol {
   private async isolateInvalidSession(
     lane: RuntimeLane,
     error: unknown,
-    operation: 'ai.recovery' | 'ai.observe',
+    operation: 'ai.recovery' | 'ai.observe' | 'ai.admission' | 'ai.settlement',
   ) {
     this.controller.signal.throwIfAborted();
-    if (!(error instanceof RuntimeCorruptLaneError)) throw error;
-    this.recoveryFailures.add(lane.sessionId);
+    const reasonCode = isStorageOutOfMemoryError(error)
+      ? 'storage_out_of_memory'
+      : 'invalid_observation';
+    if (reasonCode === 'invalid_observation' && !(error instanceof RuntimeCorruptLaneError))
+      throw error;
+    const previous = this.recoveryFailures.get(lane.sessionId);
+    if (previous === reasonCode || previous === 'storage_out_of_memory') return;
+    this.recoveryFailures.set(lane.sessionId, reasonCode);
     this.admissions.get(lane.sessionId)?.controller.abort(recoveryFailureError());
+    for (const [key, input] of this.prepared)
+      if (input.sessionId === lane.sessionId) this.clearPrepared(key);
+    const approvalPrefixes = Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
+      executionKey(runtimeLane(lane.sessionId, slot), ''),
+    );
+    for (const key of this.approvalWaits.keys())
+      if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) this.approvalWaits.delete(key);
+    const execution = this.sessionExecutions.get(lane.sessionId);
+    if (execution) {
+      this.sessionExecutions.delete(lane.sessionId);
+      execution.lease.release();
+    }
     logger.error('Agent operation failed', {
       error,
       operation,
-      reasonCode: 'invalid_observation',
+      reasonCode,
       sessionId: lane.sessionId,
       slot: lane.slot,
     });
     // Sibling answers share a transcript and parent repair. Do not keep partial observation.
-    for (const state of this.liveStates(lane.sessionId)) {
-      await state.unsubscribe();
+    const states = this.liveStates(lane.sessionId);
+    for (const state of states) {
       state.background?.retire();
       this.live.delete(laneKey(state.lane));
     }
+    const detached = await Promise.allSettled(states.map((state) => state.unsubscribe()));
+    for (const result of detached)
+      if (result.status === 'rejected')
+        logger.warn('Could not detach the failed Agent observation', result.reason as Error, {
+          sessionId: lane.sessionId,
+        });
     this.setStatus(lane.sessionId, null);
     this.reconcileScreenAwake();
+    if (reasonCode === 'storage_out_of_memory')
+      this.publish(lane.sessionId, { type: 'runtime.failed', retryable: false });
   }
 
   private consume(state: LiveSession, event: RuntimeConversationEvent) {
     const { sessionId } = state.lane;
+    if (this.recoveryFailures.has(sessionId)) return;
     const isAttached = this.live.get(laneKey(state.lane)) === state;
+    if (event.type === 'projection.failed') {
+      if (isAttached)
+        void this.isolateInvalidSession(state.lane, event.error, 'ai.observe').catch((error) => {
+          logger.warn('Could not detach the failed Agent observation', error as Error, {
+            sessionId,
+          });
+        });
+      return;
+    }
     const previousRequestId = state.active?.identity.requestId;
     if (event.type === 'snapshot') {
       state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
@@ -3493,8 +3621,13 @@ export class DurableAgentHost implements AgentProtocol {
         if (this.accepting) this.storageRecovery = 'idle';
         return result;
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         cancelPreparation();
+        if (isStorageOutOfMemoryError(error)) {
+          await this.isolateInvalidSession(runtimeLane(sessionId), error, 'ai.admission');
+          throw recoveryFailureError();
+        }
+        if (this.storageOutOfMemory) throw recoveryFailureError();
         if (controller.signal.reason instanceof AgentProtocolError) throw controller.signal.reason;
         throw error;
       })
