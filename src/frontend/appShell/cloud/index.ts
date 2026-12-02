@@ -1,4 +1,5 @@
 export { CloudAmdReturnBridge } from './CloudAmdReturnBridge';
+export { CloudAvatarRing } from './CloudAvatarRing';
 export type { CloudModelOffer } from './cloudModelOffers';
 export { toCloudModelPreview } from './cloudModelPreview';
 export {
@@ -19,6 +20,8 @@ export {
   classifyCloudFailureAction,
   selectCloudSubscriptionSummary,
 } from './cloudSubscriptionSummary';
+export { CloudSubscriptionSheetHost } from './CloudSubscriptionSheetHost';
+export { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 export type {
   SubscriptionSheetRequest,
   SubscriptionSheetSource,
