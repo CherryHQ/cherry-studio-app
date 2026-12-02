@@ -72,7 +72,7 @@ export function planMainNavigation(
 
   if (currentTabName === targetRoute) {
     const nestedState = activeTabRoute?.state as Readonly<NavigationState> | undefined;
-    if (nestedState?.key && nestedState.index > 0) {
+    if (id !== 'chat' && nestedState?.key && nestedState.index > 0) {
       actions.push({ target: nestedState.key, type: 'popToTop' });
     }
     if (needsPopMainStack) {

@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { useMemo } from 'react';
 
-import { NAV_ROUTE_MANIFEST } from '@/frontend/appShell/navigationShell';
+import { mainTabsRouterOverride, NAV_ROUTE_MANIFEST } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export const unstable_settings = { initialRouteName: '(chat)' };
@@ -32,6 +32,7 @@ export default function MainTabsLayout() {
       detachInactiveScreens
       screenOptions={screenOptions}
       tabBar={renderNoTabBar}
+      UNSTABLE_router={mainTabsRouterOverride}
     >
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />

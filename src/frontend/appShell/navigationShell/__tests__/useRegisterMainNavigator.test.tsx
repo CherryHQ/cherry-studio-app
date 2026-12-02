@@ -69,6 +69,26 @@ describe('useRegisterMainNavigator', () => {
     getParent: () => ({ dispatch: mockParentDispatch, getState: () => mockShellState }),
     getState: () => mockState,
   };
+  const chatTabsWithRemote = {
+    history: [{ key: 'chat-key', type: 'route' }],
+    index: 0,
+    key: 'tabs-main',
+    routes: [
+      {
+        key: 'chat-key',
+        name: '(chat)',
+        state: {
+          index: 1,
+          key: 'stack-chat',
+          routes: [
+            { key: 'chat-index', name: 'index' },
+            { key: 'chat-remote', name: 'remote' },
+          ],
+          type: 'stack',
+        },
+      },
+    ],
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -151,6 +171,30 @@ describe('useRegisterMainNavigator', () => {
     expect(registeredHandler?.('files', mockRouter, '/library' as Href)).toBe(false);
     expect(mockRouter.push).not.toHaveBeenCalled();
     expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it('preserves /remote when re-tapping the active chat tab', () => {
+    expect(planMainNavigation(makeMainWithTabs(chatTabsWithRemote), 'chat')).toEqual({
+      type: 'noop',
+    });
+  });
+
+  it('pops only the main stack when tapping chat from /scheduled-tasks above /remote', () => {
+    mockState = makeMainWithTabs(chatTabsWithRemote, [
+      { key: 'scheduled-tasks-key', name: 'scheduled-tasks' },
+    ]);
+
+    act(() => {
+      renderer = create(
+        <NavigationShellActionsContext value={actionsValue}>
+          <Harness navigation={navigation} />
+        </NavigationShellActionsContext>,
+      );
+    });
+
+    expect(registeredHandler?.('chat', mockRouter, '/')).toBe(true);
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+    expect(mockDispatch).toHaveBeenCalledWith({ ...StackActions.popToTop(), target: 'stack-main' });
   });
 
   it('pops child stack when re-tapping active tab and replaces laterally between non-chat tabs', () => {

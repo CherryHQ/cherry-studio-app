@@ -97,6 +97,9 @@ Before enabling it, verify:
   group (`(chat)`, `agents`, `drawings`, `plugins`, `skills`, `library`, `devices`, and `more`),
   with secondary overlays (`scheduled-tasks`, `trash`, and `paintings`) pushed above it. Route
   groups are omitted from public URLs.
+- Opening an unpinned module from More (「更多」) switches keep-alive tabs. The module root returns
+  to More via the header Back action or Android system Back. Child screens inside each module and
+  overlays in `(main)` retain native Stack swipe-back where the platform supports it.
 - In a compact window, ordinary sidebar destinations close the drawer. Settings pushes a card
   above the drawer, and Search pushes above the drawer shell. Back or a cancelled search reveals
   the same open drawer. A changed destination after Settings, or selecting a search result,
