@@ -5,7 +5,7 @@ export class ParallelSshSendError extends Error {}
 /**
  * Submission rejections the composer can explain. The protocol `message` is
  * diagnostic text for logs; the label always comes from the closed `code`.
- * Codes absent here fall back to the composer's generic send failure.
+ * Codes absent here fall through to shared composer feedback.
  */
 const SEND_ERROR_LABEL_KEYS: Partial<Record<AgentErrorView['code'], string>> = {
   AGENT_NOT_FOUND: 'chat.input.sendError.agentNotFound',

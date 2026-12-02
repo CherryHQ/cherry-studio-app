@@ -480,3 +480,11 @@ test('user branching and assistant reply editing keep distinct action contracts'
     text: 'Question revised',
   });
 });
+
+test('only assistant answers with a turn ID can offer removal', () => {
+  const f = fixture();
+  const answer = message('answer');
+  expect(f.projector.message(answer, f.state).actions.remove?.availability.state).toBe('enabled');
+  expect(f.projector.message(message('question', 'user'), f.state).actions.remove).toBeUndefined();
+  expect(f.projector.message({ ...answer, turnId: null }, f.state).actions.remove).toBeUndefined();
+});
