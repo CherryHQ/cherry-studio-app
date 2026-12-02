@@ -1,18 +1,274 @@
-export * from './agent';
+export {
+  AgentAdditionalRepliesSchema,
+  AgentAdditionalReplySchema,
+  AgentApprovalViewSchema,
+  AgentCancelSubmissionInputSchema,
+  AgentCancelTurnInputSchema,
+  AgentCapabilitiesSchema,
+  AgentContextUsageSchema,
+  AgentDeleteSessionInputSchema,
+  AgentDeleteTurnInputSchema,
+  AgentEditMessageInputSchema,
+  AgentEditUserMessageInputSchema,
+  AgentErrorViewSchema,
+  AgentEventSchema,
+  AgentFailureReasonSchema,
+  AgentFailureSnapshotSchema,
+  AgentForkSessionInputSchema,
+  AgentImageGenerationSchema,
+  AgentInferenceSnapshotSchema,
+  AgentInferenceSnapshotV1Schema,
+  AgentInferenceSnapshotViewSchema,
+  AgentInputPartSchema,
+  AgentInputPartsSchema,
+  AgentMessageDeltaSchema,
+  AgentMessagePartSchema,
+  AgentMessageSiblingSchema,
+  AgentMessageToolRefSchema,
+  AgentMessageViewSchema,
+  AgentPendingQuestionSchema,
+  AgentProtocolError,
+  AgentQueuedInputSchema,
+  AgentReadReasoningInputSchema,
+  AgentReasoningDetailSchema,
+  AgentRenameSessionInputSchema,
+  AgentRespondApprovalInputSchema,
+  AgentRespondQuestionSchema,
+  AgentRetryMessageInputSchema,
+  AgentSelectMessageInputSchema,
+  AgentSessionSnapshotSchema,
+  AgentSessionStatusSchema,
+  AgentSessionViewSchema,
+  AgentStartSessionInputSchema,
+  AgentSubmitMessageInputSchema,
+  AgentToolInputPreviewSchema,
+  AgentToolRefSchema,
+  AgentToolResultSchema,
+  AgentTurnViewSchema,
+  AgentUserAnswerSchema,
+  AgentUserAnswersSchema,
+  AgentUserPartsSchema,
+  AgentUserQuestionsSchema,
+  AgentViewSchema,
+  JsonValueSchema,
+  MAX_PARALLEL_ANSWERS,
+  MessageQuoteSchema,
+  QuoteAuthorSchema,
+  invalidQuoteCarriers,
+  readAgentInferenceSnapshot,
+  validateUserAnswers,
+} from './agent';
+export type {
+  AgentAdditionalReply,
+  AgentApprovalView,
+  AgentCapabilities,
+  AgentContextUsage,
+  AgentDeleteTurnInput,
+  AgentEditMessageInput,
+  AgentEditUserMessageInput,
+  AgentErrorView,
+  AgentEvent,
+  AgentFailureReason,
+  AgentFailureSnapshot,
+  AgentForkSessionInput,
+  AgentImageGeneration,
+  AgentInferenceSnapshot,
+  AgentInferenceSnapshotV1,
+  AgentInferenceSnapshotView,
+  AgentInputPart,
+  AgentMessageDelta,
+  AgentMessagePart,
+  AgentMessageSibling,
+  AgentMessageToolRef,
+  AgentMessageView,
+  AgentPendingQuestion,
+  AgentProtocol,
+  AgentQueuedInput,
+  AgentReadReasoningInput,
+  AgentReasoningDetail,
+  AgentReplyPartEdit,
+  AgentRespondQuestionInput,
+  AgentRetryMessageInput,
+  AgentSelectMessageInput,
+  AgentSessionObservation,
+  AgentSessionSnapshot,
+  AgentSessionStatus,
+  AgentSessionView,
+  AgentStartSessionInput,
+  AgentSubmitMessageInput,
+  AgentToolInputPreview,
+  AgentToolProgress,
+  AgentToolRef,
+  AgentTurnView,
+  AgentUserAnswer,
+  AgentUserAnswers,
+  AgentUserQuestion,
+  AgentUserQuestions,
+  AgentView,
+  JsonValue,
+  MessageQuote,
+  QuoteAuthor,
+  QuoteFields,
+} from './agent';
 export type { AgentTemplatesModule } from './agentTemplates';
-export * from './backend';
-export * from './desktopConnections';
-export * from './diagnostics';
-export * from './file';
-export * from './fileAttachment';
-export * from './mcp';
-export * from './models';
-export * from './paintings';
-export * from './permissions';
-export * from './profile';
-export * from './providers';
-export * from './webSearch';
-export * from './plugins';
-export * from './skills';
-export * from './providerAccounts';
+export type { Backend, BackendModule, BackendModuleKey } from './backend';
+export type { DesktopConnectionsModule, DesktopPairingProgress } from './desktopConnections';
+export {
+  DIAGNOSTIC_API_ORIGIN,
+  DIAGNOSTIC_DESCRIPTION_MAX_BYTES,
+  DIAGNOSTIC_SCREENSHOT_DIRECTORY,
+  DIAGNOSTIC_SCREENSHOT_MAX_BYTES,
+  DIAGNOSTIC_SOURCE_LIMIT_BYTES,
+  DiagnosticError,
+  DiagnosticFeedbackContextSchema,
+  DiagnosticFeedbackFeatureSchema,
+  DiagnosticFeedbackProblemSchema,
+  DiagnosticFeedbackRecordSchema,
+  DiagnosticProcessingStatusSchema,
+  DiagnosticReportIdSchema,
+  DiagnosticReportInputSchema,
+  diagnosticDescriptionByteLength,
+  diagnosticReportDescription,
+  diagnosticStatusPageUrl,
+  normalizeDiagnosticDescription,
+} from './diagnostics';
+export type {
+  DiagnosticFeedbackContext,
+  DiagnosticFeedbackFeature,
+  DiagnosticFeedbackProblem,
+  DiagnosticFeedbackRecord,
+  DiagnosticProcessingStatus,
+  DiagnosticReportInput,
+  DiagnosticReportStatusResult,
+  DiagnosticUploadFailureReason,
+  DiagnosticUploadResult,
+  DiagnosticsModule,
+} from './diagnostics';
+export type {
+  CreateInternalEntryInput,
+  FileModule,
+  FileOcrState,
+  FilePreviewSource,
+  PrepareFileAttachmentsInput,
+  PreparedFile,
+  ResolvedFile,
+  ResolvedFileUris,
+  TemporaryFilePreview,
+} from './file';
+export {
+  DEFAULT_DOCUMENT_PARSER_MODE,
+  FileAttachmentError,
+  FileAttachmentIssueSchema,
+  FileAttachmentReportSchema,
+} from './fileAttachment';
+export type {
+  DocumentAsset,
+  DocumentAssetDelivery,
+  DocumentJsonValue,
+  DocumentParserMode,
+  FileAttachmentContent,
+  FileAttachmentFact,
+  FileAttachmentIssue,
+  FileAttachmentReport,
+  FileAttachmentTarget,
+  OcrEngine,
+} from './fileAttachment';
+export { McpAuthorizationError, McpLegacyFallbackError, McpRedirectError } from './mcp';
+export type {
+  McpConnectionConfig,
+  McpContentEntry,
+  McpContentPreview,
+  McpModule,
+  McpOAuthAttempt,
+  McpOAuthStartInput,
+  McpPromptEntry,
+  McpProtocolInfo,
+  McpServerInfo,
+  McpServerRuntimeSummary,
+  McpToolSummary,
+} from './mcp';
+export { ModelPullError, ModelPullTimeoutError, isModelPullTimeoutError } from './models';
+export type {
+  ChatModelCheckFailure,
+  ChatModelCheckResult,
+  CheckModelsHealthInput,
+  ModelHealthResult,
+  ModelHealthStatus,
+  ModelPullPreview,
+  ModelPullResult,
+  ModelsModule,
+  ReconcileModelsInput,
+  ReconcileModelsResult,
+} from './models';
+export type {
+  PaintingGenerationInput,
+  PaintingGenerationOutput,
+  PaintingGenerationResult,
+  PaintingGenerationStart,
+  PaintingsModule,
+  ResolvedPaintingFiles,
+} from './paintings';
+export {
+  HEALTH_DATA_TYPES,
+  HEALTH_PERMISSION_SCOPES,
+  canRequestDevicePermission,
+  canUseDevicePermission,
+  healthPermissionScope,
+  summarizeDevicePermissions,
+} from './permissions';
+export type {
+  DevicePermission,
+  DevicePermissionScope,
+  DevicePermissionStatus,
+  HealthDataType,
+  HealthPermissionScope,
+  PermissionStatuses,
+  PermissionsModule,
+  SystemPermissionState,
+} from './permissions';
+export type { ProfileModule } from './profile';
+export { ProviderConfigurationIssueSchema, ProviderSetupError } from './providers';
+export type {
+  ProviderCatalogEntry,
+  ProviderConfigurationIssue,
+  ProviderRegistryUpdateEvent,
+  ProviderRegistryUpdateResult,
+  ProviderSetupStatus,
+  ProvidersModule,
+} from './providers';
+export type { WebSearchModule } from './webSearch';
+export { ConnectPluginSchema, PluginError, getPluginErrorDiagnostic } from './plugins';
+export type {
+  PluginAuthorizationObservation,
+  PluginAuthorizationState,
+  PluginDisconnectResult,
+  PluginErrorReason,
+  PluginsModule,
+} from './plugins';
+export { SkillsError, isSkillsError } from './skills';
+export type {
+  AdaptSkillInput,
+  InstallSkillInput,
+  SkillAdaptationPreview,
+  SkillInspectedPackage,
+  SkillInspection,
+  SkillListing,
+  SkillTextChange,
+  SkillUpdateResult,
+  SkillsErrorCode,
+  SkillsModule,
+} from './skills';
+export { ProviderAccountError } from './providerAccounts';
+export type {
+  ProviderAccountBalance,
+  ProviderAccountCapabilities,
+  ProviderAccountErrorReason,
+  ProviderAccountIdentity,
+  ProviderAccountStatus,
+  ProviderAccountsModule,
+  ProviderAuthorizationRequest,
+  ProviderSignInEvent,
+  ProviderSignInInteraction,
+  ProviderSignInPrompt,
+} from './providerAccounts';
 export type { SystemAction, SystemEntryModule, SystemSharedFile } from './systemEntry';
