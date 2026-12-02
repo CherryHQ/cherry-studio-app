@@ -9,6 +9,7 @@ const mockCreateRuntime = jest.fn();
 const mockBridge = jest.fn();
 const mockRequest = jest.fn();
 const mockStore = new Map<string, string>();
+const mockMmkv = new Map<string, boolean>();
 const mockError = jest.fn();
 let mockScheme: string | undefined;
 let mockOrigin: unknown;
@@ -37,7 +38,17 @@ jest.mock('expo-secure-store', () => ({
   getItemAsync: async (key: string) => mockStore.get(key) ?? null,
 }));
 jest.mock('expo-web-browser', () => ({}));
-jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({}) }));
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: () => ({
+    getBoolean: (key: string) => mockMmkv.get(key),
+    set: (key: string, value: boolean) => {
+      mockMmkv.set(key, value);
+    },
+    remove: (key: string) => {
+      mockMmkv.delete(key);
+    },
+  }),
+}));
 jest.mock('@/backend/services/enterprise', () => ({
   AccountRuntime: jest.fn((options: unknown) => mockCreateRuntime(options)),
 }));
@@ -80,6 +91,7 @@ function launch() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockStore.clear();
+  mockMmkv.clear();
   mockScheme = 'cherrystudio-preview';
   mockOrigin = 'https://config.test';
   mockActive = { identity: null };
@@ -441,4 +453,19 @@ test('caches missing SecureStore registration in MMKV and re-enables lookup afte
     getItemSpy.mockRestore();
     mmkvSpy.mockRestore();
   }
+});
+
+test('pendingCommunitySignIn marks, clears, and consumes once via MMKV', () => {
+  const options = launch();
+  const pending = options.pendingCommunitySignIn;
+  expect(pending).toBeDefined();
+  expect(pending!.consume()).toBe(false);
+
+  pending!.mark();
+  expect(pending!.consume()).toBe(true);
+  expect(pending!.consume()).toBe(false);
+
+  pending!.mark();
+  pending!.clear?.();
+  expect(pending!.consume()).toBe(false);
 });
