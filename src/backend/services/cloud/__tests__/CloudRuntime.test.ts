@@ -1487,10 +1487,10 @@ test('a recognized plan refusal refreshes account entitlements, without signing 
   }
 });
 
-test('a subscriber can use a covered model when catalog metadata is incomplete', async () => {
+test('projects a covered chat-only plan model for Agent and rejects general generation', async () => {
   const model = {
     id: 'cloud-model',
-    available_features: ['agent'],
+    available_features: ['chat'],
   };
   mockGet.mockImplementation(async (account: string, path: string) =>
     path === '/v1/models?limit=1000&catalog=full'
@@ -1505,21 +1505,26 @@ test('a subscriber can use a covered model when catalog metadata is incomplete',
       phase: 'ready',
       models: [{ id: model.id, display_name: model.id, capabilities: [], requires_plan: true }],
     });
+    expect(mockProject.mock.lastCall?.[2]).toEqual([expect.objectContaining({ id: model.id })]);
+    const request = { method: 'POST', body: JSON.stringify({ model: model.id }) };
     await expect(
-      runtime.createModelFetch(model.id, 'agent')('https://cloud.example/v1/messages', {
-        method: 'POST',
-        body: JSON.stringify({ model: model.id }),
-      }),
+      runtime.createModelFetch(model.id, 'general')('https://cloud.example/v1/messages', request),
+    ).rejects.toMatchObject({ code: 'cloud_not_entitled' });
+    expect(mockInference).not.toHaveBeenCalled();
+    await expect(
+      runtime.createModelFetch(model.id, 'agent')('https://cloud.example/v1/messages', request),
     ).resolves.toMatchObject({ status: 200 });
   } finally {
     await runtime._doStop();
   }
 });
 
-test('an account without a plan can see a published plan model but cannot use it', async () => {
+test('an account without a plan sees a chat-only plan model without projecting it', async () => {
+  const models = [{ ...cloudSnapshot().models[0], available_features: ['chat'] }];
   mockGet.mockImplementation(async (account: string, path: string) => {
     if (path === '/api/v1/account')
       return { ...cloudSnapshot(account).account, entitlements: [], quota_pools: [] };
+    if (path === '/v1/models?limit=1000&catalog=full') return { data: models };
     return reply(account, path);
   });
   const { runtime } = await setup();
@@ -1528,7 +1533,7 @@ test('an account without a plan can see a published plan model but cannot use it
     expect(runtime.getState()).toMatchObject({
       phase: 'ready',
       account: { entitlements: [] },
-      models: cloudSnapshot().models,
+      models,
     });
     expect(mockProject.mock.lastCall?.[2]).toEqual([]);
     await expect(

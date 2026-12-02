@@ -10,6 +10,7 @@ import {
   userModelTable,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { CLOUD_PROVIDER_ID, isCloudModelDefinitelyUnavailable } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type CreateAgentDto,
@@ -443,12 +444,22 @@ export class AgentService {
     }
 
     const [row] = await tx
-      .select({ id: userModelTable.id })
+      .select({ providerId: userModelTable.providerId, modelId: userModelTable.modelId })
       .from(userModelTable)
       .where(eq(userModelTable.id, preferred))
       .limit(1);
 
-    return row ? preferred : null;
+    if (!row) return null;
+    if (
+      row.providerId === CLOUD_PROVIDER_ID &&
+      isCloudModelDefinitelyUnavailable(
+        application.get('CloudRuntime').getState(),
+        row.modelId,
+        'agent',
+      )
+    )
+      return null;
+    return preferred;
   }
 
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */

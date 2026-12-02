@@ -8,6 +8,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   type ChatRouteParamsInput,
+  chatReturnToHref,
   chatRouteParams,
   parseChatRoute,
 } from '@/frontend/appShell/navigation/chat';
@@ -31,6 +32,8 @@ export function MainHeader({
   selection?: { selectedCount: number; onExit(): void };
 }) {
   const { agent, openNewSession } = useMainHeaderAgent();
+  const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
+  const editorReturnTo = route.status === 'ready' ? chatReturnToHref(route.target) : undefined;
   const shell = useOptionalNavigationShell();
   const showAgentSwitch = shell?.shellMode === 'wide-rail';
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -67,6 +70,7 @@ export function MainHeader({
       {editingAgentId ? (
         <AgentEditor
           agentId={editingAgentId}
+          loginReturnTo={editorReturnTo}
           onClose={() => setEditingAgentId(undefined)}
           presentation="sheet"
         />

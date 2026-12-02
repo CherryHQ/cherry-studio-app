@@ -540,6 +540,7 @@ export function createBackend(
               },
             }),
         },
+        cloud: infrastructure.cloud,
         preference: services.preference,
         models: services.model,
         screenAwake: infrastructure.screenAwake,

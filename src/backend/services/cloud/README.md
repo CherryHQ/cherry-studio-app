@@ -98,12 +98,13 @@ responses. They use the same boundary without buffering the response or construc
   badge uses its generic Cloud label and omits unconfirmed quota associations. The profile exposes
   no purchase or management action. The managed provider opens a read-only model list, without connection
   settings or model mutation actions.
-  Community settings show the published catalog, including locked models. The chat picker shows
-  these offers while the provider is enabled.
+  Community provider settings show the published catalog, including locked models. The chat and
+  default pickers show compatible offers while the provider is enabled.
 - Ordinary plan models require an effective free or paid entitlement and support for the selected
   use. The gateway enforces quotas on each request. The sidebar displays the most recently
   confirmed remaining units, including the effect of server reservations.
-- Agent conversations use `agent`. One-shot text generation (including translation) uses
+- Agent conversations use `agent`, which accepts either the `agent` or `chat` catalog feature.
+  One-shot text generation (including translation) uses
   `general`, requiring both `chat` and `translate`. Picker callers can select the same purpose;
   its default is `agent`, and translation model settings request `general`.
 - Rolling, calendar-day and paid-subscription-month windows retain their server timestamps.

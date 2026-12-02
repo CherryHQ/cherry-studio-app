@@ -5,6 +5,9 @@ import {
   getActiveCloudEntitlements,
   CloudModelCatalogSchema,
   resolveCloudDefaultModelId,
+  type CloudState,
+  isCloudModelDefinitelyUnavailable,
+  supportsCloudModelUse,
 } from '@/shared/contracts/cloud';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -17,6 +20,7 @@ const now = Date.parse('2026-10-31T00:00:00Z');
 
 test('effective free and paid plans grant access to the models in their rules', () => {
   const state = cloudSnapshot();
+  state.models[0].available_features = ['chat'];
   const entitlement = state.account!.entitlements[0];
   entitlement.is_free = true;
   expect(cloudModelUnavailable(state, 'cloud-model', 'agent', now)).toBeUndefined();
@@ -30,11 +34,17 @@ test('effective free and paid plans grant access to the models in their rules', 
   expect(cloudModelUnavailable(state, 'cloud-model', 'agent', now)).toBeUndefined();
 });
 
-test('general generation requires both chat and translate, independently of Agent use', () => {
-  const state = cloudSnapshot();
-  state.models[0].available_features = ['agent', 'chat'];
-  expect(cloudModelUnavailable(state, 'cloud-model', 'agent', now)).toBeUndefined();
-  expect(cloudModelUnavailable(state, 'cloud-model', 'general', now)).toBe('not_entitled');
+test.each([
+  { features: ['agent'], agent: true, general: false },
+  { features: ['chat'], agent: true, general: false },
+  { features: ['agent', 'translate'], agent: true, general: false },
+  { features: ['chat', 'translate'], agent: true, general: true },
+  { features: ['translate'], agent: false, general: false },
+  { features: [], agent: false, general: false },
+])('checks Agent and general support for $features', ({ features, agent, general }) => {
+  const model = { ...cloudSnapshot().models[0], available_features: features };
+  expect(supportsCloudModelUse(model, 'agent')).toBe(agent);
+  expect(supportsCloudModelUse(model, 'general')).toBe(general);
 });
 
 test('expired and not-yet-active entitlements cannot grant a model', () => {
@@ -54,6 +64,48 @@ test('stale or signed-out state never grants access even if it carries previous 
   expect(
     cloudModelUnavailable({ ...state, phase: 'signed_out' }, 'cloud-model', 'agent', now),
   ).toBe('signed_out');
+});
+
+test.each([
+  { phase: 'loading' },
+  { phase: 'error' },
+  { phase: 'signed_out' },
+  { phase: 'signed_out', guestCatalog: 'loading' },
+  { phase: 'signed_out', guestCatalog: 'error' },
+] as const)('defers a decision about a stored model during %o', (snapshot) => {
+  const state: CloudState = { ...cloudSnapshot(), account: null, models: [], ...snapshot };
+  expect(isCloudModelDefinitelyUnavailable(state, 'cloud-model', 'general')).toBe(false);
+  expect(cloudModelUnavailable(state, 'cloud-model', 'general', now)).toBe('unavailable');
+});
+
+test.each(['reauth_required', 'account_disabled'] as const)(
+  'blocks a stored model on %s even when its catalog entry is missing',
+  (accountIssue) => {
+    const state: CloudState = { ...cloudSnapshot(), phase: 'error', accountIssue, models: [] };
+    expect(isCloudModelDefinitelyUnavailable(state, 'cloud-model', 'general')).toBe(true);
+  },
+);
+
+test('keeps confirmed catalog, login, plan and use restrictions for stored models', () => {
+  const state = cloudSnapshot();
+  const modelId = state.models[0].id;
+  expect(isCloudModelDefinitelyUnavailable(state, modelId, 'general')).toBe(false);
+  expect(isCloudModelDefinitelyUnavailable(state, 'removed', 'general')).toBe(true);
+  const signedOut: CloudState = { ...state, account: null, phase: 'signed_out' };
+  expect(isCloudModelDefinitelyUnavailable(signedOut, modelId, 'general')).toBe(true);
+  expect(
+    isCloudModelDefinitelyUnavailable(
+      { ...signedOut, guestCatalog: 'ready' },
+      'removed',
+      'general',
+    ),
+  ).toBe(true);
+  state.account!.entitlements[0].model_ids = [];
+  expect(isCloudModelDefinitelyUnavailable(state, modelId, 'general')).toBe(true);
+  state.account!.entitlements[0].model_ids = [modelId];
+  state.models[0].available_features = ['chat'];
+  expect(isCloudModelDefinitelyUnavailable(state, modelId, 'general')).toBe(true);
+  expect(isCloudModelDefinitelyUnavailable(state, modelId, 'agent')).toBe(false);
 });
 
 test('missing quota data does not hide an entitled model', () => {
@@ -275,10 +327,16 @@ describe('catalog default model resolution', () => {
     const state = cloudSnapshot();
     const base = state.models[0]!;
     state.account!.entitlements[0]!.is_free = true;
-    state.account!.entitlements[0]!.model_ids = ['paid-default', 'chat-only', 'exhausted'];
+    state.account!.entitlements[0]!.model_ids = ['paid-default', 'translate-only', 'exhausted'];
     const models = [
       { ...base, id: 'paid-default', is_free: false, is_default: true },
-      { ...base, id: 'chat-only', is_free: true, is_default: true, available_features: ['chat'] },
+      {
+        ...base,
+        id: 'translate-only',
+        is_free: true,
+        is_default: true,
+        available_features: ['translate'],
+      },
       {
         ...base,
         id: 'amd/locked',

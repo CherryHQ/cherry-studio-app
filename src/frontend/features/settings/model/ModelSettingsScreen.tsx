@@ -27,6 +27,29 @@ function isNamingModelVisible(item: ModelPickerModelItem): boolean {
   return !item.provider.authMethods?.includes('external-cli');
 }
 
+export function useModelSettingsSelectedModels(
+  selections: ReturnType<typeof useModelSettingSelections>['selections'],
+) {
+  const { getModelItem: getImageModel } = useModelPickerData({ modelType: 'image' });
+  const { getModelItem: getAgentTextModel } = useModelPickerData({
+    modelType: 'text',
+    cloudUse: 'agent',
+  });
+  const { getModelItem: getGeneralTextModel } = useModelPickerData({
+    modelType: 'text',
+    cloudUse: 'general',
+  });
+  return useMemo(
+    () => ({
+      default: getAgentTextModel(selections.default),
+      translate: getGeneralTextModel(selections.translate),
+      painting: getImageModel(selections.painting),
+      naming: getGeneralTextModel(selections.naming),
+    }),
+    [getAgentTextModel, getGeneralTextModel, getImageModel, selections],
+  );
+}
+
 function ModelSettingsView() {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -35,8 +58,7 @@ function ModelSettingsView() {
   const openProviderSetup = useOpenProviderSetup();
   const [isSaving, setIsSaving] = useState(false);
   const [isNamingSaving, setIsNamingSaving] = useState(false);
-  const imageModelPickerData = useModelPickerData({ modelType: 'image' });
-  const textModelPickerData = useModelPickerData({ modelType: 'text' });
+  const selectedModels = useModelSettingsSelectedModels(selections);
   const [activeKind, setActiveKind] = useState<ModelSettingKind>();
   const closeModelPicker = useCallback(() => setActiveKind(undefined), []);
   const handleAddProvider = useCallback(() => {
@@ -83,10 +105,7 @@ function ModelSettingsView() {
   const items = useMemo(
     () =>
       VISIBLE_MODEL_SETTING_KINDS.map((kind: ModelSettingKind) => {
-        const item =
-          kind === 'painting'
-            ? imageModelPickerData.getModelItem(selections[kind])
-            : textModelPickerData.getModelItem(selections[kind]);
+        const item = selectedModels[kind];
 
         return {
           key: kind,
@@ -102,10 +121,10 @@ function ModelSettingsView() {
           ) : undefined,
         };
       }),
-    [imageModelPickerData, isSaving, selections, t, textModelPickerData],
+    [isSaving, selectedModels, selections, t],
   );
   const selectedModelId = activeKind ? selections[activeKind] : null;
-  const namingModelItem = textModelPickerData.getModelItem(selections.naming);
+  const namingModelItem = selectedModels.naming;
 
   return (
     <>
@@ -158,6 +177,7 @@ function ModelSettingsView() {
         <ModelPickerDrawer
           cloudUse={activeKind === 'default' ? 'agent' : 'general'}
           isModelVisible={activeKind === 'naming' ? isNamingModelVisible : undefined}
+          loginReturnTo="/settings/model"
           modelType={activeKind === 'painting' ? 'image' : 'text'}
           open
           onAddProvider={handleAddProvider}

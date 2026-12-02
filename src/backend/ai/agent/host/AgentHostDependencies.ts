@@ -18,6 +18,7 @@ import { createMMKV } from 'react-native-mmkv';
 import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { TraceRecorder } from '@/backend/ai/observability';
+import { application } from '@/backend/core/application/Application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import { createMcpServerMutations } from '@/backend/data/api/handlers/mcpServers';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
@@ -334,6 +335,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     return new AgentSessionNaming({
       ai: this.textGenerator,
       appLanguage: () => this.appLanguage(),
+      getCloudState: () => application.get('CloudRuntime').getState(),
       model: modelService,
       onUsage: async (report) => {
         try {

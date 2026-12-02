@@ -1,6 +1,7 @@
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import type { LanguageVarious } from '@/shared/data/preference';
 
 import type { RuntimeTextGenerator, RuntimeUsageReport } from '../../runtime';
@@ -27,6 +28,7 @@ afterEach(() => {
 
 function createNaming(input: {
   appLanguage?: LanguageVarious;
+  cloudState?: CloudState;
   defaultModelId?: string | null;
   generateText?: RuntimeTextGenerator['generateText'];
   namingModelId?: string | null;
@@ -57,6 +59,14 @@ function createNaming(input: {
   const naming = new AgentSessionNaming({
     ai: { generateText },
     appLanguage: () => input.appLanguage ?? 'en-US',
+    getCloudState: () =>
+      input.cloudState ?? {
+        phase: 'signed_out',
+        account: null,
+        plans: null,
+        isRefreshing: false,
+        models: [],
+      },
     model: { getById: jest.fn(async () => ({})) } as unknown as Pick<ModelService, 'getById'>,
     preference,
     onUsage: input.onUsage,
@@ -256,6 +266,55 @@ describe('AgentSessionNaming', () => {
       name: 'Explain lunar eclipses',
       isNameManuallyEdited: false,
     });
+  });
+
+  test('uses the configured fallback when a paid naming model has no current entitlement', async () => {
+    const { createEmptySession, generateText, naming } = createNaming({
+      namingModelId: `${CLOUD_PROVIDER_ID}::paid`,
+      cloudState: {
+        phase: 'signed_out',
+        guestCatalog: 'ready',
+        account: null,
+        plans: null,
+        isRefreshing: false,
+        models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat', 'translate'] })],
+      },
+    });
+    const session = await createEmptySession();
+    await naming.maybeRenameFromConversationSummary({
+      sessionId: session.id,
+      userParts: [{ type: 'text', text: 'First question' }],
+      assistantParts: [{ id: 'text-1', state: 'done', text: 'First answer', type: 'text' }],
+    });
+    expect(generateText).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerId: 'openai', modelId: 'gpt-4o' } }),
+      expect.any(Object),
+    );
+  });
+
+  test('uses the configured Cloud naming model while the catalog is loading', async () => {
+    const { createEmptySession, generateText, naming } = createNaming({
+      namingModelId: `${CLOUD_PROVIDER_ID}::paid`,
+      cloudState: {
+        phase: 'loading',
+        account: null,
+        plans: null,
+        isRefreshing: true,
+        models: [],
+      },
+    });
+    const session = await createEmptySession();
+    await expect(
+      naming.maybeRenameFromConversationSummary({
+        sessionId: session.id,
+        userParts: [{ type: 'text', text: 'First question' }],
+        assistantParts: [{ id: 'text-1', state: 'done', text: 'First answer', type: 'text' }],
+      }),
+    ).resolves.toMatchObject({ name: 'Generated summary' });
+    expect(generateText).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerId: CLOUD_PROVIDER_ID, modelId: 'paid' } }),
+      expect.any(Object),
+    );
   });
 
   test('propagates the Host lifecycle signal to summary generation', async () => {
