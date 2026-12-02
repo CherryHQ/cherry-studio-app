@@ -2245,6 +2245,8 @@
   "settings.notifications.completion.settingsFailed": "システム設定を開けませんでした。",
   "settings.notifications.completion.systemSettings": "システム設定を開く",
   "settings.notifications.completion.title": "返信完了通知",
+  "settings.notifications.continuedProcessing.description": "アプリを離れても、iOS が返信や画像の生成を続けられるようにします。オフにすると、iOS が管理するバックグラウンドタスクを終了します。",
+  "settings.notifications.continuedProcessing.title": "バックグラウンドでタスクを続行",
   "settings.notifications.liveActivity.description": "iOS が進捗カードを表示しない場合に、ロック画面と Dynamic Island に Cherry のカードを表示します。システムのカードとバックグラウンドタスクは iOS が管理します。",
   "settings.notifications.liveActivity.saveFailed": "進捗カードの設定を保存できませんでした。もう一度お試しください。",
   "settings.notifications.liveActivity.title": "Cherry の進捗カード",

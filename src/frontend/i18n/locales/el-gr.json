@@ -2267,6 +2267,8 @@
   "settings.notifications.completion.settingsFailed": "Δεν ήταν δυνατό το άνοιγμα των ρυθμίσεων συστήματος.",
   "settings.notifications.completion.systemSettings": "Άνοιγμα ρυθμίσεων συστήματος",
   "settings.notifications.completion.title": "Ειδοποιήσεις ολοκλήρωσης απάντησης",
+  "settings.notifications.continuedProcessing.description": "Επιτρέπει στο iOS να συνεχίζει τη δημιουργία απαντήσεων και εικόνων όταν απομακρύνεστε από την εφαρμογή. Η απενεργοποίηση τερματίζει τις εργασίες παρασκηνίου που διαχειρίζεται το iOS.",
+  "settings.notifications.continuedProcessing.title": "Συνέχιση εργασιών στο παρασκήνιο",
   "settings.notifications.liveActivity.description": "Όταν το iOS δεν παρέχει κάρτα προόδου, το Cherry εμφανίζει μία στην οθόνη κλειδώματος και στο Dynamic Island. Το iOS διαχειρίζεται τις δικές του κάρτες και τις εργασίες παρασκηνίου.",
   "settings.notifications.liveActivity.saveFailed": "Η ρύθμιση για τις κάρτες προόδου δεν αποθηκεύτηκε. Δοκιμάστε ξανά.",
   "settings.notifications.liveActivity.title": "Κάρτες προόδου Cherry",

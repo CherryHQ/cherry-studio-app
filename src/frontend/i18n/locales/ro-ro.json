@@ -2289,6 +2289,8 @@
   "settings.notifications.completion.settingsFailed": "Nu s-au putut deschide setările sistemului.",
   "settings.notifications.completion.systemSettings": "Deschide setările sistemului",
   "settings.notifications.completion.title": "Notificări la finalizarea răspunsului",
+  "settings.notifications.continuedProcessing.description": "Permite sistemului iOS să continue generarea răspunsurilor și a imaginilor după ce părăsești aplicația. Dezactivarea oprește sarcinile din fundal gestionate de iOS.",
+  "settings.notifications.continuedProcessing.title": "Continuă sarcinile în fundal",
   "settings.notifications.liveActivity.description": "Când iOS nu oferă un card de progres, Cherry afișează unul pe ecranul de blocare și în Dynamic Island. iOS își gestionează propriile carduri și sarcinile din fundal.",
   "settings.notifications.liveActivity.saveFailed": "Setarea pentru cardurile de progres nu a putut fi salvată. Încearcă din nou.",
   "settings.notifications.liveActivity.title": "Carduri de progres Cherry",

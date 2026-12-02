@@ -2245,6 +2245,8 @@
   "settings.notifications.completion.settingsFailed": "无法打开系统设置。",
   "settings.notifications.completion.systemSettings": "打开系统设置",
   "settings.notifications.completion.title": "回复完成通知",
+  "settings.notifications.continuedProcessing.description": "离开应用后，允许 iOS 继续生成回复和图片。关闭此选项会结束由 iOS 管理的后台任务。",
+  "settings.notifications.continuedProcessing.title": "在后台继续任务",
   "settings.notifications.liveActivity.description": "当 iOS 未提供进度卡时，在锁定屏幕和灵动岛显示 Cherry 进度卡。系统进度卡和后台任务由 iOS 管理。",
   "settings.notifications.liveActivity.saveFailed": "进度卡设置保存失败，请重试。",
   "settings.notifications.liveActivity.title": "Cherry 进度卡",

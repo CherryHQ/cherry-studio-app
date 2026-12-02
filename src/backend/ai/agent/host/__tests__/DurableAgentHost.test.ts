@@ -5914,6 +5914,224 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('forking a settled turn does not prepare a reply or acquire its execution lease', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    const turn = await state.reserve('completed');
+    await state.host.initialize();
+    const prepare = jest.spyOn(state.background, 'prepareSession');
+    try {
+      const fork = await state.host.forkSession({
+        sessionId: state.sessionId,
+        fromMessageId: turn.assistantMessageId,
+        name: 'Fork',
+      });
+      expect(fork.id).not.toBe(state.sessionId);
+      expect(protection.acquire).not.toHaveBeenCalled();
+      expect(prepare).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each(['success', 'failure'] as const)(
+    'protects manual compaction without preparing a background reply and releases on %s',
+    async (outcome) => {
+      const protection = executionProtection();
+      const state = fixture({ executionLease: protection.acquire });
+      const turn = await state.reserve('completed');
+      await state.host.initialize();
+      const observation = await state.host.observeSession(state.sessionId, () => {});
+      const prepare = jest.spyOn(state.background, 'prepareSession');
+      jest.spyOn(state.conversations, 'configuration').mockResolvedValue({
+        ...configuration,
+        kind: 'language',
+      });
+      const started = Promise.withResolvers<void>();
+      const result = Promise.withResolvers<'compacted'>();
+      const compact = jest.mocked(state.conversations.compactContext);
+      compact.mockImplementationOnce((lane) => {
+        state.listeners.get(laneKey(lane))!({ type: 'context.updated', status: 'compacting' });
+        started.resolve();
+        return result.promise;
+      });
+      try {
+        const compaction = state.host.compactContext({
+          sessionId: state.sessionId,
+          messageId: turn.assistantMessageId,
+        });
+        await Promise.race([started.promise, compaction]);
+        expect(compact).toHaveBeenCalledTimes(1);
+        expect(protection.acquire).toHaveBeenCalledTimes(1);
+        expect(protection.acquire).toHaveBeenCalledWith(expect.any(Function), state.sessionId);
+        expect(protection.lease.release).not.toHaveBeenCalled();
+        expect(prepare).not.toHaveBeenCalled();
+
+        if (outcome === 'success') {
+          result.resolve('compacted');
+          await expect(compaction).resolves.toBe('compacted');
+        } else {
+          const error = new Error('Compaction failed');
+          result.reject(error);
+          await expect(compaction).rejects.toBe(error);
+        }
+        expect(protection.lease.release).toHaveBeenCalledTimes(1);
+        expect(prepare).not.toHaveBeenCalled();
+      } finally {
+        result.resolve('compacted');
+        observation.unsubscribe();
+        await state.host.close();
+      }
+    },
+  );
+
+  test('releases preparation and execution after both settlement writes fail', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    const cancelPreparation = jest.fn(() => {
+      throw new Error('Preparation cleanup failed');
+    });
+    jest.spyOn(state.background, 'prepareSession').mockReturnValue(cancelPreparation);
+    const finalize = jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockRejectedValueOnce(new Error('Retry failed'));
+    try {
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Start' }],
+      });
+      await settle();
+      const [turn] = runningTurns(state);
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+      state.emit({ ...turn!, status: 'completed' });
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(2);
+      expect(state.reply.retire).toHaveBeenCalledTimes(1);
+      expect(cancelPreparation).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).not.toHaveBeenCalledWith('completed');
+      expect(
+        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
+      ).toBe('pending');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('releases the execution lease even when final delivery and retirement both fail', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    state.reply.finish.mockRejectedValueOnce(new Error('Delivery failed'));
+    state.reply.retire.mockImplementationOnce(() => {
+      throw new Error('Retirement failed');
+    });
+    try {
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Start' }],
+      });
+      await settle();
+      const [turn] = runningTurns(state);
+      state.emit({ ...turn!, status: 'completed' });
+      await settle();
+
+      expect(state.reply.finish).toHaveBeenCalledTimes(1);
+      expect(state.reply.retire).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledWith('completed');
+      expect(
+        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
+      ).toBe('success');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each(['settled', 'suspended'] as const)(
+    'a pending presentation cannot start after its work is %s',
+    async (outcome) => {
+      const state = fixture();
+      const turn = await state.reserve('running');
+      const entered = Promise.withResolvers<void>();
+      const lookup = Promise.withResolvers<void>();
+      const getSession = state.store.getSession.bind(state.store);
+      jest.spyOn(state.store, 'getSession').mockImplementationOnce(async (sessionId) => {
+        const session = await getSession(sessionId);
+        entered.resolve();
+        await lookup.promise;
+        return session;
+      });
+      try {
+        await state.host.initialize();
+        await entered.promise;
+        if (outcome === 'settled') {
+          state.emit({ ...turn, status: 'completed' });
+          lookup.resolve();
+          await settle();
+        } else {
+          const suspended = state.host.suspend();
+          lookup.resolve();
+          await suspended;
+        }
+        expect(state.background.startTurn).not.toHaveBeenCalled();
+      } finally {
+        lookup.resolve();
+        await state.host.close();
+      }
+    },
+  );
+
+  test('waits for terminal background delivery when an in-flight settlement persists during suspension', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    await settle();
+    const entered = Promise.withResolvers<void>();
+    const write = Promise.withResolvers<void>();
+    const delivery = Promise.withResolvers<void>();
+    state.reply.finish.mockReturnValueOnce(delivery.promise);
+    const finalize = state.store.finalizeAssistantMessage.bind(state.store);
+    jest.spyOn(state.store, 'finalizeAssistantMessage').mockImplementationOnce(async (input) => {
+      entered.resolve();
+      await write.promise;
+      return finalize(input);
+    });
+    try {
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+      state.emit({ ...turn, status: 'completed' });
+      await entered.promise;
+      const suspended = state.host.suspend();
+      await settle();
+      expect(state.listeners.size).toBe(0);
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      write.resolve();
+      await settle();
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+      expect(state.reply.finish).toHaveBeenCalledTimes(1);
+      expect(state.reply.finish).toHaveBeenCalledWith('completed');
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      delivery.resolve();
+      await suspended;
+      expect(state.reply.retire).not.toHaveBeenCalled();
+      expect(state.conversations.close).toHaveBeenCalledTimes(1);
+    } finally {
+      write.resolve();
+      delivery.resolve();
+      await state.host.close();
+    }
+  });
+
   test('execution protection survives successful admission before asynchronous reply presentation', async () => {
     const protection = executionProtection();
     const state = fixture({ executionLease: protection.acquire });

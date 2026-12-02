@@ -2267,6 +2267,8 @@
   "settings.notifications.completion.settingsFailed": "Systemeinstellungen konnten nicht geöffnet werden.",
   "settings.notifications.completion.systemSettings": "Systemeinstellungen öffnen",
   "settings.notifications.completion.title": "Benachrichtigung bei abgeschlossenen Antworten",
+  "settings.notifications.continuedProcessing.description": "Erlaubt iOS, Antworten und die Bilderstellung nach dem Verlassen der App fortzusetzen. Wenn du die Option deaktivierst, beendet iOS die von ihm verwalteten Hintergrundaufgaben.",
+  "settings.notifications.continuedProcessing.title": "Aufgaben im Hintergrund fortsetzen",
   "settings.notifications.liveActivity.description": "Wenn iOS keine Fortschrittskarte bereitstellt, zeigt Cherry eine auf dem Sperrbildschirm und in der Dynamic Island an. iOS verwaltet seine eigenen Karten und Hintergrundaufgaben.",
   "settings.notifications.liveActivity.saveFailed": "Die Einstellung für Fortschrittskarten konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.notifications.liveActivity.title": "Cherry-Fortschrittskarten",

@@ -2311,6 +2311,8 @@
   "settings.notifications.completion.settingsFailed": "Не удалось открыть настройки системы.",
   "settings.notifications.completion.systemSettings": "Открыть настройки системы",
   "settings.notifications.completion.title": "Уведомления о завершении ответа",
+  "settings.notifications.continuedProcessing.description": "Позволяет iOS продолжать генерацию ответов и изображений после выхода из приложения. При отключении фоновые задачи, которыми управляет iOS, завершаются.",
+  "settings.notifications.continuedProcessing.title": "Продолжать задачи в фоне",
   "settings.notifications.liveActivity.description": "Если iOS не предоставляет карточку прогресса, Cherry показывает свою на экране блокировки и в Dynamic Island. Системными карточками и фоновыми задачами управляет iOS.",
   "settings.notifications.liveActivity.saveFailed": "Не удалось сохранить настройку карточек прогресса. Попробуйте ещё раз.",
   "settings.notifications.liveActivity.title": "Карточки прогресса Cherry",
