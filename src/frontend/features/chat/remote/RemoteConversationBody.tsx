@@ -41,6 +41,7 @@ import {
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import {
@@ -275,7 +276,10 @@ export function RemoteConversationBody({
               <ChatShareComposerGuard>
                 <ConversationInteractionHost
                   composerDockProps={{
-                    backgroundClassName: isSheet ? undefined : 'bg-chat-background',
+                    backgroundClassName:
+                      isSheet || (isLiquidGlassAvailable && dockClearance > 0)
+                        ? undefined
+                        : 'bg-chat-background',
                     ...(isSheet
                       ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking }
                       : {}),
