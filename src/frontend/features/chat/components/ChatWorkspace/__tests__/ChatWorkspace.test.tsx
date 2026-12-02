@@ -75,6 +75,9 @@ let mockAgentChatSession: {
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  ContentState: { Error: () => null, Loading: () => null },
+}));
 
 jest.mock('@/frontend/appShell/feedback', () => ({
   useConversationFeedbackHint: jest.fn(),
@@ -205,9 +208,6 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
     withContext: () => ({ debug: jest.fn(), error: jest.fn() }),
   },
 }));
-
-jest.mock('../../ConversationApprovals', () => ({ ConversationApprovals: () => null }));
-jest.mock('../../ConversationQuestionSheet', () => ({ ConversationQuestionSheet: () => null }));
 
 const projected = new WeakMap<AgentMessageView, ConversationMessage>();
 function project(message: AgentMessageView): ConversationMessage {

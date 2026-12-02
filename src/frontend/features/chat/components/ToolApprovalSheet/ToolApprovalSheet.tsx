@@ -141,7 +141,7 @@ export function ToolApprovalSheet({
   );
 }
 
-function ToolApprovalContent({ approval }: { approval: PendingToolApproval }) {
+export function ToolApprovalContent({ approval }: { approval: PendingToolApproval }) {
   const { t } = useTranslation();
   if (approval.toolName === 'desktop_dispatch_task') {
     const dispatch = DesktopDispatchApprovalInputSchema.safeParse(approval.input);

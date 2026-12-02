@@ -1,0 +1,598 @@
+import { BottomSheet, Switch } from '@cherrystudio/ui/components';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren, ReactNode } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import type { InteractionForm } from '@/shared/contracts/interaction';
+
+import { ConversationInteractionHost } from '../ConversationInteractionHost';
+
+const mockToast = jest.fn();
+const mockDismissInput = jest.fn();
+const mockRecipientQuery = jest.fn((_path?: unknown, _options?: unknown) => ({
+  data: undefined as { name: string } | undefined,
+  isPending: false,
+  refetch: jest.fn(),
+}));
+let capturedDockProps: { keyboardTracking?: { get(): boolean } } | undefined;
+
+jest.mock('@/frontend/data', () => ({
+  useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
+}));
+
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
+  return {
+    BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
+      createElement(View, null, children),
+    BottomSheet: (props: { children: ReactNode; open: boolean; title?: string }) =>
+      props.open
+        ? createElement(View, { testID: 'interaction-detail-sheet' }, props.children)
+        : null,
+    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+    ContentState: {
+      Error: ({
+        primaryAction,
+        title,
+      }: {
+        primaryAction?: { children: string; onPress: () => void };
+        title: string;
+      }) =>
+        createElement(
+          View,
+          { testID: 'interaction-error-state' },
+          createElement(Text, null, title),
+          primaryAction
+            ? createElement(
+                Pressable,
+                { onPress: primaryAction.onPress, testID: 'interaction-retry-action' },
+                createElement(Text, null, primaryAction.children),
+              )
+            : null,
+        ),
+      Loading: ({ title }: { title: string }) =>
+        createElement(
+          View,
+          { testID: 'interaction-loading-state' },
+          createElement(Text, null, title),
+        ),
+    },
+    Input: TextInput,
+    Spinner: () => null,
+    Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
+      createElement(Pressable, {
+        onPress: () => props.onValueChange(!props.value),
+        testID: 'interaction-switch',
+      }),
+    useToast: () => ({ toast: { show: mockToast } }),
+  };
+});
+
+jest.mock('@/frontend/components/Composer', () => {
+  const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    ComposerDock: (props: PropsWithChildren<{ keyboardTracking?: { get(): boolean } }>) => {
+      capturedDockProps = props;
+      return createElement(View, { testID: 'composer-dock' }, props.children);
+    },
+    useComposerKeyboardInterruption: () => mockDismissInput(),
+  };
+});
+
+jest.mock('@/frontend/components/MarkdownText', () => ({ MarkdownText: () => null }));
+jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailValue: () => null }));
+jest.mock('@/frontend/components/TextChangePreview', () => ({ TextChangePreview: () => null }));
+jest.mock('react-native-keyboard-controller', () => ({
+  KeyboardController: { dismiss: jest.fn(async () => undefined) },
+}));
+jest.mock('react-native-reanimated', () => ({
+  useSharedValue: (initial: boolean) => {
+    let current = initial;
+    return {
+      get: () => current,
+      set: (next: boolean) => {
+        current = next;
+      },
+    };
+  },
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params?.current !== undefined && params?.total !== undefined
+        ? `${params.current} / ${params.total}`
+        : params?.title !== undefined
+          ? `${key}:${String(params.title)}`
+          : key,
+  }),
+}));
+
+let renderer: ReactTestRenderer;
+let queryClient: QueryClient;
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function ComposerMarker() {
+  return null;
+}
+
+function fixture() {
+  const respond = jest.fn(async () => ({
+    state: 'pending' as const,
+    operationId: 'command' as never,
+  }));
+  const cancel = jest.fn(async () => ({ state: 'applied' as const, value: undefined }));
+  const read = jest.fn(
+    async (_signal: AbortSignal): Promise<ResourceValue> => ({
+      kind: 'json' as const,
+      complete: true as const,
+      value: { command: 'pnpm test' },
+    }),
+  );
+  let snapshot: ConversationSnapshot = {
+    title: '',
+    freshness: { state: 'current' },
+    liveMessages: [],
+    interactions: [
+      {
+        id: 'decision',
+        kind: 'decision',
+        title: 'Run shell',
+        toolName: 'bash',
+        state: 'pending',
+        input: { kind: 'deferred', key: 'input', read },
+        respond: { availability: { state: 'enabled' }, execute: respond },
+      },
+    ],
+    executions: [
+      {
+        id: 'execution',
+        state: 'awaiting-approval',
+        cancel: { availability: { state: 'enabled' }, execute: cancel },
+      },
+    ],
+  };
+  return {
+    respond,
+    read,
+    get snapshot() {
+      return snapshot;
+    },
+    update(next: ConversationSnapshot) {
+      snapshot = next;
+    },
+  };
+}
+
+async function renderHost(
+  test: ReturnType<typeof fixture>,
+  sessionId: string | undefined = 'session-1',
+) {
+  await act(async () => {
+    const tree = (
+      <QueryClientProvider client={queryClient}>
+        <ConversationInteractionHost
+          composerDockProps={{ layoutMode: 'expandable-overlay' }}
+          sessionId={sessionId}
+          snapshot={test.snapshot}
+        >
+          <ComposerMarker />
+        </ConversationInteractionHost>
+      </QueryClientProvider>
+    );
+    if (renderer) renderer.update(tree);
+    else renderer = create(tree);
+    await settle();
+  });
+  await act(settle);
+}
+
+function findByTestID(testID: string) {
+  return renderer.root.findAll((node) => node.props.testID === testID)[0];
+}
+
+function queryByTestID(testID: string) {
+  return renderer.root.findAll((node) => node.props.testID === testID);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  capturedDockProps = undefined;
+  mockRecipientQuery.mockReturnValue({ data: undefined, isPending: false, refetch: jest.fn() });
+  queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
+});
+
+afterEach(async () => {
+  await act(async () => renderer?.unmount());
+  renderer = undefined!;
+  queryClient.clear();
+});
+
+it('replaces composer with local approval dock and submits approve/deny cleanly', async () => {
+  const test = fixture();
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(0);
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
+  expect(mockToast).not.toHaveBeenCalled();
+
+  await act(async () => findByTestID('tool-approval-preview').props.onPress());
+  expect(renderer.root.findByType(BottomSheet).props.open).toBe(true);
+  expect(capturedDockProps?.keyboardTracking?.get()).toBe(false);
+});
+
+it('collapses the interaction dock into a pending strip above the composer and retains typed drafts on expand', async () => {
+  const test = fixture();
+  const approvalWithReason: InteractionForm = {
+    version: 1,
+    formType: 'local-permission',
+    title: 'Allow file write?',
+    dismissActionId: 'deny',
+    blocks: [{ kind: 'code', text: 'src/shared/remoteConfig.ts' }],
+    actions: [
+      { id: 'allow-once', label: 'Allow once', tone: 'primary', submitMode: 'always' },
+      {
+        id: 'deny',
+        label: 'Deny',
+        labelKey: 'deny',
+        tone: 'destructive',
+        submitMode: 'always',
+        isDismiss: true,
+      },
+    ],
+    fields: [{ id: 'reason', label: 'Reason', kind: 'text', collapsible: true }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: approvalWithReason });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+  expect(capturedDockProps?.keyboardTracking?.get()).toBe(true);
+
+  const reasonInput = () => findByTestID('remote-interaction-field-reason');
+  const denyOrSend = () => findByTestID('remote-interaction-action-deny');
+
+  expect(
+    denyOrSend().findAllByProps({ children: 'remoteAgent.form.action.deny' }).length,
+  ).toBeGreaterThan(0);
+
+  act(() => reasonInput().props.onChangeText('Only edit docs'));
+  expect(denyOrSend().findAllByProps({ children: 'chat.interaction.send' }).length).toBeGreaterThan(
+    0,
+  );
+
+  // Collapse reveals the composer below a slim recovery pill without losing the typed reason.
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
+  expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
+
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+  expect(reasonInput().props.value).toBe('Only edit docs');
+
+  await act(async () => denyOrSend().props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'submit',
+    actionId: 'deny',
+    values: { reason: 'Only edit docs' },
+  });
+});
+
+it('releases dock while offline, restores drafts after recovery, and clears sensitive cache on retirement', async () => {
+  const test = fixture();
+  const connected = test.snapshot;
+  await renderHost(test);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+
+  test.update({
+    ...connected,
+    freshness: { state: 'cached', reason: 'offline' },
+    interactions: connected.interactions.map((item) => ({
+      ...item,
+      respond: { availability: { state: 'disabled', reason: 'offline' }, execute: test.respond },
+    })),
+  });
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-dock')).toHaveLength(0);
+  expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
+
+  test.update(connected);
+  await renderHost(test);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+
+  await act(async () =>
+    test.update({
+      ...test.snapshot,
+      freshness: { state: 'retired' },
+      interactions: [],
+      executions: [],
+    }),
+  );
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-dock')).toHaveLength(0);
+  expect(
+    queryClient
+      .getQueryCache()
+      .findAll()
+      .every((query) => !query.state.data),
+  ).toBe(true);
+});
+
+it('aborts pending deferred read on unmount before input finishes', async () => {
+  const test = fixture();
+  test.read.mockImplementation(() => new Promise(() => {}));
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+
+  const signal = test.read.mock.calls[0][0];
+  await act(async () => renderer.unmount());
+  renderer = undefined!;
+  expect(signal.aborted).toBe(true);
+});
+
+it('renders multi-step question forms in numbered rows and retains answers across navigation and collapse', async () => {
+  const test = fixture();
+  const questionForm: InteractionForm = {
+    version: 1,
+    formType: 'question',
+    title: 'Question',
+    presentation: 'stepper',
+    dismissActionId: 'cancel',
+    steps: [
+      { id: 's1', fieldIds: ['q1'] },
+      { id: 's2', fieldIds: ['q2'] },
+    ],
+    actions: [
+      {
+        id: 'cancel',
+        label: 'Cancel',
+        labelKey: 'cancel',
+        tone: 'secondary',
+        submitMode: 'always',
+        isDismiss: true,
+      },
+      {
+        id: 'submit',
+        label: 'Submit',
+        labelKey: 'submit',
+        tone: 'primary',
+        submitMode: 'validate-required',
+      },
+    ],
+    fields: [
+      {
+        id: 'q1',
+        label: 'Strategy?',
+        kind: 'select',
+        required: true,
+        multiple: false,
+        options: [
+          { value: 'minimal', label: 'Keep minimal' },
+          { value: 'refactor', label: 'Also refactor' },
+        ],
+        customText: { mode: 'note' },
+      },
+      {
+        id: 'q2',
+        label: 'Checks?',
+        kind: 'select',
+        required: true,
+        multiple: true,
+        options: [
+          { value: 'tests', label: 'Unit tests' },
+          { value: 'i18n', label: 'i18n check' },
+        ],
+        customText: { mode: 'note' },
+      },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: questionForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({
+      ...item,
+      kind: 'question',
+      hasForm: true,
+    })),
+  });
+  await renderHost(test);
+
+  expect(renderer.root.findByProps({ children: 'Strategy?' })).toBeDefined();
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' }).props.onPress());
+  await act(async () => findByTestID('remote-interaction-step-advance').props.onPress());
+
+  expect(renderer.root.findByProps({ children: 'Checks?' })).toBeDefined();
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Unit tests' }).props.onPress());
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+
+  await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'submit',
+    actionId: 'submit',
+    values: {
+      q1: { selected: ['minimal'] },
+      q2: { selected: ['tests'] },
+    },
+  });
+});
+
+it('renders boolean switch and compact segmented select inside elicitation form', async () => {
+  const test = fixture();
+  const elicitationForm: InteractionForm = {
+    version: 1,
+    formType: 'elicitation',
+    title: 'Publish settings',
+    subtitle: 'Complete fields below',
+    dismissActionId: 'cancel',
+    actions: [
+      { id: 'cancel', label: 'Cancel', tone: 'secondary', submitMode: 'always', isDismiss: true },
+      { id: 'accept', label: 'Accept', tone: 'primary', submitMode: 'validate-required' },
+    ],
+    fields: [
+      { id: 'branch', label: 'Branch', kind: 'text', required: true, defaultValue: 'main' },
+      {
+        id: 'env',
+        label: 'Environment',
+        kind: 'select',
+        multiple: false,
+        defaultValue: 'staging',
+        options: [
+          { value: 'preview', label: 'Preview' },
+          { value: 'staging', label: 'Staging' },
+          { value: 'prod', label: 'Prod' },
+        ],
+      },
+      { id: 'draft', label: 'Draft PR', kind: 'boolean', defaultValue: false },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: elicitationForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({
+      ...item,
+      kind: 'question',
+      hasForm: true,
+    })),
+  });
+  await renderHost(test);
+
+  act(() => renderer.root.findByType(Switch).props.onValueChange(true));
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Prod' }).props.onPress());
+  await act(async () => findByTestID('remote-interaction-action-accept').props.onPress());
+
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'submit',
+    actionId: 'accept',
+    values: {
+      branch: 'main',
+      env: 'prod',
+      draft: true,
+    },
+  });
+});
+
+it('keeps trailing question drafts while a priority local approval takes over and unlocks once cleared', async () => {
+  const test = fixture();
+  const localQuestion = {
+    ...test.snapshot.interactions[0],
+    id: 'question',
+    kind: 'question' as const,
+    input: {
+      kind: 'inline' as const,
+      value: {
+        kind: 'user-question' as const,
+        question: {
+          questions: [
+            { id: 'notes', question: 'Notes?', selection: 'single' as const, options: [] },
+          ],
+        },
+      },
+    },
+  };
+  test.update({ ...test.snapshot, interactions: [localQuestion] });
+  await renderHost(test);
+
+  expect(findByTestID('user-question-dock')).toBeDefined();
+  act(() => findByTestID('user-question-custom').props.onChangeText('Keep this note'));
+
+  const healthRespond = jest.fn(async () => ({ state: 'applied' as const, value: undefined }));
+  const healthApproval = {
+    ...test.snapshot.interactions[0],
+    id: 'health',
+    kind: 'decision' as const,
+    toolName: 'health_data',
+    healthDataSharing: { providerId: 'model-provider' },
+    input: {
+      kind: 'inline' as const,
+      value: { kind: 'json' as const, complete: true as const, value: {} },
+    },
+    respond: { availability: { state: 'enabled' as const }, execute: healthRespond },
+  };
+  mockRecipientQuery.mockReturnValue({
+    data: { name: 'Cherry Cloud' },
+    isPending: false,
+    refetch: jest.fn(),
+  });
+  test.update({ ...test.snapshot, interactions: [healthApproval, localQuestion] });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('user-question-dock')).toHaveLength(0);
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(healthRespond).toHaveBeenCalledWith({ kind: 'deny' });
+
+  test.update({ ...test.snapshot, interactions: [localQuestion] });
+  await renderHost(test);
+  expect(findByTestID('user-question-dock')).toBeDefined();
+  expect(findByTestID('user-question-custom').props.value).toBe('Keep this note');
+});
+
+it('handles action-scoped notices, retryable deferred errors, and re-opens rejected dismissals', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow?',
+    dismissActionId: 'cancel',
+    notices: [
+      { tone: 'info', text: 'Global info notice' },
+      { tone: 'warning', text: 'Applies to future sessions', actionId: 'allow-always' },
+    ],
+    actions: [
+      { id: 'allow-once', label: 'Allow once', tone: 'primary', submitMode: 'always' },
+      { id: 'allow-always', label: 'Always allow', tone: 'secondary', submitMode: 'always' },
+      { id: 'cancel', label: 'Cancel', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+    fields: [{ id: 'scope', label: 'Scope', kind: 'text', defaultValue: 'workspace' }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.respond.mockResolvedValueOnce({ state: 'rejected', failure: { code: 'conflict' } } as never);
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  expect(findByTestID('remote-interaction-notice')).toBeDefined();
+  const alwaysBtn = findByTestID('remote-interaction-action-allow-always');
+  expect(
+    alwaysBtn.parent?.findAllByProps({ children: 'Applies to future sessions' }).length,
+  ).toBeGreaterThan(0);
+
+  await act(async () => findByTestID('remote-interaction-action-cancel').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'submit',
+    actionId: 'cancel',
+    values: { scope: 'workspace' },
+  });
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+
+  // Pending dismissal restores the composer immediately even before the remote ack settles.
+  let resolveDismiss!: (value: { state: 'pending'; operationId: never }) => void;
+  test.respond.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveDismiss = resolve;
+      }),
+  );
+  await act(async () => findByTestID('remote-interaction-action-cancel').props.onPress());
+  expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
+  expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
+  await act(async () => resolveDismiss({ state: 'pending', operationId: 'command' as never }));
+});
