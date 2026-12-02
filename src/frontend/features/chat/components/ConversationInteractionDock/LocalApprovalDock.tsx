@@ -26,7 +26,6 @@ export type LocalApprovalDockProps = {
   isLoading?: boolean;
   isOpen: boolean;
   onCollapse: () => void;
-  onExpand?: () => void;
   onHeightChange?: (height: number) => void;
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;

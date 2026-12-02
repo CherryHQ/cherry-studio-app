@@ -86,31 +86,34 @@ export function DockCardSurface({
 
   return (
     <BackgroundPressExclusion>
-      <View
-        className="w-full self-center shadow-md"
-        onLayout={
-          onHeightChange ? (event) => onHeightChange(event.nativeEvent.layout.height) : undefined
-        }
-        style={{ maxWidth: MAX_SHEET_WIDTH }}
-      >
+      <View className="w-full self-center shadow-md" style={{ maxWidth: MAX_SHEET_WIDTH }}>
         <View
           className="w-full overflow-hidden border-x border-t border-border bg-popover"
           style={[SHEET_SURFACE_STYLE, { maxHeight }]}
           testID={testID}
         >
           <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
-          {header ? <View className="shrink-0 px-5 pt-4 pb-3">{header}</View> : null}
-          {children ? <View className="min-h-0 shrink">{children}</View> : null}
-          {footer ? (
-            <View
-              className={`shrink-0 px-5 ${footerBordered ? 'border-t border-border pt-3' : 'pt-2'}`}
-              style={{ paddingBottom: bottomInset }}
-            >
-              {footer}
-            </View>
-          ) : (
-            <View className="shrink-0" style={{ height: bottomInset }} />
-          )}
+          <View
+            className="min-h-0 shrink"
+            onLayout={
+              onHeightChange
+                ? (event) => onHeightChange(event.nativeEvent.layout.height)
+                : undefined
+            }
+          >
+            {header ? <View className="shrink-0 px-5 pt-4 pb-3">{header}</View> : null}
+            {children ? <View className="min-h-0 shrink">{children}</View> : null}
+            {footer ? (
+              <View
+                className={`shrink-0 px-5 ${footerBordered ? 'border-t border-border pt-3' : 'pt-2'}`}
+                style={{ paddingBottom: bottomInset }}
+              >
+                {footer}
+              </View>
+            ) : (
+              <View className="shrink-0" style={{ height: bottomInset }} />
+            )}
+          </View>
           {avoidKeyboard ? <DockKeyboardSpacer bottomInset={bottomInset} /> : null}
         </View>
       </View>
@@ -331,8 +334,8 @@ export function DockPreviewStrip({
           {detail.kind === 'blocks' ? (
             detail.blocks.map((block, index) => <DetailBlock key={index} block={block} />)
           ) : detail.kind === 'changes' ? (
-            detail.changes.map((change) => (
-              <TextChangePreview key={change.before} change={change} t={t} />
+            detail.changes.map((change, index) => (
+              <TextChangePreview key={index} change={change} t={t} />
             ))
           ) : (
             <ToolApprovalContent approval={detail.approval} />

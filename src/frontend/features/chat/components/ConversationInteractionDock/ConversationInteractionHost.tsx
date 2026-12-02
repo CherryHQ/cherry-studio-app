@@ -1,5 +1,12 @@
-import { ContentState, useToast } from '@cherrystudio/ui/components';
-import { type ComponentProps, type ReactNode, useCallback, useState } from 'react';
+import { ContentState, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -97,9 +104,17 @@ function interactionKeyOf(interaction: ConversationInteraction | undefined): str
   }`;
 }
 
+type DockOverlayState = {
+  collapsedTitle?: string;
+  expanded: boolean;
+  onExpand?: () => void;
+};
+
+const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
+
 /**
- * Replaces blocking full-screen modal sheets with a floating bottom dock card hosted inside ComposerDock.
- * Keeps active drafts across collapse/expand and temporary disconnections without blocking chat scroll.
+ * Replaces blocking full-screen modal sheets with a floating bottom dock card layered over
+ * ComposerDock. Keeps ComposerDock mounted and syncs expanded dock height to transcript clearance.
  */
 export function ConversationInteractionHost({
   children,
@@ -117,29 +132,111 @@ export function ConversationInteractionHost({
   );
   if (hasPending && activatedSessionId !== sessionId) setActivatedSessionId(sessionId);
 
-  // Skip resource queries and interaction hooks on idle/draft screens with no pending requests.
-  if (!sessionId || activatedSessionId !== sessionId) {
-    return <ComposerDock {...composerDockProps}>{children}</ComposerDock>;
-  }
+  const isActive = Boolean(sessionId && activatedSessionId === sessionId);
+  const [overlay, setOverlay] = useState<DockOverlayState>(INACTIVE_OVERLAY);
+  const activeOverlay = isActive ? overlay : INACTIVE_OVERLAY;
+  const showExpandedDock = activeOverlay.expanded;
+  const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
+
+  const expansion = useComposerExpansion();
+  const composerHeightRef = useRef(0);
+  const expandedDockHeightRef = useRef(0);
+  const { onHeightChange: onComposerHeightChange } = composerDockProps;
+
+  const handleComposerHeightChange = (height: number) => {
+    composerHeightRef.current = Math.ceil(height);
+    if (showExpandedDock) {
+      if (expandedDockHeightRef.current > 0) {
+        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+      }
+      return;
+    }
+    onComposerHeightChange?.(height);
+  };
+
+  const handleExpandedDockHeightChange = (height: number) => {
+    expandedDockHeightRef.current = Math.ceil(height);
+    if (!showExpandedDock) return;
+    expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+    onComposerHeightChange?.(height);
+  };
+
+  useLayoutEffect(() => {
+    if (showExpandedDock) {
+      if (expansion?.state.isExpanded) expansion.actions.collapse();
+      if (expandedDockHeightRef.current > 0) {
+        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        onComposerHeightChange?.(expandedDockHeightRef.current);
+      }
+      return;
+    }
+    expandedDockHeightRef.current = 0;
+    if (composerHeightRef.current > 0) {
+      expansion?.meta.compactDockHeight.set(composerHeightRef.current);
+      onComposerHeightChange?.(composerHeightRef.current);
+    }
+  }, [expansion, onComposerHeightChange, showExpandedDock]);
+
+  const handleOverlayChange = useCallback((next: DockOverlayState) => {
+    setOverlay((current) =>
+      current.expanded === next.expanded &&
+      current.collapsedTitle === next.collapsedTitle &&
+      current.onExpand === next.onExpand
+        ? current
+        : next,
+    );
+  }, []);
 
   return (
-    <ActiveConversationInteractionHost
-      key={sessionId}
-      composerDockProps={composerDockProps}
-      isSheet={isSheet}
-      snapshot={snapshot}
-    >
-      {children}
-    </ActiveConversationInteractionHost>
+    <>
+      <View
+        accessibilityElementsHidden={showExpandedDock}
+        className="absolute inset-0"
+        importantForAccessibility={showExpandedDock ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={showExpandedDock ? 'none' : 'box-none'}
+        style={{ opacity: showExpandedDock ? 0 : 1 }}
+        testID="interaction-dock-composer-slot"
+      >
+        <ComposerDock
+          {...composerDockProps}
+          backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+          onHeightChange={handleComposerHeightChange}
+        >
+          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
+            {showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
+              <CollapsedInteractionBar
+                onExpand={activeOverlay.onExpand}
+                title={activeOverlay.collapsedTitle}
+              />
+            ) : null}
+            {children}
+          </View>
+        </ComposerDock>
+      </View>
+      {isActive ? (
+        <ActiveConversationInteractionOverlay
+          key={sessionId}
+          isSheet={isSheet}
+          onHeightChange={handleExpandedDockHeightChange}
+          onOverlayChange={handleOverlayChange}
+          snapshot={snapshot}
+        />
+      ) : null}
+    </>
   );
 }
 
-function ActiveConversationInteractionHost({
-  children,
-  composerDockProps,
+function ActiveConversationInteractionOverlay({
   isSheet,
+  onHeightChange,
+  onOverlayChange,
   snapshot,
-}: Omit<ConversationInteractionHostProps, 'sessionId'>) {
+}: {
+  isSheet: boolean;
+  onHeightChange: (height: number) => void;
+  onOverlayChange: (state: DockOverlayState) => void;
+  snapshot: ConversationSnapshot;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const retired = snapshot.freshness.state === 'retired';
@@ -190,17 +287,12 @@ function ActiveConversationInteractionHost({
       : undefined;
   const activeFormOpen = isCurrentFresh && Boolean(activeFormInteraction);
 
+  const activeFormKey = interactionKeyOf(activeFormInteraction) ?? activeFormInteraction?.id;
   const nextRemoteRequest: RemoteFormRequest | undefined =
-    activeFormInteraction && activeFormInput?.data?.kind === 'interaction-form'
+    activeFormInteraction && activeFormKey && activeFormInput?.data?.kind === 'interaction-form'
       ? {
           form: activeFormInput.data.form,
-          key: JSON.stringify([
-            activeFormInteraction.execution,
-            activeFormInteraction.id,
-            activeFormInteraction.input.kind === 'deferred'
-              ? activeFormInteraction.input.key
-              : null,
-          ]),
+          key: activeFormKey,
           onRespond: async (response) => {
             if (!activeFormOpen || activeFormInteraction.respond?.availability.state !== 'enabled')
               return 'rejected';
@@ -277,11 +369,21 @@ function ActiveConversationInteractionHost({
     [shownRemoteKey],
   );
 
-  // Clear retained mounts once all pending interactions settle or retire.
-  if (retired || !firstPending) {
-    if (lastRemoteRequest !== undefined) setLastRemoteRequest(undefined);
-    if (lastQuestionRequest !== undefined) setLastQuestionRequest(undefined);
-    if (remoteDismissedKey !== undefined) setRemoteDismissedKey(undefined);
+  const pendingKeys = new Set(
+    retired
+      ? []
+      : snapshot.interactions
+          .filter((item) => item.state === 'pending')
+          .map((item) => interactionKeyOf(item) ?? item.id),
+  );
+  if (lastRemoteRequest && !pendingKeys.has(lastRemoteRequest.key)) {
+    setLastRemoteRequest(undefined);
+  }
+  if (lastQuestionRequest && !pendingKeys.has(lastQuestionRequest.key)) {
+    setLastQuestionRequest(undefined);
+  }
+  if (remoteDismissedKey && !pendingKeys.has(remoteDismissedKey)) {
+    setRemoteDismissedKey(undefined);
   }
 
   const activeHeadKey = firstPending
@@ -420,16 +522,8 @@ function ActiveConversationInteractionHost({
           }
           form={shownRemoteRequest.form}
           onCollapse={() => setCollapsed(true)}
-          onClosed={() => {
-            if (!nextRemoteRequest) {
-              setLastRemoteRequest((current) =>
-                current?.key === shownRemoteRequest.key ? undefined : current,
-              );
-            }
-          }}
           onDismissedChange={handleRemoteDismissedChange}
-          onExpand={() => setCollapsed(false)}
-          onHeightChange={composerDockProps.onHeightChange}
+          onHeightChange={onHeightChange}
           onRespond={shownRemoteRequest.onRespond}
           open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
         />
@@ -451,8 +545,7 @@ function ActiveConversationInteractionHost({
           isLoading={approvalInput.isPending}
           isOpen={showLocalApproval}
           onCollapse={() => setCollapsed(true)}
-          onExpand={() => setCollapsed(false)}
-          onHeightChange={composerDockProps.onHeightChange}
+          onHeightChange={onHeightChange}
           onRespond={handleLocalApprovalRespond}
           onRetry={approvalInput.refetch}
           pendingCount={
@@ -472,8 +565,7 @@ function ActiveConversationInteractionHost({
           collapsed={collapsed}
           disabled={!canRespondLocalQuestion || shownQuestionRequest !== nextQuestionRequest}
           onCollapse={() => setCollapsed(true)}
-          onExpand={() => setCollapsed(false)}
-          onHeightChange={composerDockProps.onHeightChange}
+          onHeightChange={onHeightChange}
           onRespond={shownQuestionRequest.onRespond}
           open={
             !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
@@ -485,7 +577,7 @@ function ActiveConversationInteractionHost({
         <DockCardSurface
           avoidKeyboard={!isSheet}
           header={<DockHeader collapsible={false} title={fallbackInteraction.title} />}
-          onHeightChange={composerDockProps.onHeightChange}
+          onHeightChange={onHeightChange}
           testID="interaction-dock-loading"
         >
           <View className="px-5 pb-2">
@@ -508,29 +600,32 @@ function ActiveConversationInteractionHost({
   );
 
   const showCollapsedBanner = hasVisibleInteraction && collapsed && Boolean(collapsedTitle);
+  const activeHeadKeyRef = useRef(activeHeadKey);
+  const handleExpand = useCallback(() => {
+    setCollapseState({ collapsed: false, key: activeHeadKeyRef.current });
+  }, [setCollapseState]);
+
+  useLayoutEffect(() => {
+    activeHeadKeyRef.current = activeHeadKey;
+    onOverlayChange({
+      collapsedTitle: showCollapsedBanner ? collapsedTitle : undefined,
+      expanded: showExpandedDock,
+      onExpand: handleExpand,
+    });
+  }, [
+    activeHeadKey,
+    collapsedTitle,
+    handleExpand,
+    onOverlayChange,
+    showCollapsedBanner,
+    showExpandedDock,
+  ]);
+
+  useLayoutEffect(() => () => onOverlayChange(INACTIVE_OVERLAY), [onOverlayChange]);
 
   return (
-    <>
-      <ComposerDock
-        {...composerDockProps}
-        backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
-        onHeightChange={showExpandedDock ? undefined : composerDockProps.onHeightChange}
-      >
-        {showExpandedDock ? null : (
-          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
-            {showCollapsedBanner && collapsedTitle ? (
-              <CollapsedInteractionBar
-                onExpand={() => setCollapsed(false)}
-                title={collapsedTitle}
-              />
-            ) : null}
-            {children}
-          </View>
-        )}
-      </ComposerDock>
-      <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
-        {activeDockNode}
-      </View>
-    </>
+    <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
+      {activeDockNode}
+    </View>
   );
 }

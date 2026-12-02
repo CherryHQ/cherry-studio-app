@@ -20,7 +20,6 @@ export type LocalQuestionDockProps = UserQuestionFormProps & {
   avoidKeyboard?: boolean;
   collapsed: boolean;
   onCollapse: () => void;
-  onExpand?: () => void;
   onHeightChange?: (height: number) => void;
   open: boolean;
 };

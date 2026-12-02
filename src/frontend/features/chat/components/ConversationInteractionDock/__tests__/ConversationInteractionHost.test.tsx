@@ -17,6 +17,25 @@ const mockRecipientQuery = jest.fn((_path?: unknown, _options?: unknown) => ({
   refetch: jest.fn(),
 }));
 
+function createComposerExpansionMock() {
+  let dockHeight = 0;
+  return {
+    actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
+    meta: {
+      compactDockHeight: {
+        get: () => dockHeight,
+        set: (next: number | ((current: number) => number)) => {
+          dockHeight = typeof next === 'function' ? next(dockHeight) : next;
+        },
+      },
+    },
+    state: { isExpanded: false, isPresented: false },
+  };
+}
+
+let mockComposerExpansion = createComposerExpansionMock();
+let composerMountCount = 0;
+
 jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
@@ -62,6 +81,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         onPress: () => props.onValueChange(!props.value),
         testID: 'interaction-switch',
       }),
+    useComposerExpansion: () => mockComposerExpansion,
     useToast: () => ({ toast: { show: mockToast } }),
   };
 });
@@ -70,8 +90,12 @@ jest.mock('@/frontend/components/Composer', () => {
   const { createElement } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
-    ComposerDock: (props: PropsWithChildren) =>
-      createElement(View, { testID: 'composer-dock' }, props.children),
+    ComposerDock: ({
+      children,
+      onHeightChange,
+      ...rest
+    }: PropsWithChildren<{ onHeightChange?: (height: number) => void }>) =>
+      createElement(View, { ...rest, onHeightChange, testID: 'composer-dock' }, children),
     useComposerKeyboardInterruption: () => mockDismissInput(),
   };
 });
@@ -116,6 +140,10 @@ let queryClient: QueryClient;
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function ComposerMarker() {
+  const { useEffect } = jest.requireActual<typeof import('react')>('react');
+  useEffect(() => {
+    composerMountCount += 1;
+  }, []);
   return null;
 }
 
@@ -171,12 +199,13 @@ async function renderHost(
   test: ReturnType<typeof fixture>,
   sessionId: string | undefined = 'session-1',
   isSheet = false,
+  onHeightChange?: (height: number) => void,
 ) {
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
         <ConversationInteractionHost
-          composerDockProps={{ layoutMode: 'expandable-overlay' }}
+          composerDockProps={{ layoutMode: 'expandable-overlay', onHeightChange }}
           isSheet={isSheet}
           sessionId={sessionId}
           snapshot={test.snapshot}
@@ -212,8 +241,16 @@ function queryByTestID(testID: string) {
   return renderer.root.findAll((node) => node.props.testID === testID);
 }
 
+function queryHostByTestID(testID: string) {
+  return renderer.root.findAll(
+    (node) => node.props.testID === testID && typeof node.type === 'string',
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  mockComposerExpansion = createComposerExpansionMock();
+  composerMountCount = 0;
   mockRecipientQuery.mockReturnValue({ data: undefined, isPending: false, refetch: jest.fn() });
   queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
 });
@@ -236,7 +273,11 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
     borderTopRightRadius: 32,
   });
   expect(findByTestID('interaction-dock-keyboard-spacer')).toBeDefined();
-  expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(0);
+  expect(composerMountCount).toBe(1);
+  const composerSlot = findHostByTestID('interaction-dock-composer-slot');
+  expect(composerSlot.props.accessibilityElementsHidden).toBe(true);
+  expect(composerSlot.props.pointerEvents).toBe('none');
+  expect(StyleSheet.flatten(composerSlot.props.style)).toMatchObject({ opacity: 0 });
   expect(findByTestID('tool-approval-preview')).toBeDefined();
 
   await act(async () => findByTestID('tool-approval-approve').props.onPress());
@@ -665,4 +706,167 @@ it('handles action-scoped notices, retryable deferred errors, and re-opens rejec
   expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
   await act(async () => resolveDismiss({ state: 'pending', operationId: 'command' as never }));
+});
+
+it('keeps composer mounted and syncs expanded dock height to transcript clearance', async () => {
+  const test = fixture();
+  const initialInteractions = test.snapshot.interactions;
+  test.update({ ...test.snapshot, interactions: [] });
+  const onHeightChange = jest.fn();
+  mockComposerExpansion.state.isExpanded = true;
+
+  await renderHost(test, 'session-1', false, onHeightChange);
+  expect(composerMountCount).toBe(1);
+
+  act(() => findByTestID('composer-dock').props.onHeightChange(84));
+  expect(onHeightChange).toHaveBeenLastCalledWith(84);
+
+  test.update({ ...test.snapshot, interactions: initialInteractions });
+  await renderHost(test, 'session-1', false, onHeightChange);
+
+  expect(composerMountCount).toBe(1);
+  expect(mockComposerExpansion.actions.collapse).toHaveBeenCalledTimes(1);
+  const measuredWrapper = findHostByTestID('tool-approval-dock').findAll(
+    (node) => typeof node.props.onLayout === 'function',
+  )[0];
+  act(() => measuredWrapper.props.onLayout({ nativeEvent: { layout: { height: 312 } } }));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(312);
+  expect(onHeightChange).toHaveBeenLastCalledWith(312);
+
+  // Late compact composer layout while hidden must not shrink the dock clearance.
+  act(() => findByTestID('composer-dock').props.onHeightChange(84));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(312);
+  expect(onHeightChange).toHaveBeenLastCalledWith(312);
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).toHaveBeenLastCalledWith(84);
+  const slot = findHostByTestID('interaction-dock-composer-slot');
+  expect(slot.props.accessibilityElementsHidden).toBe(false);
+  expect(slot.props.pointerEvents).toBe('box-none');
+  expect(StyleSheet.flatten(slot.props.style)).toMatchObject({ opacity: 1 });
+  expect(composerMountCount).toBe(1);
+});
+
+it('renders segmented yes/no controls for required boolean fields without defaultValue', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'elicitation',
+    title: 'Confirm flag',
+    actions: [{ id: 'submit', label: 'Submit', tone: 'primary', submitMode: 'validate-required' }],
+    fields: [{ id: 'confirm', label: 'Proceed?', kind: 'boolean', required: true }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  expect(renderer.root.findAllByType(Switch)).toHaveLength(0);
+  await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(renderer.root.findByProps({ children: 'remoteAgent.form.required' })).toBeDefined();
+
+  act(() =>
+    renderer.root
+      .findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' })
+      .props.onPress(),
+  );
+  await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'submit',
+    actionId: 'submit',
+    values: { confirm: false },
+  });
+});
+
+it('unmounts settled remote forms even while a trailing non-form interaction stays pending', async () => {
+  const test = fixture();
+  const approvalWithReason: InteractionForm = {
+    version: 1,
+    formType: 'local-permission',
+    title: 'Allow?',
+    dismissActionId: 'deny',
+    actions: [
+      { id: 'deny', label: 'Deny', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+    fields: [{ id: 'reason', label: 'Reason', kind: 'text', collapsible: true }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: approvalWithReason });
+  const formInteraction = { ...test.snapshot.interactions[0], hasForm: true };
+  const localQuestion = {
+    ...test.snapshot.interactions[0],
+    id: 'question',
+    kind: 'question' as const,
+    input: {
+      kind: 'inline' as const,
+      value: {
+        kind: 'user-question' as const,
+        question: {
+          questions: [
+            { id: 'notes', question: 'Notes?', selection: 'single' as const, options: [] },
+          ],
+        },
+      },
+    },
+  };
+  test.update({ ...test.snapshot, interactions: [formInteraction, localQuestion] });
+  await renderHost(test);
+
+  act(() => findByTestID('remote-interaction-field-reason').props.onChangeText('Transient draft'));
+  expect(findByTestID('remote-interaction-field-reason').props.value).toBe('Transient draft');
+
+  test.update({ ...test.snapshot, interactions: [localQuestion] });
+  await renderHost(test);
+  expect(findByTestID('user-question-dock')).toBeDefined();
+
+  test.update({ ...test.snapshot, interactions: [formInteraction] });
+  await renderHost(test);
+  expect(findByTestID('remote-interaction-field-reason').props.value).toBe('');
+});
+
+it('renders question descriptions and avoids duplicating dismiss actions when no action is primary', async () => {
+  const test = fixture();
+  const questionForm: InteractionForm = {
+    version: 1,
+    formType: 'question',
+    title: 'Question',
+    dismissActionId: 'cancel',
+    actions: [
+      { id: 'submit', label: 'Submit', tone: 'secondary', submitMode: 'validate-required' },
+      {
+        id: 'cancel',
+        label: 'Cancel',
+        tone: 'destructive',
+        submitMode: 'always',
+        isDismiss: true,
+      },
+    ],
+    fields: [
+      {
+        id: 'q1',
+        label: 'Pick target',
+        description: 'Choose deployment target',
+        kind: 'select',
+        multiple: false,
+        options: [{ value: 'a', label: 'Alpha' }],
+      },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: questionForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({
+      ...item,
+      kind: 'question',
+      hasForm: true,
+    })),
+  });
+  await renderHost(test);
+
+  expect(renderer.root.findByProps({ children: 'Choose deployment target' })).toBeDefined();
+  expect(queryHostByTestID('remote-interaction-action-cancel')).toHaveLength(1);
+  expect(findHostByTestID('remote-interaction-action-submit')).toBeDefined();
 });

@@ -117,7 +117,7 @@ function summarizeBlock(block: InteractionBlock): DockPreviewSummary | undefined
   }
 }
 
-/** Extracts a single compact preview strip from desktop content blocks; full details live in the viewer sheet. */
+/** Extracts a single compact preview strip from desktop content blocks; full details expand inline inside the dock card. */
 export function extractDockPreview(form: InteractionForm): DockPreviewSummary | undefined {
   const blocks = form.blocks;
   if (!blocks?.length) return undefined;

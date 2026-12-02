@@ -46,9 +46,7 @@ export type RemoteInteractionDockProps = {
   disabled: boolean;
   form: InteractionForm;
   onCollapse: () => void;
-  onClosed?: () => void;
   onDismissedChange?: (dismissed: boolean) => void;
-  onExpand?: () => void;
   onHeightChange?: (height: number) => void;
   onRespond: (response: FormSubmission) => Promise<'applied' | 'pending' | 'rejected'>;
   open: boolean;
@@ -60,7 +58,6 @@ export function RemoteInteractionDock({
   disabled,
   form,
   onCollapse,
-  onClosed,
   onDismissedChange,
   onHeightChange,
   onRespond,
@@ -95,11 +92,6 @@ export function RemoteInteractionDock({
       if (isDismissAction && outcome === 'rejected') {
         setDismissed(false);
         onDismissedChange?.(false);
-      } else if (!open && !isDismissAction) {
-        onClosed?.();
-      }
-      if (isDismissAction && !open && outcome !== 'rejected') {
-        onClosed?.();
       }
       setSubmitting(undefined);
       inFlight.current = false;
@@ -337,11 +329,10 @@ function QuestionDockView({
   const cancelAction = form.actions.find(
     (action) => action.id === form.dismissActionId || action.isDismiss,
   );
+  const nonCancelActions = form.actions.filter((action) => action !== cancelAction);
   const submitAction =
-    form.actions.find((action) => action.tone === 'primary') ?? form.actions.at(-1);
-  const extraActions = form.actions.filter(
-    (action) => action !== cancelAction && action !== submitAction,
-  );
+    nonCancelActions.find((action) => action.tone === 'primary') ?? nonCancelActions.at(-1);
+  const extraActions = nonCancelActions.filter((action) => action !== submitAction);
 
   const customPlaceholder = t(
     field.customText?.mode === 'note' ? 'chat.question.custom' : 'remoteAgent.form.custom',
@@ -448,7 +439,12 @@ function QuestionDockView({
     ) : undefined;
 
   const hasBody = Boolean(
-    previewNode || globalNotices.length || field.options.length || error || failed,
+    field.description ||
+    previewNode ||
+    globalNotices.length ||
+    field.options.length ||
+    error ||
+    failed,
   );
 
   return (
@@ -481,6 +477,11 @@ function QuestionDockView({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {field.description ? (
+            <Text className="text-muted-foreground text-xs" selectable>
+              {field.description}
+            </Text>
+          ) : null}
           {previewNode}
           {globalNotices.map((notice, index) => (
             <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
@@ -730,6 +731,53 @@ function StructuredFieldRow({
     : field.label;
 
   if (field.kind === 'boolean') {
+    if (field.required && field.defaultValue === undefined) {
+      const booleanOptions = [
+        { label: t('remoteAgent.form.yes'), value: true },
+        { label: t('remoteAgent.form.no'), value: false },
+      ] as const;
+      return (
+        <View className="gap-1.5 py-1" testID={testID}>
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="font-medium text-foreground text-sm">{field.label}</Text>
+              {field.description ? (
+                <Text className="text-muted-foreground text-xs">{field.description}</Text>
+              ) : null}
+            </View>
+            <View accessibilityRole="radiogroup" className="flex-row rounded-lg bg-secondary p-0.5">
+              {booleanOptions.map((option) => {
+                const active = draft === option.value;
+                return (
+                  <Pressable
+                    key={String(option.value)}
+                    accessibilityLabel={`${field.label} · ${option.label}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active, disabled }}
+                    className={`min-h-7 items-center justify-center rounded-md px-2.5 ${active ? 'bg-popover shadow-xs' : ''}`}
+                    disabled={disabled}
+                    onPress={() => state.setValue(field.id, option.value)}
+                  >
+                    <Text
+                      className={`text-xs ${active ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                      numberOfLines={1}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          {error ? (
+            <Text accessibilityRole="alert" className="text-right text-error text-xs">
+              {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
+            </Text>
+          ) : null}
+        </View>
+      );
+    }
+
     return (
       <View className="gap-1 py-1" testID={testID}>
         <View className="flex-row items-center justify-between gap-3">
