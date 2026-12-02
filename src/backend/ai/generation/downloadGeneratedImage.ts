@@ -1,10 +1,15 @@
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
-import { createHttpClient, isPublicWebUrl } from '@/backend/services/http';
+import { createHttpClient, type HttpHeaders, isPublicWebUrl } from '@/backend/services/http';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface GeneratedImageDownloadSettings {
+  baseURL?: string;
+  headers?: HttpHeaders;
+}
 
 function tryParseUrl(value: string, base?: URL): URL | undefined {
   try {
@@ -16,12 +21,12 @@ function tryParseUrl(value: string, base?: URL): URL | undefined {
 
 export async function downloadGeneratedImage(
   input: URL,
-  serving: { baseURL?: string; apiKey?: string },
+  serving: GeneratedImageDownloadSettings,
   signal?: AbortSignal,
 ) {
   const providerOrigin = serving.baseURL ? tryParseUrl(serving.baseURL)?.origin : undefined;
   let url = input;
-  let apiKey = url.origin === providerOrigin ? serving.apiKey : undefined;
+  let headers = url.origin === providerOrigin ? serving.headers : undefined;
   for (let redirects = 0; ; redirects++) {
     signal?.throwIfAborted();
     if (
@@ -39,7 +44,7 @@ export async function downloadGeneratedImage(
       method: 'GET',
       path: url.pathname + url.search,
       logPath: '/generated-image',
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+      headers,
       credentials: 'omit',
       redirect: 'manual',
       responseType: 'arraybuffer',
@@ -60,7 +65,7 @@ export async function downloadGeneratedImage(
     if (redirects >= MAX_REDIRECTS || !response.headers.location) return null;
     const next = tryParseUrl(response.headers.location, url);
     if (!next) return null;
-    if (next.origin !== url.origin) apiKey = undefined;
+    if (next.origin !== url.origin) headers = undefined;
     url = next;
   }
 }

@@ -1,5 +1,6 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { APICallError, type ImageModelV3CallOptions } from '@ai-sdk/provider';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { APICallError, type ImageModelV3CallOptions, type ProviderV3 } from '@ai-sdk/provider';
 import { ProviderExtension, extensionRegistry } from '@cherrystudio/ai-core/provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { MockImageModelV3, MockProviderV3 } from 'ai/test';
@@ -51,18 +52,7 @@ describe('AiService.generateImage AI SDK contract', () => {
   ])(
     'uses the configured %s Gemini image endpoint and passes image options',
     async (id, adapterFamily, modelId) => {
-      const google = extensionRegistry.get('google')!;
-      extensionRegistry.unregister('google');
-      extensionRegistry.register(
-        ProviderExtension.create({
-          ...google.config,
-          create: createGoogleGenerativeAI,
-        }),
-      );
-      restoreProvider = () => {
-        extensionRegistry.unregister('google');
-        extensionRegistry.register(google);
-      };
+      restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
       const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
       const fixture = createContractFixture({
         modelId,
@@ -155,13 +145,94 @@ describe('AiService.generateImage AI SDK contract', () => {
     },
   );
 
+  test.each([
+    ['newapi', 'gemini', undefined],
+    ['newapi', 'gemini', 'Custom gemini-credential'],
+    ['newapi', 'openai', 'Custom newapi-credential'],
+    ['openai-compatible', 'openai', 'Custom compatible-credential'],
+    ['google', 'gemini', undefined],
+  ] as const)(
+    'scopes %s %s image download credentials to the original origin (override %s)',
+    async (adapterFamily, route, authorizationOverride) => {
+      if (adapterFamily === 'google') {
+        restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+      } else if (adapterFamily === 'openai-compatible') {
+        restoreProvider = installProviderFactory('openai-compatible', createOpenAICompatible);
+      }
+      const isGemini = route === 'gemini';
+      const endpoint = isGemini
+        ? ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT
+        : ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+      const origin = 'https://relay.example.com';
+      const imageUrl = `${origin}/assets/generated.png`;
+      const cdnUrl = 'https://cdn.example.com/generated.png';
+      const returnedUrl = `${origin}/assets/redirected.png`;
+      const fixture = createContractFixture({
+        modelId: isGemini ? 'gemini-3-pro-image-preview' : 'gpt-image-1',
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          endpointConfigs: {
+            [endpoint]: { adapterFamily, baseUrl: `${origin}/${isGemini ? 'v1beta' : 'v1'}` },
+          },
+          settings: authorizationOverride
+            ? { extraHeaders: { authorization: authorizationOverride } }
+            : {},
+        },
+      });
+      const generationFetch = jest.mocked(globalThis.fetch);
+      generationFetch.mockResolvedValueOnce(
+        isGemini ? geminiFileResponse(imageUrl) : Response.json({ data: [{ url: imageUrl }] }),
+      );
+      nativeFetch
+        .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: cdnUrl } }))
+        .mockResolvedValueOnce(
+          new Response(null, { status: 302, headers: { location: returnedUrl } }),
+        )
+        .mockResolvedValueOnce(
+          new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+        );
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+          apiKeyOverride: 'output-key',
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+      const generation = new Request(...generationFetch.mock.calls[0]);
+      const downloads = nativeFetch.mock.calls.map(([input, init]) => new Request(input, init));
+      expect(downloads.map(({ url }) => url)).toEqual([imageUrl, cdnUrl, returnedUrl]);
+      const authorization =
+        adapterFamily === 'google' ? null : (authorizationOverride ?? 'Bearer output-key');
+      expect(generation.headers.get('authorization')).toBe(authorization);
+      expect(generation.headers.get('x-goog-api-key')).toBe(isGemini ? 'output-key' : null);
+      expect(downloads.map(({ headers }) => headers.get('authorization'))).toEqual([
+        authorization,
+        null,
+        null,
+      ]);
+      expect(downloads.map(({ headers }) => headers.get('x-goog-api-key'))).toEqual([
+        adapterFamily === 'newapi' && isGemini ? 'output-key' : null,
+        null,
+        null,
+      ]);
+    },
+  );
+
   test('downloads a public image without credentials when the serving base URL is invalid', async () => {
     const imageUrl = new URL('https://cdn.example.com/image.png');
     const data = Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0));
     nativeFetch.mockResolvedValueOnce(new Response(data));
 
     await expect(
-      downloadGeneratedImage(imageUrl, { baseURL: 'https://[', apiKey: 'output-key' }),
+      downloadGeneratedImage(imageUrl, {
+        baseURL: 'https://[',
+        headers: { Authorization: 'Bearer output-key' },
+      }),
     ).resolves.toEqual({ data, mediaType: 'image/png' });
     expect(new Request(...nativeFetch.mock.calls[0]).headers.get('authorization')).toBeNull();
   });
@@ -242,6 +313,62 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(new Request(input, init).headers.get('authorization')).toBeNull();
   });
 
+  test('cancels an in-flight AiHubMix Gemini download through its configured primary proxy', async () => {
+    const origin = 'http://127.0.0.1:4242';
+    const imageUrl = `${origin}/assets/generated.png`;
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      modelId: 'gemini-3-pro-image-preview',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        presetProviderId: 'aihubmix',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'aihubmix',
+            baseUrl: `${origin}/relay/v1`,
+          },
+          [endpoint]: { adapterFamily: 'aihubmix', baseUrl: 'https://aihubmix.com/gemini/v1beta' },
+        },
+      },
+    });
+    const generationFetch = jest.mocked(globalThis.fetch);
+    generationFetch.mockResolvedValueOnce(geminiFileResponse(imageUrl));
+    const controller = new AbortController();
+    const reason = new Error('Cancelled AiHubMix download');
+    const downloadStarted = Promise.withResolvers<void>();
+    nativeFetch.mockImplementationOnce((input, init) => {
+      const request = new Request(input, init);
+      downloadStarted.resolve();
+      return new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+          once: true,
+        });
+      });
+    });
+
+    const result = new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'A cherry tree.',
+      requestOptions: { signal: controller.signal },
+      uniqueModelId: fixture.model.id,
+    });
+    await expect(Promise.race([downloadStarted.promise, result])).resolves.toBeUndefined();
+    try {
+      expect(generationFetch.mock.calls.map(([url]) => url)).toEqual([
+        `${origin}/relay/gemini/v1beta/models/${fixture.model.modelId}:generateContent`,
+      ]);
+      const download = new Request(...nativeFetch.mock.calls[0]);
+      expect(download.url).toBe(imageUrl);
+      expect(download.headers.get('authorization')).toBeNull();
+      expect(download.headers.get('x-goog-api-key')).toBeNull();
+    } finally {
+      controller.abort(reason);
+      await expect(result).rejects.toBe(reason);
+    }
+  });
+
   test('downloads static SVG output and discards invalid image bodies', async () => {
     const fixture = imageFixture();
     const urls = ['https://cdn.example.com/image.svg', 'https://cdn.example.com/error.svg'];
@@ -254,6 +381,36 @@ describe('AiService.generateImage AI SDK contract', () => {
       image: new MockImageModelV3({
         modelId: fixture.model.modelId,
         doGenerate: async () => ({ ...imageResult(1), images: urls }),
+      }),
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A circle.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: btoa(svg), mediaType: 'image/svg+xml' }] });
+  });
+
+  test('retains static inline SVG and discards active or invalid SVG', async () => {
+    const fixture = imageFixture();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="3"/></svg>';
+    const withScript = '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>';
+    const withEvent = '<svg xmlns="http://www.w3.org/2000/svg" onload=""/>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [
+            `data:image/svg+xml;base64,${btoa(svg)}`,
+            `data:image/svg+xml;base64,${btoa(withScript)}`,
+            `data:IMAGE/SVG+XML;base64,${btoa(withEvent)}`,
+            'data:image/svg+xml;base64,%%%%',
+          ],
+        }),
       }),
     });
 
@@ -953,6 +1110,30 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(error).toBe(abortReason);
   });
 });
+
+function installProviderFactory<TSettings>(
+  name: string,
+  create: (settings: TSettings) => ProviderV3,
+): () => void {
+  const original = extensionRegistry.get(name)!;
+  extensionRegistry.unregister(name);
+  extensionRegistry.register(ProviderExtension.create({ ...original.config, create }));
+  return () => {
+    extensionRegistry.unregister(name);
+    extensionRegistry.register(original);
+  };
+}
+
+function geminiFileResponse(fileUri: string): Response {
+  return Response.json({
+    candidates: [
+      {
+        content: { role: 'model', parts: [{ fileData: { mimeType: 'image/png', fileUri } }] },
+        finishReason: 'STOP',
+      },
+    ],
+  });
+}
 
 function imageFixture() {
   return createContractFixture({

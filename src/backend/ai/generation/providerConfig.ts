@@ -39,6 +39,7 @@ import {
   type ResolvedProviderConnection,
 } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
+import { findMobileProvider } from '@/backend/data/services/mobileProviderCatalog';
 import type {
   ProviderService,
   ResolvedProviderApiKey,
@@ -652,12 +653,30 @@ function buildEndpointBaseURLs(provider: Provider): Partial<Record<EndpointType,
 }
 
 function buildAiHubMixConfig(ctx: BuilderContext): ProviderConfig<'aihubmix'> {
+  const primary = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+  const gemini = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+  const endpointBaseURLs = buildEndpointBaseURLs(ctx.actualProvider);
+  const presetEndpoints = findMobileProvider('aihubmix')?.endpointConfigs;
+  const chatBaseURL = endpointBaseURLs[primary];
+  let { baseURL } = ctx.baseConfig;
+  // The primary URL editor leaves the bundled Gemini URL in saved endpoint configs.
+  if (
+    chatBaseURL &&
+    chatBaseURL !== presetEndpoints?.[primary]?.baseUrl &&
+    endpointBaseURLs[gemini] &&
+    endpointBaseURLs[gemini] === presetEndpoints?.[gemini]?.baseUrl
+  ) {
+    delete endpointBaseURLs[gemini];
+    if (ctx.endpointType === gemini) baseURL = chatBaseURL;
+  }
+
   return {
     providerId: 'aihubmix',
     endpoint: ctx.endpoint,
     providerSettings: {
       ...ctx.baseConfig,
-      endpointBaseURLs: buildEndpointBaseURLs(ctx.actualProvider),
+      baseURL,
+      endpointBaseURLs,
       headers: { ...ctx.connection.headers },
     },
   };

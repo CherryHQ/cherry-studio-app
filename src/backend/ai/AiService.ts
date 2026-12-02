@@ -1,3 +1,4 @@
+import { normalizeHeaders } from '@ai-sdk/provider-utils';
 import type { RuntimeProviderCallEvent, RuntimeProviderCallHandler } from '@cherrystudio/ai-core';
 import {
   buildImageProviderOptions,
@@ -7,6 +8,7 @@ import {
 import {
   type AppProviderSettingsMap,
   isMinimaxH3ImageModel,
+  type ProviderConfig,
 } from '@cherrystudio/ai-runtime/provider';
 import type { AiBaseRequest, ListModelsRequest } from '@cherrystudio/ai-runtime/runtime';
 import { createAiUsageCaptureContext } from '@cherrystudio/ai-runtime/utils';
@@ -30,6 +32,7 @@ import {
   type ProviderRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
 import { providerService, type ProviderService } from '@/backend/data/services/ProviderService';
+import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -38,7 +41,10 @@ import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
-import { downloadGeneratedImage } from './generation/downloadGeneratedImage';
+import {
+  downloadGeneratedImage,
+  type GeneratedImageDownloadSettings,
+} from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
 import { resolveAiSdkServing } from './generation/providerConfig';
 import { normalizeAiError } from './normalizeAiError';
@@ -261,11 +267,10 @@ export class AiService extends BaseService {
           modelDescriptor,
         }
       : vendorBag;
-    const wireProviderId =
+    const usesNewApiGemini =
       sdkConfig.providerId === 'newapi' &&
-      connection.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT
-        ? 'google'
-        : sdkConfig.providerId;
+      connection.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const wireProviderId = usesNewApiGemini ? 'google' : sdkConfig.providerId;
     const imageProviderOptions = buildImageProviderOptions({
       aiSdkProviderId: wireProviderId,
       modelId: sdkConfig.modelId,
@@ -279,15 +284,16 @@ export class AiService extends BaseService {
     const providerSettings = hasInputImages
       ? { ...sdkConfig.providerSettings, fetch: expoFetch }
       : sdkConfig.providerSettings;
-    const { baseURL } = sdkConfig.providerSettings;
     const apiKey =
       'apiKey' in sdkConfig.providerSettings ? sdkConfig.providerSettings.apiKey : undefined;
-    const imageDownloadSettings =
-      wireProviderId === 'google'
-        ? { baseURL }
-        : wireProviderId === 'openai-compatible' || wireProviderId === 'newapi'
-          ? { baseURL, apiKey }
-          : undefined;
+    const headers = request.requestOptions?.headers
+      ? stripUndefinedHeaders(request.requestOptions.headers)
+      : undefined;
+    const imageDownloadSettings = resolveImageDownloadSettings(
+      sdkConfig,
+      usesNewApiGemini,
+      headers,
+    );
     const { generateImage: aiCoreGenerateImage } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
       require('@cherrystudio/ai-core') as typeof import('@cherrystudio/ai-core');
@@ -315,9 +321,7 @@ export class AiService extends BaseService {
         ...(Object.keys(imageProviderOptions).length > 0 && {
           providerOptions: imageProviderOptions,
         }),
-        ...(request.requestOptions?.headers && {
-          headers: stripUndefinedHeaders(request.requestOptions.headers),
-        }),
+        headers,
         onProviderCallStart: () =>
           createProviderCallHandler(
             createCaptureContext({
@@ -344,10 +348,18 @@ export class AiService extends BaseService {
 
     signal?.throwIfAborted();
     return {
-      images: result.images.map((image) => ({
-        base64: image.base64,
-        mediaType: image.mediaType,
-      })),
+      images: result.images.flatMap((image) => {
+        const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
+        if (isSvg) {
+          try {
+            if (!isStaticDownloadedSvg(image.uint8Array)) return [];
+          } catch {
+            // The SDK decodes inline base64 on first access to the bytes.
+            return [];
+          }
+        }
+        return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
+      }),
       usage: result.usage,
     };
   }
@@ -374,6 +386,35 @@ export class AiService extends BaseService {
 
     return { provider, model };
   }
+}
+
+function resolveImageDownloadSettings(
+  { providerId, providerSettings }: ProviderConfig,
+  usesNewApiGemini: boolean,
+  requestHeaders: Record<string, string> | undefined,
+): GeneratedImageDownloadSettings | undefined {
+  const { baseURL } = providerSettings;
+  if (providerId === 'google' || providerId === 'aihubmix') return { baseURL };
+  if (providerId !== 'newapi' && providerId !== 'openai-compatible') return undefined;
+
+  const { apiKey, headers: providerHeaders } = providerSettings as AppProviderSettingsMap[
+    | 'newapi'
+    | 'openai-compatible'];
+  const { authorization, 'x-goog-api-key': googleApiKey } = {
+    ...normalizeHeaders({
+      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
+      ...providerHeaders,
+      ...(usesNewApiGemini && { 'x-goog-api-key': apiKey }),
+    }),
+    ...normalizeHeaders(requestHeaders),
+  };
+  return {
+    baseURL,
+    headers: {
+      ...(authorization !== undefined && { authorization }),
+      ...(usesNewApiGemini && googleApiKey !== undefined && { 'x-goog-api-key': googleApiKey }),
+    },
+  };
 }
 
 function stripUndefinedHeaders(
