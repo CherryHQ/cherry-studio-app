@@ -1,4 +1,5 @@
 import type { FetchFunction } from '@ai-sdk/provider-utils';
+import { normalizeModelId } from '@cherrystudio/provider-registry';
 
 import { DEFAULT_IMAGE_REQUEST_TIMEOUT_MS, DEFAULT_TIMEOUT } from '../../../constants';
 import type {
@@ -365,40 +366,39 @@ function buildWanxImageEditBody(
   };
 }
 
-function resolveBodyBuilder(modelId: string) {
-  switch (modelId) {
+function resolveBodyBuilder(descriptor: DashScopeModelDescriptor) {
+  switch (normalizeModelId(descriptor.id)) {
     case 'z-image-turbo':
-    case 'qwen-image-3.0':
+    case 'qwen-image-max':
     case 'qwen-image-3-0':
-    case 'qwen-image-3.0-pro':
     case 'qwen-image-3-0-pro':
-    case 'qwen-image-2.0':
+    case 'qwen-image-2-1-pro':
+    case 'qwen-image-2-1-turbo':
     case 'qwen-image-2-0':
-    case 'qwen-image-2.0-pro':
     case 'qwen-image-2-0-pro':
     case 'qwen-image-edit':
+    case 'qwen-image-edit-max':
     case 'qwen-image-edit-plus':
-    case 'wan2.6-image':
     case 'wan2-6-image':
-    case 'wan2.7-image':
     case 'wan2-7-image':
-    case 'wan2.7-image-pro':
     case 'wan2-7-image-pro':
       return buildChatLikeBody;
-    case 'qwen-image':
     case 'qwen-image-plus':
-    case 'wanx2.1-t2i-turbo':
-    case 'wanx2.1-t2i-plus':
-    case 'wanx2.0-t2i-turbo':
+      return descriptor.endpoint.endsWith('/multimodal-generation/generation')
+        ? buildChatLikeBody
+        : buildText2ImageBody;
+    case 'qwen-image':
+    case 'wanx2-1-t2i-turbo':
+    case 'wanx2-1-t2i-plus':
+    case 'wanx2-0-t2i-turbo':
       return buildText2ImageBody;
     case 'wanx-v1':
       return buildWanxV1Body;
-    case 'wan2.5-i2i-preview':
     case 'wan2-5-i2i-preview':
       return buildWan25I2IBody;
     case 'qwen-mt-image':
       return buildQwenMtImageBody;
-    case 'wanx2.1-imageedit':
+    case 'wanx2-1-imageedit':
       return buildWanxImageEditBody;
     default:
       return undefined;
@@ -410,7 +410,7 @@ export function isDashScopeImageDescriptorSupported(
 ): boolean {
   return (
     descriptor !== undefined &&
-    resolveBodyBuilder(descriptor.id) !== undefined &&
+    resolveBodyBuilder(descriptor) !== undefined &&
     [
       '/api/v1/services/aigc/text2image/image-synthesis',
       '/api/v1/services/aigc/multimodal-generation/generation',
@@ -424,7 +424,7 @@ function buildRequestBody(
   input: ImageGenerationSubmitInput,
   descriptor: DashScopeModelDescriptor,
 ): Record<string, unknown> {
-  const build = resolveBodyBuilder(descriptor.id);
+  const build = resolveBodyBuilder(descriptor);
   if (!build) throw new Error(`Unsupported DashScope image model: ${descriptor.id}`);
   return build(input, (input.providerParams ?? {}) as DashScopeProviderParams);
 }

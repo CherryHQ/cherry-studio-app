@@ -1,4 +1,7 @@
+import { type AppProviderSettingsMap, createAihubmix } from '@cherrystudio/ai-runtime/provider';
+import { createCherryIn, type CherryInProviderSettings } from '@cherrystudio/ai-sdk-provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
+import { generateImage, streamText } from 'ai';
 
 import { createPresetProviderInput } from '@/backend/data/services/presetProviders';
 import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
@@ -9,6 +12,51 @@ import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { resolveProviderAiSdkConfig } from '../providerConfig';
 
 describe('resolved SDK configuration', () => {
+  it('streams chat for a CherryIN Gemini image-capable model with both gateway auth headers', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const baseURL = 'https://relay.example.com/gemini/v1beta';
+    const provider = createProvider({
+      id: 'cherryin-copy',
+      presetProviderId: 'cherryin',
+      endpointConfigs: { [endpoint]: { adapterFamily: 'cherryin', baseUrl: baseURL } },
+    });
+    const model = {
+      ...createModel(provider.id, 'gemini-nano-banana-2.1'),
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      endpointTypes: [endpoint],
+    };
+    const chunk = {
+      candidates: [
+        { content: { role: 'model', parts: [{ text: 'Hello' }] }, finishReason: 'STOP' },
+      ],
+    };
+    const fetch = jest.fn(
+      async (..._args: Parameters<typeof globalThis.fetch>) =>
+        new Response(`data: ${JSON.stringify(chunk)}\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+    );
+    const { config } = await resolveProviderAiSdkConfig(provider, model, {
+      ...createRuntime({ value: 'selected-key', apiKeySelection: { attribution: 'unknown' } }),
+      fetch,
+    });
+
+    expect(config.providerId).toBe('cherryin');
+    const cherryIn = createCherryIn(config.providerSettings as CherryInProviderSettings);
+    const result = streamText({
+      model: cherryIn.languageModel(model.modelId),
+      prompt: 'Hello',
+      maxRetries: 0,
+    });
+
+    await expect(result.text).resolves.toBe('Hello');
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(`${baseURL}/models/${model.modelId}:streamGenerateContent?alt=sse`);
+    const headers = new Headers(request?.headers);
+    expect(headers.get('authorization')).toBe('Bearer selected-key');
+    expect(headers.get('x-goog-api-key')).toBe('selected-key');
+  });
+
   it.each(['dashscope', 'qwencloud'])(
     'derives the %s image origin from a full chat endpoint override',
     async (presetProviderId) => {
@@ -547,6 +595,66 @@ describe('resolved SDK configuration', () => {
       },
     });
     expect(resolved.config.providerSettings.baseURL).toBeUndefined();
+  });
+
+  it.each([
+    [undefined, 'https://proxy.example.com/relay/gemini/v1beta'],
+    ['https://gemini.example.com/custom/v1beta', 'https://gemini.example.com/custom/v1beta'],
+  ])('routes AiHubMix Gemini images with Gemini override %s', async (override, expectedBaseURL) => {
+    const primary = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const gemini = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const preset = providerRegistryService.loadProviders().find(({ id }) => id === 'aihubmix')!;
+    const { defaultChatEndpoint, endpointConfigs } = createPresetProviderInput(preset);
+    if (!endpointConfigs) throw new Error('Missing AiHubMix preset endpoint configuration');
+    const provider = createProvider({
+      id: 'aihubmix-copy',
+      presetProviderId: 'aihubmix',
+      defaultChatEndpoint: defaultChatEndpoint ?? undefined,
+      endpointConfigs: {
+        ...endpointConfigs,
+        [primary]: { ...endpointConfigs[primary], baseUrl: 'https://proxy.example.com/relay/v1' },
+        ...(override && { [gemini]: { ...endpointConfigs[gemini], baseUrl: override } }),
+      },
+    });
+    const model = {
+      ...createModel(provider.id, 'gemini-3-pro-image-preview'),
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      endpointTypes: [gemini],
+    };
+    const fetch = jest.fn(async (..._args: Parameters<typeof globalThis.fetch>) =>
+      Response.json({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+    const { config } = await resolveProviderAiSdkConfig(
+      provider,
+      model,
+      {
+        ...createRuntime({ value: 'sk-test', apiKeySelection: { attribution: 'unknown' } }),
+        fetch,
+      },
+      { modality: 'image' },
+    );
+
+    expect(config.providerId).toBe('aihubmix');
+    const aihubmix = createAihubmix(config.providerSettings as AppProviderSettingsMap['aihubmix']);
+    await generateImage({
+      model: aihubmix.imageModel(model.modelId),
+      prompt: 'A fox',
+      maxRetries: 0,
+    });
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${expectedBaseURL}/models/${model.modelId}:generateContent`,
+    ]);
   });
 
   it('passes every configured AiHubMix endpoint base URL to its routed factory', async () => {

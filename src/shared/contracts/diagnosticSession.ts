@@ -132,7 +132,12 @@ export const DiagnosticLogsSchema = z
       message: z.string().max(160),
       facts: z.record(
         z.string(),
-        z.union([DiagnosticIdentifierSchema, z.number().finite(), z.boolean()]),
+        z.union([
+          DiagnosticIdentifierSchema,
+          DiagnosticProviderCodeSchema,
+          z.number().finite(),
+          z.boolean(),
+        ]),
       ),
       repetition: z
         .strictObject({

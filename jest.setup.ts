@@ -13,6 +13,9 @@ if (expoModules) {
   expoModules.ExpoModulesCoreJSLogger = { addListener: jest.fn() };
 }
 
+// jest-expo mocks the source entry. The built Expo runtime must also leave Node's FormData intact.
+jest.mock('expo/build/winter/FormData', () => ({ installFormDataPatch: jest.fn() }));
+
 // expo-crypto's jest-expo auto-mock is an empty stub (randomUUID() returns
 // undefined), so anything depending on a real id breaks under test.
 jest.mock('expo-crypto', () => ({ randomUUID: mockRandomUUID }));
