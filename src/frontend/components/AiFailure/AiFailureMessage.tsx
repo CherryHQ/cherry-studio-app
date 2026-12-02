@@ -1,10 +1,15 @@
 import { Button, MessagePart } from '@cherrystudio/ui/components';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 
+import { classifyCloudFailureAction } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
+import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionSheetStore';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
@@ -31,12 +36,14 @@ export function AiFailureMessage({
   message: fallbackMessage,
   detailTestID = 'error-part-detail',
   onReport,
+  onSwitchModel,
 }: {
   data: AiFailureData;
   title?: string;
   message?: string;
   detailTestID?: string;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
+  onSwitchModel?: () => void;
 }) {
   const { t } = useTranslation();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -52,6 +59,19 @@ export function AiFailureMessage({
     context && typeof context === 'object' && 'providerId' in context
       ? context.providerId
       : undefined;
+  const modelId =
+    context &&
+    typeof context === 'object' &&
+    'modelId' in context &&
+    typeof context.modelId === 'string'
+      ? context.modelId
+      : undefined;
+  const cloudAction = classifyCloudFailureAction({
+    code,
+    reasonCode,
+    providerId,
+    isEnterprise: isEnterpriseProfile(),
+  });
   const { data: providers } = useQuery('/providers', {
     enabled: reasonCode === 'quota' && typeof providerId === 'string',
   });
@@ -136,14 +156,55 @@ export function AiFailureMessage({
           { provider: providerName },
         ));
 
+  const error = (
+    <MessagePart.Error
+      accessibilityHint={t('chat.errorPart.detail.hint')}
+      message={attachmentMessage ?? message}
+      onPress={() => setIsDetailOpen(true)}
+      title={attachmentMessage !== undefined ? t('attachments.sendRejected') : title}
+    />
+  );
   return (
     <>
-      <MessagePart.Error
-        accessibilityHint={t('chat.errorPart.detail.hint')}
-        message={attachmentMessage ?? message}
-        onPress={() => setIsDetailOpen(true)}
-        title={attachmentMessage !== undefined ? t('attachments.sendRejected') : title}
-      />
+      {cloudAction ? (
+        <View className="gap-2">
+          {error}
+          <View className="flex-row flex-wrap items-center gap-2">
+            {cloudAction === 'subscription_required' ? (
+              <Button
+                onPress={() => openSubscriptionSheet({ source: 'chat_error', modelId })}
+                shape="pill"
+                size="xs"
+                testID="ai-failure-upgrade"
+                variant="default"
+              >
+                {t('cloud.upgrade')}
+              </Button>
+            ) : (
+              <Button
+                onPress={() => router.push('/settings/usage')}
+                shape="pill"
+                size="xs"
+                testID="ai-failure-view-usage"
+                variant="tonal"
+              >
+                {t('cloud.error.viewUsage')}
+              </Button>
+            )}
+            <Button
+              onPress={onSwitchModel ?? (() => router.push('/settings/model'))}
+              shape="pill"
+              size="xs"
+              testID="ai-failure-switch-model"
+              variant={cloudAction === 'subscription_required' ? 'tonal' : 'ghost'}
+            >
+              {t('cloud.error.switchModel')}
+            </Button>
+          </View>
+        </View>
+      ) : (
+        error
+      )}
       {isDetailOpen ? (
         <AiFailureDetailSheet
           data={data}
