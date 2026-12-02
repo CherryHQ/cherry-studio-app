@@ -127,8 +127,18 @@ responses. They use the same boundary without buffering the response or construc
   requests and discards late results. Revocation uses the old session's service; the replacement's
   queries and inference use the new one. Catalog withdrawal disables old rows without
   writing a fabricated empty service address. Projection is serialized and generation-checked in its
-  write transaction. Only catalog writes count as storage work. They wait for a backup or restore
+  write transaction. Catalog and default-model adoption writes count as storage work. They wait for a backup or restore
   to release the write gate.
+- The `/v1/models` catalog may mark one model `is_default: true`. Only after an interactive
+  community sign-in (`justSignedIn: true`) whose catalog exposes a usable, free, not
+  quota-exhausted `is_default` model for `agent` use, `adoptCloudDefaultModel` writes
+  `agent.default_model_id` and updates the initial seeded Agent (`managedRemoteId IS NULL`,
+  earliest created) whenever **both** `agent.default_model_id` and that initial Agent's `model` are
+  unset and the CherryAI provider and projected model are enabled. Existing default-model or
+  initial-Agent model selections, deleted initial Agents, disabled CherryAI providers, enterprise
+  profiles, and cold-start session restorations are left unchanged. `feature.translate.model_id` and
+  `agent.session_naming.model_id` stay unchanged so unset values continue falling back to
+  `agent.default_model_id`.
 
 ## Signed model discovery and guest inference
 

@@ -5,6 +5,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { CloudModel, CloudState } from '@/shared/contracts/cloud';
 
 import { CloudRuntime } from '../CloudRuntime';
@@ -21,6 +22,12 @@ const mockIdempotencyKey = jest.fn();
 const mockClientSignatureHeaders = jest.fn();
 const mockRefreshServices = jest.fn();
 const appStateListeners = new Set<(status: AppStateStatus) => void>();
+const mockAdoptDefaultModel = jest.fn(
+  async (_dependencies: unknown, _modelId: string, assertCurrent: () => void) => {
+    assertCurrent();
+    return true;
+  },
+);
 const mockProject = jest.fn(
   async (
     _tx: unknown,
@@ -35,6 +42,10 @@ const mockProject = jest.fn(
 jest.mock('@/backend/services/http', () => ({
   ...jest.requireActual('@/backend/services/http'),
   createHttpClient: () => ({ request: mockPublicRequest }),
+}));
+jest.mock('../adoptCloudDefaultModel', () => ({
+  adoptCloudDefaultModel: (...args: Parameters<typeof mockAdoptDefaultModel>) =>
+    mockAdoptDefaultModel(...args),
 }));
 jest.mock('../cloudDevice', () => ({
   createCloudIdempotencyKey: () => mockIdempotencyKey(),
@@ -132,7 +143,9 @@ afterAll(() => {
   Object.assign(globalThis, originalStreamingGlobals);
 });
 
-async function setup(configuration: Pick<CloudIdentity, 'apiOrigin'> | null = service) {
+async function setup(
+  configuration: (Pick<CloudIdentity, 'apiOrigin'> & { justSignedIn?: boolean }) | null = service,
+) {
   let identity: CloudIdentity | null =
     configuration === null ? null : { key: 'a', profileId: 'account-a', ...configuration };
   let changed: () => void = () => {};
@@ -149,7 +162,8 @@ async function setup(configuration: Pick<CloudIdentity, 'apiOrigin'> | null = se
   const db = {
     withWriteTx: (write: (tx: unknown) => Promise<unknown>) => write({}),
   } as unknown as DbService;
-  const runtime = new CloudRuntime(db);
+  const preference = { readCached: () => null } as unknown as PreferenceService;
+  const runtime = new CloudRuntime(db, preference);
   runtime.configure(source, '0.5.1');
   await runtime._doInit();
   await runtime._doAllReady();
@@ -178,6 +192,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (account: string, path: string) => reply(account, path));
   mockPublicRequest.mockReset();
+  mockAdoptDefaultModel.mockClear();
   mockProject.mockClear();
   mockPostEmpty.mockReset();
   mockRevoke.mockClear();
@@ -1525,4 +1540,180 @@ test('an account without a plan can see a published plan model but cannot use it
   } finally {
     await runtime._doStop();
   }
+});
+
+describe('default model adoption scheduling', () => {
+  const defaultFreeModel: CloudModel = {
+    ...cloudSnapshot().models[0],
+    id: 'deepseek-free',
+    is_free: true,
+    is_default: true,
+    requires_plan: false,
+    standalone: true,
+  };
+
+  function mockCatalogWithDefault() {
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [defaultFreeModel] }
+        : reply(account, path),
+    );
+  }
+
+  test('adopts only after an interactive sign-in load and skips subsequent refreshes', async () => {
+    mockCatalogWithDefault();
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+      expect(runtime.getState().phase).toBe('ready');
+
+      await runtime.refresh('manual');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('does not adopt on cold-start session restoration or guest catalog', async () => {
+    mockCatalogWithDefault();
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockResolvedValue({
+      data: { data: [{ ...defaultFreeModel, requires_login: false }] },
+    });
+
+    const guest = await setup(null);
+    try {
+      await guest.runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await guest.runtime._doStop();
+    }
+
+    const restored = await setup({ ...service, justSignedIn: false });
+    try {
+      await restored.runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await restored.runtime._doStop();
+    }
+  });
+
+  test('retries default model adoption if the initial sign-in load failed', async () => {
+    let fail = true;
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (fail && path === '/api/v1/account') throw new Error('temporary network error');
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [defaultFreeModel] };
+      return reply(account, path);
+    });
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('error');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      fail = false;
+      await runtime.refresh('manual');
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('logs and swallows adoption failures without breaking sign-in state publication', async () => {
+    mockCatalogWithDefault();
+    mockAdoptDefaultModel.mockRejectedValueOnce(new Error('SQLite busy'));
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(runtime.getState()).toMatchObject({
+        phase: 'ready',
+        models: [defaultFreeModel],
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('cancels adoption waiting on backup freeze on identity switch while keeping the incoming adoption', async () => {
+    let releaseFreeze: (() => void) | undefined;
+    let frozenAccountA = false;
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [defaultFreeModel] }
+        : reply(account, path),
+    );
+    mockProject.mockImplementation(
+      async (
+        _tx: unknown,
+        _origin: string | null,
+        models: readonly CloudModel[],
+        assertCurrent: () => void,
+      ) => {
+        assertCurrent();
+        if (models.length > 0 && !frozenAccountA) {
+          frozenAccountA = true;
+          releaseFreeze = storageMutationGate.freeze();
+        }
+        return [];
+      },
+    );
+
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(frozenAccountA).toBe(true);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      change({ key: 'b', profileId: 'account-b', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      releaseFreeze?.();
+      releaseFreeze = undefined;
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(runtime.getState().account?.account.id).toBe('account-b');
+    } finally {
+      releaseFreeze?.();
+      await runtime._doStop();
+    }
+  });
+
+  test('consumes pendingDefaultAdoption when the sign-in catalog has no eligible default model', async () => {
+    let includeDefault = false;
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [includeDefault ? defaultFreeModel : cloudSnapshot().models[0]!] }
+        : reply(account, path),
+    );
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      includeDefault = true;
+      await runtime.refresh('manual');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await runtime._doStop();
+    }
+  });
 });

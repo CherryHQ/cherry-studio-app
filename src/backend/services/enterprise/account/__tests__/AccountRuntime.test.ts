@@ -1283,4 +1283,255 @@ describe('normalized account service admission', () => {
     expect(runtime.getCommunityIdentity()).toBeNull();
     await expect(runtime.signIn()).rejects.toMatchObject({ code: 'unavailable' });
   });
+
+  it('marks community identity as justSignedIn only after an interactive sign-in completes without premature emissions', async () => {
+    const restored = setup(signedIn('cloud'));
+    await restored.options.portal.ready;
+    expect(restored.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
+
+    const interactive = setup({ _tag: 'signedOut' });
+    await interactive.options.portal.ready;
+    expect(interactive.runtime.getCommunityIdentity()).toBeNull();
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.signIn()).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('marks community identity as justSignedIn after a cold-start receiveRedirect without premature emissions', async () => {
+    const interactive = setup({ _tag: 'signedOut' });
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.receiveRedirect('cb://?code=1')).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('preserves justSignedIn once when switching from an enterprise profile back to community Cloud', async () => {
+    let pending = false;
+    const pendingCommunitySignIn = {
+      mark: jest.fn(() => {
+        pending = true;
+      }),
+      clear: jest.fn(() => {
+        pending = false;
+      }),
+      consume: jest.fn(() => {
+        const current = pending;
+        pending = false;
+        return current;
+      }),
+    };
+
+    const failingSwitch = setup(signedIn('cloud'), enterpriseProfile);
+    failingSwitch.options.reload.mockRejectedValueOnce(new Error('reload failed'));
+    const failingRuntime = new AccountRuntime({
+      ...failingSwitch.options,
+      pendingCommunitySignIn,
+    });
+    await expect(failingRuntime.switchSpace()).rejects.toThrow('reload failed');
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(1);
+    expect(pendingCommunitySignIn.clear).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(false);
+
+    // Leaving enterprise via signOut does not arm justSignedIn for LOCAL_PROFILE.
+    await failingRuntime.signOut();
+    expect(pending).toBe(false);
+
+    const switching = setup(signedIn('cloud'), enterpriseProfile);
+    const switchingRuntime = new AccountRuntime({
+      ...switching.options,
+      pendingCommunitySignIn,
+    });
+    await expect(switchingRuntime.switchSpace()).resolves.toBe(false);
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(2);
+    expect(switching.options.reload).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(true);
+
+    // Constructing LOCAL_PROFILE after reload consumes the flag once for that community launch.
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const localAfterReload = setup(signedIn('cloud'), LOCAL_PROFILE, ready);
+    const reloadedRuntime = new AccountRuntime({
+      ...localAfterReload.options,
+      pendingCommunitySignIn,
+    });
+    expect(pending).toBe(false);
+    resolveReady();
+    await ready;
+    expect(reloadedRuntime.getCommunityIdentity()?.justSignedIn).toBe(true);
+
+    const coldRestart = setup(signedIn('cloud'), LOCAL_PROFILE);
+    const coldRuntime = new AccountRuntime({
+      ...coldRestart.options,
+      pendingCommunitySignIn,
+    });
+    await coldRestart.options.portal.ready;
+    expect(coldRuntime.getCommunityIdentity()?.justSignedIn).toBe(false);
+  });
+
+  it('ignores verify updates while completeCloudSignIn is in progress', async () => {
+    const interactive = setup({ _tag: 'signedOut' });
+    await interactive.options.portal.ready;
+    const { portal } = interactive.options;
+
+    let releaseComplete!: () => void;
+    let markEntered!: () => void;
+    const completeEntered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const completeHold = new Promise<void>((resolve) => {
+      releaseComplete = resolve;
+    });
+
+    const cloudSession = signedIn('cloud');
+    portal.completeSignIn.mockImplementation(
+      async (_url: string, options?: CompleteSignInOptions) => {
+        await options?.validate?.({
+          state: cloudSession,
+          getIdentityTokens: async () => ({ accessToken: 'a', idToken: 'i' }),
+          withIdentityTokens: async (operation) => operation({ accessToken: 'a', idToken: 'i' }),
+          getProductToken: portal.getProductToken,
+          getAccount: async () => ({}),
+        });
+        interactive.publish(cloudSession);
+        markEntered();
+        await completeHold;
+        return cloudSession;
+      },
+    );
+
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      const signInPromise = interactive.runtime.signIn();
+      await completeEntered;
+
+      // Calling verify mid-completeCloudSignIn must not publish portal.getState() with justSignedIn: false.
+      await interactive.runtime.verify();
+      expect(interactive.runtime.getCommunityIdentity()).toBeNull();
+      expect(observedIdentities.filter((entry) => entry !== null)).toEqual([]);
+
+      releaseComplete();
+      await expect(signInPromise).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+    } finally {
+      releaseComplete();
+      unsubscribe();
+    }
+
+    // An in-flight verify resuming from portal.getAccount() after a replacement sign-in starts
+    // must also be discarded rather than flipping the outgoing profile prematurely.
+    let resolveAccount!: (value: Record<string, unknown>) => void;
+    let markAccountCalled!: () => void;
+    const accountCalled = new Promise<void>((resolve) => {
+      markAccountCalled = resolve;
+    });
+    const switching = setup(signedIn('enterprise'), enterpriseProfile);
+    await switching.options.portal.ready;
+    switching.options.portal.getAccount.mockImplementationOnce(() => {
+      markAccountCalled();
+      return new Promise((resolve) => {
+        resolveAccount = resolve;
+      });
+    });
+
+    let holdNextComplete!: () => void;
+    let markNextEntered!: () => void;
+    const nextEntered = new Promise<void>((resolve) => {
+      markNextEntered = resolve;
+    });
+    const nextHold = new Promise<void>((resolve) => {
+      holdNextComplete = resolve;
+    });
+    switching.options.portal.completeSignIn.mockImplementationOnce(async () => {
+      markNextEntered();
+      await nextHold;
+      return signedIn('cloud');
+    });
+
+    const verifying = switching.runtime.verify();
+    await accountCalled;
+
+    const redirectPromise = switching.runtime.receiveRedirect('cb://?code=2');
+    await nextEntered;
+
+    switching.publish({ _tag: 'signedOut' });
+    resolveAccount({});
+    await verifying;
+    expect(switching.runtime.getState().needsSignIn).toBe(false);
+
+    holdNextComplete();
+    await redirectPromise.catch(() => {});
+  });
+
+  it('preserves a restored session when portal.ready resolves during a failing completeCloudSignIn', async () => {
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const restoring = setup(signedIn('cloud'), LOCAL_PROFILE, ready);
+
+    let rejectComplete!: (error: Error) => void;
+    let markEntered!: () => void;
+    const enteredComplete = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    restoring.options.portal.completeSignIn.mockImplementationOnce(async () => {
+      markEntered();
+      return new Promise((_, reject) => {
+        rejectComplete = reject;
+      });
+    });
+
+    const redirectPromise = restoring.runtime.receiveRedirect('cb://?code=1');
+    await enteredComplete;
+
+    resolveReady();
+    await ready;
+    await Promise.resolve();
+
+    rejectComplete(new Error('network down'));
+    await expect(redirectPromise).rejects.toThrow('network down');
+
+    expect(restoring.runtime.getState()).toMatchObject({
+      isSignedIn: true,
+      isRestoringSession: false,
+      isRestoringCommunitySession: false,
+    });
+    expect(restoring.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
+  });
 });
