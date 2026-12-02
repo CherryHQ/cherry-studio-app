@@ -126,7 +126,7 @@ action, and collapses into a single-line banner without discarding unsubmitted d
 questions wait behind leading approvals. Interaction docks, like composer controls, only open while
 their source is current, so a disconnected or refreshing source leaves recovery controls reachable.
 Known local tools use translated titles; skill creation, skill installation, and desktop dispatch
-show compact summaries with full payloads available in the detail sheet.
+show compact summaries with full payloads expandable inline inside the dock card.
 
 The matching desktop protocol supports question answers, denial reasons, attachments, and
 system-workspace creation. Question forms consume a bound resource; responses carry complete

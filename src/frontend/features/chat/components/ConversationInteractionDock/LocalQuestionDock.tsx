@@ -14,7 +14,6 @@ import {
   DockHeader,
   DockPreviewStrip,
   InlineGuidanceRow,
-  type InteractionDetailPayload,
   NumberedOptionRow,
 } from './InteractionDockPrimitives';
 
@@ -22,7 +21,6 @@ export type LocalQuestionDockProps = UserQuestionFormProps & {
   collapsed: boolean;
   onCollapse: () => void;
   onExpand: () => void;
-  onShowDetail: (detail: InteractionDetailPayload) => void;
   open: boolean;
 };
 
@@ -31,7 +29,6 @@ export function LocalQuestionDock({
   collapsed,
   onCollapse,
   onExpand,
-  onShowDetail,
   open,
   ...formProps
 }: LocalQuestionDockProps) {
@@ -90,12 +87,12 @@ export function LocalQuestionDock({
       ) : null}
       {!form.isReview && form.question.options.length ? (
         <ScrollView
-          className="max-h-60"
+          className="min-h-0 max-h-60 shrink"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View>
+          <View className="gap-0.5">
             {form.question.options.map((option, index) => (
               <NumberedOptionRow
                 key={option.id}
@@ -113,19 +110,19 @@ export function LocalQuestionDock({
       ) : null}
       {hasTextChanges ? (
         <DockPreviewStrip
-          onPress={() =>
-            onShowDetail({
-              changes: form.question.textChanges ?? [],
-              kind: 'changes',
-              title: form.question.question,
-            })
-          }
+          detail={{
+            changes: form.question.textChanges ?? [],
+            kind: 'changes',
+            title: form.question.question,
+          }}
+          detailKey={form.question.id}
           preview={{
             kind: 'summary',
             text:
               form.question.textChanges?.map((change) => change.reason).find(Boolean) ??
               t('chat.interaction.viewDetails'),
           }}
+          testID="user-question-changes-preview"
         />
       ) : null}
       {form.answer.skipped ? (
@@ -137,7 +134,7 @@ export function LocalQuestionDock({
         </Text>
       ) : null}
       {form.isReview ? (
-        <View className="gap-2.5">
+        <View className="shrink-0 gap-2.5">
           {form.question.options.map((option, index) => (
             <DockActionPill
               key={option.id}

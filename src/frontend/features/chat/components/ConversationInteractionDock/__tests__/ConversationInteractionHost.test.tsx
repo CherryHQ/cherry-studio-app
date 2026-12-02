@@ -1,6 +1,6 @@
-import { BottomSheet, Switch } from '@cherrystudio/ui/components';
+import { Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { PropsWithChildren } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
@@ -27,10 +27,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
       createElement(View, null, children),
-    BottomSheet: (props: { children: ReactNode; open: boolean; title?: string }) =>
-      props.open
-        ? createElement(View, { testID: 'interaction-detail-sheet' }, props.children)
-        : null,
     Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
     ContentState: {
       Error: ({
@@ -87,8 +83,15 @@ jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailValue: ()
 jest.mock('@/frontend/components/TextChangePreview', () => ({ TextChangePreview: () => null }));
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardController: { dismiss: jest.fn(async () => undefined) },
+  useReanimatedKeyboardAnimation: () => ({ height: { get: () => 0 } }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
 }));
 jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: jest.requireActual('react-native').View },
+  useAnimatedStyle: (factory: () => object) => factory(),
   useSharedValue: (initial: boolean) => {
     let current = initial;
     return {
@@ -193,6 +196,12 @@ function findByTestID(testID: string) {
   return renderer.root.findAll((node) => node.props.testID === testID)[0];
 }
 
+function findPressableByTestID(testID: string) {
+  return renderer.root.findAll(
+    (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
+  )[0];
+}
+
 function queryByTestID(testID: string) {
   return renderer.root.findAll((node) => node.props.testID === testID);
 }
@@ -222,9 +231,16 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
   expect(mockToast).not.toHaveBeenCalled();
 
-  await act(async () => findByTestID('tool-approval-preview').props.onPress());
-  expect(renderer.root.findByType(BottomSheet).props.open).toBe(true);
-  expect(capturedDockProps?.keyboardTracking?.get()).toBe(false);
+  await act(async () => findPressableByTestID('tool-approval-preview').props.onPress());
+  expect(
+    findByTestID('tool-approval-dock').findAll(
+      (node) => node.props.testID === 'interaction-dock-inline-detail',
+    ).length,
+  ).toBeGreaterThan(0);
+  expect(capturedDockProps?.keyboardTracking?.get()).toBe(true);
+
+  await act(async () => findPressableByTestID('tool-approval-preview').props.onPress());
+  expect(queryByTestID('interaction-dock-inline-detail')).toHaveLength(0);
 });
 
 it('collapses the interaction dock into a pending strip above the composer and retains typed drafts on expand', async () => {
@@ -269,6 +285,17 @@ it('collapses the interaction dock into a pending strip above the composer and r
   expect(denyOrSend().findAllByProps({ children: 'chat.interaction.send' }).length).toBeGreaterThan(
     0,
   );
+
+  // Expanding and collapsing inline block details inside the floating dock preserves typed drafts.
+  await act(async () => findPressableByTestID('remote-interaction-preview').props.onPress());
+  expect(
+    findByTestID('remote-interaction-sheet').findAll(
+      (node) => node.props.testID === 'interaction-dock-inline-detail',
+    ).length,
+  ).toBeGreaterThan(0);
+  await act(async () => findPressableByTestID('remote-interaction-preview').props.onPress());
+  expect(queryByTestID('interaction-dock-inline-detail')).toHaveLength(0);
+  expect(reasonInput().props.value).toBe('Only edit docs');
 
   // Collapse reveals the composer below a slim recovery pill without losing the typed reason.
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());

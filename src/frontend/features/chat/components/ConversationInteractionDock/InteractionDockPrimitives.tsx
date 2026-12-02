@@ -3,19 +3,17 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import {
-  BackgroundPressExclusion,
-  BottomSheet,
-  Button,
-  Input,
-  Spinner,
-} from '@cherrystudio/ui/components';
-import type { ReactNode } from 'react';
+import { BackgroundPressExclusion, Button, Input, Spinner } from '@cherrystudio/ui/components';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
@@ -23,6 +21,11 @@ import type { InteractionBlock, InteractionNotice } from '@/shared/contracts/int
 
 import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSheet';
 import type { DockPreviewSummary } from './dockPresentation';
+
+const TOP_CLEARANCE_OFFSET = 72;
+const KEYBOARD_BOTTOM_GAP = 16;
+const RESTING_BOTTOM_GAP = 24;
+const MIN_DOCK_HEIGHT = 220;
 
 const CARD_SURFACE_STYLE = {
   borderCurve: 'continuous' as const,
@@ -37,15 +40,30 @@ const COMPACT_FIELD_CLASS =
   'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
 export function DockCardSurface({ children, testID }: { children: ReactNode; testID?: string }) {
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
+  const maxHeightStyle = useAnimatedStyle(() => {
+    const visibleKeyboard = Math.max(0, -keyboardHeight.get());
+    const topClearance = insets.top + TOP_CLEARANCE_OFFSET;
+    const bottomClearance =
+      visibleKeyboard > 0
+        ? visibleKeyboard + KEYBOARD_BOTTOM_GAP
+        : insets.bottom + RESTING_BOTTOM_GAP;
+    return {
+      maxHeight: Math.max(MIN_DOCK_HEIGHT, windowHeight - topClearance - bottomClearance),
+    };
+  }, [insets.bottom, insets.top, keyboardHeight, windowHeight]);
+
   return (
     <BackgroundPressExclusion>
-      <View
+      <Animated.View
         className="overflow-hidden border border-border bg-popover shadow-md"
-        style={CARD_SURFACE_STYLE}
+        style={[CARD_SURFACE_STYLE, maxHeightStyle]}
         testID={testID}
       >
         {children}
-      </View>
+      </Animated.View>
     </BackgroundPressExclusion>
   );
 }
@@ -74,7 +92,7 @@ export function DockHeader({
   const { t } = useTranslation();
 
   return (
-    <View className="flex-row items-start justify-between gap-2.5">
+    <View className="shrink-0 flex-row items-start justify-between gap-2.5">
       <View className="min-w-0 flex-1 gap-0.5">
         {subtitle ? (
           <Text className="text-muted-foreground text-xs" numberOfLines={2}>
@@ -159,40 +177,106 @@ export function CollapsedInteractionBar({
 
 export function DockPreviewStrip({
   accessibilityLabel,
-  onPress,
+  detail,
+  detailKey,
   preview,
   testID,
 }: {
   accessibilityLabel?: string;
-  onPress?: () => void;
+  detail?: InteractionDetailPayload;
+  detailKey?: string;
   preview: DockPreviewSummary;
   testID?: string;
 }) {
   const { t } = useTranslation();
+  const [expandState, setExpandState] = useState<{ expanded: boolean; key?: string }>({
+    expanded: false,
+    key: detailKey,
+  });
+  const expanded = Boolean(detail) && expandState.key === detailKey && expandState.expanded;
   const isCode = preview.kind === 'code';
 
-  return (
+  if (!detail) {
+    return (
+      <View
+        accessibilityLabel={accessibilityLabel ?? preview.text}
+        accessibilityRole="text"
+        className="shrink-0 flex-row items-center justify-between gap-2.5 rounded-xl bg-code-block px-3 py-2.5"
+        testID={testID}
+      >
+        <Text
+          className={
+            isCode
+              ? 'min-w-0 flex-1 font-mono text-foreground text-xs'
+              : 'min-w-0 flex-1 text-foreground text-xs'
+          }
+          numberOfLines={isCode ? 2 : 1}
+        >
+          {preview.text}
+        </Text>
+      </View>
+    );
+  }
+
+  const isBlocks = detail.kind === 'blocks';
+  const toggleButton = (
     <Pressable
-      accessibilityHint={onPress ? t('chat.interaction.viewDetails') : undefined}
+      accessibilityHint={t('chat.interaction.viewDetails')}
       accessibilityLabel={accessibilityLabel ?? preview.text}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      className="flex-row items-center justify-between gap-2.5 rounded-xl bg-code-block px-3 py-2.5 active:opacity-80"
-      disabled={!onPress}
-      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      className={`shrink-0 flex-row items-center justify-between gap-2.5 px-3 py-2.5 active:opacity-80 ${isBlocks ? '' : 'rounded-xl bg-code-block'}`}
+      onPress={() =>
+        setExpandState((current) => ({
+          expanded: !(current.key === detailKey && current.expanded),
+          key: detailKey,
+        }))
+      }
       testID={testID}
     >
       <Text
         className={
-          isCode
-            ? 'min-w-0 flex-1 font-mono text-foreground text-xs'
-            : 'min-w-0 flex-1 text-foreground text-xs'
+          expanded
+            ? 'min-w-0 flex-1 font-medium text-muted-foreground text-xs'
+            : isCode
+              ? 'min-w-0 flex-1 font-mono text-foreground text-xs'
+              : 'min-w-0 flex-1 text-foreground text-xs'
         }
-        numberOfLines={isCode ? 2 : 1}
+        numberOfLines={expanded ? 1 : isCode ? 2 : 1}
       >
-        {preview.text}
+        {expanded ? t('chat.interaction.viewDetails') : preview.text}
       </Text>
-      {onPress ? <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-tertiary" /> : null}
+      {expanded ? (
+        <ChevronUpIcon className="size-3.5 shrink-0 text-foreground-tertiary" />
+      ) : (
+        <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-tertiary" />
+      )}
     </Pressable>
+  );
+
+  return (
+    <View className={isBlocks ? 'min-h-0 shrink rounded-xl bg-code-block' : 'min-h-0 shrink gap-2'}>
+      {toggleButton}
+      {expanded ? (
+        <ScrollView
+          className="min-h-0 max-h-56 shrink"
+          contentContainerClassName={isBlocks ? 'gap-3 px-3 pb-3' : 'gap-3 pt-1'}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+          testID="interaction-dock-inline-detail"
+        >
+          {detail.kind === 'blocks' ? (
+            detail.blocks.map((block, index) => <DetailBlock key={index} block={block} />)
+          ) : detail.kind === 'changes' ? (
+            detail.changes.map((change) => (
+              <TextChangePreview key={change.before} change={change} t={t} />
+            ))
+          ) : (
+            <ToolApprovalContent approval={detail.approval} />
+          )}
+        </ScrollView>
+      ) : null}
+    </View>
   );
 }
 
@@ -363,7 +447,7 @@ export function InlineGuidanceRow({
   value: string;
 }) {
   return (
-    <View className="flex-row items-center gap-2.5 pt-0.5">
+    <View className="shrink-0 flex-row items-center gap-2.5 pt-0.5">
       <View className="min-w-0 flex-1 flex-row items-center gap-2">
         <PencilIcon className="size-4 shrink-0 text-foreground-tertiary" />
         <View className="min-w-0 flex-1">
@@ -445,39 +529,6 @@ export type InteractionDetailPayload =
     }
   | { approval: PendingToolApproval; kind: 'tool-approval'; title: string };
 
-export function InteractionDetailSheet({
-  detail,
-  onClose,
-  open,
-}: {
-  detail?: InteractionDetailPayload;
-  onClose: () => void;
-  open: boolean;
-}) {
-  const { t } = useTranslation();
-  if (!detail) return null;
-
-  return (
-    <BottomSheet dismissible onClose={onClose} open={open} size="large" title={detail.title}>
-      <ScrollView
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-4 px-5 pt-2 pb-6"
-        showsVerticalScrollIndicator={false}
-      >
-        {detail.kind === 'blocks' ? (
-          detail.blocks.map((block, index) => <DetailBlock key={index} block={block} />)
-        ) : detail.kind === 'changes' ? (
-          detail.changes.map((change) => (
-            <TextChangePreview key={change.before} change={change} t={t} />
-          ))
-        ) : (
-          <ToolApprovalContent approval={detail.approval} />
-        )}
-      </ScrollView>
-    </BottomSheet>
-  );
-}
-
 function DetailBlock({ block }: { block: InteractionBlock }) {
   let content: ReactNode;
   switch (block.kind) {
@@ -486,7 +537,7 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
       break;
     case 'text':
       content = (
-        <Text className="text-base text-foreground" selectable>
+        <Text className="text-foreground text-sm" selectable>
           {block.text}
         </Text>
       );
@@ -494,7 +545,7 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
     case 'code':
     case 'json':
       content = (
-        <Text className="rounded-xl bg-code-block p-3 font-mono text-foreground text-xs" selectable>
+        <Text className="font-mono text-foreground text-xs" selectable>
           {block.kind === 'code' ? block.text : JSON.stringify(block.value, null, 2)}
         </Text>
       );

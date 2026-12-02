@@ -35,7 +35,6 @@ import {
   DockNoticeLine,
   DockPreviewStrip,
   InlineGuidanceRow,
-  type InteractionDetailPayload,
   NumberedOptionRow,
 } from './InteractionDockPrimitives';
 
@@ -54,7 +53,6 @@ export type RemoteInteractionDockProps = {
   onDismissedChange?: (dismissed: boolean) => void;
   onExpand: () => void;
   onRespond: (response: FormSubmission) => Promise<'applied' | 'pending' | 'rejected'>;
-  onShowDetail: (detail: InteractionDetailPayload) => void;
   open: boolean;
 };
 
@@ -67,7 +65,6 @@ export function RemoteInteractionDock({
   onDismissedChange,
   onExpand,
   onRespond,
-  onShowDetail,
   open,
 }: RemoteInteractionDockProps) {
   const state = useRemoteInteractionForm(form);
@@ -133,11 +130,10 @@ export function RemoteInteractionDock({
   const preview = extractDockPreview(form);
   const previewNode = preview ? (
     <DockPreviewStrip
-      onPress={
-        form.blocks?.length
-          ? () => onShowDetail({ kind: 'blocks', blocks: form.blocks ?? [], title: form.title })
-          : undefined
+      detail={
+        form.blocks?.length ? { blocks: form.blocks, kind: 'blocks', title: form.title } : undefined
       }
+      detailKey={form.title}
       preview={preview}
       testID="remote-interaction-preview"
     />
@@ -237,7 +233,7 @@ function ApprovalDockView({
           {t('chat.question.failed')}
         </Text>
       ) : null}
-      <View className="gap-2.5">
+      <View className="shrink-0 gap-2.5">
         {stackActions.map((action) => {
           const actionNotices =
             form.notices?.filter(({ actionId }) => actionId === action.id) ?? [];
@@ -371,12 +367,12 @@ function QuestionDockView({
         <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
       ))}
       <ScrollView
-        className="max-h-60"
+        className="min-h-0 max-h-60 shrink"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View testID={`remote-interaction-field-${field.id}`}>
+        <View className="gap-0.5" testID={`remote-interaction-field-${field.id}`}>
           {field.options.map((option, index) => (
             <NumberedOptionRow
               key={option.value}
@@ -402,7 +398,7 @@ function QuestionDockView({
         </Text>
       ) : null}
       {extraActions.length ? (
-        <View className="flex-row flex-wrap gap-2">
+        <View className="shrink-0 flex-row flex-wrap gap-2">
           {extraActions.map((action) => (
             <DockCompactPill
               key={action.id}
@@ -452,7 +448,7 @@ function QuestionDockView({
           ) : null}
         </InlineGuidanceRow>
       ) : (
-        <View className="flex-row items-center justify-end gap-2">
+        <View className="shrink-0 flex-row items-center justify-end gap-2">
           {cancelAction ? (
             <DockCompactPill
               disabled={locked}
@@ -540,7 +536,7 @@ function StructuredFormDockView({
         <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
       ))}
       <ScrollView
-        className="max-h-72"
+        className="min-h-0 max-h-72 shrink"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -563,7 +559,7 @@ function StructuredFormDockView({
         </Text>
       ) : null}
       {compactFooter ? (
-        <View className="flex-row items-center justify-between gap-2 pt-1">
+        <View className="shrink-0 flex-row items-center justify-between gap-2 pt-1">
           {dismissAction ? (
             <DockCompactPill
               disabled={locked}
@@ -597,7 +593,7 @@ function StructuredFormDockView({
           </View>
         </View>
       ) : (
-        <View className="gap-2.5">
+        <View className="shrink-0 gap-2.5">
           {actions.map(({ action, label, notices }) => (
             <View key={action.id} className="gap-1">
               <DockActionPill
@@ -725,7 +721,7 @@ function StructuredFieldRow({
         {field.description ? (
           <Text className="text-muted-foreground text-xs">{field.description}</Text>
         ) : null}
-        <View>
+        <View className="gap-0.5">
           {field.options.map((option, optIndex) => (
             <NumberedOptionRow
               key={option.value}

@@ -13,7 +13,6 @@ import {
   DockCardSurface,
   DockHeader,
   DockPreviewStrip,
-  type InteractionDetailPayload,
 } from './InteractionDockPrimitives';
 
 export type LocalApprovalDockProps = {
@@ -30,7 +29,6 @@ export type LocalApprovalDockProps = {
   onExpand: () => void;
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;
-  onShowDetail: (detail: InteractionDetailPayload) => void;
   pendingCount?: number;
 };
 
@@ -48,7 +46,6 @@ export function LocalApprovalDock({
   onExpand,
   onRespond,
   onRetry,
-  onShowDetail,
   pendingCount = 0,
 }: LocalApprovalDockProps) {
   const { t } = useTranslation();
@@ -130,11 +127,12 @@ export function LocalApprovalDock({
       ) : null}
       {preview ? (
         <DockPreviewStrip
-          onPress={
+          detail={
             preview.hasDetails
-              ? () => onShowDetail({ approval: currentApproval, kind: 'tool-approval', title })
+              ? { approval: currentApproval, kind: 'tool-approval', title }
               : undefined
           }
+          detailKey={currentApproval.approvalId}
           preview={preview}
           testID="tool-approval-preview"
         />
@@ -147,7 +145,7 @@ export function LocalApprovalDock({
         />
       ) : null}
       {children}
-      <View className="gap-2.5">
+      <View className="shrink-0 gap-2.5">
         <DockActionPill
           disabled={!canDecide || !canApprove}
           label={approveLabel}

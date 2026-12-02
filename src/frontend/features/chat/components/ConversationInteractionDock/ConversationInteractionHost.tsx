@@ -22,12 +22,7 @@ import type {
   QuestionFormQuestion,
   UserQuestionFormProps,
 } from '../UserQuestionSheet/useUserQuestionForm';
-import {
-  DockCardSurface,
-  DockHeader,
-  InteractionDetailSheet,
-  type InteractionDetailPayload,
-} from './InteractionDockPrimitives';
+import { DockCardSurface, DockHeader } from './InteractionDockPrimitives';
 import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
@@ -301,19 +296,6 @@ function ActiveConversationInteractionHost({
     [activeHeadKey],
   );
 
-  const [detailState, setDetailState] = useState<{
-    key?: string;
-    payload: InteractionDetailPayload;
-  }>();
-  const activeDetail =
-    detailState && firstPending && isCurrentFresh && detailState.key === activeHeadKey
-      ? detailState.payload
-      : undefined;
-  const showDetail = useCallback(
-    (payload: InteractionDetailPayload) => setDetailState({ key: activeHeadKey, payload }),
-    [activeHeadKey],
-  );
-
   const showLocalApproval = Boolean(approvalInteraction && !isApprovalForm && isCurrentFresh);
   const canRespondApproval =
     showLocalApproval &&
@@ -360,8 +342,7 @@ function ActiveConversationInteractionHost({
   const showExpandedDock = hasVisibleInteraction && !collapsed;
 
   useComposerKeyboardInterruption(showExpandedDock);
-  const dockKeyboardTrackingEnabled = useSharedValue(true);
-  const dockKeyboardTrackingDisabled = useSharedValue(false);
+  const dockKeyboardTracking = useSharedValue(true);
 
   const fallbackInteraction = showRemoteFallback ? activeFormInteraction : questionInteraction;
   const fallbackInput = showRemoteFallback ? activeFormInput : questionInput;
@@ -415,7 +396,6 @@ function ActiveConversationInteractionHost({
           onDismissedChange={handleRemoteDismissedChange}
           onExpand={() => setCollapsed(false)}
           onRespond={shownRemoteRequest.onRespond}
-          onShowDetail={showDetail}
           open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
         />
       ) : null}
@@ -438,7 +418,6 @@ function ActiveConversationInteractionHost({
           onExpand={() => setCollapsed(false)}
           onRespond={handleLocalApprovalRespond}
           onRetry={approvalInput.refetch}
-          onShowDetail={showDetail}
           pendingCount={
             snapshot.interactions.filter(
               (item) => item.state === 'pending' && item.kind === 'decision',
@@ -457,7 +436,6 @@ function ActiveConversationInteractionHost({
           onCollapse={() => setCollapsed(true)}
           onExpand={() => setCollapsed(false)}
           onRespond={shownQuestionRequest.onRespond}
-          onShowDetail={showDetail}
           open={
             !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
           }
@@ -485,30 +463,19 @@ function ActiveConversationInteractionHost({
   );
 
   return (
-    <>
-      <ComposerDock
-        {...composerDockProps}
-        keyboardTracking={
-          showExpandedDock && !isSheet
-            ? activeDetail
-              ? dockKeyboardTrackingDisabled
-              : dockKeyboardTrackingEnabled
-            : composerDockProps.keyboardTracking
-        }
+    <ComposerDock
+      {...composerDockProps}
+      keyboardTracking={
+        showExpandedDock && !isSheet ? dockKeyboardTracking : composerDockProps.keyboardTracking
+      }
+    >
+      <View
+        className={hasVisibleInteraction && collapsed ? 'gap-2' : undefined}
+        pointerEvents="box-none"
       >
-        <View
-          className={hasVisibleInteraction && collapsed ? 'gap-2' : undefined}
-          pointerEvents="box-none"
-        >
-          {activeDockNode}
-          {showExpandedDock ? null : children}
-        </View>
-      </ComposerDock>
-      <InteractionDetailSheet
-        detail={activeDetail}
-        onClose={() => setDetailState(undefined)}
-        open={Boolean(activeDetail)}
-      />
-    </>
+        {activeDockNode}
+        {showExpandedDock ? null : children}
+      </View>
+    </ComposerDock>
   );
 }
