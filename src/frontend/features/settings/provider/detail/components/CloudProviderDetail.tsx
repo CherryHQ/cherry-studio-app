@@ -1,12 +1,16 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { ContentState, Section } from '@cherrystudio/ui/components';
-import { Redirect, useFocusEffect } from 'expo-router';
+import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 
+import { getAppLogo } from '@/frontend/appShell/branding';
 import {
+  formatQuotaPercent,
+  openSubscriptionSheet,
+  selectCloudSubscriptionSummary,
   toCloudModelPreview,
   useCloudModelBrowser,
   useReturnedCloudModel,
@@ -20,8 +24,9 @@ import { ProviderModelRow } from '../../models/components/ProviderModelRow';
 
 /** Browses the published CherryAI catalog and shows access for the current account. */
 export function CloudProviderDetail() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const path = `/settings/provider/${CLOUD_PROVIDER_ID}`;
+  const isEnterprise = isEnterpriseProfile();
   const {
     accountState: account,
     state,
@@ -29,7 +34,10 @@ export function CloudProviderDetail() {
     press,
     refresh,
     signInAgain,
-  } = useCloudModelBrowser(!isEnterpriseProfile(), undefined, { autoRefresh: false });
+  } = useCloudModelBrowser(!isEnterprise, undefined, {
+    autoRefresh: false,
+    source: 'provider_detail',
+  });
   useFocusEffect(
     useCallback(() => {
       refresh();
@@ -47,7 +55,11 @@ export function CloudProviderDetail() {
     account,
     resume: (id) => () => press(id, path),
   });
-  if (isEnterpriseProfile() || account.isEnterprise) return <Redirect href="/settings/provider" />;
+  const summary = selectCloudSubscriptionSummary(state, {
+    isEnterprise: account.isEnterprise || isEnterprise,
+  });
+  if (!summary.isEligible) return <Redirect href="/settings/provider" />;
+  const primaryQuota = summary.primaryQuotaWindow;
   const failed = state.phase === 'error' || state.guestCatalog === 'error';
   const isLoading =
     account.isRestoringSession ||
@@ -57,6 +69,7 @@ export function CloudProviderDetail() {
 
   return (
     <SettingsScrollPage
+      contentClassName="gap-6"
       headerProps={{
         title: CLOUD_PROVIDER_NAME,
         rightActions: [
@@ -94,45 +107,115 @@ export function CloudProviderDetail() {
       ) : offers.size === 0 ? (
         <ContentState.Empty title={t('settings.provider.models.empty')} />
       ) : (
-        <Section
-          contentClassName="overflow-hidden rounded-2xl bg-card py-1"
-          title={t('settings.provider.models.listTitle')}
-          variant="plain"
-        >
-          {Array.from(offers.values(), (offer) => {
-            const lockLabelKey = getCloudModelLockLabelKey(offer);
-            const lockLabel = lockLabelKey ? t(lockLabelKey) : undefined;
-            return (
-              <ProviderModelRow
-                accessibilityHint={offer.canViewUsage ? t('cloud.amd.viewUsage') : undefined}
-                endMark={{
-                  label: lockLabel,
-                  content: offer.reason ? (
-                    <CloudModelLock label={lockLabel} />
-                  ) : (
+        <>
+          {summary.isSubscribed ? (
+            <Section>
+              <View className="gap-2.5 px-4 py-3.5">
+                <View className="flex-row items-center justify-between gap-2.5">
+                  <View className="min-w-0 shrink flex-row items-center gap-2">
+                    <Image
+                      accessibilityIgnoresInvertColors
+                      className="size-4.5 rounded"
+                      source={getAppLogo()}
+                    />
+                    <Text className="shrink font-semibold text-base text-foreground">
+                      {summary.activePlan?.display_name?.trim() || t('cloud.title')}
+                    </Text>
+                  </View>
+                  {primaryQuota ? (
+                    <Text className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {t('cloud.remainingPercent', {
+                        percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+                      })}
+                    </Text>
+                  ) : null}
+                </View>
+                {primaryQuota ? (
+                  <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                     <View
-                      className="w-5 items-center"
-                      importantForAccessibility="no-hide-descendants"
-                    >
-                      {offer.canViewUsage ? (
-                        <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
-                      ) : null}
-                    </View>
-                  ),
-                }}
-                disabled={offer.reason === 'unavailable' || offer.reason === 'not_entitled'}
-                isCloudFree={offer.model.is_free}
-                key={offer.model.id}
-                model={toCloudModelPreview(offer.model)}
-                onPress={
-                  offer.reason || offer.canViewUsage ? () => press(offer.model.id, path) : undefined
-                }
-                provider={undefined}
-                variant="management"
+                      className="h-full rounded-full bg-foreground"
+                      style={{ width: `${Math.round(primaryQuota.ratio * 100)}%` }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+              <Section.Item
+                label={t('cloud.provider.viewUsageAndReset')}
+                onPress={() => router.push('/settings/usage')}
+                testID="cloud-provider-view-usage"
               />
-            );
-          })}
-        </Section>
+            </Section>
+          ) : (
+            <Section>
+              <Section.Item
+                description={t('cloud.provider.unlockModelsHint')}
+                label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
+                leading={
+                  <View className="size-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
+                    <Image
+                      accessibilityIgnoresInvertColors
+                      className="size-9"
+                      source={getAppLogo()}
+                    />
+                  </View>
+                }
+                showChevron={false}
+                trailing={
+                  <Button
+                    onPress={() => openSubscriptionSheet({ source: 'provider_detail' })}
+                    shape="pill"
+                    size="xs"
+                    testID="cloud-provider-upgrade"
+                    variant="default"
+                  >
+                    {t('cloud.upgrade')}
+                  </Button>
+                }
+              />
+            </Section>
+          )}
+          <Section
+            contentClassName="overflow-hidden rounded-2xl bg-card py-1"
+            title={t('settings.provider.models.listTitle')}
+            variant="plain"
+          >
+            {Array.from(offers.values(), (offer) => {
+              const lockLabelKey = getCloudModelLockLabelKey(offer);
+              const lockLabel = lockLabelKey ? t(lockLabelKey) : undefined;
+              return (
+                <ProviderModelRow
+                  accessibilityHint={offer.canViewUsage ? t('cloud.amd.viewUsage') : undefined}
+                  endMark={{
+                    label: lockLabel,
+                    content: offer.reason ? (
+                      <CloudModelLock label={lockLabel} />
+                    ) : (
+                      <View
+                        className="w-5 items-center"
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        {offer.canViewUsage ? (
+                          <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
+                        ) : null}
+                      </View>
+                    ),
+                  }}
+                  disabled={offer.reason === 'unavailable' || offer.reason === 'not_entitled'}
+                  isCloudFree={offer.model.is_free}
+                  key={offer.model.id}
+                  model={toCloudModelPreview(offer.model)}
+                  onPress={
+                    offer.reason || offer.canViewUsage
+                      ? () => press(offer.model.id, path)
+                      : undefined
+                  }
+                  provider={undefined}
+                  variant="management"
+                />
+              );
+            })}
+          </Section>
+        </>
       )}
     </SettingsScrollPage>
   );

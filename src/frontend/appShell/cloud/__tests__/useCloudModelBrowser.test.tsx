@@ -8,6 +8,7 @@ import {
   type CloudState,
 } from '@/shared/contracts/cloud';
 
+import type { SubscriptionSheetSource } from '../subscriptionSheetStore';
 import { useCloudModelBrowser } from '../useCloudModelBrowser';
 
 const mockRefresh = jest.fn(async () => undefined);
@@ -15,6 +16,7 @@ const mockRefreshProvider = jest.fn(async () => undefined);
 const mockRefreshAmd = jest.fn(async () => undefined);
 const mockShowAlert = jest.fn();
 const mockPush = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
 
 const signedOutState: CloudState = {
   phase: 'signed_out',
@@ -64,6 +66,9 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
 jest.mock('../useCloudModelActivation', () => ({
   useCloudModelActivation: () => jest.fn(),
 }));
+jest.mock('../subscriptionSheetStore', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+}));
 
 const lockedAmdModel: CloudModel = {
   id: 'amd/gpt-oss',
@@ -99,16 +104,20 @@ const readyAccountState: CloudState = {
 
 function Probe({
   autoRefresh,
+  close,
   enabled,
   modelId,
+  source,
 }: {
   autoRefresh?: boolean;
+  close?: () => void;
   enabled: boolean;
   modelId?: string;
+  source?: SubscriptionSheetSource;
 }) {
-  const { press, refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh });
+  const { press, refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh, source });
   return modelId ? (
-    <Pressable onPress={() => press(modelId, '/settings/model')} testID="cloud-offer" />
+    <Pressable onPress={() => press(modelId, '/settings/model', close)} testID="cloud-offer" />
   ) : (
     <Pressable onPress={refresh} testID="manual-refresh" />
   );
@@ -127,29 +136,45 @@ describe('useCloudModelBrowser', () => {
     renderer = undefined;
   });
 
-  it('opens sign-in or explains the subscription required for a paid chat-only offer', () => {
-    const paid = CloudModelSchema.parse({
-      id: 'paid',
-      display_name: 'Paid Chat Model',
-      available_features: ['chat'],
-    });
-    mockCloudState = { ...signedOutState, models: [paid] };
-    act(() => {
-      renderer = create(<Probe enabled modelId={paid.id} />);
-    });
-    const pressOffer = () => renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress();
-    act(pressOffer);
-    expect(mockPush).toHaveBeenCalledWith('/login');
-    expect(mockShowAlert).not.toHaveBeenCalled();
+  it.each([
+    { source: undefined, expectedSource: 'model_picker' },
+    { source: 'provider_detail', expectedSource: 'provider_detail' },
+  ] as const)(
+    'opens sign-in or the subscription sheet for a paid chat-only offer from $expectedSource',
+    ({ source, expectedSource }) => {
+      const paid = CloudModelSchema.parse({
+        id: 'paid',
+        display_name: 'Paid Chat Model',
+        available_features: ['chat'],
+      });
+      const close = jest.fn();
+      mockCloudState = { ...signedOutState, models: [paid] };
+      act(() => {
+        renderer = create(<Probe close={close} enabled modelId={paid.id} source={source} />);
+      });
+      const pressOffer = () =>
+        renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress();
+      act(pressOffer);
+      expect(mockPush).toHaveBeenCalledWith('/login');
+      expect(mockShowAlert).not.toHaveBeenCalled();
+      expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
 
-    mockCloudState = { ...readyAccountState, models: [paid] };
-    act(pressOffer);
-    expect(mockPush).toHaveBeenCalledTimes(1);
-    expect(mockShowAlert).toHaveBeenCalledWith({
-      title: paid.display_name,
-      description: 'cloud.planRequired',
-    });
-  });
+      close.mockClear();
+      mockCloudState = { ...readyAccountState, models: [paid] };
+      act(pressOffer);
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockShowAlert).not.toHaveBeenCalled();
+      expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({
+        source: expectedSource,
+        modelId: paid.id,
+        modelName: paid.display_name,
+      });
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(close.mock.invocationCallOrder[0]).toBeLessThan(
+        mockOpenSubscriptionSheet.mock.invocationCallOrder[0]!,
+      );
+    },
+  );
 
   it('refreshes AMD status when signed in and browsing locked AMD offers', () => {
     mockCloudState = readyAccountState;

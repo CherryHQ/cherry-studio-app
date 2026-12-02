@@ -1,13 +1,14 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
-import { Surface, TextAnimation } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { Button, Surface, TextAnimation } from '@cherrystudio/ui/components';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, AppState, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
+import { useResolveClassNames } from 'uniwind';
 
 import { useAccount } from '@/frontend/appShell/account';
+import { openSubscriptionSheet } from '@/frontend/appShell/cloud';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud } from '@/frontend/hooks/useCloud';
@@ -109,6 +110,7 @@ export function SidebarProfileButton(props: SidebarProfileButtonProps) {
       planName={planName}
       quotas={quotas}
       reducedMotion={reducedMotion}
+      showUpgradePill={account.isSignedIn && !account.isEnterprise && !planName}
     />
   );
 }
@@ -121,14 +123,19 @@ function ProfileButtonContent({
   quotas,
   reducedMotion,
   selected,
+  showUpgradePill,
 }: SidebarProfileButtonProps & {
   active: boolean;
   planName?: string;
   quotas: readonly QuotaWindow[];
   reducedMotion: boolean;
+  showUpgradePill: boolean;
 }) {
   const { t } = useTranslation();
   const [userName] = usePreference('app.user.name');
+  // These pressables share the drawer's gesture system, so resolve their layout to native styles.
+  const profilePressStyle = useResolveClassNames('min-w-0 flex-1 flex-row items-center gap-3 py-1');
+  const settingsPressStyle = useResolveClassNames('size-10 shrink-0 items-center justify-center');
   const displayName = userName.trim() || t('settings.profile.title');
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={36} />;
 
@@ -153,69 +160,101 @@ function ProfileButtonContent({
     (quotas.length === 1
       ? t('cloud.remainingPercentShort', { percent: quota.percent })
       : quota.text);
-  const accessibilityValue = [displayName, planName, ...quotas.map((item) => item.label)]
+  const freePlan = showUpgradePill ? t('cloud.freePlan') : undefined;
+  const accessibilityValue = [
+    displayName,
+    planName ?? freePlan,
+    ...quotas.map((item) => item.label),
+  ]
     .filter(Boolean)
     .join('; ');
+  const settingsIcon = <SettingsIcon className="size-5 text-sidebar-foreground" />;
 
   return (
     <View className="flex-1">
       <Surface interactive shape="pill">
-        <Pressable
-          accessibilityLabel={t('navigation.settings')}
-          accessibilityRole="button"
-          accessibilityState={{ disabled, selected }}
-          accessibilityValue={{ text: accessibilityValue }}
-          disabled={disabled}
-          onPress={onPress}
-          testID="sidebar-settings"
+        <View
+          className="flex-row items-center gap-2 px-2 py-1"
+          style={{ minHeight: appSidebar.dockHeight }}
         >
-          {({ pressed }) => (
-            <View
-              className={cn('flex-row items-center gap-3 px-2 py-1', pressed && 'opacity-60')}
-              style={{ minHeight: appSidebar.dockHeight }}
-            >
+          <Pressable
+            accessibilityLabel={t('navigation.settings')}
+            accessibilityRole="button"
+            accessibilityState={{ disabled, selected }}
+            accessibilityValue={{ text: accessibilityValue }}
+            disabled={disabled}
+            onPress={onPress}
+            style={({ pressed }) => [profilePressStyle, pressed && { opacity: 0.6 }]}
+            testID="sidebar-settings"
+          >
+            {planName ? (
+              <SidebarAvatarRing active={active} ratio={quota?.ratio}>
+                {avatar}
+              </SidebarAvatarRing>
+            ) : (
+              avatar
+            )}
+            <View className="min-w-0 flex-1">
+              <Text className="font-semibold text-base text-sidebar-foreground" numberOfLines={1}>
+                {displayName}
+              </Text>
               {planName ? (
-                <SidebarAvatarRing active={active} ratio={quota?.ratio}>
-                  {avatar}
-                </SidebarAvatarRing>
-              ) : (
-                avatar
-              )}
-              <View className="min-w-0 flex-1">
-                <Text className="font-semibold text-base text-sidebar-foreground" numberOfLines={1}>
-                  {displayName}
-                </Text>
-                {planName ? (
-                  <View testID="sidebar-plan-badge">
-                    {rotating ? (
-                      <TextAnimation.Rotating
-                        className="w-full"
-                        direction={index === 0 ? 'down' : 'up'}
-                        numberOfLines={1}
-                        text={quotaText ?? planName}
-                        textClassName="text-xs text-muted-foreground tabular-nums"
-                      />
-                    ) : (
-                      <View className="flex-row items-center gap-1">
-                        <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
-                          {planName}
+                <View testID="sidebar-plan-badge">
+                  {rotating ? (
+                    <TextAnimation.Rotating
+                      className="w-full"
+                      direction={index === 0 ? 'down' : 'up'}
+                      numberOfLines={1}
+                      text={quotaText ?? planName}
+                      textClassName="text-xs text-muted-foreground tabular-nums"
+                    />
+                  ) : (
+                    <View className="flex-row items-center gap-1">
+                      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+                        {planName}
+                      </Text>
+                      {quota ? (
+                        <Text className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                          {quota.percent}
                         </Text>
-                        {quota ? (
-                          <Text className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                            {quota.percent}
-                          </Text>
-                        ) : null}
-                      </View>
-                    )}
-                  </View>
-                ) : null}
-              </View>
-              <View className="size-10 shrink-0 items-center justify-center">
-                <SettingsIcon className="size-5 text-sidebar-foreground" />
-              </View>
+                      ) : null}
+                    </View>
+                  )}
+                </View>
+              ) : freePlan ? (
+                <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                  {freePlan}
+                </Text>
+              ) : null}
             </View>
-          )}
-        </Pressable>
+            {!showUpgradePill ? (
+              <View className="size-10 shrink-0 items-center justify-center">{settingsIcon}</View>
+            ) : null}
+          </Pressable>
+          {showUpgradePill ? (
+            <>
+              <Button
+                disabled={disabled}
+                onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
+                shape="pill"
+                size="xs"
+                testID="sidebar-upgrade-button"
+                variant="default"
+              >
+                {t('cloud.upgrade')}
+              </Button>
+              <Pressable
+                accessibilityLabel={t('navigation.settings')}
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={onPress}
+                style={({ pressed }) => [settingsPressStyle, pressed && { opacity: 0.6 }]}
+              >
+                {settingsIcon}
+              </Pressable>
+            </>
+          ) : null}
+        </View>
       </Surface>
     </View>
   );
