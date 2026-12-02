@@ -40,6 +40,11 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
+import {
+  isSeedream5xTargetModel,
+  sanitizeSeedreamImageParams,
+  validateSeedreamImageParams,
+} from '@/shared/utils/seedreamImageContract';
 
 import {
   downloadGeneratedImage,
@@ -239,6 +244,25 @@ export class AiService extends BaseService {
     const signal = request.requestOptions?.signal;
     signal?.throwIfAborted();
     const { provider, model } = await this.getProviderAndModel(request);
+    const registryProviderId = provider.presetProviderId ?? provider.id;
+    let paramValues: Record<string, unknown> = request.paramValues;
+    if (isSeedream5xTargetModel(model.presetModelId ?? parseUniqueModelId(model.id).modelId)) {
+      if (registryProviderId === 'dmxapi') {
+        throw new Error(
+          'Seedream 5.5 is not supported through DMXAPI pending protocol verification',
+        );
+      }
+      const issue = validateSeedreamImageParams(paramValues);
+      if (issue === 'size') {
+        throw new Error(
+          'Seedream 5.5 size must be 1K, 1.5K, or 2K, or positive integer WxH dimensions with 921600–4624220 pixels and an aspect ratio between 1:16 and 16:1. Use only one size source.',
+        );
+      }
+      if (issue === 'background-format') {
+        throw new Error('Seedream 5.5 transparent background requires PNG output');
+      }
+      paramValues = sanitizeSeedreamImageParams(paramValues);
+    }
     const { connection, sdkConfig, credentialReceipt } = await resolveAiSdkServing({
       provider,
       model,
@@ -246,9 +270,8 @@ export class AiService extends BaseService {
       apiKeyOverride: request.apiKeyOverride,
       modality: 'image',
     });
-    const { structured, vendorBag } = splitImageParamValues(request.paramValues);
+    const { structured, vendorBag } = splitImageParamValues(paramValues);
     const size = resolveImageRequestSize(structured.size);
-    const registryProviderId = provider.presetProviderId ?? provider.id;
     const vendorTransport = this.services.providerRegistry.getImageGenerationSupport(
       registryProviderId,
       model.apiModelId ?? model.modelId,
@@ -274,7 +297,7 @@ export class AiService extends BaseService {
     const imageProviderOptions = buildImageProviderOptions({
       aiSdkProviderId: wireProviderId,
       modelId: sdkConfig.modelId,
-      paramValues: { ...request.paramValues, size },
+      paramValues: { ...paramValues, size },
       provider,
       vendorBag: transportVendorBag,
       requestTimeoutMs: request.requestTimeoutMs,

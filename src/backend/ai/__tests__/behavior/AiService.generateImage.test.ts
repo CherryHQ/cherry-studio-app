@@ -573,6 +573,104 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  test('rejects Seedream 5.5 through a saved DMXAPI instance before resolving credentials', async () => {
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'ark-private-endpoint',
+      modelOverrides: { presetModelId: 'doubao-seedream-5-5' },
+      providerOverrides: { id: 'custom-dmxapi', presetProviderId: 'dmxapi' },
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).rejects.toThrow('Seedream 5.5 is not supported through DMXAPI pending protocol verification');
+    expect(fixture.spies.resolveApiKey).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [{ size: '512x512' }, /Seedream 5.5 size must be/],
+    [{ size: '1200x800', imageResolution: '1K' }, /use only one size source/i],
+    [{ background: 'transparent', outputFormat: 'jpeg' }, /transparent background requires PNG/],
+  ] as const)(
+    'rejects invalid Seedream 5.5 params %j before sending',
+    async (paramValues, error) => {
+      const fixture = seedreamFixture('doubao-seedream-5.5-2026-07-31');
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues,
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).rejects.toThrow(error);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    {
+      params: {},
+      wire: { size: '1K', background: 'auto', output_format: 'jpeg', watermark: false },
+    },
+    {
+      params: {
+        imageResolution: 'custom',
+        customSize_width: 1200,
+        customSize_height: 800,
+        background: 'transparent',
+        outputFormat: 'png',
+        addWatermark: true,
+      },
+      wire: { size: '1200x800', background: 'transparent', output_format: 'png', watermark: true },
+    },
+  ] as const)(
+    'sends one Seedream 5.5 Ark request with $wire.size and $wire.output_format',
+    async ({ params, wire }) => {
+      const fixture = seedreamFixture();
+      const fetch = jest
+        .mocked(globalThis.fetch)
+        .mockImplementation(async () => Response.json({ data: [{ b64_json: PNG_BASE64 }] }));
+      const unsupportedParams = {
+        webSearch: true,
+        stream: true,
+        tools: [{ type: 'web_search' }],
+      };
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {
+            numImages: 6,
+            sequentialImageGeneration: 'auto',
+            maxImages: 4,
+            ...unsupportedParams,
+            ...params,
+          },
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+      // The ByteDance SDK sends one image per HTTP call and has no Ark count field.
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe('https://ark.cn-beijing.volces.com/api/v3/images/generations');
+      expect(JSON.parse(init!.body as string)).toEqual({
+        model: fixture.model.modelId,
+        prompt: 'A cherry tree.',
+        response_format: 'b64_json',
+        ...wire,
+      });
+    },
+  );
+
   test('maps input data URLs into image-edit files without using HTTP', async () => {
     const fixture = imageFixture();
     const doGenerate = jest.fn(async (_options: ImageModelV3CallOptions) => imageResult(1));
@@ -1140,6 +1238,24 @@ function imageFixture() {
     capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
     modelId: 'contract-image',
     modelOverrides: { endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION] },
+  });
+}
+
+function seedreamFixture(modelId = 'doubao-seedream-5-5') {
+  const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+  return createContractFixture({
+    capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+    modelId,
+    modelOverrides: { endpointTypes: [endpoint] },
+    providerOverrides: {
+      id: 'doubao',
+      endpointConfigs: {
+        [endpoint]: {
+          adapterFamily: 'openai-compatible',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        },
+      },
+    },
   });
 }
 

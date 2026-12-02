@@ -1,11 +1,59 @@
+import { generateImage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildDashScopeTransport } from '../dashscope/dashscopeProvider';
+import { buildDashScopeTransport, createDashScopeProvider } from '../dashscope/dashscopeProvider';
 import { isDashScopeImageDescriptorSupported } from '../dashscope/dashscopeTransport';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+const DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+
+it.each([
+  ['qwen-image-2.1-pro', 6],
+  ['qwen-image-2.1-turbo', 6],
+  ['qwen-image-edit-max', 6],
+  ['qwen-image-edit-plus', 6],
+  ['qwen-image-2.0-2026-03-03', 4],
+] as const)('submits %s with n=%d in a single DashScope request', async (modelId, n) => {
+  const endpoint = '/api/v1/services/aigc/multimodal-generation/generation';
+  const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(init?.body as string);
+    const content = Array.from({ length: body.parameters?.n ?? 1 }, (_, index) => ({
+      image: `https://images.example.com/qwen-${index}.png`,
+    }));
+    return Response.json({ output: { choices: [{ message: { content } }] } });
+  });
+  const model = createDashScopeProvider({
+    apiKey: 'token',
+    baseURL: DASHSCOPE_BASE_URL,
+    fetch,
+  }).imageModel(modelId);
+
+  const result = await generateImage({
+    model,
+    n,
+    prompt: modelId.startsWith('qwen-image-edit')
+      ? { images: ['data:image/png;base64,AQID'], text: 'A fox' }
+      : 'A fox',
+    providerOptions: { dashscope: { modelDescriptor: { id: modelId, endpoint, isSync: true } } },
+    experimental_download: async (files) =>
+      files.map(() => ({ data: new Uint8Array([1, 2, 3]), mediaType: 'image/png' })),
+  });
+
+  expect(result.images).toHaveLength(n);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toMatchObject({
+    model: modelId,
+    parameters: { n },
+  });
+});
+
+it('keeps unlisted DashScope models at one image per call', () => {
+  const provider = createDashScopeProvider({ baseURL: DASHSCOPE_BASE_URL });
+  expect(provider.imageModel('qwen-image-max').maxImagesPerCall).toBe(1);
 });
 
 it.each([
