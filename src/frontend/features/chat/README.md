@@ -26,7 +26,7 @@ message list keeps its geometry and selection does not subscribe into the chat r
   edited on the Agent screen; image attachment admission failures restore the managed draft and
   surface a user-facing reason.
 - `components/ConversationInteractionDock/` presents a pending approval, question, or declarative
-  desktop form inside `ComposerDock` as a floating bottom dock card, replacing modal overlays so
+  desktop form inside `ComposerDock` as a non-blocking bottom-sheet dock, replacing modal overlays so
   the conversation transcript remains visible and scrollable behind it. A collapse control folds
   the card into a compact pending banner above the composer while retaining active form and answer
   drafts across collapse/expand transitions and temporary disconnections.
@@ -34,7 +34,7 @@ message list keeps its geometry and selection does not subscribe into the chat r
     forms render as numbered hairline option lists with an inline custom-answer row; `boolean`
     fields render switches and short single-choice fields render compact segmented bars.
   - Approval requests with a collapsible `reason` field place an inline reason input beside the
-    dismiss action; desktop content blocks and reviewed text diffs open in an on-demand detail sheet.
+    dismiss action; desktop content blocks and reviewed text diffs expand inline inside the dock card.
   - `UserQuestionSheet/` remains in use by `ChatInputPromptSheet` for composer prompt parameters
     and decision reviews with `textChanges`.
 - `components/ChatWorkspace/` presents the shared Conversation read model: a snapshot, the

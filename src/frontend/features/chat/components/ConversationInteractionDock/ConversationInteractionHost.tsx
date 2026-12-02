@@ -2,7 +2,6 @@ import { ContentState, useToast } from '@cherrystudio/ui/components';
 import { type ComponentProps, type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
 
 import {
   type ConversationInteraction,
@@ -14,6 +13,7 @@ import {
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
+import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
 import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
@@ -22,7 +22,8 @@ import type {
   QuestionFormQuestion,
   UserQuestionFormProps,
 } from '../UserQuestionSheet/useUserQuestionForm';
-import { DockCardSurface, DockHeader } from './InteractionDockPrimitives';
+import { isQuestionInteractionForm } from './dockPresentation';
+import { CollapsedInteractionBar, DockCardSurface, DockHeader } from './InteractionDockPrimitives';
 import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
@@ -291,10 +292,7 @@ function ActiveConversationInteractionHost({
     key: activeHeadKey,
   });
   const collapsed = collapseState.key === activeHeadKey ? collapseState.collapsed : false;
-  const setCollapsed = useCallback(
-    (next: boolean) => setCollapseState({ collapsed: next, key: activeHeadKey }),
-    [activeHeadKey],
-  );
+  const setCollapsed = (next: boolean) => setCollapseState({ collapsed: next, key: activeHeadKey });
 
   const showLocalApproval = Boolean(approvalInteraction && !isApprovalForm && isCurrentFresh);
   const canRespondApproval =
@@ -342,7 +340,6 @@ function ActiveConversationInteractionHost({
   const showExpandedDock = hasVisibleInteraction && !collapsed;
 
   useComposerKeyboardInterruption(showExpandedDock);
-  const dockKeyboardTracking = useSharedValue(true);
 
   const fallbackInteraction = showRemoteFallback ? activeFormInteraction : questionInteraction;
   const fallbackInput = showRemoteFallback ? activeFormInput : questionInput;
@@ -351,6 +348,42 @@ function ActiveConversationInteractionHost({
     fallbackInteraction &&
     fallbackInput &&
     (fallbackInput.isPending || fallbackInput.isError);
+
+  const remoteForm =
+    shownRemoteRequest &&
+    activeFormOpen &&
+    shownRemoteRequest === nextRemoteRequest &&
+    !isRemoteDismissed
+      ? shownRemoteRequest.form
+      : undefined;
+  const remoteSelectField =
+    remoteForm &&
+    isQuestionInteractionForm(remoteForm) &&
+    remoteForm.fields?.length === 1 &&
+    remoteForm.fields[0].kind === 'select'
+      ? remoteForm.fields[0]
+      : undefined;
+  const localApprovalTitleKey = approvalInteraction
+    ? getBuiltInToolTitleKey(approvalInteraction.toolName ?? '')
+    : undefined;
+  const localApprovalTitle = approvalInteraction
+    ? localApprovalTitleKey
+      ? t(localApprovalTitleKey)
+      : approvalInteraction.title
+    : undefined;
+  const localQuestionTitle =
+    shownQuestionRequest && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
+      ? shownQuestionRequest.questions[0]?.question
+      : undefined;
+  const collapsedTitle = remoteForm
+    ? (remoteSelectField?.label ?? remoteForm.title)
+    : showLocalApproval
+      ? localApprovalTitle
+      : localQuestionTitle
+        ? localQuestionTitle
+        : showFallbackLoadingOrError
+          ? fallbackInteraction.title
+          : undefined;
 
   const healthConsentText =
     showLocalApproval && healthDataSharing && recipient.data
@@ -378,6 +411,7 @@ function ActiveConversationInteractionHost({
       {shownRemoteRequest ? (
         <RemoteInteractionDock
           key={shownRemoteRequest.key}
+          avoidKeyboard={!isSheet}
           collapsed={collapsed}
           disabled={
             !activeFormOpen ||
@@ -395,6 +429,7 @@ function ActiveConversationInteractionHost({
           }}
           onDismissedChange={handleRemoteDismissedChange}
           onExpand={() => setCollapsed(false)}
+          onHeightChange={composerDockProps.onHeightChange}
           onRespond={shownRemoteRequest.onRespond}
           open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
         />
@@ -407,6 +442,7 @@ function ActiveConversationInteractionHost({
             input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
             toolName: approvalInteraction.toolName,
           }}
+          avoidKeyboard={!isSheet}
           canApprove={canApproveLocal}
           canRespond={canRespondApproval}
           collapsed={collapsed}
@@ -416,6 +452,7 @@ function ActiveConversationInteractionHost({
           isOpen={showLocalApproval}
           onCollapse={() => setCollapsed(true)}
           onExpand={() => setCollapsed(false)}
+          onHeightChange={composerDockProps.onHeightChange}
           onRespond={handleLocalApprovalRespond}
           onRetry={approvalInput.refetch}
           pendingCount={
@@ -431,10 +468,12 @@ function ActiveConversationInteractionHost({
         <LocalQuestionDock
           key={shownQuestionRequest.key}
           allowSkip={shownQuestionRequest.allowSkip}
+          avoidKeyboard={!isSheet}
           collapsed={collapsed}
           disabled={!canRespondLocalQuestion || shownQuestionRequest !== nextQuestionRequest}
           onCollapse={() => setCollapsed(true)}
           onExpand={() => setCollapsed(false)}
+          onHeightChange={composerDockProps.onHeightChange}
           onRespond={shownQuestionRequest.onRespond}
           open={
             !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
@@ -442,40 +481,56 @@ function ActiveConversationInteractionHost({
           questions={shownQuestionRequest.questions}
         />
       ) : null}
-      {showFallbackLoadingOrError ? (
-        <DockCardSurface testID="interaction-dock-loading">
-          <DockHeader collapsible={false} title={fallbackInteraction.title} />
-          {fallbackInput.isPending ? (
-            <ContentState.Loading title={t('remoteAgent.loading')} />
-          ) : (
-            <ContentState.Error
-              primaryAction={
-                fallbackInput.isError
-                  ? { children: t('common.retry'), onPress: fallbackInput.refetch }
-                  : undefined
-              }
-              title={t('remoteAgent.interactionUnavailable')}
-            />
-          )}
+      {showFallbackLoadingOrError && !collapsed ? (
+        <DockCardSurface
+          avoidKeyboard={!isSheet}
+          header={<DockHeader collapsible={false} title={fallbackInteraction.title} />}
+          onHeightChange={composerDockProps.onHeightChange}
+          testID="interaction-dock-loading"
+        >
+          <View className="px-5 pb-2">
+            {fallbackInput.isPending ? (
+              <ContentState.Loading title={t('remoteAgent.loading')} />
+            ) : (
+              <ContentState.Error
+                primaryAction={
+                  fallbackInput.isError
+                    ? { children: t('common.retry'), onPress: fallbackInput.refetch }
+                    : undefined
+                }
+                title={t('remoteAgent.interactionUnavailable')}
+              />
+            )}
+          </View>
         </DockCardSurface>
       ) : null}
     </>
   );
 
+  const showCollapsedBanner = hasVisibleInteraction && collapsed && Boolean(collapsedTitle);
+
   return (
-    <ComposerDock
-      {...composerDockProps}
-      keyboardTracking={
-        showExpandedDock && !isSheet ? dockKeyboardTracking : composerDockProps.keyboardTracking
-      }
-    >
-      <View
-        className={hasVisibleInteraction && collapsed ? 'gap-2' : undefined}
-        pointerEvents="box-none"
+    <>
+      <ComposerDock
+        {...composerDockProps}
+        backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+        onHeightChange={showExpandedDock ? undefined : composerDockProps.onHeightChange}
       >
+        {showExpandedDock ? null : (
+          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
+            {showCollapsedBanner && collapsedTitle ? (
+              <CollapsedInteractionBar
+                onExpand={() => setCollapsed(false)}
+                title={collapsedTitle}
+              />
+            ) : null}
+            {children}
+          </View>
+        )}
+      </ComposerDock>
+      <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
         {activeDockNode}
-        {showExpandedDock ? null : children}
       </View>
-    </ComposerDock>
+    </>
   );
 }

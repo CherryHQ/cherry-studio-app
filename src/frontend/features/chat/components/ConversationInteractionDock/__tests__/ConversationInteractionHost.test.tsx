@@ -1,6 +1,7 @@
 import { Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
@@ -15,7 +16,6 @@ const mockRecipientQuery = jest.fn((_path?: unknown, _options?: unknown) => ({
   isPending: false,
   refetch: jest.fn(),
 }));
-let capturedDockProps: { keyboardTracking?: { get(): boolean } } | undefined;
 
 jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
@@ -70,10 +70,8 @@ jest.mock('@/frontend/components/Composer', () => {
   const { createElement } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
-    ComposerDock: (props: PropsWithChildren<{ keyboardTracking?: { get(): boolean } }>) => {
-      capturedDockProps = props;
-      return createElement(View, { testID: 'composer-dock' }, props.children);
-    },
+    ComposerDock: (props: PropsWithChildren) =>
+      createElement(View, { testID: 'composer-dock' }, props.children),
     useComposerKeyboardInterruption: () => mockDismissInput(),
   };
 });
@@ -83,7 +81,7 @@ jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailValue: ()
 jest.mock('@/frontend/components/TextChangePreview', () => ({ TextChangePreview: () => null }));
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardController: { dismiss: jest.fn(async () => undefined) },
-  useReanimatedKeyboardAnimation: () => ({ height: { get: () => 0 } }),
+  useReanimatedKeyboardAnimation: () => ({ height: { get: () => 0 }, progress: { get: () => 0 } }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
@@ -172,12 +170,14 @@ function fixture() {
 async function renderHost(
   test: ReturnType<typeof fixture>,
   sessionId: string | undefined = 'session-1',
+  isSheet = false,
 ) {
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
         <ConversationInteractionHost
           composerDockProps={{ layoutMode: 'expandable-overlay' }}
+          isSheet={isSheet}
           sessionId={sessionId}
           snapshot={test.snapshot}
         >
@@ -196,6 +196,12 @@ function findByTestID(testID: string) {
   return renderer.root.findAll((node) => node.props.testID === testID)[0];
 }
 
+function findHostByTestID(testID: string) {
+  return renderer.root.findAll(
+    (node) => node.props.testID === testID && typeof node.type === 'string',
+  )[0];
+}
+
 function findPressableByTestID(testID: string) {
   return renderer.root.findAll(
     (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
@@ -208,7 +214,6 @@ function queryByTestID(testID: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  capturedDockProps = undefined;
   mockRecipientQuery.mockReturnValue({ data: undefined, isPending: false, refetch: jest.fn() });
   queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
 });
@@ -224,6 +229,13 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   await renderHost(test);
 
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(StyleSheet.flatten(findHostByTestID('tool-approval-dock').props.style)).toMatchObject({
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+  });
+  expect(findByTestID('interaction-dock-keyboard-spacer')).toBeDefined();
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(0);
   expect(findByTestID('tool-approval-preview')).toBeDefined();
 
@@ -237,10 +249,12 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
       (node) => node.props.testID === 'interaction-dock-inline-detail',
     ).length,
   ).toBeGreaterThan(0);
-  expect(capturedDockProps?.keyboardTracking?.get()).toBe(true);
 
   await act(async () => findPressableByTestID('tool-approval-preview').props.onPress());
   expect(queryByTestID('interaction-dock-inline-detail')).toHaveLength(0);
+
+  await renderHost(test, 'session-1', true);
+  expect(queryByTestID('interaction-dock-keyboard-spacer')).toHaveLength(0);
 });
 
 it('collapses the interaction dock into a pending strip above the composer and retains typed drafts on expand', async () => {
@@ -272,7 +286,15 @@ it('collapses the interaction dock into a pending strip above the composer and r
   await renderHost(test);
 
   expect(findByTestID('remote-interaction-sheet')).toBeDefined();
-  expect(capturedDockProps?.keyboardTracking?.get()).toBe(true);
+  expect(
+    StyleSheet.flatten(findHostByTestID('remote-interaction-sheet').props.style),
+  ).toMatchObject({
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+  });
+  expect(findByTestID('interaction-dock-keyboard-spacer')).toBeDefined();
 
   const reasonInput = () => findByTestID('remote-interaction-field-reason');
   const denyOrSend = () => findByTestID('remote-interaction-action-deny');
@@ -299,7 +321,11 @@ it('collapses the interaction dock into a pending strip above the composer and r
 
   // Collapse reveals the composer below a slim recovery pill without losing the typed reason.
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
-  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  expect(
+    findByTestID('composer-dock').findAll(
+      (node) => node.props.testID === 'interaction-dock-collapsed',
+    ).length,
+  ).toBeGreaterThan(0);
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
   expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
 
@@ -438,11 +464,19 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   await renderHost(test);
 
   expect(renderer.root.findByProps({ children: 'Strategy?' })).toBeDefined();
+  expect(renderer.root.findByProps({ children: '1 / 2' })).toBeDefined();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' }).props.onPress());
+  const selectedFirstRow = renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' });
+  expect(selectedFirstRow.props.accessibilityState.checked).toBe(true);
+  expect(selectedFirstRow.props.className).not.toContain('bg-secondary');
   await act(async () => findByTestID('remote-interaction-step-advance').props.onPress());
 
   expect(renderer.root.findByProps({ children: 'Checks?' })).toBeDefined();
+  expect(renderer.root.findByProps({ children: '2 / 2' })).toBeDefined();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Unit tests' }).props.onPress());
+  const selectedSecondRow = renderer.root.findByProps({ accessibilityLabel: 'Unit tests' });
+  expect(selectedSecondRow.props.accessibilityState.checked).toBe(true);
+  expect(selectedSecondRow.props.className).not.toContain('bg-secondary');
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
@@ -498,6 +532,15 @@ it('renders boolean switch and compact segmented select inside elicitation form'
     })),
   });
   await renderHost(test);
+
+  expect(renderer.root.findByProps({ children: 'Publish settings' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ children: 'Complete fields below' })).toHaveLength(0);
+  const branchInput = findByTestID('remote-interaction-field-branch').findByProps({
+    value: 'main',
+  });
+  expect(branchInput.props.className).toContain('bg-code-block');
+  expect(branchInput.props.className).toContain('rounded-xl');
+  expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');
 
   act(() => renderer.root.findByType(Switch).props.onValueChange(true));
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Prod' }).props.onPress());

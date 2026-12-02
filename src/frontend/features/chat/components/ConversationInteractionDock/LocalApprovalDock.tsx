@@ -8,7 +8,6 @@ import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 import type { PendingToolApproval, ToolApprovalRespondInput } from '../ToolApprovalSheet';
 import { summarizeToolApproval } from './dockPresentation';
 import {
-  CollapsedInteractionBar,
   DockActionPill,
   DockCardSurface,
   DockHeader,
@@ -17,6 +16,7 @@ import {
 
 export type LocalApprovalDockProps = {
   approval?: PendingToolApproval;
+  avoidKeyboard?: boolean;
   canApprove?: boolean;
   canRespond?: boolean;
   children?: ReactNode;
@@ -26,7 +26,8 @@ export type LocalApprovalDockProps = {
   isLoading?: boolean;
   isOpen: boolean;
   onCollapse: () => void;
-  onExpand: () => void;
+  onExpand?: () => void;
+  onHeightChange?: (height: number) => void;
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;
   pendingCount?: number;
@@ -34,6 +35,7 @@ export type LocalApprovalDockProps = {
 
 export function LocalApprovalDock({
   approval,
+  avoidKeyboard = true,
   canApprove = true,
   canRespond = true,
   children,
@@ -43,7 +45,7 @@ export function LocalApprovalDock({
   isLoading = false,
   isOpen,
   onCollapse,
-  onExpand,
+  onHeightChange,
   onRespond,
   onRetry,
   pendingCount = 0,
@@ -67,16 +69,12 @@ export function LocalApprovalDock({
   }
 
   const currentApproval = approval ?? lastApproval;
-  if (!isOpen || !currentApproval) return null;
+  if (!isOpen || collapsed || !currentApproval) return null;
 
   const isCurrent = isOpen && approval?.approvalId === currentApproval.approvalId;
   const canDecide = isCurrent && canRespond && !response.isSubmitting;
   const titleKey = getBuiltInToolTitleKey(currentApproval.toolName ?? '');
   const title = titleKey ? t(titleKey) : currentApproval.displayName;
-
-  if (collapsed) {
-    return <CollapsedInteractionBar onExpand={onExpand} title={title} />;
-  }
 
   const isSkillApproval =
     currentApproval.toolName === 'create_skill' || currentApproval.toolName === 'install_skill';
@@ -109,59 +107,75 @@ export function LocalApprovalDock({
     }
   };
 
+  const hasBody = Boolean(consentText || preview || isLoading || isError || children);
+
   return (
-    <DockCardSurface testID="tool-approval-dock">
-      <DockHeader
-        onCollapse={onCollapse}
-        subtitle={
-          pendingCount > 1
-            ? t('chat.tool.approval.pendingCount', { count: pendingCount })
-            : undefined
-        }
-        title={title}
-      />
-      {consentText ? (
-        <Text className="text-muted-foreground text-sm" selectable>
-          {consentText}
-        </Text>
-      ) : null}
-      {preview ? (
-        <DockPreviewStrip
-          detail={
-            preview.hasDetails
-              ? { approval: currentApproval, kind: 'tool-approval', title }
+    <DockCardSurface
+      avoidKeyboard={avoidKeyboard}
+      footer={
+        <View className="gap-2.5">
+          <DockActionPill
+            disabled={!canDecide || !canApprove}
+            label={approveLabel}
+            loading={response.isSubmitting}
+            onPress={() => void submit(true)}
+            testID="tool-approval-approve"
+            tone="primary"
+          />
+          <DockActionPill
+            disabled={!canDecide}
+            label={denyLabel}
+            onPress={() => void submit(false)}
+            testID="tool-approval-deny"
+            tone="secondary"
+          />
+        </View>
+      }
+      header={
+        <DockHeader
+          meta={
+            pendingCount > 1
+              ? t('chat.tool.approval.pendingCount', { count: pendingCount })
               : undefined
           }
-          detailKey={currentApproval.approvalId}
-          preview={preview}
-          testID="tool-approval-preview"
+          onCollapse={onCollapse}
+          title={title}
         />
+      }
+      onHeightChange={onHeightChange}
+      testID="tool-approval-dock"
+    >
+      {hasBody ? (
+        <View className="min-h-0 shrink gap-3 px-5 pb-2">
+          {consentText ? (
+            <Text className="text-muted-foreground text-sm" selectable>
+              {consentText}
+            </Text>
+          ) : null}
+          {preview ? (
+            <DockPreviewStrip
+              detail={
+                preview.hasDetails
+                  ? { approval: currentApproval, kind: 'tool-approval', title }
+                  : undefined
+              }
+              detailKey={currentApproval.approvalId}
+              preview={preview}
+              testID="tool-approval-preview"
+            />
+          ) : null}
+          {isLoading ? <ContentState.Loading title={t('remoteAgent.loading')} /> : null}
+          {isError ? (
+            <ContentState.Error
+              primaryAction={
+                onRetry ? { children: t('common.retry'), onPress: onRetry } : undefined
+              }
+              title={t('remoteAgent.interactionUnavailable')}
+            />
+          ) : null}
+          {children}
+        </View>
       ) : null}
-      {isLoading ? <ContentState.Loading title={t('remoteAgent.loading')} /> : null}
-      {isError ? (
-        <ContentState.Error
-          primaryAction={onRetry ? { children: t('common.retry'), onPress: onRetry } : undefined}
-          title={t('remoteAgent.interactionUnavailable')}
-        />
-      ) : null}
-      {children}
-      <View className="shrink-0 gap-2.5">
-        <DockActionPill
-          disabled={!canDecide || !canApprove}
-          label={approveLabel}
-          loading={response.isSubmitting}
-          onPress={() => void submit(true)}
-          testID="tool-approval-approve"
-          tone="primary"
-        />
-        <DockActionPill
-          disabled={!canDecide}
-          label={denyLabel}
-          onPress={() => void submit(false)}
-          testID="tool-approval-deny"
-          tone="secondary"
-        />
-      </View>
     </DockCardSurface>
   );
 }

@@ -23,47 +23,97 @@ import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSh
 import type { DockPreviewSummary } from './dockPresentation';
 
 const TOP_CLEARANCE_OFFSET = 72;
-const KEYBOARD_BOTTOM_GAP = 16;
-const RESTING_BOTTOM_GAP = 24;
-const MIN_DOCK_HEIGHT = 220;
+const TOP_CORNER_RADIUS = 32;
+const KEYBOARD_GAP = 12;
+const MAX_SHEET_WIDTH = 720;
+const MIN_SHEET_HEIGHT = 240;
 
-const CARD_SURFACE_STYLE = {
+const SHEET_SURFACE_STYLE = {
+  borderBottomLeftRadius: 0,
+  borderBottomRightRadius: 0,
   borderCurve: 'continuous' as const,
-  borderRadius: 26,
-  gap: 13,
-  paddingBottom: 15,
-  paddingHorizontal: 18,
-  paddingTop: 18,
+  borderTopLeftRadius: TOP_CORNER_RADIUS,
+  borderTopRightRadius: TOP_CORNER_RADIUS,
 };
 
 const COMPACT_FIELD_CLASS =
   'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
-export function DockCardSurface({ children, testID }: { children: ReactNode; testID?: string }) {
+function keyboardLift(height: number, progress: number, bottomInset: number): number {
+  'worklet';
+  return Math.max(0, -height - progress * (bottomInset - KEYBOARD_GAP));
+}
+
+function DockKeyboardSpacer({ bottomInset }: { bottomInset: number }) {
+  const { height, progress } = useReanimatedKeyboardAnimation();
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      height: keyboardLift(height.get(), progress.get(), bottomInset),
+    }),
+    [bottomInset, height, progress],
+  );
+
+  return (
+    <Animated.View
+      className="shrink-0"
+      style={animatedStyle}
+      testID="interaction-dock-keyboard-spacer"
+    />
+  );
+}
+
+export function DockCardSurface({
+  avoidKeyboard = true,
+  children,
+  footer,
+  footerBordered = false,
+  header,
+  onHeightChange,
+  testID,
+}: {
+  avoidKeyboard?: boolean;
+  children?: ReactNode;
+  footer?: ReactNode;
+  footerBordered?: boolean;
+  header?: ReactNode;
+  onHeightChange?: (height: number) => void;
+  testID?: string;
+}) {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
-  const maxHeightStyle = useAnimatedStyle(() => {
-    const visibleKeyboard = Math.max(0, -keyboardHeight.get());
-    const topClearance = insets.top + TOP_CLEARANCE_OFFSET;
-    const bottomClearance =
-      visibleKeyboard > 0
-        ? visibleKeyboard + KEYBOARD_BOTTOM_GAP
-        : insets.bottom + RESTING_BOTTOM_GAP;
-    return {
-      maxHeight: Math.max(MIN_DOCK_HEIGHT, windowHeight - topClearance - bottomClearance),
-    };
-  }, [insets.bottom, insets.top, keyboardHeight, windowHeight]);
+  const bottomInset = Math.max(insets.bottom, KEYBOARD_GAP);
+  const maxHeight = Math.max(MIN_SHEET_HEIGHT, windowHeight - insets.top - TOP_CLEARANCE_OFFSET);
 
   return (
     <BackgroundPressExclusion>
-      <Animated.View
-        className="overflow-hidden border border-border bg-popover shadow-md"
-        style={[CARD_SURFACE_STYLE, maxHeightStyle]}
-        testID={testID}
+      <View
+        className="w-full self-center shadow-md"
+        onLayout={
+          onHeightChange ? (event) => onHeightChange(event.nativeEvent.layout.height) : undefined
+        }
+        style={{ maxWidth: MAX_SHEET_WIDTH }}
       >
-        {children}
-      </Animated.View>
+        <View
+          className="w-full overflow-hidden border-x border-t border-border bg-popover"
+          style={[SHEET_SURFACE_STYLE, { maxHeight }]}
+          testID={testID}
+        >
+          <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+          {header ? <View className="shrink-0 px-5 pt-4 pb-3">{header}</View> : null}
+          {children ? <View className="min-h-0 shrink">{children}</View> : null}
+          {footer ? (
+            <View
+              className={`shrink-0 px-5 ${footerBordered ? 'border-t border-border pt-3' : 'pt-2'}`}
+              style={{ paddingBottom: bottomInset }}
+            >
+              {footer}
+            </View>
+          ) : (
+            <View className="shrink-0" style={{ height: bottomInset }} />
+          )}
+          {avoidKeyboard ? <DockKeyboardSpacer bottomInset={bottomInset} /> : null}
+        </View>
+      </View>
     </BackgroundPressExclusion>
   );
 }
@@ -72,37 +122,41 @@ export function DockHeader({
   collapsible = true,
   disableNext,
   disablePrevious,
+  meta,
   onCollapse,
   onNext,
   onPrevious,
   showStepper = false,
-  subtitle,
+  stepAccessibilityLabel,
+  stepLabel,
   title,
 }: {
   collapsible?: boolean;
   disableNext?: boolean;
   disablePrevious?: boolean;
+  meta?: string;
   onCollapse?: () => void;
   onNext?: () => void;
   onPrevious?: () => void;
   showStepper?: boolean;
-  subtitle?: string;
+  stepAccessibilityLabel?: string;
+  stepLabel?: string;
   title: string;
 }) {
   const { t } = useTranslation();
 
   return (
     <View className="shrink-0 flex-row items-start justify-between gap-2.5">
-      <View className="min-w-0 flex-1 gap-0.5">
-        {subtitle ? (
-          <Text className="text-muted-foreground text-xs" numberOfLines={2}>
-            {subtitle}
-          </Text>
-        ) : null}
+      <View className="min-h-7 min-w-0 flex-1 justify-center">
         <Text className="font-medium text-base text-foreground">{title}</Text>
       </View>
-      {showStepper || collapsible ? (
-        <View className="flex-row items-center gap-0.5">
+      {showStepper || meta || collapsible ? (
+        <View className="shrink-0 flex-row items-center gap-0.5">
+          {meta && !showStepper ? (
+            <Text className="pr-1 text-muted-foreground text-xs tabular-nums" numberOfLines={1}>
+              {meta}
+            </Text>
+          ) : null}
           {showStepper ? (
             <>
               <Pressable
@@ -117,6 +171,15 @@ export function DockHeader({
               >
                 <ChevronLeftIcon className="size-4 text-foreground-tertiary" />
               </Pressable>
+              {stepLabel ? (
+                <Text
+                  accessibilityLabel={stepAccessibilityLabel}
+                  className="px-0.5 text-muted-foreground text-xs tabular-nums"
+                  numberOfLines={1}
+                >
+                  {stepLabel}
+                </Text>
+              ) : null}
               <Pressable
                 accessibilityLabel={t('chat.question.next')}
                 accessibilityRole="button"
@@ -495,13 +558,13 @@ export function NumberedOptionRow({
       accessibilityLabel={label}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected, disabled }}
-      className={`flex-row items-center gap-3 px-1.5 py-2.5 active:opacity-75 ${index > 0 && !selected ? 'border-t border-border-subtle' : ''} ${selected ? 'rounded-xl bg-secondary' : ''}`}
+      className={`flex-row items-center gap-3 py-2.5 active:opacity-75 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
       disabled={disabled}
       onPress={onPress}
       testID={testID}
     >
       <View
-        className={`size-6 shrink-0 items-center justify-center rounded-full ${selected ? 'bg-foreground' : 'bg-secondary'}`}
+        className={`size-6 shrink-0 items-center justify-center ${multiple ? 'rounded-md' : 'rounded-full'} ${selected ? 'bg-foreground' : 'bg-secondary'}`}
       >
         <Text
           className={`font-medium text-xs tabular-nums ${selected ? 'text-background' : 'text-muted-foreground'}`}
