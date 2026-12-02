@@ -3,8 +3,8 @@
 `CloudRuntime` owns community subscription state, device-bound Cloud sessions, the managed model
 catalog, and request admission. Bootstrap supplies its account identity source; this module does
 not import the enterprise implementation or read Accounts Portal's private storage keys.
-`Backend.cloud` exposes only status, subscription data, model metadata and refresh methods.
-Tokens and device secrets never reach the frontend or database. Community accounts use their
+`Backend.cloud` exposes account status, subscription and model metadata, and billing operations.
+Product session tokens and device secrets stay in the backend. Community accounts use their
 eligible models through the managed `CherryAI` provider. Confirmed paid subscribers see their plan
 and remaining quota in the sidebar badge.
 
@@ -29,11 +29,8 @@ outage keeps already configured product addresses usable. An address change ente
 identity-replacement boundary as an account change.
 
 Supply the Cloud product audience in the region's Config Service registration scopes.
-Models and subscription state come from the service. The app exposes no subscription-management
-or purchase action. Plan details are display-only and never determine request admission.
-Subscription model availability is checked once when the community account is restored on a cold
-start. It does not depend on a purchase entry or browser-return trigger. Only confirmed service
-entitlements determine subscription status.
+The service owns model access and subscription state. Plan details describe what the service
+offers, while confirmed account entitlements determine subscription status and model admission.
 
 Accounts Portal 0.2.1 provides `getIdentityTokens()` without a local patch. It returns a matched
 access/ID pair after refresh and checks the SDK's session, profile and sign-in generations.
@@ -82,6 +79,35 @@ replaceable body wrapper so Pi's existing transport adapter can compose over it.
 global `Response` constructor cannot carry a `ReadableStream` and must not reconstruct this response.
 Both Pi language serving and the AI SDK provider adapter read this native body, including finite JSON
 responses. They use the same boundary without buffering the response or constructing a replacement.
+
+## Billing and distribution
+
+The native Expo Updates channel identifies the installed package. Device entry reports a validated
+`distribution_channel` for `production-ios` on iOS and for `production-apk`,
+`production-google-play` or `production-domestic-stores` on Android. For development and preview
+profiles, set `CLOUD_DISTRIBUTION_CHANNEL` to one of those values to simulate a matching package
+when the native channel is absent, `development` or `preview`. A native production channel takes
+precedence. Product Session refresh rotates credentials using the existing session ID and refresh
+token. Channel reporting happens during device entry.
+
+`GET /api/v1/account/billing/methods` supplies regional and session eligibility. New purchases
+require a recognized session, an affirmative purchase flag, and a method that the server enables
+for the session and the package implements. An old response or HTTP 404 closes purchases. A
+configured package re-enters a legacy session once per identity and configuration, then reads
+methods again. App Store and Google Play packages expose their respective subscription management
+and account refresh actions even when new purchases are disabled.
+
+Official APK and domestic store packages can dispatch `alipay_web` or `stripe_web` when the
+server offers it. The selected plan's `purchase_available` flag applies to web checkout.
+`POST /api/v1/account/billing/web-checkout` creates an expiring HTTPS session, which the app opens
+as returned in the system browser. Returning to the app refreshes the account, plans, methods,
+and model directory. The account entitlement is the confirmation of an active subscription.
+The signed store association and verification operations are available for subsequent native
+purchase integration. An active verification result triggers the same account and catalog refresh.
+
+Billing POSTs send the exact JSON string that was signed, including during the one session or
+replay recovery attempt. Control-plane errors carry a safe code and request ID. Checkout URLs,
+store account tokens and purchase references stay out of diagnostics and the public Cloud state.
 
 ## Entitlements and model ownership
 

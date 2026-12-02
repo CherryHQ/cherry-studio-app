@@ -1,5 +1,7 @@
 import * as z from 'zod';
 
+import type { HttpErrorDecoder } from '@/backend/services/http';
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
 
 const gatewayCodeSchema = z.enum([
@@ -29,6 +31,46 @@ export function readCloudGatewayCode(body: unknown) {
   if (!data.success) return undefined;
   return data.data.error?.code ?? data.data.code;
 }
+
+const controlPlaneFields = {
+  code: z.string().optional().catch(undefined),
+  request_id: z.string().optional().catch(undefined),
+  reason: z.string().optional().catch(undefined),
+  purchase_id: z.string().optional().catch(undefined),
+};
+const controlPlaneErrorSchema = z.object({
+  ...controlPlaneFields,
+  error: z.object(controlPlaneFields).optional().catch(undefined),
+});
+
+function readBillingErrorDetail(value: string | undefined): string | undefined {
+  const identifier = diagnosticIdentifier(value);
+  return identifier && /^[\w.-]+$/.test(identifier) ? identifier : undefined;
+}
+
+export const decodeCloudControlPlaneError: HttpErrorDecoder = ({ data, headers, status }) => {
+  const body = controlPlaneErrorSchema.safeParse(data);
+  const fields = body.success ? body.data : undefined;
+  const code =
+    diagnosticIdentifier(headers['cherry-error-code']?.trim()) ??
+    diagnosticIdentifier(fields?.error?.code ?? fields?.code);
+  const requestId = diagnosticIdentifier(
+    headers['x-request-id'] ??
+      headers['request-id'] ??
+      fields?.request_id ??
+      fields?.error?.request_id,
+  );
+  const reason = readBillingErrorDetail(fields?.reason ?? fields?.error?.reason);
+  const purchaseId = readBillingErrorDetail(fields?.purchase_id ?? fields?.error?.purchase_id);
+  return {
+    code,
+    requestId,
+    message: `Cloud request failed (${status})`,
+    ...(reason || purchaseId
+      ? { details: { ...(reason && { reason }), ...(purchaseId && { purchase_id: purchaseId }) } }
+      : {}),
+  };
+};
 
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 30_000;
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;

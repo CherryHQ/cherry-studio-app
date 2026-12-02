@@ -1,10 +1,11 @@
 import { AccountError } from '@/shared/contracts/account';
-import { CloudAccessError } from '@/shared/contracts/cloud';
+import { CloudAccessError, type CloudDistributionChannel } from '@/shared/contracts/cloud';
 
 import { CloudSession, type CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
 
 const mockRequest = jest.fn();
+let mockNonce = 0;
 jest.mock('@/backend/services/http', () => ({
   createHttpClient: () => ({ request: mockRequest }),
   isHttpError: (error: unknown) => error instanceof Error && error.name === 'HttpError',
@@ -17,10 +18,17 @@ jest.mock('../cloudDevice', () => ({
     method: string,
     path: string,
     body: string,
-  ) => ({ 'Cherry-Device-ID': id, signatureInput: [method, path, body].join('\n') }),
+  ) => ({
+    'Cherry-Device-ID': id,
+    'Cherry-Request-ID': String(++mockNonce),
+    signatureInput: [method, path, body].join('\n'),
+  }),
 }));
 
-function setup(origin = 'https://cloud.example') {
+function setup(
+  origin = 'https://cloud.example',
+  distributionChannel: CloudDistributionChannel | null = null,
+) {
   const source = {
     getIdentity: jest.fn(
       (): CloudIdentity => ({
@@ -40,6 +48,7 @@ function setup(origin = 'https://cloud.example') {
     { publicKey: 'public', machineCode: 'machine', platform: 'ios', sign: () => 'signature' },
     '0.5.1',
     controller.signal,
+    distributionChannel,
   );
   return { session, source, controller };
 }
@@ -134,7 +143,7 @@ test('concurrent reads share device-bound product entry and never send IdP crede
 });
 
 test('rotation signs exact refresh JSON without a bearer header', async () => {
-  const { session } = setup();
+  const { session } = setup(undefined, 'production-ios');
   mockRequest.mockResolvedValueOnce(entry(1));
   await session.headers('GET', '/v1/models?limit=1000&catalog=full');
   mockRequest.mockResolvedValueOnce({
@@ -144,6 +153,7 @@ test('rotation signs exact refresh JSON without a bearer header', async () => {
     authorization: 'Bearer rotated-access',
   });
   const request = mockRequest.mock.calls[1][0];
+  expect(mockRequest.mock.calls[0][0].body.distribution_channel).toBe('production-ios');
   expect(request.path).toBe('/api/v1/product-sessions/refresh');
   expect(request.headers).not.toHaveProperty('authorization');
   expect(request.headers.signatureInput).toBe(`POST\n${request.path}\n${request.body}`);
@@ -151,6 +161,121 @@ test('rotation signs exact refresh JSON without a bearer header', async () => {
     session_id: 'session-id',
     refresh_token: 'cloud-refresh',
   });
+});
+
+test('omits distribution_channel from device entry when no channel is configured', async () => {
+  const { session } = setup();
+  mockRequest.mockResolvedValueOnce(entry());
+  await session.reenter();
+  expect(mockRequest.mock.calls[0][0].body).not.toHaveProperty('distribution_channel');
+});
+
+test('concurrent re-entry replaces the active session through one fresh device entry', async () => {
+  const { session, source } = setup(undefined, 'production-ios');
+  mockRequest.mockResolvedValue(entry());
+  await session.headers('GET', '/api/v1/account');
+
+  await Promise.all([
+    session.reenter(),
+    session.reenter(),
+    session.headers('GET', '/api/v1/account'),
+  ]);
+
+  expect(source.getTokens).toHaveBeenCalledTimes(2);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(mockRequest.mock.lastCall?.[0]).toMatchObject({
+    path: '/accounts-portal/v1/enter',
+    body: { distribution_channel: 'production-ios' },
+  });
+});
+
+test('re-entry replaces an in-flight credential rotation before later signed requests', async () => {
+  const { session } = setup();
+  const rotated = { data: { token_set: entry().data.token_set } };
+  let completeRotation!: (value: typeof rotated) => void;
+  const rotation = new Promise<typeof rotated>((resolve) => {
+    completeRotation = resolve;
+  });
+  const entered = entry();
+  entered.data.token_set.access_token = 'fresh-entry';
+  mockRequest
+    .mockResolvedValueOnce(entry(1))
+    .mockReturnValueOnce(rotation)
+    .mockResolvedValueOnce(entered);
+
+  await session.headers('GET', '/api/v1/account');
+  const rotating = session.headers('GET', '/api/v1/account');
+  const reentering = Promise.all([session.reenter(), session.reenter()]);
+  completeRotation(rotated);
+  await Promise.all([rotating, reentering]);
+
+  expect(await session.headers('GET', '/api/v1/account')).toMatchObject({
+    authorization: 'Bearer fresh-entry',
+  });
+  expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
+    '/accounts-portal/v1/enter',
+    '/api/v1/product-sessions/refresh',
+    '/accounts-portal/v1/enter',
+  ]);
+});
+
+test('serializes a signed JSON POST once and retries it with a fresh signature', async () => {
+  const { session } = setup();
+  const path = '/api/v1/account/billing/web-checkout';
+  const body = { toJSON: jest.fn(() => ({ plan_id: 'plus' })) };
+  const replay = Object.assign(new Error('Replayed'), {
+    name: 'HttpError',
+    status: 409,
+    code: 'REQUEST_REPLAYED',
+  });
+  mockRequest
+    .mockResolvedValueOnce(entry())
+    .mockRejectedValueOnce(replay)
+    .mockResolvedValueOnce({ data: { accepted: true } });
+
+  await expect(
+    session.postJson<{ accepted: boolean }>(path, body, { logPath: path, timeoutMs: 5000 }),
+  ).resolves.toEqual({ accepted: true });
+  expect(body.toJSON).toHaveBeenCalledTimes(1);
+  const [first, second] = mockRequest.mock.calls.slice(1).map(([request]) => request);
+  for (const request of [first, second]) {
+    expect(request).toMatchObject({
+      method: 'POST',
+      path,
+      logPath: path,
+      timeoutMs: 5000,
+      credentials: 'omit',
+      redirect: 'error',
+      body: '{"plan_id":"plus"}',
+      maxResponseBytes: 2 * 1024 * 1024,
+      headers: {
+        'content-type': 'application/json',
+        signatureInput: `POST\n${path}\n{"plan_id":"plus"}`,
+      },
+    });
+    expect(request.headers).not.toHaveProperty('content-encoding');
+  }
+  expect(first.headers['Cherry-Request-ID']).not.toBe(second.headers['Cherry-Request-ID']);
+});
+
+test('shares the per-path cooldown between signed JSON and empty POSTs', async () => {
+  const { session } = setup();
+  const path = '/api/v1/account/billing/web-checkout';
+  const failure = Object.assign(new Error('Rate limited'), { name: 'HttpError', status: 429 });
+  mockRequest
+    .mockResolvedValueOnce(entry())
+    .mockRejectedValueOnce(failure)
+    .mockResolvedValue({ data: {} });
+  await expect(session.postJson(path, null)).rejects.toBe(failure);
+  expect(mockRequest.mock.lastCall?.[0].body).toBe('{}');
+  await expect(session.postEmpty(path)).rejects.toMatchObject({
+    code: 'RATE_LIMITED',
+    statusCode: 429,
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  await expect(session.postJson('/api/v1/account/billing/store/associate', {})).resolves.toEqual(
+    {},
+  );
 });
 
 test('signs the AMD entry POST with zero body bytes and the Product Session', async () => {

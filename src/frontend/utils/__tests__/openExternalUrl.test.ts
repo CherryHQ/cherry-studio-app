@@ -1,7 +1,11 @@
-import * as WebBrowser from 'expo-web-browser';
 import { Linking, Platform } from 'react-native';
 
-import { openAuthBrowserSession, openExternalUrl, openInAppBrowser } from '../openExternalUrl';
+import {
+  openAuthBrowserSession,
+  openExternalUrl,
+  openInAppBrowser,
+  openSystemBrowserUrl,
+} from '../openExternalUrl';
 
 jest.mock('expo-web-browser', () => ({
   dismissBrowser: jest.fn(),
@@ -28,9 +32,11 @@ jest.mock('react-native', () => {
   };
 });
 
-const dismissBrowserMock = WebBrowser.dismissBrowser as jest.Mock;
-const openAuthSessionAsyncMock = WebBrowser.openAuthSessionAsync as jest.Mock;
-const openBrowserAsyncMock = WebBrowser.openBrowserAsync as jest.Mock;
+const {
+  dismissBrowser: dismissBrowserMock,
+  openAuthSessionAsync: openAuthSessionAsyncMock,
+  openBrowserAsync: openBrowserAsyncMock,
+} = jest.requireMock('expo-web-browser') as Record<string, jest.Mock>;
 const openURLMock = Linking.openURL as jest.Mock;
 
 const defaultOptions = {
@@ -46,6 +52,45 @@ async function flushMicrotasks(turns = 6) {
     await Promise.resolve();
   }
 }
+
+describe('openSystemBrowserUrl', () => {
+  beforeEach(() => jest.resetAllMocks());
+
+  it.each(['ios', 'android'])(
+    'opens the original HTTPS checkout string on %s',
+    async (platform) => {
+      (Platform as { OS: string }).OS = platform;
+      const url = 'HTTPS://Pay.example.com:443/start?app_checkout=a%2fb+b&x=1&x=2#original';
+
+      await expect(openSystemBrowserUrl(`  ${url}  `)).resolves.toBeUndefined();
+
+      expect(openURLMock).toHaveBeenCalledWith(url);
+      expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+      expect(openAuthSessionAsyncMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    '  ',
+    'broken',
+    'https://',
+    '//pay.example.com',
+    'http://pay.example.com',
+    'alipay://checkout',
+  ])('rejects invalid or non-HTTPS target %s', async (url) => {
+    await expect(openSystemBrowserUrl(url)).rejects.toThrow('Expected a valid HTTPS URL');
+    expect(openURLMock).not.toHaveBeenCalled();
+    expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it('propagates a system browser launch failure', async () => {
+    const error = new Error('Browser unavailable');
+    openURLMock.mockRejectedValueOnce(error);
+
+    await expect(openSystemBrowserUrl('https://pay.example.com')).rejects.toBe(error);
+    expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('openExternalUrl', () => {
   beforeEach(() => {

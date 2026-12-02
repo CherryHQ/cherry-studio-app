@@ -5,6 +5,10 @@ import {
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
 } from '@/shared/utils/modelTokenLimits';
 
+import type { CloudDistributionChannel } from './cloudDistributionChannel';
+
+export type { CloudDistributionChannel } from './cloudDistributionChannel';
+
 export const CLOUD_PROVIDER_ID = 'cherryai-subscription';
 export const CLOUD_PROVIDER_NAME = 'CherryAI';
 export const CLOUD_DEFAULT_CHAT_ENDPOINT = 'anthropic-messages' as const;
@@ -39,6 +43,7 @@ const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
+  purchase_available: z.boolean().optional(),
   models: z.array(z.object({ id: z.string().min(1) })).optional(),
   subscription_price: z
     .object({
@@ -79,6 +84,62 @@ export const CloudAccountSchema = z.object({
   ),
   quota_pools: z.array(CloudQuotaPoolSchema),
 });
+
+export const CloudBillingMethodsSchema = z.object({
+  region: z.string().min(1),
+  client_platform: z.enum(['ios', 'android']),
+  distribution_channel: z.string().nullable().optional(),
+  channel_status: z.enum(['recognized', 'legacy', 'unrecognized', 'platform_mismatch']),
+  new_purchase_available: z.boolean(),
+  payment_methods: z.array(
+    z.object({
+      provider: z.string().min(1),
+      method: z.string().min(1),
+      checkout_surface: z.string().optional(),
+      available_on: z.array(z.string()).optional(),
+      available_for_session: z.boolean(),
+      products: z
+        .array(
+          z.object({
+            plan_id: z.string().min(1),
+            product_id: z.string().min(1),
+            base_plan_id: z.string().optional(),
+          }),
+        )
+        .optional(),
+    }),
+  ),
+});
+export const CloudWebCheckoutSessionSchema = z.object({
+  url: z.url({ protocol: /^https$/ }),
+  provider: z.string().min(1),
+  expires_at: z.string().optional(),
+});
+export const CloudStoreAccountSchema = z.object({ account_token: z.string().min(1) });
+export const CloudStorePurchaseSchema = z.object({
+  plan_id: z.string().min(1),
+  status: z.enum(['active', 'pending', 'expired', 'suspended', 'revoked']).or(z.string().min(1)),
+  expires_at: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+export type CloudBillingMethods = z.infer<typeof CloudBillingMethodsSchema>;
+export type CloudBillingMethodsState =
+  | Readonly<{ phase: 'idle' | 'loading' }>
+  | Readonly<{ phase: 'ready'; data: CloudBillingMethods }>
+  | Readonly<{ phase: 'unsupported' }>
+  | Readonly<{ phase: 'error'; code?: string; requestId?: string }>;
+export type CloudWebCheckoutSession = z.infer<typeof CloudWebCheckoutSessionSchema>;
+export type CloudStoreProvider = 'app_store' | 'google_play';
+export type CloudStoreAccount = z.infer<typeof CloudStoreAccountSchema>;
+export type CloudStorePurchase = z.infer<typeof CloudStorePurchaseSchema>;
+export type CloudStorePurchaseInput = Readonly<{
+  provider: CloudStoreProvider;
+  purchaseReference: string;
+  intent: 'purchase' | 'restore';
+}>;
 
 const ModelStringListSchema = z
   .array(z.unknown())
@@ -159,8 +220,10 @@ export type CloudState = Readonly<{
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
   amd?: CloudAmdState;
   guestCatalog?: 'loading' | 'ready' | 'error';
+  distributionChannel?: CloudDistributionChannel | null;
+  billing?: CloudBillingMethodsState;
 }>;
-type CloudRefreshMode = 'manual' | 'background' | 'if-stale';
+export type CloudRefreshMode = 'manual' | 'background' | 'if-stale';
 export interface CloudModule {
   getState(): CloudState;
   subscribe(listener: () => void): () => void;
@@ -168,6 +231,11 @@ export interface CloudModule {
   refreshProvider(): Promise<void>;
   refreshAmd(): Promise<void>;
   createActivationEntry(modelId: string): Promise<string>;
+  refreshBillingMethods?(mode?: CloudRefreshMode): Promise<void>;
+  createWebCheckout?(planId?: string): Promise<CloudWebCheckoutSession>;
+  associateStoreAccount?(provider: CloudStoreProvider): Promise<CloudStoreAccount>;
+  verifyStorePurchase?(input: CloudStorePurchaseInput): Promise<CloudStorePurchase>;
+  reenterSession?(): Promise<void>;
 }
 
 export function isCloudAmdModel(model: CloudModel): boolean {
