@@ -1,5 +1,36 @@
 export { CloudAmdReturnBridge } from './CloudAmdReturnBridge';
-export { toCloudModelPreview } from './cloudModelPreview';
 export type { CloudModelOffer } from './cloudModelOffers';
+export { toCloudModelPreview } from './cloudModelPreview';
+export {
+  formatQuotaPercent,
+  formatQuotaResetLabel,
+  formatQuotaWindow,
+  formatQuotaWindowShort,
+  formatSubscriptionPrice,
+  getQuotaRemainingRatio,
+} from './cloudQuotaFormatting';
+export type {
+  CloudPlanEntitlementSummary,
+  CloudPlanSummary,
+  CloudQuotaWindowEntry,
+  CloudSubscriptionSummary,
+} from './cloudSubscriptionSummary';
+export {
+  classifyCloudFailureAction,
+  selectCloudSubscriptionSummary,
+} from './cloudSubscriptionSummary';
+export type {
+  SubscriptionSheetRequest,
+  SubscriptionSheetSource,
+  SubscriptionSheetState,
+} from './subscriptionSheetStore';
+export {
+  closeSubscriptionSheet,
+  getSubscriptionSheetState,
+  openSubscriptionSheet,
+  resetSubscriptionSheetStore,
+  subscribeSubscriptionSheet,
+  useSubscriptionSheetState,
+} from './subscriptionSheetStore';
 export { useCloudModelBrowser } from './useCloudModelBrowser';
 export { useReturnedCloudModel } from './useReturnedCloudModel';
