@@ -28,7 +28,7 @@ import type { ApiClient } from '@/shared/data/api/types';
 type AppBootstrapProviderProps = PropsWithChildren<{
   /** Test seam. Production owns one in-process backend runtime. */
   createRuntime?: () => AppBootstrapRuntime;
-  /** Defer PostReady tasks until initial startup content has dismissed the splash cover. */
+  /** Let the root layout choose when to start PostReady tasks after launch. */
   deferPostReady?: boolean;
 }>;
 
@@ -50,6 +50,7 @@ type AppBootstrapState =
 
 const AppBootstrapContext = createContext<AppBootstrapState | null>(null);
 const AppBootstrapPostReadyContext = createContext<(() => void) | null>(null);
+const LAST_CHAT_AGENT_PREFETCH_TIMEOUT_MS = 40;
 const logger = loggerService.withContext('AppBootstrap');
 
 function startPostReadyOnce(runtime: AppBootstrapRuntime, started: WeakSet<AppBootstrapRuntime>) {
@@ -58,17 +59,25 @@ function startPostReadyOnce(runtime: AppBootstrapRuntime, started: WeakSet<AppBo
   void runtime.runPostReadyTasks();
 }
 
-function prefetchLastChatAgent(queryClient: QueryClient, dataApi: ApiClient | undefined) {
+async function prefetchLastChatAgent(queryClient: QueryClient, dataApi: ApiClient | undefined) {
   if (typeof dataApi?.get !== 'function') return;
-  const lastAgentId = cacheService.getPersist('chat.last_agent_id');
-  if (!lastAgentId) return;
-  const path = `/agents/${lastAgentId}` as `/agents/${string}`;
-  void queryClient
-    .prefetchQuery({
-      queryKey: [path],
-      queryFn: () => dataApi.get(path),
-    })
-    .catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const lastAgentId = cacheService.getPersist('chat.last_agent_id');
+    if (!lastAgentId) return;
+    const path = `/agents/${lastAgentId}` as const;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LAST_CHAT_AGENT_PREFETCH_TIMEOUT_MS);
+    });
+    await Promise.race([
+      queryClient.prefetchQuery({ queryKey: [path], queryFn: () => dataApi.get(path) }),
+      timeout,
+    ]);
+  } catch {
+    // The chat query can recover after bootstrap if warming its cache fails.
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function AppBootstrapProvider({
@@ -162,7 +171,7 @@ export function AppBootstrapProvider({
   );
 }
 
-/** Triggers deferred PostReady initialization once startup content has dismissed the splash cover. */
+/** Triggers deferred PostReady initialization when bootstrap and the caller are ready. */
 export function AppBootstrapPostReady({ ready }: { ready: boolean }) {
   const state = useAppBootstrapState();
   const startPostReady = use(AppBootstrapPostReadyContext);
@@ -201,12 +210,12 @@ async function initializeApp({
     await runtime.initialize();
     finish(isDisposed() ? 'cancelled' : 'completed');
 
-    if (!isDisposed()) {
-      prefetchLastChatAgent(queryClient, runtime.dataApi);
-      recordSentryBreadcrumb('startup.ready');
-      setState({ status: 'ready' });
-      onReady();
-    }
+    if (isDisposed()) return;
+    await prefetchLastChatAgent(queryClient, runtime.dataApi);
+    if (isDisposed()) return;
+    recordSentryBreadcrumb('startup.ready');
+    setState({ status: 'ready' });
+    onReady();
   } catch (error) {
     finish('failed');
     if (!isDisposed()) {

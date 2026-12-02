@@ -44,6 +44,7 @@ import {
   StartupChatInputMeasurement,
   StartupCoordinator,
   StartupRouteReadyReporter,
+  useAfterStartupIdle,
   useStartupCoverVisible,
 } from '@/frontend/appShell/startup';
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
@@ -156,6 +157,7 @@ function BootstrapStartupCoordinator({ children }: PropsWithChildren) {
 }
 
 function DeferredPostReadyTrigger() {
+  // PostReady initializes the Agent Host, which must accept the first send right after launch.
   const coverVisible = useStartupCoverVisible();
   return <AppBootstrapPostReady ready={!coverVisible} />;
 }
@@ -188,8 +190,8 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
 }
 
 function PostSplashOverlays() {
-  const coverVisible = useStartupCoverVisible();
-  if (coverVisible) return null;
+  const isReady = useAfterStartupIdle(300);
+  if (!isReady) return null;
   const { BackupDialog, McpInteractionDialog, RestoreOutcomeNotice, SshAuthenticationDialog } =
     getPostSplashOverlayComponents();
   return (

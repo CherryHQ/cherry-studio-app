@@ -40,6 +40,8 @@ The two share their matching rules through `@/frontend/utils/search` and nothing
 - `AppSearchPanel` is the route's body without the route lifecycle. The wide sidebar renders it in
   the left column with the same request: a press reports the item and the panel stays open, the
   close button returns the column to the sidebar, and `isSelected` marks the result open beside it.
+  Drawer layouts use the public `search/SidebarSearchPanel` entry, which loads the panel when it
+  first renders without loading the route's `SearchScreen`.
 - The caller alone decides what a selected item means. The search route never writes preferences,
   navigates to a business destination, toggles selection, or keeps itself open after a press; only
   the panel's caller keeps the panel open.
