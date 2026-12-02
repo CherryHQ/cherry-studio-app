@@ -22,7 +22,7 @@ let mockSource: 'local' | 'remote' = 'local';
 let mockCanDock = false;
 let mockPage = ['(chat)'];
 let mockParams: Record<string, string> = {};
-let mockContentStack: { index: number; key: string } | undefined;
+let mockContentStack: { index: number; key: string; routes?: unknown[] } | undefined;
 let mockActions: SidebarActions;
 let mockDrawerStatus: 'open' | 'closed' = 'open';
 let mockCoverVisible = false;
@@ -48,6 +48,7 @@ jest.mock('@/frontend/appShell/startup', () => ({
 
 jest.mock('expo-router/react-navigation', () => ({
   StackActions: { popToTop: () => ({ type: 'POP_TO_TOP' }) },
+  TabActions: { replace: (name: string) => ({ payload: { name }, type: 'REPLACE' }) },
 }));
 
 jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: 'light' }) }));
@@ -275,6 +276,39 @@ describe('Sidebar', () => {
     expect(mockCancelPending).toHaveBeenCalledTimes(1);
     expect(mockDispatch).toHaveBeenCalledWith({ target: 'main', type: 'POP_TO_TOP' });
     expect(mockCloseDrawer).not.toHaveBeenCalled();
+  });
+
+  test('switches active non-chat (tabs) back to (chat) and pops any overlay above (tabs)', () => {
+    mockContentStack = {
+      index: 1,
+      key: 'main',
+      routes: [
+        {
+          key: 'tabs-route',
+          name: '(tabs)',
+          state: {
+            index: 1,
+            key: 'tabs-main',
+            routes: [
+              { key: 'chat-key', name: '(chat)' },
+              { key: 'agents-key', name: 'agents' },
+            ],
+          },
+        },
+        { key: 'trash-key', name: 'trash' },
+      ],
+    };
+    render();
+
+    act(() => mockActions.returnToChat());
+
+    expect(mockDispatch).toHaveBeenCalledTimes(2);
+    expect(mockDispatch).toHaveBeenNthCalledWith(1, { target: 'main', type: 'POP_TO_TOP' });
+    expect(mockDispatch).toHaveBeenNthCalledWith(2, {
+      payload: { name: '(chat)' },
+      target: 'tabs-main',
+      type: 'REPLACE',
+    });
   });
 
   test('opens local search in the permanent sidebar column', () => {

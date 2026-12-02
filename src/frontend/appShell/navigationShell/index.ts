@@ -73,9 +73,10 @@ export {
 } from './state';
 export { usePinDragGesture } from './usePinDragGesture';
 export {
+  type MainDispatchStep,
+  type MainNavigationPlan,
   type MainStackNavigationLike,
-  type MainStackNavigationPlan,
-  planMainStackNavigation,
+  planMainNavigation,
   useRegisterMainNavigator,
 } from './useRegisterMainNavigator';
 export { VerticalNavRail } from './VerticalNavRail';

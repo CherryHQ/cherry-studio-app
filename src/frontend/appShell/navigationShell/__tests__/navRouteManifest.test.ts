@@ -14,7 +14,8 @@ import {
 const repoRoot = path.resolve(__dirname, '../../../../..');
 const shellRouteDir = path.join(repoRoot, 'src/app/(drawer)');
 const mainRouteDir = path.join(shellRouteDir, '(content)/(main)');
-const getRouteDir = (id: string) => (id === 'settings' ? shellRouteDir : mainRouteDir);
+const mainTabsRouteDir = path.join(mainRouteDir, '(tabs)');
+const getRouteDir = (id: string) => (id === 'settings' ? shellRouteDir : mainTabsRouteDir);
 
 describe('NAV_ROUTE_MANIFEST contract', () => {
   it('covers chat, more, settings, and every pinnable module with unique stack routes and hrefs', () => {
@@ -28,7 +29,7 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     expect(new Set(hrefs).size).toBe(NAV_DESTINATION_IDS.length);
   });
 
-  it('points every manifest stackRoute to an existing entry in its owning Expo Router stack', () => {
+  it('points every manifest stackRoute to an existing entry in its owning Expo Router navigator', () => {
     for (const id of NAV_DESTINATION_IDS) {
       const stackRoute = getNavStackRoute(id);
       const asDirectory = path.join(getRouteDir(id), stackRoute);
@@ -50,6 +51,7 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     const main = fs.readFileSync(path.join(mainRouteDir, '_layout.tsx'), 'utf8');
     expect(shell).toContain("initialRouteName: '(content)'");
     expect(content).toContain('<Drawer.Screen name="(main)"');
+    expect(main).toContain('<Stack.Screen name="(tabs)"');
     expect(main).not.toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
   });
 
