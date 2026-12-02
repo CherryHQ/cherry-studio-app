@@ -25,6 +25,7 @@ describe('image file types', () => {
   it('uses preferred output extensions and safe fallbacks', () => {
     expect(generatedImageExtension('image/jpeg')).toBe('jpg');
     expect(generatedImageExtension('image/heic')).toBe('heic');
+    expect(generatedImageExtension('image/svg+xml')).toBe('svg');
     expect(generatedImageExtension('unknown')).toBe('png');
     expect(isImageFileExtension('pdf')).toBe(false);
     expect(imageMediaTypeFromExtension(null)).toBe('image/*');
