@@ -18,7 +18,16 @@ import { useOpenDrawer } from './useOpenDrawer';
 /** Resolves child screens to back and route roots to their declared action. */
 function useRouteHeaderLeadingKind(): RouteHeaderRootAction {
   const rootAction = useRouteHeaderRootAction();
-  const isStackChild = useNavigationState((state) => state.index > 0);
+  const isStackChild = useNavigationState((state) => {
+    if (state.index > 0) return true;
+    const activeRouteName = state.routes?.[state.index]?.name;
+    return Boolean(
+      activeRouteName &&
+      activeRouteName !== 'index' &&
+      Array.isArray(state.routeNames) &&
+      state.routeNames.includes('index'),
+    );
+  });
 
   return (rootAction === 'drawer' || rootAction === 'none') && isStackChild ? 'back' : rootAction;
 }

@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 
 import { mainHeaderScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
 import { getTransparentHeaderStyle } from '@/frontend/appShell/navigation';
+import { mainModuleStackRouterOverride } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 /**
@@ -23,6 +24,7 @@ export default function ChatStackLayout() {
           headerStyle: getTransparentHeaderStyle(),
           headerTintColor: foregroundColor,
         }}
+        UNSTABLE_router={mainModuleStackRouterOverride}
       />
     </RouteHeaderProvider>
   );

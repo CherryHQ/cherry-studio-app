@@ -1,5 +1,14 @@
 import type { Href } from 'expo-router';
-import { CommonActions, StackActions, TabActions } from 'expo-router/react-navigation';
+import {
+  CommonActions,
+  isActionHandled,
+  type NavigationAction,
+  type ParamListBase,
+  StackActions,
+  type StackNavigationState,
+  StackRouter,
+  TabActions,
+} from 'expo-router/react-navigation';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -13,7 +22,7 @@ import {
   useRegisterMainNavigator,
 } from '../useRegisterMainNavigator';
 
-const mockDispatch = jest.fn();
+const mockDispatch = jest.fn<void, [NavigationAction]>();
 const mockRouter = {
   dismiss: jest.fn(),
   dismissTo: jest.fn(),
@@ -179,46 +188,116 @@ describe('useRegisterMainNavigator', () => {
     });
   });
 
-  it('replaces cold-entry agents/new with index when re-tapping the active agents tab', () => {
-    mockState = wrapInDrawer(
-      makeMainWithTabs({
-        index: 1,
-        key: 'tabs-main',
-        routeNames: ['(chat)', 'agents'],
-        routes: [
-          { key: 'chat-key', name: '(chat)' },
-          {
-            key: 'agents-key',
-            name: 'agents',
-            state: {
-              index: 0,
-              key: 'stack-agents',
-              routeNames: ['index', '[agentId]/edit', 'new'],
-              routes: [{ key: 'agents-new', name: 'new' }],
-              stale: false,
-            },
-          },
-        ],
+  const marketplaceIndex = { key: 'index:skills-1', name: 'index', params: { agentId: 'agent-1' } };
+
+  it.each([
+    {
+      id: 'agents',
+      entry: 'new',
+      tab: 'agents',
+      href: '/agents',
+      routeNames: ['index', '[agentId]/edit', 'new'],
+      routes: [{ key: 'new:agents-0', name: 'new' }],
+      expectedIndex: { name: 'index' },
+    },
+    {
+      id: 'marketplace',
+      entry: 'library → index',
+      tab: 'skills',
+      href: '/skills',
+      routeNames: ['index', 'library', '[skillId]'],
+      routes: [{ key: 'library:skills-0', name: 'library' }, marketplaceIndex],
+      expectedIndex: marketplaceIndex,
+    },
+    {
+      id: 'marketplace',
+      entry: 'library → [skillId]',
+      tab: 'skills',
+      href: '/skills',
+      routeNames: ['index', 'library', '[skillId]'],
+      routes: [
+        { key: 'library:skills-0', name: 'library' },
+        { key: '[skillId]:skills-1', name: '[skillId]' },
+      ],
+      expectedIndex: { name: 'index' },
+    },
+  ] satisfies {
+    id: 'agents' | 'marketplace';
+    entry: string;
+    tab: string;
+    href: Href;
+    routeNames: string[];
+    routes: StackNavigationState<ParamListBase>['routes'];
+    expectedIndex: { name: string; key?: string };
+  }[])(
+    'resets cold-entry $id ($entry) to its root on re-tap, even with an outer source key',
+    ({ id, tab, href, routeNames, routes, expectedIndex }) => {
+      const stack: StackNavigationState<ParamListBase> = {
+        index: routes.length - 1,
+        key: `stack-${tab}`,
+        routeKeySeq: routes.length,
+        routeNames,
+        routes,
         stale: false,
-        type: 'tab',
-      }),
-    );
-
-    act(() => {
-      renderer = create(
-        <NavigationShellActionsContext value={actionsValue}>
-          <Harness navigation={navigation} />
-        </NavigationShellActionsContext>,
+        type: 'stack',
+      };
+      const activeStack = { ...stack, crossTabReturnKey: routes.at(-1)?.key };
+      mockState = wrapInDrawer(
+        makeMainWithTabs({
+          index: 1,
+          key: 'tabs-main',
+          routeNames: ['(chat)', tab],
+          routes: [
+            { key: 'chat-key', name: '(chat)' },
+            {
+              key: `${tab}-key`,
+              name: tab,
+              state: activeStack,
+            },
+          ],
+          stale: false,
+          type: 'tab',
+        }),
       );
-    });
 
-    expect(registeredHandler?.('agents', mockRouter, '/agents')).toBe(true);
-    expect(mockDispatch).toHaveBeenCalledTimes(1);
-    expect(mockDispatch).toHaveBeenCalledWith({
-      ...StackActions.replace('index'),
-      target: 'stack-agents',
-    });
-  });
+      act(() => {
+        renderer = create(
+          <NavigationShellActionsContext value={actionsValue}>
+            <Harness navigation={navigation} />
+          </NavigationShellActionsContext>,
+        );
+      });
+
+      expect(registeredHandler?.(id, mockRouter, href)).toBe(true);
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      const expectedAction = {
+        ...CommonActions.reset({ ...stack, index: 0, routes: [expectedIndex] }),
+        target: stack.key,
+      };
+      expect(mockDispatch).toHaveBeenCalledWith(expectedAction);
+
+      const [action] = mockDispatch.mock.calls[0]!;
+      const result = StackRouter({ initialRouteName: 'index' }).getStateForAction(
+        activeStack,
+        { ...(action as typeof expectedAction), source: 'main-route' },
+        { routeNames, routeGetIdList: {} },
+      );
+      if (!isActionHandled(result)) throw new Error('Expected the stack to handle RESET');
+
+      expect(result.state.index).toBe(0);
+      if ('key' in expectedIndex) {
+        expect(result.state.routes).toEqual([expectedIndex]);
+        expect(result.state.routes[0]).toBe(marketplaceIndex);
+        expect(result.state.routeKeySeq).toBe(stack.routeKeySeq);
+      } else {
+        expect(result.state.routes).toEqual([
+          { key: expect.stringMatching(/^index:/), name: 'index' },
+        ]);
+        expect(result.state.routeKeySeq).toBe(stack.routeKeySeq + 1);
+      }
+      expect(result.state).not.toHaveProperty('crossTabReturnKey');
+    },
+  );
 
   it('pops only the main stack when tapping chat from /scheduled-tasks above /remote', () => {
     mockState = makeMainWithTabs(chatTabsWithRemote, [

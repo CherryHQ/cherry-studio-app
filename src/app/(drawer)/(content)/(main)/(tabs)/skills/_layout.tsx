@@ -2,7 +2,10 @@ import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
 import { FormContentFrame } from '@/frontend/appShell/layout';
-import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
+import {
+  mainModuleStackRouterOverride,
+  NavRouteHeaderScope,
+} from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -20,6 +23,7 @@ export default function SkillsStackLayout() {
           headerTintColor: foreground,
           contentStyle: { backgroundColor: background },
         }}
+        UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />
         <Stack.Screen

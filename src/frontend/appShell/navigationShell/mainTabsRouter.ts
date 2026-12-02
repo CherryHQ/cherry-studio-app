@@ -6,26 +6,25 @@ import {
   type PartialState,
   type Router,
   RouterActionHandling,
+  type StackNavigationState,
   type TabNavigationState,
 } from 'expo-router/react-navigation';
 
 type MainTabsState = TabNavigationState<ParamListBase>;
 type MainTabsRouter = Router<MainTabsState, NavigationAction>;
 type NestedState = NavigationState | PartialState<NavigationState>;
+type ModuleStackState = NestedState & { crossTabReturnKey?: string };
+type ModuleStackRouter = Router<StackNavigationState<ParamListBase>, NavigationAction>;
 
 function seedInitialChatHistory(state: MainTabsState): MainTabsState {
   const chatRoute = state.routes[0];
   const focusedRoute = state.routes[state.index];
-  if (state.history == null && state.index > 0 && chatRoute?.name === '(chat)' && focusedRoute) {
-    return {
-      ...state,
-      history: [
-        { type: 'route', key: chatRoute.key },
-        { type: 'route', key: focusedRoute.key },
-      ],
-    };
+  if (state.history != null || chatRoute?.name !== '(chat)' || !focusedRoute) {
+    return state;
   }
-  return state;
+  const history: NonNullable<MainTabsState['history']> = [{ type: 'route', key: chatRoute.key }];
+  if (focusedRoute.key !== chatRoute.key) history.push({ type: 'route', key: focusedRoute.key });
+  return { ...state, history };
 }
 
 function isStackLikeState(nested: NestedState | undefined): nested is NestedState {
@@ -51,7 +50,17 @@ function mintStackRouteKey(state: NestedState, name: string) {
   return { key: `${name}:${chain}`, routeKeySeq: routeKeySeq + 1 };
 }
 
-function resetNestedStackToRoot<TState extends NestedState>(nested: TState): TState {
+function stripCrossTabReturnKey<TState extends NestedState>(nested: TState): TState {
+  const stack: ModuleStackState = nested;
+  if ('crossTabReturnKey' in stack && stack.crossTabReturnKey !== undefined) {
+    const { crossTabReturnKey: _ignored, ...clean } = stack;
+    return clean as TState;
+  }
+  return nested;
+}
+
+function resetNestedStackToRoot<TState extends NestedState>(state: TState): TState {
+  const nested = stripCrossTabReturnKey(state);
   if (nested.routes[0]?.name === 'index') {
     if (nested.index === 0 && nested.routes.length === 1) return nested;
     return { ...nested, index: 0, routes: nested.routes.slice(0, 1) };
@@ -70,6 +79,18 @@ function resetNestedStackToRoot<TState extends NestedState>(nested: TState): TSt
   return nested;
 }
 
+function restoreCrossTabEntryStack<TState extends NestedState>(nested: TState): TState {
+  const { crossTabReturnKey } = nested as ModuleStackState;
+  if (typeof crossTabReturnKey !== 'string') return nested;
+
+  const clean = stripCrossTabReturnKey(nested);
+  const entryIndex = clean.routes.findIndex((route) => route.key === crossTabReturnKey);
+  if (entryIndex > 0) {
+    return { ...clean, index: entryIndex - 1, routes: clean.routes.slice(0, entryIndex) };
+  }
+  return resetNestedStackToRoot(clean);
+}
+
 function collapseDuplicateIndexEntry<TState extends NestedState | undefined>(
   nested: TState,
 ): TState {
@@ -80,8 +101,9 @@ function collapseDuplicateIndexEntry<TState extends NestedState | undefined>(
   const topRoute = nested.routes[nested.index];
   if (topRoute?.name !== 'index') return nested;
 
+  const clean = stripCrossTabReturnKey(nested);
   const root = nested.routes[0];
-  if (root?.name !== 'index') return { ...nested, index: 0, routes: [topRoute] };
+  if (root?.name !== 'index') return { ...clean, index: 0, routes: [topRoute] };
 
   const reusedRoot = {
     ...root,
@@ -89,7 +111,98 @@ function collapseDuplicateIndexEntry<TState extends NestedState | undefined>(
     ...(topRoute.path !== undefined ? { path: topRoute.path } : undefined),
     ...(topRoute.state !== undefined ? { state: topRoute.state } : undefined),
   };
-  return { ...nested, index: 0, routes: [reusedRoot] };
+  return { ...clean, index: 0, routes: [reusedRoot] };
+}
+
+function getEnteredStack(nested: NestedState | undefined, isCrossTabPush: boolean) {
+  const collapsed = collapseDuplicateIndexEntry(nested);
+  if (collapsed !== nested) return collapsed;
+  if (
+    !isCrossTabPush ||
+    !isStackLikeState(nested) ||
+    typeof nested.index !== 'number' ||
+    nested.index <= 0
+  ) {
+    return nested;
+  }
+
+  const topRoute = nested.routes[nested.index];
+  if (topRoute?.name !== 'index' && typeof topRoute?.key === 'string') {
+    const marked: ModuleStackState = { ...nested, crossTabReturnKey: topRoute.key };
+    return marked;
+  }
+  return nested;
+}
+
+function dismissTabHistory(state: MainTabsState, nextState: MainTabsState): MainTabsState {
+  const focusedRoute = nextState.routes[nextState.index];
+  const previousRoute = state.routes[state.index];
+  const history = state.history ?? [];
+  const existingIndex = history.findLastIndex(
+    (item) => item.type === 'route' && item.key === focusedRoute?.key,
+  );
+  const dismissedKeys = new Set<string>();
+  if (previousRoute && previousRoute.name !== focusedRoute?.name) {
+    dismissedKeys.add(previousRoute.key);
+  }
+
+  let nextHistory = nextState.history;
+  let dismissedHistory: typeof history = [];
+  if (existingIndex >= 0) {
+    nextHistory = history.slice(0, existingIndex + 1);
+    dismissedHistory = history.slice(existingIndex + 1);
+  } else if (focusedRoute?.name === '(chat)') {
+    nextHistory = [{ type: 'route', key: focusedRoute.key }];
+    dismissedHistory = history;
+  } else if (previousRoute && previousRoute.key !== focusedRoute?.key) {
+    nextHistory = nextHistory?.filter((item) => item.key !== previousRoute.key);
+  }
+  for (const item of dismissedHistory) {
+    if (item.type === 'route' && item.key !== focusedRoute?.key) dismissedKeys.add(item.key);
+  }
+
+  const routes =
+    dismissedKeys.size === 0
+      ? nextState.routes
+      : nextState.routes.map((route) => {
+          const nested = route.state;
+          if (!dismissedKeys.has(route.key) || !isStackLikeState(nested)) return route;
+          const reset = resetNestedStackToRoot(nested);
+          return reset === nested ? route : { ...route, state: reset };
+        });
+  return { ...nextState, routes, history: nextHistory };
+}
+
+export function mainModuleStackRouterOverride(
+  original: ModuleStackRouter,
+): Pick<ModuleStackRouter, 'getStateForAction'> {
+  return {
+    getStateForAction(state, action, options) {
+      const { crossTabReturnKey } = state as ModuleStackState;
+      if (
+        action.type === 'GO_BACK' &&
+        (!action.target || action.target === state.key) &&
+        typeof crossTabReturnKey === 'string' &&
+        state.routes[state.index]?.key === crossTabReturnKey
+      ) {
+        // The tabs router owns the back step from a cross-tab entry.
+        return RouterActionHandling.Unhandled;
+      }
+
+      const result = original.getStateForAction(state, action, options);
+      if (!isActionHandled(result)) return result;
+
+      const next = result.state;
+      const returnKey = (next as ModuleStackState).crossTabReturnKey;
+      if (
+        typeof returnKey === 'string' &&
+        !next.routes.slice(0, next.index + 1).some((route) => route.key === returnKey)
+      ) {
+        return { ...result, state: stripCrossTabReturnKey(next) };
+      }
+      return result;
+    },
+  };
 }
 
 export function mainTabsRouterOverride(
@@ -121,64 +234,62 @@ export function mainTabsRouterOverride(
       if (!isActionHandled(result)) {
         return result;
       }
+      if (isPopTo) {
+        return { ...result, state: dismissTabHistory(state, result.state) };
+      }
 
       const focusedRoute = result.state.routes[result.state.index];
+      const switchedTabs = previousRoute && focusedRoute && previousRoute.key !== focusedRoute.key;
+      const isCrossTabPush = action.type === 'PUSH' && switchedTabs;
+      // Keep earlier visits to this tab so Back can retrace the caller's path.
+      const baseHistory =
+        state.history && state.history.length > 0
+          ? state.history
+          : previousRoute
+            ? [{ type: 'route' as const, key: previousRoute.key }]
+            : [];
+      const nextHistory = isCrossTabPush
+        ? [...baseHistory, { type: 'route' as const, key: focusedRoute.key }]
+        : result.state.history;
       let nextRoutes = result.state.routes;
-      const shouldResetPreviousTab =
-        previousRoute &&
-        (isPopTo
-          ? previousRoute.name !== targetName
-          : (action.type === 'GO_BACK' || action.type === 'REPLACE') &&
-            focusedRoute &&
-            previousRoute.key !== focusedRoute.key);
       const nested = previousRoute?.state;
-      if (
-        shouldResetPreviousTab &&
-        isStackLikeState(nested) &&
-        (isPopTo || nested.routes[0]?.name !== 'index')
-      ) {
-        const reset = resetNestedStackToRoot(nested);
-        const leavingIndex = nextRoutes.findIndex((route) => route.key === previousRoute.key);
-        const leavingRoute = nextRoutes[leavingIndex];
-        if (reset !== nested && leavingRoute) {
-          nextRoutes = nextRoutes.slice();
-          nextRoutes[leavingIndex] = { ...leavingRoute, state: reset };
-        }
-      }
-
-      if (!isPopTo) {
-        if (
-          (action.type === 'PUSH' || action.type === 'NAVIGATE' || action.type === 'REPLACE') &&
-          payload &&
-          'state' in payload &&
-          payload.state != null &&
-          focusedRoute
-        ) {
-          const collapsed = collapseDuplicateIndexEntry(focusedRoute.state);
-          if (collapsed !== focusedRoute.state) {
-            if (nextRoutes === result.state.routes) nextRoutes = nextRoutes.slice();
-            nextRoutes[result.state.index] = { ...focusedRoute, state: collapsed };
+      if (switchedTabs && isStackLikeState(nested)) {
+        let nextStack = nested;
+        if (action.type === 'GO_BACK') {
+          nextStack = restoreCrossTabEntryStack(nested);
+          if (nextStack === nested && nested.routes[0]?.name !== 'index') {
+            nextStack = resetNestedStackToRoot(nested);
           }
+        } else if (action.type === 'REPLACE') {
+          nextStack =
+            nested.routes[0]?.name === 'index'
+              ? stripCrossTabReturnKey(nested)
+              : resetNestedStackToRoot(nested);
         }
-        return nextRoutes === result.state.routes
-          ? result
-          : { ...result, state: { ...result.state, routes: nextRoutes } };
+        if (nextStack !== nested) {
+          nextRoutes = nextRoutes.map((route) =>
+            route.key === previousRoute.key ? { ...route, state: nextStack } : route,
+          );
+        }
       }
 
-      const history = state.history ?? [];
-      const existingIndex = history.findLastIndex(
-        (item) => item.type === 'route' && item.key === focusedRoute?.key,
-      );
-      let nextHistory = result.state.history;
-      if (existingIndex >= 0) {
-        nextHistory = history.slice(0, existingIndex + 1);
-      } else if (focusedRoute?.name === '(chat)') {
-        nextHistory = [{ type: 'route', key: focusedRoute.key }];
-      } else if (previousRoute && previousRoute.key !== focusedRoute?.key) {
-        nextHistory = nextHistory?.filter((item) => item.key !== previousRoute.key);
+      if (
+        (action.type === 'PUSH' || action.type === 'NAVIGATE' || action.type === 'REPLACE') &&
+        payload &&
+        'state' in payload &&
+        payload.state != null &&
+        focusedRoute
+      ) {
+        const enteredStack = getEnteredStack(focusedRoute.state, isCrossTabPush);
+        if (enteredStack !== focusedRoute.state) {
+          if (nextRoutes === result.state.routes) nextRoutes = nextRoutes.slice();
+          nextRoutes[result.state.index] = { ...focusedRoute, state: enteredStack };
+        }
       }
 
-      return { ...result, state: { ...result.state, routes: nextRoutes, history: nextHistory } };
+      return nextRoutes === result.state.routes && nextHistory === result.state.history
+        ? result
+        : { ...result, state: { ...result.state, routes: nextRoutes, history: nextHistory } };
     },
   };
 }

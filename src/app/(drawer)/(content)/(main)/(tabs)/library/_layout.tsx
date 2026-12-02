@@ -1,7 +1,10 @@
 import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
-import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
+import {
+  mainModuleStackRouterOverride,
+  NavRouteHeaderScope,
+} from '@/frontend/appShell/navigationShell';
 import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
@@ -20,6 +23,7 @@ export default function LibraryStackLayout() {
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
         }}
+        UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" options={{ headerShown: !isWideRail }} />
       </Stack>

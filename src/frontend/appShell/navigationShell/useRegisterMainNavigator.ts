@@ -20,7 +20,7 @@ export type MainStackNavigationLike = {
 
 export type MainDispatchStep =
   | { target: string; type: 'popToTop' }
-  | { route: string; target: string; type: 'stackReplace' }
+  | { state: Parameters<typeof CommonActions.reset>[0]; target: string; type: 'stackReset' }
   | { count: number; target: string; type: 'tabGoBack' }
   | { route: string; target: string; type: 'tabJumpTo' }
   | { route: string; target: string; type: 'tabReplace' };
@@ -72,16 +72,28 @@ export function planMainNavigation(
   const actions: MainDispatchStep[] = [];
 
   if (currentTabName === targetRoute) {
-    const nestedState = activeTabRoute?.state as Readonly<NavigationState> | undefined;
+    const nestedState = activeTabRoute?.state;
     if (id !== 'chat' && nestedState?.key) {
-      if (nestedState.index > 0) {
-        actions.push({ target: nestedState.key, type: 'popToTop' });
-      } else {
-        const nestedTopName = nestedState.routes?.[nestedState.index]?.name;
-        const supportsIndex = !nestedState.routeNames || nestedState.routeNames.includes('index');
-        if (nestedTopName && nestedTopName !== 'index' && supportsIndex) {
-          actions.push({ route: 'index', target: nestedState.key, type: 'stackReplace' });
+      const rootRoute = nestedState.routes?.[0];
+      if (rootRoute?.name === 'index') {
+        if ((nestedState.index ?? 0) > 0) {
+          actions.push({ target: nestedState.key, type: 'popToTop' });
         }
+      } else if (
+        rootRoute &&
+        nestedState.stale === false &&
+        Array.isArray(nestedState.routeNames) &&
+        nestedState.routeNames.includes('index')
+      ) {
+        const { crossTabReturnKey: _ignored, ...cleanState } = nestedState as NavigationState & {
+          crossTabReturnKey?: string;
+        };
+        const existingIndexRoute = nestedState.routes.find((route) => route.name === 'index');
+        actions.push({
+          state: { ...cleanState, index: 0, routes: [existingIndexRoute ?? { name: 'index' }] },
+          target: nestedState.key,
+          type: 'stackReset',
+        });
       }
     }
     if (needsPopMainStack) {
@@ -147,8 +159,8 @@ function applyMainNavigationPlan(
       case 'popToTop':
         navigation.dispatch({ ...StackActions.popToTop(), target: step.target });
         break;
-      case 'stackReplace':
-        navigation.dispatch({ ...StackActions.replace(step.route), target: step.target });
+      case 'stackReset':
+        navigation.dispatch({ ...CommonActions.reset(step.state), target: step.target });
         break;
       case 'tabGoBack':
         for (let i = 0; i < step.count; i += 1) {
