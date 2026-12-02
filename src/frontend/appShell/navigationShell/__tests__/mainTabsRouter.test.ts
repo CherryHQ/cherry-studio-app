@@ -1,10 +1,17 @@
+import { resolveNavigationDestination } from 'expo-router/build/global-state/resolveNavigationDestination';
+import type { RouterRegistryEntry } from 'expo-router/build/global-state/routerRegistry';
+import type { RouteNode } from 'expo-router/build/Route';
 import {
   CommonActions,
   isActionHandled,
   type NavigationAction,
   type NavigationState,
+  type ParamListBase,
   RouterActionHandling,
   StackActions,
+  type StackNavigationState,
+  StackRouter,
+  TabActions,
   TabRouter,
 } from 'expo-router/react-navigation';
 
@@ -12,7 +19,9 @@ import { mainTabsRouterOverride } from '../mainTabsRouter';
 
 const tabRouter = TabRouter({ backBehavior: 'history', initialRouteName: '(chat)' });
 const router = { ...tabRouter, ...mainTabsRouterOverride(tabRouter) };
+const stackRouter = StackRouter({ initialRouteName: 'index' });
 type TabsState = Parameters<typeof router.getStateForAction>[0];
+type StackState = StackNavigationState<ParamListBase>;
 
 const routeNames = ['(chat)', 'agents', 'skills', 'more', 'plugins'];
 const routerOptions = { routeNames, routeGetIdList: {} };
@@ -33,18 +42,47 @@ function createTabsState(routes: TabsState['routes']): TabsState {
   };
 }
 
-function createModuleStack(key: string, child: string): NavigationState {
+function createModuleStack(key: string, child?: string): StackState {
+  const names = child ? ['index', child] : ['index'];
+  const parentChain = key.replace(/^navigator:/, '');
   return {
     key,
     type: 'stack',
     stale: false,
-    index: 1,
-    routeKeySeq: 2,
-    routeNames: ['index', child],
+    index: names.length - 1,
+    routeKeySeq: names.length,
+    routeNames: names,
+    routes: names.map((name, index) => ({ key: `${name}:${parentChain}-${index}`, name })),
+  };
+}
+
+function createColdAgentsStack(name: 'new' | '[agentId]/edit' = 'new'): NavigationState {
+  return {
+    key: 'navigator:0-0-0-1',
+    stale: false,
+    index: 0,
+    routeKeySeq: 1,
+    routeNames: ['index', '[agentId]/edit', 'new'],
     routes: [
-      { key: `${key}-index`, name: 'index' },
-      { key: `${key}-${child}`, name: child },
+      {
+        key: `${name}:0-0-0-1-0`,
+        name,
+        params: name === 'new' ? { startChat: 'true' } : { agentId: 'agent-1' },
+      },
     ],
+  };
+}
+
+const agentsIndex = { key: 'index:0-0-0-1-1', name: 'index' };
+
+function createRouteNode(route: string, children: RouteNode[] = []): RouteNode {
+  return {
+    children,
+    contextKey: children.length ? `./${route}/_layout.tsx` : `./${route}.tsx`,
+    dynamic: null,
+    loadRoute: () => ({}),
+    route,
+    type: children.length ? 'layout' : 'route',
   };
 }
 
@@ -89,6 +127,104 @@ describe('mainTabsRouterOverride', () => {
     expect(state.routes[1]?.state).toBe(agentsStack);
     expect(agentsStack.index).toBe(1);
     expect(agentsStack.routes.map(({ name }) => name)).toEqual(['index', 'new']);
+  });
+
+  it('dismisses cold-entry agents/new to chat and restores the agents index', () => {
+    const agentsStack = createColdAgentsStack();
+    const state = {
+      ...createTabsState([chatRoute, { key: 'agents-key', name: 'agents', state: agentsStack }]),
+      history: undefined,
+    };
+
+    const nextState = reduce(state, { ...StackActions.popTo('(chat)'), target: state.key });
+
+    expect(nextState.routes[nextState.index]).toBe(chatRoute);
+    expect(nextState.history).toEqual([{ key: chatRoute.key, type: 'route' }]);
+    expect(nextState.routes[1]?.state).toEqual({
+      ...agentsStack,
+      index: 0,
+      routes: [agentsIndex],
+      routeKeySeq: 2,
+    });
+  });
+
+  it.each(['new', '[agentId]/edit'] as const)(
+    'goes back to chat and restores the agents index after cold entry on %s',
+    (name) => {
+      const agentsStack = createColdAgentsStack(name);
+      const state = createTabsState([
+        chatRoute,
+        { key: 'agents-key', name: 'agents', state: agentsStack },
+      ]);
+
+      const nextState = reduce(state, CommonActions.goBack());
+
+      expect(nextState.routes[nextState.index]).toBe(chatRoute);
+      expect(nextState.history).toEqual([{ key: chatRoute.key, type: 'route' }]);
+      expect(nextState.routes[1]?.state).toEqual({
+        ...agentsStack,
+        routes: [agentsIndex],
+        routeKeySeq: 2,
+      });
+    },
+  );
+
+  it('restores the agents index when the dock switches away from cold-entry agents/new', () => {
+    const agentsStack = createColdAgentsStack();
+    const state = createTabsState([
+      chatRoute,
+      { key: 'agents-key', name: 'agents', state: agentsStack },
+    ]);
+
+    const nextState = reduce(state, TabActions.replace('skills'));
+
+    expect(nextState.routes[nextState.index]?.name).toBe('skills');
+    expect(nextState.routes[1]?.state).toEqual({
+      ...agentsStack,
+      routes: [agentsIndex],
+      routeKeySeq: 2,
+    });
+  });
+
+  it.each([CommonActions.goBack(), TabActions.replace('skills')])(
+    'keeps the mounted agents detail stack when leaving via $type',
+    (action) => {
+      const agentsStack = createModuleStack('stack-agents', '[agentId]/edit');
+      const state = createTabsState([
+        chatRoute,
+        { key: 'agents-key', name: 'agents', state: agentsStack },
+      ]);
+
+      const nextState = reduce(state, action);
+
+      expect(nextState.routes[nextState.index]?.name).not.toBe('agents');
+      expect(nextState.routes[1]?.state).toBe(agentsStack);
+    },
+  );
+
+  it('returns to the unsaved cold-entry agents/new form after pushing the skills library', () => {
+    const agentsStack = createColdAgentsStack();
+    const agentsRoute = { key: 'agents:0-0-0-1', name: 'agents', state: agentsStack };
+    const state = { ...createTabsState([chatRoute, agentsRoute]), key: 'navigator:0-0-0' };
+    const action = resolveNavigationDestination({
+      action: { type: 'PUSH', payload: {} },
+      navigationState: state,
+      registry: new Map(),
+      routeNode: createRouteNode('(tabs)', [
+        createRouteNode('skills', [createRouteNode('index'), createRouteNode('library')]),
+      ]),
+      targetState: { routes: [{ name: 'skills', state: { routes: [{ name: 'library' }] } }] },
+    });
+
+    const skills = reduce(state, action);
+    expect(skills.routes[skills.index]).toMatchObject({
+      name: 'skills',
+      state: { index: 0, routes: [{ name: 'library' }] },
+    });
+    expect(skills.routes[1]).toBe(agentsRoute);
+
+    const back = reduce(skills, CommonActions.goBack());
+    expect(back.routes[back.index]).toBe(agentsRoute);
   });
 
   it('dismisses the skills library to chat with the composer handoff', () => {
@@ -181,4 +317,102 @@ describe('mainTabsRouterOverride', () => {
     expect(backToChat.routes[backToChat.index]).toBe(chatRoute);
     expect(backToChat.history).toEqual([{ key: chatRoute.key, type: 'route' }]);
   });
+
+  it.each([
+    { name: 'plugins', detail: '[pluginId]', params: {} },
+    { name: 'skills', detail: '[skillId]', params: { agentId: 'agent-1' } },
+  ])(
+    'opens /$name at the mounted index and goes back to more in one action',
+    ({ name, detail, params }) => {
+      const chat = { key: '(chat):0-0-0-0', name: '(chat)' };
+      const more = {
+        key: 'more:0-0-0-1',
+        name: 'more',
+        state: createModuleStack('navigator:0-0-0-1'),
+      };
+      const stack = createModuleStack('navigator:0-0-0-2', detail);
+      const [root, ...details] = stack.routes;
+      const destination = {
+        key: `${name}:0-0-0-2`,
+        name,
+        state: {
+          ...stack,
+          routes: [
+            { ...root, params: name === 'skills' ? { sessionId: 'session-0' } : undefined },
+            ...details,
+          ],
+        },
+      };
+      const state = {
+        ...createTabsState([chat, more, destination]),
+        key: 'navigator:0-0-0',
+        index: 1,
+        history: createTabsState([chat, more]).history,
+      };
+      const stackOptions = { routeNames: destination.state.routeNames, routeGetIdList: {} };
+      const stackEntry: RouterRegistryEntry = {
+        reduce: (state, action) =>
+          stackRouter.getStateForAction(
+            state as StackState,
+            action as Parameters<typeof stackRouter.getStateForAction>[1],
+            { routeNames: state.routeNames, routeGetIdList: {} },
+          ),
+        getStateForRouteFocus: (state, key) =>
+          stackRouter.getStateForRouteFocus(state as StackState, key),
+        shouldActionChangeFocus: stackRouter.shouldActionChangeFocus,
+      };
+      const registry = new Map<string, RouterRegistryEntry>([
+        [
+          state.key,
+          {
+            reduce: (state, action) =>
+              router.getStateForAction(state as TabsState, action, routerOptions),
+            getStateForRouteFocus: (state, key) =>
+              router.getStateForRouteFocus(state as TabsState, key),
+            shouldActionChangeFocus: router.shouldActionChangeFocus,
+          },
+        ],
+        [destination.state.key, stackEntry],
+        [more.state.key, stackEntry],
+      ]);
+      const routeNode = createRouteNode('(tabs)', [
+        createRouteNode('(chat)', [createRouteNode('index')]),
+        createRouteNode('more', [createRouteNode('index')]),
+        createRouteNode('plugins', [createRouteNode('index'), createRouteNode('[pluginId]')]),
+        createRouteNode('skills', [createRouteNode('index'), createRouteNode('[skillId]')]),
+      ]);
+      const resolved = resolveNavigationDestination({
+        action: { type: 'PUSH', payload: {} },
+        navigationState: state,
+        registry,
+        routeNode,
+        targetState: { routes: [{ name, state: { routes: [{ name: 'index', params }] } }] },
+      });
+      expect(resolved.target).toBe(state.key);
+      expect(resolved.payload.state?.routes.map((route) => route.name)).toEqual([
+        'index',
+        detail,
+        'index',
+      ]);
+
+      const nextState = reduce(state, resolved);
+      const focused = nextState.routes[nextState.index];
+      expect(focused?.key).toBe(destination.key);
+      expect(focused?.state).toMatchObject({
+        index: 0,
+        routeKeySeq: 3,
+      });
+      expect(focused?.state?.routes).toEqual([{ key: root.key, name: 'index', params }]);
+      expect(nextState.history).toEqual(
+        [chat, more, destination].map(({ key }) => ({ key, type: 'route' })),
+      );
+
+      const back = CommonActions.goBack();
+      expect(stackRouter.getStateForAction(focused?.state as StackState, back, stackOptions)).toBe(
+        RouterActionHandling.Unhandled,
+      );
+      const backToMore = reduce(nextState, back);
+      expect(backToMore.routes[backToMore.index]).toBe(more);
+    },
+  );
 });

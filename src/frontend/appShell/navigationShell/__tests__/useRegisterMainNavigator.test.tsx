@@ -179,6 +179,47 @@ describe('useRegisterMainNavigator', () => {
     });
   });
 
+  it('replaces cold-entry agents/new with index when re-tapping the active agents tab', () => {
+    mockState = wrapInDrawer(
+      makeMainWithTabs({
+        index: 1,
+        key: 'tabs-main',
+        routeNames: ['(chat)', 'agents'],
+        routes: [
+          { key: 'chat-key', name: '(chat)' },
+          {
+            key: 'agents-key',
+            name: 'agents',
+            state: {
+              index: 0,
+              key: 'stack-agents',
+              routeNames: ['index', '[agentId]/edit', 'new'],
+              routes: [{ key: 'agents-new', name: 'new' }],
+              stale: false,
+            },
+          },
+        ],
+        stale: false,
+        type: 'tab',
+      }),
+    );
+
+    act(() => {
+      renderer = create(
+        <NavigationShellActionsContext value={actionsValue}>
+          <Harness navigation={navigation} />
+        </NavigationShellActionsContext>,
+      );
+    });
+
+    expect(registeredHandler?.('agents', mockRouter, '/agents')).toBe(true);
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+    expect(mockDispatch).toHaveBeenCalledWith({
+      ...StackActions.replace('index'),
+      target: 'stack-agents',
+    });
+  });
+
   it('pops only the main stack when tapping chat from /scheduled-tasks above /remote', () => {
     mockState = makeMainWithTabs(chatTabsWithRemote, [
       { key: 'scheduled-tasks-key', name: 'scheduled-tasks' },

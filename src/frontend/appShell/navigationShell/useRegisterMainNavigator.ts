@@ -20,6 +20,7 @@ export type MainStackNavigationLike = {
 
 export type MainDispatchStep =
   | { target: string; type: 'popToTop' }
+  | { route: string; target: string; type: 'stackReplace' }
   | { count: number; target: string; type: 'tabGoBack' }
   | { route: string; target: string; type: 'tabJumpTo' }
   | { route: string; target: string; type: 'tabReplace' };
@@ -72,8 +73,16 @@ export function planMainNavigation(
 
   if (currentTabName === targetRoute) {
     const nestedState = activeTabRoute?.state as Readonly<NavigationState> | undefined;
-    if (id !== 'chat' && nestedState?.key && nestedState.index > 0) {
-      actions.push({ target: nestedState.key, type: 'popToTop' });
+    if (id !== 'chat' && nestedState?.key) {
+      if (nestedState.index > 0) {
+        actions.push({ target: nestedState.key, type: 'popToTop' });
+      } else {
+        const nestedTopName = nestedState.routes?.[nestedState.index]?.name;
+        const supportsIndex = !nestedState.routeNames || nestedState.routeNames.includes('index');
+        if (nestedTopName && nestedTopName !== 'index' && supportsIndex) {
+          actions.push({ route: 'index', target: nestedState.key, type: 'stackReplace' });
+        }
+      }
     }
     if (needsPopMainStack) {
       actions.push({ target: mainStackState.key, type: 'popToTop' });
@@ -137,6 +146,9 @@ function applyMainNavigationPlan(
     switch (step.type) {
       case 'popToTop':
         navigation.dispatch({ ...StackActions.popToTop(), target: step.target });
+        break;
+      case 'stackReplace':
+        navigation.dispatch({ ...StackActions.replace(step.route), target: step.target });
         break;
       case 'tabGoBack':
         for (let i = 0; i < step.count; i += 1) {
