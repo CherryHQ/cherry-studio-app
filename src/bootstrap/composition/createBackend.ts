@@ -603,6 +603,10 @@ export function createBackend(
               },
             }),
         },
+        cloud: {
+          getState: () => infrastructure.cloud.getState(),
+          refresh: (mode) => infrastructure.cloud.refresh(mode),
+        },
         preference: services.preference,
         models: services.model,
         screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },

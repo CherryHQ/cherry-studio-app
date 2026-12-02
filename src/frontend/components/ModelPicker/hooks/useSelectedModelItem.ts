@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { useModels, useProviders } from '@/frontend/hooks/chat';
 import { useCloud } from '@/frontend/hooks/useCloud';
-import { CLOUD_PROVIDER_ID, isCloudModelListed } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_ID, cloudModelUnavailable } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import {
   parseUniqueModelId,
@@ -66,10 +66,7 @@ export function useSelectedModelItem({
   const selectedCloudModelId =
     isCloudModelSelected && queryId ? parseUniqueModelId(queryId).modelId : undefined;
   const isSelectedCloudModelListed = Boolean(
-    selectedCloudModelId &&
-    cloud.models.some(
-      (model) => model.id === selectedCloudModelId && isCloudModelListed(cloud, model.id),
-    ),
+    selectedCloudModelId && !cloudModelUnavailable(cloud, selectedCloudModelId, 'agent'),
   );
   const hasProjectedSelectedCloudModel = Boolean(
     queryId && models.some((model) => model.id === queryId),
@@ -89,12 +86,13 @@ export function useSelectedModelItem({
       !isCloudCatalogPending);
   const isLoading =
     active && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
+  const canResolveModel = active && (!isCloudModelSelected || isSelectedCloudModelListed);
   const item = useMemo(
     () =>
-      active
+      canResolveModel
         ? getModelPickerModelItem(queryId ?? null, { modelType, models, providers })
         : undefined,
-    [active, modelType, models, providers, queryId],
+    [canResolveModel, modelType, models, providers, queryId],
   );
 
   return useMemo(

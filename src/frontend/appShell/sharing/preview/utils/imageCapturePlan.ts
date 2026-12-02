@@ -1,6 +1,9 @@
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 
 export const IMAGE_CAPTURE_SCALE = 3;
+// Keep the normal 1080 × 10800 message card within a bounded raster allocation.
+const MAX_CAPTURE_EDGE = 12_288;
+const MAX_CAPTURE_RASTER_BYTES = 48 * 1024 * 1024;
 
 export type ImageCapturePlan = {
   width: number;
@@ -10,6 +13,19 @@ export type ImageCapturePlan = {
 };
 
 export type ImageCaptureTile = { left: number; top: number; width: number; height: number };
+
+export function assertImageCaptureBounds(width: number, height: number): void {
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    width > MAX_CAPTURE_EDGE ||
+    height > MAX_CAPTURE_EDGE ||
+    width * height * 4 > MAX_CAPTURE_RASTER_BYTES
+  )
+    throw new DocumentExportError('image-size-limit');
+}
 
 /** Keep native capture bounds inside the measured container at the chosen output scale. */
 export function imageCaptureTiles(
@@ -58,8 +74,7 @@ export function imageCapturePlan(
   }
   const pixelWidth = Math.ceil(width * scale);
   const pixelHeight = Math.ceil(height * scale);
-  if (!Number.isSafeInteger(pixelWidth) || !Number.isSafeInteger(pixelHeight))
-    throw new DocumentExportError('capture-failed');
+  assertImageCaptureBounds(pixelWidth, pixelHeight);
   return {
     width: pixelWidth,
     height: pixelHeight,

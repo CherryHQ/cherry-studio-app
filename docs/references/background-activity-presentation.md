@@ -43,12 +43,22 @@ Completion alerts have their own preference. Android retains its foreground-serv
 
 ## Execution And Attention
 
-`DurableAgentHost` acquires a Session's lease before preparation. The same lease covers all of its
-parallel answers and survives asynchronous presentation admission. Real execution tracks whether all
-answers have settled; model/tool work, approvals, and questions all retain the same lease.
+`DurableAgentHost` acquires a Session's lease before preparing a user-started turn. Administrative
+commands such as forking, editing a saved reply, and steering existing work use admission locking
+without requesting a new system task. Manual context compaction holds a Session execution lease
+through compaction and checkpoint persistence, and skips background reply preparation. A turn's
+lease covers all of its parallel answers and survives asynchronous presentation admission. Real
+execution tracks whether all answers have settled. Model/tool work, approvals, and questions all
+retain the same lease.
 Answering continues under that lease without consulting a streamed message's waiting label.
 Terminal content appears immediately; persistence and awaitable final delivery settle before the
-execution owner releases its lease.
+execution owner releases its lease. If settlement and its retry fail, the result remains in Pi for
+reconciliation, while the Host clears that turn's preparation and retires its surface or hands it to
+a still-running sibling. If an in-flight settlement persists during suspension, the Host awaits
+terminal delivery for the background reply still owned by that turn before closing the runtime.
+The lease releases when the Session has no remaining work. Delayed presentation checks the current
+lane and turn after asynchronous reads and can start a card only for an active turn in the current
+runtime generation.
 
 Both platforms retain shared execution protection while any consumer holds a lease, including
 while awaiting input. There is no inactivity countdown. The last release stops protection
@@ -200,14 +210,21 @@ Only explicit confirmation stores `app.background_audio.consent: true`; showing 
 leaves audio unauthorized. Prior guidance exposure is not consent, and restoring a backup keeps the
 target device's decision. No settings row or switch is added.
 
-Explicitly started local conversations and immediate painting jobs request iOS 26+
-`BGContinuedProcessingTask` with progress milestones. The native launch callback confirms
-admission. Native expiry does not distinguish system revocation from system-UI cancellation. The
+On iOS 26 and later, **Settings → Notifications → Continue tasks in the background** controls
+system-managed processing for explicitly started local conversations and immediate painting jobs.
+The device-local preference `app.ios_continued_processing.enabled` defaults to on and stays on the
+target device when restoring a backup. Once Cherry saves the disabled setting, it cancels pending
+system requests and ends active system tasks. Unfinished work can use any remaining finite UIKit
+time or consented audio. Turning it back on applies to new foreground submissions.
+
+When enabled, these submissions request `BGContinuedProcessingTask` with progress milestones.
+The native launch callback confirms admission. Native expiry does not distinguish system
+revocation from system-UI cancellation. The
 Agent Host suspends without aborting unfinished turns and resumes them on foreground return;
 explicit in-app stop remains terminal. Jobs retain their interruption policy. Questions and
 approvals retain the conversation lease until settlement. Restored or automatically retried work
-uses the existing finite UIKit allowance and consented audio fallback. The app preference governs
-fallback presentation independently of execution.
+uses the existing finite UIKit allowance and consented audio fallback. The Cherry progress cards
+preference independently governs fallback presentation.
 
 Real speech/capture takes priority over the loop; capture still stops on background entry. Finite
 expiry alone does not interrupt work while audio protects it. Audio failure uses the remaining

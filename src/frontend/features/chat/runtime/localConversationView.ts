@@ -127,6 +127,7 @@ export function createLocalConversationProjector(input: {
       const cached = messages.get(message);
       if (cached && cached.busy === busy && cached.retrying === retrying) return cached.message;
       const canModify = isSettled && !retrying && message.role !== 'system';
+      const { turnId } = message;
       const projected: ConversationMessage = {
         ...projectLocalTranscriptMessage(
           retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
@@ -146,10 +147,10 @@ export function createLocalConversationProjector(input: {
                 }),
               }
             : {}),
-          ...(canModify && message.turnId
+          ...(canModify && message.role === 'assistant' && turnId
             ? {
                 remove: action<void, void>(state, true, () =>
-                  client.deleteTurn(sessionId, message.turnId!, message.id),
+                  client.deleteTurn(sessionId, turnId, message.id),
                 ),
               }
             : {}),

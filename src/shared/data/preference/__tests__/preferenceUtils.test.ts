@@ -55,6 +55,13 @@ test('background audio needs a new device-local decision rather than prior guida
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain('app.background_audio.consent');
 });
 
+test('iOS continued processing defaults on and keeps the device choice on restore', () => {
+  const key = 'app.ios_continued_processing.enabled';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getDefaultValue(key)).toBe(true);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
 test('screen awake is a known, device-local opt-in with a valid key shape', () => {
   const key = 'app.keep_screen_on.enabled';
   expect(isPreferenceKey(key)).toBe(true);

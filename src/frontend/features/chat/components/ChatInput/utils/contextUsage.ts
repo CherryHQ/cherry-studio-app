@@ -1,3 +1,14 @@
+import type { Model } from '@/shared/data/types/model';
+import { DEFAULT_MODEL_CONTEXT_WINDOW } from '@/shared/utils/modelTokenLimits';
+
+export function resolveContextInputBudget({
+  contextWindow,
+  maxInputTokens,
+}: Pick<Model, 'contextWindow' | 'maxInputTokens'>): number | undefined {
+  if (maxInputTokens === undefined) return contextWindow;
+  return Math.min(maxInputTokens, contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW);
+}
+
 export function deriveContextUsage(
   capacity: number | undefined,
   tokens?: number,

@@ -1,3 +1,4 @@
+import { MarkdownText } from '@cherrystudio/ui/components';
 import { Dialog } from '@cherrystudio/ui/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -122,6 +123,26 @@ test('an open update dialog requests and displays release notes', async () => {
   expect(rendered()).toContain('Release notes');
   expect(rendered()).toContain('appUpdate.currentVersion');
   expect(rendered()).toContain('appUpdate.openStore');
+  expect(renderer.root.findAllByType(MarkdownText)).toHaveLength(0);
+});
+
+test('the OPPO update dialog renders GitHub release notes as Markdown', async () => {
+  const notes = '## Fixes\n\n- One';
+  mockUpdate.releaseNotes.mockResolvedValue(notes);
+  await act(async () => {
+    renderer = create(
+      tree({
+        ...release,
+        store: 'oppo',
+        id: 'domestic-stores:oppo:apk:2.0.0',
+        notes,
+        notesSource: 'github',
+      }),
+    );
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  expect(renderer.root.findByType(MarkdownText).props.markdown).toBe(notes);
 });
 
 test('reopening an update dialog shows cached notes without another request', async () => {

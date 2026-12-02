@@ -336,9 +336,13 @@ test('refreshes an idle context after background compaction and restores it on a
       type: 'context.usage.updated',
       usage: { messageId: 'assistant-1', tokens: 12_000, estimated: true, canCompact: true },
     });
-    // A live-document-only frame must not reread the full retained context.
-    await fixture.advance(compacted);
+    await fixture.advance({ ...compacted, docs: { ...compacted.docs, 'pi.live': {} } });
     expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(2);
+    await fixture.advance({
+      ...compacted,
+      conversation: { ...compacted.conversation, id: 2 as ConversationId },
+    });
+    expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(3);
   } finally {
     await fixture.observer.stop();
   }
@@ -358,6 +362,54 @@ test('reanchors usage when a coalesced run commits before its submission notific
       type: 'context.usage.updated',
       usage: { messageId: 'assistant-3', tokens: 100, canCompact: true },
     });
+    expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(2);
+  } finally {
+    await fixture.observer.stop();
+  }
+});
+
+test('keeps the last context usage and processes later frames after a transient live read failure', async () => {
+  const fixture = attach(view({}, [entry(2, 'Answer')]), [
+    { ...input(), status: 'done', answer: 2 as EntryId },
+  ]);
+  fixture.contextUsageEstimate
+    .mockResolvedValueOnce({ tokens: 100 })
+    .mockRejectedValueOnce(new Error('Temporary read failure'))
+    .mockResolvedValueOnce({ tokens: 120 });
+  const records: LogRecord[] = [];
+  const dispose = installLogWriter((record) => records.push(record));
+  try {
+    expect(await fixture.observer.start()).toMatchObject({
+      contextUsage: { messageId: 'assistant-1', tokens: 100 },
+    });
+    await fixture.advance(view({}, [entry(3, 'Next')]));
+    expect(records).toContainEqual(
+      expect.objectContaining({ level: 'warn', message: 'Could not update Pi context usage' }),
+    );
+    expect(fixture.events.filter(({ type }) => type === 'context.usage.updated')).toEqual([]);
+
+    await fixture.advance(view({}, [entry(4, 'Later')]));
+    expect(fixture.events).toContainEqual({
+      type: 'context.usage.updated',
+      usage: { messageId: 'assistant-1', tokens: 120, canCompact: true },
+    });
+    expect(fixture.events.some(({ type }) => type === 'projection.failed')).toBe(false);
+  } finally {
+    dispose();
+    await fixture.observer.stop();
+  }
+});
+
+test('reports storage exhaustion from a live projection to the host', async () => {
+  const fixture = attach(view({}, [entry(2, 'Answer')]), [
+    { ...input(), status: 'done', answer: 2 as EntryId },
+  ]);
+  await fixture.observer.start();
+  const error = new Error('Row too big to fit into CursorWindow');
+  fixture.contextUsageEstimate.mockRejectedValueOnce(error);
+  try {
+    await expect(fixture.advance(view({}, [entry(3, 'Next')]))).rejects.toBe(error);
+    expect(fixture.events).toContainEqual({ type: 'projection.failed', error });
   } finally {
     await fixture.observer.stop();
   }

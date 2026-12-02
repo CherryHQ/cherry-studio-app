@@ -17,11 +17,12 @@ export type CloudModelOffer = {
   reason: CloudUnavailableReason | undefined;
 };
 
-/** The directory owns visibility. Current account entitlements determine access. */
+/** Browse the full directory, or its compatible models for a specific use. */
 export function getCloudModelOffers(state: CloudState, use?: CloudModelUse) {
   const offers = new Map<string, CloudModelOffer>();
   const amdStatus = state.amd?.phase === 'ready' ? state.amd.status : undefined;
   for (const model of state.models) {
+    if (use && !supportsCloudModelUse(model, use)) continue;
     const purpose = use ?? (supportsCloudModelUse(model, 'agent') ? 'agent' : 'general');
     const reason = cloudModelUnavailable(state, model.id, purpose);
     const isAmd = isCloudAmdModel(model);

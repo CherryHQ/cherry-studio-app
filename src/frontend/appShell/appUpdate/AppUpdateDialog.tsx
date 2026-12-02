@@ -122,7 +122,7 @@ function AppUpdateDialogContent({
           <ReleaseNotes
             markdown={
               current.channel === 'apk' ||
-              (current.channel === 'domestic-stores' && current.notesSource === 'gitcode')
+              (current.channel === 'domestic-stores' && current.notesSource !== 'store')
             }
             fontSizeStep={normalizeFontSizeStep(fontSizeStep)}
             loading={notes.isPending}

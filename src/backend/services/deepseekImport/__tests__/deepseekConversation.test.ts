@@ -1,7 +1,7 @@
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 
 import { convertDeepseekConversation, deepseekFileKey } from '../deepseekConversation';
-import { deepseekConversationSchema } from '../deepseekFormat';
+import * as format from '../deepseekFormat';
 
 const time = '2026-11-01T10:00:00.000Z';
 function fixture() {
@@ -42,7 +42,7 @@ function fixture() {
   };
 }
 function convert(value: unknown, files: ReadonlyMap<string, FileEntry> = new Map()) {
-  const conversation = deepseekConversationSchema.parse(value);
+  const conversation = format.deepseekConversationSchema.parse(value);
   let id = 0;
   return convertDeepseekConversation(conversation, {
     agentId: 'agent',
@@ -116,6 +116,41 @@ test('repairs a damaged tree into alternating questions and answers instead of r
   expect(questions.map((message) => message.parentId)).toEqual([null, null, null, null]);
   expect(new Set(questions.map((message) => message.turnId)).size).toBe(4);
   expect(result.session.activeNodeId).toBe(result.messages[1].id);
+});
+
+test('resolves turns across retained assistant and tool output hops and falls back at a missing parent', () => {
+  const value = fixture();
+  const [question, assistant] = value.messages;
+  const repair = jest
+    .spyOn(format, 'repairDeepseekTree')
+    .mockImplementationOnce((conversation) => ({
+      messages: conversation.messages,
+      selectedId: 6,
+    }));
+  try {
+    const { messages } = convert({
+      ...value,
+      messages: [
+        question,
+        assistant,
+        {
+          ...assistant,
+          id: 3,
+          parent_id: 2,
+          fragments: [{ type: 'TOOL_OPEN', url: 'https://example.com' }],
+        },
+        { ...assistant, id: 4, parent_id: 3 },
+        { ...assistant, id: 5, parent_id: 99 },
+        { ...assistant, id: 6, parent_id: 5 },
+      ],
+    });
+    const [user, first, tool, followUp, orphan, orphanChild] = messages;
+    expect([first.turnId, tool.turnId, followUp.turnId]).toEqual(Array(3).fill(user.turnId));
+    expect(orphan).toMatchObject({ parentId: null, turnId: orphan.id });
+    expect(orphanChild).toMatchObject({ parentId: orphan.id, turnId: orphanChild.id });
+  } finally {
+    repair.mockRestore();
+  }
 });
 
 test('drops malformed messages and fragments, accepts lowercase roles and fills missing times', () => {

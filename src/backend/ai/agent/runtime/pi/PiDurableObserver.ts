@@ -16,6 +16,7 @@ import type {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
+  isStorageOutOfMemoryError,
   laneKey,
   type RuntimeConversationEvent,
   type RuntimeConversationSnapshot,
@@ -61,6 +62,13 @@ export class PiDurableObserver {
   private readonly settled = new Set<SubmissionId>();
   private newest: EntryId | undefined;
   private contextInput: { entry: EntryId; messageId: string } | undefined;
+  private usageEstimate:
+    | {
+        conversationId: ConversationView['conversation']['id'];
+        through: EntryId;
+        value: Pick<RuntimeContextUsage, 'tokens' | 'estimated'>;
+      }
+    | undefined;
   private contextUsage: RuntimeContextUsage | null = null;
   private live: Readonly<LiveState> = {};
   private retrying = false;
@@ -146,6 +154,7 @@ export class PiDurableObserver {
     this.nestedTools.clear();
     this.newest = undefined;
     this.contextInput = undefined;
+    this.usageEstimate = undefined;
     this.contextUsage = null;
     this.live = {};
     this.retrying = false;
@@ -176,8 +185,13 @@ export class PiDurableObserver {
       const next = view ?? this.view;
       if (!this.stopped && next) await this.advance(next);
     });
-    this.processing = pending.catch(() => {});
-    return pending;
+    const reported = pending.catch((error: unknown) => {
+      if (!this.stopped && isStorageOutOfMemoryError(error))
+        this.listener({ type: 'projection.failed', error });
+      throw error;
+    });
+    this.processing = reported.catch(() => {});
+    return reported;
   }
 
   private async advance(view: ConversationView, initial = false) {
@@ -216,37 +230,21 @@ export class PiDurableObserver {
       }
 
       const through = view.entries.at(-1)?.id ?? view.before;
-      const previousInput = this.contextInput;
-      if (initial && through !== undefined) {
-        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
-        if (latest?.record.entry !== undefined)
-          this.contextInput = {
-            entry: latest.record.entry,
-            messageId: readPiSubmission(latest.metadata).assistantMessageId,
-          };
-      }
-      // A terminal notification can precede its watch frame. Keep its anchor after the input
-      // leaves this.inputs, but publish a count only once the frame includes that input.
-      for (const input of this.inputs.values()) {
-        const entry = input.record.entry;
+      let contextUsage = previousUsage;
+      try {
+        contextUsage = await this.readContextUsage(view.conversation.id, through);
+      } catch (error) {
         if (
-          entry !== undefined &&
-          (this.contextInput === undefined || entry > this.contextInput.entry)
+          initial ||
+          isStorageOutOfMemoryError(error) ||
+          (error as { name?: string } | undefined)?.name === 'AbortError'
         )
-          this.contextInput = {
-            entry,
-            messageId: readPiSubmission(input.metadata).assistantMessageId,
-          };
+          throw error;
+        logger.warn('Could not update Pi context usage', error as Error, {
+          sessionId: this.lane.sessionId,
+          slot: this.lane.slot,
+        });
       }
-      if (initial || through !== this.newest || this.contextInput !== previousInput)
-        this.contextUsage =
-          this.contextInput && through !== undefined && this.contextInput.entry <= through
-            ? {
-                messageId: this.contextInput.messageId,
-                canCompact: true,
-                ...(await this.runtime.contextUsageEstimate(laneKey(this.lane), through)),
-              }
-            : null;
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
       for (const entry of view.entries) {
@@ -295,6 +293,7 @@ export class PiDurableObserver {
       this.live = live;
       this.view = view;
       this.newest = through;
+      this.contextUsage = contextUsage;
       const previousApprovals = this.pendingApprovals;
       const previousQuestion = this.pendingQuestion;
       this.pendingApprovals = this.approvals
@@ -402,6 +401,52 @@ export class PiDurableObserver {
         if (!this.pendingSubmissions.has(record.id)) this.pendingSubmissions.set(record.id, record);
       throw error;
     }
+  }
+
+  private async readContextUsage(
+    conversationId: ConversationView['conversation']['id'],
+    through: EntryId | undefined,
+  ): Promise<RuntimeContextUsage | null> {
+    if (conversationId !== this.view?.conversation.id) {
+      this.contextInput = undefined;
+      this.usageEstimate = undefined;
+      if (through !== undefined) {
+        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
+        if (latest?.record.entry !== undefined)
+          this.contextInput = {
+            entry: latest.record.entry,
+            messageId: readPiSubmission(latest.metadata).assistantMessageId,
+          };
+      }
+    }
+    // A terminal notification can precede its watch frame. Retain the anchor after settlement
+    // and publish a count only once the frame includes the input.
+    for (const input of this.inputs.values()) {
+      const entry = input.record.entry;
+      if (
+        entry !== undefined &&
+        (this.contextInput === undefined || entry > this.contextInput.entry)
+      )
+        this.contextInput = {
+          entry,
+          messageId: readPiSubmission(input.metadata).assistantMessageId,
+        };
+    }
+    if (through === undefined || !this.contextInput || this.contextInput.entry > through)
+      return null;
+    // Committed entries are immutable. A different tail or conversation identifies a new range.
+    if (
+      this.usageEstimate?.conversationId !== conversationId ||
+      this.usageEstimate.through !== through
+    ) {
+      const value = await this.runtime.contextUsageEstimate(laneKey(this.lane), through);
+      this.usageEstimate = { conversationId, through, value };
+    }
+    return {
+      messageId: this.contextInput.messageId,
+      canCompact: true,
+      ...this.usageEstimate.value,
+    };
   }
 
   private async readInteractions(conversationId: ConversationView['conversation']['id']) {

@@ -1,17 +1,28 @@
-import { type ReactNode } from 'react';
-import { View } from 'react-native';
+import { type ComponentProps, type ReactNode } from 'react';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentProtocolError } from '@/shared/contracts/agent';
 
-import { deriveContextUsage } from '../../utils/contextUsage';
+import { deriveContextUsage, resolveContextInputBudget } from '../../utils/contextUsage';
 import { ContextUsageRing } from '../ContextUsageRing';
 
 const mockToastShow = jest.fn();
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, string>) => {
+      if (!values) return key;
+      const catalog = jest.requireActual('@/frontend/i18n/locales/en-us.json');
+      return catalog[key].replace(/{{(\w+)}}/g, (_: string, name: string) => values[name]);
+    },
+    i18n: { language: 'en-US' },
+  }),
 }));
+jest.mock(
+  '@cherrystudio/app-icons/icons/circle-alert',
+  () => (props: object) => jest.requireActual('react').createElement('CircleAlert', props),
+);
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: () => ['#888', '#0a0', '#fa0', '#f00'],
 }));
@@ -76,7 +87,8 @@ describe('ContextUsageRing', () => {
   let renderer: ReactTestRenderer | undefined;
   let originalMeasureInWindow: unknown;
   const viewPrototype = (View as unknown as { prototype: Record<string, unknown> }).prototype;
-  const usage = deriveContextUsage(100_000, 82_000)!;
+  const capacity = resolveContextInputBudget({ contextWindow: 128_000, maxInputTokens: 100_000 });
+  const usage = deriveContextUsage(capacity, 82_000)!;
 
   beforeEach(() => {
     mockToastShow.mockReset();
@@ -91,27 +103,53 @@ describe('ContextUsageRing', () => {
     viewPrototype.measureInWindow = originalMeasureInWindow;
   });
 
-  function openRing(
-    onCompact: jest.Mock<Promise<'compacted' | 'unchanged' | 'unavailable'>, []>,
-    compactDisabled = false,
-  ) {
+  function openRing(props: Partial<ComponentProps<typeof ContextUsageRing>> = {}) {
     act(() => {
-      renderer = create(
-        <ContextUsageRing
-          usage={usage}
-          onCompact={onCompact}
-          compactDisabled={compactDisabled}
-          testID="ring"
-        />,
-      );
+      renderer = create(<ContextUsageRing usage={usage} testID="ring" {...props} />);
     });
     act(() => {
       renderer!.root.findByType('ComposerAction' as never).props.onPress();
     });
   }
 
+  test('uses the effective input limit for the ring and its details', () => {
+    openRing();
+    const { root } = renderer!;
+    expect(root.findByType('ComposerAction' as never).props.accessibilityLabel).toBe(
+      'Context usage: 82%. Open details.',
+    );
+    expect(root.findByType('AnchoredInfoPopover' as never).props.text).toBe(
+      'Context usage: 82%. Input limit: 100,000 tokens.',
+    );
+    const progressArc = root.findByProps({ strokeLinecap: 'round' });
+    expect(progressArc.props.strokeDashoffset).toBeCloseTo(2 * Math.PI * 7.5 * 0.18);
+  });
+
+  test('shows a distinct failure and retries through the available compaction action', async () => {
+    const onCompact = jest.fn(async () => 'compacted' as const);
+    openRing({ onCompact, contextStatus: 'compaction-failed' });
+    const { root } = renderer!;
+    const action = root.findByType('ComposerAction' as never);
+    expect(action.props.accessibilityLabel).toContain('chat.compaction.failed');
+    expect(action.findByType('CircleAlert' as never)).toBeTruthy();
+    expect(root.findByType('AnchoredInfoPopover' as never).props.caption).toBe(
+      'chat.compaction.failed',
+    );
+    expect(root.findByType(Text).props.children).toBe('chat.compaction.failed');
+    const button = root.findByProps({ testID: 'chat-compact-context' });
+    expect(button.findByType('ButtonLabel' as never).props.children).toBe('common.retry');
+    await act(async () => button.props.onPress());
+    expect(onCompact).toHaveBeenCalledTimes(1);
+  });
+
+  test('shows failure without a retry button when manual compaction is unavailable', () => {
+    openRing({ contextStatus: 'compaction-failed' });
+    expect(renderer!.root.findByType(Text).props.children).toBe('chat.compaction.failed');
+    expect(renderer!.root.findAllByProps({ testID: 'chat-compact-context' })).toHaveLength(0);
+  });
+
   test('places ContextCompactionButton in AnchoredInfoPopover footer outside children', () => {
-    openRing(jest.fn(async () => 'unchanged'));
+    openRing({ onCompact: async () => 'unchanged' });
     const popoverChildren = renderer!.root.findByProps({ testID: 'popover-children' });
     const popoverFooter = renderer!.root.findByProps({ testID: 'popover-footer' });
     expect(popoverChildren.findAllByType('ContextUsageProgress' as never)).toHaveLength(1);
@@ -125,7 +163,7 @@ describe('ContextUsageRing', () => {
 
   test('closes the popover and reports success when compacted', async () => {
     const onCompact = jest.fn(async () => 'compacted' as const);
-    openRing(onCompact);
+    openRing({ onCompact });
     await act(async () => {
       renderer!.root.findByProps({ testID: 'chat-compact-context' }).props.onPress();
     });
@@ -159,7 +197,7 @@ describe('ContextUsageRing', () => {
     ],
   ])('reports manual compaction outcome for %s', async (_label, impl, expectedToast) => {
     const onCompact = jest.fn<Promise<'compacted' | 'unchanged' | 'unavailable'>, []>(impl);
-    openRing(onCompact);
+    openRing({ onCompact });
     await act(async () => {
       renderer!.root.findByProps({ testID: 'chat-compact-context' }).props.onPress();
     });
@@ -170,7 +208,7 @@ describe('ContextUsageRing', () => {
     const onCompact = jest.fn(async () => {
       throw new AgentProtocolError({ code: 'CANCELLED', message: 'cancelled', retryable: true });
     });
-    openRing(onCompact);
+    openRing({ onCompact });
     await act(async () => {
       renderer!.root.findByProps({ testID: 'chat-compact-context' }).props.onPress();
     });

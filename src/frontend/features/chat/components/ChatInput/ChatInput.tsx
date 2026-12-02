@@ -42,7 +42,6 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
-import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -71,7 +70,7 @@ import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionMo
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
-import { deriveContextUsage } from './utils/contextUsage';
+import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
@@ -132,7 +131,7 @@ export function ChatInput({
   }, [agentId, setDraft]);
   const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
-  const { beginEditSend, cancelEdit, commitEdit, editing, settleEditSend } = edit;
+  const { cancelEdit, editing, submitEdit } = edit;
   const canSendEdit =
     !editing || (!isBusy && draft.trim().length > 0 && draft.trim() !== editing.initialText.trim());
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
@@ -269,19 +268,12 @@ export function ChatInput({
     async (input: PaintingInputSubmission) => {
       // An edit submitted from the painting presentation still branches from
       // the edited question; the current model and image settings go with it.
-      if (editing) {
-        if (!input.prompt.trim() || input.prompt.trim() === editing.initialText.trim() || isBusy)
-          throw new AgentProtocolError({
-            code: isBusy ? 'SESSION_BUSY' : 'MESSAGE_CONFLICT',
-            message: 'Question edit is unchanged or the Session is busy.',
-            retryable: false,
-          });
-        beginEditSend();
-        try {
-          await editMessage(
+      if (editing)
+        return submitEdit(input.prompt, isBusy, (messageId) =>
+          editMessage(
             buildEditUserMessageInput({
               sessionId,
-              messageId: editing.messageId,
+              messageId,
               text: input.prompt,
               attachmentCount: input.attachments.length,
               mode,
@@ -291,15 +283,8 @@ export function ChatInput({
               reasoningSelection,
               imageGeneration: { mode: input.mode, paramValues: input.paramValues },
             }),
-          );
-        } catch (error) {
-          // A cancel that won the race owns the buffer; its restore stands.
-          if (settleEditSend()) throw error;
-          return undefined;
-        }
-        if (settleEditSend()) commitEdit();
-        return undefined;
-      }
+          ),
+        );
       const attempt = imageAttempt.current;
       try {
         const result = await submitMessage({
@@ -319,8 +304,6 @@ export function ChatInput({
       }
     },
     [
-      beginEditSend,
-      commitEdit,
       draftModelId,
       editMessage,
       editing,
@@ -329,7 +312,7 @@ export function ChatInput({
       reasoningEfforts,
       reasoningSelection,
       sessionId,
-      settleEditSend,
+      submitEdit,
       submitMessage,
     ],
   );
@@ -472,7 +455,7 @@ function TextChatInput({
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
   const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
-  const { beginEditSend, commitEdit, editing, settleEditSend } = edit;
+  const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
@@ -485,7 +468,7 @@ function TextChatInput({
     selectedModelItem.model.providerId === contextUsage.providerId &&
     selectedModelItem.model.modelId === contextUsage.providerModelId
       ? deriveContextUsage(
-          selectedModelItem.model.contextWindow,
+          resolveContextInputBudget(selectedModelItem.model),
           contextUsage.tokens,
           contextUsage.estimated,
         )
@@ -538,19 +521,12 @@ function TextChatInput({
   }, [closeModelPicker, openProviderSetup]);
   const handleSendPress = useCallback(
     async ({ attachments, text }: ComposerSendPayload) => {
-      if (editing) {
-        if (!text.trim() || text.trim() === editing.initialText.trim() || isBusy)
-          throw new AgentProtocolError({
-            code: isBusy ? 'SESSION_BUSY' : 'MESSAGE_CONFLICT',
-            message: 'Question edit is unchanged or the Session is busy.',
-            retryable: false,
-          });
-        beginEditSend();
-        try {
-          await editMessage(
+      if (editing)
+        return submitEdit(text, isBusy, (messageId) =>
+          editMessage(
             buildEditUserMessageInput({
               sessionId,
-              messageId: editing.messageId,
+              messageId,
               text,
               attachmentCount: attachments.length,
               mode,
@@ -560,15 +536,8 @@ function TextChatInput({
               reasoningEfforts,
               reasoningSelection,
             }),
-          );
-        } catch (error) {
-          // A cancel that won the race owns the buffer; its restore stands.
-          if (settleEditSend()) throw error;
-          return;
-        }
-        if (settleEditSend()) commitEdit();
-        return;
-      }
+          ),
+        );
       const attempt = quoteActions?.capture(text);
       try {
         const plugins =
@@ -655,14 +624,11 @@ function TextChatInput({
       }
     },
     [
-      beginEditSend,
       draftModelId,
       editMessage,
       editing,
       isBusy,
       isParallel,
-      commitEdit,
-      settleEditSend,
       quoteActions,
       reasoningSelection,
       sessionId,
@@ -679,6 +645,7 @@ function TextChatInput({
       ssh,
       sshContextId,
       sshPickerContext,
+      submitEdit,
     ],
   );
   const getSendErrorLabel = useCallback(
@@ -729,6 +696,7 @@ function TextChatInput({
                 contextUsage={compatibleUsage}
                 contextUsageSessionId={sessionId}
                 contextUsageMessageId={contextUsage?.messageId}
+                contextStatus={contextUsage?.contextStatus}
                 onCompactContext={
                   sessionId && contextUsage?.canCompact && !editing
                     ? () => controls.compactContext(contextUsage.messageId)
