@@ -13,8 +13,24 @@ import type {
   ConversationSnapshot,
 } from '../contracts';
 
+type AttachmentPlaceholder = Extract<
+  TeamMessage['parts'][number],
+  { type: 'attachment-placeholder' }
+>;
+const ATTACHMENT_LABELS = { image: 'Image', file: 'File', artifact: 'Artifact' } as const;
+
+function defaultAttachmentPlaceholder({ kind, name }: AttachmentPlaceholder) {
+  const label = ATTACHMENT_LABELS[kind];
+  return name ? `[${label}: ${name} — view on web]` : `[${label} — view on web]`;
+}
+
 /** Remote parts always cross the display-only tool boundary, including an empty tools array. */
-export function createTeamConversationProjector(scope: string) {
+export function createTeamConversationProjector(
+  scope: string,
+  formatAttachmentPlaceholder: (
+    part: AttachmentPlaceholder,
+  ) => string = defaultAttachmentPlaceholder,
+) {
   const cache = new WeakMap<TeamMessage, ConversationMessage>();
   const id = (value: string) => JSON.stringify([scope, value]);
   const message = (value: TeamMessage): ConversationMessage => {
@@ -38,6 +54,8 @@ export function createTeamConversationProjector(scope: string) {
         : {}),
     }));
     const parts = value.parts.flatMap((part): CherryMessagePart[] => {
+      if (part.type === 'attachment-placeholder')
+        return [{ type: 'text', text: formatAttachmentPlaceholder(part), state: 'done' }];
       if (part.type !== 'tool') return [{ type: part.type, text: part.text, state: part.state }];
       const tool = value.tools.find((item) => item.id === part.id);
       if (!tool) return [];

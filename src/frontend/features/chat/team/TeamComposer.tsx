@@ -22,6 +22,12 @@ import {
 
 import { ChatInputSurface } from '../components/ChatInput';
 
+const READ_ONLY_LABELS = {
+  channel: 'teamAgent.channelReadOnly',
+  'agent-not-ready': 'teamAgent.agentNotReady',
+  'awaiting-response': 'teamAgent.awaitingApproval',
+} as const;
+
 export function TeamComposer({
   module,
   contextKey,
@@ -57,6 +63,12 @@ export function TeamComposer({
   const ready = conversation
     ? state.phase === 'current' && Boolean(state.view?.canSend) && !state.submitting && !tooLong
     : !hasSessionTarget && Boolean(agent?.canCreateSession) && !tooLong;
+  const readOnlyReason =
+    conversation && state.phase === 'current'
+      ? state.view?.readOnlyReason
+      : !hasSessionTarget && agent && !agent.canCreateSession
+        ? 'agent-not-ready'
+        : undefined;
   const resend = () =>
     alert.confirm({
       title: t('teamAgent.unknownTitle'),
@@ -91,6 +103,10 @@ export function TeamComposer({
             {t('teamAgent.sendAgain')}
           </Button>
         </View>
+      ) : readOnlyReason ? (
+        <Text accessibilityLiveRegion="polite" className="px-4 py-2 text-sm text-muted-foreground">
+          {t(READ_ONLY_LABELS[readOnlyReason])}
+        </Text>
       ) : null}
       {tooLong ? (
         <Text className="px-4 text-sm text-danger">

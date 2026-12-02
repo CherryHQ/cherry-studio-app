@@ -2,9 +2,10 @@ import { BottomSheet, ContentState } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { useTeamAgentDetail } from '@/frontend/appShell/conversation/team';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import type { TeamAgent, TeamAgentModule } from '@/shared/contracts/teamAgent';
+
+import { useTeamAgentDetail } from './useTeamAgentResources';
 
 export function TeamAgentDetailSheet({
   module,

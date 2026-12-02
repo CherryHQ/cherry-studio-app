@@ -29,6 +29,7 @@ export type AgentPickerSheetProps = {
   currentAgentSource?: ConversationSourceRef['kind'];
   catalog: AgentPickerCatalog;
   emptyState?: ReactNode;
+  notice?: ReactNode;
   description?: string;
   searchable?: boolean;
   onSelect(agentId: string, agent: AgentPickerItem): void;
@@ -45,6 +46,7 @@ export function AgentPickerSheet({
   currentAgentSource,
   catalog,
   emptyState,
+  notice,
   description,
   searchable = false,
   onSelect,
@@ -176,6 +178,7 @@ export function AgentPickerSheet({
             {t('remoteAgent.loadMore')}
           </Button>
         ) : null}
+        {notice}
       </ScrollView>
     </BottomSheet>
   );

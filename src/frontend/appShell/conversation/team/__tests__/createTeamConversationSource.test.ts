@@ -1,4 +1,8 @@
-import type { TeamAgentModule, TeamDirectoryState } from '@/shared/contracts/teamAgent';
+import type {
+  TeamAgentModule,
+  TeamDirectoryState,
+  TeamSessionStatus,
+} from '@/shared/contracts/teamAgent';
 
 import { createTeamConversationSource } from '../createTeamConversationSource';
 
@@ -20,6 +24,10 @@ function fixture(initial = ready) {
   const directoryListeners = new Set<() => void>();
   const sessionListeners = new Set<() => void>();
   const listSessions = jest.fn(async () => [session]);
+  const refresh = jest.fn(async () => {});
+  const getSessionStatus = jest.fn((): TeamSessionStatus | undefined => undefined);
+  const unsubscribeStatus = jest.fn();
+  const subscribeSessionStatus = jest.fn(() => unsubscribeStatus);
   const module: TeamAgentModule = {
     getState: () => directory,
     subscribe: (listener) => {
@@ -30,7 +38,9 @@ function fixture(initial = ready) {
       sessionListeners.add(listener);
       return () => sessionListeners.delete(listener);
     },
-    refresh: async () => {},
+    getSessionStatus,
+    subscribeSessionStatus,
+    refresh,
     listSessions,
     createSession: async () => session,
     deleteSession: async () => {},
@@ -45,6 +55,10 @@ function fixture(initial = ready) {
   return {
     source: createTeamConversationSource('enterprise', module),
     listSessions,
+    refresh,
+    getSessionStatus,
+    subscribeSessionStatus,
+    unsubscribeStatus,
     publishDirectory(next: TeamDirectoryState) {
       directory = next;
       for (const listener of directoryListeners) listener();
@@ -95,6 +109,10 @@ it('emits session changes explicitly or when directory content changes', () => {
   const unsubscribe = source.catalog.subscribe!(listener);
   publishDirectory(ready);
   publishDirectory({ ...ready, agents: ready.agents.map((agent) => ({ ...agent })) });
+  publishDirectory({
+    ...ready,
+    agents: ready.agents.map((agent) => ({ ...agent, avatarUri: 'portrait' })),
+  });
   expect(listener).not.toHaveBeenCalled();
 
   publishSessions();
@@ -107,21 +125,29 @@ it('emits session changes explicitly or when directory content changes', () => {
   source.dispose();
 });
 
-it('lists flat agent summaries with team source metadata and optional distinct groupName', async () => {
-  const { source } = fixture({
+it('refreshes a ready directory when listing agents and includes its portrait and team metadata', async () => {
+  const { source, refresh } = fixture({
     ...ready,
     agents: [
-      { id: 'a1', name: 'Researcher', groupName: 'Data Team', canCreateSession: true },
+      {
+        id: 'a1',
+        name: 'Researcher',
+        groupName: 'Data Team',
+        canCreateSession: true,
+        avatarUri: 'portrait',
+      },
       { id: 'a2', name: 'Helper', groupName: 'Helper', canCreateSession: true },
     ],
   });
   const { items } = await source.catalog.listAgents(undefined, new AbortController().signal);
 
+  expect(refresh).toHaveBeenCalledTimes(1);
   expect(items).toEqual([
     expect.objectContaining({
       id: 'a1',
       name: 'Researcher',
       groupName: 'Data Team',
+      avatarUri: 'portrait',
       source: { kind: 'team', bindingId: 'enterprise' },
       configuration: 'unknown',
     }),
@@ -133,5 +159,34 @@ it('lists flat agent summaries with team source metadata and optional distinct g
     }),
   ]);
   expect(items[1]).not.toHaveProperty('groupName');
+  await source.catalog.listSessions(
+    { agent: items[0].ref },
+    undefined,
+    new AbortController().signal,
+  );
+  expect(refresh).toHaveBeenCalledTimes(1);
+  source.dispose();
+});
+
+it('reads status from the decoded session reference even without cached delete metadata', () => {
+  const { source, getSessionStatus, subscribeSessionStatus, unsubscribeStatus, publishDirectory } =
+    fixture();
+  getSessionStatus.mockReturnValue('awaiting-approval');
+  const address = { source: source.ref, sessionId: JSON.stringify(['agent', 'session']) };
+  const preview = source.catalog.previewSession!(address, {});
+  expect(preview.remove).toBeUndefined();
+  expect(preview.status?.getSnapshot()).toBe('awaiting-approval');
+  expect(getSessionStatus).toHaveBeenCalledWith({ agentId: 'agent', sessionId: 'session' });
+  const listener = jest.fn();
+  const unsubscribe = preview.status?.subscribe(listener);
+  expect(subscribeSessionStatus).toHaveBeenCalledWith(
+    { agentId: 'agent', sessionId: 'session' },
+    listener,
+  );
+  unsubscribe?.();
+  expect(unsubscribeStatus).toHaveBeenCalledTimes(1);
+  expect(source.catalog.previewSession!({ ...address, sessionId: 'invalid' }, {})).toEqual({});
+  publishDirectory({ ...ready, context: null });
+  expect(preview.status?.getSnapshot()).toBeUndefined();
   source.dispose();
 });

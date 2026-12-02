@@ -60,6 +60,55 @@ it('namespaces server IDs and keeps file-like remote tools inside the readonly p
   expect(first.liveMessages[0].actions).toEqual({});
 });
 
+it('keeps attachment placeholders in order and projects localized or fallback text', () => {
+  const state: TeamConversationState = {
+    phase: 'current',
+    submitting: false,
+    view: {
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          status: 'success',
+          tools: [],
+          parts: [
+            { id: 'm1:0', type: 'text', text: 'See the report.', state: 'done' },
+            { id: 'm1:1', type: 'attachment-placeholder', kind: 'image' },
+            { id: 'm1:2', type: 'attachment-placeholder', kind: 'file', name: 'report.csv' },
+            { id: 'm1:3', type: 'attachment-placeholder', kind: 'artifact' },
+          ],
+        },
+      ],
+      run: null,
+      pending: [],
+      canSend: true,
+      canStop: false,
+      canRespond: false,
+    },
+  };
+  const conversation = {} as TeamConversation;
+  const fallback = createTeamConversationProjector('session');
+  const localized = createTeamConversationProjector('session', ({ kind, name }) => name ?? kind);
+  const part = (text: string) => ({ type: 'text', text, state: 'done' });
+  const project = (formatter: typeof fallback) =>
+    formatter(state, conversation, 'agent', '').liveMessages[0].display.data;
+  expect(project(fallback)).toMatchObject({
+    parts: [
+      part('See the report.'),
+      part('[Image — view on web]'),
+      part('[File: report.csv — view on web]'),
+      part('[Artifact — view on web]'),
+    ],
+    partKeys: [0, 1, 2, 3].map((index) => JSON.stringify(['session', `m1:${index}`])),
+  });
+  expect(project(localized).parts).toEqual([
+    part('See the report.'),
+    part('image'),
+    part('report.csv'),
+    part('artifact'),
+  ]);
+});
+
 it.each([
   ['approval', 'awaiting-approval', 'decision'],
   ['clarify', 'awaiting-input', 'question'],

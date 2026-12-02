@@ -7,6 +7,7 @@ import type {
   ConversationSummary,
   OperationOutcome,
 } from '@/frontend/appShell/conversation';
+import type { ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 
 import type {
   useSidebarSelection,
@@ -50,6 +51,8 @@ let mockTeamOverlay: {
   agents: readonly AgentSummary[];
   sessions: readonly ConversationSummary[];
   selectedSessionId?: string;
+  isAgentsError?: boolean;
+  refetchAgents?: () => void;
 } | null = null;
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
@@ -97,9 +100,17 @@ jest.mock('@/frontend/appShell/conversation', () => {
     useConversationSourceState: () => ({ availability: { state: 'enabled' } }),
   };
 });
-jest.mock('@/frontend/appShell/conversation/team', () => ({
-  useOptionalTeamCatalogOverlay: () => mockTeamOverlay,
-}));
+jest.mock('@/frontend/appShell/conversation/team', () => {
+  const { createElement: h } = jest.requireActual<typeof import('react')>('react');
+  return {
+    TeamCatalogErrorNotice: ({ onRetry }: { onRetry: () => void }) =>
+      h(jest.requireActual('react-native').Pressable, {
+        onPress: onRetry,
+        testID: 'team-catalog-retry',
+      }),
+    useOptionalTeamCatalogOverlay: () => mockTeamOverlay,
+  };
+});
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useConversationTarget: () => ({ sessionId: mockSelectedSessionId }),
   useOptionalChatSource: () => mockChatSource,
@@ -117,12 +128,14 @@ jest.mock('@/frontend/appShell/navigation', () => {
     ContextMenuLink: ({
       children,
       href,
+      items,
       replace,
     }: {
       children: ReactNode;
       href?: unknown;
+      items?: readonly ContextMenuLinkItem[];
       replace?: boolean;
-    }) => h('ContextMenuLink', { href, replace }, children),
+    }) => h('ContextMenuLink', { href, items, replace }, children),
     useFocusedBackPress: jest.fn(),
   };
 });
@@ -219,6 +232,7 @@ const onSelect = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPreview.mockReset().mockReturnValue({});
   mockSelectedSessionId = undefined;
   mockSidebarPresence = 'open';
   mockIsSessionTreeEnabled = true;
@@ -572,6 +586,84 @@ it('merges overlaid team agents and sessions with CloudMark, local-only selectio
   expect(links[0].props.replace).toBe(true);
   expect(links[1].props.replace).toBe(false);
 });
+
+it('keeps local agents available beside a failed Team catalog and retries that catalog', () => {
+  const refetchAgents = jest.fn();
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockTeamOverlay = {
+    source: {} as ConversationSource,
+    agents: [],
+    sessions: [],
+    isAgentsError: true,
+    refetchAgents,
+  };
+  act(() =>
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    ),
+  );
+  press('team-catalog-retry');
+  press('sidebar-agent-agent-1');
+  expect(refetchAgents).toHaveBeenCalledTimes(1);
+  expect(mockOpenLocal).toHaveBeenCalledWith({ kind: 'draft', agentId: 'agent-1' });
+  act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
+  expect(renderer.root.findAllByProps({ testID: 'team-catalog-retry' })).toHaveLength(0);
+});
+
+it.each(['applied', 'rejected', 'unselected'] as const)(
+  'renders the Team session status and routes to draft after deletion only when selected and applied (%s)',
+  async (outcome) => {
+    mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+    const ref = { kind: 'team', bindingId: 'binding-1' } as const;
+    const session = {
+      ref: { source: ref, sessionId: 'team-session' },
+      agentId: 'team-agent',
+      title: 'Team session',
+    };
+    mockTeamOverlay = {
+      source: { ref, scope: 'team-scope' as ConversationSource['scope'] } as ConversationSource,
+      agents: [],
+      sessions: [session],
+      selectedSessionId: outcome === 'unselected' ? undefined : session.ref.sessionId,
+    };
+    mockChatSource = { ...mockChatSource, source: 'team' };
+    const execute = jest.fn(
+      async (): Promise<OperationOutcome<void>> =>
+        outcome === 'rejected'
+          ? { state: 'rejected', failure: { code: 'target-unavailable', retry: 'read-again' } }
+          : { state: 'applied', value: undefined },
+    );
+    mockPreview.mockImplementation((address) =>
+      address.source.kind === 'team'
+        ? { status: 'awaiting-approval', remove: { availability: { state: 'enabled' }, execute } }
+        : {},
+    );
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={jest.fn()}
+        />,
+      ),
+    );
+    const row = renderer.root.findByProps({ testID: 'sidebar-session-team-session' });
+    expect(row.props.accessibilityValue).toEqual({ text: 'session.status.awaitingApproval' });
+    const link = renderer.root
+      .findAllByType('ContextMenuLink' as never)
+      .find(({ props }) => props.href.params.sessionId === session.ref.sessionId);
+    const items: readonly ContextMenuLinkItem[] = link?.props.items;
+    const action = items.find((item) => item.id === 'delete');
+    act(() => {
+      if (action && 'onPress' in action) action.onPress?.();
+    });
+    await act(async () => mockConfirm.mock.calls.at(-1)![0].onConfirm());
+    expect(execute).toHaveBeenCalledTimes(1);
+    if (outcome === 'applied')
+      expect(mockOpenTeam).toHaveBeenCalledWith({ bindingId: 'binding-1', agentId: 'team-agent' });
+    else expect(mockOpenTeam).not.toHaveBeenCalled();
+  },
+);
 
 it('updates a registered list without unregistering it until the list unmounts', () => {
   const unregisterFirst = jest.fn();

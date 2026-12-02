@@ -4,11 +4,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatSourceProvider, useChatSource } from '../ChatSourceProvider';
 
 let mockPathname = '/';
-let mockParams: Record<string, string> = {};
+let mockParams: Record<string, string | undefined> = {};
 let mockLocalViewMode: 'sessions' | 'agents' = 'sessions';
 let mockConnections: { id: string; status: string }[] = [];
 const mockReplace = jest.fn();
-const mockSetParams = jest.fn();
+const mockSetParams = jest.fn((params: Record<string, string | undefined>) => {
+  mockParams = { ...mockParams, ...params };
+});
 const mockSetLocalViewMode = jest.fn(async (mode: 'sessions' | 'agents') => {
   mockLocalViewMode = mode;
 });
@@ -115,6 +117,22 @@ describe('ChatSourceProvider', () => {
       sessionId: 't1',
     });
     expect(snapshot.localChat).toBeUndefined();
+  });
+
+  test('clears the prior session when opening an agent draft on the team route', () => {
+    navigate('/team', { bindingId: 'ent-1', sessionId: 't1' });
+    render();
+    expect(snapshot.teamTarget.sessionId).toBe('t1');
+
+    act(() => snapshot.openTeam({ bindingId: 'ent-1', agentId: 'a1' }));
+    rerender();
+
+    expect(snapshot.teamTarget).toEqual({
+      bindingId: 'ent-1',
+      agentId: 'a1',
+      sessionId: undefined,
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   test('shares ui.sidebar.recent_view_mode across local and team while keeping remoteViewMode separate', async () => {

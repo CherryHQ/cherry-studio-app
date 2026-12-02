@@ -11,8 +11,8 @@ that service directly; it does not run these Agents through the local Host or th
 | `shared/contracts/teamAgent.ts` | Credential-free directory, session, message, capability and action values |
 | `backend/services/teamAgent` | App-owned `TeamAgentRuntime`, memory drafts, submission state and observation lifetimes |
 | `backend/services/enterprise/teamAgent` | Enterprise authorization, `/ai-employees` protocol, capability derivation and submission recovery |
-| `frontend/appShell/conversation/team` | Catalog source, opaque session references, foreground observation/resource hooks and display-only message projection |
-| `frontend/features/chat/team` | `/team`, readonly details and composer |
+| `frontend/appShell/conversation/team` | Catalog source, opaque session references, foreground observation and resource hooks, shared read-only details and message projection |
+| `frontend/features/chat/team` | `/team` workspace and composer |
 | `bootstrap/runtime/createAppBootstrapRuntime` | Inject adapters and dispose the team runtime with the app owner |
 
 The common runtime receives `TeamAgentAdapter` implementations. Each connection represents one
@@ -29,24 +29,36 @@ Team conversations or grant access to Team execution.
 
 | Feature | Current behavior |
 | --- | --- |
-| Entry | Merged directly into the unified phone drawer (`Cherry Studio`), the unified chat-header Agent switcher (`UnifiedAgentPicker`), and the `Agents` tab (`/agents`) Team Agents view for an authenticated enterprise account (marked with a neutral `CloudMark`); `/team` also handles sign-in and empty states |
-| Directory | Flat normalized Agents (with optional `groupName` metadata); partial list reads retain healthy sessions, with concurrency four |
+| Entry | Team Agents appear in the phone drawer and unified chat-header switcher with a cloud mark. The Team Agents tab on `/agents` requires an enterprise context and at least one visible Agent. A transient failure can keep an already-selected tab open for retry. |
+| Directory | The catalog refreshes Agent metadata on each list query. Opening an Agent's sessions reuses a ready directory. The Team Agents tab labels Agents that are preparing, stopped, or failed. |
 | Personal sessions | List and create on the user's first send (or header new-chat draft); selecting an Agent never creates a session automatically |
-| Chat | Text, reasoning, tool progress/results, cancellation and failed-run state in the shared workspace |
+| Chat | Text, reasoning, tool progress and results, cancellation, failed runs, and web-view placeholders for images, files and artifacts |
 | Live updates | Full snapshots over SSE while the selected session runs; foreground/reentry reads the server again |
 | Send | Text only, enterprise limit 16,000 UTF-16 code units; one submission per session at a time |
 | Uncertain send | Keep draft and request identity in memory; another submission requires an explicit duplicate warning |
 | Stop | Send a cancellation signal; only a subsequent server snapshot establishes terminal state |
 | Approval / clarification | Hermes plus server authorization; match the current pending ID and request ID |
-| Delete | Single-session deletion for ready Astra targets with explicit `canDelete`; other delete actions are absent |
-| Details | Model, Skills and MCP status are readonly (opened by tapping the header Agent pill, with memory notice); optional WebP portrait falls back to the existing avatar |
+| Delete | Ready Astra targets with explicit `canDelete` support single-session deletion. Deleting the viewed session opens a draft for the same Agent. An unavailable session can offer the same action when its Agent is still visible. |
+| Details | The chat-header Agent pill and the detail button on each Team Agents row open the same read-only Model, Skills and MCP sheet. |
 | Usage | Render model, tokens and timing only when the server supplies them |
 | Community Team | Adapter boundary available; no speculative endpoints or credentials |
 
 There are no Team attachments, local workspace/tool actions, Agent editing, transcript export,
 translation, durable input recovery, push notifications or paginated history in this integration.
 The server currently supplies whole snapshots, without the desktop history revision/cursor protocol.
-Snapshots with image, file, or artifact parts still retain the text and tools that Mobile displays.
+The wire protocol projects image, file and artifact parts into localized placeholders with optional
+names and a prompt to view on the web. Unknown future part types are ignored. Their positions
+remain reserved in the server message so the surrounding text and tool identities stay stable.
+
+The composer explains read-only channel conversations (`channel`), Agents that cannot receive a
+message (`agent-not-ready`), and pending approvals or replies that cannot be given on Mobile
+(`awaiting-response`). An uncertain send takes precedence so its duplicate warning stays visible.
+
+Accounts without an enterprise context and directories that are empty or inaccessible do not show
+the Team Agents tab. The drawer's Agent groups and the unified picker show a retry notice for
+transient catalog failures alongside the local Agents. An unauthorized or retired source hides the
+notice. Sidebar session badges use only already-observed in-memory sessions. They reflect running,
+awaiting approval, awaiting input, and failed states without opening a session or network stream.
 
 ## Identity And Data Lifetime
 
@@ -62,8 +74,11 @@ transport behavior. SSE binds the same context and rejects redirects.
 
 Team content, titles, tool data, drafts and uncertain submissions are memory-only. They do not enter
 SQLite, MMKV, the desktop command journal, local input history, backups or translation/export caches.
-Catalog query keys include the context; account replacement cancels and evicts old queries. Removed
-targets lose their visible transcript. Portrait data URLs use memory caching only.
+Catalog query keys include the context. Account replacement cancels and evicts old queries, and
+removed targets lose their visible transcript. The directory's server `portraitId` determines
+whether a WebP portrait is fetched or reused. Portraits are warmed through four runtime slots and
+published to the list, switcher, drawer and chat as data URLs kept only in memory. A null ID,
+changed ID, removed Agent, or ended sign-in generation invalidates the corresponding portrait.
 
 Route disposal or backgrounding releases observation, never remote execution. A submitted request
 may settle after its route has gone; it can clear only its matching draft in the original context.
@@ -75,6 +90,8 @@ App restart reads server history and never automatically resubmits a remembered 
 The adapter uses the current account's enterprise API address and product/private token. Ordinary
 REST uses the shared HTTP client and enterprise request wrapper; SSE uses `expo/fetch` with a
 45-second heartbeat deadline, bounded frames and reconnect backoff. Unknown runtimes get no actions.
+On SSE HTTP 401, a private deployment rotates the token and reconnects once. A second 401 reports
+sign-out. A cloud SaaS refusal retires the captured context immediately.
 
 Astra may retry a submission only after the server declares `idempotentSubmit`, querying the
 original request returns `missing`, and the retry retains the exact original request ID. Hermes

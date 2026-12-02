@@ -26,6 +26,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   createTeamConversationProjector,
+  TeamAgentDetailSheet,
   teamSessionId,
   teamSessionRef,
   useTeamAgentPortrait,
@@ -66,7 +67,6 @@ import {
   RemoteAssistantMessageUsage,
 } from '../components/ChatWorkspace';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
-import { TeamAgentDetailSheet } from './TeamAgentDetailSheet';
 import { TeamComposer } from './TeamComposer';
 
 const ignore = () => {};
@@ -188,13 +188,31 @@ function TeamChatContent({
   );
   const [picker, setPicker] = useState(false);
   const [details, setDetails] = useState(false);
-  const portrait = useTeamAgentPortrait(module, agentId);
+  const portrait = useTeamAgentPortrait(module, agent?.id, agent?.portraitKey, agent?.avatarUri);
+  const avatarUri = agent?.avatarUri ?? portrait;
   const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
   const navDockClearance = useNavigationDockClearance();
   const extraBottomOffset = getComposerExtraBottomOffset(bottom, navDockClearance);
   const composerHeight = useSharedValue(0);
-  const project = useMemo(() => createTeamConversationProjector(key), [key]);
+  const project = useMemo(
+    () =>
+      createTeamConversationProjector(key, ({ kind, name }) => {
+        switch (kind) {
+          case 'image':
+            return t('teamAgent.unsupportedImage');
+          case 'file':
+            return name
+              ? t('teamAgent.unsupportedFileNamed', { name })
+              : t('teamAgent.unsupportedFile');
+          case 'artifact':
+            return name
+              ? t('teamAgent.unsupportedArtifactNamed', { name })
+              : t('teamAgent.unsupportedArtifact');
+        }
+      }),
+    [key, t],
+  );
   const snapshot = useMemo(
     () =>
       conversation && agentId ? project(state, conversation, agentId, agent?.name ?? '') : EMPTY,
@@ -223,7 +241,7 @@ function TeamChatContent({
   );
   const header = useMemo<Header>(
     () => ({
-      agent: agent ? { name: agent.name, avatarUri: portrait, isCloud: true } : undefined,
+      agent: agent ? { name: agent.name, avatarUri, isCloud: true } : undefined,
       newChat: () => {
         if (agent) openTeam({ bindingId: context.bindingId, agentId: agent.id });
         else setPicker(true);
@@ -239,7 +257,7 @@ function TeamChatContent({
         setPicker(true);
       },
     }),
-    [agent, portrait, context.bindingId, openTeam],
+    [agent, avatarUri, context.bindingId, openTeam],
   );
   const renderUsage = useCallback(
     (item: MessageListItem) => {
@@ -264,6 +282,11 @@ function TeamChatContent({
     directory.phase === 'error' ||
     (directory.phase === 'ready' && !!agentId && !agent);
   const hasComposer = Boolean(agent && !unavailable);
+  const canReturnToDraft =
+    agent &&
+    directory.context?.key === context.key &&
+    (state.phase === 'retired' ||
+      (state.phase === 'error' && state.failure === 'not-visible' && directory.phase === 'ready'));
   return (
     <HeaderContext value={header}>
       <ChatScreenFrame header={TeamHeader}>
@@ -274,15 +297,25 @@ function TeamChatContent({
                 <View className="px-5 py-2">
                   <ContentState.Error
                     title={t('teamAgent.unavailable')}
-                    primaryAction={{
-                      children: t('common.retry'),
-                      onPress: () => {
-                        void module
-                          .refresh()
-                          .then(() => conversation?.refresh())
-                          .catch(() => {});
-                      },
-                    }}
+                    primaryAction={
+                      canReturnToDraft
+                        ? {
+                            children: t('navigation.newChat'),
+                            onPress: () => {
+                              if (module.getState().context?.key === context.key)
+                                openTeam({ bindingId: context.bindingId, agentId: agent.id });
+                            },
+                          }
+                        : {
+                            children: t('common.retry'),
+                            onPress: () => {
+                              void module
+                                .refresh()
+                                .then(() => conversation?.refresh())
+                                .catch(() => {});
+                            },
+                          }
+                    }
                   />
                 </View>
               ) : null}
@@ -294,7 +327,7 @@ function TeamChatContent({
                   messageWindow={history}
                   sessionId={key}
                   assistantName={agent?.name}
-                  assistantAvatarUri={portrait}
+                  assistantAvatarUri={avatarUri}
                   isAssistantToolbarEnabled={false}
                   contentBottomInset={composerContentGap}
                   keyboardOffset={getComposerKeyboardStickyOffset(bottom) + extraBottomOffset}

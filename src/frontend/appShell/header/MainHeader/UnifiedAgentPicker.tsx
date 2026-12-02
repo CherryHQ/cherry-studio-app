@@ -6,6 +6,7 @@ import {
   useConversationAgents,
 } from '@/frontend/appShell/conversation';
 import {
+  TeamCatalogErrorNotice,
   TeamCatalogOverlayProvider,
   useOptionalTeamCatalogOverlay,
 } from '@/frontend/appShell/conversation/team';
@@ -87,6 +88,11 @@ function UnifiedAgentPickerContent({
       catalog={catalog}
       currentAgentId={currentAgentId}
       currentAgentSource={currentAgentSource}
+      notice={
+        teamOverlay?.isAgentsError ? (
+          <TeamCatalogErrorNotice onRetry={teamOverlay.refetchAgents} />
+        ) : undefined
+      }
       searchable={items.length > 5 || Boolean(teamOverlay?.agents.length)}
       open={open}
       onClose={onClose}

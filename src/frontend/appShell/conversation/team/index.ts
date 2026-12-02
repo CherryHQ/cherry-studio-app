@@ -4,6 +4,8 @@ export {
   type TeamCatalogOverlay,
 } from './TeamCatalogOverlay';
 export { startTeamSessionAndSend, type StartTeamSessionResult } from './startTeamSessionAndSend';
+export { TeamAgentDetailSheet } from './TeamAgentDetailSheet';
+export { TeamCatalogErrorNotice } from './TeamCatalogErrorNotice';
 export { createTeamConversationProjector } from './teamConversationView';
 export { teamSessionId, teamSessionRef } from './teamReferences';
 export {

@@ -27,9 +27,15 @@ export type TeamAgent = {
   description?: string;
   groupName?: string;
   canCreateSession: boolean;
+  status?: 'ready' | 'preparing' | 'stopped' | 'failed';
+  /** Null means the server has no portrait. */
+  portraitKey?: string | null;
+  /** Resolved data URL owned by the current in-memory directory. */
+  avatarUri?: string;
   maxInputLength?: number;
 };
 export type TeamSessionRef = { agentId: string; sessionId: string };
+export type TeamSessionStatus = 'running' | 'awaiting-approval' | 'awaiting-input' | 'failed';
 export const teamDraftKey = (contextKey: string, target: TeamSessionRef) =>
   JSON.stringify([contextKey, JSON.stringify([target.agentId, target.sessionId])]);
 export const teamAgentDraftKey = (contextKey: string, agentId: string) =>
@@ -47,6 +53,12 @@ export type TeamMessage = Pick<AgentMessageView, 'id' | 'role' | 'status'> & {
   parts: readonly (
     | Extract<AgentMessageView['parts'][number], { type: 'text' | 'reasoning' }>
     | { type: 'tool'; id: string }
+    | {
+        type: 'attachment-placeholder';
+        id: string;
+        kind: 'image' | 'file' | 'artifact';
+        name?: string;
+      }
   )[];
   createdAt?: string;
   modelName?: string;
@@ -66,6 +78,7 @@ export type TeamChatView = {
   canSend: boolean;
   canStop: boolean;
   canRespond: boolean;
+  readOnlyReason?: 'channel' | 'agent-not-ready' | 'awaiting-response';
 };
 export type TeamAgentDetail = {
   model?: string;
@@ -104,6 +117,8 @@ export interface TeamAgentModule {
   getState(): TeamDirectoryState;
   subscribe(listener: () => void): () => void;
   subscribeSessions(listener: () => void): () => void;
+  getSessionStatus(target: TeamSessionRef): TeamSessionStatus | undefined;
+  subscribeSessionStatus(target: TeamSessionRef, listener: () => void): () => void;
   refresh(): Promise<void>;
   listSessions(agentId: string, signal: AbortSignal): Promise<readonly TeamSession[]>;
   createSession(agentId: string): Promise<TeamSession>;

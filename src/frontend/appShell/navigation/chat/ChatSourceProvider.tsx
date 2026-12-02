@@ -98,6 +98,7 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       if (source === 'remote') lastRemote.current = remoteTarget;
       lastTeam.current = target;
       lastPhoneKind.current = 'team';
+      // Expo Router merges params. An explicit undefined sessionId replaces the previous one.
       if (pathname === '/team')
         router.setParams({
           bindingId: target.bindingId,

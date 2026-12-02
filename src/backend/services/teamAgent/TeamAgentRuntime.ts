@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   TeamAgentError,
   teamAgentDraftKey,
@@ -11,6 +12,7 @@ import {
   type TeamConversationState,
   type TeamDirectoryState,
   type TeamSessionRef,
+  type TeamSessionStatus,
   type TeamChatView,
 } from '@/shared/contracts/teamAgent';
 
@@ -33,13 +35,30 @@ type Entry = {
   reading?: Promise<void>;
 };
 
+function sessionStatus(view?: TeamChatView | null): TeamSessionStatus | undefined {
+  if (view?.run?.state === 'failed') return 'failed';
+  if (view?.run?.state !== 'running') return undefined;
+  const pending = view.pending[0];
+  return pending
+    ? pending.kind === 'approval'
+      ? 'awaiting-approval'
+      : 'awaiting-input'
+    : 'running';
+}
+
 /** Observes remote execution; it never executes a model/tool or writes local conversation data. */
 export class TeamAgentRuntime implements TeamAgentModule {
   private state: TeamDirectoryState = EMPTY;
   private readonly changes = new Emitter<void>();
   private readonly sessionChanges = new Emitter<void>();
   private readonly entries = new Map<string, Entry>();
+  private readonly sessionStatusListeners = new Map<string, Set<() => void>>();
   private readonly drafts = new Map<string, string>();
+  private readonly portraits = new Map<string, { key: string; uri: string }>();
+  private readonly portraitInFlight = new Map<
+    string,
+    { key: string; promise: Promise<string | undefined> }
+  >();
   private readonly slots = createConcurrencySlots(4);
   private connection: TeamAgentConnection | null = null;
   private lifetime = new AbortController();
@@ -60,19 +79,31 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const subscription = this.sessionChanges.event(listener);
     return () => subscription.dispose();
   };
+  readonly getSessionStatus = (target: TeamSessionRef) =>
+    sessionStatus(this.entries.get(sessionKey(target))?.state.view);
+  readonly subscribeSessionStatus = (target: TeamSessionRef, listener: () => void) => {
+    const key = sessionKey(target);
+    const listeners = this.sessionStatusListeners.get(key) ?? new Set();
+    listeners.add(listener);
+    this.sessionStatusListeners.set(key, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size && this.sessionStatusListeners.get(key) === listeners)
+        this.sessionStatusListeners.delete(key);
+    };
+  };
+  private notifySessionStatus(key: string) {
+    for (const listener of this.sessionStatusListeners.get(key) ?? []) listener();
+  }
   private selectContext() {
     if (this.disposed) return;
     const connection = this.adapters.map((adapter) => adapter.current()).find(Boolean) ?? null;
     if (connection?.context.key === this.connection?.context.key) return;
     this.lifetime.abort();
-    for (const entry of this.entries.values()) {
-      entry.lifetime.abort();
-      entry.stream?.abort();
-      entry.state = { phase: 'retired', view: null, submitting: false };
-      entry.changes.fire();
-    }
-    this.entries.clear();
+    for (const entry of this.entries.values()) this.retireEntry(entry);
     this.drafts.clear();
+    this.portraits.clear();
+    this.portraitInFlight.clear();
     this.loading = undefined;
     this.lifetime = new AbortController();
     this.connection = connection;
@@ -96,39 +127,40 @@ export class TeamAgentRuntime implements TeamAgentModule {
         .then(
           (agents) => {
             this.current(connection);
-            const visible = new Set(agents.map((agent) => agent.id));
+            const portraitKeys = new Map(agents.map((agent) => [agent.id, agent.portraitKey]));
             const withdrawn = new Set(
-              this.state.agents.map((agent) => agent.id).filter((id) => !visible.has(id)),
+              this.state.agents.map((agent) => agent.id).filter((id) => !portraitKeys.has(id)),
             );
             if (withdrawn.size) this.clearAgentDrafts(connection.context.key, withdrawn);
-            for (const [key, entry] of this.entries) {
-              if (visible.has(entry.target.agentId)) continue;
-              entry.stream?.abort();
-              entry.lifetime.abort();
-              entry.state = {
-                phase: 'error',
-                failure: 'not-visible',
-                view: null,
-                submitting: false,
-              };
-              entry.changes.fire();
-              this.entries.delete(key);
+            for (const entry of this.entries.values()) {
+              if (!portraitKeys.has(entry.target.agentId)) this.retireEntry(entry, 'not-visible');
             }
-            this.state = { context: connection.context, phase: 'ready', agents };
+            for (const [id, { key }] of this.portraits)
+              if (portraitKeys.get(id) !== key) this.portraits.delete(id);
+            for (const [id, { key }] of this.portraitInFlight)
+              if (portraitKeys.get(id) !== key) this.portraitInFlight.delete(id);
+            this.state = {
+              context: connection.context,
+              phase: 'ready',
+              agents: agents.map((agent) => {
+                const uri = this.portraits.get(agent.id)?.uri;
+                return uri ? { ...agent, avatarUri: uri } : agent;
+              }),
+            };
             this.changes.fire();
+            for (const { id, portraitKey } of agents) {
+              if (typeof portraitKey === 'string' && !this.portraits.has(id))
+                void this.loadPortrait(connection, id, portraitKey, signal).catch(() => {});
+            }
           },
           (error: unknown) => {
             if (!signal.aborted) {
               const code = failure(error);
               if (code === 'not-visible') {
-                for (const entry of this.entries.values()) {
-                  entry.stream?.abort();
-                  entry.lifetime.abort();
-                  entry.state = { phase: 'error', failure: code, view: null, submitting: false };
-                  entry.changes.fire();
-                }
-                this.entries.clear();
+                for (const entry of this.entries.values()) this.retireEntry(entry, code);
                 this.drafts.clear();
+                this.portraits.clear();
+                this.portraitInFlight.clear();
               }
               this.state = {
                 ...this.state,
@@ -178,15 +210,8 @@ export class TeamAgentRuntime implements TeamAgentModule {
     await connection.deleteSession(target, this.lifetime.signal);
     this.current(connection);
     this.drafts.delete(teamDraftKey(connection.context.key, target));
-    const key = sessionKey(target);
-    const entry = this.entries.get(key);
-    if (entry) {
-      entry.lifetime.abort();
-      entry.stream?.abort();
-      entry.state = { phase: 'retired', view: null, submitting: false };
-      entry.changes.fire();
-      this.entries.delete(key);
-    }
+    const entry = this.entries.get(sessionKey(target));
+    if (entry) this.retireEntry(entry);
     this.sessionChanges.fire();
   };
   readonly readDetail = async (agentId: string, signal: AbortSignal) => {
@@ -200,13 +225,59 @@ export class TeamAgentRuntime implements TeamAgentModule {
   };
   readonly readPortrait = async (agentId: string, signal: AbortSignal) => {
     const connection = this.current();
-    const portrait = await connection.readPortrait(
-      agentId,
-      AbortSignal.any([signal, this.lifetime.signal]),
-    );
+    signal.throwIfAborted();
+    const portraitKey = this.state.agents.find((agent) => agent.id === agentId)?.portraitKey;
+    if (portraitKey === null || this.state.failure === 'not-visible') return undefined;
+    const lifetime = this.lifetime.signal;
+    if (portraitKey !== undefined) {
+      const portrait = this.portraits.get(agentId);
+      if (portrait?.key === portraitKey) return portrait.uri;
+      return raceAbort(this.loadPortrait(connection, agentId, portraitKey, lifetime), signal);
+    }
+    const linked = AbortSignal.any([signal, lifetime]);
+    const portrait = await connection.readPortrait(agentId, linked);
     this.current(connection);
+    linked.throwIfAborted();
     return portrait;
   };
+  private loadPortrait(
+    connection: TeamAgentConnection,
+    id: string,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    const pending = this.portraitInFlight.get(id);
+    if (pending?.key === key) return pending.promise;
+    const promise: Promise<string | undefined> = this.slots
+      .acquire(signal)
+      .then(async (release) => {
+        try {
+          if (this.portraitInFlight.get(id)?.promise !== promise) return undefined;
+          const uri = await connection.readPortrait(id, signal);
+          this.current(connection);
+          signal.throwIfAborted();
+          if (this.portraitInFlight.get(id)?.promise !== promise) return undefined;
+          if (uri) {
+            this.portraits.set(id, { key, uri });
+            this.state = {
+              ...this.state,
+              agents: this.state.agents.map((agent) =>
+                agent.id === id && agent.portraitKey === key ? { ...agent, avatarUri: uri } : agent,
+              ),
+            };
+            this.changes.fire();
+          }
+          return uri;
+        } finally {
+          release();
+        }
+      })
+      .finally(() => {
+        if (this.portraitInFlight.get(id)?.promise === promise) this.portraitInFlight.delete(id);
+      });
+    this.portraitInFlight.set(id, { key, promise });
+    return promise;
+  }
   readonly readDraft = (key: string) => (this.ownsDraft(key) ? (this.drafts.get(key) ?? '') : '');
   readonly writeDraft = (key: string, text: string) => {
     if (!this.ownsDraft(key)) return;
@@ -241,8 +312,11 @@ export class TeamAgentRuntime implements TeamAgentModule {
   }
   private publish(entry: Entry, patch: Partial<TeamConversationState>) {
     this.assertEntry(entry);
+    const previous = sessionStatus(entry.state.view);
     entry.state = { ...entry.state, ...patch };
     entry.changes.fire();
+    if (previous !== sessionStatus(entry.state.view))
+      this.notifySessionStatus(sessionKey(entry.target));
   }
   private installView(entry: Entry, view: TeamChatView) {
     const previous = new Map(entry.state.view?.messages.map((message) => [message.id, message]));
@@ -272,12 +346,20 @@ export class TeamAgentRuntime implements TeamAgentModule {
   }
   private releaseEntry(entry: Entry) {
     if (entry.users || entry.state.submitting || entry.state.unknown) return;
-    if (this.entries.get(sessionKey(entry.target)) === entry)
-      this.entries.delete(sessionKey(entry.target));
+    this.retireEntry(entry);
+  }
+  private retireEntry(entry: Entry, failure?: TeamAgentError['code']) {
+    const key = sessionKey(entry.target);
+    if (this.entries.get(key) !== entry) return;
+    this.entries.delete(key);
     entry.stream?.abort();
     entry.lifetime.abort();
-    entry.state = { phase: 'retired', view: null, submitting: false };
+    const previous = sessionStatus(entry.state.view);
+    entry.state = failure
+      ? { phase: 'error', failure, view: null, submitting: false }
+      : { phase: 'retired', view: null, submitting: false };
     entry.changes.fire();
+    if (previous) this.notifySessionStatus(key);
   }
   private read(entry: Entry): Promise<void> {
     this.assertEntry(entry);
@@ -477,14 +559,11 @@ export class TeamAgentRuntime implements TeamAgentModule {
     this.disposed = true;
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.lifetime.abort();
-    for (const entry of this.entries.values()) {
-      entry.stream?.abort();
-      entry.lifetime.abort();
-      entry.state = { phase: 'retired', view: null, submitting: false };
-      entry.changes.fire();
-    }
-    this.entries.clear();
+    for (const entry of this.entries.values()) this.retireEntry(entry);
+    this.sessionStatusListeners.clear();
     this.drafts.clear();
+    this.portraits.clear();
+    this.portraitInFlight.clear();
     this.connection = null;
     this.state = EMPTY;
     this.changes.fire();

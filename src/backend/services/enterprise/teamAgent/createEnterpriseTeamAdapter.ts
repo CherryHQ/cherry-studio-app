@@ -4,6 +4,7 @@ import * as z from 'zod';
 
 import { isHttpError } from '@/backend/services/http';
 import type { TeamAgentAdapter, TeamAgentConnection } from '@/backend/services/teamAgent';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import { AccountError } from '@/shared/contracts/account';
 import {
   TeamAgentError,
@@ -84,6 +85,11 @@ export function createEnterpriseTeamAdapter(
       });
       const employees = new Map<string, Employee>();
       const sessions = new Map<string, EmployeeSession[]>();
+      const portraits = new Map<string, { key: string; uri: string | undefined }>();
+      const portraitInFlight = new Map<
+        string,
+        { key: string; signal: AbortSignal; promise: Promise<string | undefined> }
+      >();
       const assertCurrent = () => {
         if (account.getEnterpriseContext()?.key !== context.key)
           throw new TeamAgentError('retired');
@@ -189,18 +195,35 @@ export function createEnterpriseTeamAdapter(
             const result: TeamAgent[] = [];
             for (const employee of rows) {
               employees.set(employee.id, employee);
-              for (const agent of employee.agents)
+              for (const agent of employee.agents) {
+                const ready = isReady(employee, agent.id);
+                const status = ready
+                  ? 'ready'
+                  : employee.status === 'failed' || agent.status === 'failed'
+                    ? 'failed'
+                    : employee.status === 'stopped' ||
+                        employee.runtimeStatus === 'stopped' ||
+                        agent.status === 'stopped'
+                      ? 'stopped'
+                      : 'preparing';
                 result.push({
                   id: employeeAgentId(employee.id, agent.id),
                   name: agent.name,
                   description: agent.description,
                   groupName: employee.name,
-                  canCreateSession: isReady(employee, agent.id),
+                  canCreateSession: ready,
+                  status,
+                  portraitKey: agent.portraitId === null ? null : String(agent.portraitId),
                   maxInputLength: 16000,
                 });
+              }
             }
-            const visible = new Set(result.map((agent) => agent.id));
-            for (const id of sessions.keys()) if (!visible.has(id)) sessions.delete(id);
+            const portraitKeys = new Map(result.map((agent) => [agent.id, agent.portraitKey]));
+            for (const id of sessions.keys()) if (!portraitKeys.has(id)) sessions.delete(id);
+            for (const [id, { key }] of portraits)
+              if (portraitKeys.get(id) !== key) portraits.delete(id);
+            for (const [id, { key }] of portraitInFlight)
+              if (portraitKeys.get(id) !== key) portraitInFlight.delete(id);
             return result;
           }),
         listSessions,
@@ -240,7 +263,22 @@ export function createEnterpriseTeamAdapter(
           }),
         readPortrait: async (id, signal) => {
           try {
-            return await read(async () => {
+            assertCurrent();
+            signal.throwIfAborted();
+            const { employee, agentId } = employeeFor(id);
+            const portraitId = employee.agents.find((agent) => agent.id === agentId)?.portraitId;
+            if (portraitId == null) {
+              portraits.delete(id);
+              return undefined;
+            }
+            const key = String(portraitId);
+            const cachedPortrait = portraits.get(id);
+            if (cachedPortrait?.key === key) return cachedPortrait.uri;
+            portraits.delete(id);
+            const pending = portraitInFlight.get(id);
+            if (pending?.key === key && !pending.signal.aborted)
+              return await raceAbort(pending.promise, signal);
+            const promise: Promise<string | undefined> = read(async () => {
               const response = await request<ArrayBuffer>({
                 method: 'GET',
                 path: `${base(id)}/portrait`,
@@ -258,7 +296,18 @@ export function createEnterpriseTeamAdapter(
               let binary = '';
               for (const byte of bytes) binary += String.fromCharCode(byte);
               return `data:image/webp;base64,${btoa(binary)}`;
-            });
+            })
+              .then((uri) => {
+                signal.throwIfAborted();
+                if (portraitInFlight.get(id)?.promise !== promise) return undefined;
+                portraits.set(id, { key, uri });
+                return uri;
+              })
+              .finally(() => {
+                if (portraitInFlight.get(id)?.promise === promise) portraitInFlight.delete(id);
+              });
+            portraitInFlight.set(id, { key, signal, promise });
+            return await promise;
           } catch (error) {
             assertCurrent();
             if (error instanceof TeamAgentError && ['signed-out', 'retired'].includes(error.code))
@@ -273,28 +322,42 @@ export function createEnterpriseTeamAdapter(
         watch: (target, signal, snapshot) =>
           read(async () => {
             const meta = await metadata(target, signal);
-            const token = await session.getProductToken();
-            assertCurrent();
-            const idle = new AbortController();
-            let timer: ReturnType<typeof setTimeout>;
+            let idle = new AbortController();
+            let timer: ReturnType<typeof setTimeout> | undefined;
             const heartbeat = () => {
               clearTimeout(timer);
               timer = setTimeout(() => idle.abort(), 45_000);
             };
-            heartbeat();
+            const connect = async () => {
+              for (let attempt = 0; ; attempt++) {
+                signal.throwIfAborted();
+                const token = await session.getProductToken();
+                assertCurrent();
+                heartbeat();
+                const response = await expoFetch(`${context.address}${path(target)}/events`, {
+                  headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+                  signal: AbortSignal.any([signal, idle.signal]),
+                  redirect: 'error',
+                  credentials: 'omit',
+                });
+                if (response.status !== 401) return response;
+                await response.body?.cancel().catch(() => {});
+                clearTimeout(timer);
+                idle.abort();
+                if (attempt === 1) throw new TeamAgentError('signed-out', 401);
+                assertCurrent();
+                signal.throwIfAborted();
+                await session.refuseProductToken(token);
+                assertCurrent();
+                idle = new AbortController();
+              }
+            };
             let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
             try {
-              const response = await expoFetch(`${context.address}${path(target)}/events`, {
-                headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-                signal: AbortSignal.any([signal, idle.signal]),
-                redirect: 'error',
-                credentials: 'omit',
-              });
+              const response = await connect();
               assertCurrent();
               if (!response.ok) {
                 await response.body?.cancel().catch(() => {});
-                if (response.status === 401) await session.refuseProductToken(token);
-                assertCurrent();
                 throw new TeamAgentError(
                   response.status === 403 || response.status === 404
                     ? 'not-visible'
@@ -334,7 +397,7 @@ export function createEnterpriseTeamAdapter(
                 if (terminal) break;
               }
             } finally {
-              clearTimeout(timer!);
+              clearTimeout(timer);
               idle.abort();
               await reader?.cancel().catch(() => {});
             }

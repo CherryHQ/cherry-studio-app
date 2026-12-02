@@ -1,18 +1,28 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import { ContentState } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
+import {
+  TeamAgentDetailSheet,
+  TeamCatalogErrorNotice,
+  useTeamAgentState,
+} from '@/frontend/appShell/conversation/team';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
 
 // A 40pt avatar, its 12pt vertical padding, and the hairline separator.
 const TEAM_AGENT_ROW_ESTIMATED_HEIGHT = 65;
+const STATUS_LABELS = {
+  preparing: 'teamAgent.statusPreparing',
+  stopped: 'teamAgent.statusStopped',
+  failed: 'teamAgent.statusFailed',
+} as const;
 
 type TeamAgentListSectionProps = {
   bottomInset: number;
@@ -40,7 +50,9 @@ export function TeamAgentListSection({
 }: TeamAgentListSectionProps) {
   const { t } = useTranslation();
   const { module, state } = useTeamAgentState();
-  useTeamDirectorySync(module, state.context?.key);
+  const [detailAgentId, setDetailAgentId] = useState<string>();
+  const selectedDetailAgent = state.agents.find((agent) => agent.id === detailAgentId);
+  const retry = () => void module.refresh().catch(() => {});
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredAgents = useMemo(() => {
@@ -69,6 +81,10 @@ export function TeamAgentListSection({
       const { cloudLabel, lastId, onSelectAgent: selectAgent } = extraData as TeamAgentExtraData;
       const isFirst = index === 0;
       const isLast = item.id === lastId;
+      const status =
+        !item.canCreateSession && item.status && item.status !== 'ready'
+          ? t(STATUS_LABELS[item.status])
+          : undefined;
       const subtitle = [
         item.groupName && item.groupName !== item.name ? item.groupName : undefined,
         item.description,
@@ -87,15 +103,15 @@ export function TeamAgentListSection({
             style={styles.cardSlice}
           >
             {isFirst ? null : <View className="mx-4 h-px bg-border" />}
-            <Pressable
-              accessibilityLabel={`${item.name}, ${cloudLabel}`}
-              accessibilityRole="button"
-              className="w-full active:bg-foreground/5"
-              onPress={() => selectAgent(item.id)}
-              testID={`team-agent-list-${item.id}`}
-            >
-              <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
-                <AgentAvatar name={item.name} />
+            <View className="flex-row items-center pr-2">
+              <Pressable
+                accessibilityLabel={[item.name, cloudLabel, status].filter(Boolean).join(', ')}
+                accessibilityRole="button"
+                className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-foreground/5"
+                onPress={() => selectAgent(item.id)}
+                testID={`team-agent-list-${item.id}`}
+              >
+                <AgentAvatar name={item.name} uri={item.avatarUri} />
                 <View className="min-w-0 flex-1 gap-0.5">
                   <View className="min-w-0 flex-row items-center gap-1.5">
                     <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>
@@ -108,15 +124,29 @@ export function TeamAgentListSection({
                       {subtitle}
                     </Text>
                   ) : null}
+                  {status ? <Text className="text-sm text-muted-foreground">{status}</Text> : null}
                 </View>
                 <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-              </View>
-            </Pressable>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={t('teamAgent.details')}
+                accessibilityRole="button"
+                className="size-11 items-center justify-center rounded-xl active:bg-foreground/5"
+                hitSlop={2}
+                onPress={(event) => {
+                  event.stopPropagation();
+                  setDetailAgentId(item.id);
+                }}
+                testID={`team-agent-detail-${item.id}`}
+              >
+                <InfoIcon className="size-5 text-muted-foreground" />
+              </Pressable>
+            </View>
           </View>
         </View>
       );
     },
-    [],
+    [t],
   );
 
   const listEmpty =
@@ -129,7 +159,7 @@ export function TeamAgentListSection({
         <ContentState.Error
           primaryAction={{
             children: t('common.retry'),
-            onPress: () => void module.refresh().catch(() => {}),
+            onPress: retry,
           }}
           title={t('teamAgent.unavailable')}
         />
@@ -145,22 +175,36 @@ export function TeamAgentListSection({
     );
 
   return (
-    <LegendList
-      alwaysBounceVertical={false}
-      contentContainerStyle={listContentStyle}
-      contentInsetAdjustmentBehavior="automatic"
-      data={filteredAgents}
-      estimatedItemSize={TEAM_AGENT_ROW_ESTIMATED_HEIGHT}
-      extraData={listExtraData}
-      keyExtractor={teamAgentKeyExtractor}
-      ListEmptyComponent={listEmpty}
-      maintainVisibleContentPosition={false}
-      recycleItems
-      renderItem={renderItem}
-      showsVerticalScrollIndicator={false}
-      style={styles.list}
-      testID="team-agent-list"
-    />
+    <>
+      <LegendList
+        alwaysBounceVertical={false}
+        contentContainerStyle={listContentStyle}
+        contentInsetAdjustmentBehavior="automatic"
+        data={filteredAgents}
+        estimatedItemSize={TEAM_AGENT_ROW_ESTIMATED_HEIGHT}
+        extraData={listExtraData}
+        keyExtractor={teamAgentKeyExtractor}
+        ListEmptyComponent={listEmpty}
+        ListHeaderComponent={
+          state.phase === 'error' && state.agents.length ? (
+            <TeamCatalogErrorNotice onRetry={retry} />
+          ) : undefined
+        }
+        maintainVisibleContentPosition={false}
+        recycleItems
+        renderItem={renderItem}
+        showsVerticalScrollIndicator={false}
+        style={styles.list}
+        testID="team-agent-list"
+      />
+      {selectedDetailAgent ? (
+        <TeamAgentDetailSheet
+          module={module}
+          agent={selectedDetailAgent}
+          onClose={() => setDetailAgentId(undefined)}
+        />
+      ) : null}
+    </>
   );
 }
 

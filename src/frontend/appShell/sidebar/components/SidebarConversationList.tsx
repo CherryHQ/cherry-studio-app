@@ -41,7 +41,10 @@ import {
   useConversationPreview,
   useConversationAgentStatus,
 } from '@/frontend/appShell/conversation';
-import { useOptionalTeamCatalogOverlay } from '@/frontend/appShell/conversation/team';
+import {
+  TeamCatalogErrorNotice,
+  useOptionalTeamCatalogOverlay,
+} from '@/frontend/appShell/conversation/team';
 import { ContextMenuLink, type ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 import {
   conversationHref,
@@ -178,28 +181,43 @@ function SidebarAgentGroups({
   const { t } = useTranslation();
   const query = useConversationAgents();
   const teamOverlay = useOptionalTeamCatalogOverlay();
+  const notice =
+    !onSelect && teamOverlay?.isAgentsError ? (
+      <TeamCatalogErrorNotice onRetry={teamOverlay.refetchAgents} />
+    ) : null;
   const items =
     !onSelect && teamOverlay ? mergeCatalogAgents(query.items, teamOverlay.agents) : query.items;
   if (query.isPending && !items.length)
-    return showLoading && query.isLoading ? (
-      <View className="py-4">
-        <ContentState.Loading title={t('agent.list.loading')} />
-      </View>
-    ) : null;
+    return (
+      <>
+        {showLoading && query.isLoading ? (
+          <View className="py-4">
+            <ContentState.Loading title={t('agent.list.loading')} />
+          </View>
+        ) : null}
+        {notice}
+      </>
+    );
   if (query.isError && !query.data && !items.length)
     return (
-      <View className="px-5 py-4">
-        <ContentState.Error
-          title={t('agent.list.loadFailed')}
-          primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
-        />
-      </View>
+      <>
+        <View className="px-5 py-4">
+          <ContentState.Error
+            title={t('agent.list.loadFailed')}
+            primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
+          />
+        </View>
+        {notice}
+      </>
     );
   if (query.isSuccess && !items.length)
     return (
-      <View className="px-5 py-4">
-        <ContentState.Empty description={t('agent.list.emptyTitle')} />
-      </View>
+      <>
+        <View className="px-5 py-4">
+          <ContentState.Empty description={t('agent.list.emptyTitle')} />
+        </View>
+        {notice}
+      </>
     );
   return (
     <View className="gap-2">
@@ -236,6 +254,7 @@ function SidebarAgentGroups({
           />
         </View>
       ) : null}
+      {notice}
     </View>
   );
 }
@@ -1030,8 +1049,19 @@ function SidebarSessionRow({
             void remove
               .execute(undefined)
               .then((result) => {
-                if (result.state !== 'applied')
+                if (result.state !== 'applied') {
                   toast.show({ label: t('session.deleteFailed'), variant: 'danger' });
+                } else if (
+                  session.ref.source.kind === 'team' &&
+                  selected &&
+                  chatSource &&
+                  session.agentId
+                ) {
+                  chatSource.openTeam({
+                    bindingId: session.ref.source.bindingId,
+                    agentId: session.agentId,
+                  });
+                }
               })
               .catch(() => toast.show({ label: t('session.deleteFailed'), variant: 'danger' }));
           },

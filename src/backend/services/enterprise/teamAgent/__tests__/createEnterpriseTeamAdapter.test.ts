@@ -1,6 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 
-import { TeamAgentError } from '@/shared/contracts/teamAgent';
+import { TeamAgentError, type TeamAgent, type TeamChatView } from '@/shared/contracts/teamAgent';
 
 import { createEnterpriseTeamAdapter } from '../createEnterpriseTeamAdapter';
 
@@ -17,9 +17,26 @@ const mockRequest = jest.fn<
 jest.mock('../../enterpriseApi', () => ({ createEnterpriseRequest: () => mockRequest }));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
-async function fixture(runtimeKind: string, idempotentSubmit: boolean, messages: unknown[] = []) {
+async function fixture(
+  runtimeKind: string,
+  idempotentSubmit: boolean,
+  messages: unknown[] = [],
+  options: {
+    token?: () => Promise<string>;
+    refuse?: (token: string) => Promise<void>;
+    isCurrent?: () => boolean;
+    portraitId?: number | null;
+    employeeStatus?: TeamAgent['status'];
+    agentStatus?: TeamAgent['status'];
+    runtimeStopped?: boolean;
+    channel?: boolean;
+    pending?: TeamChatView['pending'];
+    run?: { requestId: string; state: 'running' };
+  } = {},
+) {
   let submits = 0;
   mockRequest.mockReset();
+  jest.mocked(expoFetch).mockReset();
   mockRequest.mockImplementation(async ({ path, method }) => {
     if (path === '/ai-employees')
       return {
@@ -28,41 +45,54 @@ async function fixture(runtimeKind: string, idempotentSubmit: boolean, messages:
             id: employeeId,
             name: 'Employee',
             runtimeKind,
-            status: 'ready',
-            runtimeStatus: 'running',
+            status: options.employeeStatus ?? 'ready',
+            runtimeStatus: options.runtimeStopped ? 'stopped' : 'running',
             agents: [
               {
                 id: agentId,
                 name: 'Agent',
                 description: '',
-                status: 'ready',
+                status: options.agentStatus ?? 'ready',
                 kind: 'main',
-                portraitId: null,
+                portraitId: options.portraitId ?? null,
               },
             ],
           },
         ],
       };
     if (path.endsWith('/sessions'))
-      return { data: { sessions: [{ id: sessionId, channel: false, canDelete: true }] } };
+      return {
+        data: { sessions: [{ id: sessionId, channel: options.channel ?? false, canDelete: true }] },
+      };
     if (path.endsWith('/inputs') && method === 'POST') {
       if (++submits === 1) throw new TeamAgentError('offline');
       return { data: { requestId: submission.requestId, state: 'running' } };
     }
     if (path.includes('/inputs/'))
       return { data: { requestId: submission.requestId, state: 'missing' } };
-    return { data: { messages, pending: [], run: null, canApprove: true, idempotentSubmit } };
+    return {
+      data: {
+        messages,
+        pending: options.pending ?? [],
+        run: options.run ?? null,
+        canApprove: true,
+        idempotentSubmit,
+      },
+    };
   });
   const adapter = createEnterpriseTeamAdapter({
-    getEnterpriseContext: () => ({
-      key: 'context',
-      profileId: 'profile',
-      address: 'https://example.com',
-      name: undefined,
-    }),
+    getEnterpriseContext: () =>
+      options.isCurrent?.() === false
+        ? null
+        : {
+            key: 'context',
+            profileId: 'profile',
+            address: 'https://example.com',
+            name: undefined,
+          },
     createEnterpriseSession: () => ({
-      getProductToken: async () => 'token',
-      refuseProductToken: async () => {},
+      getProductToken: options.token ?? (async () => 'token'),
+      refuseProductToken: options.refuse ?? (async () => {}),
       reportRejected: () => {},
     }),
     subscribe: () => () => {},
@@ -212,8 +242,183 @@ it('keeps the text history and input available alongside Astra attachments and a
   const view = await connection.readView(target, new AbortController().signal);
 
   expect(view.messages.map(({ parts }) => parts)).toEqual([
-    [{ id: 'question:0', type: 'text', text: 'Compare these files.', state: 'done' }],
-    [{ id: 'answer:0', type: 'text', text: 'The report is ready.', state: 'done' }],
+    [
+      { id: 'question:0', type: 'text', text: 'Compare these files.', state: 'done' },
+      { id: 'question:1', type: 'attachment-placeholder', kind: 'image' },
+      { id: 'question:2', type: 'attachment-placeholder', kind: 'file', name: 'reference.csv' },
+    ],
+    [
+      { id: 'answer:0', type: 'text', text: 'The report is ready.', state: 'done' },
+      { id: 'answer:1', type: 'attachment-placeholder', kind: 'artifact', name: 'report.csv' },
+    ],
   ]);
   expect(view.canSend).toBe(true);
+});
+
+it('ignores an unknown server part without losing adjacent text or changing its ids', async () => {
+  const connection = await fixture('astra', true, [
+    {
+      id: 'message',
+      role: 'assistant',
+      parts: [
+        { type: 'data-future', data: { secret: 'unused' } },
+        { type: 'text', text: 'Still readable' },
+      ],
+    },
+  ]);
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view.messages[0].parts).toEqual([
+    { id: 'message:1', type: 'text', text: 'Still readable', state: 'done' },
+  ]);
+});
+
+const pending = [
+  { id: 'pending', requestId: submission.requestId, kind: 'approval', text: 'Approve?' },
+] as const;
+it.each([
+  ['channel', { channel: true, pending }],
+  ['agent-not-ready', { agentStatus: 'preparing', channel: true }],
+  ['awaiting-response', { pending }],
+] as const)('reports %s as the reason an Astra session is read-only', async (reason, options) => {
+  const connection = await fixture('astra', true, [], options);
+  await expect(connection.readView(target, new AbortController().signal)).resolves.toMatchObject({
+    canSend: false,
+    readOnlyReason: reason,
+  });
+});
+
+it('keeps running and answerable approval states quiet', async () => {
+  const connection = await fixture('hermes', false, [], {
+    pending,
+    run: { requestId: submission.requestId, state: 'running' },
+  });
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view).toMatchObject({ canSend: false, canRespond: true, canStop: true });
+  expect(view.readOnlyReason).toBeUndefined();
+});
+
+it.each([
+  ['ready', {}],
+  ['failed', { employeeStatus: 'failed', runtimeStopped: true }],
+  ['failed', { agentStatus: 'failed' }],
+  ['stopped', { runtimeStopped: true }],
+  ['preparing', { agentStatus: 'preparing' }],
+] as const)('projects %s from employee, runtime and agent readiness', async (status, options) => {
+  const connection = await fixture('astra', true, [], options);
+  await expect(connection.listAgents(new AbortController().signal)).resolves.toEqual([
+    expect.objectContaining({ status, canCreateSession: status === 'ready' }),
+  ]);
+});
+
+function unauthorizedStream() {
+  const cancel = jest.fn(async () => {});
+  const response = { ok: false, status: 401, body: { cancel } };
+  jest
+    .mocked(expoFetch)
+    .mockResolvedValueOnce(response as unknown as Awaited<ReturnType<typeof expoFetch>>);
+  return cancel;
+}
+
+it('rotates the refused private token and retries SSE immediately with the new token', async () => {
+  let token = 'old';
+  const refuse = jest.fn(async () => {
+    token = 'rotated';
+  });
+  const connection = await fixture('astra', true, [], { token: async () => token, refuse });
+  const cancel = unauthorizedStream();
+  const view = { messages: [], pending: [], run: null, canApprove: false, idempotentSubmit: true };
+  const frame = new TextEncoder().encode(
+    `data: ${JSON.stringify({ type: 'snapshot', snapshot: view })}\n\n`,
+  );
+  jest.mocked(expoFetch).mockResolvedValueOnce({
+    ok: true,
+    headers: { get: () => 'text/event-stream' },
+    body: {
+      getReader: () => ({
+        read: async () => ({ done: false, value: frame }),
+        cancel: async () => {},
+      }),
+    },
+  } as unknown as Awaited<ReturnType<typeof expoFetch>>);
+  const snapshot = jest.fn();
+  await connection.watch(target, new AbortController().signal, snapshot);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledWith('old');
+  expect(jest.mocked(expoFetch).mock.calls.map(([, init]) => init?.headers)).toEqual([
+    { Authorization: 'Bearer old', Accept: 'text/event-stream' },
+    { Authorization: 'Bearer rotated', Accept: 'text/event-stream' },
+  ]);
+  expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ run: null, canSend: true }));
+});
+
+it('reports a second SSE 401 as signed-out and ends the retry', async () => {
+  const refuse = jest.fn(async () => {});
+  const connection = await fixture('astra', true, [], { refuse });
+  const first = unauthorizedStream();
+  const second = unauthorizedStream();
+  await expect(
+    connection.watch(target, new AbortController().signal, jest.fn()),
+  ).rejects.toMatchObject({
+    code: 'signed-out',
+    status: 401,
+  });
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledTimes(1);
+  expect(expoFetch).toHaveBeenCalledTimes(2);
+});
+
+it('does not reopen SSE after refusing a cloud SaaS token retires the login', async () => {
+  let current = true;
+  const refuse = jest.fn(async () => {
+    current = false;
+  });
+  const connection = await fixture('astra', true, [], { refuse, isCurrent: () => current });
+  const cancel = unauthorizedStream();
+  await expect(
+    connection.watch(target, new AbortController().signal, jest.fn()),
+  ).rejects.toMatchObject({
+    code: 'retired',
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledWith('token');
+  expect(expoFetch).toHaveBeenCalledTimes(1);
+});
+
+it('skips null portraits, deduplicates reads, and reloads only when portraitId changes', async () => {
+  const options = { portraitId: null as number | null };
+  const connection = await fixture('astra', true, [], options);
+  const { signal } = new AbortController();
+  const original = mockRequest.getMockImplementation()!;
+  const first = new TextEncoder().encode('RIFF0000WEBP1');
+  const second = new TextEncoder().encode('RIFF0000WEBP2');
+  const load = jest.fn(async () => ({ data: (options.portraitId === 1 ? first : second).buffer }));
+  mockRequest.mockImplementation((request) =>
+    request.path.endsWith('/portrait') ? load() : original(request),
+  );
+  await expect(connection.readPortrait(id, signal)).resolves.toBeUndefined();
+  expect(load).not.toHaveBeenCalled();
+
+  options.portraitId = 1;
+  await expect(connection.listAgents(signal)).resolves.toEqual([
+    expect.objectContaining({ portraitKey: '1' }),
+  ]);
+  const uri = `data:image/webp;base64,${btoa('RIFF0000WEBP1')}`;
+  await expect(
+    Promise.all([connection.readPortrait(id, signal), connection.readPortrait(id, signal)]),
+  ).resolves.toEqual([uri, uri]);
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBe(uri);
+  expect(load).toHaveBeenCalledTimes(1);
+
+  options.portraitId = 2;
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBe(
+    `data:image/webp;base64,${btoa('RIFF0000WEBP2')}`,
+  );
+  expect(load).toHaveBeenCalledTimes(2);
+  options.portraitId = null;
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBeUndefined();
+  expect(load).toHaveBeenCalledTimes(2);
 });

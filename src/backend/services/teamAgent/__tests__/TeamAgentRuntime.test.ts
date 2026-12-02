@@ -33,9 +33,11 @@ function fixture(view = idle) {
   );
   const connection = {
     context: { bindingId: 'enterprise', key: 'a' },
-    listAgents: async (): Promise<readonly TeamAgent[]> => [
-      { id: 'agent', name: 'Agent', canCreateSession: true },
-    ],
+    listAgents: jest.fn(
+      async (): Promise<readonly TeamAgent[]> => [
+        { id: 'agent', name: 'Agent', canCreateSession: true },
+      ],
+    ),
     listSessions: async () => [{ ...target, canDelete: true }],
     createSession: jest.fn(
       async (_id: string, _signal: AbortSignal): Promise<TeamSession> => ({
@@ -45,7 +47,9 @@ function fixture(view = idle) {
     ),
     deleteSession: jest.fn(async (_target: TeamSessionRef, _signal: AbortSignal) => {}),
     readDetail: async () => ({ skills: [], mcp: [] }),
-    readPortrait: async () => undefined,
+    readPortrait: jest.fn(
+      async (_id: string, _signal: AbortSignal): Promise<string | undefined> => undefined,
+    ),
     readView: jest.fn(async () => view),
     watch: jest.fn(
       async (
@@ -87,6 +91,110 @@ function fixture(view = idle) {
     },
   };
 }
+
+it('warms and publishes portraits, and discards results for superseded portrait keys', async () => {
+  const { runtime, connection } = fixture();
+  const agent = { id: 'agent', name: 'Agent', canCreateSession: true };
+  const stale = Promise.withResolvers<string>();
+  connection.listAgents.mockResolvedValue([{ ...agent, portraitKey: '1' }]);
+  connection.readPortrait.mockReturnValueOnce(stale.promise).mockResolvedValue('new-portrait');
+
+  await runtime.refresh();
+  expect(connection.readPortrait).toHaveBeenCalledTimes(1);
+  const { signal } = new AbortController();
+  const oldRead = runtime.readPortrait(agent.id, signal);
+  connection.listAgents.mockResolvedValue([{ ...agent, portraitKey: '2' }]);
+  await runtime.refresh();
+  await expect(runtime.readPortrait(agent.id, signal)).resolves.toBe('new-portrait');
+  expect(runtime.getState().agents[0]).toMatchObject({
+    portraitKey: '2',
+    avatarUri: 'new-portrait',
+  });
+  stale.resolve('old-portrait');
+  await expect(oldRead).resolves.toBeUndefined();
+
+  await runtime.refresh();
+  expect(runtime.getState().agents[0].avatarUri).toBe('new-portrait');
+  expect(connection.readPortrait).toHaveBeenCalledTimes(2);
+  connection.listAgents.mockResolvedValue([{ ...agent, portraitKey: null }]);
+  await runtime.refresh();
+  await expect(runtime.readPortrait(agent.id, signal)).resolves.toBeUndefined();
+  expect(runtime.getState().agents[0].avatarUri).toBeUndefined();
+  expect(connection.readPortrait).toHaveBeenCalledTimes(2);
+  runtime.dispose();
+});
+
+it('retires pending portraits and never carries an avatar across sign-in generations', async () => {
+  const { runtime, connection, replace } = fixture();
+  const portrait = Promise.withResolvers<string>();
+  connection.listAgents.mockResolvedValue([
+    { id: 'agent', name: 'Agent', canCreateSession: true, portraitKey: '1' },
+  ]);
+  connection.readPortrait.mockReturnValueOnce(portrait.promise).mockResolvedValue('replacement');
+  await runtime.refresh();
+  const stale = runtime.readPortrait('agent', new AbortController().signal);
+  replace({ ...connection, context: { ...connection.context, key: 'b' } });
+  expect(connection.readPortrait.mock.calls[0][1].aborted).toBe(true);
+  await runtime.refresh();
+  portrait.resolve('retired');
+  await expect(stale).rejects.toMatchObject({ code: 'retired' });
+  expect(runtime.getState()).toMatchObject({
+    context: { key: 'b' },
+    agents: [{ avatarUri: 'replacement' }],
+  });
+  runtime.dispose();
+});
+
+it('observes only in-memory session statuses and notifies only the changed target', async () => {
+  const { runtime, connection } = fixture();
+  const values: ReturnType<typeof runtime.getSessionStatus>[] = [];
+  const other = jest.fn();
+  const unsubscribe = runtime.subscribeSessionStatus(target, () =>
+    values.push(runtime.getSessionStatus(target)),
+  );
+  runtime.subscribeSessionStatus({ ...target, sessionId: 'other' }, other);
+  expect(runtime.getSessionStatus(target)).toBeUndefined();
+  expect(connection.readView).not.toHaveBeenCalled();
+  expect(connection.watch).not.toHaveBeenCalled();
+
+  const conversation = runtime.observe(target);
+  const running: TeamChatView = { ...idle, run: { id: 'run', state: 'running' } };
+  const pending = { id: 'pending', requestId: 'run', text: 'Reply', kind: 'approval' as const };
+  for (const view of [
+    running,
+    running,
+    { ...running, pending: [pending] },
+    { ...running, pending: [{ ...pending, kind: 'clarify' as const }] },
+    { ...running, run: { id: 'run', state: 'failed' as const } },
+  ]) {
+    connection.readView.mockResolvedValueOnce(view);
+    await conversation.refresh();
+  }
+  conversation.dispose();
+  expect(values).toEqual(['running', 'awaiting-approval', 'awaiting-input', 'failed', undefined]);
+  expect(other).not.toHaveBeenCalled();
+  expect(connection.watch).not.toHaveBeenCalled();
+  unsubscribe();
+  runtime.dispose();
+});
+
+it.each(['delete', 'replace', 'dispose'] as const)(
+  'clears observed status on %s',
+  async (action) => {
+    const { runtime, replace } = fixture({ ...idle, run: { id: 'run', state: 'running' } });
+    const conversation = runtime.observe(target);
+    await conversation.refresh();
+    const listener = jest.fn(() => expect(runtime.getSessionStatus(target)).toBeUndefined());
+    runtime.subscribeSessionStatus(target, listener);
+    if (action === 'delete') await runtime.deleteSession(target);
+    else if (action === 'replace') replace(null);
+    else runtime.dispose();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(conversation.getState().phase).toBe('retired');
+    conversation.dispose();
+    runtime.dispose();
+  },
+);
 
 it('retires old content and discards a late snapshot on account replacement', async () => {
   const { runtime, connection, replace } = fixture();
@@ -217,8 +325,8 @@ it('does not restore an old account draft from a departing page cleanup', () => 
 it('clears a withdrawn Agent transcript and its drafts, including unobserved sessions', async () => {
   const { runtime, connection } = fixture();
   const other = { id: 'other', name: 'Other', canCreateSession: true };
-  const listAgents = connection.listAgents;
-  connection.listAgents = async () => [...(await listAgents()), other];
+  const agents = await connection.listAgents();
+  connection.listAgents.mockResolvedValueOnce([...agents, other]);
   await runtime.refresh();
   const conversation = runtime.observe(target);
   await conversation.refresh();
@@ -232,7 +340,7 @@ it('clears a withdrawn Agent transcript and its drafts, including unobserved ses
     teamDraftKey('a', { ...target, agentId: other.id }),
   ];
   for (const key of [...withdrawn, ...retained]) runtime.writeDraft(key, 'draft');
-  connection.listAgents = async () => [other];
+  connection.listAgents.mockResolvedValueOnce([other]);
   await runtime.refresh();
   expect(conversation.getState()).toMatchObject({
     phase: 'error',
@@ -357,9 +465,7 @@ it('withdraws cached content and drafts when the directory explicitly denies acc
   await conversation.refresh();
   const key = teamDraftKey('a', target);
   runtime.writeDraft(key, 'private draft');
-  connection.listAgents = async () => {
-    throw new TeamAgentError('not-visible', 403);
-  };
+  connection.listAgents.mockRejectedValueOnce(new TeamAgentError('not-visible', 403));
   await expect(runtime.refresh()).rejects.toMatchObject({ code: 'not-visible' });
   expect(runtime.getState().agents).toEqual([]);
   expect(conversation.getState()).toMatchObject({ phase: 'error', view: null });

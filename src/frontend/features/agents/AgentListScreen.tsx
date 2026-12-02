@@ -29,7 +29,7 @@ import {
   type ViewProps,
 } from 'react-native';
 
-import { useTeamAgentState } from '@/frontend/appShell/conversation/team';
+import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { chatRouteParams, teamChatHref, useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
@@ -85,11 +85,17 @@ function AgentListScreenBody() {
   const { alert } = useAlert();
   const { toast } = useToast();
   const scroll = useSortableScrollController<LegendListRef>();
-  const { state: teamState } = useTeamAgentState();
+  const { module: teamModule, state: teamState } = useTeamAgentState();
+  useTeamDirectorySync(teamModule, teamState.context?.key);
   const { openTeam, source: chatSource } = useChatSource();
   const shellActions = useOptionalNavigationShellActions();
-  const hasTeam = Boolean(teamState.context);
   const [selectedTab, setSelectedTab] = useState<'local' | 'team'>('local');
+  const hasTeam =
+    Boolean(teamState.context) &&
+    (teamState.agents.length > 0 ||
+      (selectedTab === 'team' &&
+        teamState.phase === 'error' &&
+        teamState.failure !== 'not-visible'));
   const activeTab = hasTeam ? selectedTab : 'local';
   const { agents, error, isLoading, refetch } = useAgentsApi();
   const { deleteAgents } = useAgentMutations();

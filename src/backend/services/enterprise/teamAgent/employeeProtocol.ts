@@ -41,6 +41,9 @@ const tool = {
   toolName: z.string(),
   input: z.unknown(),
 };
+const unnamedParts = ['step-start', 'data-image'] as const;
+const namedParts = ['data-file', 'data-artifact'] as const;
+const knownParts = new Set(['text', 'reasoning', 'dynamic-tool', ...unnamedParts, ...namedParts]);
 export const chatViewSchema = z.object({
   messages: z.array(
     z.object({
@@ -68,11 +71,18 @@ export const chatViewSchema = z.object({
             text: z.string(),
             state: z.enum(['streaming', 'done']).optional(),
           }),
-          // Keep supported content readable when a snapshot also contains unrendered parts.
-          z.object({ type: z.enum(['step-start', 'data-image', 'data-file', 'data-artifact']) }),
+          z.object({ type: z.enum(unnamedParts) }),
+          z.object({
+            type: z.enum(namedParts),
+            data: z.object({ name: z.string().optional() }).optional(),
+          }),
           z.object({ ...tool, state: z.literal('input-available') }),
           z.object({ ...tool, state: z.literal('output-available'), output: z.unknown() }),
           z.object({ ...tool, state: z.literal('output-error'), errorText: z.string() }),
+          z
+            .object({ type: z.string() })
+            .refine(({ type }) => !knownParts.has(type))
+            .transform(() => null),
         ]),
       ),
     }),
@@ -140,6 +150,7 @@ export function employeeView(
     const tools: TeamMessage['tools'][number][] = [];
     const parts: TeamMessage['parts'][number][] = [];
     for (const [index, part] of message.parts.entries()) {
+      if (!part) continue;
       if (part.type === 'text' || part.type === 'reasoning') {
         parts.push({
           id: `${message.id}:${index}`,
@@ -173,6 +184,15 @@ export function employeeView(
               ? { output: toolText(part.errorText) }
               : {}),
         });
+      } else if (part.type === 'data-image') {
+        parts.push({ id: `${message.id}:${index}`, type: 'attachment-placeholder', kind: 'image' });
+      } else if (part.type === 'data-file' || part.type === 'data-artifact') {
+        parts.push({
+          id: `${message.id}:${index}`,
+          type: 'attachment-placeholder',
+          kind: part.type === 'data-file' ? 'file' : 'artifact',
+          ...(part.data?.name ? { name: part.data.name } : {}),
+        });
       }
     }
     const timing = message.timing;
@@ -202,17 +222,29 @@ export function employeeView(
     };
   });
   const ready = isReady(employee, agentId);
+  const canSend =
+    ready &&
+    (session.channel === false ||
+      (employee.runtimeKind === 'hermes' && session.channel === undefined)) &&
+    view.pending.length === 0 &&
+    (!view.run || ['done', 'cancelled', 'failed'].includes(view.run.state));
+  const canRespond = ready && employee.runtimeKind === 'hermes' && view.canApprove;
+  const readOnlyReason = canSend
+    ? undefined
+    : !ready
+      ? 'agent-not-ready'
+      : session.channel === true
+        ? 'channel'
+        : view.pending.length > 0 && !canRespond
+          ? 'awaiting-response'
+          : undefined;
   return {
     messages,
     run: view.run ? { id: view.run.requestId, state: view.run.state } : null,
     pending: view.pending,
-    canSend:
-      ready &&
-      (session.channel === false ||
-        (employee.runtimeKind === 'hermes' && session.channel === undefined)) &&
-      view.pending.length === 0 &&
-      (!view.run || ['done', 'cancelled', 'failed'].includes(view.run.state)),
+    canSend,
     canStop: ready && view.run?.state === 'running',
-    canRespond: ready && employee.runtimeKind === 'hermes' && view.canApprove,
+    canRespond,
+    ...(readOnlyReason ? { readOnlyReason } : {}),
   };
 }

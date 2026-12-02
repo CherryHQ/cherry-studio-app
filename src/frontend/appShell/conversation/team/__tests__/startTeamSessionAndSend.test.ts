@@ -57,6 +57,8 @@ function createFakeModule({
     }),
     subscribe: () => () => {},
     subscribeSessions: () => () => {},
+    getSessionStatus: () => undefined,
+    subscribeSessionStatus: () => () => {},
     refresh: jest.fn(async () => {}),
     listSessions: jest.fn(async () => []),
     createSession: jest.fn(createSession),

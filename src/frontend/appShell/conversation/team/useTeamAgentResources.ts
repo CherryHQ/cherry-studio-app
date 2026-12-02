@@ -19,7 +19,7 @@ export function useTeamDirectorySync(
   contextKey: string | undefined,
 ): void {
   useEffect(() => {
-    void module.refresh().catch(() => {});
+    if (contextKey !== undefined) void module.refresh().catch(() => {});
   }, [module, contextKey]);
 }
 
@@ -27,20 +27,23 @@ export function useTeamDirectorySync(
 export function useTeamAgentPortrait(
   module: TeamAgentModule,
   agentId: string | undefined,
+  portraitKey?: string | null,
+  existingUri?: string,
 ): string | undefined {
-  const [portraitResult, setPortraitResult] = useState<{ id: string; uri?: string }>();
+  const [portraitResult, setPortraitResult] = useState<{ key: string; uri?: string }>();
+  const requestKey = JSON.stringify([agentId, portraitKey === undefined ? false : portraitKey]);
   useEffect(() => {
+    if (!agentId || portraitKey === null || existingUri) return;
     const controller = new AbortController();
-    if (agentId)
-      void module
-        .readPortrait(agentId, controller.signal)
-        .then((value) => {
-          if (!controller.signal.aborted) setPortraitResult({ id: agentId, uri: value });
-        })
-        .catch(() => {});
+    void module
+      .readPortrait(agentId, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setPortraitResult({ key: requestKey, uri: value });
+      })
+      .catch(() => {});
     return () => controller.abort();
-  }, [module, agentId]);
-  return agentId && portraitResult?.id === agentId ? portraitResult.uri : undefined;
+  }, [module, agentId, portraitKey, existingUri, requestKey]);
+  return existingUri ?? (portraitResult?.key === requestKey ? portraitResult.uri : undefined);
 }
 
 /** Loads readonly Team Agent model, skill, and MCP details with retry support. */

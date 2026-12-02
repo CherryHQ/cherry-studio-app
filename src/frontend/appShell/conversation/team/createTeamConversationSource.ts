@@ -1,4 +1,4 @@
-import type { TeamAgentModule, TeamSession } from '@/shared/contracts/teamAgent';
+import type { TeamAgentModule, TeamSession, TeamSessionRef } from '@/shared/contracts/teamAgent';
 
 import type {
   AgentRef,
@@ -12,7 +12,7 @@ import {
   createConversationState,
   ConversationReadError,
 } from '../conversationState';
-import { teamSessionId } from './teamReferences';
+import { teamSessionId, teamSessionRef } from './teamReferences';
 
 export function createTeamConversationSource(
   bindingId: string,
@@ -37,7 +37,17 @@ export function createTeamConversationSource(
     return { state: 'enabled' };
   };
   const state = createConversationState({ availability: availability() });
-  const unstate = module.subscribe(() => state.set({ availability: availability() }));
+  const unstate = module.subscribe(() => {
+    const previous = state.getSnapshot().availability;
+    const next = availability();
+    if (
+      next.state !== previous.state ||
+      (next.state === 'disabled' &&
+        previous.state === 'disabled' &&
+        next.reason !== previous.reason)
+    )
+      state.set({ availability: next });
+  });
   const read = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
     if (!current()) throw new ConversationReadError({ code: 'retired', retry: 'none' });
     signal.throwIfAborted();
@@ -66,10 +76,15 @@ export function createTeamConversationSource(
     catalog: {
       cacheScope: scope,
       subscribe: (listener) => {
-        let previous = module.getState();
+        // The overlay observes portraits directly. Image completions must not refetch the catalog.
+        const directoryContent = () =>
+          JSON.stringify(module.getState().agents, (key, value) =>
+            key === 'avatarUri' ? undefined : value,
+          );
+        let previous = directoryContent();
         const unsubscribeDirectory = module.subscribe(() => {
-          const next = module.getState();
-          const changed = JSON.stringify(next.agents) !== JSON.stringify(previous.agents);
+          const next = directoryContent();
+          const changed = next !== previous;
           previous = next;
           if (changed) {
             listener('agents');
@@ -84,13 +99,14 @@ export function createTeamConversationSource(
       },
       listAgents: (_cursor, signal) =>
         read(signal, async () => {
-          if (module.getState().phase !== 'ready') await module.refresh();
+          await module.refresh();
           return {
             items: module.getState().agents.map((agent) => ({
               id: agent.id,
               ref: refs.issue<AgentRef>('agent', agent.id),
               source: ref,
               name: agent.name,
+              ...(agent.avatarUri ? { avatarUri: agent.avatarUri } : {}),
               ...(agent.groupName && agent.groupName !== agent.name
                 ? { groupName: agent.groupName }
                 : {}),
@@ -120,27 +136,39 @@ export function createTeamConversationSource(
           };
         }),
       previewSession: (address) => {
+        let target: TeamSessionRef;
+        try {
+          target = teamSessionRef(address.sessionId);
+        } catch {
+          return {};
+        }
         const session = sessions.get(address.sessionId);
-        return session?.canDelete
-          ? {
-              remove: {
-                availability: { state: 'enabled' },
-                execute: async () => {
-                  if (!current())
-                    return { state: 'rejected', failure: { code: 'retired', retry: 'none' } };
-                  try {
-                    await module.deleteSession(session);
-                    return { state: 'applied', value: undefined };
-                  } catch {
-                    return {
-                      state: 'rejected',
-                      failure: { code: 'target-unavailable', retry: 'read-again' },
-                    };
-                  }
+        return {
+          status: {
+            getSnapshot: () => (current() ? module.getSessionStatus(target) : undefined),
+            subscribe: (listener) => module.subscribeSessionStatus(target, listener),
+          },
+          ...(session?.canDelete
+            ? {
+                remove: {
+                  availability: { state: 'enabled' },
+                  execute: async () => {
+                    if (!current())
+                      return { state: 'rejected', failure: { code: 'retired', retry: 'none' } };
+                    try {
+                      await module.deleteSession(session);
+                      return { state: 'applied', value: undefined };
+                    } catch {
+                      return {
+                        state: 'rejected',
+                        failure: { code: 'target-unavailable', retry: 'read-again' },
+                      };
+                    }
+                  },
                 },
-              },
-            }
-          : {};
+              }
+            : {}),
+        };
       },
     },
     dispose() {
