@@ -1921,7 +1921,7 @@ packages:
       zod: ^4.3.4
 
   '@cherrystudio/remote-transport@file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz':
-    resolution: {integrity: sha512-B6MT7d+crKGCrw2dI9viEU4aijCn2G5djqYsVq4q4GCS3J4HbteAx5oBMZEEZjO3LoJHsnoXFFJQYQOECApntQ==, tarball: file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz}
+    resolution: {integrity: sha512-MRqDhCLkSwcSBlmQQ8sIBQTY/gW005CBGeWbZLMiC7Ah1+hmxhqXsgxgngqSY85I7+RmOZiVtBr/ViUHCgE5CQ==, tarball: file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz}
     version: 0.2.9
 
   '@cherrystudio/web-search@0.9.0':

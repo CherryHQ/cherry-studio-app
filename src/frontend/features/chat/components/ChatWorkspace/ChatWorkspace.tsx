@@ -20,8 +20,6 @@ import { useMessageCitationSources } from '../../hooks/useMessageCitationSources
 import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
-import { ConversationApprovals } from '../ConversationApprovals';
-import { ConversationQuestionSheet } from '../ConversationQuestionSheet';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatComposerClearance } from './components/ChatComposerClearance';
@@ -398,12 +396,6 @@ export function ChatWorkspace({
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
-      {sessionId ? (
-        <>
-          <ConversationApprovals snapshot={live} />
-          <ConversationQuestionSheet snapshot={live} />
-        </>
-      ) : null}
     </View>
   );
 }

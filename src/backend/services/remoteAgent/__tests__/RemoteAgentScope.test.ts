@@ -1,4 +1,5 @@
-import type { AgentProjection } from '@cherrystudio/remote-protocol/agent';
+import type { AgentProjection, InteractionForm } from '@cherrystudio/remote-protocol/agent';
+import { fromByteArray } from 'base64-js';
 
 import { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
 import type { DesktopDomainLease, DesktopLeaseState } from '@/backend/services/desktopConnections';
@@ -1287,6 +1288,136 @@ it('reads the complete Codex approval arguments separately from its summary', as
   test.source.dispose();
   await test.source.drain();
 });
+
+it.each(['inline', 'content-ref'] as const)(
+  'reads a %s form before checking the legacy input hash and submits its bound action',
+  async (storage) => {
+    const test = backgroundFixture();
+    const form: InteractionForm = {
+      version: 1,
+      formType: 'config-preview',
+      title: 'Choose settings',
+      blocks: [{ kind: 'text', text: storage === 'inline' ? '配置' : '配置'.repeat(12_000) }],
+      actions: [
+        {
+          id: 'allow-session',
+          label: 'Allow for this session',
+          tone: 'primary',
+          submitMode: 'always',
+        },
+      ],
+    };
+    const input = { text: '{"configPreview":"legacy preview"}' };
+    const bytes = new TextEncoder().encode(JSON.stringify(form));
+    const ref = {
+      contentId: 'form-content',
+      revision: '3',
+      byteLength: String(bytes.length),
+      mediaType: 'application/json',
+      sha256: integrity.sha256(bytes),
+    };
+    const interaction = {
+      interactionId: 'config-preview',
+      executionId: 'e',
+      toolCallId: 'call',
+      revision: '1',
+      status: 'pending' as const,
+      summary: 'Configure',
+      kind: 'decision' as const,
+      toolName: 'desktop_configure',
+      hasForm: true,
+      inputDigest: integrity.sha256(new TextEncoder().encode('configPreview affects the digest')),
+    };
+    test.projection.interactions[interaction.interactionId] = interaction;
+    test.projection.executions.e = {
+      executionId: 'e',
+      status: 'awaiting-approval',
+      durable: false,
+    };
+    const request = test.request.getMockImplementation()!;
+    let corrupt = storage === 'content-ref';
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.interactions.get') {
+        return {
+          interaction: { ...interaction, input, form: storage === 'inline' ? form : { ref } },
+        };
+      }
+      if (method === 'agent.content.read') {
+        const offset = Number(params.offset);
+        const chunk = bytes.slice(offset, offset + Math.min(params.maxBytes, 12_001));
+        const nextOffset = offset + chunk.length;
+        if (corrupt && offset === 0) chunk[0] ^= 1;
+        return {
+          contentId: ref.contentId,
+          revision: ref.revision,
+          offset: params.offset,
+          nextOffset: String(nextOffset),
+          dataBase64: fromByteArray(chunk),
+          eof: nextOffset === bytes.length,
+          sha256: ref.sha256,
+        };
+      }
+      if (method === 'agent.interactions.respond') {
+        return {
+          commandId: params.commandId,
+          method,
+          status: 'applied',
+          admittedAt: '2026-09-22T00:00:00.000Z',
+        };
+      }
+      return request(method, params);
+    });
+    let snapshot: RemoteSessionSnapshot | undefined;
+    test.source.observe('s', (value) => {
+      snapshot = value;
+    });
+    await settle();
+    const approval = snapshot!.interactions[0];
+    expect(approval).toMatchObject({ toolName: interaction.toolName, hasForm: true });
+    expect(test.turn.setInteraction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'approval' }),
+    );
+
+    const read = () => test.source.readResource(approval.input, new AbortController().signal);
+    if (storage === 'content-ref') {
+      await expect(read()).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
+      corrupt = false;
+    }
+    await expect(read()).resolves.toEqual({ kind: 'interaction-form', form });
+    const reads = test.request.mock.calls.filter(([method]) => method === 'agent.content.read');
+    if (storage === 'inline') expect(reads).toHaveLength(0);
+    else {
+      expect(reads.length).toBeGreaterThan(2);
+      expect(reads[1]?.[1]).toMatchObject({
+        contentId: ref.contentId,
+        revision: ref.revision,
+        offset: '12001',
+      });
+    }
+    const response = {
+      kind: 'submit' as const,
+      actionId: form.actions[0].id,
+      values: { reason: '只用于这次会话', choice: { selected: ['config'], text: 'keep defaults' } },
+    };
+    await expect(test.source.respond(approval.respondTarget!, response)).resolves.toMatchObject({
+      status: 'applied',
+    });
+    expect(test.request).toHaveBeenCalledWith(
+      'agent.interactions.respond',
+      expect.objectContaining({
+        expectedExecutionId: 'e',
+        expectedRevision: '1',
+        inputDigest: interaction.inputDigest,
+        response,
+      }),
+      expect.anything(),
+    );
+    interaction.revision = '2';
+    await expect(read()).rejects.toMatchObject({ code: 'REVISION_EXPIRED' });
+    test.source.dispose();
+    await test.source.drain();
+  },
+);
 
 it('materializes a question only from its bound input revision and preserves the response target', async () => {
   const test = backgroundFixture();

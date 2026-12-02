@@ -7,7 +7,11 @@ import type {
   JsonValue,
 } from '@/shared/contracts/agent';
 import type { ExecutionFailure } from '@/shared/contracts/aiFailure';
-import type { InteractionResponse, InteractionQuestion } from '@/shared/contracts/interaction';
+import type {
+  InteractionForm,
+  InteractionResponse,
+  InteractionQuestion,
+} from '@/shared/contracts/interaction';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -100,6 +104,7 @@ export type ConversationExecution = {
   cancel?: ConversationAction<void, void>;
 };
 export type ResourceValue =
+  | { kind: 'interaction-form'; form: InteractionForm }
   | { kind: 'user-question'; question: AgentUserQuestions }
   | { kind: 'question'; questions: readonly InteractionQuestion[] }
   | { kind: 'text'; text: string; complete: true }
@@ -118,8 +123,9 @@ export type ConversationInteraction = {
   id: string;
   kind: 'decision' | 'question';
   title: string;
-  /** Known local tool identity for translated titles and operation-specific approval content. */
+  /** Known tool identity for translated titles and operation-specific approval content. */
   toolName?: string;
+  hasForm?: boolean;
   state: 'pending' | 'approved' | 'denied' | 'expired';
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };

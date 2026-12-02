@@ -37,16 +37,18 @@ export async function preferP2p(
   const stun = process.env.EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN ?? p2pStun;
   const budget = Math.min(p2pBudgetMs, roundRemainingMs - 1000);
   if (budget <= 0 || !/^stuns?:[^/\s]+$/.test(stun)) return relay;
-  const parent = new AbortController();
-  void relay.done.then(() => parent.abort());
-  const deadline = AbortSignal.any([signal, parent.signal, AbortSignal.timeout(budget)]);
+  const attempt = new AbortController();
+  const timeout = setTimeout(() => attempt.abort(new Error('P2P negotiation timed out')), budget);
+  void relay.done.then(() => attempt.abort());
+  const deadline = AbortSignal.any([signal, attempt.signal]);
   let peer: P2pPeer | undefined;
   let candidate: DesktopSession | undefined;
   let committing = false;
   let committed = false;
   try {
-    const { RTCPeerConnection } = await raceAbort(import('react-native-webrtc'), deadline);
     deadline.throwIfAborted();
+    const { RTCPeerConnection } =
+      require('react-native-webrtc') as typeof import('react-native-webrtc');
     peer = new RTCPeerConnection({ iceServers: [{ urls: stun }] }) as unknown as P2pPeer;
     const negotiation = new P2pNegotiation(peer);
     const opening = openP2pDataChannel(
@@ -56,7 +58,7 @@ export async function preferP2p(
       'outbound',
       deadline,
     );
-    void opening.catch(() => {});
+    void opening.catch((error: unknown) => attempt.abort(error));
     const offer = await raceAbort(peer.createOffer(), deadline);
     const sdp = await raceAbort(negotiation.describe(offer), deadline);
     const answer = await relay.request('p2p.offer', { sdp }, deadline);
@@ -107,6 +109,7 @@ export async function preferP2p(
     }
     return relay;
   } finally {
+    clearTimeout(timeout);
     if (!committed) {
       candidate?.close();
       if (!candidate) peer?.close();

@@ -1,7 +1,7 @@
 import {
   agentMethods,
   questionInputSchema,
-  interactionResponseSchema,
+  interactionFormSchema,
   type AgentMethod,
   type AgentParams,
   type AgentResult,
@@ -1010,6 +1010,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
       );
       if (interaction.revision !== value.revision || interaction.inputDigest !== value.inputDigest)
         throw new RemoteAgentError('REVISION_EXPIRED');
+      const { form } = interaction;
+      if (form) {
+        const definition =
+          'version' in form
+            ? form
+            : JSON.parse(decodeContent(await this.content(sessionId, form.ref, signal)));
+        return { kind: 'interaction-form', form: interactionFormSchema.parse(definition) };
+      }
       const text =
         'text' in interaction.input
           ? interaction.input.text
@@ -1211,9 +1219,10 @@ export class RemoteAgentScope implements RemoteAgentSource {
     observation: Observation,
     pending: RemoteSessionSnapshot['interactions'][number] | undefined,
   ): void {
-    const key = pending?.respondTarget
-      ? JSON.stringify([observation.executionId, pending.id, pending.input])
-      : undefined;
+    const key =
+      pending?.respondTarget && !pending.hasForm
+        ? JSON.stringify([observation.executionId, pending.id, pending.input])
+        : undefined;
     if (key === observation.backgroundInteractionKey) return;
     observation.backgroundInteractionKey = key;
     observation.reply?.setInteraction(undefined);
@@ -1586,15 +1595,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     );
   }
   respond(target: string, input: Parameters<RemoteAgentSource['respond']>[1]) {
-    const response = interactionResponseSchema.parse(input);
-    return this.track(
-      this.actions.create('respond', 'agent.interactions.respond', {
-        ...this.target(target, 'respond'),
-        ...(response.kind === 'approve' || (response.kind === 'deny' && !response.reason)
-          ? { decision: response.kind }
-          : { response }),
-      }),
-    );
+    return this.track(this.actions.respond(this.target(target, 'respond'), input));
   }
   discard(id: string) {
     this.assertActive();
