@@ -95,6 +95,9 @@ jest.mock('@/frontend/appShell/layout', () => ({
   useFoldRegionLayout: () => (mockFold ? { fold: mockFold } : null),
   useWindowClass: () => mockWindowClass,
 }));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFirstUseAdmission: () => 'admitted' as const,
+}));
 jest.mock('@/frontend/data/hooks/usePreference', () => ({
   usePreference: () => [
     mockPinnedPreference,
