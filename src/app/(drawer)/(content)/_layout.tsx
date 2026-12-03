@@ -45,7 +45,7 @@ export default function SidebarDrawer() {
   const canDock = useCanDockSidebar();
   const { theme } = useUniwind();
   const { column } = useSidebarColumn();
-  const { pinnedTabs, shellMode } = useNavigationShell();
+  const { isDockVisible, isVerticalRailVisible, pinnedTabs, shellMode } = useNavigationShell();
   const { dragState } = useNavigationShellInteraction();
   const [backgroundColor, sidebarColor, sidebarBorderColor, overlayColor] = useThemeColor([
     'background',
@@ -63,6 +63,7 @@ export default function SidebarDrawer() {
     shellMode !== 'wide-rail' &&
     column.kind === 'overlay' &&
     resolveCompactLeadingAction(pathname, pinnedTabs) === 'drawer' &&
+    (isDockVisible || isVerticalRailVisible) &&
     !dragState;
 
   return (
