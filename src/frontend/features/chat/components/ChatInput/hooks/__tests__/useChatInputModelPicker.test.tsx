@@ -63,6 +63,19 @@ describe('useChatInputModelPicker', () => {
     expect(snapshot().replyModels).toHaveLength(MAX_PARALLEL_ANSWERS);
   });
 
+  test('discards an open picker and its partial selection when the composer changes', () => {
+    const { snapshot, update, unmount } = renderPicker(null);
+    act(() => snapshot().open());
+    act(() => snapshot().multiSelect.onEnabledChange(true));
+    update(0);
+    expect(snapshot().isOpen).toBe(true);
+    expect(snapshot().multiSelect.selectedModelIds).toEqual([agentModel]);
+    update(1);
+    expect(snapshot().isOpen).toBe(false);
+    expect(snapshot().multiSelect.selectedModelIds).toEqual([]);
+    unmount();
+  });
+
   test('starts multi-select empty when the Agent model generates images', () => {
     // The text-only list could neither show nor clear a preselected image model.
     const { snapshot } = renderPicker(null, false);
@@ -78,7 +91,7 @@ function renderPicker(
 ) {
   const selectModel = jest.fn();
   let latest: Snapshot | undefined;
-  function Harness() {
+  function Harness({ sessionKey }: { sessionKey: number }) {
     const [replyModels, setReplyModels] = useState(initialReplyModels);
     latest = {
       ...useChatInputModelPicker({
@@ -86,6 +99,7 @@ function renderPicker(
         agentModelAnswersInParallel,
         replyModels,
         selectedModelId: agentModel,
+        sessionKey,
         selectModel,
         setReplyModels,
       }),
@@ -93,10 +107,18 @@ function renderPicker(
     };
     return null;
   }
+  let renderer!: ReturnType<typeof create>;
   act(() => {
-    create(<Harness />);
+    renderer = create(<Harness sessionKey={0} />);
   });
-  return { selectModel, snapshot: () => latest! };
+  const update = (sessionKey: number) =>
+    act(() => renderer.update(<Harness sessionKey={sessionKey} />));
+  return {
+    selectModel,
+    snapshot: () => latest!,
+    update,
+    unmount: () => act(() => renderer.unmount()),
+  };
 }
 
 function item(modelId: UniqueModelId) {

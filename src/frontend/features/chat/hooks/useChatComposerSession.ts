@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useReducer, useState } from 'react';
 
 import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 
@@ -17,26 +17,30 @@ export function useChatComposerSession(
   target: ChatTarget,
   draftHandoff: AgentChatDraftHandoff | undefined,
 ) {
-  const [sessionState, setSessionState] = useState<ChatComposerSessionState>(() => ({
-    key: 0,
-    ...(target.composerHandoff ? { seedHandoff: target.composerHandoff } : {}),
-    target,
+  const [tracker] = useState<{ committed: ChatComposerSessionState }>(() => ({
+    committed: {
+      key: 0,
+      ...(target.composerHandoff ? { seedHandoff: target.composerHandoff } : {}),
+      target,
+    },
   }));
-  const nextSessionState = resolveChatComposerSessionState(sessionState, target, draftHandoff);
+  const [, bump] = useReducer((version: number) => version + 1, 0);
+  const composerSession = resolveChatComposerSessionState(tracker.committed, target, draftHandoff);
+  useLayoutEffect(() => {
+    tracker.committed = composerSession;
+  }, [tracker, composerSession]);
 
-  if (nextSessionState !== sessionState) {
-    setSessionState(nextSessionState);
-  }
+  const completeAppend = useCallback(
+    (token: string) => {
+      if (tracker.committed.pendingAppend !== token) return;
+      const { pendingAppend: _pendingAppend, ...completed } = tracker.committed;
+      tracker.committed = completed;
+      bump();
+    },
+    [tracker],
+  );
 
-  const completeAppend = useCallback((token: string) => {
-    setSessionState((current) => {
-      if (current.pendingAppend !== token) return current;
-      const { pendingAppend: _pendingAppend, ...rest } = current;
-      return rest;
-    });
-  }, []);
-
-  return { composerSession: nextSessionState, completeAppend };
+  return { composerSession, completeAppend };
 }
 
 function resolveChatComposerSessionState(

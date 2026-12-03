@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, Composer, Section, useToast } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -26,9 +26,12 @@ import {
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
   useComposerEvents,
+  useComposerHasSendableContent,
+  useComposerMeta,
   useComposerPresentationActions,
-  useComposerState,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
@@ -71,14 +74,20 @@ export function RemoteComposer({
   const { t } = useTranslation();
   const { toast } = useToast();
   const existing = draftId === undefined;
-  const { draft: text, attachments } = useComposerState();
+  const attachments = useComposerAttachments();
+  const hasContent = useComposerHasSendableContent();
   const files = useBackendModule('file');
   const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const { model: selectedModel, setModel } = modelSelection;
-  const [choosingModel, setChoosingModel] = useState(false);
-  const [choosingWorkspace, setChoosingWorkspace] = useState(false);
-  const [choosingExecution, setChoosingExecution] = useState(false);
+  const { sessionKey } = useComposerMeta();
+  const pickerScope = useMemo(() => ({ sessionKey }), [sessionKey]);
+  const [modelPicker, setModelPicker] = useState<typeof pickerScope>();
+  const [workspacePicker, setWorkspacePicker] = useState<typeof pickerScope>();
+  const [executionPicker, setExecutionPicker] = useState<typeof pickerScope>();
+  const choosingModel = modelPicker === pickerScope;
+  const choosingWorkspace = workspacePicker === pickerScope;
+  const choosingExecution = executionPicker === pickerScope;
   const canSelectModel = !existing && draft.state?.sessionModelSelection === true;
   useRemoteDraftPromotion(draft.state?.created, Boolean(session), onSessionCreated);
 
@@ -99,7 +108,7 @@ export function RemoteComposer({
     } catch {
       toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
     }
-    setChoosingModel(false);
+    setModelPicker(undefined);
   };
   const boundTarget = preparation?.draft?.draftTarget;
   const stagedModel = boundTarget?.model;
@@ -131,7 +140,7 @@ export function RemoteComposer({
         : (selectedModel?.name ?? agent?.modelName);
   const canChangeWorkspace = !existing && !starting && attachments.length === 0 && !boundTarget;
   if (choosingWorkspace && !canChangeWorkspace) {
-    setChoosingWorkspace(false);
+    setWorkspacePicker(undefined);
   }
   const showWorkspaceRow =
     !existing || snapshot.workspaceKind === 'system' || Boolean(snapshot.workspaceId);
@@ -189,15 +198,15 @@ export function RemoteComposer({
   const canStop = cancellations.some(
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
-  useRemoteDraftPersistence(draftKey, text);
   const stop = async (index: number) => {
-    setChoosingExecution(false);
+    setExecutionPicker(undefined);
     const result = await cancellations[index]?.cancel?.execute(undefined);
     if (result?.state === 'rejected' || result?.state === 'interrupted')
       toast.show({ label: t('chat.input.stopFailed'), variant: 'danger' });
   };
   return (
     <>
+      <RemoteDraftPersistence draftKey={draftKey} />
       <UndeliveredMessageRow
         message={undelivered}
         onEdit={async (input) => {
@@ -233,7 +242,7 @@ export function RemoteComposer({
           action?.availability.state === 'enabled' &&
           !upload &&
           uploadsReady &&
-          Boolean(text.trim() || attachments.length) &&
+          hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
@@ -248,7 +257,7 @@ export function RemoteComposer({
         }}
         onStop={() => {
           if (cancellations.length === 1) void stop(0);
-          else void runInputReplacement(() => setChoosingExecution(true));
+          else void runInputReplacement(() => setExecutionPicker(pickerScope));
         }}
         testID="chat-composer"
       >
@@ -295,7 +304,7 @@ export function RemoteComposer({
                 variant="ghost"
                 onPress={() =>
                   preparation.reviseModel
-                    ? void runInputReplacement(() => setChoosingModel(true))
+                    ? void runInputReplacement(() => setModelPicker(pickerScope))
                     : stageAttachments(attachments)
                 }
               >
@@ -351,7 +360,7 @@ export function RemoteComposer({
                       ) : undefined
                     }
                     label={modelName ?? undefined}
-                    onPress={() => setChoosingModel(true)}
+                    onPress={() => setModelPicker(pickerScope)}
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
@@ -363,7 +372,7 @@ export function RemoteComposer({
                   <Composer.Pill
                     accessibilityLabel={t('remoteAgent.workspace')}
                     disabled={!canChangeWorkspace}
-                    onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
+                    onPress={() => void runInputReplacement(() => setWorkspacePicker(pickerScope))}
                     icon={<FolderIcon className="size-5 text-foreground" />}
                     testID="composer-workspace-button"
                   >
@@ -387,17 +396,17 @@ export function RemoteComposer({
           defaultModelIdentity={agent.modelIdentity}
           defaultModelName={agent.modelName}
           selected={boundTarget ? stagedModel : selectedModel}
-          onClose={() => setChoosingModel(false)}
+          onClose={() => setModelPicker(undefined)}
           onSelect={selectModel}
         />
       ) : null}
       {choosingWorkspace && canChangeWorkspace ? (
         <RemoteWorkspaceSheet
           disabled={starting}
-          onClose={() => setChoosingWorkspace(false)}
+          onClose={() => setWorkspacePicker(undefined)}
           onSelect={(item) => {
             onSelectWorkspace(item);
-            setChoosingWorkspace(false);
+            setWorkspacePicker(undefined);
           }}
           open
           presentation="default"
@@ -408,7 +417,7 @@ export function RemoteComposer({
       {choosingExecution ? (
         <BottomSheet
           open
-          onClose={() => setChoosingExecution(false)}
+          onClose={() => setExecutionPicker(undefined)}
           title={t('chat.input.action.stopGenerating')}
           size="content"
         >
@@ -428,4 +437,14 @@ export function RemoteComposer({
       ) : null}
     </>
   );
+}
+
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function RemoteDraftPersistence({ draftKey }: { draftKey: string }) {
+  const text = useComposerDraftSelector(selectDraft);
+  useRemoteDraftPersistence(draftKey, text);
+  return null;
 }

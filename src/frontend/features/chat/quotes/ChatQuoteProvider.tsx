@@ -2,6 +2,7 @@ import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/co
 import {
   type PropsWithChildren,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -52,17 +53,22 @@ export function ChatQuoteProvider({
 }>) {
   const { t } = useTranslation();
   const { inputRef } = useComposerMeta();
-  const [quoteState] = useState(
-    () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
+  const [fallbackQuoteState] = useState(() =>
+    createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
   );
+  const quoteState = store ?? fallbackQuoteState;
+  const previewScope = useMemo(() => ({ quoteState }), [quoteState]);
   const update = quoteState.set;
   const getFields = useCallback(() => quoteState.get().fields, [quoteState]);
-  const [preview, setPreview] = useState<{
+  const [scopedPreview, setPreview] = useState<{
+    scope: typeof previewScope;
     anchor: InfoPopoverAnchor;
     text: string;
     caption: string;
   }>();
-  const { schedule: scheduleFocusFrame } = useNextFrame();
+  const preview = scopedPreview?.scope === previewScope ? scopedPreview : undefined;
+  const { schedule: scheduleFocusFrame, cancel: cancelFocusFrame } = useNextFrame();
+  useLayoutEffect(() => cancelFocusFrame, [cancelFocusFrame, quoteState]);
   useComposerEvents({ onDraftEdit: () => setPreview(undefined) });
   const clearQuote = useCallback(() => {
     if (!quoteState.get().isBusy) {
@@ -129,12 +135,13 @@ export function ChatQuoteProvider({
         .fields.quotes?.find((item) => item.id === url.slice('quote://'.length));
       if (quote)
         setPreview({
+          scope: previewScope,
           anchor,
           text: quote.text,
           caption: quoteState.get().fields.quoteAuthor?.name ?? t('chat.quote.assistant'),
         });
     },
-    [quoteState, t],
+    [previewScope, quoteState, t],
   );
   const actions = useMemo(
     () => ({ clearQuote, getFields, restoreQuote, capture, openQuote, previewQuote }),

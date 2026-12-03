@@ -5,6 +5,7 @@ import { SshError, type SshProfile, type SshReference } from '@/shared/data/type
 
 type Decision = 'restore' | 'forget' | 'cancel';
 type RestorePrompt = {
+  sessionId: string;
   profile: SshProfile;
   canForget: boolean;
   decide: (decision: Decision) => void;
@@ -41,7 +42,7 @@ export function useSshTargetRestore(sessionId: string | undefined, enabled: bool
 
         const { promise, resolve } = Promise.withResolvers<Decision>();
         const cancel = () => resolve('cancel');
-        const request = { profile, canForget: mentions.length === 0, decide: resolve };
+        const request = { sessionId, profile, canForget: mentions.length === 0, decide: resolve };
         signal.addEventListener('abort', cancel, { once: true });
         setPrompt(request);
         const decision = await promise;
@@ -55,5 +56,5 @@ export function useSshTargetRestore(sessionId: string | undefined, enabled: bool
     [enabled, sessionId, ssh],
   );
 
-  return { prepare, prompt };
+  return { prepare, prompt: enabled && prompt?.sessionId === sessionId ? prompt : undefined };
 }
