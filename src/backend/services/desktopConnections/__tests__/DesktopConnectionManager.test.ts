@@ -11,6 +11,7 @@ import { WebSocketOpeningError } from '../remoteErrors';
 import { openWebSocketStream } from '../remoteSocket';
 
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
+const mockDiscoverySetActive = jest.fn();
 
 jest.mock('@cherrystudio/remote-transport', () => ({}));
 jest.mock('../remoteSocket', () => ({ openWebSocketStream: jest.fn() }));
@@ -19,7 +20,9 @@ jest.mock('../DesktopDiscovery', () => ({
     constructor(receive: (event: DiscoveryEvent) => void) {
       mockDiscoveryReceive = receive;
     }
-    setActive() {}
+    setActive(active: boolean) {
+      mockDiscoverySetActive(active);
+    }
     browse() {
       return () => {};
     }
@@ -1045,5 +1048,17 @@ describe('DesktopConnectionManager ownership', () => {
     dial.resolve(channel as never);
     await rejected;
     expect(channel.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps discovery inactive during startup until a desktop connection has demand', async () => {
+    expect(mockDiscoverySetActive).not.toHaveBeenCalledWith(true);
+
+    const channel = session();
+    connect.mockResolvedValueOnce(channel as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    expect(mockDiscoverySetActive).toHaveBeenCalledWith(true);
+
+    lease.release();
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
   });
 });

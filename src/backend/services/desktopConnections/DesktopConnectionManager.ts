@@ -334,6 +334,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           if (!this.hasDemand(retained) && this.entries.get(id) === retained) {
             this.entries.delete(id);
             this.close(retained);
+            this.refreshDiscoveryActivity();
             this.publishConnections();
           }
         }, IDLE_GRACE_MS);
@@ -341,6 +342,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     };
     signal.addEventListener('abort', release, { once: true });
     if (signal.aborted) release();
+    this.refreshDiscoveryActivity();
     this.ensureConnected(id, retained);
     this.publishConnections();
     return {
@@ -886,7 +888,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private refreshDiscoveryActivity() {
     this.discovery.setActive(
       !this.stopped &&
-        (this.foreground || [...this.entries.values()].some((entry) => this.canConnect(entry))),
+        (this.temporaryDials.size > 0 ||
+          [...this.entries.values()].some(
+            (entry) => this.hasDemand(entry) && this.canConnect(entry),
+          )),
     );
   }
 

@@ -14,8 +14,13 @@ const mockStartNewChat = jest.fn();
 const mockCreateHandoff = jest.fn((_value: unknown) => 'blank-composer');
 let mockAgent: Agent | undefined;
 let mockAgentId: string | undefined;
+let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
+const mockUseConversationAgents = jest.fn(() => ({
+  items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
+  isLoading: false,
+}));
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({
@@ -64,10 +69,11 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 
 jest.mock('@/frontend/appShell/conversation', () => ({
   ConversationSourceBoundary: ({ children }: { children: React.ReactNode }) => children,
-  useConversationAgents: () => ({
-    items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
-    isLoading: false,
-  }),
+  useConversationAgents: () => mockUseConversationAgents(),
+}));
+
+jest.mock('@/frontend/data', () => ({
+  usePersistCache: () => [mockLastAgentId, jest.fn()] as const,
 }));
 
 jest.mock('@/frontend/hooks/agent', () => ({
@@ -154,6 +160,7 @@ describe('MainHeaderAgentLabel', () => {
     jest.clearAllMocks();
     mockAgent = makeAgent();
     mockAgentId = 'agent-1';
+    mockLastAgentId = null;
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
   });
@@ -240,6 +247,37 @@ describe('MainHeaderAgentLabel', () => {
     });
     const switchNodes = renderer!.root.findAllByProps({ testID: 'main-header-agent-switch' });
     expect(switchNodes).toHaveLength(0);
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
+  });
+
+  it('defers mounting LocalAgentPicker in wide-rail mode until the switch button is pressed', async () => {
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
+
+    await act(async () =>
+      renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),
+    );
+    expect(mockUseConversationAgents).toHaveBeenCalled();
+  });
+
+  it('falls back to cached last_agent_id while route params are still empty on cold start', async () => {
+    mockAgentId = undefined;
+    mockSessionId = undefined;
+    mockSessionAgentId = undefined;
+    mockLastAgentId = 'agent-1';
+
+    await act(async () => {
+      renderer = create(<Harness />);
+    });
+
+    const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
+    expect(label?.props.accessibilityLabel).toBe('Peanut');
   });
 
   it('selects from a remote catalog without local edit/create actions or a false missing-model label', async () => {

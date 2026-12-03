@@ -37,6 +37,7 @@ export function MainHeader({
   const shell = useOptionalNavigationShell();
   const showAgentSwitch = shell?.shellMode === 'wide-rail';
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerMounted, setPickerMounted] = useState(false);
   const [editingAgentId, setEditingAgentId] = useState<string>();
   return (
     <>
@@ -55,18 +56,21 @@ export function MainHeader({
           showAgentSwitch
             ? () => {
                 Keyboard.dismiss();
+                setPickerMounted(true);
                 setPickerOpen(true);
               }
             : undefined
         }
       />
-      <ConversationSourceBoundary source={{ kind: 'local' }} fallback={() => null}>
-        <LocalAgentPicker
-          currentAgentId={agent?.id}
-          open={pickerOpen}
-          onClose={() => setPickerOpen(false)}
-        />
-      </ConversationSourceBoundary>
+      {showAgentSwitch && pickerMounted ? (
+        <ConversationSourceBoundary source={{ kind: 'local' }} fallback={() => null}>
+          <LocalAgentPicker
+            currentAgentId={agent?.id}
+            open={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+          />
+        </ConversationSourceBoundary>
+      ) : null}
       {editingAgentId ? (
         <AgentEditor
           agentId={editingAgentId}

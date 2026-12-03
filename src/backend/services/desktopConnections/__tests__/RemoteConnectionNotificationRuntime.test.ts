@@ -18,6 +18,7 @@ const acquire = jest.fn((_tag: string, interrupt: () => void) => {
   return { release };
 });
 const notifications = jest.fn(async () => {});
+const subscribeActionsSpy = jest.fn();
 const disconnect = jest.fn((id: string) => {
   connections = connections.filter((item) => item.id !== id);
   changed();
@@ -42,6 +43,7 @@ beforeEach(async () => {
       connectionNotices: { setRemoteConnections: notifications },
       translate: (key: string) => key,
       subscribeActions: (listener: typeof action) => {
+        subscribeActionsSpy(listener);
         action = listener;
         return () => {};
       },
@@ -58,6 +60,14 @@ function connect(token = 'generation-1') {
   connections = [{ id: 'pc 1', name: 'Desktop', token, status: 'connected' }];
   changed();
 }
+
+test('cold start without persistent connections avoids waking notice and action bridges', () => {
+  expect(notifications).not.toHaveBeenCalled();
+  expect(subscribeActionsSpy).not.toHaveBeenCalled();
+  connect();
+  expect(subscribeActionsSpy).toHaveBeenCalledTimes(1);
+  expect(notifications).toHaveBeenCalledTimes(1);
+});
 
 test('a current disconnect releases the connection while a stale card cannot disconnect its replacement', () => {
   connect();
