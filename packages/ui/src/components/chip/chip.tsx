@@ -94,9 +94,12 @@ function ChipSelectable({
     scaleTo: pressMotion.subtleScale,
   });
   const hasFunctionStyle = typeof style === 'function';
-  const resolvedStyle = hasFunctionStyle
-    ? style({ hovered: false, pressed: isFunctionPressed || Boolean(props.testOnly_pressed) })
-    : style;
+  // Keep as a non-fresh object so it satisfies PressableStateCallbackType both with and without Expo's web augmentation (`expo-env.d.ts`).
+  const pressableState = {
+    hovered: false,
+    pressed: (!disabled && isFunctionPressed) || Boolean(props.testOnly_pressed),
+  };
+  const resolvedStyle = hasFunctionStyle ? style(pressableState) : style;
   const transform = StyleSheet.flatten(resolvedStyle)?.transform;
   const callerTransform = Array.isArray(transform) ? transform : undefined;
   const animatedStyle = useAnimatedStyle(
