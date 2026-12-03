@@ -4789,6 +4789,121 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('skips serialization for unchanged completed parts and saves later updates', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const messageId = running.assistantMessageId;
+    const reasoning = {
+      id: 'reasoning',
+      type: 'reasoning',
+      text: 'Thinking',
+      state: 'done',
+    } as const;
+    const text = { id: 'answer', type: 'text', text: 'Answer', state: 'done' } as const;
+    const trailing = {
+      id: 'trailing',
+      type: 'reasoning' as const,
+      text: 'Still thinking',
+      state: 'streaming' as const,
+    };
+    const tool = {
+      id: 'tool',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'running',
+    } as const;
+    const rows = state.raw.prepare(
+      'SELECT seq, payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const storedParts = () =>
+      (rows.all(messageId) as { seq: number; payload: string }[]).map(({ seq, payload }) => ({
+        seq,
+        part: JSON.parse(payload) as AgentMessagePart,
+      }));
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    try {
+      state.emit({ ...running, parts: [reasoning, text, trailing] });
+      await state.host.initialize();
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(storedParts()).toEqual([
+        { seq: 0, part: reasoning },
+        { seq: 1, part: text },
+      ]);
+
+      // Live display exposes reasoning status, so growing its text does not publish a delta.
+      const stringify = jest.spyOn(JSON, 'stringify');
+      try {
+        for (const chunk of [' about', ' the', ' answer']) {
+          trailing.text += chunk;
+          state.emit({ ...running, parts: [reasoning, text, trailing] });
+        }
+        expect(stringify).not.toHaveBeenCalled();
+      } finally {
+        stringify.mockRestore();
+      }
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+
+      state.emit({ ...running, updatedAt: 31, parts: [reasoning, text, tool, trailing] });
+      const doneTool = {
+        ...tool,
+        state: 'output-available',
+        output: { value: { result: 'Original result' }, artifacts: [] },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      const withTool = { ...running, updatedAt: 32, parts: [reasoning, text, doneTool, trailing] };
+      state.emit(withTool);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      const persistedTool = { id: tool.id, type: 'dynamic-tool', state: 'output-available' };
+      expect(storedParts()[2]).toMatchObject({
+        seq: 2,
+        part: { ...persistedTool, output: { value: { result: 'Original result' } } },
+      });
+
+      state.emit(withTool);
+      state.emit(withTool);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+
+      doneTool.output.value.result = 'Updated result';
+      state.emit({ ...withTool, updatedAt: 33 });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(3);
+      const updatedTool = { ...persistedTool, output: { value: { result: 'Updated result' } } };
+      expect(storedParts()[2]).toMatchObject({ seq: 2, part: updatedTool });
+
+      const updatedText = { ...text, text: 'Revised answer' };
+      state.emit({
+        ...withTool,
+        updatedAt: 34,
+        parts: [reasoning, updatedText, doneTool, trailing],
+      });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(4);
+      expect(storedParts()[1]).toEqual({ seq: 1, part: updatedText });
+
+      state.emit({
+        ...withTool,
+        updatedAt: 35,
+        parts: [reasoning, updatedText, trailing, doneTool],
+      });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(5);
+      expect(storedParts()).toMatchObject([
+        { seq: 0, part: reasoning },
+        { seq: 1, part: updatedText },
+        { seq: 3, part: updatedTool },
+      ]);
+    } finally {
+      save.mockRestore();
+      await state.host.close();
+    }
+  });
+
   test('finishes observing when a local turn settles while its snapshot reads stored context', async () => {
     const state = fixture();
     const turn = await state.reserve('running');

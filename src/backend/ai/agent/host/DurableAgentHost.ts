@@ -67,6 +67,7 @@ import type { SshTextReference } from '@/shared/data/types/ssh';
 import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
@@ -143,6 +144,7 @@ type SessionExecution = {
   completed: boolean;
 };
 type ApprovalWait = NonNullable<RuntimeTurnTiming['approvals']>[number];
+type CommittedCompletedPart = { seq: number; part: AgentMessagePart };
 /** Presentation state of one observed working copy. */
 type LiveSession = {
   lane: RuntimeLane;
@@ -265,7 +267,7 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly pendingWrites = new Set<Promise<unknown>>();
   private readonly completedPartWrites = new Map<
     string,
-    { committedSignatures: Map<string, string>; writeChain: Promise<void> }
+    { committedParts: Map<string, CommittedCompletedPart>; writeChain: Promise<void> }
   >();
   private readonly parentWrites = new Map<string, Promise<void>>();
   private readonly settlements = new Map<string, Promise<void>>();
@@ -3596,22 +3598,28 @@ export class DurableAgentHost implements AgentProtocol {
     const { sessionId, turnId, requestId } = turn.identity;
     const key = executionKey(turn.identity, requestId);
     const previous = this.completedPartWrites.get(key);
-    const completed = assistant.parts.flatMap((part, seq) =>
-      isCompletedAgentMessagePart(part)
-        ? [{ seq, part, signature: `${seq}:${JSON.stringify(part)}` }]
-        : [],
-    );
-    if (
-      !completed.some(
-        ({ part, signature }) => previous?.committedSignatures.get(part.id) !== signature,
-      )
-    )
-      return;
+    const { parts } = assistant;
+    let changed = false;
+    for (let seq = 0; seq < parts.length; seq++) {
+      const part = parts[seq]!;
+      if (!isCompletedAgentMessagePart(part)) continue;
+      const committed = previous?.committedParts.get(part.id);
+      if (!committed || committed.seq !== seq || !deepEqual(committed.part, part)) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
 
-    const entries = completed.map(({ seq, part }) => ({ seq, part }));
-    const committedSignatures = new Map(
-      completed.map(({ part, signature }) => [part.id, signature]),
-    );
+    const entries: CommittedCompletedPart[] = [];
+    const committedParts = new Map<string, CommittedCompletedPart>();
+    for (let seq = 0; seq < parts.length; seq++) {
+      const part = parts[seq]!;
+      if (!isCompletedAgentMessagePart(part)) continue;
+      const entry = { seq, part };
+      entries.push(entry);
+      committedParts.set(part.id, entry);
+    }
     const writeChain = (previous?.writeChain ?? Promise.resolve())
       .then(() => {
         if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
@@ -3625,8 +3633,8 @@ export class DurableAgentHost implements AgentProtocol {
       })
       .catch((error: unknown) => {
         // A newer queued snapshot already carries forward its completed parts.
-        if (this.completedPartWrites.get(key)?.committedSignatures === committedSignatures)
-          committedSignatures.clear();
+        if (this.completedPartWrites.get(key)?.committedParts === committedParts)
+          committedParts.clear();
         logger.warn('Could not save completed Agent message parts', error as Error, {
           sessionId,
           turnId,
@@ -3634,7 +3642,7 @@ export class DurableAgentHost implements AgentProtocol {
         });
       })
       .finally(() => this.pendingWrites.delete(writeChain));
-    this.completedPartWrites.set(key, { committedSignatures, writeChain });
+    this.completedPartWrites.set(key, { committedParts, writeChain });
     this.pendingWrites.add(writeChain);
   }
 
