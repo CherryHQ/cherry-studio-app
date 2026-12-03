@@ -12,6 +12,10 @@ import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
 
 type FullScreenLayers = Readonly<{
+  /** Returns the release; screen chrome stays hidden until every covering layer releases. */
+  coverChrome: () => () => void;
+  /** Whether any active layer currently covers peripheral chrome such as the floating dock. */
+  isCoveringChrome: boolean;
   isPresented: boolean;
   /** Returns the release; the screen stays covered until every layer released. */
   present: () => () => void;
@@ -27,14 +31,25 @@ const FullScreenLayerContext = createContext<FullScreenLayers | null>(null);
  */
 export function FullScreenLayerProvider({ children }: PropsWithChildren) {
   const [count, setCount] = useState(0);
+  const [chromeCount, setChromeCount] = useState(0);
   const progress = useSharedValue(0);
   const present = useCallback(() => {
     setCount((current) => current + 1);
     return () => setCount((current) => current - 1);
   }, []);
+  const coverChrome = useCallback(() => {
+    setChromeCount((current) => current + 1);
+    return () => setChromeCount((current) => current - 1);
+  }, []);
   const value = useMemo(
-    () => ({ isPresented: count > 0, present, progress }),
-    [count, present, progress],
+    () => ({
+      coverChrome,
+      isCoveringChrome: chromeCount > 0,
+      isPresented: count > 0,
+      present,
+      progress,
+    }),
+    [chromeCount, count, coverChrome, present, progress],
   );
   return <FullScreenLayerContext value={value}>{children}</FullScreenLayerContext>;
 }
@@ -43,17 +58,31 @@ export function useIsFullScreenLayerPresented() {
   return use(FullScreenLayerContext)?.isPresented ?? false;
 }
 
+/** Whether a full-screen layer currently covers peripheral screen chrome (header and dock). */
+export function useIsFullScreenLayerCoveringChrome() {
+  return use(FullScreenLayerContext)?.isCoveringChrome ?? false;
+}
+
 /** The screen's layer progress, which its own chrome follows; absent outside a chat screen. */
 export function useFullScreenLayerProgress() {
   return use(FullScreenLayerContext)?.progress;
 }
 
-/** Covers the screen while `active`; outside a chat screen there is nothing to cover. */
-export function useFullScreenLayer(active: boolean) {
-  const present = use(FullScreenLayerContext)?.present;
+/**
+ * Covers the screen while `active`; outside a chat screen there is nothing to cover. Pass
+ * `isCoveringChrome` separately when the host stays elevated longer than peripheral chrome needs
+ * to stay hidden.
+ */
+export function useFullScreenLayer(active: boolean, isCoveringChrome = active) {
+  const layer = use(FullScreenLayerContext);
+  const present = layer?.present;
+  const coverChrome = layer?.coverChrome;
   useLayoutEffect(() => {
     if (active && present) return present();
   }, [active, present]);
+  useLayoutEffect(() => {
+    if (active && isCoveringChrome && coverChrome) return coverChrome();
+  }, [active, isCoveringChrome, coverChrome]);
 }
 
 /**

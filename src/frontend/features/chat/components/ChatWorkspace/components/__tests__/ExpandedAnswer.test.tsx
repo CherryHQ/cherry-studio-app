@@ -4,8 +4,12 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import { FullScreenLayerProvider } from '../../../FullScreenLayer';
-import { useExpandAnswer } from '../../context/ExpandAnswerContext';
+import {
+  FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome,
+  useIsFullScreenLayerPresented,
+} from '../../../FullScreenLayer';
+import { type AnswerFrame, useExpandAnswer } from '../../context/ExpandAnswerContext';
 import { ExpandedAnswerProvider } from '../ExpandedAnswer';
 
 const mockSelectBranch = jest.fn();
@@ -48,11 +52,12 @@ const finishAtOnce = (to: unknown, _config: unknown, done?: (finished: boolean) 
   return to;
 };
 const mockWithTiming = jest.fn(finishAtOnce);
-const mockWithSpring = finishAtOnce;
+const mockWithSpring = jest.fn(finishAtOnce);
 
 jest.mock('react-native-reanimated', () => {
-  const { useEffect, useRef } = jest.requireActual('react');
+  const { useEffect, useRef, useState } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
+  const reactions = new Set<() => void>();
   return {
     __esModule: true,
     default: { View },
@@ -64,24 +69,40 @@ jest.mock('react-native-reanimated', () => {
       react: (next: unknown, previous: unknown) => void,
     ) => {
       const previous = useRef(null);
+      const latest = useRef({ prepare, react });
       useEffect(() => {
-        const next = prepare();
-        if (next !== previous.current) {
-          const prevValue = previous.current;
-          previous.current = next;
-          react(next, prevValue);
-        }
+        latest.current = { prepare, react };
       });
+      useEffect(() => {
+        const update = () => {
+          const next = latest.current.prepare();
+          if (next !== previous.current) {
+            const prevValue = previous.current;
+            previous.current = next;
+            latest.current.react(next, prevValue);
+          }
+        };
+        reactions.add(update);
+        update();
+        return () => {
+          reactions.delete(update);
+        };
+      }, []);
     },
     useAnimatedStyle: (style: () => object) => style(),
     useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
-      const ref = useRef({
-        get: () => ref.current.value,
-        set: (next: unknown) => (ref.current.value = next),
+      const [cell] = useState(() => ({
+        get() {
+          return this.value;
+        },
+        set(next: unknown) {
+          this.value = next;
+          reactions.forEach((update) => update());
+        },
         value: initial,
-      });
-      return ref.current;
+      }));
+      return cell;
     },
     withSpring: (...args: Parameters<typeof finishAtOnce>) => mockWithSpring(...args),
     withTiming: (...args: Parameters<typeof finishAtOnce>) => mockWithTiming(...args),
@@ -113,6 +134,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 1, fast: 1, slow: 1 },
   easing: { settle: undefined },
+  spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
 }));
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -348,6 +370,52 @@ describe('ExpandedAnswerProvider', () => {
     expect(viewport.props.style).toEqual({ flex: 1 });
   });
 
+  test('Android releases screen chrome below half progress while keeping the host elevated until the closing spring settles', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const cardFrame: AnswerFrame = { height: 220, left: 16, top: 180, width: 340 };
+    const states: { coveringChrome: boolean; presented: boolean }[] = [];
+    function LayerProbe() {
+      states.push({
+        coveringChrome: useIsFullScreenLayerCoveringChrome(),
+        presented: useIsFullScreenLayerPresented(),
+      });
+      return null;
+    }
+
+    await open('a1', undefined, {
+      extra: <LayerProbe />,
+      measure: async () => cardFrame,
+      withFullScreenLayer: true,
+    });
+    expect(states.at(-1)).toEqual({ coveringChrome: true, presented: true });
+    expect(layer().props.pointerEvents).toBe('auto');
+
+    // Hold the closing spring below COVER_PROGRESS so dock/chrome release happens mid-motion
+    // while FullScreenLayerHost stays elevated until done fires.
+    let finishClose: () => void = () => {};
+    mockWithSpring.mockImplementationOnce((_to, _config, done) => {
+      finishClose = () => done?.(true);
+      return 0.4;
+    });
+    await act(async () => close().props.onPress());
+
+    expect(mockWithSpring).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ damping: 31.5, energyThreshold: 2e-4, mass: 1, stiffness: 248 }),
+      expect.any(Function),
+    );
+    expect(layer().props.pointerEvents).toBe('none');
+    expect(states.at(-1)).toEqual({ coveringChrome: false, presented: true });
+    expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
+
+    act(finishClose);
+    expect(states.at(-1)).toEqual({ coveringChrome: false, presented: false });
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
+
+    await act(() => new Promise(requestAnimationFrame));
+    expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+  });
+
   test('Android back closes the layer, but leaves it to a route pushed over the chat', async () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     // The latest subscription runs first, as on Android.
@@ -395,17 +463,25 @@ describe('ExpandedAnswerProvider', () => {
     id: string,
     selection?: Promise<boolean>,
     {
+      extra,
       layOut = true,
+      measure,
       rowItem = row(),
       withFullScreenLayer = false,
-    }: { layOut?: boolean; rowItem?: MessageListItem; withFullScreenLayer?: boolean } = {},
+    }: {
+      extra?: ReactNode;
+      layOut?: boolean;
+      measure?: (id: string) => Promise<AnswerFrame | undefined>;
+      rowItem?: MessageListItem;
+      withFullScreenLayer?: boolean;
+    } = {},
   ) {
     const createWithNodeMock = create as unknown as (
       element: ReactElement,
       options: { createNodeMock: () => unknown },
     ) => ReactTestRenderer;
     act(() => {
-      renderer = createWithNodeMock(tree([rowItem], withFullScreenLayer), {
+      renderer = createWithNodeMock(tree([rowItem], withFullScreenLayer, extra), {
         createNodeMock: () => ({
           measureInWindow: (callback: (...frame: number[]) => void) => callback(0, 0, 402, 758),
           scrollTo: () => undefined,
@@ -414,7 +490,9 @@ describe('ExpandedAnswerProvider', () => {
       });
     });
     act(() => transcriptHost().props.onLayout({ nativeEvent: { layout: { height: 758 } } }));
-    act(() => renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id, selection }));
+    act(() =>
+      renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id, measure, selection }),
+    );
     const probe = renderer!.root.find(
       (node) => node.props.pointerEvents === 'none' && typeof node.props.onLayout === 'function',
     );
@@ -422,14 +500,17 @@ describe('ExpandedAnswerProvider', () => {
     if (layOut) act(() => content().props.onLayout());
   }
 
-  function tree(messages: MessageListItem[], withFullScreenLayer = false) {
+  function tree(messages: MessageListItem[], withFullScreenLayer = false, extra?: ReactNode) {
     const contentTree = (
       <ExpandedAnswerProvider messages={messages} renderUsage={undefined}>
         <Opener />
       </ExpandedAnswerProvider>
     );
     return withFullScreenLayer ? (
-      <FullScreenLayerProvider>{contentTree}</FullScreenLayerProvider>
+      <FullScreenLayerProvider>
+        {contentTree}
+        {extra}
+      </FullScreenLayerProvider>
     ) : (
       contentTree
     );
@@ -499,8 +580,16 @@ function Opener() {
   return (
     <Pressable
       onPress={
-        ((request: { id: string; selection?: Promise<boolean> }) =>
-          expand?.({ ...request, measure: async () => undefined })) as never
+        ((request: {
+          id: string;
+          measure?: (id: string) => Promise<AnswerFrame | undefined>;
+          selection?: Promise<boolean>;
+        }) =>
+          expand?.({
+            id: request.id,
+            measure: request.measure ?? (async () => undefined),
+            selection: request.selection,
+          })) as never
       }
       testID="open"
     />

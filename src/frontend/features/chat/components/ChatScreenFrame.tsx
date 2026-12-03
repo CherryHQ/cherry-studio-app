@@ -11,7 +11,7 @@ import { ChatShareSelectionScope, useChatShareHeaderSelection } from '../share/c
 import {
   FullScreenLayerProvider,
   useFullScreenLayerProgress,
-  useIsFullScreenLayerPresented,
+  useIsFullScreenLayerCoveringChrome,
 } from './FullScreenLayer';
 
 /** By this point of a layer's growth, an in-app header has faded out under it. */
@@ -50,11 +50,11 @@ function ChatScreenContent({
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
   const expansion = useComposerExpansion();
-  const isLayerPresented = useIsFullScreenLayerPresented();
+  const isLayerCoveringChrome = useIsFullScreenLayerCoveringChrome();
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
   useHideFloatingDock(
     surface !== 'sheet' &&
-      Boolean(expansion?.state.isPresented || isLayerPresented || isShareSelecting),
+      Boolean(expansion?.state.isPresented || isLayerCoveringChrome || isShareSelecting),
   );
   const layerProgress = useFullScreenLayerProgress();
   const headerFadeStyle = useAnimatedStyle(() => ({
@@ -80,8 +80,8 @@ function ChatScreenContent({
         // thread; removing it partway through would stall the motion and pop.
         <Animated.View
           className="absolute inset-0"
-          importantForAccessibility={isLayerPresented ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isLayerPresented ? 'none' : 'box-none'}
+          importantForAccessibility={isLayerCoveringChrome ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={isLayerCoveringChrome ? 'none' : 'box-none'}
           style={headerFadeStyle}
         >
           <ChatHeader
@@ -94,7 +94,7 @@ function ChatScreenContent({
         <ChatHeader
           header={Header}
           blurTarget={blurTarget}
-          hidden={expansion?.state.isPresented || isLayerPresented}
+          hidden={expansion?.state.isPresented || isLayerCoveringChrome}
         />
       )}
     </>

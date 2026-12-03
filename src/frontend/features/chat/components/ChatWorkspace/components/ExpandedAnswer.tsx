@@ -75,15 +75,16 @@ import { AnswerDots, AnswerStatus, useAnswerGroup } from './MessageAnswerCards';
 /** A card's corner radius, which the layer grows from and shrinks back to. */
 const CARD_RADIUS = 16;
 /**
- * Past this point of growing the layer covers the header and composer, and shrinking back below
- * it returns them, so they come and go inside the motion instead of after it.
+ * Past this point of growing the layer covers screen chrome (header and floating dock), and
+ * shrinking back below it returns them, so they come and go inside the motion instead of after it.
  */
 const COVER_PROGRESS = 0.5;
 /**
- * Android draws its header and composer in the app, so the layer covers them from the start: the
- * header fades and the composer dims under it, and nothing re-lays out mid-motion.
+ * `spring.settle` reaches ~99% in ~420ms, whereas Reanimated 4's default `energyThreshold` (6e-9)
+ * keeps the closing spring alive in an invisible tail until ~786ms. Settling at 2e-4 matches the
+ * ~420ms visual landing (progress ~0.01, card opacity ~3.5%) without cutting the motion short.
  */
-const COVERS_FROM_START = Platform.OS === 'android';
+const CLOSE_SPRING = { ...spring.settle, energyThreshold: 2e-4 } as const;
 /** How far past the top an iOS reader pulls before letting go closes the layer. */
 const PULL_CLOSE_DISTANCE = 72;
 /** Within this distance of the end, a running answer keeps its newest text in view. */
@@ -259,14 +260,19 @@ function ExpandedAnswer({
   const origin = useSharedValue<AnswerFrame | null>(null);
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;
-  const isClosing = useRef(false);
+  // Android draws its header and composer in the app, so the host stays elevated over the composer
+  // from mount until close completes; peripheral chrome (floating dock and header) still tracks
+  // `COVER_PROGRESS` so it returns during closing rather than after the spring finishes.
+  const coversFromStart = Platform.OS === 'android';
+  const isClosingRef = useRef(false);
+  const [isClosing, setIsClosing] = useState(false);
   const rootRef = useRef<ViewInstance>(null);
   const pagerRef = useRef<ScrollViewInstance>(null);
-  const [isCovering, setIsCovering] = useState(COVERS_FROM_START);
+  const [isCovering, setIsCovering] = useState(false);
   const [isClosed, setIsClosed] = useState(false);
-  useFullScreenLayer(isCovering && !isClosed);
+  useFullScreenLayer((coversFromStart || isCovering) && !isClosed, isCovering && !isClosed);
   useAnimatedReaction(
-    () => COVERS_FROM_START || progress.get() > COVER_PROGRESS,
+    () => progress.get() > COVER_PROGRESS,
     (covering, previous) => {
       if (covering !== previous) runOnJS(setIsCovering)(covering);
     },
@@ -302,8 +308,9 @@ function ExpandedAnswer({
   );
 
   const close = useCallback(() => {
-    if (isClosing.current) return;
-    isClosing.current = true;
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+    setIsClosing(true);
     const shrink = (frame: AnswerFrame | undefined) => {
       origin.set(frame ?? null);
       const done = (finished?: boolean) => {
@@ -312,7 +319,7 @@ function ExpandedAnswer({
       };
       progress.set(
         frame
-          ? withSpring(0, spring.settle, done)
+          ? withSpring(0, CLOSE_SPRING, done)
           : withTiming(0, { duration: duration.fast, easing: easing.settle }, done),
       );
     };
@@ -414,9 +421,10 @@ function ExpandedAnswer({
       />
       {size ? (
         <View
-          accessibilityViewIsModal
+          accessibilityViewIsModal={!isClosing}
           className="absolute top-0 left-0"
           onAccessibilityEscape={close}
+          pointerEvents={isClosing ? 'none' : 'auto'}
           style={size}
           testID="expanded-answer"
         >

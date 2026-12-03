@@ -5,6 +5,7 @@ import {
   FullScreenLayerHost,
   FullScreenLayerProvider,
   useFullScreenLayer,
+  useIsFullScreenLayerCoveringChrome,
   useIsFullScreenLayerPresented,
 } from '../FullScreenLayer';
 
@@ -30,14 +31,16 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 let presented: boolean[] = [];
+let coveringChrome: boolean[] = [];
 
-function Layer({ active }: { active: boolean }) {
-  useFullScreenLayer(active);
+function Layer({ active, isCoveringChrome }: { active: boolean; isCoveringChrome?: boolean }) {
+  useFullScreenLayer(active, isCoveringChrome);
   return null;
 }
 
 function Probe() {
   presented.push(useIsFullScreenLayerPresented());
+  coveringChrome.push(useIsFullScreenLayerCoveringChrome());
   return null;
 }
 
@@ -46,6 +49,7 @@ describe('FullScreenLayer', () => {
 
   beforeEach(() => {
     presented = [];
+    coveringChrome = [];
   });
 
   afterEach(() => {
@@ -58,12 +62,56 @@ describe('FullScreenLayer', () => {
       renderer = create(tree(true, true));
     });
     expect(presented.at(-1)).toBe(true);
+    expect(coveringChrome.at(-1)).toBe(true);
 
     act(() => renderer!.update(tree(false, true)));
     expect(presented.at(-1)).toBe(true);
+    expect(coveringChrome.at(-1)).toBe(true);
 
     act(() => renderer!.update(tree(false, false)));
     expect(presented.at(-1)).toBe(false);
+    expect(coveringChrome.at(-1)).toBe(false);
+  });
+
+  test('a layer can release peripheral chrome while keeping the host presented', () => {
+    act(() => {
+      renderer = create(
+        <FullScreenLayerProvider>
+          <FullScreenLayerHost>
+            <Layer active isCoveringChrome />
+          </FullScreenLayerHost>
+          <Probe />
+        </FullScreenLayerProvider>,
+      );
+    });
+    expect(presented.at(-1)).toBe(true);
+    expect(coveringChrome.at(-1)).toBe(true);
+
+    act(() =>
+      renderer!.update(
+        <FullScreenLayerProvider>
+          <FullScreenLayerHost>
+            <Layer active isCoveringChrome={false} />
+          </FullScreenLayerHost>
+          <Probe />
+        </FullScreenLayerProvider>,
+      ),
+    );
+    expect(presented.at(-1)).toBe(true);
+    expect(coveringChrome.at(-1)).toBe(false);
+
+    act(() =>
+      renderer!.update(
+        <FullScreenLayerProvider>
+          <FullScreenLayerHost>
+            <Layer active={false} isCoveringChrome={false} />
+          </FullScreenLayerHost>
+          <Probe />
+        </FullScreenLayerProvider>,
+      ),
+    );
+    expect(presented.at(-1)).toBe(false);
+    expect(coveringChrome.at(-1)).toBe(false);
   });
 
   test('the host reaches over the composer to the screen end only while a layer is shown', () => {
