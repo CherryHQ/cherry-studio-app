@@ -3373,6 +3373,8 @@ export class DurableAgentHost implements AgentProtocol {
     const approvalPrefixes = Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
       executionKey(runtimeLane(lane.sessionId, slot), ''),
     );
+    for (const [key, entry] of this.completedPartWrites)
+      if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) entry.committedParts.clear();
     for (const key of this.approvalWaits.keys())
       if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) this.approvalWaits.delete(key);
     this.releaseSessionExecution(lane.sessionId, true);
