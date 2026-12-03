@@ -8036,4 +8036,124 @@ describe('quoted requests through durable execution', () => {
       await restartedHost.close();
     }
   });
+
+  test('deduplicates steered queued assistant message.created across repeated queued frames and emits once promoted', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    const reserved = await f.store.reserveSubmission({
+      sessionId: f.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      userParts: [{ id: 'guided', type: 'text', text: 'Guided', state: 'done' }],
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      inferenceSnapshot,
+    });
+    const guided: RuntimeDurableTurn = {
+      ...running,
+      identity: {
+        ...running.identity,
+        turnId: reserved.turnId,
+        requestId: `${reserved.turnId}:steer`,
+      },
+      userMessageId: reserved.userMessage.id,
+      assistantMessageId: reserved.assistantMessage.id,
+      inputBoundary: null,
+      answerBoundary: null,
+      status: 'queued',
+      parts: [],
+      metadata: {
+        ...running.metadata,
+        steer: true,
+        userParts: reserved.userMessage.parts as never,
+        parentMessageId: running.assistantMessageId,
+      },
+    };
+    f.copies.get(f.sessionId)!.turns = [running, guided];
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      f.emit(guided);
+      f.emit(guided);
+      f.emit(guided);
+      const queuedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(queuedCreates).toHaveLength(1);
+      expect(queuedCreates[0]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'pending' },
+      });
+
+      f.emit({ ...guided, status: 'running', inputBoundary: 'pi:3' });
+      const promotedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(promotedCreates).toHaveLength(2);
+      expect(promotedCreates[1]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'streaming' },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('normal busy follow-up submission emits a single session.updated without no-op parent sync churn', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const followUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Queued follow-up' }],
+      });
+      const queuedTurn: RuntimeDurableTurn = {
+        ...running,
+        identity: {
+          ...running.identity,
+          turnId: followUp.turnId,
+          requestId: followUp.assistantMessageId,
+        },
+        userMessageId: followUp.userMessageId,
+        assistantMessageId: followUp.assistantMessageId,
+        inputBoundary: null,
+        answerBoundary: null,
+        status: 'queued',
+        parts: [],
+        metadata: {
+          ...running.metadata,
+          parentMessageId: running.assistantMessageId,
+        },
+      };
+      f.copies.get(f.sessionId)!.turns = [running, queuedTurn];
+      f.listeners.get(f.sessionId)!({ type: 'queue.updated', queue: [queuedTurn] });
+      await settle();
+
+      const sessionUpdates = events.filter((event) => event.type === 'session.updated');
+      expect(sessionUpdates).toHaveLength(1);
+      expect(sessionUpdates[0]).toMatchObject({
+        type: 'session.updated',
+        session: { activeNodeId: followUp.assistantMessageId },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
 });

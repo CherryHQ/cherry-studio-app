@@ -330,6 +330,8 @@ export function projectPiTurn(options: {
   lane: RuntimeLane;
   record: SubmissionRecord;
   metadata: JsonObject | undefined;
+  /** Pre-validated submission metadata owned by the caller to avoid repeated schema parsing. */
+  stored?: PiStoredSubmission;
   entries: readonly EntryRecord[];
   partial?: AssistantMessage;
   partialId?: string;
@@ -345,7 +347,7 @@ export function projectPiTurn(options: {
     { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
   >;
 }): RuntimeDurableTurn {
-  const stored = readPiSubmission(options.metadata);
+  const stored = options.stored ?? readPiSubmission(options.metadata);
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
