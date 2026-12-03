@@ -111,6 +111,14 @@ jest.mock('react-native-keyboard-controller', () =>
   require('react-native-keyboard-controller/jest'),
 );
 
+// CherryUI's component exports reach the ESM-only native sheet on import.
+// Jest renders a host element here; the sheet's own suite provides its mock.
+jest.mock('@swmansion/react-native-bottom-sheet', () => ({
+  BottomSheetProvider: jest.requireActual('react').Fragment,
+  ModalBottomSheet: 'ModalBottomSheet',
+  programmatic: (value: number) => ({ value, programmatic: true }),
+}));
+
 // Both of its components are Fabric views, so rendering one or calling any ref
 // method throws under Jest — and the composer's field is one of them. The
 // shipped entry renders a real `TextInput` and turns every imperative method
