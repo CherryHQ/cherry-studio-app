@@ -370,7 +370,7 @@ describe('ExpandedAnswerProvider', () => {
     expect(viewport.props.style).toEqual({ flex: 1 });
   });
 
-  test('Android releases screen chrome below half progress while keeping the host elevated until the closing spring settles', async () => {
+  test('Android hides screen chrome immediately on open, releases it below half progress on close, and keeps the host elevated until the spring settles', async () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const cardFrame: AnswerFrame = { height: 220, left: 16, top: 180, width: 340 };
     const states: { coveringChrome: boolean; presented: boolean }[] = [];
@@ -382,15 +382,20 @@ describe('ExpandedAnswerProvider', () => {
       return null;
     }
 
+    // Before content lays out (progress = 0), Android already hides the dock so its opaque
+    // backdrop cannot overlap the growing card.
     await open('a1', undefined, {
       extra: <LayerProbe />,
+      layOut: false,
       measure: async () => cardFrame,
       withFullScreenLayer: true,
     });
     expect(states.at(-1)).toEqual({ coveringChrome: true, presented: true });
-    expect(layer().props.pointerEvents).toBe('auto');
 
-    // Hold the closing spring below COVER_PROGRESS so dock/chrome release happens mid-motion
+    act(() => content().props.onLayout());
+    expect(states.at(-1)).toEqual({ coveringChrome: true, presented: true });
+
+    // Hold the closing spring below COVER_PROGRESS so dock release happens mid-motion
     // while FullScreenLayerHost stays elevated until done fires.
     let finishClose: () => void = () => {};
     mockWithSpring.mockImplementationOnce((_to, _config, done) => {
@@ -404,7 +409,6 @@ describe('ExpandedAnswerProvider', () => {
       expect.objectContaining({ damping: 31.5, energyThreshold: 2e-4, mass: 1, stiffness: 248 }),
       expect.any(Function),
     );
-    expect(layer().props.pointerEvents).toBe('none');
     expect(states.at(-1)).toEqual({ coveringChrome: false, presented: true });
     expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
 
@@ -412,6 +416,27 @@ describe('ExpandedAnswerProvider', () => {
     expect(states.at(-1)).toEqual({ coveringChrome: false, presented: false });
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
 
+    await act(() => new Promise(requestAnimationFrame));
+    expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+  });
+
+  test('closing before content finishes laying out ignores a late open layout callback', async () => {
+    await open('a1', undefined, { layOut: false, withFullScreenLayer: true });
+    expect(mockWithTiming).not.toHaveBeenCalled();
+
+    let finishClose: () => void = () => {};
+    mockWithTiming.mockImplementationOnce((_to, _config, done) => {
+      finishClose = () => done?.(true);
+      return 0;
+    });
+    await act(async () => close().props.onPress());
+    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+
+    // A late content onLayout must not start the open animation over the in-flight close.
+    act(() => content().props.onLayout());
+    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+
+    act(finishClose);
     await act(() => new Promise(requestAnimationFrame));
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
   });

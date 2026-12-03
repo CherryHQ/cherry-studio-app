@@ -114,6 +114,55 @@ describe('FullScreenLayer', () => {
     expect(coveringChrome.at(-1)).toBe(false);
   });
 
+  test('chrome visibility changes do not rerender presented-only consumers', () => {
+    const onPresentedRender = jest.fn();
+    const onChromeRender = jest.fn();
+    const onToggleReady = jest.fn();
+
+    const { memo, useEffect, useState } = jest.requireActual<typeof import('react')>('react');
+    const PresentedLeaf = memo(function PresentedLeaf() {
+      const isPresented = useIsFullScreenLayerPresented();
+      useEffect(() => {
+        onPresentedRender(isPresented);
+      });
+      return null;
+    });
+    const ChromeLeaf = memo(function ChromeLeaf() {
+      const isCoveringChrome = useIsFullScreenLayerCoveringChrome();
+      useEffect(() => {
+        onChromeRender(isCoveringChrome);
+      });
+      return null;
+    });
+    function Controller() {
+      const [isCoveringChrome, setIsCoveringChrome] = useState(true);
+      useEffect(() => {
+        onToggleReady(setIsCoveringChrome);
+      }, []);
+      useFullScreenLayer(true, isCoveringChrome);
+      return null;
+    }
+
+    act(() => {
+      renderer = create(
+        <FullScreenLayerProvider>
+          <Controller />
+          <PresentedLeaf />
+          <ChromeLeaf />
+        </FullScreenLayerProvider>,
+      );
+    });
+    const toggleChrome = onToggleReady.mock.calls[0]?.[0] as
+      | ((covering: boolean) => void)
+      | undefined;
+    const settledPresentedRenders = onPresentedRender.mock.calls.length;
+    const settledChromeRenders = onChromeRender.mock.calls.length;
+
+    act(() => toggleChrome?.(false));
+    expect(onPresentedRender).toHaveBeenCalledTimes(settledPresentedRenders);
+    expect(onChromeRender).toHaveBeenCalledTimes(settledChromeRenders + 1);
+  });
+
   test('the host reaches over the composer to the screen end only while a layer is shown', () => {
     act(() => {
       const createWithNodeMock = create as unknown as (

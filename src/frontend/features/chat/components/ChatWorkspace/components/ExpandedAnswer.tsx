@@ -261,8 +261,8 @@ function ExpandedAnswer({
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;
   // Android draws its header and composer in the app, so the host stays elevated over the composer
-  // from mount until close completes; peripheral chrome (floating dock and header) still tracks
-  // `COVER_PROGRESS` so it returns during closing rather than after the spring finishes.
+  // from mount until close completes. The floating dock also hides immediately on open so its
+  // opaque backdrop never overlaps the growing card, then releases at `COVER_PROGRESS` on close.
   const coversFromStart = Platform.OS === 'android';
   const isClosingRef = useRef(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -270,11 +270,14 @@ function ExpandedAnswer({
   const pagerRef = useRef<ScrollViewInstance>(null);
   const [isCovering, setIsCovering] = useState(false);
   const [isClosed, setIsClosed] = useState(false);
-  useFullScreenLayer((coversFromStart || isCovering) && !isClosed, isCovering && !isClosed);
+  useFullScreenLayer(
+    (coversFromStart || isCovering) && !isClosed,
+    ((coversFromStart && !isClosing) || isCovering) && !isClosed,
+  );
   useAnimatedReaction(
     () => progress.get() > COVER_PROGRESS,
     (covering, previous) => {
-      if (covering !== previous) runOnJS(setIsCovering)(covering);
+      if (covering !== (previous ?? false)) runOnJS(setIsCovering)(covering);
     },
   );
 
@@ -347,12 +350,13 @@ function ExpandedAnswer({
 
   const openDuration = useRef<number>(undefined);
   const handleHostLayout = () => {
+    if (isClosingRef.current) return;
     const isOpening = !host;
     void Promise.all([
       measureFrame(rootRef.current),
       isOpening && !reduceMotion ? measureCard(request.id) : undefined,
     ]).then(([frame, card]) => {
-      if (!frame) return;
+      if (!frame || isClosingRef.current) return;
       setHost(frame);
       if (!isOpening) return;
       origin.set(card ?? null);
@@ -361,6 +365,7 @@ function ExpandedAnswer({
   };
   // Grows once the answer has laid out, so mounting it does not use up the motion's first frames.
   const handleContentLayout = () => {
+    if (isClosingRef.current) return;
     const ms = openDuration.current;
     if (ms === undefined) return;
     openDuration.current = undefined;
@@ -421,10 +426,9 @@ function ExpandedAnswer({
       />
       {size ? (
         <View
-          accessibilityViewIsModal={!isClosing}
+          accessibilityViewIsModal
           className="absolute top-0 left-0"
           onAccessibilityEscape={close}
-          pointerEvents={isClosing ? 'none' : 'auto'}
           style={size}
           testID="expanded-answer"
         >

@@ -12,6 +12,7 @@ import {
   FullScreenLayerProvider,
   useFullScreenLayerProgress,
   useIsFullScreenLayerCoveringChrome,
+  useIsFullScreenLayerPresented,
 } from './FullScreenLayer';
 
 /** By this point of a layer's growth, an in-app header has faded out under it. */
@@ -50,12 +51,8 @@ function ChatScreenContent({
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
   const expansion = useComposerExpansion();
-  const isLayerCoveringChrome = useIsFullScreenLayerCoveringChrome();
+  const isLayerPresented = useIsFullScreenLayerPresented();
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
-  useHideFloatingDock(
-    surface !== 'sheet' &&
-      Boolean(expansion?.state.isPresented || isLayerCoveringChrome || isShareSelecting),
-  );
   const layerProgress = useFullScreenLayerProgress();
   const headerFadeStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
@@ -67,6 +64,9 @@ function ChatScreenContent({
   }));
   return (
     <>
+      {surface !== 'sheet' ? (
+        <ChatScreenDockGuard hidden={Boolean(expansion?.state.isPresented || isShareSelecting)} />
+      ) : null}
       {headerPlacement === 'inline' ? <ChatHeader header={Header} blurTarget={blurTarget} /> : null}
       <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
         <View
@@ -80,8 +80,8 @@ function ChatScreenContent({
         // thread; removing it partway through would stall the motion and pop.
         <Animated.View
           className="absolute inset-0"
-          importantForAccessibility={isLayerCoveringChrome ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isLayerCoveringChrome ? 'none' : 'box-none'}
+          importantForAccessibility={isLayerPresented ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={isLayerPresented ? 'none' : 'box-none'}
           style={headerFadeStyle}
         >
           <ChatHeader
@@ -94,11 +94,18 @@ function ChatScreenContent({
         <ChatHeader
           header={Header}
           blurTarget={blurTarget}
-          hidden={expansion?.state.isPresented || isLayerCoveringChrome}
+          hidden={expansion?.state.isPresented || isLayerPresented}
         />
       )}
     </>
   );
+}
+
+/** Keeps floating-dock subscriptions isolated so mid-motion chrome toggles never re-render the header. */
+function ChatScreenDockGuard({ hidden }: { hidden: boolean }) {
+  const isLayerCoveringChrome = useIsFullScreenLayerCoveringChrome();
+  useHideFloatingDock(hidden || isLayerCoveringChrome);
+  return null;
 }
 
 type ChatHeaderProps = {

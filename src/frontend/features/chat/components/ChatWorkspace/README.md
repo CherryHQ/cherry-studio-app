@@ -66,13 +66,12 @@ final size, before the motion starts, and is clipped by the growing frame; near 
 frame and its text fade together into the card's own text. On iOS, past half of the motion the screen
 hides its native header and floating dock and raises the workspace region over the composer
 (`FullScreenLayerHost`); shrinking below half returns them, so they appear within the motion.
-Android draws its header and composer in the app, so the region reaches over the composer from the
-start and stays elevated until the closing settle spring finishes, while the header fades with the
-motion's progress on the UI thread and peripheral chrome (floating dock and header interaction)
-returns as soon as the layer shrinks below half; nothing on screen re-lays out mid-motion, and the
-region is released before the closed layer is removed. The closing settle spring uses a tighter
-energy threshold so it finishes on visual arrival rather than lingering in an invisible tail, and
-the closing layer stops capturing touches immediately. A new action takes
+Android draws its header and composer in the app, so the region reaches over the composer and hides
+the floating dock from the start while the header fades with the motion's progress on the UI thread;
+on close, the floating dock returns as soon as the layer shrinks below half while the host stays
+elevated until the closing settle spring finishes, so nothing on screen re-lays out mid-motion and
+the region is released before the closed layer is removed. The closing settle spring uses a tighter
+energy threshold so it finishes on visual arrival rather than lingering in an invisible tail. A new action takes
 over from the current progress. With reduced motion the layer fades in and out in place. The
 transcript keeps its size and header inset throughout, so nothing under the layer moves.
 While the workspace is elevated, the transcript is clipped above the measured composer footprint
