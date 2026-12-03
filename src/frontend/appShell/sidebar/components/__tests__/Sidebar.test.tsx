@@ -20,6 +20,7 @@ const mockSetContent = jest.fn();
 let mockConnectionId: string | undefined;
 let mockSource: 'local' | 'remote' = 'local';
 let mockCanDock = false;
+let mockColumnKind: 'permanent' | 'overlay' | undefined;
 let mockPage = ['(chat)'];
 let mockParams: Record<string, string> = {};
 let mockContentStack: { index: number; key: string; routes?: unknown[] } | undefined;
@@ -69,7 +70,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({
-    column: { kind: mockCanDock ? 'permanent' : 'overlay' },
+    column: { kind: mockColumnKind ?? (mockCanDock ? 'permanent' : 'overlay') },
     setContent: mockSetContent,
   }),
 }));
@@ -125,6 +126,7 @@ describe('Sidebar', () => {
     mockContentStack = { index: 0, key: 'main' };
     mockDrawerStatus = 'open';
     mockCoverVisible = false;
+    mockColumnKind = undefined;
     mockBodyMountCount = 0;
   });
 
@@ -434,5 +436,16 @@ describe('Sidebar', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('does not mount collapsed DockedSidebar content until the column becomes permanent', () => {
+    mockCanDock = true;
+    mockColumnKind = 'overlay';
+    render();
+    expect(mockBodyMountCount).toBe(0);
+
+    mockColumnKind = 'permanent';
+    act(() => renderer.update(sidebar()));
+    expect(mockBodyMountCount).toBe(1);
   });
 });
