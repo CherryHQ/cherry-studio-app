@@ -264,21 +264,27 @@ describe('FloatingNavDock', () => {
     },
   );
 
-  test('keeps the borderless dock and surface-specific backdrops on fallback platforms', () => {
+  test('keeps the borderless dock and toggles mounted surface backdrops without remounting LinearGradient', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
     const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
     expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
-    expect(dock.findByType('LinearGradient' as never).props.pointerEvents).toBe('none');
+    const gradient = dock.findByType('LinearGradient' as never);
+    const chatBackdrop = dock.findByProps({ className: 'absolute inset-0 bg-chat-background' });
+    expect(gradient.props.pointerEvents).toBe('none');
+    expect(gradient.props.style).toMatchObject({ opacity: 1 });
+    expect(chatBackdrop.props.pointerEvents).toBe('none');
+    expect(chatBackdrop.props.style).toEqual({ opacity: 0 });
 
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
     act(() => renderer!.update(<FloatingNavDock />));
-    expect(dock.findAllByType('LinearGradient' as never)).toHaveLength(0);
+    expect(dock.findByType('LinearGradient' as never)).toBe(gradient);
+    expect(gradient.props.style).toMatchObject({ opacity: 0 });
     expect(
-      dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.pointerEvents,
-    ).toBe('none');
+      dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.style,
+    ).toEqual({ opacity: 1 });
   });
 
   test('springs a translucent inset selection pill to measured glass slots', () => {
@@ -634,7 +640,7 @@ describe('FloatingNavDock', () => {
     );
   });
 
-  test('keeps local fallback pills uncollapsed before Android tab layout is measured', () => {
+  test('keeps instant local selection pills on Android without mounting a sliding pill', () => {
     mockPlatformOS = 'android';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
@@ -642,6 +648,9 @@ describe('FloatingNavDock', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
+    expect(renderer!.root.findAllByProps({ testID: 'floating-nav-selection-pill' })).toHaveLength(
+      0,
+    );
 
     const initialChatPill = renderer!.root.findByProps({
       testID: 'floating-nav-active-pill-chat',
@@ -666,6 +675,9 @@ describe('FloatingNavDock', () => {
     act(() => {
       renderer!.update(<FloatingNavDock />);
     });
+    expect(renderer!.root.findAllByProps({ testID: 'floating-nav-selection-pill' })).toHaveLength(
+      0,
+    );
 
     const selectedMorePill = renderer!.root.findByProps({
       testID: 'floating-nav-active-pill-more',
@@ -699,64 +711,61 @@ describe('FloatingNavDock', () => {
     expect(reselectedChatPill.props.style).toEqual({ opacity: 1 });
   });
 
-  test.each(['ios', 'android'] as const)(
-    'moves a single %s selection pill between measured tabs while icons switch immediately',
-    (platform) => {
-      mockPlatformOS = platform;
-      mockShellState.activeDestination = 'chat';
-      mockShellState.activeDockTab = 'chat';
-      act(() => {
-        renderer = create(<FloatingNavDock />);
-      });
+  test('moves a single iOS selection pill between measured tabs while icons switch immediately', () => {
+    mockPlatformOS = 'ios';
+    mockShellState.activeDestination = 'chat';
+    mockShellState.activeDockTab = 'chat';
+    act(() => {
+      renderer = create(<FloatingNavDock />);
+    });
 
-      const slots = renderer!.root
-        .findAllByType(View)
-        .filter((view) => view.props.className?.split(' ').includes('max-w-[100px]'));
-      act(() => {
-        slots[0].props.onLayout({ nativeEvent: { layout: { x: 43, width: 100 } } });
-        slots[2].props.onLayout({ nativeEvent: { layout: { x: 259, width: 100 } } });
-      });
+    const slots = renderer!.root
+      .findAllByType(View)
+      .filter((view) => view.props.className?.split(' ').includes('max-w-[100px]'));
+    act(() => {
+      slots[0].props.onLayout({ nativeEvent: { layout: { x: 43, width: 100 } } });
+      slots[2].props.onLayout({ nativeEvent: { layout: { x: 259, width: 100 } } });
+    });
 
-      const pill = renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' });
-      expect(readAnimatedStyle(pill.props.style)).toEqual({
-        transform: [{ translateX: 43 }],
-        width: 100,
-      });
+    const pill = renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' });
+    expect(readAnimatedStyle(pill.props.style)).toEqual({
+      transform: [{ translateX: 43 }],
+      width: 100,
+    });
 
-      mockShellState.activeDestination = 'more';
-      mockShellState.activeDockTab = 'more';
-      act(() => {
-        renderer!.update(<FloatingNavDock />);
-      });
+    mockShellState.activeDestination = 'more';
+    mockShellState.activeDockTab = 'more';
+    act(() => {
+      renderer!.update(<FloatingNavDock />);
+    });
 
-      expect(renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' })).toBe(pill);
-      expect(readAnimatedStyle(pill.props.style)).toEqual({
-        transform: [{ translateX: 259 }],
-        width: 100,
-      });
-      expect(
-        renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
-      ).toEqual({ opacity: 0 });
-      expect(
-        renderer!.root.findByProps({ testID: 'floating-nav-tab-more' }).findByType(NavIcon).props,
-      ).toMatchObject({ filled: true, size: 24 });
+    expect(renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' })).toBe(pill);
+    expect(readAnimatedStyle(pill.props.style)).toEqual({
+      transform: [{ translateX: 259 }],
+      width: 100,
+    });
+    expect(
+      renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
+    ).toEqual({ opacity: 0 });
+    expect(
+      renderer!.root.findByProps({ testID: 'floating-nav-tab-more' }).findByType(NavIcon).props,
+    ).toMatchObject({ filled: true, size: 24 });
 
-      mockShellState.dragState = {
-        draggingOut: false,
-        id: 'agents',
-        insertIndex: 0,
-        overDock: true,
-        source: 'dock',
-      };
-      act(() => renderer!.update(<FloatingNavDock />));
-      expect(renderer!.root.findAllByProps({ testID: 'floating-nav-selection-pill' })).toHaveLength(
-        0,
-      );
-      expect(
-        renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
-      ).toEqual({ opacity: 1 });
-    },
-  );
+    mockShellState.dragState = {
+      draggingOut: false,
+      id: 'agents',
+      insertIndex: 0,
+      overDock: true,
+      source: 'dock',
+    };
+    act(() => renderer!.update(<FloatingNavDock />));
+    expect(renderer!.root.findAllByProps({ testID: 'floating-nav-selection-pill' })).toHaveLength(
+      0,
+    );
+    expect(
+      renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
+    ).toEqual({ opacity: 1 });
+  });
 
   test('uses non-scaling press wash on iOS, selection haptics on inactive switches, and bounded ripple on Android', () => {
     mockShellState.activeDestination = 'chat';

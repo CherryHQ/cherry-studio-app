@@ -528,7 +528,8 @@ export function NavTabStrip({
 }: NavTabStripProps) {
   const { t } = useTranslation();
   const isHorizontal = orientation === 'horizontal';
-  const usesSlidingPill = isHorizontal;
+  // Slide on iOS; keep instant selection and bounded native ripple on Android so tab switches never stutter mid-glide.
+  const usesSlidingPill = isHorizontal && Platform?.OS === 'ios';
   const [tabLayouts, setTabLayouts] = useState<Partial<Record<NavTabId, HorizontalTabLayout>>>({});
   const pillX = useSharedValue(0);
   const pillInitializedRef = useRef(false);

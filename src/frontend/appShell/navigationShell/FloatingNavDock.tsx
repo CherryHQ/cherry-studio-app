@@ -29,6 +29,16 @@ const DOCK_FADE_STYLE = {
   right: 0,
   top: -18,
 } as const;
+const DOCK_FADE_VISIBLE_STYLE = {
+  ...DOCK_FADE_STYLE,
+  opacity: 1,
+} as const;
+const DOCK_FADE_HIDDEN_STYLE = {
+  ...DOCK_FADE_STYLE,
+  opacity: 0,
+} as const;
+const DOCK_CHAT_VISIBLE_STYLE = { opacity: 1 } as const;
+const DOCK_CHAT_HIDDEN_STYLE = { opacity: 0 } as const;
 const DOCK_TRAY_STYLE = {
   bottom: -6,
   left: 12,
@@ -170,19 +180,23 @@ export function FloatingNavDock() {
       style={[animatedContainerStyle, { paddingBottom: bottomPadding }]}
       testID="floating-nav-dock"
     >
-      {!isLiquidGlassAvailable &&
-        (isChatSurface ? (
-          <View className="absolute inset-0 bg-chat-background" pointerEvents="none" />
-        ) : (
+      {!isLiquidGlassAvailable ? (
+        <>
           <LinearGradient
             colors={defaultFadeColors}
             end={DOCK_FADE_END}
             locations={DOCK_FADE_LOCATIONS}
             pointerEvents="none"
             start={DOCK_FADE_START}
-            style={DOCK_FADE_STYLE}
+            style={isChatSurface ? DOCK_FADE_HIDDEN_STYLE : DOCK_FADE_VISIBLE_STYLE}
           />
-        ))}
+          <View
+            className="absolute inset-0 bg-chat-background"
+            pointerEvents="none"
+            style={isChatSurface ? DOCK_CHAT_VISIBLE_STYLE : DOCK_CHAT_HIDDEN_STYLE}
+          />
+        </>
+      ) : null}
       <NavDragStatusPill
         containerClassName="items-center"
         dragState={dragState}
