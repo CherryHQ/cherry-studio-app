@@ -177,6 +177,7 @@ function protocolWithObservation(
     retryMessage: jest.fn(),
     editMessage: jest.fn(),
     readReasoning: jest.fn(),
+    readToolOutput: jest.fn(),
     selectMessage: jest.fn(),
     getWorkingStorageSize: jest.fn(),
     getSessionStatus: jest.fn<

@@ -303,6 +303,10 @@ export const DeferredToolOutputSummarySchema = z.strictObject({
   replacements: summaryNumber,
   size: summaryNumber,
   name: summaryText,
+  hasErrorMessage: z.boolean().optional(),
+  hasScriptOutput: z.boolean().optional(),
+  toolSearchResultCount: z.number().int().nonnegative().optional(),
+  catalogTotal: summaryNumber,
 });
 export type DeferredToolOutputSummary = z.infer<typeof DeferredToolOutputSummarySchema>;
 
@@ -485,6 +489,9 @@ export const AgentReasoningDetailSchema = z.strictObject({
   state: z.enum(['streaming', 'done']),
 });
 export type AgentReasoningDetail = z.infer<typeof AgentReasoningDetailSchema>;
+
+export const AgentToolOutputDetailSchema = z.strictObject({ output: JsonValueSchema });
+export type AgentToolOutputDetail = z.infer<typeof AgentToolOutputDetailSchema>;
 
 /** One alternative at a message-tree branch point, in creation order. */
 export const AgentMessageSiblingSchema = z.strictObject({

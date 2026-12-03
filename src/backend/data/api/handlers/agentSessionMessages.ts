@@ -2,23 +2,45 @@ import type { AgentSessionMessageService } from '@/backend/data/services/AgentSe
 import {
   type AgentSessionMessageSchemas,
   AgentTranscriptSelectionSchema,
+  AgentToolOutputParamsSchema,
+  AgentToolOutputQuerySchema,
   ListAgentSessionMessagesQuerySchema,
   SaveAgentMessageTranslationSchema,
 } from '@/shared/data/api/schemas/agentSessionMessages';
-import type { HandlersFor } from '@/shared/data/api/types';
+import type { ApiHandler, HandlersFor } from '@/shared/data/api/types';
 
 export function createAgentSessionMessageHandlers(
   service: Pick<
     AgentSessionMessageService,
     | 'listByCursor'
     | 'readResources'
+    | 'readToolOutput'
     | 'readSelection'
     | 'readTranscript'
     | 'readTurns'
     | 'saveTranslation'
   >,
 ): HandlersFor<AgentSessionMessageSchemas> {
+  const readToolOutput: ApiHandler<
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId',
+    'GET'
+  > = async ({ params, query, signal }) => {
+    signal?.throwIfAborted();
+    const lookup = {
+      ...AgentToolOutputParamsSchema.parse(params),
+      ...AgentToolOutputQuerySchema.parse(query ?? {}),
+    };
+    const result = await service.readToolOutput(lookup, ...(signal ? [signal] : []));
+    signal?.throwIfAborted();
+    return result;
+  };
   return {
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId': {
+      GET: readToolOutput,
+    },
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs': {
+      GET: (input) => readToolOutput({ ...input, params: { ...input.params, toolCallId: '' } }),
+    },
     '/agent-sessions/:sessionId/messages/resources': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();

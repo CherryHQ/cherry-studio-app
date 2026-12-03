@@ -20,6 +20,9 @@ import {
   AgentInputPartSchema,
   AgentProtocolError,
   AgentReadReasoningInputSchema,
+  AgentReadToolOutputInputSchema,
+  isDeferredToolOutput,
+  AgentToolOutputDetailSchema,
   AgentReasoningDetailSchema,
   AgentRenameSessionInputSchema,
   AgentRespondApprovalInputSchema,
@@ -2493,6 +2496,32 @@ export class DurableAgentHost implements AgentProtocol {
       state = part.state;
     }
     return AgentReasoningDetailSchema.parse({ text, state });
+  }
+
+  async readToolOutput(input: Parameters<AgentProtocol['readToolOutput']>[0]) {
+    const parsed = AgentReadToolOutputInputSchema.parse(input);
+    await this.requireSession(parsed.sessionId);
+    const live = this.liveStates(parsed.sessionId).find(
+      (state) => state.active?.assistantMessageId === parsed.messageId,
+    );
+    const runtimeMessage = live
+      ? await this.conversations.message(live.lane, parsed.messageId)
+      : undefined;
+    const tools = runtimeMessage
+      ? projectDurableHostTurn(runtimeMessage.turn).assistant?.parts.filter(
+          (part) => part.type === 'dynamic-tool',
+        )
+      : undefined;
+    const liveOutput = (
+      tools?.find((part) => part.id === parsed.partId && part.output !== undefined) ??
+      tools?.find((part) => part.toolCallId === parsed.toolCallId && part.output !== undefined)
+    )?.output;
+    const output =
+      liveOutput === undefined || isDeferredToolOutput(liveOutput)
+        ? await this.store.readToolOutput(parsed)
+        : liveOutput;
+    if (output === undefined) fail('MESSAGE_NOT_FOUND', 'The tool output no longer exists.');
+    return AgentToolOutputDetailSchema.parse({ output });
   }
 
   async observeSession(
