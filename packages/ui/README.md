@@ -358,6 +358,13 @@ the complete non-glass fallback and, where supported, the matching Liquid Glass 
 Raw fallback classes, numeric radii, tint colors, and styles are private implementation details for
 package components that need dynamic or animated geometry.
 
+`ProgressiveBlur` renders an edge-anchored (`top` or `bottom`) translucent blur fade over scrolling
+content. On iOS it stacks overlapping `BlurView` bands without offscreen masking so
+`UIVisualEffectView` keeps sampling live backdrops; on Android it wraps one `BlurView` (sampling a
+caller-owned `BlurTargetView`) inside a directional `MaskedView` gradient mask (`solidFraction`
+defaults to `0.62`, mirrored for `edge="bottom"`). Callers can tune `iosBands`,
+`androidIntensity`, and `androidBlurReductionFactor` without re-implementing platform blur adapters.
+
 `ScrollToBottomButton` is a localized floating control for scrollable surfaces with a measured
 bottom accessory. It owns the CherryUI surface, position, and visibility motion; the caller owns
 the at-bottom state and the one-shot scroll action:

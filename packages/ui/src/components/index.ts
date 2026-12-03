@@ -25,6 +25,7 @@ export * from './menu';
 export * from './message-part';
 export * from './option-picker-bottom-sheet';
 export * from './portal';
+export * from './progressive-blur';
 export * from './surface';
 export * from './search-field';
 export * from './scroll-interaction';
