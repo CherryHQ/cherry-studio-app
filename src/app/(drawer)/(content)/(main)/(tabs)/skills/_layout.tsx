@@ -2,7 +2,11 @@ import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
 import { FormContentFrame } from '@/frontend/appShell/layout';
-import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
+import {
+  mainModuleStackRouterOverride,
+  NavRouteHeaderScope,
+  withCrossTabStackOptions,
+} from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -14,12 +18,13 @@ export default function SkillsStackLayout() {
     <NavRouteHeaderScope destination="marketplace">
       <Stack
         screenLayout={FormContentFrame}
-        screenOptions={{
+        screenOptions={withCrossTabStackOptions({
           ...headerScreenOptions,
           headerTransparent: false,
           headerTintColor: foreground,
           contentStyle: { backgroundColor: background },
-        }}
+        })}
+        UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" />
         <Stack.Screen

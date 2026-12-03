@@ -119,6 +119,34 @@ test('stored tool blueprints keep deferred discovery across restarts', () => {
   expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('deferred');
 });
 
+test('stored tool blueprints keep declared effects across serialization while leaving legacy snapshots readable', () => {
+  expect(piToolBlueprint({ ...writeFile, effect: 'read' } as never)).toMatchObject({
+    effect: 'read',
+  });
+  expect(piToolBlueprint({ ...writeFile, effect: 'write' } as never)).toMatchObject({
+    effect: 'write',
+  });
+  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('effect');
+
+  const roundTripped = PiConfigurationSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        version: 2,
+        model: { providerId: 'p', modelId: 'm' },
+        instructions: 'App policy',
+        options: {},
+        tools: [
+          { ...writeFile, effect: 'read' },
+          { ...writeFile, providerName: 'write_only', effect: 'write' },
+          { ...writeFile, providerName: 'legacy_unknown' },
+        ],
+      }),
+    ),
+  );
+  expect(roundTripped.tools.map((tool) => tool.effect)).toEqual(['read', 'write', undefined]);
+  expect(roundTripped.tools[2]).not.toHaveProperty('effect');
+});
+
 describe('Pi turn projection', () => {
   function projectTerminal(
     message: AssistantMessage,

@@ -1,5 +1,6 @@
 import { NavigationContext } from 'expo-router/react-navigation';
 import { type ContextType, useEffect } from 'react';
+import { BackHandler } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -23,6 +24,17 @@ let currentSource: SelectionSource | undefined;
 let currentConversationPendingIds: ReadonlySet<string> | undefined;
 let currentDrawingPendingIds: ReadonlySet<string> | undefined;
 let renderer: ReactTestRenderer | undefined;
+
+type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
+const backListeners: BackListener[] = [];
+
+async function pressHardwareBack() {
+  await act(async () => {
+    backListeners
+      .toReversed()
+      .some((listener) => listener({ timeStamp: 0, type: 'hardwareBackPress' }));
+  });
+}
 
 function SelectionProbe() {
   const actions = useSelectionActions();
@@ -96,12 +108,24 @@ beforeEach(() => {
   currentState = undefined;
   currentSource = undefined;
   renderer = undefined;
+  backListeners.length = 0;
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
+    backListeners.push(listener);
+    return {
+      remove: () => {
+        const index = backListeners.indexOf(listener);
+        if (index >= 0) backListeners.splice(index, 1);
+      },
+    };
+  });
 });
 
 afterEach(async () => {
   await act(async () => {
     renderer?.unmount();
   });
+  backListeners.length = 0;
+  jest.restoreAllMocks();
 });
 
 describe('SelectionProvider', () => {
@@ -320,5 +344,76 @@ describe('SelectionProvider', () => {
       currentActions?.exitEditing();
     });
     expect(unregisterHideDock).toHaveBeenCalledTimes(2);
+  });
+
+  test('cancels editing on Android hardware back while focused and clears selection', async () => {
+    const onEditingChange = jest.fn();
+    const navigatorBack = jest.fn(() => true);
+    backListeners.push(navigatorBack);
+
+    await act(async () => {
+      renderer = create(
+        <SelectionProvider onEditingChange={onEditingChange}>
+          <SelectionProbe />
+        </SelectionProvider>,
+      );
+    });
+
+    await act(async () => {
+      currentActions?.enterEditing();
+      currentActions?.toggleId('item-1');
+    });
+
+    await pressHardwareBack();
+
+    expect(currentState?.isEditing).toBe(false);
+    expect(currentState?.selectedIds).toEqual(new Set());
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
+    expect(navigatorBack).not.toHaveBeenCalled();
+
+    await pressHardwareBack();
+
+    expect(navigatorBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('detaches hardware back listener on blur and re-attaches on focus', async () => {
+    const navigatorBack = jest.fn(() => true);
+    backListeners.push(navigatorBack);
+    const { emit, navigation } = createFocusableNavigation(true);
+
+    await act(async () => {
+      renderer = create(
+        <NavigationContext value={navigation}>
+          <SelectionProvider>
+            <SelectionProbe />
+          </SelectionProvider>
+        </NavigationContext>,
+      );
+    });
+
+    await act(async () => {
+      currentActions?.enterEditing();
+      currentActions?.toggleId('item-1');
+    });
+
+    await act(async () => {
+      emit('blur');
+    });
+
+    await pressHardwareBack();
+
+    expect(currentState?.isEditing).toBe(true);
+    expect(currentState?.selectedIds).toEqual(new Set(['item-1']));
+    expect(navigatorBack).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      emit('focus');
+    });
+
+    await pressHardwareBack();
+
+    expect(currentState?.isEditing).toBe(false);
+    expect(currentState?.selectedIds).toEqual(new Set());
+    expect(navigatorBack).toHaveBeenCalledTimes(1);
   });
 });

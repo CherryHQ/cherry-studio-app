@@ -35,6 +35,7 @@ import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/fr
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
@@ -63,6 +64,7 @@ import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
 import { ChatQuoteProvider } from './quotes/ChatQuoteProvider';
 import { useChatQuoteNavigation } from './quotes/useChatQuoteNavigation';
 import {
+  type ContextUsageSource,
   latestConversationImageResult,
   selectContextUsageSource,
   useAgentChatControls,
@@ -295,6 +297,111 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     (height: number) => composerHeight.set(height),
     [composerHeight],
   );
+  const composerDockBackgroundClassName =
+    isLiquidGlassAvailable && dockClearance > 0 ? undefined : ('bg-chat-background' as const);
+  const composerDockProps = useMemo(
+    () => ({
+      backgroundClassName: composerDockBackgroundClassName,
+      layoutMode: 'expandable-overlay' as const,
+      onHeightChange: setComposerHeight,
+    }),
+    [composerDockBackgroundClassName, setComposerHeight],
+  );
+  const interactionSnapshot = useMemo(
+    () => ({
+      freshness: snapshot.freshness,
+      interactions: snapshot.interactions,
+    }),
+    [snapshot.freshness, snapshot.interactions],
+  );
+  const rawContextUsage = selectContextUsageSource({
+    sessionId,
+    messages,
+    usages: contextUsages,
+    isCurrentWindow:
+      !messageWindow.hasNewerMessages && !messageWindow.isLoadingInitial && !messageWindow.error,
+  });
+  const usageSessionId = rawContextUsage?.sessionId;
+  const usageMessageId = rawContextUsage?.messageId;
+  const usageModelId = rawContextUsage?.modelId;
+  const usageProviderId = rawContextUsage?.providerId;
+  const usageProviderModelId = rawContextUsage?.providerModelId;
+  const usageTokens = rawContextUsage?.tokens;
+  const usageEstimated = rawContextUsage?.estimated;
+  const usageCanCompact = rawContextUsage?.canCompact;
+  const usageContextStatus = rawContextUsage?.contextStatus;
+  const contextUsage = useMemo<ContextUsageSource | undefined>(
+    () =>
+      usageSessionId &&
+      usageMessageId &&
+      usageModelId &&
+      usageProviderId &&
+      usageProviderModelId &&
+      usageTokens !== undefined
+        ? {
+            sessionId: usageSessionId,
+            messageId: usageMessageId,
+            modelId: usageModelId,
+            providerId: usageProviderId,
+            providerModelId: usageProviderModelId,
+            tokens: usageTokens,
+            ...(usageEstimated ? { estimated: true } : {}),
+            ...(usageCanCompact ? { canCompact: true } : {}),
+            ...(usageContextStatus ? { contextStatus: usageContextStatus } : {}),
+          }
+        : undefined,
+    [
+      usageCanCompact,
+      usageContextStatus,
+      usageEstimated,
+      usageMessageId,
+      usageModelId,
+      usageProviderId,
+      usageProviderModelId,
+      usageSessionId,
+      usageTokens,
+    ],
+  );
+  const imageResult = useMemo(
+    () =>
+      messageWindow.hasNewerMessages
+        ? undefined
+        : latestConversationImageResult(
+            messageWindow.messages.map((message) => message.imageResult),
+          ),
+    [messageWindow.hasNewerMessages, messageWindow.messages],
+  );
+  const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
+  const sshDraftId = target.kind === 'draft' ? target.sshDraftId : undefined;
+  const selectionHandoff = target.selectionHandoff;
+  const composerChildren = useMemo(
+    () => (
+      <View>
+        {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
+        <ChatInput
+          agentId={resolvedAgentId}
+          controls={controls}
+          contextUsage={contextUsage}
+          dismissKeyboardOnSend={false}
+          imageResult={imageResult}
+          placeholder={inputPlaceholder}
+          sessionId={sessionId}
+          sshDraftId={sshDraftId}
+          selectionHandoff={selectionHandoff}
+        />
+      </View>
+    ),
+    [
+      contextUsage,
+      controls,
+      imageResult,
+      inputPlaceholder,
+      resolvedAgentId,
+      selectionHandoff,
+      sessionId,
+      sshDraftId,
+    ],
+  );
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
   const keyboardOffset = hasComposer
     ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
@@ -411,44 +518,11 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                   {hasComposer ? (
                     <ChatShareComposerGuard>
                       <ConversationInteractionHost
-                        composerDockProps={{
-                          backgroundClassName: 'bg-chat-background',
-                          layoutMode: 'expandable-overlay',
-                          onHeightChange: setComposerHeight,
-                        }}
+                        composerDockProps={composerDockProps}
                         sessionId={sessionId}
-                        snapshot={snapshot}
+                        snapshot={interactionSnapshot}
                       >
-                        <View>
-                          {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-                          <ChatInput
-                            agentId={resolvedAgentId}
-                            controls={controls}
-                            contextUsage={selectContextUsageSource({
-                              sessionId,
-                              messages,
-                              usages: contextUsages,
-                              isCurrentWindow:
-                                !messageWindow.hasNewerMessages &&
-                                !messageWindow.isLoadingInitial &&
-                                !messageWindow.error,
-                            })}
-                            dismissKeyboardOnSend={false}
-                            imageResult={
-                              messageWindow.hasNewerMessages
-                                ? undefined
-                                : latestConversationImageResult(
-                                    messageWindow.messages.map((message) => message.imageResult),
-                                  )
-                            }
-                            placeholder={
-                              continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined
-                            }
-                            sessionId={sessionId}
-                            sshDraftId={target.kind === 'draft' ? target.sshDraftId : undefined}
-                            selectionHandoff={target.selectionHandoff}
-                          />
-                        </View>
+                        {composerChildren}
                       </ConversationInteractionHost>
                     </ChatShareComposerGuard>
                   ) : null}

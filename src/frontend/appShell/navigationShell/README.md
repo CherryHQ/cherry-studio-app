@@ -10,6 +10,8 @@ clearance hooks.
   (`FloatingNavDock`, `FloatingDragOverlay`, `VerticalNavRail`, `WideNavRail`, `NavPinPopover`,
   `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`), navigator registration helpers, and the
   public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
+- [`mainTabsRouter.ts`](./mainTabsRouter.ts) implements `mainTabsRouterOverride` for the root
+  tabs layout. Import the override through `@/frontend/appShell/navigationShell`.
 - `@/frontend/appShell/navigationShell/state` is the pure/hook sub-entry for features, shared
   components, sibling App Shell modules, and tests that read shell mode, route specs
   (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, or context providers

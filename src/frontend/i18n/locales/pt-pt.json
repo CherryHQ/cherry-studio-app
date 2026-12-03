@@ -466,6 +466,7 @@
   "chat.errorPart.detail.model": "Modelo",
   "chat.errorPart.detail.name": "Tipo de erro",
   "chat.errorPart.detail.provider": "Fornecedor",
+  "chat.errorPart.detail.providerCode": "Código de erro do fornecedor",
   "chat.errorPart.detail.reason": "causa",
   "chat.errorPart.detail.responseBody": "Resposta do fornecedor",
   "chat.errorPart.detail.source": "Fonte",

@@ -8,11 +8,12 @@ import {
   BackgroundPressExclusion,
   Button,
   ContextMenuExclusion,
+  DisclosureContent,
   MessagePart,
   useToast,
 } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -26,23 +27,59 @@ import type { AppLanguage } from '@/shared/utils/languages';
 import { useMessageTranslation } from './MessageTranslationProvider';
 
 export function MessageTranslationContent({ message }: { message: MessageListItem }) {
+  return <MessageTranslationDisclosure key={message.id} message={message} />;
+}
+
+function MessageTranslationDisclosure({ message }: { message: MessageListItem }) {
   const translation = useMessageTranslation(message);
+  const shouldShow = translation?.state.visible === true;
+  const [presentation, setPresentation] = useState(() => ({
+    animateOnMount: !shouldShow,
+    isPresent: shouldShow,
+  }));
+  if (shouldShow && !presentation.isPresent) {
+    setPresentation({ animateOnMount: true, isPresent: true });
+  } else if (!shouldShow && !presentation.animateOnMount) {
+    setPresentation((current) => ({ ...current, animateOnMount: true }));
+  }
+  if (!shouldShow && !presentation.isPresent) return null;
+
+  return (
+    <DisclosureContent
+      animateOnMount={presentation.animateOnMount}
+      onClosed={
+        shouldShow
+          ? undefined
+          : () => setPresentation((current) => ({ ...current, isPresent: false }))
+      }
+    >
+      {shouldShow ? (
+        <VisibleMessageTranslation message={message} translation={translation} />
+      ) : null}
+    </DisclosureContent>
+  );
+}
+
+function VisibleMessageTranslation({
+  message,
+  translation,
+}: {
+  message: MessageListItem;
+  translation: NonNullable<ReturnType<typeof useMessageTranslation>>;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const store = translation?.store;
-  const source = translation?.source;
+  const { source, state, store } = translation;
   const onSelect = useCallback(
     (language: AppLanguage) => {
-      if (store && source) void store.start(source, language);
+      void store.start(source, language);
     },
     [source, store],
   );
   const items = useTranslationLanguageMenu({
     onSelect,
-    selectedLanguage: translation?.state.language,
+    selectedLanguage: state.language,
   });
-  if (!translation?.state.visible) return null;
-  const { state } = translation;
   const sourceParts = message.data.parts ?? [];
   const originalNumbers = resolveMessageCitations(
     sourceParts,

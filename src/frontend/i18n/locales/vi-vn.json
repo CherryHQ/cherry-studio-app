@@ -460,6 +460,7 @@
   "chat.errorPart.detail.model": "Mô hình",
   "chat.errorPart.detail.name": "Loại lỗi",
   "chat.errorPart.detail.provider": "Nhà cung cấp",
+  "chat.errorPart.detail.providerCode": "Mã lỗi của nhà cung cấp",
   "chat.errorPart.detail.reason": "Lý do",
   "chat.errorPart.detail.responseBody": "Phản hồi của nhà cung cấp",
   "chat.errorPart.detail.source": "Nguồn",

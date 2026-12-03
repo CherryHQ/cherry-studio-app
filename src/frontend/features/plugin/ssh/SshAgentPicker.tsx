@@ -8,11 +8,15 @@ import type { SshProfile } from '@/shared/data/types/ssh';
 
 export function SshAgentPicker({
   profile,
+  open,
   onClose,
+  onClosed,
   onSelect,
 }: {
   profile: SshProfile;
+  open: boolean;
   onClose: () => void;
+  onClosed: () => void;
   onSelect: (agentId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -32,8 +36,9 @@ export function SshAgentPicker({
       }}
       emptyState={<ContentState.Empty title={t('ssh.noAgents')} />}
       onClose={onClose}
+      onClosed={onClosed}
       onSelect={onSelect}
-      open
+      open={open}
       testID="ssh-agent-picker"
       title={t('ssh.useWithAi')}
     />

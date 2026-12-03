@@ -1,7 +1,65 @@
 import {
+  diagnosticProviderCode,
   readProviderErrorDiagnostics,
   summarizeResponsesRequestParameters,
 } from '../providerDiagnostics';
+
+describe('provider error codes', () => {
+  // Synthetic provider envelopes covering each supported error location.
+  test.each([-10003, '-10003'])('extracts err_code %p across envelopes', (err_code) => {
+    for (const body of [
+      { err_code },
+      { error: { err_code } },
+      { detail: { error: { err_code } } },
+      { detail: { err_code } },
+      { err_code, error: {} },
+    ]) {
+      expect(readProviderErrorDiagnostics(JSON.stringify(body))).toEqual({
+        providerCode: '-10003',
+      });
+    }
+  });
+
+  // Synthetic provider codes, including an invalid credential-shaped code.
+  test.each([
+    ['invalid_request_error', 'invalid_request_error'],
+    [undefined, '-10003'],
+    ['sk-secret', '-10003'],
+  ])('uses code %p before falling back to err_code', (code, providerCode) => {
+    expect(readProviderErrorDiagnostics({ error: { code, err_code: -10003 } })).toEqual({
+      providerCode,
+    });
+  });
+
+  // Synthetic invalid identifiers and numbers.
+  test.each([
+    '-0',
+    '-01',
+    '-private',
+    '-sk-secret',
+    'Bearer secret',
+    -1.5,
+    -9007199254740992,
+    '-9007199254740992',
+    '9007199254740992',
+  ])('rejects invalid provider code %p', (code) => {
+    expect(diagnosticProviderCode(code)).toBeUndefined();
+  });
+
+  test('reports only structured public parameters in a generic parameter error', () => {
+    // Synthetic provider error with and without a named parameter.
+    const message = 'Parameter error. Please check your request parameters.';
+    expect(readProviderErrorDiagnostics(undefined, message)).toEqual({});
+    expect(readProviderErrorDiagnostics({ error: { message, param: 'thinking.display' } })).toEqual(
+      {
+        parameter: 'thinking',
+      },
+    );
+    expect(
+      readProviderErrorDiagnostics({ error: { message, param: 'private_field.sub' } }),
+    ).toEqual({});
+  });
+});
 
 test('extracts only known Responses request option values', () => {
   expect(

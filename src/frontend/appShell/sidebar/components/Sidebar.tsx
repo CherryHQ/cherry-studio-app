@@ -1,6 +1,7 @@
+import { duration, easing } from '@cherrystudio/ui/motion';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import type { DrawerContentComponentProps } from 'expo-router/drawer';
-import { type NavigationState, StackActions } from 'expo-router/react-navigation';
+import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
 import {
   type ComponentType,
   useCallback,
@@ -11,6 +12,14 @@ import {
   useState,
 } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
@@ -208,8 +217,20 @@ function SidebarContent({
       return;
     }
     const stack = getContentStack(drawer);
+    const tabsRoute = stack?.routes?.find((route) => route.name === '(tabs)');
+    const tabsState = tabsRoute?.state as NavigationState | undefined;
+    const isNonChatTabActive =
+      Boolean(tabsState?.routes?.length) && tabsState?.routes[tabsState.index]?.name !== '(chat)';
+
+    if (isNonChatTabActive && navigateToDestination) {
+      navigateToDestination('chat');
+      return;
+    }
     if (stack && stack.index > 0)
       drawer.dispatch({ ...StackActions.popToTop(), target: stack.key });
+    if (isNonChatTabActive && tabsState?.key) {
+      drawer.dispatch({ ...TabActions.replace('(chat)'), target: tabsState.key });
+    }
   }, [cancelPending, drawer, isOnSettings, navigateToDestination]);
 
   // From the chat a destination opens above it; from another destination it takes that one's place,
@@ -250,7 +271,6 @@ function SidebarContent({
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
       Keyboard.dismiss();
-      drawer?.closeDrawer();
       const href = sessionSearchResultHref(result);
       if (isOnSettings) {
         router.dismissTo(href);
@@ -259,9 +279,14 @@ function SidebarContent({
         router.navigate(href);
       }
     },
-    [drawer, isOnSettings, returnToChat, router],
+    [isOnSettings, returnToChat, router],
   );
-  const openSessionSearch = useSessionSearch(searchRequest, openSearchResult);
+  const closeDrawerForSearchResult = useCallback(() => drawer?.closeDrawer(), [drawer]);
+  const openSessionSearch = useSessionSearch(
+    searchRequest,
+    openSearchResult,
+    closeDrawerForSearchResult,
+  );
 
   const actions = useMemo<SidebarActions>(
     () => ({
@@ -300,7 +325,10 @@ function SidebarContent({
     ],
   );
 
-  const closeSearch = useCallback(() => setContent('sidebar'), [setContent]);
+  const closeSearch = useCallback(() => {
+    Keyboard.dismiss();
+    setContent('sidebar');
+  }, [setContent]);
   // The conversation target exists only while the chat itself is on screen.
   const isOpenResult = useCallback(
     (result: SessionSearchResult) =>
@@ -312,6 +340,57 @@ function SidebarContent({
   const isSearching = Boolean(
     SearchPanel && column.kind === 'permanent' && column.content === 'search',
   );
+  const activeSearchWidth = isSearching && column.kind === 'permanent' ? column.width : undefined;
+  const [closingSearchWidth, setClosingSearchWidth] = useState<number | undefined>(
+    activeSearchWidth,
+  );
+  if (activeSearchWidth !== undefined && closingSearchWidth !== activeSearchWidth) {
+    setClosingSearchWidth(activeSearchWidth);
+  }
+  const [isSearchVisible, setIsSearchVisible] = useState(isSearching);
+  const reducedMotion = useReducedMotion();
+  const searchOpacity = useSharedValue(reducedMotion && isSearching ? 1 : 0);
+  const searchOverlayStyle = useAnimatedStyle(() => ({ opacity: searchOpacity.get() }));
+
+  // Keep the panel mounted for the fade only while it is still supplied and motion is enabled.
+  if (isSearchVisible !== isSearching && (isSearching || !SearchPanel || reducedMotion)) {
+    setIsSearchVisible(isSearching);
+  }
+
+  useLayoutEffect(() => {
+    if (reducedMotion || !isSearchVisible) {
+      searchOpacity.set(isSearching ? 1 : 0);
+      return;
+    }
+    if (isSearching) {
+      searchOpacity.set(
+        withTiming(1, {
+          duration: duration.fast,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.System,
+        }),
+      );
+      return;
+    }
+
+    let current = true;
+    const finishClose = () => {
+      // Reopening can commit while the completion is queued on the React Native runtime.
+      if (current) setIsSearchVisible(false);
+    };
+    searchOpacity.set(
+      withTiming(
+        0,
+        { duration: duration.instant, easing: easing.settle, reduceMotion: ReduceMotion.System },
+        (finished) => {
+          if (finished) scheduleOnRN(finishClose);
+        },
+      ),
+    );
+    return () => {
+      current = false;
+    };
+  }, [isSearching, isSearchVisible, reducedMotion, searchOpacity]);
 
   return (
     <SidebarActionsContext value={actions}>
@@ -338,15 +417,30 @@ function SidebarContent({
               onDockHeightChange={setDockHeight}
             />
           </View>
-          {isSearching && SearchPanel ? (
-            <View className="absolute inset-0" style={{ backgroundColor: surfaceColor }}>
-              <SearchPanel
-                isSelected={isOpenResult}
-                onClose={closeSearch}
-                onSelect={openSearchResult}
-                request={searchRequest}
-              />
-            </View>
+          {isSearchVisible && SearchPanel ? (
+            <Animated.View
+              accessibilityElementsHidden={!isSearching}
+              className="absolute inset-0"
+              importantForAccessibility={isSearching ? 'auto' : 'no-hide-descendants'}
+              pointerEvents={isSearching ? 'auto' : 'none'}
+              style={[{ backgroundColor: surfaceColor }, searchOverlayStyle]}
+            >
+              <View
+                className="flex-1"
+                style={
+                  !isSearching && closingSearchWidth !== undefined
+                    ? { width: closingSearchWidth }
+                    : undefined
+                }
+              >
+                <SearchPanel
+                  isSelected={isOpenResult}
+                  onClose={closeSearch}
+                  onSelect={openSearchResult}
+                  request={searchRequest}
+                />
+              </View>
+            </Animated.View>
           ) : null}
         </View>
       </SidebarSelectionProvider>

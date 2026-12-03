@@ -23,6 +23,7 @@ import {
 import { agentRowPolicy } from '@/backend/data/services/managedResources';
 import {
   messagePathIdsSql,
+  messagePathRowsSql,
   messageTreeDepthsSql,
   messageTreeOrder,
   newestLeafIdSql,
@@ -36,6 +37,7 @@ import {
   toReadableAgentMessageViews,
   toAgentSessionView,
   type AgentMessageViewRow,
+  type AgentMessageViewSqlRow,
 } from '@/backend/data/services/utils/agentSessionRows';
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
@@ -75,6 +77,11 @@ import { finalizeMessageStats } from './messageSettlement';
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
 // 50 rows bind fewer parameters than SQLite's historical 999-variable ceiling.
 const FORK_INSERT_CHUNK_SIZE = 50;
+// Keep each async history chunk under Android's 2 MiB SQLite CursorWindow limit and yield
+// between batches so long transcripts never stall the JS thread.
+const RUNTIME_HISTORY_BATCH_MAX_ROWS = 64;
+const RUNTIME_HISTORY_BATCH_MAX_BYTES = 1_536 * 1024;
+const RUNTIME_HISTORY_ROW_OVERHEAD_BYTES = 512;
 
 /**
  * Durable SQLite adapter for {@link AgentSessionStore}
@@ -560,10 +567,54 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       parentMessageId: string | null;
     }[],
     selection?: { from: string; to: string },
-  ) {
-    if (!inputs.length) return;
-    await this.dbService.withWriteTx(async (tx) => {
+  ): Promise<boolean> {
+    if (!inputs.length) return false;
+    const userIds = [...new Set(inputs.map((input) => input.userMessageId))];
+    const existingRows = await this.dbService
+      .getDb()
+      .select({
+        id: agentSessionMessageTable.id,
+        parentId: agentSessionMessageTable.parentId,
+      })
+      .from(agentSessionMessageTable)
+      .where(
+        and(
+          eq(agentSessionMessageTable.sessionId, sessionId),
+          eq(agentSessionMessageTable.role, 'user'),
+          inArray(agentSessionMessageTable.id, userIds),
+        ),
+      );
+    const existingById = new Map(existingRows.map((row) => [row.id, row.parentId ?? null]));
+    const hasParentDiff = inputs.some(
+      (input) =>
+        existingById.has(input.userMessageId) &&
+        existingById.get(input.userMessageId) !== input.parentMessageId,
+    );
+    const hasSelectionChange = Boolean(selection && selection.from !== selection.to);
+    if (!hasParentDiff && !hasSelectionChange) return false;
+
+    const changed = await this.dbService.withWriteTx(async (tx) => {
+      let updated = false;
+      const currentRows = await tx
+        .select({
+          id: agentSessionMessageTable.id,
+          parentId: agentSessionMessageTable.parentId,
+        })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.role, 'user'),
+            inArray(agentSessionMessageTable.id, userIds),
+          ),
+        );
+      const currentById = new Map(currentRows.map((row) => [row.id, row.parentId ?? null]));
       for (const input of inputs) {
+        if (
+          !currentById.has(input.userMessageId) ||
+          currentById.get(input.userMessageId) === input.parentMessageId
+        )
+          continue;
         // A removed reservation may belong to a discarded working copy. Never restore a
         // dangling parent while reconciling receipts during recovery.
         if (input.parentMessageId) {
@@ -589,28 +640,52 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               eq(agentSessionMessageTable.role, 'user'),
             ),
           );
+        currentById.set(input.userMessageId, input.parentMessageId);
+        updated = true;
       }
       // A relationship repair never infers a user selection, particularly across model lanes.
-      if (selection)
-        await tx
-          .update(agentSessionTable)
-          .set({
-            activeNodeId: selection.to,
-            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
-          })
-          .where(
-            and(
-              eq(agentSessionTable.id, sessionId),
-              eq(agentSessionTable.activeNodeId, selection.from),
-              sql`EXISTS (SELECT 1 FROM agent_session_message AS target
-                WHERE target.id = ${selection.to} AND target.session_id = ${sessionId})`,
-            ),
-          );
+      if (hasSelectionChange && selection) {
+        const [session] = await tx
+          .select({ activeNodeId: agentSessionTable.activeNodeId })
+          .from(agentSessionTable)
+          .where(eq(agentSessionTable.id, sessionId))
+          .limit(1);
+        if (session?.activeNodeId === selection.from) {
+          const [target] = await tx
+            .select({ id: agentSessionMessageTable.id })
+            .from(agentSessionMessageTable)
+            .where(
+              and(
+                eq(agentSessionMessageTable.id, selection.to),
+                eq(agentSessionMessageTable.sessionId, sessionId),
+              ),
+            )
+            .limit(1);
+          if (target) {
+            await tx
+              .update(agentSessionTable)
+              .set({
+                activeNodeId: selection.to,
+                updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+              })
+              .where(
+                and(
+                  eq(agentSessionTable.id, sessionId),
+                  eq(agentSessionTable.activeNodeId, selection.from),
+                ),
+              );
+            updated = true;
+          }
+        }
+      }
+      return updated;
     });
-    publishDataApiChanges([
-      `/agent-sessions/${sessionId}`,
-      `/agent-sessions/${sessionId}/messages`,
-    ]);
+    if (changed)
+      publishDataApiChanges([
+        `/agent-sessions/${sessionId}`,
+        `/agent-sessions/${sessionId}/messages`,
+      ]);
+    return changed;
   }
 
   async editMessage(input: EditMessageInput): Promise<EditMessageResult> {
@@ -1076,62 +1151,103 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
+    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
   ) {
     const sqlite = this.dbService.getSqlite();
-    const onPath = sql`message.id IN (${messagePathIdsSql(sessionId, through)})`;
+    const signal = options?.signal;
     const [anchor] =
       afterTurnId === null
         ? []
-        : await readSqliteRows<{ createdAt: number; id: string }>(
+        : await readSqliteRows<{ distance: number }>(
             sqlite,
             sql`
-              SELECT created_at AS "createdAt", id FROM agent_session_message AS message
+              WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
+              SELECT path.distance AS "distance"
+              FROM path
+              JOIN agent_session_message AS message ON message.id = path.id
               WHERE message.session_id = ${sessionId} AND message.turn_id = ${afterTurnId}
-                AND ${onPath}
-              ORDER BY created_at DESC, id DESC
+              ORDER BY path.distance ASC, message.id DESC
               LIMIT 1
             `,
+            signal,
           );
     const anchorFound = afterTurnId === null || anchor !== undefined;
-    const historyRows = await readSqliteRows<Parameters<typeof fromAgentMessageViewSqlRow>[0]>(
+    const orderedNodes = await readSqliteRows<{ id: string; rowBytes: number }>(
       sqlite,
       sql`
-        WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
-        SELECT ${agentMessageViewSqlColumns} FROM agent_session_message AS message
-        JOIN message_order ON message_order.id = message.id
-        WHERE message.session_id = ${sessionId} AND ${onPath}
-          ${
-            anchor
-              ? sql`AND message_order.depth > (SELECT depth FROM message_order WHERE id = ${anchor.id})`
-              : sql``
-          }
-        ORDER BY message_order.depth, message.id
+        WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
+        SELECT path.id AS "id",
+          octet_length(message.data)
+            + COALESCE(octet_length(message.stats), 0)
+            + COALESCE(octet_length(message.inference_snapshot), 0)
+            + ${RUNTIME_HISTORY_ROW_OVERHEAD_BYTES} AS "rowBytes"
+        FROM path
+        JOIN agent_session_message AS message ON message.id = path.id
+        WHERE message.session_id = ${sessionId}
+          ${anchor ? sql`AND path.distance < ${anchor.distance}` : sql``}
+        ORDER BY path.distance DESC, message.id ASC
       `,
+      signal,
     );
-    const messageRows = await readSqliteRows<{ id: string }>(
-      sqlite,
-      sql`SELECT id FROM agent_session_message AS message
-        WHERE message.session_id = ${sessionId} AND ${onPath} LIMIT 1`,
-    );
+    const history: AgentMessageView[] = [];
+    for (let index = 0; index < orderedNodes.length;) {
+      const batchIds: string[] = [];
+      let batchBytes = 0;
+      while (index < orderedNodes.length && batchIds.length < RUNTIME_HISTORY_BATCH_MAX_ROWS) {
+        const node = orderedNodes[index]!;
+        const nextBytes = batchBytes + Math.max(0, Number(node.rowBytes) || 0);
+        if (batchIds.length > 0 && nextBytes > RUNTIME_HISTORY_BATCH_MAX_BYTES) break;
+        batchIds.push(node.id);
+        batchBytes = nextBytes;
+        index += 1;
+      }
+      const rows = await readSqliteRows<AgentMessageViewSqlRow>(
+        sqlite,
+        sql`
+          SELECT ${agentMessageViewSqlColumns}
+          FROM agent_session_message AS message
+          WHERE message.session_id = ${sessionId}
+            AND message.id IN (${sql.join(
+              batchIds.map((id) => sql`${id}`),
+              sql`, `,
+            )})
+        `,
+        signal,
+      );
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      for (const id of batchIds) {
+        const row = byId.get(id);
+        if (row) history.push(toAgentMessageView(fromAgentMessageViewSqlRow(row)));
+      }
+    }
+    const includeReferencedFiles = options?.includeReferencedFiles !== false;
     return {
       anchorFound,
-      hasMessages: messageRows.length > 0,
-      history: historyRows.map((row) => toAgentMessageView(fromAgentMessageViewSqlRow(row))),
-      referencedFileEntryIds: await this.listReferencedFileEntryIds(sessionId, through),
+      hasMessages: anchor !== undefined || orderedNodes.length > 0,
+      history,
+      referencedFileEntryIds: includeReferencedFiles
+        ? await this.listReferencedFileEntryIds(sessionId, through, signal)
+        : [],
     };
   }
 
-  async listReferencedFileEntryIds(sessionId: string, through?: string | null) {
+  async listReferencedFileEntryIds(
+    sessionId: string,
+    through?: string | null,
+    signal?: AbortSignal,
+  ) {
     const fileRows = await readSqliteRows<{ fileEntryId: unknown }>(
       this.dbService.getSqlite(),
       sql`
+        WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
         SELECT DISTINCT json_extract(part.value, '$.fileEntryId') AS "fileEntryId"
-        FROM agent_session_message AS message,
+        FROM path
+        JOIN agent_session_message AS message ON message.id = path.id,
              json_each(json_extract(message.data, '$.parts')) AS part
         WHERE message.session_id = ${sessionId}
-          AND message.id IN (${messagePathIdsSql(sessionId, through)})
           AND json_extract(part.value, '$.type') = 'file'
       `,
+      signal,
     );
     return fileRows
       .flatMap(({ fileEntryId }) => (typeof fileEntryId === 'string' ? [fileEntryId] : []))
@@ -1254,23 +1370,24 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     sessionId: string,
     excludeAssistantMessageId?: string,
     through?: string | null,
+    signal?: AbortSignal,
   ) {
     const [row] = await readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
       this.dbService.getSqlite(),
       sql`
-        WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
-        SELECT message.id AS "assistantMessageId", context_checkpoint AS "checkpointJson"
-        FROM agent_session_message AS message
-        JOIN message_order ON message_order.id = message.id
-        WHERE session_id = ${sessionId}
-          AND message.id IN (${messagePathIdsSql(sessionId, through)})
-          AND role = 'assistant'
-          AND status = 'success'
-          AND context_checkpoint IS NOT NULL
+        WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
+        SELECT message.id AS "assistantMessageId", message.context_checkpoint AS "checkpointJson"
+        FROM path
+        JOIN agent_session_message AS message ON message.id = path.id
+        WHERE message.session_id = ${sessionId}
+          AND message.role = 'assistant'
+          AND message.status = 'success'
+          AND message.context_checkpoint IS NOT NULL
           ${excludeAssistantMessageId ? sql`AND message.id != ${excludeAssistantMessageId}` : sql``}
-        ORDER BY message_order.depth DESC, message.id DESC
+        ORDER BY path.distance ASC, message.id DESC
         LIMIT 1
       `,
+      signal,
     );
     if (!row) {
       return null;

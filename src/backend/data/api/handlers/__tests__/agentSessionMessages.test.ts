@@ -39,5 +39,9 @@ describe('agent session message handlers', () => {
     expect(service.readResources).not.toHaveBeenCalled();
     await expect(handler({ params })).resolves.toBe(resources);
     expect(service.readResources).toHaveBeenCalledWith('session-1');
+
+    const active = new AbortController();
+    await expect(handler({ params, signal: active.signal })).resolves.toBe(resources);
+    expect(service.readResources).toHaveBeenLastCalledWith('session-1', active.signal);
   });
 });

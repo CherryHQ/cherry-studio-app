@@ -1,6 +1,9 @@
+import { ambientMotion } from '@cherrystudio/ui/motion';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
+import { useBreathingOpacity } from '@/frontend/hooks/useBreathingOpacity';
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
 
 import type { DictationState } from './useDictation';
@@ -9,6 +12,18 @@ import type { DictationState } from './useDictation';
 export function formatElapsed(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function RecordingDot() {
+  const opacity = useBreathingOpacity({
+    active: true,
+    minOpacity: 0.45,
+    maxOpacity: 1,
+    restingOpacity: 1,
+    durationMs: ambientMotion.pulseDuration / 2,
+  });
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  return <Animated.View className="size-2 rounded-full bg-destructive" style={style} />;
 }
 
 /**
@@ -31,7 +46,7 @@ export function DictationStatus({
       pointerEvents="none"
       testID="chat-composer-dictation-status"
     >
-      {listening ? <View className="size-2 rounded-full bg-destructive" /> : null}
+      {listening ? <RecordingDot /> : null}
       <Text className="text-base text-muted-foreground" numberOfLines={1}>
         {t(listening ? 'voice.dictation.listening' : 'voice.dictation.transcribing')}
       </Text>

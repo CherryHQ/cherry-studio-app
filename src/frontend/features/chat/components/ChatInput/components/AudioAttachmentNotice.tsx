@@ -4,13 +4,13 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { useComposerState } from '@/frontend/components/Composer';
+import { useComposerAttachments } from '@/frontend/components/Composer';
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
 export function AudioAttachmentNotice() {
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   return attachments.some((attachment) => isAudioMediaType(attachment.mediaType)) ? (
     <TranscriptionAvailability />
   ) : null;

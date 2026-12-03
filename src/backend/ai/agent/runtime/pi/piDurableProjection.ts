@@ -16,6 +16,7 @@ import { createTextPreview } from '@/shared/utils/textPreview';
 import {
   DURABLE_IMAGE_TOOL_NAME,
   type RuntimeDurableSubmission,
+  type RuntimeDurableToolBlueprint,
   type RuntimeDurableTurn,
   type RuntimeLane,
 } from '../durableTypes';
@@ -53,7 +54,7 @@ const ToolRefSchema = z.discriminatedUnion('source', [
   }),
 ]);
 
-export const PiToolBlueprintSchema = z.object({
+const piToolBlueprintShape = {
   ref: ToolRefSchema,
   providerName: z.string().min(1),
   displayName: z.string(),
@@ -63,10 +64,15 @@ export const PiToolBlueprintSchema = z.object({
   inputPreview: z.object({ textField: z.string(), nameField: z.string().optional() }).optional(),
   executionSettingsKey: z.string().optional(),
   approval: z.enum(['auto', 'ask', 'deny']),
+  effect: z.enum(['read', 'write']).optional(),
   failureGroup: z.string().optional(),
   autoApprovalEligible: z.boolean().optional(),
   deferred: z.boolean().optional(),
-});
+} satisfies {
+  [Key in keyof RuntimeDurableToolBlueprint]-?: z.ZodType<RuntimeDurableToolBlueprint[Key]>;
+};
+
+export const PiToolBlueprintSchema = z.object(piToolBlueprintShape);
 
 const WebToolRouteSchema = z.enum(['client', 'server', 'none']);
 
@@ -324,6 +330,8 @@ export function projectPiTurn(options: {
   lane: RuntimeLane;
   record: SubmissionRecord;
   metadata: JsonObject | undefined;
+  /** Pre-validated submission metadata owned by the caller to avoid repeated schema parsing. */
+  stored?: PiStoredSubmission;
   entries: readonly EntryRecord[];
   partial?: AssistantMessage;
   partialId?: string;
@@ -339,7 +347,7 @@ export function projectPiTurn(options: {
     { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
   >;
 }): RuntimeDurableTurn {
-  const stored = readPiSubmission(options.metadata);
+  const stored = options.stored ?? readPiSubmission(options.metadata);
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];

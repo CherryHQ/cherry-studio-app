@@ -2,23 +2,31 @@
 
 ## 1. Prepare on the maintainer workstation
 
-1. Choose the intended `main` commit and review the changes since the previous release. Update
-   `expo.version` in `app.json` through a version PR, merge it, and push the matching `v<version>`
-   tag on that commit. Do not commit release notes to the repository; the
+1. Choose the intended `main` commit and review the net diff since the previous release, folding
+   same-cycle refinements and follow-up fixes for newly added features into single release entries.
+   Open the version PR that updates `expo.version` in `app.json`, and prepare
+   `release-notes-en.md` and `release-notes-zh-CN.md` in the local version directory following
+   [Release Notes And Channel Coverage](#release-notes-and-channel-coverage). Present the
+   release-notes preview for maintainer review alongside the version PR; do not commit release
+   notes to the repository.
+2. Wait for the maintainer to approve the release scope and release-notes preview before merging
+   the version PR and pushing the matching `v<version>` tag on that commit. If additional changes
+   land before merge, refresh the net diff and preview first. Once pushed, the
    [Release workflow](../../.github/workflows/release.yml) validates the tag against `app.json` and
    runs [CI](../../.github/workflows/pr-ci.yml) on GitHub-hosted runners.
-2. As soon as the tag starts the workflow, the release agent on the maintainer workstation prepares
-   the release materials in the local version directory while CI and native builds run.
-   - Write `release-notes-en.md` and `release-notes-zh-CN.md` from the tagged changes. Derive App
-     Store and Google Play notes for every existing store locale from the same release notes.
-     Follow [Release Notes And Channel Coverage](#release-notes-and-channel-coverage).
-   - Draft the Feishu version page from the Chinese notes and reuse the screenshots from the
-     operations update HTML. Prepare any changed store assets, replies to prior rejections, and
-     `release-status.md` in the same window.
-3. While the builds run, verify the release commit is present in the GitCode mirror and that any
+3. As soon as the tag starts the workflow, the release agent on the maintainer workstation finishes
+   the remaining release materials in the local version directory while CI and native builds run.
+   - Derive App Store and Google Play notes for every existing store locale from the approved
+     `release-notes-en.md` and `release-notes-zh-CN.md` (reconciling against the tagged commit if
+     anything changed).
+   - Draft the Feishu version page from the approved Chinese notes and add feature screenshots
+     directly to the Feishu version page (do not generate a separate operations update HTML).
+     Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
+     same window.
+4. While the builds run, verify the release commit is present in the GitCode mirror and that any
    existing GitCode release tag resolves to the tagged GitHub commit. If the mirror is behind, use
    the existing pull mirror with branch overwrites disabled and verify the refs after syncing.
-4. For iOS, check the tagged build's encryption dependencies against the actual App Store countries
+5. For iOS, check the tagged build's encryption dependencies against the actual App Store countries
    and the existing app encryption declaration, if any. Raise any change that needs the app owner's
    decision during the build window. See [Apple's export compliance guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation).
 
@@ -158,9 +166,10 @@ APK and `SHA256SUMS` for its update path to work.
 Start each file with the version title. Use `## Download and Installation` (English) or
 `## 下载安装` (Simplified Chinese) as its final section heading. The in-app update dialog strips the
 title and download section, so put all user-facing changes before that heading. Describe the same
-user-facing changes and upgrade guidance in both languages. List the changes since the previous
-release, then curate the public notes in this outline. Use a module name and one concise sentence
-per item, and omit empty sections. GitCode uses `功能`, `修复`, `架构升级`, `升级提醒`, and ends
+user-facing changes and upgrade guidance in both languages. Review the net diff since the previous
+release—combining follow-up optimizations and fixes for features introduced in the same cycle into
+a single entry—then curate the public notes in this outline. Use a module name and one concise
+sentence per item, and omit empty sections. GitCode uses `功能`, `修复`, `架构升级`, `升级提醒`, and ends
 with `## 下载安装`.
 
 ```markdown

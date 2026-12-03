@@ -35,22 +35,28 @@ export async function readDiagnosticLogSummary(
         .split('\n');
       if (offset) lines.shift();
       for (const line of lines.toReversed()) {
+        if (!line.trim()) continue;
+        let parsed: unknown;
         try {
-          const projected = projectDiagnosticLog(JSON.parse(line));
-          if (!projected || projected.level === 'info') continue;
-          const safe = DiagnosticLogsSchema.element.parse(projected);
-          if (Date.parse(safe.timestamp) < since) continue;
-          if (
-            context?.providerId &&
-            safe.facts.providerId &&
-            safe.facts.providerId !== context.providerId
-          )
-            continue;
-          records.push(safe);
-          if (records.length === 12) return records;
+          parsed = JSON.parse(line);
         } catch {
           /* A partial or malformed line is not diagnostic evidence. */
+          continue;
         }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+        const projected = projectDiagnosticLog(parsed as Record<string, unknown>);
+        if (!projected || projected.level === 'info') continue;
+        const { environment: _environment, ...summary } = projected;
+        const safe = DiagnosticLogsSchema.element.parse(summary);
+        if (Date.parse(safe.timestamp) < since) continue;
+        if (
+          context?.providerId &&
+          safe.facts.providerId &&
+          safe.facts.providerId !== context.providerId
+        )
+          continue;
+        records.push(safe);
+        if (records.length === 12) return records;
       }
     } finally {
       handle.close();

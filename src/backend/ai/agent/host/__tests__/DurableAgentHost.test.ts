@@ -1301,7 +1301,7 @@ describe('durable context usage', () => {
   });
 
   test.each([false, true])(
-    'estimates a missing copy from saved context (checkpoint: %s)',
+    'estimates a missing copy from saved context without blocking observeSession and caches reopens (checkpoint: %s)',
     async (compacted) => {
       const f = fixture();
       const turn = await f.reserve();
@@ -1322,11 +1322,35 @@ describe('durable context usage', () => {
         );
       f.copies.clear();
       const createCopy = jest.spyOn(f.conversations, 'ensureConversation');
-      const observed = await f.host.observeSession(f.sessionId, () => {});
+      const loadContext = jest.spyOn(f.store, 'loadRuntimeTurnContext');
+      const listFiles = jest.spyOn(f.store, 'listReferencedFileEntryIds');
+      const events: AgentEvent[] = [];
+      let releaseEstimate!: () => void;
+      const estimateStarted = new Promise<void>((resolve) => {
+        const original = f.store.loadRuntimeTurnContext.bind(f.store);
+        loadContext.mockImplementationOnce(async (...args) => {
+          resolve();
+          await new Promise<void>((next) => {
+            releaseEstimate = next;
+          });
+          return original(...args);
+        });
+      });
+      const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
       try {
-        expect(observed.snapshot.contextUsages).toEqual([
-          { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
-        ]);
+        // Initial observe returns immediately before stored-history estimation completes.
+        expect(observed.snapshot.contextUsages).toEqual([]);
+        await estimateStarted;
+        releaseEstimate();
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          if (events.some((event) => event.type === 'context.usage.updated')) break;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+          type: 'context.usage.updated',
+          usages: [{ messageId: turn.assistantMessageId, tokens: 100, estimated: true }],
+        });
+        expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(1);
         expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledWith(
           expect.objectContaining({
             contextCheckpoint: compacted ? checkpoint : null,
@@ -1335,14 +1359,114 @@ describe('durable context usage', () => {
               : expect.arrayContaining([expect.objectContaining({ turnId: turn.identity.turnId })]),
           }),
         );
+        expect(listFiles).not.toHaveBeenCalled();
         expect(createCopy).not.toHaveBeenCalled();
         expect(f.conversations.submit).not.toHaveBeenCalled();
+
+        // Leaving and reopening hits the cached stored estimate immediately with no history reload.
+        observed.unsubscribe();
+        const reopened = await f.host.observeSession(f.sessionId, () => {});
+        try {
+          expect(reopened.snapshot.contextUsages).toEqual([
+            { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
+          ]);
+          expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(1);
+        } finally {
+          reopened.unsubscribe();
+        }
       } finally {
         observed.unsubscribe();
         await f.host.close();
       }
     },
   );
+
+  test('cancels in-flight stored context estimation when the last observer unsubscribes', async () => {
+    const f = fixture();
+    await f.reserve();
+    await f.host.initialize();
+    f.copies.clear();
+    let capturedSignal: AbortSignal | undefined;
+    const loadStarted = new Promise<void>((resolve) => {
+      jest
+        .spyOn(f.store, 'loadRuntimeTurnContext')
+        .mockImplementationOnce(async (_sessionId, _afterTurnId, _through, options) => {
+          capturedSignal = options?.signal;
+          resolve();
+          return new Promise((_res, reject) => {
+            options?.signal?.addEventListener(
+              'abort',
+              () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+              { once: true },
+            );
+          });
+        });
+    });
+    const events: AgentEvent[] = [];
+    const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      await loadStarted;
+      observed.unsubscribe();
+      expect(capturedSignal?.aborted).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(events.filter((event) => event.type === 'context.usage.updated')).toEqual([]);
+      expect(f.conversations.estimateStoredContextUsage).not.toHaveBeenCalled();
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('ignores out-of-order stored context checks so stale observations cannot abort newer refreshes', async () => {
+    const f = fixture();
+    const turn = await f.reserve();
+    await f.host.initialize();
+    f.copies.clear();
+    const events: AgentEvent[] = [];
+    const originalGetMessage = f.store.getMessage.bind(f.store);
+    let releaseFirstGetMessage!: () => void;
+    const firstGetMessageStarted = new Promise<void>((resolve) => {
+      jest.spyOn(f.store, 'getMessage').mockImplementationOnce(async (...args) => {
+        resolve();
+        await new Promise<void>((next) => {
+          releaseFirstGetMessage = next;
+        });
+        return originalGetMessage(...args);
+      });
+    });
+
+    const staleObservePromise = f.host.observeSession(f.sessionId, (event) => events.push(event));
+    await firstGetMessageStarted;
+
+    // A newer selectMessage advances updatedAt and schedules a refresh before the first observe resumes.
+    await f.host.selectMessage({ sessionId: f.sessionId, messageId: turn.assistantMessageId });
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (events.some((event) => event.type === 'context.usage.updated' && event.usages.length > 0))
+        break;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+      type: 'context.usage.updated',
+      usages: [{ messageId: turn.assistantMessageId, tokens: 100, estimated: true }],
+    });
+    const estimateCallsBeforeResume = (f.conversations.estimateStoredContextUsage as jest.Mock).mock
+      .calls.length;
+
+    // Resuming the older observe must not wipe or re-trigger stored context usage estimation.
+    releaseFirstGetMessage();
+    const observed = await staleObservePromise;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(observed.snapshot.contextUsages).toEqual([
+        { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
+      ]);
+      expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(
+        estimateCallsBeforeResume,
+      );
+    } finally {
+      observed.unsubscribe();
+      await f.host.close();
+    }
+  });
 
   test('replaces an already observed count with a stored estimate after clearing the working file', async () => {
     const discard = jest.fn();
@@ -8034,6 +8158,126 @@ describe('quoted requests through durable execution', () => {
     } finally {
       await restartedObs?.unsubscribe();
       await restartedHost.close();
+    }
+  });
+
+  test('deduplicates steered queued assistant message.created across repeated queued frames and emits once promoted', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    const reserved = await f.store.reserveSubmission({
+      sessionId: f.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      userParts: [{ id: 'guided', type: 'text', text: 'Guided', state: 'done' }],
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      inferenceSnapshot,
+    });
+    const guided: RuntimeDurableTurn = {
+      ...running,
+      identity: {
+        ...running.identity,
+        turnId: reserved.turnId,
+        requestId: `${reserved.turnId}:steer`,
+      },
+      userMessageId: reserved.userMessage.id,
+      assistantMessageId: reserved.assistantMessage.id,
+      inputBoundary: null,
+      answerBoundary: null,
+      status: 'queued',
+      parts: [],
+      metadata: {
+        ...running.metadata,
+        steer: true,
+        userParts: reserved.userMessage.parts as never,
+        parentMessageId: running.assistantMessageId,
+      },
+    };
+    f.copies.get(f.sessionId)!.turns = [running, guided];
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      f.emit(guided);
+      f.emit(guided);
+      f.emit(guided);
+      const queuedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(queuedCreates).toHaveLength(1);
+      expect(queuedCreates[0]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'pending' },
+      });
+
+      f.emit({ ...guided, status: 'running', inputBoundary: 'pi:3' });
+      const promotedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(promotedCreates).toHaveLength(2);
+      expect(promotedCreates[1]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'streaming' },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('normal busy follow-up submission emits a single session.updated without no-op parent sync churn', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const followUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Queued follow-up' }],
+      });
+      const queuedTurn: RuntimeDurableTurn = {
+        ...running,
+        identity: {
+          ...running.identity,
+          turnId: followUp.turnId,
+          requestId: followUp.assistantMessageId,
+        },
+        userMessageId: followUp.userMessageId,
+        assistantMessageId: followUp.assistantMessageId,
+        inputBoundary: null,
+        answerBoundary: null,
+        status: 'queued',
+        parts: [],
+        metadata: {
+          ...running.metadata,
+          parentMessageId: running.assistantMessageId,
+        },
+      };
+      f.copies.get(f.sessionId)!.turns = [running, queuedTurn];
+      f.listeners.get(f.sessionId)!({ type: 'queue.updated', queue: [queuedTurn] });
+      await settle();
+
+      const sessionUpdates = events.filter((event) => event.type === 'session.updated');
+      expect(sessionUpdates).toHaveLength(1);
+      expect(sessionUpdates[0]).toMatchObject({
+        type: 'session.updated',
+        session: { activeNodeId: followUp.assistantMessageId },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
     }
   });
 });

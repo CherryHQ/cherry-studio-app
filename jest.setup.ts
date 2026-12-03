@@ -13,6 +13,9 @@ if (expoModules) {
   expoModules.ExpoModulesCoreJSLogger = { addListener: jest.fn() };
 }
 
+// jest-expo mocks the source entry. The built Expo runtime must also leave Node's FormData intact.
+jest.mock('expo/build/winter/FormData', () => ({ installFormDataPatch: jest.fn() }));
+
 // expo-crypto's jest-expo auto-mock is an empty stub (randomUUID() returns
 // undefined), so anything depending on a real id breaks under test.
 jest.mock('expo-crypto', () => ({ randomUUID: mockRandomUUID }));
@@ -107,6 +110,14 @@ jest.mock('expo-speech-recognition', () => ({
 jest.mock('react-native-keyboard-controller', () =>
   require('react-native-keyboard-controller/jest'),
 );
+
+// CherryUI's component exports reach the ESM-only native sheet on import.
+// Jest renders a host element here; the sheet's own suite provides its mock.
+jest.mock('@swmansion/react-native-bottom-sheet', () => ({
+  BottomSheetProvider: jest.requireActual('react').Fragment,
+  ModalBottomSheet: 'ModalBottomSheet',
+  programmatic: (value: number) => ({ value, programmatic: true }),
+}));
 
 // Both of its components are Fabric views, so rendering one or calling any ref
 // method throws under Jest — and the composer's field is one of them. The

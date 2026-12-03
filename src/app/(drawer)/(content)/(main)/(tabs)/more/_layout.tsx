@@ -1,28 +1,29 @@
 import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
-import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
+import {
+  mainModuleStackRouterOverride,
+  NavRouteHeaderScope,
+} from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
-export default function LibraryStackLayout() {
+export default function MoreStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
-  const shell = useOptionalNavigationShell();
-  const isWideRail = shell?.shellMode === 'wide-rail';
 
   return (
-    <NavRouteHeaderScope destination="files">
+    <NavRouteHeaderScope destination="more">
       <Stack
         screenOptions={{
           ...headerScreenOptions,
           contentStyle: { backgroundColor },
+          headerStyle: getRootHeaderStyle(backgroundColor),
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
         }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: !isWideRail }} />
-      </Stack>
+        UNSTABLE_router={mainModuleStackRouterOverride}
+      />
     </NavRouteHeaderScope>
   );
 }

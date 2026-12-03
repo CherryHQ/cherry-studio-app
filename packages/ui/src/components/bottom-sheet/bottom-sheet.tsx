@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 import {
+  AppState,
   BackHandler,
   Keyboard,
   type NativeSyntheticEvent,
@@ -314,10 +315,14 @@ export function BottomSheet(props: BottomSheetProps) {
     if (isPresented) return registerWithParent?.();
   }, [isPresented, registerWithParent]);
 
+  const wasOpenRef = useRef(open);
   useEffect(() => {
     if (open) {
       hasNotifiedCloseRef.current = false;
+    } else if (wasOpenRef.current) {
+      Keyboard.dismiss();
     }
+    wasOpenRef.current = open;
   }, [open]);
 
   const dismiss = useCallback(() => {
@@ -432,6 +437,19 @@ export function BottomSheet(props: BottomSheetProps) {
       returnFocusRef,
     ],
   );
+
+  // iOS drops CAAnimation completion callbacks if backgrounded mid-close; settle so callers never strand.
+  useEffect(() => {
+    if (open || !isPresented || Platform.OS === 'web') {
+      return;
+    }
+    const subscription = AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState !== 'active') {
+        handleSettle(CLOSED_INDEX);
+      }
+    });
+    return () => subscription?.remove();
+  }, [handleSettle, isPresented, open]);
 
   // Allocate a child portal after its parent first opens, then retain its scroll state on blur.
   if (isOverlay && !hasOpened) return null;
