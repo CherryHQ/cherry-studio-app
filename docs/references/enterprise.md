@@ -131,7 +131,7 @@ profile, only a community session counts as signed in.
   when known. A missing username remains editable; display names and user IDs never become login
   names.
 - **Private single sign-on:** the app reads whether a server offers single sign-on from
-  `GET /auth/casdoor`: a redirect means it does. Sign-in opens
+  `GET /auth/casdoor`: a redirect to Casdoor's `/login/oauth/authorize` means it does. Sign-in opens
   `/auth/casdoor?client=web&redirect_uri=<scheme>://auth/private-callback/<state>` in the auth
   browser; the server returns its access token to that address. A callback must carry the state of
   the open attempt and is redeemed once; after an app restart the attempt is gone and the user
