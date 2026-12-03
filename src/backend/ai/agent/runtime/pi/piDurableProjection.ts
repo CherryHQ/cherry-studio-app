@@ -112,7 +112,13 @@ export const PiConfigurationSchema = z
       }))
       .optional(),
     /** Selected with the configuration, so queued, retried and recovered requests share one route. */
-    webRoutes: z.object({ search: WebToolRouteSchema, fetch: WebToolRouteSchema }).optional(),
+    webRoutes: z
+      .object({
+        search: WebToolRouteSchema,
+        fetch: WebToolRouteSchema,
+        nativeFailureGroup: z.string().optional(),
+      })
+      .optional(),
   })
   .transform(({ version, ...configuration }) => ({
     ...configuration,
@@ -182,6 +188,7 @@ const ToolDetailsSchema = z.object({
   displayName: z.string(),
   output: OutputSchema,
   failureGroup: z.string().optional(),
+  webFailureGroup: z.string().optional(),
 });
 const MetaDetailsSchema = z.object({
   kind: z.literal('cherry.meta-tool-result'),
@@ -230,16 +237,16 @@ export function failedPiToolGroups(entries: readonly EntryRecord[]): string[] {
   const groups = new Set<string>();
   for (const entry of entries)
     for (const message of entry.model ?? []) {
-      if (message.role === 'assistant' && readPiWebResult(message)?.failed)
-        groups.add(PI_WEB_FAILURE_GROUP);
+      if (message.role === 'assistant') {
+        const web = readPiWebResult(message);
+        if (web?.failed) groups.add(web.failureGroup ?? PI_WEB_FAILURE_GROUP);
+      }
       if (message.role !== 'toolResult') continue;
       const details = ToolDetailsSchema.safeParse(message.details);
-      if (
-        details.success &&
-        details.data.failureGroup &&
-        details.data.output.failure?.scope === 'tool'
-      )
-        groups.add(details.data.failureGroup);
+      if (details.success && details.data.output.failure?.scope === 'tool') {
+        const group = details.data.webFailureGroup ?? details.data.failureGroup;
+        if (group) groups.add(group);
+      }
     }
   return [...groups];
 }

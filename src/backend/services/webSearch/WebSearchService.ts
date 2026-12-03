@@ -19,10 +19,29 @@ import { createWebSearchProvider } from './providers/factory';
 import { getProviderForCapability, getRuntimeConfig } from './utils/config';
 import { toWebSearchFailure } from './utils/errors';
 import { normalizeWebSearchKeywords, normalizeWebSearchUrls } from './utils/input';
-import { ApiKeyRotationState, assertProviderReady } from './utils/provider';
+import {
+  ApiKeyRotationState,
+  assertProviderReady,
+  isSameWebSearchServiceIdentity,
+  resolveWebSearchServiceIdentity,
+  type WebSearchServiceIdentity,
+} from './utils/provider';
 import { WebSearchConfigError } from './WebSearchConfigError';
 
+export type { WebSearchServiceIdentity } from './utils/provider';
+
 const logger = loggerService.withContext('WebSearchService');
+
+export type WebSearchCallOptions = RequestInit & {
+  expectedServiceIdentity?: WebSearchServiceIdentity;
+};
+
+export class WebSearchServiceDriftError extends Error {
+  constructor() {
+    super('Tool settings changed since it was offered. Start a new turn to retry.');
+    this.name = 'WebSearchServiceDriftError';
+  }
+}
 
 type RunCapabilityRequest = {
   providerId?: WebSearchProvider['id'];
@@ -70,6 +89,21 @@ export class WebSearchService extends BaseService {
         logger.warn('Web search configuration lookup failed', { capability, error });
       }
       return false;
+    }
+  }
+
+  async resolveServiceIdentity(
+    capability: WebSearchCapability,
+  ): Promise<WebSearchServiceIdentity | null> {
+    try {
+      const provider = await getProviderForCapability(
+        undefined,
+        capability,
+        this.preferenceService,
+      );
+      return resolveWebSearchServiceIdentity(provider, capability);
+    } catch {
+      return null;
     }
   }
 
@@ -159,17 +193,30 @@ export class WebSearchService extends BaseService {
 
   private async runCapability(
     request: RunCapabilityRequest,
-    httpOptions?: RequestInit,
+    options?: WebSearchCallOptions,
   ): Promise<WebSearchResponse> {
+    const { expectedServiceIdentity, ...requestInit } = options ?? {};
     const context = await this.prepareContext(request);
-    httpOptions?.signal?.throwIfAborted();
-    const searchResults = await this.executeCapability(context, httpOptions);
-    return this.buildFinalResponse(context, searchResults, httpOptions);
+    requestInit.signal?.throwIfAborted();
+    if (expectedServiceIdentity) {
+      let actual: WebSearchServiceIdentity;
+      try {
+        actual = resolveWebSearchServiceIdentity(context.provider, context.capability);
+      } catch (error) {
+        if (error instanceof WebSearchConfigError) throw new WebSearchServiceDriftError();
+        throw error;
+      }
+      if (!isSameWebSearchServiceIdentity(actual, expectedServiceIdentity)) {
+        throw new WebSearchServiceDriftError();
+      }
+    }
+    const searchResults = await this.executeCapability(context, options && requestInit);
+    return this.buildFinalResponse(context, searchResults, requestInit);
   }
 
   async searchKeywords(
     request: WebSearchSearchKeywordsRequest,
-    httpOptions?: RequestInit,
+    options?: WebSearchCallOptions,
   ): Promise<WebSearchResponse> {
     return this.runCapability(
       {
@@ -177,13 +224,13 @@ export class WebSearchService extends BaseService {
         capability: 'searchKeywords',
         inputs: normalizeWebSearchKeywords(request.keywords),
       },
-      httpOptions,
+      options,
     );
   }
 
   async fetchUrls(
     request: WebSearchFetchUrlsRequest,
-    httpOptions?: RequestInit,
+    options?: WebSearchCallOptions,
   ): Promise<WebSearchResponse> {
     return this.runCapability(
       {
@@ -191,7 +238,7 @@ export class WebSearchService extends BaseService {
         capability: 'fetchUrls',
         inputs: normalizeWebSearchUrls(request.urls),
       },
-      httpOptions,
+      options,
     );
   }
 
