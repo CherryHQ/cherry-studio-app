@@ -11,6 +11,7 @@ import { PaintingInputProvider, usePaintingInputSession } from '../PaintingInput
 
 let mockSurfaceProps: ComponentProps<typeof ComposerSurface>;
 let mockSession: ReturnType<typeof usePaintingInputSession>;
+let mockSessionKey: string;
 let mockComposerState: {
   attachments: ComposerAttachmentReady[];
   draft: string;
@@ -84,6 +85,9 @@ jest.mock('@/frontend/components/Composer', () => ({
     return props.children;
   },
   useComposerActions: () => ({ removeAttachment: jest.fn(), clearAttachments: jest.fn() }),
+  useComposerAttachments: () => mockComposerState.attachments,
+  useComposerDraftSelector: <T,>(select: (draft: string) => T) => select(mockComposerState.draft),
+  useComposerMeta: () => ({ sessionKey: mockSessionKey }),
   useComposerPresentationActions: () => ({ runInputReplacement: jest.fn() }),
   useComposerState: () => ({ isSubmitting: false, ...mockComposerState }),
 }));
@@ -151,6 +155,7 @@ describe('capability-aware painting input', () => {
   };
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSessionKey = 'first';
     mockComposerState = { attachments: [], draft: 'Make it blue' };
     mockModel = {
       id: 'provider::image',
@@ -344,6 +349,38 @@ describe('capability-aware painting input', () => {
     update();
     expect(mockSession.parameterDrafts[key].values).toEqual({ numImages: 20 });
     expect(mockSurfaceProps.canSend).toBe(true);
+  });
+
+  it('resets painting drafts, model and reference when switching sessions without remounting children', () => {
+    update({ showText: true });
+    const probe = renderer.root.findByType(Probe);
+    const key = JSON.stringify([mockModel.id, 'edit']);
+    const parameters = { modelId: mockModel.id, values: { numImages: 3 } };
+    act(() => {
+      mockSession.setParameterDraft(key, parameters);
+      mockSession.selectLocalModel('provider::other');
+      mockSession.reference.select(image('chosen'));
+      mockSession.reference.choose();
+    });
+    expect(mockSession.parameterDrafts[key]).toBe(parameters);
+    expect(mockSession.lastParameterDraft).toBe(parameters);
+    expect(mockSession.localModelId).toBe('provider::other');
+    expect(mockSession.reference.selection?.image.fileEntryId).toBe('chosen');
+    expect(mockSession.reference.isPickerOpen).toBe(true);
+
+    mockSessionKey = 'second';
+    update({ showText: true });
+    expect(renderer.root.findByType(Probe)).toBe(probe);
+    expect(mockSession.parameterDrafts).toEqual({});
+    expect(mockSession.lastParameterDraft).toBeUndefined();
+    expect(mockSession.localModelId).toBeUndefined();
+    expect(mockSession.reference.selection).toEqual({ image: image('first'), origin: 'automatic' });
+    expect(mockSession.reference.isPickerOpen).toBe(false);
+
+    mockSessionKey = 'first';
+    update({ showText: true });
+    expect(mockSession.parameterDrafts).toEqual({});
+    expect(mockSession.localModelId).toBeUndefined();
   });
 
   it('restores a visited mode default after editing the other mode', () => {

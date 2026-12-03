@@ -19,32 +19,37 @@ export type PaintingReference = ReturnType<typeof usePaintingReference>;
 /** Selection intent survives control/model changes; the strategy decides what may be sent. */
 export function usePaintingReference(
   result: PaintingInputResult | undefined,
-  draft: string,
+  draft: string | boolean,
   attachments: readonly ComposerAttachmentDraft[],
   /**
    * Whether a single submitted image becomes the next turn's reference. Chat
    * continues from it; a caller that attaches its own reference turns it off.
    */
   adoptSubmitted = true,
+  sessionKey?: string | number,
 ) {
   const attachmentKey = JSON.stringify(attachments.map((item) => [item.id, item.fileEntryId]));
-  const [state, setState] = useState(() => ({
+  const hasNewInput =
+    (typeof draft === 'string' ? draft.length > 0 : draft) || attachments.length > 0;
+  const initialState = () => ({
+    sessionKey,
     resultId: result?.id,
     selection: attachments.length === 0 ? automaticSelection(result) : undefined,
     attachmentKey,
     isPickerOpen: attachments.length === 0 && (result?.images.length ?? 0) > 1,
     submitted: false,
     editedAfterSubmission: false,
-  }));
+  });
+  const [state, setState] = useState(initialState);
   let current = state;
-  if (
+  if (state.sessionKey !== sessionKey) {
+    current = initialState();
+    setState(current);
+  } else if (
     state.attachmentKey !== attachmentKey ||
     state.resultId !== result?.id ||
-    (state.submitted &&
-      !state.editedAfterSubmission &&
-      (draft.length > 0 || attachments.length > 0))
+    (state.submitted && !state.editedAfterSubmission && hasNewInput)
   ) {
-    const hasNewInput = draft.length > 0 || attachments.length > 0;
     const editedAfterSubmission = state.editedAfterSubmission || (state.submitted && hasNewInput);
     const hasNewResult = state.resultId !== result?.id;
     let selection = state.selection;
@@ -101,7 +106,10 @@ export function usePaintingReference(
             ? { image: images[0], origin: 'explicit' }
             : undefined),
       })),
-    rejectSubmission: () => setState((value) => ({ ...value, submitted: false })),
+    rejectSubmission: () =>
+      setState((value) =>
+        value.sessionKey === sessionKey ? { ...value, submitted: false } : value,
+      ),
   };
 }
 
