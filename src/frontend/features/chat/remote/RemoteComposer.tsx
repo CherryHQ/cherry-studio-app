@@ -332,6 +332,7 @@ export function RemoteComposer({
           leadingAction={
             hasMenuContent ? (
               <RemoteComposerMenu
+                key={sessionKey}
                 attachmentsCount={attachments.length}
                 canChangeWorkspace={canChangeWorkspace}
                 enabled
