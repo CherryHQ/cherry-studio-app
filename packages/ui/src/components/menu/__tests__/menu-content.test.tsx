@@ -1,13 +1,15 @@
-import { Platform } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MenuContent } from '../menu-content';
+import { menuSlideDistance } from '../menu-motion';
 import { MenuPanel } from '../menu-panel';
 
 const mockOpenChange = jest.fn();
 const mockClosed = jest.fn();
 let mockShouldUseNativePresses = false;
+let mockProgress = 1;
 const anchor = { height: 48, pageX: 16, pageY: 120, width: 200 };
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -15,7 +17,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 }));
 
 jest.mock('../use-menu-motion', () => ({
-  useMenuMotion: () => ({ isVisible: true, progress: { value: 1 } }),
+  useMenuMotion: () => ({ isVisible: true, progress: { value: mockProgress } }),
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -79,13 +81,7 @@ jest.mock('../menu-overlay', () => {
   };
 });
 
-jest.mock('../menu-panel', () => {
-  const React = jest.requireActual('react');
-  const { View } = jest.requireActual('react-native');
-  return {
-    MenuPanel: (props: object) => React.createElement(View, props),
-  };
-});
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
@@ -107,38 +103,59 @@ describe.each([false, true])('MenuContent (native presses: %s)', (shouldUseNativ
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockProgress = 1;
     jest.restoreAllMocks();
   });
 
   it.each([
-    { name: 'ordinary touch', pageX: 100, pageY: 240, left: 100, top: 248 },
-    { name: 'lower-right edge', pageX: 390, pageY: 730, left: 176, top: 602 },
-    { name: 'upper-left edge', pageX: 2, pageY: 2, left: 16, top: 40 },
-  ])('positions a pointer menu within the safe area: $name', ({ pageX, pageY, left, top }) => {
-    act(() => {
-      renderer = create(
+    { name: 'ordinary touch', pageX: 100, pageY: 240, left: 100, top: 248, direction: -1 },
+    { name: 'lower-right edge', pageX: 390, pageY: 730, left: 176, top: 602, direction: 1 },
+    { name: 'upper-left edge', pageX: 2, pageY: 2, left: 16, top: 40, direction: -1 },
+  ])(
+    'positions a pointer menu within the safe area: $name',
+    ({ pageX, pageY, left, top, direction }) => {
+      act(() => {
+        renderer = create(
+          <MenuContent
+            anchor={{ height: 0, pageX, pageY, width: 0 }}
+            isOpen
+            items={[{ id: 'copy', label: 'Copy', onPress: jest.fn() }]}
+            onClose={mockOpenChange}
+            onClosed={mockClosed}
+          />,
+        );
+      });
+      act(() => {
+        renderer!.root.findByType(MenuPanel).props.onLayout({
+          nativeEvent: { layout: { height: 120 } },
+        });
+      });
+
+      expect(renderer!.root.findByProps({ role: 'menu' }).props.style).toMatchObject({
+        height: 120,
+        left,
+        top,
+        width: 208,
+      });
+      mockProgress = 0.5;
+      const halfway = (
         <MenuContent
           anchor={{ height: 0, pageX, pageY, width: 0 }}
           isOpen
-          items={[{ id: 'copy', label: 'Copy', onPress: jest.fn() }]}
+          items={[]}
           onClose={mockOpenChange}
           onClosed={mockClosed}
-        />,
+        />
       );
-    });
-    act(() => {
-      renderer!.root.findByType(MenuPanel).props.onLayout({
-        nativeEvent: { layout: { height: 120 } },
+      act(() => renderer!.update(halfway));
+      const panel = renderer!.root.find(
+        (node) => node.type === View && typeof node.props.onLayout === 'function',
+      );
+      expect(StyleSheet.flatten(panel.props.style).transform).toContainEqual({
+        translateX: (menuSlideDistance * direction) / 2,
       });
-    });
-
-    expect(renderer!.root.findByProps({ role: 'menu' }).props.style).toMatchObject({
-      height: 120,
-      left,
-      top,
-      width: 208,
-    });
-  });
+    },
+  );
 
   it('keeps a button menu aligned to the right edge of its measured trigger', () => {
     act(() => {
@@ -162,6 +179,7 @@ describe.each([false, true])('MenuContent (native presses: %s)', (shouldUseNativ
       left: 36,
       top: 292,
     });
+    expect(renderer!.root.findByType(MenuPanel).props.slideDirection).toBe(1);
   });
 
   it('hands the selected action to dismissal without running it in the open menu', () => {

@@ -12,3 +12,4 @@ export {
   type ConversationDestination,
 } from './components/SidebarConversationList';
 export { useCloseCoveredSidebar } from './hooks/useCloseCoveredSidebar';
+export { useSidebarDrawerScreenOptions } from './hooks/useSidebarDrawerScreenOptions';

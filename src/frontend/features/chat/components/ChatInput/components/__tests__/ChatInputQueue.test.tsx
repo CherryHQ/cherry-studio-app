@@ -25,6 +25,7 @@ const mockStop = jest.fn();
 const mockOpenFile = jest.fn();
 let mockQueueSurfaceRenders = 0;
 let mockEnterToSend = true;
+let mockIsFocused = true;
 let mockInputs: AgentQueuedInput[];
 let composer: ReturnType<typeof useComposerState>;
 let actions: ReturnType<typeof useComposerActions>;
@@ -50,7 +51,19 @@ const existingAttachment: ComposerAttachmentReady = {
   uri: 'file:///existing.png',
 };
 
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+const mockFocusListeners = new Set<() => void>();
+jest.mock('expo-router', () => ({
+  useIsFocused: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockFocusListeners.add(listener);
+        return () => mockFocusListeners.delete(listener);
+      },
+      () => mockIsFocused,
+    );
+  },
+}));
 const mockRestoreQuote = jest.fn();
 let mockQuoteFields: QuoteFields = {};
 jest.mock('../../../../quotes/ChatQuoteContext', () => ({
@@ -137,6 +150,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     };
   return {
     Button: host('QueueButton'),
+    DisclosureChevron: host('DisclosureChevron'),
+    DisclosureContent: host('DisclosureContent'),
     Surface: ({ children, ...props }: { children?: ReactNode; testID?: string }) => {
       if (props.testID === 'chat-input-queue') mockQueueSurfaceRenders += 1;
       return React.createElement('Surface', props, children);
@@ -305,6 +320,15 @@ function lastConfirmAlert() {
   if (!call) throw new Error('Expected alert.confirm to have been called');
   return call;
 }
+function previewSheet() {
+  return tree.root.findByType('Sheet' as never);
+}
+function settlePreviewClose() {
+  expect(previewSheet().props.open).toBe(false);
+  expect(text()).toContain(longText);
+  act(() => previewSheet().props.onClosed());
+  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
+}
 function text() {
   return tree.root
     .findAll((node) => typeof node.props.children === 'string')
@@ -322,6 +346,7 @@ function queueCount() {
 }
 function refresh() {
   act(() => {
+    mockFocusListeners.forEach((listener) => listener());
     mockQueueListeners.forEach((listener) => listener());
     tree.update(<Harness />);
   });
@@ -331,6 +356,7 @@ beforeEach(() => {
   mockQueueSurfaceRenders = 0;
   mockQuoteFields = {};
   mockEnterToSend = true;
+  mockIsFocused = true;
   mockInputs = [input(), input('turn-2')];
   mockCancel.mockImplementation(async (_sessionId: string, turnId: string) => {
     mockInputs = mockInputs.filter((queued) => queued.turnId !== turnId);
@@ -341,14 +367,23 @@ beforeEach(() => {
 it('shows the queue title and count as a button label and starts expanded', async () => {
   render();
   const toggle = tree.root.findByProps({ testID: 'chat-input-queue-toggle' });
+  const disclosure = tree.root.findByType('DisclosureContent' as never);
   expect(toggle.props.children).toBe('Queued (2)');
+  expect(toggle.props.accessibilityState.expanded).toBe(true);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(disclosure.props.children).toBeNull();
+  expect(toggle.props.accessibilityState.expanded).toBe(false);
+  expect(toggle.props.icon.props.expanded).toBe(false);
   expect(queueCount()).toBe('0');
   expect(tree.root.findByProps({ testID: 'chat-input-queue-toggle' }).props.children).toBe(
     'Queued (2)',
   );
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
 });
 afterEach(() => {
@@ -406,11 +441,32 @@ it('opens all full text without changing count, positions or queue, and closing 
     ).toBeTruthy();
   }
   expect(queueCount()).toBe('2');
-  act(() => tree.root.findByType('Sheet' as never).props.onClose());
+  const { onClose, onClosed } = previewSheet().props;
+  act(() => {
+    onClose();
+    onClosed();
+  });
+  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
   expect(queueCount()).toBe('2');
   expect(JSON.stringify(mockInputs)).toBe(before);
   expect(mockCancel).not.toHaveBeenCalled();
   expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it('keeps the same preview while the route blurs and restores it on focus', () => {
+  render();
+  open();
+  const opened = previewSheet();
+  mockIsFocused = false;
+  refresh();
+  expect(opened.props.open).toBe(false);
+  act(() => opened.props.onClosed());
+  expect(previewSheet()).toBe(opened);
+
+  mockIsFocused = true;
+  refresh();
+  expect(opened.props.open).toBe(true);
+  expect(text()).toContain(longText);
 });
 
 it('opens a supported attachment through the existing FileEntryPreview path without withdrawing or sending', () => {
@@ -431,7 +487,12 @@ it.each(['chat-input-queue-remove-turn-1', 'queue-detail-remove'])(
   async (testID) => {
     render();
     if (testID === 'queue-detail-remove') open();
+    const opened = testID === 'queue-detail-remove' ? previewSheet() : undefined;
     await press(testID);
+    if (opened) {
+      expect(previewSheet()).toBe(opened);
+      settlePreviewClose();
+    }
     expect(mockCancel).toHaveBeenCalledWith('session-1', 'turn-1');
     expect(mockInputs.map((queued) => queued.turnId)).toEqual(['turn-2']);
     refresh();
@@ -444,6 +505,7 @@ it.each(['chat-input-queue-remove-turn-1', 'queue-detail-remove'])(
 it('restores text and ready attachment references only after confirmed withdrawal', async () => {
   render();
   open();
+  const opened = previewSheet();
   let finish!: (value: string) => void;
   mockCancel.mockReturnValue(
     new Promise((resolve) => {
@@ -468,7 +530,8 @@ it('restores text and ready attachment references only after confirmed withdrawa
     }),
   ]);
   expect(mockInputs.map((queued) => queued.turnId)).toEqual(['turn-2']);
-  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
+  expect(previewSheet()).toBe(opened);
+  settlePreviewClose();
   expect(mockSubmit).not.toHaveBeenCalled();
   expect(mockStop).not.toHaveBeenCalled();
 });
@@ -670,7 +733,7 @@ it('closes the detail sheet when the existing preview opens beside chat', () => 
   act(() =>
     tree.root.findByProps({ testID: `queue-attachment-${mockFile.entry.id}` }).props.onPress(),
   );
-  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
+  settlePreviewClose();
   expect(JSON.stringify(mockInputs)).toBe(before);
   expect(mockCancel).not.toHaveBeenCalled();
 });

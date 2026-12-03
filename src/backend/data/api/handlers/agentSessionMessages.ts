@@ -22,7 +22,7 @@ export function createAgentSessionMessageHandlers(
     '/agent-sessions/:sessionId/messages/resources': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readResources(params.sessionId);
+        const result = await service.readResources(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -30,7 +30,7 @@ export function createAgentSessionMessageHandlers(
     '/agent-sessions/:sessionId/messages/transcript': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readTranscript(params.sessionId);
+        const result = await service.readTranscript(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -38,7 +38,7 @@ export function createAgentSessionMessageHandlers(
     '/agent-sessions/:sessionId/messages/turns': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readTurns(params.sessionId);
+        const result = await service.readTurns(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -57,17 +57,23 @@ export function createAgentSessionMessageHandlers(
         const result = await service.readSelection(
           params.sessionId,
           AgentTranscriptSelectionSchema.parse(query).ids,
+          ...(signal ? [signal] : []),
         );
         signal?.throwIfAborted();
         return result;
       },
     },
     '/agent-sessions/:sessionId/messages': {
-      GET: async ({ params, query }) =>
-        service.listByCursor(
+      GET: async ({ params, query, signal }) => {
+        signal?.throwIfAborted();
+        const result = await service.listByCursor(
           params.sessionId,
           ListAgentSessionMessagesQuerySchema.parse(query ?? {}),
-        ),
+          ...(signal ? [signal] : []),
+        );
+        signal?.throwIfAborted();
+        return result;
+      },
     },
   };
 }

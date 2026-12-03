@@ -1,5 +1,6 @@
 import { BottomSheetBoundsProvider } from '@cherrystudio/ui/components';
 import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +15,7 @@ import { ChatSourceProvider } from '@/frontend/appShell/navigation/chat';
 import {
   NAV_ROUTE_MANIFEST,
   NavigationShellProvider,
-  useNavigationShell,
+  useNavigationShellLayout,
   WIDE_RAIL_WIDTH,
   WideNavRail,
 } from '@/frontend/appShell/navigationShell';
@@ -50,16 +51,19 @@ export default function DrawerLayout() {
 
 function DrawerShell() {
   const outerInsets = useSafeAreaInsets();
-  const { middleColumnWidth, shellMode } = useNavigationShell();
+  const { middleColumnWidth, shellMode } = useNavigationShellLayout();
   const canDock = useCanDockSidebar();
   const isWide = shellMode === 'wide-rail';
   const backgroundColor = useThemeColor('background');
 
-  const contentInsets = {
-    ...outerInsets,
-    left: shellMode === 'wide-rail' ? 0 : outerInsets.left,
-    right: outerInsets.right,
-  };
+  const contentInsets = useMemo(
+    () => ({
+      ...outerInsets,
+      left: shellMode === 'wide-rail' ? 0 : outerInsets.left,
+      right: outerInsets.right,
+    }),
+    [outerInsets, shellMode],
+  );
   const sheetInsetLeft =
     shellMode === 'wide-rail'
       ? outerInsets.left + WIDE_RAIL_WIDTH + middleColumnWidth

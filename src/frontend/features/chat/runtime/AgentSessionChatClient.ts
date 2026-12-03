@@ -46,6 +46,11 @@ export type AgentSessionChatState = {
 type AgentSessionChatClientOptions = {
   onSessionChanged?: (sessionId: string) => void;
   onTranscriptChanged?: (sessionId: string) => void;
+  onSnapshotInstalled?: (
+    sessionId: string,
+    snapshot: AgentSessionSnapshot,
+    context: { isRefresh: boolean },
+  ) => void;
 };
 
 type SessionEntry = {
@@ -103,6 +108,7 @@ function createSessionState(sessionId: string): AgentSessionChatState {
     pendingApprovals: [],
     pendingQuestion: null,
     sessionId,
+    transcriptRevision: 0,
     status: 'idle',
   };
 }
@@ -201,6 +207,7 @@ export class AgentSessionChatClient {
       return;
     }
 
+    const isRefresh = force || entry.state.snapshot !== undefined;
     this.stopObservation(entry);
     const generation = entry.generation;
     this.updateState(entry, {
@@ -229,7 +236,7 @@ export class AgentSessionChatClient {
         }
 
         entry.observation = observation;
-        this.installSnapshot(entry, observation.snapshot);
+        this.installSnapshot(entry, observation.snapshot, isRefresh);
         isSnapshotInstalled = true;
         for (const event of queuedEvents) {
           this.applyEvent(entry, event);
@@ -598,7 +605,11 @@ export class AgentSessionChatClient {
       this.toolInputPreviews.clearMessage(messageId);
   }
 
-  private installSnapshot(entry: SessionEntry, snapshot: AgentSessionSnapshot): void {
+  private installSnapshot(
+    entry: SessionEntry,
+    snapshot: AgentSessionSnapshot,
+    isRefresh: boolean,
+  ): void {
     entry.liveMessages.clear();
     if (snapshot.activeUserMessage) {
       entry.liveMessages.set(snapshot.activeUserMessage.id, snapshot.activeUserMessage);
@@ -632,13 +643,20 @@ export class AgentSessionChatClient {
       pendingQuestion: snapshot.pendingQuestion,
       contextStatus: snapshot.contextStatus,
       contextUsages: snapshot.contextUsages,
-      // A new observation can see transcript mutations missed while it was paused.
-      transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1,
+      // Re-observing after pause or recovery can see missed transcript mutations; an initial
+      // observation keeps the current revision so newly loaded citation lookups do not restart.
+      transcriptRevision: isRefresh
+        ? (entry.state.transcriptRevision ?? 0) + 1
+        : (entry.state.transcriptRevision ?? 0),
       sessionId: snapshot.session.id,
       snapshot,
       status: 'ready',
     });
-    this.options.onTranscriptChanged?.(snapshot.session.id);
+    if (this.options.onSnapshotInstalled) {
+      this.options.onSnapshotInstalled(snapshot.session.id, snapshot, { isRefresh });
+    } else {
+      this.options.onTranscriptChanged?.(snapshot.session.id);
+    }
   }
 
   private applyEvent(entry: SessionEntry, event: AgentEvent): void {

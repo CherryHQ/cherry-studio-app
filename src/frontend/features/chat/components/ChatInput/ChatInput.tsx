@@ -1,5 +1,6 @@
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Dialog } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -336,25 +337,50 @@ export const ChatInput = memo(function ChatInput({
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
         {editing ? (
-          <View className="flex-row items-center justify-between px-3 pb-1 pt-2">
-            <Text className="text-xs font-medium text-muted-foreground">
-              {t('chat.input.editing.title')}
-            </Text>
-            {(editing.attachmentCount ?? 0) > 0 ? (
-              <Text className="text-xs text-muted-foreground">
-                {t('chat.input.editing.attachments', {
-                  number: editing.attachmentCount,
-                })}
-              </Text>
-            ) : null}
-            <Button
-              accessibilityLabel={t('common.cancel')}
-              icon={<XIcon className="size-4 text-muted-foreground" />}
-              onPress={cancelEdit}
-              size="xs"
-              variant="ghost"
-            />
-          </View>
+          <BackgroundPressExclusion>
+            <View className="rounded-full shadow-sm">
+              <Surface shape="pill" testID="chat-input-editing-banner">
+                <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
+                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Text
+                      className="min-w-0 shrink text-xs font-medium text-foreground"
+                      numberOfLines={1}
+                    >
+                      {t('chat.input.editing.title')}
+                    </Text>
+                    {(editing.attachmentCount ?? 0) > 0 ? (
+                      <>
+                        <Text
+                          accessibilityElementsHidden
+                          className="shrink-0 text-xs text-muted-foreground"
+                        >
+                          ·
+                        </Text>
+                        <Text
+                          className="min-w-0 shrink text-xs text-muted-foreground"
+                          numberOfLines={1}
+                        >
+                          {t('chat.input.editing.attachments', {
+                            number: editing.attachmentCount,
+                          })}
+                        </Text>
+                      </>
+                    ) : null}
+                  </View>
+                  <Button
+                    accessibilityLabel={t('common.cancel')}
+                    icon={<XIcon className="size-4 text-muted-foreground" />}
+                    onPress={cancelEdit}
+                    shape="pill"
+                    size="xs"
+                    testID="chat-input-editing-cancel"
+                    variant="ghost"
+                  />
+                </View>
+              </Surface>
+            </View>
+          </BackgroundPressExclusion>
         ) : null}
         {mode === 'standard' &&
         !replyModels &&
@@ -371,6 +397,7 @@ export const ChatInput = memo(function ChatInput({
                 agentId={agentId}
                 enabled={!controls.isApprovalPending}
                 media="images"
+                mediaDisabled={Boolean(editing)}
               />
             }
             modelSelection={modelSelection}
@@ -730,19 +757,18 @@ const TextChatInput = memo(function TextChatInput({
                 }
                 onStop={handleStop}
                 leadingAction={
-                  editing ? null : (
-                    <ChatInputMenu
-                      key={agentId}
-                      agentId={agentId}
-                      enabled={!isApprovalPending}
-                      onPickSsh={isSshAvailable ? prepareSshPicker : undefined}
-                      sshContextId={sshPickerContext ?? sshContextId}
-                      media={mode === 'minimal' ? 'images' : 'all'}
-                      promptAgentId={mode === 'standard' ? agentId : undefined}
-                      showPlugins={mode === 'standard' && !isParallel}
-                      skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
-                    />
-                  )
+                  <ChatInputMenu
+                    key={agentId}
+                    agentId={agentId}
+                    enabled={!isApprovalPending}
+                    media={mode === 'minimal' ? 'images' : 'all'}
+                    mediaDisabled={Boolean(editing)}
+                    onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
+                    promptAgentId={mode === 'standard' ? agentId : undefined}
+                    showPlugins={mode === 'standard' && !isParallel && !editing}
+                    skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
+                    sshContextId={sshPickerContext ?? sshContextId}
+                  />
                 }
                 secondaryAction={
                   <ChatInputModelPill

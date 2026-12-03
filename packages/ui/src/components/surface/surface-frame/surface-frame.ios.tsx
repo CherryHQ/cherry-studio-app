@@ -1,6 +1,7 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useMemo } from 'react';
-import { View, type ViewStyle } from 'react-native';
+import { type StyleProp, View, type ViewStyle } from 'react-native';
+import { useUniwind } from 'uniwind';
 
 import type { SurfaceFrameProps } from './surface-frame.types';
 
@@ -14,6 +15,31 @@ function getShapeStyle(cornerRadius: number) {
     shapeCache.set(cornerRadius, cached);
   }
   return cached;
+}
+
+function GlassSurfaceFrame({
+  children,
+  frameStyle,
+  interactive,
+  testID,
+  tintColor,
+}: Pick<SurfaceFrameProps, 'children' | 'interactive' | 'testID' | 'tintColor'> & {
+  frameStyle: StyleProp<ViewStyle>;
+}) {
+  const { theme } = useUniwind();
+
+  return (
+    <GlassView
+      colorScheme={theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto'}
+      glassEffectStyle="regular"
+      isInteractive={interactive}
+      style={frameStyle}
+      testID={testID}
+      tintColor={tintColor}
+    >
+      {children}
+    </GlassView>
+  );
 }
 
 export function SurfaceFrame({
@@ -30,15 +56,14 @@ export function SurfaceFrame({
 
   if (supportsGlass) {
     return (
-      <GlassView
-        glassEffectStyle="regular"
-        isInteractive={interactive}
-        style={frameStyle}
+      <GlassSurfaceFrame
+        frameStyle={frameStyle}
+        interactive={interactive}
         testID={testID}
         tintColor={tintColor}
       >
         {children}
-      </GlassView>
+      </GlassSurfaceFrame>
     );
   }
 

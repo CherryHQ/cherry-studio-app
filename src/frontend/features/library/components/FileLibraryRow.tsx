@@ -90,7 +90,9 @@ export const FileLibraryRow = memo(function FileLibraryRow({
             )
           }
         >
-          {isEditing ? <SelectionIndicator selected={isSelected} /> : null}
+          {isEditing ? (
+            <SelectionIndicator recyclingKey={item.entry.id} selected={isSelected} />
+          ) : null}
         </FileBrowserRow>
       </View>
     </ContextMenu>

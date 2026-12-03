@@ -239,8 +239,21 @@ export class DurableAgentHost implements AgentProtocol {
   >();
   private readonly preparing = new Map<string, Promise<PreparedInput>>();
   private readonly listeners = new Map<string, Set<(event: AgentEvent) => void>>();
+  private static readonly MAX_STORED_CONTEXT_USAGE_CACHE = 32;
   /** Read-side estimates for observed branches without a matching working copy. */
   private readonly storedContextUsages = new Map<string, RuntimeContextUsage>();
+  /** Bounded cache of stored estimates across reopens, invalidated by revision/node/agent key. */
+  private readonly storedContextUsageCache = new Map<
+    string,
+    { key: string; usage: RuntimeContextUsage }
+  >();
+  /** Active background stored-usage reads by sessionId, aborted on unsubscribe, suspend, or close. */
+  private readonly storedContextUsageRefreshes = new Map<
+    string,
+    { key: string; epoch: number; controller: AbortController; promise: Promise<void> }
+  >();
+  /** Monotonic per-session generation preventing stale async usage reads from clobbering newer ones. */
+  private readonly storedContextUsageEpochs = new Map<string, number>();
   private readonly statuses = new Map<string, AgentSessionStatus>();
   private readonly statusListeners = new Map<string, Set<() => void>>();
   private readonly allStatusListeners = new Set<() => void>();
@@ -325,6 +338,7 @@ export class DurableAgentHost implements AgentProtocol {
     try {
       await this.suspension;
     } finally {
+      this.storedContextUsageCache.clear();
       await this.resumeSuspended();
       for (const sessionId of [...this.listeners.keys()]) {
         const session = await this.store.getSession(sessionId);
@@ -640,6 +654,7 @@ export class DurableAgentHost implements AgentProtocol {
     await this.workWatch?.unsubscribe();
     this.workWatch = undefined;
     await Promise.allSettled([...this.admissions.values()].map((admission) => admission.promise));
+    await this.cancelAllStoredContextUsageRefreshes();
     await Promise.allSettled([...this.attachments.values()]);
     await Promise.allSettled([...this.live.values()].map((state) => state.unsubscribe()));
     await Promise.allSettled([...this.pendingWrites]);
@@ -650,6 +665,9 @@ export class DurableAgentHost implements AgentProtocol {
       for (const state of this.live.values()) state.background?.retire();
       this.live.clear();
       this.storedContextUsages.clear();
+      this.storedContextUsageCache.clear();
+      this.storedContextUsageRefreshes.clear();
+      this.storedContextUsageEpochs.clear();
       this.prepared.clear();
       this.admittedArtifactFiles.clear();
       this.preparing.clear();
@@ -895,6 +913,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.reconcileScreenAwake();
       for (const admission of this.admissions.values()) admission.controller.abort(reason);
       await Promise.allSettled([...this.admissions.values()].map((entry) => entry.promise));
+      await this.cancelAllStoredContextUsageRefreshes();
       await this.workWatch?.unsubscribe();
       this.workWatch = undefined;
       await Promise.allSettled([...this.attachments.values()]);
@@ -1225,63 +1244,274 @@ export class DurableAgentHost implements AgentProtocol {
     return usages;
   }
 
-  private async refreshStoredContextUsage(session: AgentSessionView) {
-    this.storedContextUsages.delete(session.id);
+  private rememberStoredContextUsage(sessionId: string, key: string, usage: RuntimeContextUsage) {
+    if (this.storedContextUsageCache.has(sessionId)) {
+      this.storedContextUsageCache.delete(sessionId);
+    } else if (
+      this.storedContextUsageCache.size >= DurableAgentHost.MAX_STORED_CONTEXT_USAGE_CACHE
+    ) {
+      const oldest = this.storedContextUsageCache.keys().next().value;
+      if (oldest !== undefined) this.storedContextUsageCache.delete(oldest);
+    }
+    this.storedContextUsageCache.set(sessionId, { key, usage });
+  }
+
+  private nextStoredContextUsageEpoch(sessionId: string): number {
+    const next = (this.storedContextUsageEpochs.get(sessionId) ?? 0) + 1;
+    this.storedContextUsageEpochs.set(sessionId, next);
+    return next;
+  }
+
+  private isCurrentStoredContextUsageEpoch(sessionId: string, epoch: number): boolean {
+    return this.storedContextUsageEpochs.get(sessionId) === epoch;
+  }
+
+  private abortStoredContextUsageRefresh(sessionId: string) {
+    const active = this.storedContextUsageRefreshes.get(sessionId);
+    if (!active) return;
+    this.storedContextUsageRefreshes.delete(sessionId);
+    active.controller.abort(new Error('Stored context usage refresh cancelled.'));
+  }
+
+  private cancelStoredContextUsageRefresh(sessionId: string) {
+    this.nextStoredContextUsageEpoch(sessionId);
+    this.abortStoredContextUsageRefresh(sessionId);
+  }
+
+  private async cancelAllStoredContextUsageRefreshes() {
+    for (const sessionId of new Set([
+      ...this.storedContextUsageEpochs.keys(),
+      ...this.storedContextUsageRefreshes.keys(),
+    ])) {
+      this.nextStoredContextUsageEpoch(sessionId);
+    }
+    const active = [...this.storedContextUsageRefreshes.values()];
+    this.storedContextUsageRefreshes.clear();
+    for (const entry of active) {
+      entry.controller.abort(new Error('Stored context usage refresh cancelled.'));
+    }
+    await Promise.allSettled(active.map((entry) => entry.promise));
+  }
+
+  private async resolveStoredContextUsageInput(session: AgentSessionView) {
     if (
       !this.listeners.has(session.id) ||
       !session.activeNodeId ||
-      this.contextUsages(session.id).some((usage) => usage.messageId === session.activeNodeId)
+      this.liveStates(session.id).some(
+        (state) => state.contextUsage?.messageId === session.activeNodeId,
+      )
+    )
+      return null;
+    const revision = await this.store.getRuntimeRevision(session.id);
+    const answer = await this.store.getMessage(session.id, session.activeNodeId);
+    const inference = answer?.inferenceSnapshot;
+    if (
+      !answer ||
+      answer.role !== 'assistant' ||
+      answer.status === 'pending' ||
+      answer.status === 'streaming' ||
+      inference?.status !== 'supported' ||
+      inference.snapshot.imageGeneration
+    )
+      return null;
+    const agent = await this.ports.agents.getAgent(
+      session.agentId,
+      inference.snapshot.model.uniqueModelId,
+    );
+    if (!agent) return null;
+    const appLanguage = this.ports.appLanguage();
+    const cacheKey = JSON.stringify([
+      revision,
+      session.updatedAt,
+      answer.id,
+      inference.snapshot.model.uniqueModelId,
+      agent.mode,
+      agent.instructions,
+      appLanguage,
+    ]);
+    return {
+      revision,
+      answer,
+      model: inference.snapshot.model,
+      agent,
+      appLanguage,
+      cacheKey,
+    };
+  }
+
+  /**
+   * Fast O(1) cache check before opening or switching a branch. Returns `{ stale: true }` if a
+   * newer mutation, cancellation, suspend, or close superseded this call while awaiting store reads.
+   */
+  private async applyCachedStoredContextUsage(session: AgentSessionView) {
+    const epoch = this.nextStoredContextUsageEpoch(session.id);
+    if (this.suspended || this.controller.signal.aborted) return { stale: true as const };
+    try {
+      const input = await this.resolveStoredContextUsageInput(session);
+      if (
+        this.suspended ||
+        this.controller.signal.aborted ||
+        !this.isCurrentStoredContextUsageEpoch(session.id, epoch)
+      )
+        return { stale: true as const };
+      if (!input) {
+        this.abortStoredContextUsageRefresh(session.id);
+        this.storedContextUsages.delete(session.id);
+        return { stale: false as const, pending: null };
+      }
+      const cached = this.storedContextUsageCache.get(session.id);
+      if (cached?.key === input.cacheKey) {
+        this.abortStoredContextUsageRefresh(session.id);
+        this.rememberStoredContextUsage(session.id, input.cacheKey, cached.usage);
+        this.storedContextUsages.set(session.id, cached.usage);
+        return { stale: false as const, pending: null };
+      }
+      this.storedContextUsages.delete(session.id);
+      return { stale: false as const, pending: { input, epoch } };
+    } catch (error) {
+      if (
+        this.suspended ||
+        this.controller.signal.aborted ||
+        !this.isCurrentStoredContextUsageEpoch(session.id, epoch)
+      )
+        return { stale: true as const };
+      this.abortStoredContextUsageRefresh(session.id);
+      this.storedContextUsages.delete(session.id);
+      logger.warn('Could not read the saved Agent context cache', error as Error, {
+        sessionId: session.id,
+      });
+      return { stale: false as const, pending: null };
+    }
+  }
+
+  private scheduleStoredContextUsageRefresh(
+    session: AgentSessionView,
+    pending: {
+      input: NonNullable<Awaited<ReturnType<DurableAgentHost['resolveStoredContextUsageInput']>>>;
+      epoch: number;
+    },
+  ) {
+    if (
+      this.suspended ||
+      this.controller.signal.aborted ||
+      !this.listeners.has(session.id) ||
+      !this.isCurrentStoredContextUsageEpoch(session.id, pending.epoch)
     )
       return;
-    try {
-      const revision = await this.store.getRuntimeRevision(session.id);
-      const answer = await this.store.getMessage(session.id, session.activeNodeId);
-      const inference = answer?.inferenceSnapshot;
-      if (
-        !answer ||
-        answer.role !== 'assistant' ||
-        answer.status === 'pending' ||
-        answer.status === 'streaming' ||
-        inference?.status !== 'supported' ||
-        inference.snapshot.imageGeneration
+    const existing = this.storedContextUsageRefreshes.get(session.id);
+    if (
+      existing &&
+      existing.key === pending.input.cacheKey &&
+      !existing.controller.signal.aborted
+    ) {
+      existing.epoch = pending.epoch;
+      return;
+    }
+    this.abortStoredContextUsageRefresh(session.id);
+    const controller = new AbortController();
+    const onHostAbort = () => controller.abort(this.controller.signal.reason);
+    this.controller.signal.addEventListener('abort', onHostAbort, { once: true });
+    const refresh = {
+      key: pending.input.cacheKey,
+      epoch: pending.epoch,
+      controller,
+      promise: Promise.resolve(),
+    };
+    refresh.promise = Promise.resolve()
+      .then(() =>
+        this.refreshStoredContextUsage(session, controller.signal, {
+          input: pending.input,
+          isEpochCurrent: () => this.isCurrentStoredContextUsageEpoch(session.id, refresh.epoch),
+        }),
       )
-        return;
-      const agent = await this.ports.agents.getAgent(
-        session.agentId,
-        inference.snapshot.model.uniqueModelId,
-      );
-      if (!agent) return;
+      .then((updated) => {
+        if (
+          updated &&
+          !this.suspended &&
+          !controller.signal.aborted &&
+          !this.controller.signal.aborted &&
+          this.listeners.has(session.id) &&
+          this.isCurrentStoredContextUsageEpoch(session.id, refresh.epoch)
+        ) {
+          this.publishContextUsages(session.id);
+        }
+      })
+      .finally(() => {
+        this.controller.signal.removeEventListener('abort', onHostAbort);
+        if (this.storedContextUsageRefreshes.get(session.id) === refresh) {
+          this.storedContextUsageRefreshes.delete(session.id);
+        }
+      });
+    this.storedContextUsageRefreshes.set(session.id, refresh);
+  }
+
+  private async refreshStoredContextUsage(
+    session: AgentSessionView,
+    signal?: AbortSignal,
+    preloaded?: {
+      input: NonNullable<Awaited<ReturnType<DurableAgentHost['resolveStoredContextUsageInput']>>>;
+      isEpochCurrent: () => boolean;
+    },
+  ): Promise<boolean> {
+    const ownEpoch = preloaded ? undefined : this.nextStoredContextUsageEpoch(session.id);
+    const isEpochCurrent =
+      preloaded?.isEpochCurrent ??
+      (() => this.isCurrentStoredContextUsageEpoch(session.id, ownEpoch!));
+    const effectiveSignal = signal ?? this.controller.signal;
+    if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
+    this.storedContextUsages.delete(session.id);
+    try {
+      const input = preloaded?.input ?? (await this.resolveStoredContextUsageInput(session));
+      if (!input || this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
+      const cached = this.storedContextUsageCache.get(session.id);
+      if (cached?.key === input.cacheKey) {
+        this.rememberStoredContextUsage(session.id, input.cacheKey, cached.usage);
+        this.storedContextUsages.set(session.id, cached.usage);
+        return true;
+      }
       const { storedTurnContext, runtimeContextCheckpoint } = await loadTurnContext(
         this.preparation,
         session.id,
-        this.controller.signal,
+        effectiveSignal,
         undefined,
-        answer.id,
+        input.answer.id,
+        { includeReferencedFiles: false },
       );
-      const model = inference.snapshot.model;
+      if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
       const tokens = this.conversations.estimateStoredContextUsage({
-        model,
-        history: toRuntimeHistory(storedTurnContext.history, new Map(), model.uniqueModelId),
+        model: input.model,
+        history: toRuntimeHistory(storedTurnContext.history, new Map(), input.model.uniqueModelId),
         contextCheckpoint: runtimeContextCheckpoint,
         instructions: buildAgentSystemPrompt({
-          agentInstructions: agent.instructions,
-          mode: agent.mode,
-          appLanguage: this.ports.appLanguage(),
+          agentInstructions: input.agent.instructions,
+          mode: input.agent.mode,
+          appLanguage: input.appLanguage,
           tools: [],
         }),
       });
       const current = await this.store.getSession(session.id);
       if (
+        !this.suspended &&
+        !effectiveSignal.aborted &&
         !this.controller.signal.aborted &&
         this.listeners.has(session.id) &&
-        current?.activeNodeId === answer.id &&
-        revision === (await this.store.getRuntimeRevision(session.id))
-      )
-        this.storedContextUsages.set(session.id, { messageId: answer.id, tokens, estimated: true });
+        isEpochCurrent() &&
+        current?.activeNodeId === input.answer.id &&
+        current?.updatedAt === session.updatedAt &&
+        input.revision === (await this.store.getRuntimeRevision(session.id))
+      ) {
+        const usage: RuntimeContextUsage = { messageId: input.answer.id, tokens, estimated: true };
+        this.storedContextUsages.set(session.id, usage);
+        this.rememberStoredContextUsage(session.id, input.cacheKey, usage);
+        return true;
+      }
+      return false;
     } catch (error) {
+      if (this.suspended || effectiveSignal.aborted || this.controller.signal.aborted) return false;
       logger.warn('Could not estimate the saved Agent context', error as Error, {
         sessionId: session.id,
       });
+      return false;
     }
   }
 
@@ -1872,8 +2102,12 @@ export class DurableAgentHost implements AgentProtocol {
         const updatedSession = await this.store.getSession(session.id);
         if (updatedSession) {
           this.publish(session.id, { type: 'session.updated', session: updatedSession });
-          await this.refreshStoredContextUsage(updatedSession);
-          this.publishContextUsages(session.id);
+          const usageState = await this.applyCachedStoredContextUsage(updatedSession);
+          if (!usageState.stale) {
+            this.publishContextUsages(session.id);
+            if (usageState.pending)
+              this.scheduleStoredContextUsageRefresh(updatedSession, usageState.pending);
+          }
         }
         this.ports.durableStorage?.notifyTranscript(session.id);
         return result.message;
@@ -1897,8 +2131,11 @@ export class DurableAgentHost implements AgentProtocol {
     if (!session) fail('MESSAGE_NOT_FOUND', 'The message no longer exists.');
     this.publish(session.id, { type: 'session.updated', session });
     this.ports.durableStorage?.notifyTranscript(session.id);
-    await this.refreshStoredContextUsage(session);
-    this.publishContextUsages(session.id);
+    const usageState = await this.applyCachedStoredContextUsage(session);
+    if (!usageState.stale) {
+      this.publishContextUsages(session.id);
+      if (usageState.pending) this.scheduleStoredContextUsageRefresh(session, usageState.pending);
+    }
     return session;
   }
 
@@ -1933,8 +2170,12 @@ export class DurableAgentHost implements AgentProtocol {
       const session = await this.store.getSession(parsed.sessionId);
       if (session) {
         this.publish(parsed.sessionId, { type: 'session.updated', session });
-        await this.refreshStoredContextUsage(session);
-        this.publishContextUsages(session.id);
+        const usageState = await this.applyCachedStoredContextUsage(session);
+        if (!usageState.stale) {
+          this.publishContextUsages(session.id);
+          if (usageState.pending)
+            this.scheduleStoredContextUsageRefresh(session, usageState.pending);
+        }
       }
       this.ports.durableStorage?.notifyTranscript(parsed.sessionId);
     });
@@ -1964,6 +2205,7 @@ export class DurableAgentHost implements AgentProtocol {
       const admission = this.admissions.get(sessionId);
       admission?.controller.abort(new Error('The session is being deleted.'));
       await admission?.promise.catch(() => undefined);
+      this.cancelStoredContextUsageRefresh(sessionId);
       const lanes = await this.sessionLanes(sessionId);
       for (const lane of lanes)
         if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
@@ -1974,6 +2216,8 @@ export class DurableAgentHost implements AgentProtocol {
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
       this.recoveryFailures.delete(sessionId);
       this.forksToName.delete(sessionId);
+      this.storedContextUsageCache.delete(sessionId);
+      this.storedContextUsageEpochs.delete(sessionId);
       // Missing Cherry ownership is a durable invalidation: no startup path recreates this session.
       await this.detachConversation(sessionId).catch((error: unknown) =>
         logger.warn('Deferred deleted working-copy cleanup', error as Error),
@@ -1994,6 +2238,7 @@ export class DurableAgentHost implements AgentProtocol {
 
   /** Retires every working copy of a Session; Cherry history stays the source of truth. */
   private async detachConversation(sessionId: string) {
+    this.cancelStoredContextUsageRefresh(sessionId);
     this.storedContextUsages.delete(sessionId);
     this.publishContextUsages(sessionId);
     for (const lane of await this.sessionLanes(sessionId)) await this.detachLane(lane);
@@ -2005,6 +2250,7 @@ export class DurableAgentHost implements AgentProtocol {
     state?.background?.retire();
     this.live.delete(laneKey(lane));
     this.reconcileScreenAwake();
+    this.cancelStoredContextUsageRefresh(lane.sessionId);
     this.storedContextUsages.delete(lane.sessionId);
     this.publishContextUsages(lane.sessionId);
     if (await this.conversations.hasConversation(lane))
@@ -2304,13 +2550,16 @@ export class DurableAgentHost implements AgentProtocol {
       listeners.delete(listener);
       if (!listeners.size) {
         this.listeners.delete(sessionId);
+        this.cancelStoredContextUsageRefresh(sessionId);
         this.storedContextUsages.delete(sessionId);
         for (const candidate of this.liveStates(sessionId)) candidate.queuedAssistants.clear();
       }
     };
     try {
-      await this.refreshStoredContextUsage(session);
+      const usageState = await this.applyCachedStoredContextUsage(session);
       snapshot.contextUsages = this.contextUsages(sessionId);
+      if (!usageState.stale && usageState.pending)
+        this.scheduleStoredContextUsageRefresh(session, usageState.pending);
       // Settled history omits an entire turn while any answer runs. Restore its completed
       // siblings too. Subscribe before the read so terminal events during it cannot be lost.
       const rows = await Promise.all(
@@ -2842,12 +3091,16 @@ export class DurableAgentHost implements AgentProtocol {
         turn.identity.requestId,
         { currentContext: true },
       );
-      if (contextCheckpoint)
+      if (contextCheckpoint) {
         await this.store.saveContextCheckpoint(
           turn.assistantMessageId,
           turn.identity.turnId,
           contextCheckpoint,
         );
+        this.cancelStoredContextUsageRefresh(lane.sessionId);
+        this.storedContextUsages.delete(lane.sessionId);
+        this.storedContextUsageCache.delete(lane.sessionId);
+      }
     });
   }
 

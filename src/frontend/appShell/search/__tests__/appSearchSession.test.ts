@@ -24,15 +24,19 @@ describe('app search session lifecycle', () => {
     jest.useRealTimers();
   });
 
-  test('resolves a programmatic pop only after the native transition duration', async () => {
-    const session = createAppSearchSession({
-      emptyText: 'Empty',
-      getAccessibilityLabel: (item: string) => item,
-      keyExtractor: (item: string) => item,
-      placeholder: 'Search',
-      renderItem: (item: string) => item,
-      search: () => ({ groups: [] }),
-    });
+  test('starts selection once on press and delivers it only after the native transition', async () => {
+    const onSelectionStart = jest.fn();
+    const session = createAppSearchSession(
+      {
+        emptyText: 'Empty',
+        getAccessibilityLabel: (item: string) => item,
+        keyExtractor: (item: string) => item,
+        placeholder: 'Search',
+        renderItem: (item: string) => item,
+        search: () => ({ groups: [] }),
+      },
+      onSelectionStart,
+    );
     const createdSessionId = session.sessionId;
     if (!createdSessionId) {
       throw new Error('Expected an app search session');
@@ -44,6 +48,8 @@ describe('app search session lifecycle', () => {
       outcome = value;
     });
     selectAppSearchItem(createdSessionId, 'model-a');
+    selectAppSearchItem(createdSessionId, 'model-b');
+    expect(onSelectionStart).toHaveBeenCalledTimes(1);
     scheduleAppSearchFinish(createdSessionId);
 
     jest.advanceTimersByTime(APP_SEARCH_TRANSITION_DURATION_MS);

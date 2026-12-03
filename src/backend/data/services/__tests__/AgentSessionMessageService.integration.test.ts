@@ -955,6 +955,41 @@ describe('AgentSessionMessageService persistence', () => {
       raw: futureSnapshot,
     });
   });
+
+  test('executes transcript reads through async SQLite, materializes resource parts, and honors abort', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'q1', text: 'Question', role: 'user' });
+    insertMessage(sqlite, { createdAt: 110, id: 'a1', text: 'Answer' });
+
+    const getDb = jest.spyOn(testDb.dbService, 'getDb');
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      await agentSessionMessageService.listByCursor('session-1', { limit: 10 });
+      await agentSessionMessageService.readResources('session-1');
+      await agentSessionMessageService.readTurns('session-1');
+      await agentSessionMessageService.readSelection('session-1', ['q1', 'a1']);
+      await agentSessionMessageService.readTranscript('session-1');
+
+      expect(getDb).not.toHaveBeenCalled();
+      expect(
+        prepare.mock.calls.some(
+          ([statement]) =>
+            typeof statement === 'string' && statement.includes('assistant_parts AS MATERIALIZED'),
+        ),
+      ).toBe(true);
+
+      const aborted = new AbortController();
+      aborted.abort();
+      await expect(
+        agentSessionMessageService.readResources('session-1', aborted.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(
+        agentSessionMessageService.listByCursor('session-1', { limit: 10 }, aborted.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      prepare.mockRestore();
+      getDb.mockRestore();
+    }
+  });
 });
 
 function insertSession(database: DatabaseSync, id: string): void {

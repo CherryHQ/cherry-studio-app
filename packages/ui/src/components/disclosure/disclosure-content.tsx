@@ -1,28 +1,36 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type StyleProp, type ViewStyle, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { duration, easing } from '../../motion';
 
-const timing = { duration: duration.base, easing: easing.settle };
+const heightTiming = { duration: duration.base, easing: easing.settle };
+const openOpacityTiming = { duration: duration.fast - 40, easing: easing.settle };
+const closeOpacityTiming = { duration: duration.instant, easing: easing.settle };
 
 export type DisclosureContentProps = {
+  animateOnMount?: boolean;
   children?: ReactNode;
   onAnimatingChange?: (animating: boolean) => void;
+  onClosed?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
 /** Measure only mounted content. A reversal retargets the clip from its current height. */
 export function DisclosureContent({
+  animateOnMount = true,
   children,
   onAnimatingChange,
+  onClosed,
   style,
   testID,
 }: DisclosureContentProps) {
@@ -33,14 +41,26 @@ export function DisclosureContent({
   const displayed = expanded ? children : retained;
   const mounted = displayed !== null && displayed !== undefined && displayed !== false;
   const [measured, setMeasured] = useState(0);
+  // Settled open renders in normal flow (`height: 'auto'`, non-absolute child) so nested
+  // disclosures and streaming content grow without clipping or cascading height restarts.
+  const [isSettledOpen, setIsSettledOpen] = useState(() => !animateOnMount && expanded);
+  if (!expanded && isSettledOpen) {
+    setIsSettledOpen(false);
+  }
   const height = useSharedValue(0);
-  const opacity = useSharedValue(0);
+  const opacity = useSharedValue(isSettledOpen ? 1 : 0);
+  const isHeightControlled = useSharedValue(!isSettledOpen);
   const reduced = useReducedMotion();
+  const hasStartedOpenRef = useRef(isSettledOpen);
+  const measuredRef = useRef(0);
+  const wasSettledOpenRef = useRef(isSettledOpen);
   const animatingRef = useRef(false);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
+  const onClosedRef = useRef(onClosed);
   useLayoutEffect(() => {
     onAnimatingChangeRef.current = onAnimatingChange;
-  });
+    onClosedRef.current = onClosed;
+  }, [onAnimatingChange, onClosed]);
   const setAnimating = useCallback((next: boolean) => {
     if (animatingRef.current === next) return;
     animatingRef.current = next;
@@ -48,26 +68,47 @@ export function DisclosureContent({
   }, []);
   useEffect(() => () => setAnimating(false), [setAnimating]);
 
-  const targetHeight = expanded ? measured : 0;
+  // Measure unconstrained natural height only while actively opening from a clipped state.
+  // Keeping settled open and closing in normal flow prevents 1-frame 0px collapses on Fabric.
+  const isMeasuringOpen = expanded && !isSettledOpen;
 
   useLayoutEffect(() => {
     let current = true;
     const finishOpen = () => {
       if (!current) return;
+      setIsSettledOpen(true);
       setAnimating(false);
     };
     const finishClose = () => {
       if (!current) return;
+      measuredRef.current = 0;
       setRetained(null);
       setMeasured(0);
       setAnimating(false);
+      onClosedRef.current?.();
     };
 
     if (!mounted) {
+      isHeightControlled.set(true);
+      height.set(0);
+      opacity.set(0);
+      wasSettledOpenRef.current = false;
       setAnimating(false);
       return;
     }
+
     if (expanded) {
+      if (isSettledOpen) {
+        // Runs after React committed removing `position: 'absolute'`, so releasing height to
+        // `'auto'` preserves the measured height without a 1-frame collapse.
+        isHeightControlled.set(false);
+        opacity.set(1);
+        hasStartedOpenRef.current = true;
+        wasSettledOpenRef.current = true;
+        setAnimating(false);
+        return;
+      }
+      const targetHeight = measured > 0 ? measured : measuredRef.current;
       if (targetHeight <= 0) {
         setAnimating(false);
         return;
@@ -75,40 +116,77 @@ export function DisclosureContent({
       if (reduced) {
         opacity.set(1);
         height.set(targetHeight);
+        setIsSettledOpen(true);
         setAnimating(false);
       } else {
+        isHeightControlled.set(true);
         setAnimating(true);
-        opacity.set(withTiming(1, timing));
+        // A new measurement retargets the clip without restarting the fade.
+        if (!hasStartedOpenRef.current) {
+          cancelAnimation(opacity);
+          opacity.set(withDelay(50, withTiming(1, openOpacityTiming)));
+        }
         height.set(
-          withTiming(targetHeight, timing, (finished) => {
+          withTiming(targetHeight, heightTiming, (finished) => {
             if (finished) scheduleOnRN(finishOpen);
           }),
         );
       }
-    } else if (reduced) {
-      opacity.set(0);
-      height.set(0);
-      finishClose();
+      hasStartedOpenRef.current = true;
+      wasSettledOpenRef.current = false;
     } else {
-      setAnimating(true);
-      opacity.set(withTiming(0, timing));
-      height.set(
-        withTiming(0, timing, (finished) => {
-          if (finished) scheduleOnRN(finishClose);
-        }),
-      );
+      hasStartedOpenRef.current = false;
+      const startHeight = wasSettledOpenRef.current ? measuredRef.current : undefined;
+      wasSettledOpenRef.current = false;
+      if (reduced) {
+        isHeightControlled.set(true);
+        opacity.set(0);
+        height.set(0);
+        finishClose();
+      } else {
+        if (startHeight !== undefined) {
+          height.set(startHeight);
+        }
+        isHeightControlled.set(true);
+        setAnimating(true);
+        opacity.set(withTiming(0, closeOpacityTiming));
+        height.set(
+          withTiming(0, heightTiming, (finished) => {
+            if (finished) scheduleOnRN(finishClose);
+          }),
+        );
+      }
     }
 
     return () => {
       current = false;
     };
-  }, [expanded, height, mounted, opacity, reduced, setAnimating, targetHeight]);
+  }, [
+    expanded,
+    height,
+    isHeightControlled,
+    isSettledOpen,
+    measured,
+    mounted,
+    opacity,
+    reduced,
+    setAnimating,
+  ]);
 
-  const clip = useAnimatedStyle(() => ({ height: height.value, opacity: opacity.value }));
-  const measure = useCallback((event: LayoutChangeEvent) => {
-    const next = Math.ceil(event.nativeEvent.layout.height);
-    setMeasured((previous) => (Math.abs(previous - next) <= 1 ? previous : next));
-  }, []);
+  const clip = useAnimatedStyle(() => ({
+    height: isHeightControlled.get() ? height.get() : 'auto',
+    opacity: opacity.get(),
+  }));
+  const measure = useCallback(
+    (event: LayoutChangeEvent) => {
+      const next = Math.ceil(event.nativeEvent.layout.height);
+      measuredRef.current = next;
+      if (isMeasuringOpen) {
+        setMeasured((previous) => (Math.abs(previous - next) <= 1 ? previous : next));
+      }
+    },
+    [isMeasuringOpen],
+  );
 
   return (
     <Animated.View
@@ -120,7 +198,11 @@ export function DisclosureContent({
       testID={testID}
     >
       {mounted ? (
-        <View className="absolute top-0 right-0 left-0" onLayout={measure} style={style}>
+        <View
+          className={isMeasuringOpen ? 'absolute top-0 right-0 left-0' : undefined}
+          onLayout={measure}
+          style={style}
+        >
           {displayed}
         </View>
       ) : null}

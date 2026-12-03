@@ -103,20 +103,27 @@ export type MainNavigatorHandler = (
   href: Href,
 ) => boolean;
 
-export type NavigationShellState = {
-  activeDestination: NavDestinationId | undefined;
-  activeDockTab: NavTabId | undefined;
+export type NavigationShellLayoutState = {
   dockClearance: number;
-  isAtRoot: boolean;
-  isDockVisible: boolean;
-  isOnboardingBlocking: boolean;
+  isCompactDrawerLeading: boolean;
+  isDrawerOverlayEligible: boolean;
   isFileListCollapsed: boolean;
-  isVerticalRailVisible: boolean;
+  isOnboardingBlocking: boolean;
+  isSettingsRoute: boolean;
+  isShellNavVisible: boolean;
   middleColumnWidth: number;
   pinnedTabs: NavigationPinTabId[];
   restingDockClearance: number;
   restingDockHeight: number;
   shellMode: NavigationShellMode;
+};
+
+export type NavigationShellState = NavigationShellLayoutState & {
+  activeDestination: NavDestinationId | undefined;
+  activeDockTab: NavTabId | undefined;
+  isAtRoot: boolean;
+  isDockVisible: boolean;
+  isVerticalRailVisible: boolean;
 };
 
 export type NavigationShellActions = {
@@ -152,6 +159,7 @@ export type NavigationShellInteraction = {
 export type NavigationShellContextValue = NavigationShellState & NavigationShellActions;
 
 export const NavigationShellContext = createContext<NavigationShellState | null>(null);
+export const NavigationShellLayoutContext = createContext<NavigationShellLayoutState | null>(null);
 export const NavigationShellActionsContext = createContext<NavigationShellActions | null>(null);
 export const NavigationShellInteractionContext = createContext<NavigationShellInteraction | null>(
   null,
@@ -159,6 +167,39 @@ export const NavigationShellInteractionContext = createContext<NavigationShellIn
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
   return use(NavigationShellContext);
+}
+
+/**
+ * Subscribes only to structural shell layout and root drawer/settings flags so route switches
+ * between compact root tabs do not cascade re-renders into wrappers and sidebars.
+ */
+export function useOptionalNavigationShellLayout(): NavigationShellLayoutState | null {
+  const layout = use(NavigationShellLayoutContext);
+  if (layout) return layout;
+  const shell = use(NavigationShellContext);
+  if (!shell) return null;
+  return {
+    dockClearance: shell.dockClearance,
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
+    isFileListCollapsed: shell.isFileListCollapsed,
+    isOnboardingBlocking: shell.isOnboardingBlocking,
+    isSettingsRoute: shell.isSettingsRoute,
+    isShellNavVisible: shell.isDockVisible || shell.isVerticalRailVisible,
+    middleColumnWidth: shell.middleColumnWidth,
+    pinnedTabs: shell.pinnedTabs,
+    restingDockClearance: shell.restingDockClearance,
+    restingDockHeight: shell.restingDockHeight,
+    shellMode: shell.shellMode,
+  };
+}
+
+export function useNavigationShellLayout(): NavigationShellLayoutState {
+  const layout = useOptionalNavigationShellLayout();
+  if (!layout) {
+    throw new Error('useNavigationShellLayout must be used inside NavigationShellProvider');
+  }
+  return layout;
 }
 
 export function useOptionalNavigationShellActions(): NavigationShellActions | null {
@@ -254,12 +295,12 @@ export function useReportMiddleColumnWidth(source: MiddleColumnSource, width: nu
 
 /** Extra bottom padding above `insets.bottom` so scrollable roots and composers clear the dock. */
 export function useNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.dockClearance ?? 0;
+  const layout = useOptionalNavigationShellLayout();
+  return layout?.dockClearance ?? 0;
 }
 
 /** Stable compact-dock bottom clearance for root screens so secondary pushes/pops never reflow. */
 export function useRootNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.restingDockClearance ?? 0;
+  const layout = useOptionalNavigationShellLayout();
+  return layout?.restingDockClearance ?? 0;
 }

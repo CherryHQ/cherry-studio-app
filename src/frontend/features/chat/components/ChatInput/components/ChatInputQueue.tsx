@@ -1,8 +1,13 @@
 import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Surface, useAlert, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  DisclosureChevron,
+  DisclosureContent,
+  Surface,
+  useAlert,
+  useToast,
+} from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -219,45 +224,45 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
             size="sm"
             onPress={handleToggleExpanded}
             accessibilityState={{ expanded }}
-            icon={expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
+            icon={<DisclosureChevron expanded={expanded} className="size-4 text-foreground" />}
             testID="chat-input-queue-toggle"
           >
             {`${t('chat.queue.title')} (${inputs.length})`}
           </Button>
-          {expanded ? (
-            <View className="py-1 pl-4 pr-2">
-              {/* Native scrolling cancels row taps; only detail text is selectable. */}
-              <ScrollView
-                className="max-h-40"
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-              >
-                {inputs.map((input, index) => (
-                  <QueuedInputRow
-                    key={input.turnId}
-                    input={input}
-                    position={index + 1}
-                    pending={!!pending[input.turnId]}
-                    steering={pending[input.turnId] === 'steer'}
-                    onPreview={handlePreview}
-                    onRemove={handleRemove}
-                    onSteer={handleSteer}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
+          <DisclosureContent animateOnMount={false}>
+            {expanded ? (
+              <View className="py-1 pl-4 pr-2">
+                {/* Native scrolling cancels row taps; only detail text is selectable. */}
+                <ScrollView
+                  className="max-h-40"
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {inputs.map((input, index) => (
+                    <QueuedInputRow
+                      key={input.turnId}
+                      input={input}
+                      position={index + 1}
+                      pending={!!pending[input.turnId]}
+                      steering={pending[input.turnId] === 'steer'}
+                      onPreview={handlePreview}
+                      onRemove={handleRemove}
+                      onSteer={handleSteer}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+          </DisclosureContent>
         </Surface>
       ) : null}
-      {preview ? (
-        <QueuedInputPreview
-          input={preview}
-          pending={!!pending[preview.turnId]}
-          onClose={handleClosePreview}
-          onRemove={handleRemovePreview}
-          onTakeBack={takeBack}
-        />
-      ) : null}
+      <QueuedInputPreview
+        input={preview}
+        pending={Boolean(preview && pending[preview.turnId])}
+        onClose={handleClosePreview}
+        onRemove={handleRemovePreview}
+        onTakeBack={takeBack}
+      />
     </>
   );
 });

@@ -1,5 +1,6 @@
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { useIsFocused } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -21,22 +22,61 @@ export function QueuedInputPreview({
   onRemove,
   onTakeBack,
 }: {
-  input: AgentQueuedInput;
+  input?: AgentQueuedInput;
   pending: boolean;
   onClose: () => void;
   onRemove: () => void;
   onTakeBack: () => void;
 }) {
-  const { t } = useTranslation();
   const focused = useIsFocused();
+  const open = Boolean(input) && focused;
+  const [retainedInput, setRetainedInput] = useState<AgentQueuedInput>();
+  if (open && input !== retainedInput) setRetainedInput(input);
+  const displayedInput = input ?? retainedInput;
+  const handleClosed = useCallback(() => setRetainedInput(undefined), []);
+  if (!displayedInput) return null;
+
+  return (
+    <QueuedInputPreviewSheet
+      displayedInput={displayedInput}
+      open={open}
+      pending={pending}
+      onClose={onClose}
+      onClosed={handleClosed}
+      onRemove={onRemove}
+      onTakeBack={onTakeBack}
+    />
+  );
+}
+
+function QueuedInputPreviewSheet({
+  displayedInput,
+  open,
+  pending,
+  onClose,
+  onClosed,
+  onRemove,
+  onTakeBack,
+}: {
+  displayedInput: AgentQueuedInput;
+  open: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onClosed: () => void;
+  onRemove: () => void;
+  onTakeBack: () => void;
+}) {
+  const { t } = useTranslation();
   const isSubmitting = useComposerIsSubmitting();
   const isPending = pending || isSubmitting;
+
   return (
     <BottomSheet
-      open={focused}
+      open={open}
       size="large"
       title={t('chat.queue.preview')}
       onClose={onClose}
+      onClosed={onClosed}
       closeAction={{ accessibilityLabel: t('common.close') }}
       footer={
         <View className="gap-2">
@@ -62,7 +102,7 @@ export function QueuedInputPreview({
       }
     >
       <ScrollView contentContainerClassName="gap-4 p-5" keyboardShouldPersistTaps="handled">
-        {input.userMessage.parts.map((part) =>
+        {displayedInput.userMessage.parts.map((part) =>
           part.type === 'text' ? (
             <View key={part.id} className="gap-2">
               {part.text ? (

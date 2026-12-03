@@ -9,4 +9,4 @@ export type SurfaceProps = {
 };
 
 export type SurfaceShape = 'circle' | 'pill' | 'rounded';
-export type SurfaceTone = 'default' | 'sidebar-accent' | 'sidebar-primary';
+export type SurfaceTone = 'chrome' | 'default' | 'sidebar-accent' | 'sidebar-primary';
