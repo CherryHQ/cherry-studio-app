@@ -2221,6 +2221,14 @@ export class DurableAgentHost implements AgentProtocol {
         if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
       for (const lane of lanes) await this.live.get(laneKey(lane))?.unsubscribe();
       await this.settlements.get(sessionId);
+      const lanePrefixes = sessionExecutionPrefixes(sessionId);
+      const sessionPartWrites: Promise<void>[] = [];
+      for (const [key, entry] of this.completedPartWrites) {
+        if (!lanePrefixes.some((prefix) => key.startsWith(prefix))) continue;
+        this.completedPartWrites.delete(key);
+        sessionPartWrites.push(entry.writeChain);
+      }
+      if (sessionPartWrites.length) await Promise.allSettled(sessionPartWrites);
       await this.conversations.drainUsage();
       if (!(await this.store.deleteSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
@@ -3370,9 +3378,7 @@ export class DurableAgentHost implements AgentProtocol {
     this.admissions.get(lane.sessionId)?.controller.abort(recoveryFailureError());
     for (const [key, input] of this.prepared)
       if (input.sessionId === lane.sessionId) this.clearPrepared(key);
-    const approvalPrefixes = Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
-      executionKey(runtimeLane(lane.sessionId, slot), ''),
-    );
+    const approvalPrefixes = sessionExecutionPrefixes(lane.sessionId);
     for (const [key, entry] of this.completedPartWrites)
       if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) entry.committedParts.clear();
     for (const key of this.approvalWaits.keys())
@@ -3623,13 +3629,38 @@ export class DurableAgentHost implements AgentProtocol {
       committedParts.set(part.id, entry);
     }
     const writeChain = (previous?.writeChain ?? Promise.resolve())
-      .then(() => {
-        if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
+      .then(async () => {
+        if (this.recoveryFailures.has(sessionId) || this.deleting.has(sessionId)) return;
+        let resolvedEntries = entries;
+        if (entries.some(({ part }) => isRedactedReasoningPart(part))) {
+          const runtimeMessage = await this.conversations
+            .message(turn.identity, assistant.id, { fullReasoning: true })
+            .catch(() => undefined);
+          if (this.recoveryFailures.has(sessionId) || this.deleting.has(sessionId)) return;
+          const hydratedById = new Map(
+            (runtimeMessage
+              ? (projectDurableHostTurn(runtimeMessage.turn).assistant?.parts ?? [])
+              : []
+            ).map((part) => [part.id, part] as const),
+          );
+          resolvedEntries = entries.flatMap(({ seq, part }) => {
+            if (!isRedactedReasoningPart(part)) return [{ seq, part }];
+            const hydrated = hydratedById.get(part.id);
+            if (hydrated?.type === 'reasoning' && hydrated.text.length > 0) {
+              return [{ seq, part: hydrated }];
+            }
+            if (this.completedPartWrites.get(key)?.committedParts === committedParts) {
+              committedParts.delete(part.id);
+            }
+            return [];
+          });
+          if (resolvedEntries.length === 0) return;
+        }
         return this.store.saveCompletedMessageParts({
           sessionId,
           messageId: assistant.id,
           turnId,
-          entries,
+          entries: resolvedEntries,
           updatedAt: turn.updatedAt,
         });
       })
@@ -4250,7 +4281,20 @@ function executionKey(lane: RuntimeLane, requestId: string) {
   return `${laneKey(lane)}:${requestId}`;
 }
 
+function sessionExecutionPrefixes(sessionId: string): string[] {
+  return Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
+    executionKey(runtimeLane(sessionId, slot), ''),
+  );
+}
+
+function isRedactedReasoningPart(part: AgentMessagePart): boolean {
+  return part.type === 'reasoning' && part.text === '' && part.hasText === true;
+}
+
 function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
+  // Uncommitted Pi partials use temporary `pi:live:...` IDs that switch to `pi:<entryId>:...`
+  // on entry commit; wait for the durable entry ID to avoid same-seq write conflicts.
+  if (part.id.startsWith('pi:live:')) return false;
   switch (part.type) {
     case 'text':
     case 'reasoning':

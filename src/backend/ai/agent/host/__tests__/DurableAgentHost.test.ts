@@ -4967,6 +4967,143 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('close() drains already-enqueued incremental part writes before stopping', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+    const first = { id: 'first', type: 'text', text: 'First', state: 'done' } as const;
+    const second = { id: 'second', type: 'text', text: 'Second', state: 'done' } as const;
+
+    state.emit({ ...running, updatedAt: 31, parts: [first] });
+    await entered.promise;
+    state.emit({ ...running, updatedAt: 32, parts: [first, second] });
+
+    const closing = state.host.close();
+    release.resolve();
+    await closing;
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(
+      (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+    ).toEqual([first, second]);
+  });
+
+  test('skips ephemeral pi:live part IDs until committed entry IDs arrive', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    try {
+      const liveReasoning = {
+        id: 'pi:live:entry-1:0:block:0',
+        type: 'reasoning',
+        text: 'Thinking',
+        state: 'done',
+      } as const;
+      const runningTool = {
+        id: 'pi:live:entry-1:0:block:1',
+        type: 'tool',
+        toolCallId: 'call-1',
+        providerName: 'run_js',
+        displayName: 'Run JS',
+        toolRef: { source: 'builtin', capabilityId: 'run_js' },
+        state: 'running',
+      } as const;
+      state.emit({ ...running, updatedAt: 31, parts: [liveReasoning, runningTool] });
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+
+      const committedReasoning = { ...liveReasoning, id: 'pi:12:block:0' };
+      const doneTool = {
+        ...runningTool,
+        id: 'pi:12:block:1',
+        state: 'output-available' as const,
+        output: { value: 'ok', artifacts: [] },
+      };
+      state.emit({ ...running, updatedAt: 32, parts: [committedReasoning, doneTool] });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toMatchObject([
+        { id: 'pi:12:block:0', type: 'reasoning', text: 'Thinking', state: 'done' },
+        { id: 'pi:12:block:1', type: 'dynamic-tool', state: 'output-available' },
+      ]);
+    } finally {
+      save.mockRestore();
+      await state.host.close();
+    }
+  });
+
+  test('hydrates redacted active reasoning parts before incremental persistence', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+
+    const fullTurn: RuntimeDurableTurn = {
+      ...running,
+      updatedAt: 31,
+      parts: [{ id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' }],
+    };
+    const messageSpy = jest.spyOn(state.conversations, 'message');
+    try {
+      state.emit({
+        ...running,
+        updatedAt: 31,
+        parts: [{ id: 'reasoning-2', type: 'reasoning', text: '', hasText: true, state: 'done' }],
+      });
+      state.copies.get(laneKey(runtimeLane(state.sessionId)))!.turns = [fullTurn];
+      await settle();
+      expect(messageSpy).toHaveBeenCalledWith(running.identity, running.assistantMessageId, {
+        fullReasoning: true,
+      });
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual([
+        { id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' },
+      ]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('deleteSession() drains and releases completedPartWrites without settlement', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      state.emit({
+        ...running,
+        updatedAt: 31,
+        parts: [{ id: 'text-0', type: 'text', text: 'Partial output', state: 'done' }],
+      });
+      await settle();
+      expect(state.host['completedPartWrites'].size).toBe(1);
+
+      await state.host.deleteSession({ sessionId: state.sessionId });
+      expect(state.host['completedPartWrites'].size).toBe(0);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('finishes observing when a local turn settles while its snapshot reads stored context', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
