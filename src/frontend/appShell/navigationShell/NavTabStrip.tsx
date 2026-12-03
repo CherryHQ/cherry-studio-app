@@ -1,7 +1,15 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, pressMotion, spring } from '@cherrystudio/ui/motion';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type LayoutChangeEvent,
@@ -543,7 +551,7 @@ export function NavTabStrip({
     [isGlassDock, pillX],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activePillLayout) {
       pillInitializedRef.current = false;
       pillTargetXRef.current = null;

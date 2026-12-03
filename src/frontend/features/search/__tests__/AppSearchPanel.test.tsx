@@ -64,7 +64,7 @@ describe('AppSearchPanel', () => {
   const onSelect = jest.fn();
   const onClose = jest.fn();
 
-  function render(phase: 'loading' | 'ready', results = groups) {
+  function render(phase: 'loading' | 'ready', results = groups, resultVersion = 1) {
     jest.mocked(useAppSearchResults).mockReturnValue({
       changeFilters: jest.fn(),
       changeQuery: jest.fn(),
@@ -74,6 +74,7 @@ describe('AppSearchPanel', () => {
       loadMore: jest.fn(),
       phase,
       query: 'plan',
+      resultVersion,
       retry: jest.fn(),
     });
     const panel = <AppSearchPanel onClose={onClose} onSelect={onSelect} request={request} />;
@@ -144,5 +145,16 @@ describe('AppSearchPanel', () => {
 
     expect(panel.findAllByType(LegendList)).toHaveLength(0);
     expect(panel.findAllByProps({ children: 'appSearch.loading' })).not.toHaveLength(0);
+  });
+
+  test('remounts LegendList to reset scroll position when a new resultVersion settles', () => {
+    const panel = render('ready', groups, 1);
+    const firstList = panel.findByType(LegendList);
+
+    render('loading', groups, 1);
+    expect(panel.findByType(LegendList)).toBe(firstList);
+
+    render('ready', [{ key: 'results', items: ['Refined plan'] }], 2);
+    expect(panel.findByType(LegendList)).not.toBe(firstList);
   });
 });

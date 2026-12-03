@@ -325,7 +325,10 @@ function SidebarContent({
     ],
   );
 
-  const closeSearch = useCallback(() => setContent('sidebar'), [setContent]);
+  const closeSearch = useCallback(() => {
+    Keyboard.dismiss();
+    setContent('sidebar');
+  }, [setContent]);
   // The conversation target exists only while the chat itself is on screen.
   const isOpenResult = useCallback(
     (result: SessionSearchResult) =>
@@ -337,6 +340,13 @@ function SidebarContent({
   const isSearching = Boolean(
     SearchPanel && column.kind === 'permanent' && column.content === 'search',
   );
+  const activeSearchWidth = isSearching && column.kind === 'permanent' ? column.width : undefined;
+  const [closingSearchWidth, setClosingSearchWidth] = useState<number | undefined>(
+    activeSearchWidth,
+  );
+  if (activeSearchWidth !== undefined && closingSearchWidth !== activeSearchWidth) {
+    setClosingSearchWidth(activeSearchWidth);
+  }
   const [isSearchVisible, setIsSearchVisible] = useState(isSearching);
   const reducedMotion = useReducedMotion();
   const searchOpacity = useSharedValue(reducedMotion && isSearching ? 1 : 0);
@@ -415,12 +425,21 @@ function SidebarContent({
               pointerEvents={isSearching ? 'auto' : 'none'}
               style={[{ backgroundColor: surfaceColor }, searchOverlayStyle]}
             >
-              <SearchPanel
-                isSelected={isOpenResult}
-                onClose={closeSearch}
-                onSelect={openSearchResult}
-                request={searchRequest}
-              />
+              <View
+                className="flex-1"
+                style={
+                  !isSearching && closingSearchWidth !== undefined
+                    ? { width: closingSearchWidth }
+                    : undefined
+                }
+              >
+                <SearchPanel
+                  isSelected={isOpenResult}
+                  onClose={closeSearch}
+                  onSelect={openSearchResult}
+                  request={searchRequest}
+                />
+              </View>
             </Animated.View>
           ) : null}
         </View>

@@ -53,6 +53,7 @@ export function AppSearchPanel<TItem>({
     loadMore,
     phase,
     query,
+    resultVersion,
     retry,
   } = useAppSearchResults(request);
   const canLoadMore = phase === 'ready';
@@ -162,6 +163,7 @@ export function AppSearchPanel<TItem>({
                 extraData={listExtraData}
                 getItemType={getListItemType}
                 importantForAccessibility={isRefreshing ? 'no-hide-descendants' : 'auto'}
+                key={resultVersion}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={listKeyExtractor}

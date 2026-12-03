@@ -190,6 +190,37 @@ describe('search route requests', () => {
     expect(search.mock.calls[1][0].signal.aborted).toBe(true);
     await act(async () => pending.resolve({ groups: [] }));
   });
+
+  test('increments resultVersion only when a new query settles, not during loading or pagination', async () => {
+    search.mockResolvedValueOnce({
+      groups: [{ key: 'messages', items: ['first'], nextCursor: 'next' }],
+    });
+    await render();
+    const initialVersion = observed.resultVersion;
+
+    await act(async () => observed.changeQuery('react'));
+    const settledVersion = observed.resultVersion;
+    expect(settledVersion).toBe(initialVersion + 1);
+
+    // Pagination keeps the same resultVersion so list scroll position is preserved.
+    search.mockResolvedValueOnce({
+      groups: [{ key: 'messages', items: ['second'] }],
+    });
+    await act(async () => observed.loadMore('messages'));
+    expect(observed.resultVersion).toBe(settledVersion);
+
+    // Changing query keeps resultVersion stable while debouncing/loading, then increments on settle.
+    const nextSearch = deferred<AppSearchPage<unknown>>();
+    search.mockReturnValueOnce(nextSearch.promise);
+    await act(async () => observed.changeQuery('react native'));
+    expect(observed.phase).toBe('loading');
+    expect(observed.resultVersion).toBe(settledVersion);
+
+    await act(async () =>
+      nextSearch.resolve({ groups: [{ key: 'messages', items: ['refined'] }] }),
+    );
+    expect(observed.resultVersion).toBe(settledVersion + 1);
+  });
 });
 
 function deferred<T>() {

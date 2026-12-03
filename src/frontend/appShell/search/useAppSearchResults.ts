@@ -17,6 +17,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
   const [phase, setPhase] = useState<SearchPhase>(request.loadRecent ? 'loading' : 'idle');
   const [loadingGroupKey, setLoadingGroupKey] = useState<string | null>();
   const [reloadVersion, setReloadVersion] = useState(0);
+  const [resultVersion, setResultVersion] = useState(0);
   const requestNumberRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   const { cancel: cancelPagination, run: runPagination } = useAsyncAction();
@@ -42,6 +43,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
             setGroups(page.groups);
             setNextCursor(page.nextCursor);
             setPhase('ready');
+            setResultVersion((current) => current + 1);
           },
           () => {
             if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return;
@@ -135,6 +137,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
     loadMore,
     phase,
     query,
+    resultVersion,
     retry,
   };
 }

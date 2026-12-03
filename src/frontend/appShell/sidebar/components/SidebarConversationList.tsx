@@ -586,7 +586,7 @@ function SidebarSessionTreeNode({
     : undefined;
   const descendants = canExpand ? (
     <SidebarDisclosureExpanded value={isAncestorExpanded && expanded}>
-      <DisclosureContent onAnimatingChange={setBranchTransition}>
+      <DisclosureContent animateOnMount={false} onAnimatingChange={setBranchTransition}>
         {expanded ? (
           <SidebarSessionChildren
             parent={session}
