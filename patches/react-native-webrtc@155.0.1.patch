@@ -1,0 +1,12 @@
+diff --git a/android/consumer-rules.pro b/android/consumer-rules.pro
+index 2c912057570762573473241dc6bd9aab89aa4f66..79daeff0d3f5d0e9197a23446bdc4d95a73125ea 100644
+--- a/android/consumer-rules.pro
++++ b/android/consumer-rules.pro
+@@ -1,5 +1,5 @@
+-# WebRTC
+--keep class org.webrtc.** { *; }
++# Jitsi M155 ships this generated adapter without its Dav1d decoder interface.
++-keep class !org.webrtc.Dav1dDecoderJni,org.webrtc.** { *; }
+ -keep class org.jni_zero.** { *; }
+ -keep class J.N { *; }
+ -dontwarn org.jni_zero.**
