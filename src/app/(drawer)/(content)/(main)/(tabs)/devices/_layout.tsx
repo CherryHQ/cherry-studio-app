@@ -2,7 +2,11 @@ import { Stack } from 'expo-router';
 
 import { headerScreenOptions } from '@/frontend/appShell/header';
 import { getRootHeaderStyle } from '@/frontend/appShell/navigation';
-import { NavRouteHeaderScope } from '@/frontend/appShell/navigationShell';
+import {
+  mainModuleStackRouterOverride,
+  NavRouteHeaderScope,
+  withCrossTabStackOptions,
+} from '@/frontend/appShell/navigationShell';
 import { DesktopPairingProvider } from '@/frontend/features/settings/DeviceConnectionsScreen';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
@@ -14,13 +18,14 @@ export default function DevicesStackLayout() {
     <NavRouteHeaderScope destination="devices">
       <DesktopPairingProvider>
         <Stack
-          screenOptions={{
+          screenOptions={withCrossTabStackOptions({
             ...headerScreenOptions,
             contentStyle: { backgroundColor },
             headerStyle: getRootHeaderStyle(backgroundColor),
             headerTransparent: isLiquidGlassAvailable,
             headerTintColor: foregroundColor,
-          }}
+          })}
+          UNSTABLE_router={mainModuleStackRouterOverride}
         />
       </DesktopPairingProvider>
     </NavRouteHeaderScope>

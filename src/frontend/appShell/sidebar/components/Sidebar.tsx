@@ -1,6 +1,6 @@
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import type { DrawerContentComponentProps } from 'expo-router/drawer';
-import { type NavigationState, StackActions } from 'expo-router/react-navigation';
+import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
 import {
   type ComponentType,
   useCallback,
@@ -208,8 +208,20 @@ function SidebarContent({
       return;
     }
     const stack = getContentStack(drawer);
+    const tabsRoute = stack?.routes?.find((route) => route.name === '(tabs)');
+    const tabsState = tabsRoute?.state as NavigationState | undefined;
+    const isNonChatTabActive =
+      Boolean(tabsState?.routes?.length) && tabsState?.routes[tabsState.index]?.name !== '(chat)';
+
+    if (isNonChatTabActive && navigateToDestination) {
+      navigateToDestination('chat');
+      return;
+    }
     if (stack && stack.index > 0)
       drawer.dispatch({ ...StackActions.popToTop(), target: stack.key });
+    if (isNonChatTabActive && tabsState?.key) {
+      drawer.dispatch({ ...TabActions.replace('(chat)'), target: tabsState.key });
+    }
   }, [cancelPending, drawer, isOnSettings, navigateToDestination]);
 
   // From the chat a destination opens above it; from another destination it takes that one's place,

@@ -2,7 +2,13 @@ import { Stack } from 'expo-router';
 
 import { mainHeaderScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
 import { getTransparentHeaderStyle } from '@/frontend/appShell/navigation';
+import {
+  mainModuleStackRouterOverride,
+  withCrossTabStackOptions,
+} from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+
+const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote'] as const;
 
 /**
  * Native-stack host for the chat surface. The drawer scene itself renders no
@@ -15,14 +21,15 @@ export default function ChatStackLayout() {
   const [foregroundColor, chatBackgroundColor] = useThemeColor(['foreground', 'chat-background']);
 
   return (
-    <RouteHeaderProvider rootAction="drawer">
+    <RouteHeaderProvider rootAction="drawer" rootRouteNames={CHAT_ROOT_ROUTE_NAMES}>
       <Stack
-        screenOptions={{
+        screenOptions={withCrossTabStackOptions({
           ...mainHeaderScreenOptions,
           contentStyle: { backgroundColor: chatBackgroundColor },
           headerStyle: getTransparentHeaderStyle(),
           headerTintColor: foregroundColor,
-        }}
+        })}
+        UNSTABLE_router={mainModuleStackRouterOverride}
       />
     </RouteHeaderProvider>
   );

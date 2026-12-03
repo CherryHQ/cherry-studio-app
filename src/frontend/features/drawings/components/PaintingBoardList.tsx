@@ -16,7 +16,6 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
-import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
@@ -78,7 +77,6 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
     },
     [enterEditing, selectIds],
   );
-  useFocusedBackPress(exitEditing, isEditing);
   const router = useRouter();
   const isFocused = useIsFocused();
   const { onLayout, width } = useLayoutWidth();
