@@ -1,5 +1,5 @@
-import { useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { useToast } from '@cherrystudio/ui/shell';
 import { type Href, usePathname, useRouter } from 'expo-router';
 import {
   type PropsWithChildren,

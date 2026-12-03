@@ -23,7 +23,7 @@ let mockWindowClass: 'compact' | 'wide' = 'compact';
 let mockFold: { height: number; width: number; x: number; y: number } | null = null;
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('@cherrystudio/ui/haptics', () => ({
@@ -94,6 +94,9 @@ jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
   useFoldRegionLayout: () => (mockFold ? { fold: mockFold } : null),
   useWindowClass: () => mockWindowClass,
+}));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFirstUseAdmission: () => 'admitted',
 }));
 jest.mock('@/frontend/data/hooks/usePreference', () => ({
   usePreference: () => [

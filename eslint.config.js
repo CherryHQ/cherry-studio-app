@@ -524,7 +524,11 @@ module.exports = defineConfig([
     },
   },
   {
-    files: ['src/**/*.{js,jsx,ts,tsx}', 'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}'],
+    files: [
+      'src/**/*.{js,jsx,ts,tsx}',
+      'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+      'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+    ],
     rules: { 'no-restricted-syntax': ['error', eagerReExport] },
   },
   {

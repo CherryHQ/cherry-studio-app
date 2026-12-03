@@ -1,4 +1,4 @@
-import { BottomSheetBoundsProvider } from '@cherrystudio/ui/components';
+import { BottomSheetBoundsProvider } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
 import { View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';

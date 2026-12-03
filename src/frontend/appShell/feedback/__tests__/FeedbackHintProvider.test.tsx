@@ -21,7 +21,7 @@ const mockOverlays = {
 let mockPath = '/chat';
 let mockSupported = true;
 let mockConsentPending = false;
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: mockToast }),
   useOverlayNavigation: () => mockOverlays,
 }));
