@@ -28,6 +28,7 @@ import {
 } from '../toolResults';
 import type {
   RuntimeError,
+  RuntimeJsonValue,
   RuntimeOutputPart,
   RuntimeTool,
   RuntimeToolInputPreview,
@@ -288,12 +289,12 @@ export function withPiContinuationUsage(
   };
 }
 
-function responseUsage(message: AssistantMessage): RuntimeUsage {
+function responseUsage(message: AssistantMessage, measured: RuntimeUsage): RuntimeUsage {
   const details = message.diagnostics?.find(
     ({ type }) => type === CONTINUATION_USAGE_DIAGNOSTIC,
   )?.details;
   const total = ContinuationUsageSchema.safeParse(details);
-  return total.success ? total.data : piDurableUsage(message.usage);
+  return total.success ? total.data : measured;
 }
 
 /** Bound previews of growing tool inputs; completed results settle into the Cherry transcript. */
@@ -326,6 +327,119 @@ function hasLegacyRetainedParts(retainedParts: unknown): boolean {
   });
 }
 
+type ToolPart = Extract<RuntimeOutputPart, { type: 'tool' }>;
+type ToolCall = Extract<AssistantMessage['content'][number], { type: 'toolCall' }>;
+
+// Keep only facts derived from committed messages here. Tool status, approval, and merged
+// reasoning depend on the current observation and are assembled into fresh parts below.
+const committedAssistants = new WeakMap<AssistantMessage, ReturnType<typeof prepareAssistant>>();
+const committedInputs = new WeakMap<ToolCall, Map<unknown, RuntimeJsonValue>>();
+const committedResults = new WeakMap<
+  EntryRecord,
+  WeakMap<ToolResultMessage, ReturnType<typeof prepareToolResult>>
+>();
+const committedMcpOutputs = new WeakMap<EntryRecord, z.infer<typeof OutputSchema>>();
+
+function prepareAssistant(message: AssistantMessage, streaming: boolean) {
+  const measured = streaming ? undefined : piDurableUsage(message.usage);
+  const terminalError = readPiTerminalError(message);
+  const web = readPiWebResult(message);
+  const blocks: (
+    | { type: 'text'; index: number; text: string }
+    | { type: 'thinking'; index: number; text: string; hasText: boolean }
+    | { type: 'toolCall'; index: number; call: ToolCall }
+  )[] = [];
+  message.content.forEach((block, index) => {
+    if (index === web?.replayIndex) return;
+    if (block.type === 'text') {
+      const text = web?.texts.find((item) => item.contentIndex === index)?.text ?? block.text;
+      const previous = blocks.at(-1);
+      // Anthropic splits one answer at every citation; the fragments are a single paragraph flow.
+      if (message.api === 'anthropic-messages' && previous?.type === 'text') previous.text += text;
+      else blocks.push({ type: 'text', index, text });
+    } else if (block.type === 'thinking') {
+      blocks.push({
+        type: 'thinking',
+        index,
+        text: block.thinking,
+        hasText: Boolean(block.thinking.trim()),
+      });
+    } else {
+      blocks.push({ type: 'toolCall', index, call: block });
+    }
+  });
+  return {
+    blocks,
+    terminalError,
+    web,
+    measured,
+    billed: measured && responseUsage(message, measured),
+  };
+}
+
+function committedAssistant(message: AssistantMessage) {
+  let prepared = committedAssistants.get(message);
+  if (!prepared) {
+    prepared = prepareAssistant(message, false);
+    committedAssistants.set(message, prepared);
+  }
+  return prepared;
+}
+
+function committedInput(block: ToolCall, args: unknown) {
+  let inputs = committedInputs.get(block);
+  if (!inputs) {
+    inputs = new Map();
+    committedInputs.set(block, inputs);
+  }
+  if (inputs.has(args)) return inputs.get(args)!;
+  const input = RuntimeJsonValueSchema.parse(args);
+  inputs.set(args, input);
+  return input;
+}
+
+function prepareToolResult(entry: EntryRecord, message: ToolResultMessage) {
+  const details = ToolDetailsSchema.safeParse(message.details);
+  const meta = details.success ? undefined : MetaDetailsSchema.safeParse(message.details);
+  const binding = details.success ? details.data : undefined;
+  const output = binding?.output ?? (meta?.success ? meta.data.output : undefined);
+  const diagnostics = ToolResultEntry.is(entry) ? entry.data.diagnostics : [];
+  const diagnostic = diagnostics.find((item) => item.severity === 'error');
+  // A failed script or other result without a diagnostic gives its reason in its own text.
+  const text = message.content
+    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+    .join('\n');
+  const reason =
+    diagnostic?.message ??
+    (message.isError && text ? createTextPreview(text).text : 'The tool did not complete.');
+  let searchValue: RuntimeJsonValue | undefined;
+  return {
+    binding,
+    output,
+    diagnostic,
+    reason,
+    fallbackValue(providerName: string) {
+      if (providerName !== TOOL_SEARCH_TOOL_NAME || message.details === undefined) return text;
+      if (searchValue === undefined) searchValue = RuntimeJsonValueSchema.parse(message.details);
+      return searchValue;
+    },
+  };
+}
+
+function committedToolResult(entry: EntryRecord, message: ToolResultMessage) {
+  let results = committedResults.get(entry);
+  if (!results) {
+    results = new WeakMap();
+    committedResults.set(entry, results);
+  }
+  let result = results.get(message);
+  if (!result) {
+    result = prepareToolResult(entry, message);
+    results.set(message, result);
+  }
+  return result;
+}
+
 export function projectPiTurn(options: {
   lane: RuntimeLane;
   record: SubmissionRecord;
@@ -351,7 +465,7 @@ export function projectPiTurn(options: {
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
-  const toolsByCall = new Map<string, Extract<RuntimeOutputPart, { type: 'tool' }>>();
+  const toolsByCall = new Map<string, ToolPart>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
   let updatedAt = stored.createdAt;
@@ -365,14 +479,13 @@ export function projectPiTurn(options: {
     // A response's timestamp is its request start; its duration ends it.
     startedAt = Math.min(startedAt ?? message.timestamp, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp + (message.durationMs ?? 0));
-    if (!streaming) {
-      const measured = piDurableUsage(message.usage);
-      if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
-      const billed = responseUsage(message);
+    const { blocks, terminalError, web, measured, billed } = streaming
+      ? prepareAssistant(message, true)
+      : committedAssistant(message);
+    if (measured && (measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
+    if (billed)
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])
         usage[key] = (usage[key] ?? 0) + (billed[key] ?? 0);
-    }
-    const terminalError = readPiTerminalError(message);
     // A later provider attempt owns the final outcome, including recovery after an error.
     error = terminalError ?? null;
     if (terminalError) {
@@ -386,100 +499,87 @@ export function projectPiTurn(options: {
       // the failure shown by the Host, including explicit-user-retry eligibility.
       error = (imageTool?.type === 'tool' ? imageTool.error : undefined) ?? terminalError;
     }
-    const web = readPiWebResult(message);
-    // Anthropic splits one answer at every citation; the fragments are a single paragraph flow.
-    let answer: Extract<RuntimeOutputPart, { text: string }> | undefined;
-    message.content.forEach((block, index) => {
-      if (index === web?.replayIndex) return;
-      const id = `${prefix}:block:${index}`;
+    for (const block of blocks) {
+      const id = `${prefix}:block:${block.index}`;
       if (block.type === 'text') {
-        const text = web?.texts.find((text) => text.contentIndex === index)?.text ?? block.text;
-        if (answer) answer.text += text;
-        else {
-          const part = {
-            id,
-            type: 'text' as const,
-            text,
-            state: streaming ? ('streaming' as const) : ('done' as const),
-          };
-          parts.push(part);
-          if (message.api === 'anthropic-messages') answer = part;
-        }
-        return;
+        parts.push({ id, type: 'text', text: block.text, state: streaming ? 'streaming' : 'done' });
+        continue;
       }
-      answer = undefined;
       if (block.type === 'thinking') {
         const statusOnly = options.active && !options.fullReasoning;
-        const hasText = Boolean(block.thinking.trim());
-        const state = streaming && index === message.content.length - 1 ? 'streaming' : 'done';
+        const state =
+          streaming && block.index === message.content.length - 1 ? 'streaming' : 'done';
         const previous = parts.at(-1);
         // Adjacent summaries remain one phase, including across provider retries.
         // Keep a growing phase visible even before its first readable summary arrives.
         if (previous?.type === 'reasoning') {
-          if (statusOnly) previous.hasText = previous.hasText || hasText;
-          else if (hasText) previous.text = `${previous.text}\n\n${block.thinking}`;
+          if (statusOnly) previous.hasText = previous.hasText || block.hasText;
+          else if (block.hasText) previous.text = `${previous.text}\n\n${block.text}`;
           previous.state = state;
-        } else if (hasText || state === 'streaming') {
+        } else if (block.hasText || state === 'streaming') {
           parts.push({
             id,
             type: 'reasoning',
-            text: statusOnly ? '' : block.thinking,
-            ...(statusOnly ? { hasText } : {}),
+            text: statusOnly ? '' : block.text,
+            ...(statusOnly ? { hasText: block.hasText } : {}),
             state,
           });
         }
-        return;
+        continue;
       }
+      const call = block.call;
       const binding = stored.tools.find(
         (tool) =>
           tool.providerName ===
-          (block.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : block.name),
+          (call.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : call.name),
       );
       const target =
-        block.name === 'tool_call' && typeof block.arguments.name === 'string'
+        call.name === 'tool_call' && typeof call.arguments.name === 'string'
           ? stored.tools.find(
-              (tool) => tool.ref.source === 'mcp' && tool.providerName === block.arguments.name,
+              (tool) => tool.ref.source === 'mcp' && tool.providerName === call.arguments.name,
             )
           : binding;
       const args =
-        target && block.name === 'tool_call' ? (block.arguments.params ?? null) : block.arguments;
+        target && call.name === 'tool_call' ? (call.arguments.params ?? null) : call.arguments;
       // A growing file body streams as a bounded preview instead of its full partial input.
       const inputPreview =
         streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
       const approvalId =
-        !streaming && options.active ? options.approvalIds?.get(block.id) : undefined;
-      const part: Extract<RuntimeOutputPart, { type: 'tool' }> = {
+        !streaming && options.active ? options.approvalIds?.get(call.id) : undefined;
+      const part: ToolPart = {
         id,
         type: 'tool',
-        toolCallId: block.id,
-        toolRef: target?.ref ?? { source: 'meta', name: block.name },
+        toolCallId: call.id,
+        toolRef: target?.ref ?? { source: 'meta', name: call.name },
         // Code Mode keeps its own name so the transcript tells it from stored run_js results.
         providerName:
-          block.name === CODEMODE_TOOL_NAME ? block.name : (target?.providerName ?? block.name),
-        displayName: target?.displayName ?? block.name,
+          call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? call.name),
+        displayName: target?.displayName ?? call.name,
         state: streaming
           ? 'input-streaming'
           : approvalId
             ? 'awaiting-approval'
-            : (options.toolStates?.get(block.id) ?? 'input-available'),
+            : (options.toolStates?.get(call.id) ?? 'input-available'),
         ...(approvalId ? { approvalId } : {}),
-        ...(inputPreview ? { inputPreview } : { input: RuntimeJsonValueSchema.parse(args) }),
+        ...(inputPreview
+          ? { inputPreview }
+          : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
       };
       parts.push(part);
-      toolsByCall.set(block.id, part);
+      toolsByCall.set(call.id, part);
       if (options.active && options.nestedTools) {
         const calls: RuntimeToolProgress['calls'] = [...options.nestedTools].flatMap(
-          ([callId, call]) => {
-            if (call.parentCallId !== block.id) return [];
-            const tool = stored.tools.find((item) => item.providerName === call.name);
+          ([callId, nested]) => {
+            if (nested.parentCallId !== call.id) return [];
+            const tool = stored.tools.find((item) => item.providerName === nested.name);
             return [
               {
                 id: callId,
-                name: call.name,
+                name: nested.name,
                 // The client translates built-in names; an MCP alias needs its display name.
                 ...(tool?.ref.source === 'mcp' ? { title: tool.displayName } : {}),
-                args: call.args,
-                status: call.status,
+                args: nested.args,
+                status: nested.status,
               },
             ];
           },
@@ -488,7 +588,7 @@ export function projectPiTurn(options: {
       }
       if (part.state === 'interrupted')
         part.output = createInterruptedToolResult('The tool ended without a confirmed result.');
-    });
+    }
     if (!web) return;
     for (const source of web.sources)
       parts.push({ id: `${prefix}:source:${source.sourceId}`, type: 'source-url', ...source });
@@ -524,29 +624,16 @@ export function projectPiTurn(options: {
         completedAt: message.timestamp,
       });
     delete part.progress;
-    const details = ToolDetailsSchema.safeParse(message.details);
-    const meta = MetaDetailsSchema.safeParse(message.details);
-    if (details.success)
+    const { binding, output, diagnostic, reason, fallbackValue } = committedToolResult(
+      entry,
+      message,
+    );
+    if (binding)
       Object.assign(part, {
-        toolRef: details.data.ref,
-        providerName: details.data.providerName,
-        displayName: details.data.displayName,
+        toolRef: binding.ref,
+        providerName: binding.providerName,
+        displayName: binding.displayName,
       });
-    const output = details.success
-      ? details.data.output
-      : meta.success
-        ? meta.data.output
-        : undefined;
-    const diagnostics = ToolResultEntry.is(entry) ? entry.data.diagnostics : [];
-    const diagnostic = diagnostics.find((item) => item.severity === 'error');
-    // An error result without a diagnostic states its reason in its own text, as a failed script
-    // does at the end of its output.
-    const text = message.content
-      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-      .join('\n');
-    const reason =
-      diagnostic?.message ??
-      (message.isError && text ? createTextPreview(text).text : 'The tool did not complete.');
     if (diagnostic?.code === 'interrupted' || diagnostic?.code === 'aborted') {
       part.state = 'interrupted';
       part.output = createInterruptedToolResult(reason);
@@ -568,13 +655,7 @@ export function projectPiTurn(options: {
     } else {
       part.state = 'output-available';
       part.output = output ?? {
-        value:
-          part.providerName === TOOL_SEARCH_TOOL_NAME && message.details !== undefined
-            ? RuntimeJsonValueSchema.parse(message.details)
-            : message.content
-                .filter((block) => block.type === 'text')
-                .map((block) => block.text)
-                .join('\n'),
+        value: fallbackValue(part.providerName),
         artifacts: [],
       };
     }
@@ -595,8 +676,12 @@ export function projectPiTurn(options: {
       toolsByCall.has(entry.data.parentCallId) &&
       !toolsByCall.has(entry.data.callId)
     ) {
-      const output = OutputSchema.parse(entry.data.output);
-      const part: Extract<RuntimeOutputPart, { type: 'tool' }> = {
+      let output = committedMcpOutputs.get(entry);
+      if (!output) {
+        output = OutputSchema.parse(entry.data.output);
+        committedMcpOutputs.set(entry, output);
+      }
+      const part: ToolPart = {
         id: `pi:${entry.id}:mcp-result`,
         type: 'tool',
         toolCallId: entry.data.callId,
