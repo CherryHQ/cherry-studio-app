@@ -1529,9 +1529,10 @@ describe('durable tool diagnostics', () => {
           toolCallId: 'call',
         };
         if (status === 'running') {
+          await settle();
           expect(
             f.raw.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get(),
-          ).toEqual({ count: 0 });
+          ).toEqual({ count: 1 });
           await expect(f.host.readToolOutput({ ...lookup, partId: 'tool' })).resolves.toEqual({
             output,
           });
@@ -4622,6 +4623,172 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('saves only changed completed snapshots and drains them in order before settlement', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const { assistantMessageId: messageId } = running;
+    const reasoning = {
+      id: 'reasoning-0',
+      type: 'reasoning',
+      text: 'Thinking',
+      state: 'streaming',
+    } as const;
+    const text = { id: 'text-1', type: 'text', text: 'Answer', state: 'streaming' } as const;
+    const tool = {
+      id: 'tool-1',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'running',
+    } as const;
+    const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const rows = state.raw.prepare(
+      'SELECT id, seq, created_at, updated_at FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const finalize = state.store.finalizeAssistantMessage.bind(state.store);
+    const settleMessage = jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockImplementationOnce(async (input) => {
+        const before = rows.all(messageId);
+        expect(before).toMatchObject([
+          { seq: 0, created_at: 31, updated_at: 31 },
+          { seq: 1, created_at: 33, updated_at: 33 },
+          { seq: 2, created_at: 32, updated_at: 32 },
+        ]);
+        const result = await finalize(input);
+        expect(rows.all(messageId)).toEqual(before);
+        return result;
+      });
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+    state.emit({ ...running, parts: [reasoning, text, tool] });
+    await state.host.initialize();
+    try {
+      state.emit({ ...running, parts: [{ ...reasoning, text: 'Thinking more' }, text, tool] });
+      state.emit({ ...running, parts: [reasoning, { ...text, text: 'Answer so' }, tool] });
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+
+      const doneReasoning = { ...reasoning, state: 'done' } as const;
+      state.emit({ ...running, updatedAt: 31, parts: [doneReasoning, text, tool] });
+      await entered.promise;
+      state.emit({
+        ...running,
+        updatedAt: 31,
+        parts: [doneReasoning, { ...text, text: 'Answer so far' }, tool],
+      });
+      const doneTool = {
+        ...tool,
+        state: 'output-available',
+        output: { value: 'Result', artifacts: [] },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      state.emit({ ...running, updatedAt: 32, parts: [doneReasoning, text, doneTool] });
+      const doneText = { ...text, state: 'done' } as const;
+      const completed = { ...running, updatedAt: 33, parts: [doneReasoning, doneText, doneTool] };
+      state.emit(completed);
+      state.emit(completed);
+      state.emit({ ...completed, status: 'completed' });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(settleMessage).not.toHaveBeenCalled();
+      expect(state.steps).not.toContain('persisted');
+      expect(state.host.hasPendingStorageWork()).toBe(true);
+
+      release.resolve();
+      await state.host.quiesce();
+      expect(save.mock.calls.map(([input]) => input.entries.map(({ seq }) => seq))).toEqual([
+        [0],
+        [0, 2],
+        [0, 1, 2],
+      ]);
+      expect(settleMessage).toHaveBeenCalledTimes(1);
+      expect(
+        state.raw
+          .prepare('SELECT status, searchable_text FROM agent_session_message WHERE id = ?')
+          .get(messageId),
+      ).toEqual({ status: 'success', searchable_text: 'Answer' });
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('saves completed parts in the unselected sibling reply with a separate storage identity', async () => {
+    const state = fixture();
+    const firstId = uuid();
+    const secondId = uuid();
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstId,
+        modelId: inferenceSnapshot.model.uniqueModelId,
+        additionalReplies: [
+          {
+            modelId: createUniqueModelId('provider', 'second-model'),
+            assistantMessageId: secondId,
+          },
+        ],
+        parts: [{ type: 'text', text: 'Compare' }],
+      });
+      expect((await state.store.getSession(state.sessionId))?.activeNodeId).toBe(firstId);
+      const [first, second] = [...state.copies.values()].map((copy) => copy.turns.at(-1)!);
+      const part = { id: 'text-0', type: 'text', text: 'Complete', state: 'done' } as const;
+      state.emit({ ...first!, parts: [part] });
+      state.emit({ ...second!, parts: [part] });
+      await settle();
+      const stored = state.raw
+        .prepare(
+          'SELECT id, message_id, payload FROM agent_session_message_part WHERE message_id IN (?, ?)',
+        )
+        .all(firstId, secondId) as { id: string; message_id: string; payload: string }[];
+      expect(new Set(stored.map(({ id }) => id)).size).toBe(2);
+      expect(new Set(stored.map(({ message_id }) => message_id))).toEqual(
+        new Set([firstId, secondId]),
+      );
+      expect(stored.map(({ payload }) => JSON.parse(payload))).toEqual([part, part]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('retries a failed completed-part write on a later running snapshot', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockRejectedValueOnce(new Error('Transient write failure'));
+    await state.host.initialize();
+    try {
+      state.emit(running);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual([]);
+      state.emit(running);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual(running.parts);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('finishes observing when a local turn settles while its snapshot reads stored context', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -7463,6 +7630,92 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     await Promise.all([state.host.close(), state.host.close()]);
     expect(state.conversations.close).toHaveBeenCalledTimes(1);
     expect(state.conversations.abort).not.toHaveBeenCalled();
+  });
+
+  test('recovers completed parts and a deferred tool result when the native turn is lost', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const { assistantMessageId: messageId } = running;
+    const { sessionId } = state;
+    const output = { value: 'result'.repeat(6_000), artifacts: [] };
+    const toolCallId = 'call-1';
+    const text = 'Recoverable answer';
+    const storedParts = state.raw.prepare(
+      'SELECT id, seq, type, payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const search = state.raw.prepare(
+      `SELECT message.id, message.searchable_text FROM agent_session_message AS message
+       JOIN agent_session_message_fts ON message.fts_rowid = agent_session_message_fts.rowid
+       WHERE agent_session_message_fts MATCH ?`,
+    );
+    const activity = state.raw.prepare('SELECT last_activity_at FROM agent_session WHERE id = ?');
+    const reservedActivity = activity.get(sessionId);
+
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    try {
+      state.emit({
+        ...running,
+        parts: [
+          { id: 'reasoning-0', type: 'reasoning', text: 'Completed reasoning', state: 'done' },
+          { id: 'text-1', type: 'text', text, state: 'done' },
+          {
+            id: 'tool-1',
+            type: 'tool',
+            toolCallId,
+            providerName: 'run_js',
+            displayName: 'Run JS',
+            toolRef: { source: 'builtin', capabilityId: 'run_js' },
+            state: 'output-available',
+            output,
+          },
+          { id: 'text-2', type: 'text', text: 'Draft token', state: 'streaming' },
+        ],
+      });
+      await settle();
+      expect(search.all('recoverable')).toEqual([]);
+      expect(state.steps).not.toContain('persisted');
+    } finally {
+      await state.host.close();
+    }
+
+    const saved = storedParts.all(messageId) as { id: string; payload: string }[];
+    state.copies.clear();
+    const restarted = new DurableAgentHost(
+      state.store,
+      state.ports,
+      state.background,
+      state.conversations,
+    );
+    try {
+      await restarted.initialize();
+      expect(await state.store.getMessage(sessionId, messageId)).toMatchObject({
+        status: 'interrupted',
+        parts: [
+          { id: 'reasoning-0', type: 'reasoning', text: 'Completed reasoning', state: 'done' },
+          { id: 'text-1', type: 'text', text, state: 'done' },
+          { id: 'tool-1', type: 'dynamic-tool', state: 'output-available' },
+          { type: 'data-error', data: { code: 'INTERRUPTED' } },
+        ],
+      });
+      expect(saved).toHaveLength(3);
+      const storedTool = saved[2]!;
+      expect(JSON.parse(storedTool.payload)).toMatchObject({
+        id: 'tool-1',
+        output: {
+          $deferredToolResult: { sessionId, messageId, toolCallId, partId: storedTool.id },
+        },
+      });
+      expect(storedParts.all(messageId).slice(0, saved.length)).toEqual(saved);
+      await expect(
+        restarted.readToolOutput({ sessionId, messageId, toolCallId, partId: storedTool.id }),
+      ).resolves.toEqual({ output });
+      expect(search.all('recoverable')).toEqual([{ id: messageId, searchable_text: text }]);
+      expect(activity.get(sessionId)).toEqual(reservedActivity);
+      expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
+    } finally {
+      await restarted.close();
+    }
   });
 
   test('an unadmitted reservation becomes interrupted and a missing Cherry owner never reappears', async () => {

@@ -18,7 +18,16 @@ Mobile Drizzle schemas migrated from the desktop `src/main/data/db/schemas` dire
   short search terms that cannot use the trigram index. It changes no persisted message fields.
 - Mobile adds `agent_session_forked_from_created_id_idx` to paginate an expanded conversation's
   direct children in stable creation order. It changes no persisted session fields.
-
+- Migration `0018` moves ordered payloads from `agent_session_message.data.parts` to
+  `agent_session_message_part`. Each row has a global ID and a unique slot `(message_id, seq)`.
+  The payload preserves the logical part ID. `agent_session_tool_output` stores eligible results
+  over 32 KiB by message, tool call, and storage part ID.
+- Migration `0019` adds `agent_session.last_pos` for position allocation, stable
+  `agent_session_message.pos`, and `agent_session_message.reply_id` for the answered user message.
+  Its mobile-aligned partial indexes are `agent_session_message_reply_idx` for linked replies,
+  `agent_session_message_pending_reply_idx` for unsettled linked assistants, and
+  `agent_session_message_part_approval_requested_idx` for tool parts awaiting approval.
+  See [Agent Persistence](../../../../../docs/references/agent/agent-persistence.md#tables).
 - Native SSH connection configuration uses a dedicated MMKV store, outside the SQLite schema.
   See [SSH connections](../../../../../docs/references/ssh.md).
 

@@ -39,6 +39,7 @@ import {
   type AgentErrorView,
   type AgentEvent,
   type AgentInputPart,
+  type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
   type AgentPendingQuestion,
@@ -262,6 +263,10 @@ export class DurableAgentHost implements AgentProtocol {
   /** Null awaits the fork's first input; an id identifies its leading answer for naming. */
   private readonly forksToName = new Map<string, string | null>();
   private readonly pendingWrites = new Set<Promise<unknown>>();
+  private readonly completedPartWrites = new Map<
+    string,
+    { committedSignatures: Map<string, string>; writeChain: Promise<void> }
+  >();
   private readonly parentWrites = new Map<string, Promise<void>>();
   private readonly settlements = new Map<string, Promise<void>>();
   private readonly controller = new AbortController();
@@ -670,6 +675,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.storedContextUsageRefreshes.clear();
       this.storedContextUsageEpochs.clear();
       this.prepared.clear();
+      this.completedPartWrites.clear();
       this.admittedArtifactFiles.clear();
       this.preparing.clear();
       this.listeners.clear();
@@ -926,6 +932,7 @@ export class DurableAgentHost implements AgentProtocol {
         for (const state of this.live.values()) state.background?.retire();
         this.live.clear();
         this.prepared.clear();
+        this.completedPartWrites.clear();
         this.admittedArtifactFiles.clear();
         this.preparing.clear();
         this.executionLease?.release();
@@ -3131,6 +3138,13 @@ export class DurableAgentHost implements AgentProtocol {
   private async persistTurn(turn: RuntimeDurableTurn, signal?: AbortSignal) {
     signal?.throwIfAborted();
     this.assertSessionRecovered(turn.identity.sessionId);
+    const key = executionKey(turn.identity, turn.identity.requestId);
+    const completedParts = this.completedPartWrites.get(key);
+    if (completedParts) {
+      await completedParts.writeChain;
+      signal?.throwIfAborted();
+      this.assertSessionRecovered(turn.identity.sessionId);
+    }
     await this.syncInputParents([turn, ...(this.live.get(laneKey(turn.identity))?.queue ?? [])]);
     this.assertSessionRecovered(turn.identity.sessionId);
     if (turn.status === 'cancelled' && turn.inputBoundary === null) {
@@ -3153,7 +3167,7 @@ export class DurableAgentHost implements AgentProtocol {
         signal?.throwIfAborted();
         if (session) this.publish(sessionId, { type: 'session.updated', session });
       }
-      this.clearPrepared(executionKey(turn.identity, turn.identity.requestId));
+      this.clearPrepared(key);
       return;
     }
     const { assistant, turn: view } = projectDurableHostTurn(turn);
@@ -3247,6 +3261,7 @@ export class DurableAgentHost implements AgentProtocol {
 
   private clearSettledTurn(turn: RuntimeDurableTurn): void {
     const key = executionKey(turn.identity, turn.identity.requestId);
+    this.completedPartWrites.delete(key);
     this.clearPrepared(key);
     this.approvalWaits.delete(key);
   }
@@ -3553,15 +3568,18 @@ export class DurableAgentHost implements AgentProtocol {
       this.settle(turn, state);
       return;
     }
-    if (!this.isCurrentPresentation(state)) return;
     if (turn.status === 'queued') {
-      if (turn.metadata.steer === true) this.publishRows(turn);
+      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) this.publishRows(turn);
       return;
     }
 
     const { sessionId, requestId } = turn.identity;
-    this.publishRows(turn);
+    if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
     const view = projectDurableHostTurn(turn);
+    if (view.assistant) this.saveCompletedParts(turn, view.assistant);
+    if (!this.isCurrentPresentation(state)) return;
+
+    this.publishRows(turn);
     this.publishTurn(sessionId, state, this.turnStatus(view.turn, state), true);
     if (state.background && state.backgroundRequestId !== requestId) {
       state.background.retire();
@@ -3572,6 +3590,52 @@ export class DurableAgentHost implements AgentProtocol {
     // One background reply per Session, even while several answers run.
     if (!this.liveStates(sessionId).some((candidate) => candidate.background))
       this.track(this.startBackgroundReply(state, requestId));
+  }
+
+  private saveCompletedParts(turn: RuntimeDurableTurn, assistant: AgentMessageView): void {
+    const { sessionId, turnId, requestId } = turn.identity;
+    const key = executionKey(turn.identity, requestId);
+    const previous = this.completedPartWrites.get(key);
+    const completed = assistant.parts.flatMap((part, seq) =>
+      isCompletedAgentMessagePart(part)
+        ? [{ seq, part, signature: `${seq}:${JSON.stringify(part)}` }]
+        : [],
+    );
+    if (
+      !completed.some(
+        ({ part, signature }) => previous?.committedSignatures.get(part.id) !== signature,
+      )
+    )
+      return;
+
+    const entries = completed.map(({ seq, part }) => ({ seq, part }));
+    const committedSignatures = new Map(
+      completed.map(({ part, signature }) => [part.id, signature]),
+    );
+    const writeChain = (previous?.writeChain ?? Promise.resolve())
+      .then(() => {
+        if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
+        return this.store.saveCompletedMessageParts({
+          sessionId,
+          messageId: assistant.id,
+          turnId,
+          entries,
+          updatedAt: turn.updatedAt,
+        });
+      })
+      .catch((error: unknown) => {
+        // A newer queued snapshot already carries forward its completed parts.
+        if (this.completedPartWrites.get(key)?.committedSignatures === committedSignatures)
+          committedSignatures.clear();
+        logger.warn('Could not save completed Agent message parts', error as Error, {
+          sessionId,
+          turnId,
+          messageId: assistant.id,
+        });
+      })
+      .finally(() => this.pendingWrites.delete(writeChain));
+    this.completedPartWrites.set(key, { committedSignatures, writeChain });
+    this.pendingWrites.add(writeChain);
   }
 
   private async startBackgroundReply(state: LiveSession, requestId: string): Promise<void> {
@@ -4174,6 +4238,28 @@ function fail(
 /** Keyed by copy: answers of one question share a turn but never a copy and request. */
 function executionKey(lane: RuntimeLane, requestId: string) {
   return `${laneKey(lane)}:${requestId}`;
+}
+
+function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
+  switch (part.type) {
+    case 'text':
+    case 'reasoning':
+      return part.state === 'done';
+    case 'dynamic-tool':
+      return (
+        part.state === 'output-available' ||
+        part.state === 'denied' ||
+        part.state === 'error' ||
+        part.state === 'interrupted'
+      );
+    case 'data-compaction-anchor':
+      return part.data.status === 'done';
+    case 'file':
+    case 'source-url':
+    case 'data-search-suggestions':
+    case 'data-error':
+      return true;
+  }
 }
 
 /**

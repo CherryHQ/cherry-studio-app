@@ -88,7 +88,12 @@ async function insertPartsTx(tx: Database, parts: MessagePartInsert[]) {
   }
 }
 
-type WritePartsByIdInput = WritePartsInput & { replace?: boolean; partIds?: readonly string[] };
+type WritePartsByIdInput = WritePartsInput & {
+  replace?: boolean;
+  partIds?: readonly string[];
+  seqs?: readonly number[];
+  matchLogicalIds?: boolean;
+};
 type PartIdentityRow = {
   id: string;
   seq: number;
@@ -172,23 +177,38 @@ export function writeAgentSessionMessagePartsTx(
   tx: Database,
   input: WritePartsInput,
 ): Promise<void> {
-  return writePartsTx(tx, input, true);
+  return writePartsTx(tx, { ...input, matchLogicalIds: true });
 }
 
-/** Incremental writes keep omitted parts and reject writes that would occupy their slots. */
+/** Non-replacing writes keep omitted parts and reject writes that would occupy their slots. */
 export function writeAgentSessionMessagePartsByIdTx(
   tx: Database,
   input: WritePartsByIdInput,
 ): Promise<void> {
-  return writePartsTx(tx, input, false);
+  return writePartsTx(tx, input);
 }
 
-async function writePartsTx(
-  tx: Database,
-  input: WritePartsByIdInput,
-  matchLogicalIds: boolean,
-): Promise<void> {
-  const { sessionId, messageId, parts, replace = true, updateSearchableText = true } = input;
+async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<void> {
+  const {
+    sessionId,
+    messageId,
+    parts,
+    seqs,
+    replace = true,
+    matchLogicalIds = false,
+    updateSearchableText = true,
+  } = input;
+  const seqSet = new Set(seqs ?? parts.keys());
+  if (
+    seqs &&
+    (seqs.length !== parts.length ||
+      seqSet.size !== seqs.length ||
+      [...seqSet].some((seq) => !Number.isInteger(seq) || seq < 0))
+  )
+    throw new AgentSessionPartInvariantError(
+      `Expected one distinct non-negative integer sequence per part of message ${messageId}.`,
+    );
+
   const message = agentSessionMessageTable;
   const [owner] = await tx
     .select({ sessionId: message.sessionId })
@@ -221,8 +241,11 @@ async function writePartsTx(
     throw new AgentSessionPartInvariantError(
       `Expected one distinct storage ID per part of message ${messageId}.`,
     );
-  const bodies = parts.map((part, seq) =>
-    MessagePartBody.fromPart({ sessionId, messageId, id: ids[seq]!, seq }, part),
+  const bodies = parts.map((part, index) =>
+    MessagePartBody.fromPart(
+      { sessionId, messageId, id: ids[index]!, seq: seqs ? seqs[index]! : index },
+      part,
+    ),
   );
   const [collision] = await tx
     .select({ id: table.id })
@@ -237,10 +260,10 @@ async function writePartsTx(
     );
 
   const output = agentSessionToolOutputTable;
-  for (const [seq, part] of parts.entries()) {
+  for (const [index, part] of parts.entries()) {
     if (
       part.type !== 'dynamic-tool' ||
-      bodies[seq]!.offloadedOutputPayload !== null ||
+      bodies[index]!.offloadedOutputPayload !== null ||
       !isDeferredToolOutput(part.output)
     )
       continue;
@@ -261,7 +284,7 @@ async function writePartsTx(
       await tx
         .delete(table)
         .where(and(forMessage, sql`${table.id} IN (${jsonList(removed.map(({ id }) => id))})`));
-  } else if (existing.some(({ id, seq }) => !kept.has(id) && seq < parts.length)) {
+  } else if (existing.some(({ id, seq }) => !kept.has(id) && seqSet.has(seq))) {
     throw new AgentSessionPartInvariantError(
       `Incremental write overlaps an untouched part of message ${messageId}.`,
     );
@@ -330,7 +353,8 @@ async function writePartsTx(
   );
 
   if (updateSearchableText) {
-    const textParts = replace
+    const replacesInOrder = replace && !seqs;
+    const textParts = replacesInOrder
       ? parts
       : await tx
           .select({

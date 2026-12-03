@@ -40,6 +40,7 @@ import {
   readReasoningPartsAsync,
   RUNTIME_HISTORY_ROW_OVERHEAD_BYTES,
   validMessagePartPayload,
+  writeAgentSessionMessagePartsByIdTx,
   writeAgentSessionMessagePartsTx,
 } from '@/backend/data/services/utils/agentSessionMessageParts';
 import {
@@ -85,6 +86,7 @@ import type {
   ReserveRetryInput,
   ReserveSubmissionInput,
   ReserveSubmissionResult,
+  SaveCompletedMessagePartsInput,
 } from './AgentSessionStore';
 import { finalizeMessageStats } from './messageSettlement';
 
@@ -1398,6 +1400,42 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           ),
         ),
     );
+  }
+
+  async saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void> {
+    const { sessionId, messageId, turnId, entries, updatedAt } = input;
+    if (entries.length === 0) return;
+    await this.dbService.withWriteTx(async (tx) => {
+      const message = agentSessionMessageTable;
+      const [existing] = await tx
+        .select({
+          id: message.id,
+          sessionId: message.sessionId,
+          role: message.role,
+          status: message.status,
+          turnId: message.turnId,
+        })
+        .from(message)
+        .where(and(eq(message.id, messageId), eq(message.sessionId, sessionId)))
+        .limit(1);
+      if (
+        existing?.role !== 'assistant' ||
+        existing.turnId !== turnId ||
+        (existing.status !== 'pending' && existing.status !== 'streaming')
+      )
+        return;
+
+      await writeAgentSessionMessagePartsByIdTx(tx, {
+        sessionId: existing.sessionId,
+        messageId: existing.id,
+        parts: entries.map(({ part }) => part),
+        seqs: entries.map(({ seq }) => seq),
+        timestampMs: updatedAt,
+        replace: false,
+        matchLogicalIds: true,
+        updateSearchableText: false,
+      });
+    });
   }
 
   async finalizeAssistantMessage(input: FinalizeAssistantMessageInput): Promise<AgentMessageView> {

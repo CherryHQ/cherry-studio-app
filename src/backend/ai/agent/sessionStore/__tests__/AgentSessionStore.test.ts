@@ -93,6 +93,174 @@ describe('SqliteAgentSessionStore conformance', () => {
     harness.cleanup();
   });
 
+  test('saves sparse completed parts without indexing or changing recency until settlement', async () => {
+    const session = await harness.createEmptySession({ agentId });
+    const { turnId, assistantMessage } = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'input-0', type: 'text', text: 'Question', state: 'done' }],
+    });
+    const input = { sessionId: session.id, messageId: assistantMessage.id, turnId };
+    const { raw } = harness;
+    const activity = raw.prepare('SELECT last_activity_at FROM agent_session WHERE id = ?');
+    const search = raw.prepare('SELECT searchable_text FROM agent_session_message WHERE id = ?');
+    const partRows = raw.prepare(
+      'SELECT id, seq, created_at, updated_at FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const reservedActivity = Date.parse(assistantMessage.createdAt);
+    raw.exec(`
+      CREATE TEMP TABLE observed_writes (field TEXT NOT NULL);
+      CREATE TEMP TRIGGER observe_search AFTER UPDATE OF searchable_text ON agent_session_message
+        BEGIN INSERT INTO observed_writes VALUES ('searchable_text'); END;
+      CREATE TEMP TRIGGER observe_activity AFTER UPDATE OF last_activity_at ON agent_session
+        BEGIN INSERT INTO observed_writes VALUES ('last_activity_at'); END;
+    `);
+    const observedWrites = raw.prepare('SELECT field FROM observed_writes ORDER BY rowid');
+    const notices = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(notices);
+    const prefix = { id: 'text-0', type: 'text', state: 'done', text: 'Draft' } as const;
+    const middle = { id: 'text-1', type: 'text', state: 'done', text: 'Second' } as const;
+    const tail = { id: 'text-2', type: 'text', state: 'done', text: 'Third' } as const;
+    const obsolete = { id: 'text-4', type: 'text', state: 'done', text: 'Obsolete' } as const;
+    try {
+      await store.saveCompletedMessageParts({
+        ...input,
+        entries: [
+          { seq: 2, part: tail },
+          { seq: 0, part: prefix },
+        ],
+        updatedAt: 10,
+      });
+      expect(partRows.all(input.messageId)).toMatchObject([{ seq: 0 }, { seq: 2 }]);
+      raw
+        .prepare("UPDATE agent_session_message SET status = 'streaming' WHERE id = ?")
+        .run(input.messageId);
+      await store.saveCompletedMessageParts({
+        ...input,
+        entries: [
+          { seq: 1, part: middle },
+          { seq: 4, part: obsolete },
+        ],
+        updatedAt: 20,
+      });
+      const [firstRow, middleRow, tailRow] = partRows.all(input.messageId);
+      expect((await store.getMessage(session.id, input.messageId))?.parts).toEqual([
+        prefix,
+        middle,
+        tail,
+        obsolete,
+      ]);
+      expect(search.get(input.messageId)).toEqual({ searchable_text: '' });
+      expect(activity.get(session.id)).toEqual({ last_activity_at: reservedActivity });
+      expect(observedWrites.all()).toEqual([]);
+      expect(notices).not.toHaveBeenCalled();
+
+      const edited = { ...prefix, text: '**First**' };
+      const final = { ...prefix, id: 'text-3', text: 'Fourth' };
+      const completedAt = reservedActivity + 100;
+      const settled = await store.finalizeAssistantMessage({
+        assistantMessageId: input.messageId,
+        turnId,
+        status: 'success',
+        parts: [edited, middle, tail, final],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: terminalTiming(completedAt) },
+      });
+      expect((await store.getMessage(session.id, input.messageId))?.parts).toEqual([
+        edited,
+        middle,
+        tail,
+        final,
+      ]);
+      expect(partRows.all(input.messageId)).toEqual([
+        { ...firstRow, seq: 0, created_at: 10, updated_at: Date.parse(settled.updatedAt) },
+        { ...middleRow, seq: 1, created_at: 20, updated_at: 20 },
+        { ...tailRow, seq: 2, created_at: 10, updated_at: 10 },
+        {
+          id: expect.any(String),
+          seq: 3,
+          created_at: Date.parse(settled.updatedAt),
+          updated_at: Date.parse(settled.updatedAt),
+        },
+      ]);
+      expect(search.get(input.messageId)).toEqual({
+        searchable_text: 'First\nSecond\nThird\nFourth',
+      });
+      expect(activity.get(session.id)).toEqual({ last_activity_at: completedAt });
+      expect(observedWrites.all()).toEqual([
+        { field: 'searchable_text' },
+        { field: 'last_activity_at' },
+      ]);
+      expect(notices).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test.each(['success', 'error', 'cancelled', 'interrupted'] as const)(
+    'ignores a late completed-part write for a %s assistant',
+    async (status) => {
+      const session = await harness.createEmptySession({ agentId });
+      const { turnId, assistantMessage } = await settleTurn(store, session.id, 'Original');
+      const { id: messageId } = assistantMessage;
+      harness.raw
+        .prepare('UPDATE agent_session_message SET status = ? WHERE id = ?')
+        .run(status, messageId);
+      const before = await store.getMessage(session.id, messageId);
+      await store.saveCompletedMessageParts({
+        sessionId: session.id,
+        messageId,
+        turnId,
+        entries: [{ seq: 0, part: { id: 'text-1', type: 'text', state: 'done', text: 'Late' } }],
+        updatedAt: 100,
+      });
+      expect(await store.getMessage(session.id, messageId)).toEqual(before);
+    },
+  );
+
+  test('ignores completed-part writes with a stale turn or a missing or wrong owner', async () => {
+    const session = await harness.createEmptySession({ agentId });
+    const { turnId, assistantMessage, userMessage } = await settleTurn(
+      store,
+      session.id,
+      'Original',
+    );
+    const retry = await store.reserveRetry({
+      sessionId: session.id,
+      assistantMessageId: assistantMessage.id,
+      userMessageId: userMessage.id,
+      userParts: userMessage.parts,
+      assistantParts: [],
+      ...RESERVATION_FACTS,
+    });
+    const input = {
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId: retry.turnId,
+      entries: [{ seq: 0, part: { id: 'input-0', type: 'text', state: 'done', text: 'Late' } }],
+      updatedAt: 100,
+    } as const;
+    harness.raw
+      .prepare("UPDATE agent_session_message SET status = 'pending' WHERE id = ?")
+      .run(userMessage.id);
+    for (const invalid of [
+      { turnId },
+      { sessionId: uuidv7() },
+      { messageId: uuidv7() },
+      { messageId: userMessage.id },
+    ]) {
+      await store.saveCompletedMessageParts({ ...input, ...invalid });
+    }
+    expect(await store.getMessage(session.id, assistantMessage.id)).toMatchObject({
+      status: 'pending',
+      parts: [],
+    });
+    expect((await store.getMessage(session.id, userMessage.id))?.parts).toEqual(userMessage.parts);
+  });
+
   test('steered parent order survives context rebuild, repeated reconciliation and conversation forks', async () => {
     const session = await harness.createEmptySession({ agentId });
     const original = await settleTurn(store, session.id, 'Original');
