@@ -5,14 +5,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { createMobileQueryClient, QueryProvider } from '../QueryProvider';
 
 it('uses mobile defaults for freshness, garbage collection and focus behavior', () => {
-  expect(createMobileQueryClient().getDefaultOptions().queries).toMatchObject({
-    gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
-    staleTime: 30_000,
+  expect(createMobileQueryClient().getDefaultOptions()).toEqual({
+    queries: { gcTime: 10 * 60 * 1000, retry: 1, staleTime: 30_000 },
+    mutations: { retry: 0 },
   });
 });
 
-it('refreshes stale voice queries and explicit opt-ins on foreground', async () => {
+it('refreshes stale queries, including voice, on foreground', async () => {
   let onAppStateChange!: (status: AppStateStatus) => void;
   const remove = jest.fn();
   const subscription = jest
@@ -21,19 +20,19 @@ it('refreshes stale voice queries and explicit opt-ins on foreground', async () 
       onAppStateChange = listener;
       return { remove };
     });
-  const readDefault = jest.fn(async () => 'local');
+  const readDefault = jest.fn(async () => 'updated');
   const readVoice = jest.fn(async () => 'available');
-  const readOptIn = jest.fn(async () => 'system');
+  const readFresh = jest.fn(async () => 'fresh');
   let client: ReturnType<typeof createMobileQueryClient> | undefined;
   let renderer: ReactTestRenderer | undefined;
 
   function Probe() {
     client = useQueryClient();
     useQuery({
-      initialData: 'local',
+      initialData: 'cached',
       initialDataUpdatedAt: 1,
       queryFn: readDefault,
-      queryKey: ['local'],
+      queryKey: ['status'],
       refetchOnMount: false,
     });
     useQuery({
@@ -44,10 +43,9 @@ it('refreshes stale voice queries and explicit opt-ins on foreground', async () 
       staleTime: 0,
     });
     useQuery({
-      initialData: 'system',
-      queryFn: readOptIn,
-      queryKey: ['system'],
-      refetchOnWindowFocus: 'always',
+      initialData: 'fresh',
+      queryFn: readFresh,
+      queryKey: ['fresh-status'],
     });
     return null;
   }
@@ -63,7 +61,7 @@ it('refreshes stale voice queries and explicit opt-ins on foreground', async () 
     });
     expect(readDefault).not.toHaveBeenCalled();
     expect(readVoice).not.toHaveBeenCalled();
-    expect(readOptIn).not.toHaveBeenCalled();
+    expect(readFresh).not.toHaveBeenCalled();
 
     await act(async () => {
       onAppStateChange('background');
@@ -71,9 +69,9 @@ it('refreshes stale voice queries and explicit opt-ins on foreground', async () 
       onAppStateChange('active');
     });
     expect(focusManager.isFocused()).toBe(true);
-    expect(readDefault).not.toHaveBeenCalled();
+    expect(readDefault).toHaveBeenCalledTimes(1);
     expect(readVoice).toHaveBeenCalledTimes(1);
-    expect(readOptIn).toHaveBeenCalledTimes(1);
+    expect(readFresh).not.toHaveBeenCalled();
   } finally {
     await act(async () => renderer?.unmount());
     client?.clear();

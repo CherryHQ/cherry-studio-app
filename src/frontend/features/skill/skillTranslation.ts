@@ -6,13 +6,11 @@ export const MAX_SKILL_TRANSLATION_ENTRIES = 50;
 export const MAX_SKILL_TRANSLATION_CHARACTERS = 500_000;
 
 function saveSkillTranslation(key: string, text: string): void {
+  if (text.length > MAX_SKILL_TRANSLATION_CHARACTERS) return;
+
   const saved = Object.entries(cacheService.getPersist('skills.translations') ?? {});
-  const retained: [string, string][] = [];
-  let characters = 0;
-  if (text.trim()) {
-    retained.push([key, text]);
-    characters = text.length;
-  }
+  const retained: [string, string][] = [[key, text]];
+  let characters = text.length;
 
   for (let index = saved.length - 1; index >= 0; index--) {
     const [savedKey, savedText] = saved[index];
@@ -24,7 +22,7 @@ function saveSkillTranslation(key: string, text: string): void {
     }
     if (
       retained.length >= MAX_SKILL_TRANSLATION_ENTRIES ||
-      (retained.length > 0 && characters + savedText.length > MAX_SKILL_TRANSLATION_CHARACTERS)
+      characters + savedText.length > MAX_SKILL_TRANSLATION_CHARACTERS
     ) {
       break;
     }

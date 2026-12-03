@@ -48,7 +48,10 @@ import type {
   PersistCacheSchema,
   UseCacheKey,
 } from '@/shared/data/cache/cacheSchemas';
-import { DefaultPersistCache } from '@/shared/data/cache/cacheSchemas';
+import {
+  BOUNDED_USE_CACHE_PREFIX_LIMITS,
+  DefaultPersistCache,
+} from '@/shared/data/cache/cacheSchemas';
 import { adaptCacheStorage, type CacheStorage } from '@/shared/data/cache/cacheStorage';
 import type {
   CacheEntry,
@@ -61,23 +64,15 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 
 const logger = loggerService.withContext('CacheService');
 
-export const MAX_DYNAMIC_TEMPLATE_ENTRIES = 100;
-const BOUNDED_TEMPLATE_PREFIXES = [
-  'chat.last_seen_turn.',
-  'chat.scroll_anchor.',
-  'chat.draft_workspace.',
-];
-
-function boundedTemplatePrefix(key: string): string | undefined {
-  return BOUNDED_TEMPLATE_PREFIXES.find((prefix) => key.startsWith(prefix));
-}
-
 export { createInMemoryCacheStorage as createInMemoryKvStorage } from '@/shared/data/cache/cacheStorage';
 
 export class CacheService {
   // Two-tier cache system
   private memoryCache = new Map<string, CacheEntry>();
   private persistCache = new Map<PersistCacheKey, unknown>();
+  private readonly boundedTemplateEntries = Object.entries(BOUNDED_USE_CACHE_PREFIX_LIMITS).map(
+    ([prefix, limit]) => ({ prefix, limit, keys: new Set<string>() }),
+  );
 
   // Hook reference tracking (reference-counted)
   private activeHookCounts = new Map<string, number>();
@@ -143,15 +138,10 @@ export class CacheService {
     }
     // Check TTL (lazy cleanup)
     if (entry.expireAt && Date.now() > entry.expireAt) {
-      this.memoryCache.delete(key);
-      this.notifySubscribers(key);
+      this.removeMemoryEntry(key);
       return undefined;
     }
 
-    if (boundedTemplatePrefix(key)) {
-      this.memoryCache.delete(key);
-      this.memoryCache.set(key, entry);
-    }
     return entry.value;
   }
 
@@ -182,48 +172,39 @@ export class CacheService {
 
   private setInternal(key: string, value: any, ttl?: number): void {
     const existingEntry = this.memoryCache.get(key);
-    const prefix = boundedTemplatePrefix(key);
-
-    // Value comparison optimization: deep-equal value is treated as unchanged
-    // so object/array/Record values are short-circuited by content, not reference.
-    if (existingEntry && deepEqual(existingEntry.value, value)) {
-      // Value is same, only update TTL if needed
-      const newExpireAt = ttl ? Date.now() + ttl : undefined;
-      if (!Object.is(existingEntry.expireAt, newExpireAt)) {
-        existingEntry.expireAt = newExpireAt;
-      }
-      if (prefix) {
-        this.memoryCache.delete(key);
-        this.memoryCache.set(key, existingEntry);
-      }
-      return; // Skip notification
+    const expireAt = ttl ? Date.now() + ttl : undefined;
+    const unchanged = existingEntry !== undefined && deepEqual(existingEntry.value, value);
+    if (unchanged) {
+      existingEntry.expireAt = expireAt;
+    } else {
+      this.memoryCache.set(key, { value, expireAt });
     }
 
-    const entry: CacheEntry = {
-      value,
-      expireAt: ttl ? Date.now() + ttl : undefined,
-    };
-
-    if (prefix && existingEntry) this.memoryCache.delete(key);
-    this.memoryCache.set(key, entry);
-    this.notifySubscribers(key);
-    if (prefix && !existingEntry) this.evictTemplateEntries(prefix);
+    const bounded = this.boundedTemplateEntriesFor(key);
+    if (bounded) {
+      // The index follows write order, including writes that leave the value unchanged.
+      bounded.keys.delete(key);
+      bounded.keys.add(key);
+    }
+    if (!unchanged) this.notifySubscribers(key);
+    if (bounded) this.evictTemplateEntries(bounded.keys, bounded.limit);
   }
 
-  private evictTemplateEntries(prefix: string): void {
-    let excess = -MAX_DYNAMIC_TEMPLATE_ENTRIES;
-    for (const key of this.memoryCache.keys()) {
-      if (key.startsWith(prefix)) excess++;
-    }
-    if (excess <= 0) return;
+  private boundedTemplateEntriesFor(key: string) {
+    return this.boundedTemplateEntries.find(({ prefix }) => key.startsWith(prefix));
+  }
+
+  private evictTemplateEntries(keys: Set<string>, limit: number): void {
+    if (keys.size <= limit) return;
 
     const evicted: string[] = [];
-    for (const key of this.memoryCache.keys()) {
-      if (!key.startsWith(prefix) || this.activeHookCounts.get(key)) continue;
+    for (const key of keys) {
+      if ((this.activeHookCounts.get(key) ?? 0) > 0) continue;
 
+      keys.delete(key);
       this.memoryCache.delete(key);
       evicted.push(key);
-      if (--excess === 0) break;
+      if (keys.size <= limit) break;
     }
     for (const key of evicted) this.notifySubscribers(key);
   }
@@ -250,8 +231,7 @@ export class CacheService {
 
     // Check TTL
     if (entry.expireAt && Date.now() > entry.expireAt) {
-      this.memoryCache.delete(key);
-      this.notifySubscribers(key);
+      this.removeMemoryEntry(key);
       return false;
     }
 
@@ -286,9 +266,14 @@ export class CacheService {
       return true;
     }
 
-    this.memoryCache.delete(key);
-    this.notifySubscribers(key);
+    this.removeMemoryEntry(key);
     return true;
+  }
+
+  private removeMemoryEntry(key: string): void {
+    this.memoryCache.delete(key);
+    this.boundedTemplateEntriesFor(key)?.keys.delete(key);
+    this.notifySubscribers(key);
   }
 
   /**
@@ -397,8 +382,8 @@ export class CacheService {
 
     if (currentCount === 1) {
       this.activeHookCounts.delete(key);
-      const prefix = boundedTemplatePrefix(key);
-      if (prefix && this.memoryCache.has(key)) this.evictTemplateEntries(prefix);
+      const bounded = this.boundedTemplateEntriesFor(key);
+      if (bounded) this.evictTemplateEntries(bounded.keys, bounded.limit);
       return;
     }
 
@@ -639,18 +624,23 @@ export class CacheService {
   /** Clear derived state before a restored or rolled-back store initializes. */
   resetForRestore(): void {
     for (const key of this.storage.getAllKeys()) this.storage.delete(key);
-    this.memoryCache.clear();
+    this.clearMemoryCache();
     this.persistCache.clear();
     this.failedPersistKeys.clear();
   }
 
   /** Cleanup service resources (tests / hot-reload helper). */
   cleanup(): void {
-    this.memoryCache.clear();
+    this.clearMemoryCache();
     this.persistCache.clear();
     this.failedPersistKeys.clear();
     this.activeHookCounts.clear();
     this.subscribers.clear();
+  }
+
+  private clearMemoryCache(): void {
+    this.memoryCache.clear();
+    for (const { keys } of this.boundedTemplateEntries) keys.clear();
   }
 }
 

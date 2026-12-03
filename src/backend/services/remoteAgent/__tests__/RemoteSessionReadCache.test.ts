@@ -37,6 +37,34 @@ it('does not scan entries while put, entry and release stay within both bounds',
   expect(scan).not.toHaveBeenCalled();
 });
 
+it('collects idle sessions within both bounds and skips scanning between sweeps', () => {
+  let now = 0;
+  const cache = new RemoteSessionReadCache({ ...REMOTE_READ_CACHE_POLICY, idleMs: 10 }, () => now);
+  const scan = jest.spyOn(cache['entries'], 'values');
+  const idle = cache.entry('pc', 'binding', 'grant', 'idle');
+  const active = cache.entry('pc', 'binding', 'grant', 'active');
+  cache.retain(active);
+  cache.put(idle, 0, 'payload', 'old');
+
+  now = 9;
+  const fresh = cache.entry('pc', 'binding', 'grant', 'fresh');
+  expect(cache.valid(idle)).toBe(true);
+  expect(scan).not.toHaveBeenCalled();
+
+  now = 10;
+  cache.put(active, 0, 'payload', 'current');
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(cache.valid(idle)).toBe(false);
+  expect(idle.values.size).toBe(0);
+  expect(idle.invalidated).toBe(false);
+  expect(cache.valid(active)).toBe(true);
+  expect(cache.valid(fresh)).toBe(true);
+
+  now = 19;
+  cache.put(active, 0, 'payload', 'updated');
+  expect(scan).toHaveBeenCalledTimes(1);
+});
+
 it('trims on entry and final release and ignores releases of removed handles', () => {
   let now = 0;
   const cache = new RemoteSessionReadCache(
@@ -63,6 +91,7 @@ it('trims on entry and final release and ignores releases of removed handles', (
   expect(cache.valid(second)).toBe(true);
 
   const releaseRemoved = cache.retain(second);
+  now += REMOTE_READ_CACHE_POLICY.idleMs;
   cache.clear();
   releaseRemoved();
   releaseRemoved();
@@ -83,7 +112,7 @@ it('preserves the returned entry even with no inactive sessions allowed', () => 
   expect(cache.valid(entry)).toBe(false);
 });
 
-it('estimates bytes without JSON serialization and accepts an explicit estimate', () => {
+it('estimates bytes internally without JSON serialization', () => {
   const cache = new RemoteSessionReadCache({ ...REMOTE_READ_CACHE_POLICY, maxValueBytes: 80 });
   const entry = cache.entry('pc', 'binding', 'grant', 's');
   const buffer = new ArrayBuffer(16);
@@ -98,8 +127,7 @@ it('estimates bytes without JSON serialization and accepts an explicit estimate'
     cache.put(entry, 0, 'view', view);
     cache.put(entry, 0, 'typed-array', typedArray);
     cache.put(entry, 0, 'object', object);
-    cache.put(entry, 0, 'large', large, 16);
-    cache.put(entry, 0, 'explicitly oversized', 'a', 81);
+    cache.put(entry, 0, 'large', large);
     serializationCount = stringify.mock.calls.length;
   } finally {
     stringify.mockRestore();
@@ -110,8 +138,7 @@ it('estimates bytes without JSON serialization and accepts an explicit estimate'
   expect(entry.values.get('view')?.bytes).toBe(8);
   expect(entry.values.get('typed-array')?.bytes).toBe(6);
   expect(cache.get(entry, 'object')).toBe(object);
-  expect(cache.get(entry, 'large')).toBe(large);
-  expect(cache.get(entry, 'explicitly oversized')).toBeUndefined();
+  expect(cache.get(entry, 'large')).toBeUndefined();
 });
 
 it('bails out on over-budget, cyclic or deeply nested payloads', () => {

@@ -42,7 +42,6 @@ type Subscriber = (newValue: unknown, oldValue: unknown) => void;
 export class CacheService extends BaseService {
   private readonly memory = new Map<string, CacheEntry>();
   private readonly persist = new Map<BackendPersistCacheKey, unknown>();
-  private readonly failedPersistKeys = new Set<BackendPersistCacheKey>();
   private readonly memorySubscribers = new Map<string, Set<Subscriber>>();
   private readonly persistSubscribers = new Map<string, Set<Subscriber>>();
   private initialized = false;
@@ -85,7 +84,6 @@ export class CacheService extends BaseService {
 
     this.memory.clear();
     this.persist.clear();
-    this.failedPersistKeys.clear();
     this.memorySubscribers.clear();
     this.persistSubscribers.clear();
     this.initialized = false;
@@ -149,8 +147,6 @@ export class CacheService extends BaseService {
     this.assertReady();
     const oldValue = this.getPersist(key);
     const changed = !deepEqual(oldValue, value);
-    if (!changed && !this.failedPersistKeys.has(key)) return;
-
     const isDefault = deepEqual(value, DefaultBackendPersistCache[key]);
 
     if (changed) {
@@ -168,9 +164,7 @@ export class CacheService extends BaseService {
       } else {
         this.storage.set(key, JSON.stringify(value));
       }
-      this.failedPersistKeys.delete(key);
     } catch (error) {
-      this.failedPersistKeys.add(key);
       logger.error(`Failed to persist backend cache key "${key}"`, error as Error);
     }
   }
@@ -235,7 +229,6 @@ export class CacheService extends BaseService {
     for (const key of this.storage.getAllKeys()) this.storage.delete(key);
     this.memory.clear();
     this.persist.clear();
-    this.failedPersistKeys.clear();
   }
 
   private loadPersist(): void {

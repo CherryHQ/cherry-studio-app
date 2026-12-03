@@ -30,7 +30,7 @@ export function SkillQueryBridge() {
     };
     const unsubscribe = skills.subscribeChanges(() => void refresh());
     const unsubscribeData = dataApi.subscribeChanges?.((paths) => {
-      if (paths.some((path) => /^\/(skills|agents|plugins|mcp-servers)(\/|$)/.test(path))) {
+      if (paths.some((path) => isSkillQuery([path]))) {
         timer ??= setTimeout(() => {
           timer = undefined;
           void refresh();

@@ -31,13 +31,6 @@ function invalidateProvider(providerId: string): void {
   }
 }
 
-export const __testing = {
-  reset() {
-    resolvedUris.clear();
-    listenersByProvider.clear();
-  },
-};
-
 /**
  * Reads a provider's stored custom avatar uri (see `providerAvatarStorage`).
  * The lookup uses the storage module's shared directory index and is cached per

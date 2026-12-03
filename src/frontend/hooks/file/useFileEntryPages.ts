@@ -57,6 +57,7 @@ export function useFileEntryPages({
       pages.map((page) =>
         queryOptions({
           enabled,
+          meta: { fileEntryIds: page.items.map((entry) => entry.id) },
           // Page membership changes after deletion. Keep surviving files visible
           // while the new page resolves, using their existing per-file previews.
           placeholderData: () => {

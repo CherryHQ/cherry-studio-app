@@ -10,6 +10,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { queryKeys } from '@/frontend/data';
 import { BackendProvider } from '@/frontend/data/BackendProvider';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
+import { createMobileQueryClient } from '@/frontend/data/QueryProvider';
 import type { Backend, McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
@@ -174,10 +175,9 @@ describe('useMcpServerMutations', () => {
   });
 });
 
-it('refreshes runtime summaries on remount and when invalidated', async () => {
-  const summariesClient = new QueryClient({
-    defaultOptions: { queries: { gcTime: Infinity } },
-  });
+it('refreshes runtime summaries on remount, invalidation and stale foreground return', async () => {
+  jest.useFakeTimers();
+  const summariesClient = createMobileQueryClient();
   const server = makeServer();
   const servers = [server];
   let runtimeSummaries: Record<string, McpServerRuntimeSummary> = {
@@ -201,6 +201,7 @@ it('refreshes runtime summaries on remount and when invalidated', async () => {
   );
   const queryKey = queryKeys.mcpServers.runtimeSummaries(servers);
   try {
+    focusManager.setFocused(true);
     await act(async () => {
       summariesRenderer = create(mountProbe());
     });
@@ -219,9 +220,20 @@ it('refreshes runtime summaries on remount and when invalidated', async () => {
 
     await act(async () => summariesClient.invalidateQueries({ queryKey }));
     expect(getRuntimeSummaries).toHaveBeenCalledTimes(3);
+
+    runtimeSummaries = { [server.id]: { state: 'connected', toolCount: 2 } };
+    await act(async () => {
+      focusManager.setFocused(false);
+      await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+      focusManager.setFocused(true);
+    });
+    expect(getRuntimeSummaries).toHaveBeenCalledTimes(4);
+    expect(summariesClient.getQueryData(queryKey)).toEqual(runtimeSummaries);
   } finally {
     await act(async () => summariesRenderer?.unmount());
     summariesClient.clear();
+    focusManager.setFocused(undefined);
+    jest.useRealTimers();
   }
 });
 

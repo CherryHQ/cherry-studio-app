@@ -86,11 +86,18 @@ it.each([1, 500])(
       { id: 'unrelated', updatedAt: 456 },
       { id: 'one:more', updatedAt: 789 },
     ]);
+    const pageWithoutFileIds = fileQueryKeys.previewUriPage([{ id: 'file-0', updatedAt: 124 }]);
     expect(matchingPage).toEqual(['files', 'preview-uri-page', 'file-0:123']);
     expect(multiFilePage).toEqual(['files', 'preview-uri-page', 'unrelated:456,one:more:789']);
+    client.setQueryDefaults(matchingPage, { meta: { fileEntryIds: ['file-0'] } });
+    client.setQueryDefaults(multiFilePage, { meta: { fileEntryIds: ['unrelated', 'one:more'] } });
+    client.setQueryDefaults(unrelatedPage, {
+      meta: { fileEntryIds: ['unrelated', 'file-01'] },
+    });
     client.setQueryData(matchingPage, []);
     client.setQueryData(multiFilePage, []);
     client.setQueryData(unrelatedPage, []);
+    client.setQueryData(pageWithoutFileIds, []);
     client.setQueryDefaults(['painting-files'], { meta: { fileEntryIds: ['file-0'] } });
     client.setQueryData(['painting-files'], {});
     const invalidate = jest.spyOn(client, 'invalidateQueries');
@@ -127,6 +134,7 @@ it.each([1, 500])(
       expect(client.getQueryState(matchingPage)?.isInvalidated).toBe(true);
       expect(client.getQueryState(multiFilePage)?.isInvalidated).toBe(true);
       expect(client.getQueryState(unrelatedPage)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(pageWithoutFileIds)?.isInvalidated).toBe(false);
       expect(client.getQueryState(['painting-files'])?.isInvalidated).toBe(true);
       expect(client.getQueryState(['files', 'unrelated', 456])?.isInvalidated).toBe(false);
       expect(client.getQueryState(['/agent-sessions'])?.isInvalidated).toBe(false);

@@ -3,12 +3,11 @@ import { type PropsWithChildren, useEffect, useState } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 export function createMobileQueryClient() {
-  const client = new QueryClient({
+  return new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 30_000,
         gcTime: 1000 * 60 * 10,
-        refetchOnWindowFocus: false,
         retry: 1,
       },
       mutations: {
@@ -16,10 +15,6 @@ export function createMobileQueryClient() {
       },
     },
   });
-
-  // OS voice capabilities and installed voices can change in device settings.
-  client.setQueryDefaults(['voice'], { refetchOnWindowFocus: true });
-  return client;
 }
 
 export function QueryProvider({ children }: PropsWithChildren) {

@@ -90,7 +90,7 @@ it('coalesces a burst at 300 ms from its first change and invalidates only skill
   expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(false);
 });
 
-it.each(['/skills', '/agents/agent-1', '/plugins', '/mcp-servers/server-1'])(
+it.each(['/skills', '/skills/skill-1', '/agents/agent-1/skills'])(
   'refreshes for a %s change',
   async (path) => {
     await mount();
@@ -100,9 +100,17 @@ it.each(['/skills', '/agents/agent-1', '/plugins', '/mcp-servers/server-1'])(
   },
 );
 
-it('ignores model and provider changes and paths with similar prefixes', async () => {
+it.each([
+  '/agents',
+  '/agents/agent-1',
+  '/mcp-servers/server-1',
+  '/plugins',
+  '/models',
+  '/providers/provider-1',
+  '/skills-extra',
+])('ignores a %s change', async (path) => {
   await mount();
-  mockDataChanged(['/models', '/providers/provider-1', '/skills-extra', '/mcp-servers-extra']);
+  mockDataChanged([path]);
   await jest.advanceTimersByTimeAsync(300);
   expect(client.invalidateQueries).not.toHaveBeenCalled();
 });

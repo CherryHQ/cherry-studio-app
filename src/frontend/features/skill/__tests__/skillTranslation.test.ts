@@ -103,26 +103,32 @@ test('prunes invalid entries and evicts the oldest translations at the entry cap
   ]);
 });
 
-test('retains the newest translations at the character cap, including an oversized new entry', async () => {
+test('retains the newest translations at the character cap', async () => {
   const recent = 'r'.repeat(MAX_SKILL_TRANSLATION_CHARACTERS - translated.length);
   cacheService.setPersist('skills.translations', {
     'old:en-US': 'old',
     'recent:en-US': recent,
   });
-  const oversized = 'x'.repeat(MAX_SKILL_TRANSLATION_CHARACTERS + 1);
-  const translation = {
-    translate: jest.fn().mockResolvedValueOnce(translated).mockResolvedValueOnce(oversized),
-  };
+  const translation = { translate: jest.fn().mockResolvedValue(translated) };
   const context = { signal: new AbortController().signal };
   await skillTranslationQueryOptions(translation, input).queryFn(context);
   expect(Object.entries(cacheService.getPersist('skills.translations'))).toEqual([
     ['recent:en-US', recent],
     ['revision-a:zh-CN', translated],
   ]);
+});
 
-  await skillTranslationQueryOptions(translation, { ...input, language: 'fr-FR' }).queryFn(context);
-  expect(cacheService.getPersist('skills.translations')).toEqual({ 'revision-a:fr-FR': oversized });
-  expect(getCachedSkillTranslationLanguage(input.contentHash)).toBe('fr-FR');
+test('returns an oversized translation without persisting it or replacing saved translations', async () => {
+  const saved = { 'revision-a:zh-CN': translated, 'other:en-US': 'previous translation' };
+  cacheService.setPersist('skills.translations', saved);
+  const oversized = 'x'.repeat(MAX_SKILL_TRANSLATION_CHARACTERS + 1);
+  const translation = { translate: jest.fn().mockResolvedValue(oversized) };
+  const options = skillTranslationQueryOptions(translation, { ...input, language: 'fr-FR' });
+
+  expect(await options.queryFn({ signal: new AbortController().signal })).toBe(oversized);
+  expect(options.initialData()).toBeUndefined();
+  expect(cacheService.getPersist('skills.translations')).toEqual(saved);
+  expect(getCachedSkillTranslationLanguage(input.contentHash)).toBe('zh-CN');
 });
 
 test('moves a saved target to the end when an in-flight translation replaces it', async () => {

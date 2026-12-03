@@ -17,16 +17,3 @@ export const fileQueryKeys = {
       entries.map((entry) => `${entry.id}:${entry.updatedAt}`).join(','),
     ] as const,
 };
-
-export function previewUriPageMatchesFileIds(
-  pageKey: unknown,
-  fileIds: ReadonlySet<string>,
-): boolean {
-  return (
-    typeof pageKey === 'string' &&
-    pageKey.split(',').some((token) => {
-      const separatorIndex = token.lastIndexOf(':');
-      return separatorIndex > 0 && fileIds.has(token.slice(0, separatorIndex));
-    })
-  );
-}

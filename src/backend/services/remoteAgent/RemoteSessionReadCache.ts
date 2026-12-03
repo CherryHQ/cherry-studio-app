@@ -85,10 +85,13 @@ export class RemoteSessionReadCache {
   private readonly listeners = new Map<string, Set<() => void>>();
   private bytes = 0;
   private inactiveCount = 0;
+  private lastSweepAt: number;
   constructor(
     private readonly policy = REMOTE_READ_CACHE_POLICY,
     private readonly now = Date.now,
-  ) {}
+  ) {
+    this.lastSweepAt = this.now();
+  }
   private key(binding: string, sessionId: string) {
     return `${binding.length}:${binding}${sessionId}`;
   }
@@ -144,19 +147,13 @@ export class RemoteSessionReadCache {
     if (!this.valid(entry)) return;
     return entry.values.get(key)?.value as T | undefined;
   }
-  put(
-    entry: ReadCacheEntry,
-    generation: number,
-    key: string,
-    value: unknown,
-    estimatedBytes?: number,
-  ) {
+  put(entry: ReadCacheEntry, generation: number, key: string, value: unknown) {
     if (!this.valid(entry, generation)) return;
-    const bytes = estimatedBytes ?? estimateValueBytes(value, this.policy.maxValueBytes);
+    const bytes = estimateValueBytes(value, this.policy.maxValueBytes);
     const previous = entry.values.get(key);
     if (previous) this.bytes -= previous.bytes;
     entry.values.delete(key);
-    if (Number.isFinite(bytes) && bytes >= 0 && bytes <= this.policy.maxValueBytes) {
+    if (Number.isFinite(bytes) && bytes <= this.policy.maxValueBytes) {
       entry.values.set(key, { value, bytes });
       this.bytes += bytes;
     }
@@ -242,19 +239,23 @@ export class RemoteSessionReadCache {
   }
   clear() {
     for (const entry of this.entries.values()) this.remove(entry);
+    this.lastSweepAt = this.now();
   }
   private prune(protectedEntry?: ReadCacheEntry) {
+    const now = this.now();
+    const sweepDue = this.inactiveCount > 0 && now - this.lastSweepAt >= this.policy.idleMs;
     if (
       this.bytes <= this.policy.maxBytes &&
-      this.inactiveCount <= this.policy.maxInactiveSessions
+      this.inactiveCount <= this.policy.maxInactiveSessions &&
+      !sweepDue
     ) {
       return;
     }
 
+    this.lastSweepAt = now;
     const inactive = [...this.entries.values()]
       .filter((entry) => entry !== protectedEntry && !entry.active)
       .sort((a, b) => a.touched - b.touched);
-    const now = this.now();
     for (const entry of inactive) {
       if (
         !entry.active &&
