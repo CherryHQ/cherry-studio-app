@@ -274,6 +274,9 @@ export function mainTabsRouterOverride(
       const payload = action.payload;
       const isPopNavigate =
         action.type === 'NAVIGATE' && Boolean(payload && 'pop' in payload && payload.pop === true);
+      const isNavigateToChat =
+        action.type === 'NAVIGATE' &&
+        Boolean(payload && 'name' in payload && payload.name === '(chat)');
       const isReplaceToChat =
         action.type === 'REPLACE' &&
         Boolean(payload && 'name' in payload && payload.name === '(chat)');
@@ -291,7 +294,7 @@ export function mainTabsRouterOverride(
       if (!isActionHandled(result)) {
         return result;
       }
-      if (isPopTo || isPopNavigate || isReplaceToChat) {
+      if (isPopTo || isPopNavigate || isNavigateToChat || isReplaceToChat) {
         const dismissed = dismissTabHistory(state, result.state);
         const focusedRoute = dismissed.routes[dismissed.index];
         if (!isPopTo && hasDestinationState && focusedRoute) {

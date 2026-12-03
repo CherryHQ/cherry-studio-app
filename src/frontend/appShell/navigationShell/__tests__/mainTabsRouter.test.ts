@@ -201,6 +201,7 @@ function createSkillLibraryOverAgents() {
 describe('mainTabsRouterOverride', () => {
   it.each([
     { type: 'NAVIGATE', payload: { name: '(chat)', pop: true } },
+    { type: 'NAVIGATE', payload: { name: '(chat)' } },
     TabActions.replace('(chat)'),
   ])('clears intervening tab history on $type to chat', (action) => {
     const state = createSkillLibraryOverAgents();
@@ -288,6 +289,69 @@ describe('mainTabsRouterOverride', () => {
 
     expect(nextChat.index).toBe(0);
     expect(nextChat.routes.map(({ name }) => name)).toEqual(['index']);
+  });
+
+  it('navigates from agents to local chat without pop:true, clears tab history, and leaves GO_BACK unhandled', () => {
+    const chatStack = createModuleStack('stack-chat');
+    const agentsStack = createModuleStack('stack-agents');
+    const params = { agentId: 'agent-1' };
+    const state = createTabsState([
+      { ...chatRoute, state: chatStack },
+      { key: 'agents-key', name: 'agents', state: agentsStack },
+    ]);
+    const action = resolveNavigationDestination({
+      action: { type: 'NAVIGATE', payload: {} },
+      navigationState: state,
+      registry: createTabsRegistry(state),
+      routeNode: tabsNode,
+      targetState: { routes: [{ name: '(chat)', state: { routes: [{ name: 'index', params }] } }] },
+    });
+    expect(action.type).toBe('NAVIGATE');
+    expect(action.payload).not.toHaveProperty('pop', true);
+
+    const next = reduce(state, action);
+
+    expect(next.index).toBe(0);
+    expect(next.history).toEqual([{ type: 'route', key: chatRoute.key }]);
+    expect(getModuleStack(next, '(chat)')).toMatchObject({
+      index: 0,
+      routes: [{ ...chatStack.routes[0], params }],
+    });
+    expect(getModuleStack(next, 'agents')).toBe(agentsStack);
+    expect(router.getStateForAction(next, CommonActions.goBack(), routerOptions)).toBe(
+      RouterActionHandling.Unhandled,
+    );
+  });
+
+  it('navigates from agents to local chat after Remote Chat without pop:true and does not return to agents on GO_BACK', () => {
+    const chatStack = createModuleStack('stack-chat', 'remote');
+    const agentsStack = createModuleStack('stack-agents');
+    const params = { agentId: 'agent-1' };
+    const state = createTabsState([
+      { ...chatRoute, state: chatStack },
+      { key: 'agents-key', name: 'agents', state: agentsStack },
+    ]);
+    const action = resolveNavigationDestination({
+      action: { type: 'NAVIGATE', payload: {} },
+      navigationState: state,
+      registry: createTabsRegistry(state),
+      routeNode: tabsNode,
+      targetState: { routes: [{ name: '(chat)', state: { routes: [{ name: 'index', params }] } }] },
+    });
+    expect(action.type).toBe('NAVIGATE');
+    expect(action.payload).not.toHaveProperty('pop', true);
+
+    const next = reduce(state, action);
+
+    expect(next.index).toBe(0);
+    expect(next.history).toEqual([{ type: 'route', key: chatRoute.key }]);
+    expect(getModuleStack(next, '(chat)')).toMatchObject({
+      index: 0,
+      routes: [{ ...chatStack.routes[0], params }],
+    });
+    expect(router.getStateForAction(next, CommonActions.goBack(), routerOptions)).toBe(
+      RouterActionHandling.Unhandled,
+    );
   });
 
   it('replaces the skills library with local chat and delivers the composer handoff at index', () => {
