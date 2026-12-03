@@ -169,8 +169,6 @@ export function convertDeepseekConversation(
     isNameManuallyEdited: true,
     activeNodeId: selectedId === undefined ? null : (ids.get(selectedId) ?? null),
     lastActivityAt,
-    rootSessionId: sessionId,
-    familyLastActivityAt: lastActivityAt,
     lastPos: rows.length,
     createdAt,
     updatedAt: input.updatedAt ?? lastActivityAt,

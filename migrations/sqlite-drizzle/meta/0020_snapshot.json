@@ -633,13 +633,15 @@
         },
         "agent_session_root_agent_family_activity_idx": {
           "name": "agent_session_root_agent_family_activity_idx",
-          "columns": ["forked_from_session_id", "agent_id", "family_last_activity_at", "id"],
-          "isUnique": false
+          "columns": ["agent_id", "family_last_activity_at", "id"],
+          "isUnique": false,
+          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL"
         },
         "agent_session_root_family_activity_idx": {
           "name": "agent_session_root_family_activity_idx",
-          "columns": ["forked_from_session_id", "family_last_activity_at", "id"],
-          "isUnique": false
+          "columns": ["family_last_activity_at", "id"],
+          "isUnique": false,
+          "where": "\"agent_session\".\"forked_from_session_id\" IS NULL"
         },
         "agent_session_root_session_activity_idx": {
           "name": "agent_session_root_session_activity_idx",
@@ -1729,11 +1731,6 @@
         "fe_deleted_at_idx": {
           "name": "fe_deleted_at_idx",
           "columns": ["deleted_at"],
-          "isUnique": false
-        },
-        "fe_library_file_idx": {
-          "name": "fe_library_file_idx",
-          "columns": ["library_file_id"],
           "isUnique": false
         },
         "fe_library_file_deleted_at_idx": {

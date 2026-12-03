@@ -136,11 +136,8 @@ describe('AgentSessionMessageService persistence', () => {
       expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
       expect(next.nextCursor).toBeDefined();
       const statements = prepare.mock.calls.map(([statement]) => statement);
-      expect(statements.some((statement) => statement.includes('AS "hasChild"'))).toBe(true);
-      expect(statements.filter((statement) => statement.includes('WITH RECURSIVE'))).toHaveLength(
-        1,
-      );
-      expect(statements.join('\n')).not.toMatch(/reach\(id|tree_depth/);
+      expect(statements.join('\n')).toContain('cursor_boundary');
+      expect(statements.join('\n')).not.toContain('tree_depth');
     } finally {
       prepare.mockRestore();
     }
@@ -152,7 +149,7 @@ describe('AgentSessionMessageService persistence', () => {
     expect(newer.items.map(({ id }) => id)).toEqual(['alt-reply']);
   });
 
-  test('anchors an active cursor at its parent and reads no body or reachability walk', async () => {
+  test('pages behind the active cursor without decoding its body', async () => {
     for (const [createdAt, id] of ['root', 'parent', 'active'].entries()) {
       insertMessage(sqlite, { createdAt, id, text: id });
     }
@@ -163,28 +160,16 @@ describe('AgentSessionMessageService persistence', () => {
     expect(active.nextCursor).toBeDefined();
     sqlite.exec("UPDATE agent_session_message SET data = '{not json' WHERE id = 'active'");
 
-    const prepare = jest.spyOn(sqlite, 'prepare');
-    try {
-      const page = await agentSessionMessageService.listByCursor('session-1', {
-        cursor: active.nextCursor,
-        limit: 1,
-      });
-      expect(page.items.map(({ id }) => id)).toEqual(['parent']);
-      const statements = prepare.mock.calls.map(([statement]) => statement);
-      expect(statements.some((statement) => /WITH RECURSIVE\s+older\(/.test(statement))).toBe(true);
-      expect(statements.join('\n')).not.toMatch(/reach\(id|selected_path|tree_depth/);
+    const page = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: active.nextCursor,
+      limit: 1,
+    });
+    expect(page.items.map(({ id }) => id)).toEqual(['parent']);
 
-      sqlite.exec("UPDATE agent_session SET active_node_id = 'root' WHERE id = 'session-1'");
-      prepare.mockClear();
-      await expect(
-        agentSessionMessageService.listByCursor('session-1', { cursor: '0:root' }),
-      ).resolves.toEqual({ items: [] });
-      expect(prepare.mock.calls.some(([statement]) => statement.includes('WITH RECURSIVE'))).toBe(
-        false,
-      );
-    } finally {
-      prepare.mockRestore();
-    }
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'root' WHERE id = 'session-1'");
+    await expect(
+      agentSessionMessageService.listByCursor('session-1', { cursor: '0:root' }),
+    ).resolves.toEqual({ items: [] });
   });
 
   test('fills an older page past filtered messages after its cursor', async () => {
@@ -213,7 +198,7 @@ describe('AgentSessionMessageService persistence', () => {
     expect(next.nextCursor).toBeUndefined();
   });
 
-  test('skips depth fallback when an on-branch cursor has no eligible older rows', async () => {
+  test('resolves an empty on-branch older page in one message query without reading the cursor body', async () => {
     for (const [createdAt, id] of ['pending-oldest', 'settled-first', 'latest'].entries()) {
       insertMessage(sqlite, {
         createdAt,
@@ -239,9 +224,12 @@ describe('AgentSessionMessageService persistence', () => {
         settledOnly: true,
       });
       expect(settledBoundary).toEqual({ items: [] });
-      expect(
-        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
-      ).toBe(false);
+      const messageStatements = prepare.mock.calls
+        .map(([statement]) => statement)
+        .filter((statement) => /\b(?:FROM|JOIN) agent_session_message\b/.test(statement));
+      expect(messageStatements).toHaveLength(1);
+      expect(messageStatements[0]).toMatch(/WITH RECURSIVE\s+path\(/);
+      expect(messageStatements[0]).toContain('ON older_page.included = 1');
 
       // Clear parent_id before deleting pending-oldest because parent_id cascades deletes.
       sqlite.exec(`
@@ -256,8 +244,10 @@ describe('AgentSessionMessageService persistence', () => {
       });
       expect(rootBoundary).toEqual({ items: [] });
       expect(
-        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
-      ).toBe(false);
+        prepare.mock.calls.filter(([statement]) =>
+          /\b(?:FROM|JOIN) agent_session_message\b/.test(statement),
+        ),
+      ).toHaveLength(1);
     } finally {
       prepare.mockRestore();
     }

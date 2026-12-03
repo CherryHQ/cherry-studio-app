@@ -271,8 +271,8 @@ Indexes: `agent_session_agent_id_idx`, `agent_session_last_activity_at_idx` (lis
 recency; no `orderKey`).
 
 Migration `0020` backfills family membership and recency. SQLite triggers maintain both when a
-Session is inserted, moved, deleted, or has its activity changed. The grouped catalog reads the
-indexed root recency directly, while individual Sessions retain their own activity time.
+Session is inserted, promoted to a root, deleted, or has its activity changed. The grouped catalog
+reads indexed root recency directly, while individual Sessions retain their own activity time.
 
 ### `agent_session_message`
 

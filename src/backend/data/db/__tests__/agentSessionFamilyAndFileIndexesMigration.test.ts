@@ -55,13 +55,23 @@ describe('0020 session family and file indexes', () => {
 
   test('maintains root activity when forks arrive and when activity advances or rewinds', () => {
     applyMigrations(db, 20);
+    const totalChanges = () => Number(db.prepare('SELECT total_changes() AS writes').get()?.writes);
+    const beforeRoot = totalChanges();
     insert('main', null, 10);
+    expect(totalChanges() - beforeRoot).toBe(2); // Insert and initialize the new root.
     insert('child', 'main', 20);
+    const beforeGrandchild = totalChanges();
     insert('grandchild', 'child', 15);
+    expect(totalChanges() - beforeGrandchild).toBe(2); // No root update.
 
     expect(family('main')).toEqual(['main', 20]);
     expect(family('child')).toEqual(['main', 0]);
     expect(family('grandchild')).toEqual(['main', 0]);
+    const beforeNonMaxChanges = totalChanges();
+    db.exec("UPDATE agent_session SET last_activity_at = 18 WHERE id = 'grandchild'");
+    db.exec("UPDATE agent_session SET last_activity_at = 16 WHERE id = 'grandchild'");
+    expect(totalChanges() - beforeNonMaxChanges).toBe(2);
+    expect(family('main')).toEqual(['main', 20]);
     db.exec("UPDATE agent_session SET last_activity_at = 30 WHERE id = 'grandchild'");
     expect(family('main')).toEqual(['main', 30]);
     db.exec("UPDATE agent_session SET last_activity_at = 12 WHERE id = 'grandchild'");
@@ -88,66 +98,69 @@ describe('0020 session family and file indexes', () => {
     },
   );
 
-  test('reparents entire subtrees and recomputes both families', () => {
+  test('promotes a subtree and recomputes both families when its parent is cleared', () => {
     applyMigrations(db, 20);
-    insert('a', null, 10);
-    insert('b', null, 20);
-    insert('child', 'a', 30);
+    insert('root', null, 10);
+    insert('sibling', 'root', 20);
+    insert('child', 'root', 30);
     insert('grandchild', 'child', 40);
-    db.exec("UPDATE agent_session SET forked_from_session_id = 'b' WHERE id = 'child'");
+    db.exec("UPDATE agent_session SET forked_from_session_id = NULL WHERE id = 'child'");
 
-    expect(family('a')).toEqual(['a', 10]);
-    expect(family('b')).toEqual(['b', 40]);
-    expect(family('child')).toEqual(['b', 0]);
-    expect(family('grandchild')).toEqual(['b', 0]);
-
-    db.exec(`UPDATE agent_session
-      SET forked_from_session_id = 'a', last_activity_at = 50 WHERE id = 'b'`);
-    expect(family('a')).toEqual(['a', 50]);
-    expect(family('b')).toEqual(['a', 0]);
-    expect(family('grandchild')).toEqual(['a', 0]);
+    expect(family('root')).toEqual(['root', 20]);
+    expect(family('sibling')).toEqual(['root', 0]);
+    expect(family('child')).toEqual(['child', 40]);
+    expect(family('grandchild')).toEqual(['child', 0]);
   });
 
-  test('reparenting a malformed cyclic subtree terminates', () => {
+  test('terminates waiting-child adoption for cyclic backup data', () => {
     applyMigrations(db, 20);
-    insert('a', null, 10);
+    db.exec('PRAGMA foreign_keys = OFF');
+    insert('a', 'b', 10);
     insert('b', 'a', 20);
-    db.exec("UPDATE agent_session SET forked_from_session_id = 'b' WHERE id = 'a'");
     expect(family('a')).toEqual(['a', 20]);
     expect(family('b')).toEqual(['a', 0]);
-    db.exec("UPDATE agent_session SET forked_from_session_id = NULL WHERE id = 'b'");
-    expect(family('b')).toEqual(['b', 20]);
-    expect(family('a')).toEqual(['b', 0]);
   });
 
-  test.each([true, false])(
-    'promotes surviving subtrees on middle and root deletes (update trigger enabled: %s)',
-    (withUpdateTrigger) => {
-      applyMigrations(db, 20);
-      insert('main', null, 10);
-      insert('middle', 'main', 20);
-      insert('promoted', 'middle', 30);
-      insert('promoted-leaf', 'promoted', 60);
-      insert('sibling', 'main', 35);
-      insert('sibling-leaf', 'sibling', 50);
-      insert('another-child', 'main', 45);
+  test('promotes surviving subtrees on middle and root deletes', () => {
+    applyMigrations(db, 20);
+    insert('main', null, 10);
+    insert('middle', 'main', 20);
+    insert('promoted', 'middle', 30);
+    insert('promoted-leaf', 'promoted', 60);
+    insert('sibling', 'main', 35);
+    insert('sibling-leaf', 'sibling', 50);
+    insert('another-child', 'main', 45);
 
-      // Exercise the DELETE trigger's repair path independently of the fork trigger.
-      if (!withUpdateTrigger) db.exec('DROP TRIGGER agent_session_family_au_fork');
-      db.exec("DELETE FROM agent_session WHERE id = 'middle'");
-      expect(family('main')).toEqual(['main', 50]);
-      expect(family('promoted')).toEqual(['promoted', 60]);
-      expect(family('promoted-leaf')).toEqual(['promoted', 0]);
-      expect(family('sibling')).toEqual(['main', 0]);
+    db.exec("DELETE FROM agent_session WHERE id = 'middle'");
+    expect(family('main')).toEqual(['main', 50]);
+    expect(family('promoted')).toEqual(['promoted', 60]);
+    expect(family('promoted-leaf')).toEqual(['promoted', 0]);
+    expect(family('sibling')).toEqual(['main', 0]);
 
-      db.exec("DELETE FROM agent_session WHERE id = 'main'");
-      expect(family('sibling')).toEqual(['sibling', 50]);
-      expect(family('sibling-leaf')).toEqual(['sibling', 0]);
-      expect(family('another-child')).toEqual(['another-child', 45]);
-      expect(family('promoted')).toEqual(['promoted', 60]);
-      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    },
-  );
+    db.exec("DELETE FROM agent_session WHERE id = 'main'");
+    expect(family('sibling')).toEqual(['sibling', 50]);
+    expect(family('sibling-leaf')).toEqual(['sibling', 0]);
+    expect(family('another-child')).toEqual(['another-child', 45]);
+    expect(family('promoted')).toEqual(['promoted', 60]);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  test('refreshes the family maximum when its most recent leaf is deleted', () => {
+    applyMigrations(db, 20);
+    insert('root', null, 10);
+    insert('leaf', 'root', 20);
+
+    db.exec("DELETE FROM agent_session WHERE id = 'leaf'");
+
+    expect(family('root')).toEqual(['root', 10]);
+  });
+
+  test('removes the file entry index covered by the new composite index', () => {
+    applyMigrations(db, 20);
+    expect(
+      db.prepare("SELECT name FROM sqlite_schema WHERE name = 'fe_library_file_idx'").get(),
+    ).toBeUndefined();
+  });
 
   test.each([
     [
@@ -161,7 +174,8 @@ describe('0020 session family and file indexes', () => {
     [
       'agent_session_root_family_activity_idx',
       `
-      SELECT id FROM agent_session WHERE forked_from_session_id IS NULL
+      SELECT id FROM agent_session INDEXED BY agent_session_root_family_activity_idx
+      WHERE forked_from_session_id IS NULL
       ORDER BY family_last_activity_at DESC, id DESC LIMIT 10
     `,
     ],
@@ -188,7 +202,8 @@ describe('0020 session family and file indexes', () => {
     applyMigrations(db, 20);
     const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all();
     const detail = plan.map(({ detail }) => detail).join('\n');
-    expect(detail).toMatch(new RegExp(`SEARCH .* USING (COVERING )?INDEX ${index}`));
-    expect(detail).not.toMatch(/SCAN|TEMP B-TREE/);
+    expect(detail).toMatch(new RegExp(`(?:SEARCH|SCAN) .* USING (COVERING )?INDEX ${index}`));
+    expect(detail).not.toMatch(/\bSCAN\s+\S+\s*$/m);
+    expect(detail).not.toContain('TEMP B-TREE');
   });
 });

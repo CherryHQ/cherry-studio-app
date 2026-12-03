@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { type AnySQLiteColumn, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
@@ -63,17 +64,12 @@ export const agentSessionTable = sqliteTable(
     index('agent_session_last_activity_at_idx').on(t.lastActivityAt),
     // Mobile loads one expanded sibling list at a time in stable creation order.
     index('agent_session_forked_from_created_id_idx').on(t.forkedFromSessionId, t.createdAt, t.id),
-    index('agent_session_root_agent_family_activity_idx').on(
-      t.forkedFromSessionId,
-      t.agentId,
-      t.familyLastActivityAt,
-      t.id,
-    ),
-    index('agent_session_root_family_activity_idx').on(
-      t.forkedFromSessionId,
-      t.familyLastActivityAt,
-      t.id,
-    ),
+    index('agent_session_root_agent_family_activity_idx')
+      .on(t.agentId, t.familyLastActivityAt, t.id)
+      .where(sql`${t.forkedFromSessionId} IS NULL`),
+    index('agent_session_root_family_activity_idx')
+      .on(t.familyLastActivityAt, t.id)
+      .where(sql`${t.forkedFromSessionId} IS NULL`),
     index('agent_session_root_session_activity_idx').on(t.rootSessionId, t.lastActivityAt),
   ],
 );

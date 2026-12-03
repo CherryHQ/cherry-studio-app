@@ -254,14 +254,22 @@ export class AgentSessionMessageService {
     if (isNewer && !cursor) {
       throw DataApiErrorFactory.validation({ cursor: ['Invalid message cursor'] });
     }
-    const rows = await this.readRows(
-      sessionId,
-      limit + 1,
-      isNewer ? 'asc' : 'desc',
-      cursor,
-      query.settledOnly,
-      signal,
-    );
+    const settledOnly = query.settledOnly ?? false;
+    const older = isNewer
+      ? null
+      : await this.readOlderRows(sessionId, limit + 1, cursor?.id ?? null, settledOnly, signal);
+    const rows =
+      older ??
+      (cursor
+        ? await this.readCursorRows(
+            sessionId,
+            limit + 1,
+            isNewer ? 'asc' : 'desc',
+            cursor,
+            settledOnly,
+            signal,
+          )
+        : []);
     const selectedRows = rows.slice(0, limit);
     const pageRows = isNewer ? selectedRows.toReversed() : selectedRows;
     const head = pageRows[0];
@@ -584,41 +592,19 @@ export class AgentSessionMessageService {
     };
   }
 
-  private async readRows(
+  private async readCursorRows(
     sessionId: string,
     limit: number,
     direction: 'asc' | 'desc',
-    cursor: { key: number; id: string } | null,
-    settledOnly = false,
+    cursor: { key: number; id: string },
+    settledOnly: boolean,
     signal?: AbortSignal,
   ): Promise<StoredAgentMessageViewRow[]> {
-    if (direction === 'desc') {
-      const older = await this.readOlderRows(
-        sessionId,
-        limit,
-        cursor?.id ?? null,
-        settledOnly,
-        signal,
-      );
-      if (older !== null) return older;
-      // An older cursor from a previous branch still resolves by its depth.
-    }
     // Cursor IDs anchor tree position; reservation timestamps do not encode execution order.
     const settledFilter = this.settledTurnFilterSql(settledOnly);
-    const stop = direction === 'asc' && cursor ? sql`WHERE path.id <> ${cursor.id}` : sql``;
+    const stop = direction === 'asc' ? sql`WHERE path.id <> ${cursor.id}` : sql``;
     // When the cursor is off-branch, the walk reached the root. Subtract the
     // cursor's depth from that distance to put its boundary on the selected path.
-    const boundary = cursor
-      ? sql`, cursor_boundary AS MATERIALIZED (
-          SELECT coalesce(
-            (SELECT distance FROM selected_path WHERE id = ${cursor.id}),
-            (SELECT max(distance) FROM selected_path) - (
-              SELECT CASE WHEN count(*) > 0 THEN count(*) - 1 END
-              FROM (${messagePathRowsSql(sessionId, cursor.id)})
-            )
-          ) AS distance
-        )`
-      : sql``;
     const rows = await readSqliteRows<AgentMessageViewSqlRow>(
       this.sqlite,
       sql`
@@ -629,16 +615,20 @@ export class AgentSessionMessageService {
           SELECT message.id, message.parent_id, path.distance + 1
           FROM selected_path AS path JOIN agent_session_message AS message ON message.id = path.parent_id
           ${stop}
-        )${boundary}
+        ), cursor_boundary AS MATERIALIZED (
+          SELECT coalesce(
+            (SELECT distance FROM selected_path WHERE id = ${cursor.id}),
+            (SELECT max(distance) FROM selected_path) - (
+              SELECT CASE WHEN count(*) > 0 THEN count(*) - 1 END
+              FROM (${messagePathRowsSql(sessionId, cursor.id)})
+            )
+          ) AS distance
+        )
         SELECT ${agentMessageViewSqlColumns}
         FROM selected_path AS path
         CROSS JOIN agent_session_message AS message ON message.id = path.id
         WHERE message.session_id = ${sessionId}
-          ${
-            cursor
-              ? sql`AND path.distance ${direction === 'asc' ? sql`<` : sql`>`} (SELECT distance FROM cursor_boundary)`
-              : sql``
-          }
+          AND path.distance ${direction === 'asc' ? sql`<` : sql`>`} (SELECT distance FROM cursor_boundary)
           ${settledFilter ? sql`AND (${settledFilter})` : sql``}
         ORDER BY path.distance ${direction === 'asc' ? sql`DESC` : sql`ASC`}
         LIMIT ${limit}
@@ -655,67 +645,34 @@ export class AgentSessionMessageService {
     settledOnly: boolean,
     signal?: AbortSignal,
   ): Promise<StoredAgentMessageViewRow[] | null> {
-    const sqlite = this.sqlite;
-    let anchor = activeNodeIdSql(sessionId);
-    let reach: SQL | undefined;
-    if (cursorId !== null) {
-      const [cursor] = await readSqliteRows<{
-        parentId: string | null;
-        activeNodeId: string | null;
-        hasChild: number;
-      }>(
-        sqlite,
-        sql`
-          SELECT cursor.parent_id AS "parentId", session.active_node_id AS "activeNodeId",
-            EXISTS (
-              SELECT 1 FROM agent_session_message AS child
-              WHERE child.parent_id = cursor.id AND child.session_id = session.id
-            ) AS "hasChild"
-          FROM agent_session_message AS cursor
-          JOIN agent_session AS session ON session.id = cursor.session_id
-          WHERE cursor.id = ${cursorId} AND session.id = ${sessionId}
-        `,
-        signal,
-      );
-      if (!cursor) return null;
-      anchor = sql`${cursor.parentId}`;
-      if (cursorId === cursor.activeNodeId) {
-        if (cursor.parentId === null) return [];
-      } else {
-        if (!cursor.hasChild) return null;
-        // Reachability needs only parent links. Keep the on-path empty boundary
-        // distinguishable from an off-branch cursor without reading its body.
-        reach = sql`reach(id, parent_id) AS (
-          SELECT id, parent_id FROM agent_session_message
-          WHERE id = ${activeNodeIdSql(sessionId)} AND session_id = ${sessionId}
-          UNION ALL
-          SELECT message.id, message.parent_id
-          FROM reach JOIN agent_session_message AS message ON message.id = reach.parent_id
-          WHERE reach.id <> ${cursorId}
-        ), boundary AS MATERIALIZED (SELECT parent_id FROM reach WHERE id = ${cursorId}),`;
-        anchor = sql`(SELECT parent_id FROM boundary)`;
-      }
-    }
     const settledFilter = this.settledTurnFilterSql(settledOnly);
-    const included = sql`CASE WHEN message.session_id = ${sessionId}
-      ${settledFilter ? sql`AND (${settledFilter})` : sql``} THEN 1 ELSE 0 END`;
+    const eligible = settledFilter
+      ? sql`(message.session_id = ${sessionId} AND (${settledFilter}))`
+      : sql`message.session_id = ${sessionId}`;
+    // included_before is NULL until the cursor is reached; keep the cursor row as an
+    // included = 0 marker so an on-branch empty boundary does not fall back to depth order.
     const rows = await readSqliteRows<OlderPageSqlRow>(
-      sqlite,
+      this.sqlite,
       sql`
-        WITH RECURSIVE ${reach ?? sql``} older(id, parent_id, distance, included_before, included) AS (
-          SELECT message.id, message.parent_id, 0, 0, ${included}
+        WITH RECURSIVE path(id, parent_id, distance, included_before, included) AS (
+          SELECT message.id, message.parent_id, 0,
+            CASE WHEN ${cursorId} IS NULL OR message.id = ${cursorId} THEN 0 END,
+            CASE WHEN ${cursorId} IS NULL AND ${eligible} THEN 1 ELSE 0 END
           FROM agent_session_message AS message
-          WHERE message.id = ${anchor}
-            ${cursorId === null ? sql`AND message.session_id = ${sessionId}` : sql``}
+          WHERE message.id = ${activeNodeIdSql(sessionId)} AND message.session_id = ${sessionId}
           UNION ALL
-          SELECT message.id, message.parent_id, older.distance + 1,
-            older.included_before + older.included, ${included}
-          FROM older JOIN agent_session_message AS message ON message.id = older.parent_id
-          WHERE older.included_before + older.included < ${limit}
+          SELECT message.id, message.parent_id, path.distance + 1,
+            CASE
+              WHEN path.included_before IS NOT NULL THEN path.included_before + path.included
+              WHEN message.id = ${cursorId} AND message.session_id = ${sessionId} THEN 0
+            END,
+            CASE WHEN path.included_before IS NOT NULL AND ${eligible} THEN 1 ELSE 0 END
+          FROM path JOIN agent_session_message AS message ON message.id = path.parent_id
+          WHERE path.included_before IS NULL OR path.included_before + path.included < ${limit}
         ),
         older_page AS (
-          SELECT id, distance, included FROM older WHERE included = 1
-          ${reach ? sql`UNION ALL SELECT NULL, -1, 0 FROM boundary` : sql``}
+          SELECT id, distance, included FROM path
+          WHERE included = 1 OR (id = ${cursorId} AND included_before = 0)
         )
         SELECT older_page.included AS "included", ${agentMessageViewSqlColumns}
         FROM older_page
@@ -725,7 +682,7 @@ export class AgentSessionMessageService {
       `,
       signal,
     );
-    if (reach && !rows.length) return null;
+    if (cursorId && !rows.length) return null;
     return rows.flatMap((row) =>
       row.included === 1 && row.id !== null
         ? [fromAgentMessageViewSqlRow(row as unknown as AgentMessageViewSqlRow)]

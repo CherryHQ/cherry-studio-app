@@ -1052,7 +1052,6 @@ describe('bundled SQLite migrations', () => {
         'fe_created_at_idx',
         'fe_deleted_at_idx',
         'fe_library_file_deleted_at_idx',
-        'fe_library_file_idx',
       ]);
       expect(indexNames(database, 'painting')).toContain('painting_order_key_idx');
       expect(indexNames(database, 'agent_tool_binding')).toEqual(

@@ -128,6 +128,7 @@ export class AgentSessionService {
     const limit = query.limit ?? DEFAULT_LIMIT;
     const cursor = decodeListCursor(query.cursor, asNumericKey, 'agent-sessions');
     const grouped = query.groupBy === 'root';
+    const globalRoots = grouped && !query.agentId && !query.parentSessionId;
     const activity = grouped
       ? agentSessionTable.familyLastActivityAt
       : agentSessionTable.lastActivityAt;
@@ -152,6 +153,7 @@ export class AgentSessionService {
       sql`
         SELECT ${sessionColumns}, ${sortKey} AS "catalogActivityAt", ${hasChildren} AS "hasChildren"
         FROM ${agentSessionTable}
+        ${globalRoots ? sql`INDEXED BY agent_session_root_family_activity_idx` : sql``}
         WHERE ${condition ?? sql`1 = 1`}
         ORDER BY ${sql.join(ordering.orderBy, sql`, `)}
         LIMIT ${limit + 1}
