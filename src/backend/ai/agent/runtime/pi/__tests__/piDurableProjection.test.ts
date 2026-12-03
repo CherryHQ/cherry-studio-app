@@ -9,6 +9,7 @@ import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProje
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
 import type { RuntimeError } from '../../types';
 import {
+  failedPiToolGroups,
   PiConfigurationSchema,
   piSubmissionMetadata,
   piToolBlueprint,
@@ -1634,6 +1635,42 @@ test('live reasoning carries no text while live and settled tool inputs remain c
   expect(message.content[1]).toHaveProperty('arguments.code', code);
 });
 
+test('restores precise web groups and falls back to released failure records', () => {
+  const clientFailure = (failureGroup: string, webFailureGroup?: string) => ({
+    role: 'toolResult',
+    details: {
+      ...writeFile,
+      kind: 'cherry.tool-result',
+      failureGroup,
+      webFailureGroup,
+      output: {
+        value: null,
+        artifacts: [],
+        failure: {
+          scope: 'tool',
+          error: { code: 'failed', message: 'Failed.', retryable: false, origin: 'tool' },
+        },
+      },
+    },
+  });
+  const nativeFailure = (failureGroup?: string) => ({
+    role: 'assistant',
+    diagnostics: [
+      {
+        type: 'cherry.web',
+        details: { version: 1, failed: true, sources: [], texts: [], failureGroup },
+      },
+    ],
+  });
+  const groups = (...model: unknown[]) => failedPiToolGroups([{ model } as unknown as EntryRecord]);
+  expect(groups(clientFailure('web', 'web:exa'), nativeFailure('web:openai'))).toEqual([
+    'web:exa',
+    'web:openai',
+  ]);
+  expect(groups(clientFailure('web'))).toEqual(['web']);
+  expect(groups(nativeFailure())).toEqual(['web']);
+});
+
 describe('web policy persistence', () => {
   const configuration = {
     version: 2,
@@ -1704,6 +1741,14 @@ describe('web policy persistence', () => {
       expect(PiConfigurationSchema.parse(saved)).toEqual(parsed);
     },
   );
+
+  test('round-trips the frozen native failure group', () => {
+    const routes = { ...webRoutes, nativeFailureGroup: 'web:anthropic' };
+    const parsed = PiConfigurationSchema.parse({ ...configuration, webRoutes: routes });
+    const saved = serializePiConfiguration(parsed);
+    expect(saved.webRoutes).toEqual(routes);
+    expect(PiConfigurationSchema.parse(saved).webRoutes).toEqual(routes);
+  });
 
   test('defaults a missing selector only inside a present policy', () => {
     const absent = PiConfigurationSchema.parse(configuration);
