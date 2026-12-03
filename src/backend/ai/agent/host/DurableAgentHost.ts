@@ -128,6 +128,11 @@ import {
 import { TurnUserQuestions } from './TurnUserQuestions';
 
 const logger = loggerService.withContext('DurableAgentHost');
+type TrustedMessageDelta = Extract<
+  Extract<AgentEvent, { type: 'message.delta' }>['delta'],
+  { op: 'text.append' | 'part.add' | 'part.replace' }
+>;
+
 type Admission = {
   kind: 'turn' | 'compaction' | 'command';
   controller: AbortController;
@@ -3750,15 +3755,7 @@ export class DurableAgentHost implements AgentProtocol {
       for (const [index, part] of assistant.parts.entries()) {
         const old = previous.parts[index];
         if (!old)
-          this.publish(
-            sessionId,
-            {
-              type: 'message.delta',
-              messageId: assistant.id,
-              delta: { op: 'part.add', index, part },
-            },
-            { trusted: true },
-          );
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.add', index, part });
         else if (
           (part.type === 'text' || part.type === 'reasoning') &&
           old.type === part.type &&
@@ -3768,25 +3765,13 @@ export class DurableAgentHost implements AgentProtocol {
         ) {
           const text = part.text.slice(old.text.length);
           if (text)
-            this.publish(
-              sessionId,
-              {
-                type: 'message.delta',
-                messageId: assistant.id,
-                delta: { op: 'text.append', partId: part.id, text },
-              },
-              { trusted: true },
-            );
+            this.publishTrustedDelta(sessionId, assistant.id, {
+              op: 'text.append',
+              partId: part.id,
+              text,
+            });
         } else if (!sameJsonValue(old, part))
-          this.publish(
-            sessionId,
-            {
-              type: 'message.delta',
-              messageId: assistant.id,
-              delta: { op: 'part.replace', part },
-            },
-            { trusted: true },
-          );
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.replace', part });
       }
     if (state) {
       // Queue placeholders do not replace the current active assistant presentation.
@@ -3856,23 +3841,30 @@ export class DurableAgentHost implements AgentProtocol {
       state.waiters.delete(waiter);
     }
   }
-  private publish(sessionId: string, event: AgentEvent, options?: { trusted?: boolean }) {
+  private publish(sessionId: string, event: AgentEvent) {
     const listeners = this.listeners.get(sessionId);
     if (!listeners?.size) return;
-    let value: AgentEvent;
-    if (options?.trusted && event.type === 'message.delta') {
-      const { type, messageId, delta } = event;
-      value = {
-        type,
+    const value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
+    this.deliver(listeners, value, sessionId);
+  }
+  private publishTrustedDelta(sessionId: string, messageId: string, delta: TrustedMessageDelta) {
+    const listeners = this.listeners.get(sessionId);
+    if (!listeners?.size) return;
+    this.deliver(
+      listeners,
+      {
+        type: 'message.delta',
         messageId,
-        delta:
-          delta.op === 'text.append'
-            ? { op: delta.op, partId: delta.partId, text: delta.text }
-            : cloneJsonValue(delta),
-      };
-    } else {
-      value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
-    }
+        delta: delta.op === 'text.append' ? { ...delta } : cloneJsonValue(delta),
+      },
+      sessionId,
+    );
+  }
+  private deliver(
+    listeners: ReadonlySet<(event: AgentEvent) => void>,
+    value: AgentEvent,
+    sessionId: string,
+  ) {
     for (const listener of listeners)
       try {
         listener(value);

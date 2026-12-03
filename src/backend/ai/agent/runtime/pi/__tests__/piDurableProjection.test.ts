@@ -1689,6 +1689,50 @@ test('reuses committed projection across partial frames without retaining merged
   }
 });
 
+test('merges adjacent Anthropic text within each assistant message across partial frames', () => {
+  const committed: AssistantMessage = {
+    ...call('', 2_000),
+    api: 'anthropic-messages',
+    content: [
+      { type: 'text', text: 'Saved' },
+      { type: 'text', text: ' answer' },
+    ],
+  };
+  const partial: AssistantMessage = {
+    ...committed,
+    timestamp: 3_000,
+    content: [
+      { type: 'text', text: 'Live' },
+      { type: 'text', text: ' answer' },
+      { type: 'thinking', thinking: '' },
+      { type: 'text', text: 'Next phase' },
+    ],
+  };
+  const options = {
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+    entries: [{ id: 2, kind: 'pi.assistant', model: [committed] }] as unknown as EntryRecord[],
+    partial,
+    active: true,
+  };
+  const first = projectPiTurn(options);
+  expect(first.parts).toEqual([
+    { id: 'pi:2:block:0', type: 'text', text: 'Saved answer', state: 'done' },
+    { id: 'pi:live:1:block:0', type: 'text', text: 'Live answer', state: 'streaming' },
+    { id: 'pi:live:1:block:3', type: 'text', text: 'Next phase', state: 'streaming' },
+  ]);
+
+  partial.content.push({ type: 'text', text: ' continues' });
+  const latest = projectPiTurn(options);
+  expect(latest.parts.map((part) => (part.type === 'text' ? part.text : undefined))).toEqual([
+    'Saved answer',
+    'Live answer',
+    'Next phase continues',
+  ]);
+  expect(first.parts[2]).toHaveProperty('text', 'Next phase');
+});
+
 test('live reasoning carries no text while live and settled tool inputs remain complete', () => {
   const text = '思考'.repeat(20_000);
   const code = 'const data = [];'.repeat(10_000);

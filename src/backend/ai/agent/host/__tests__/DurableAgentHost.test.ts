@@ -4620,32 +4620,13 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         parse.mock.calls.filter(([event]) => (event as AgentEvent).type === 'message.delta'),
       ).toEqual([]);
 
-      const preview = { text: 'Streaming tool input', name: undefined, truncated: false };
-      state.host['publish'](
-        state.sessionId,
-        {
-          type: 'message.delta',
-          messageId: turn.assistantMessageId,
-          delta: { op: 'tool.input.preview', partId: 'tool', preview },
-        },
-        { trusted: true },
-      );
-      expect(preview.text).toBe('Streaming tool input');
-      const delivered = deltas.at(-1);
-      expect(delivered).toMatchObject({
-        preview: { text: 'Streaming tool input', truncated: false },
-      });
-      expect(delivered).not.toHaveProperty('preview.name');
-      expect(parse).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'message.delta' }));
-
       const untrusted: AgentEvent = {
         type: 'message.delta',
         messageId: turn.assistantMessageId,
         delta: { op: 'text.append', partId: '', text: 'invalid' },
       };
       expect(() => state.host['publish'](state.sessionId, untrusted)).toThrow();
-      state.host['publish'](state.sessionId, { type: 'runtime.recovered' }, { trusted: true });
-      expect(parse).toHaveBeenLastCalledWith({ type: 'runtime.recovered' });
+      expect(parse).toHaveBeenLastCalledWith(untrusted);
     } finally {
       parse.mockRestore();
       observation.unsubscribe();

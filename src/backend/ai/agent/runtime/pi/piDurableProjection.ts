@@ -340,8 +340,8 @@ const committedResults = new WeakMap<
 >();
 const committedMcpOutputs = new WeakMap<EntryRecord, z.infer<typeof OutputSchema>>();
 
-function prepareAssistant(message: AssistantMessage, streaming: boolean) {
-  const measured = streaming ? undefined : piDurableUsage(message.usage);
+function prepareAssistant(message: AssistantMessage) {
+  const measured = piDurableUsage(message.usage);
   const terminalError = readPiTerminalError(message);
   const web = readPiWebResult(message);
   const blocks: (
@@ -373,14 +373,14 @@ function prepareAssistant(message: AssistantMessage, streaming: boolean) {
     terminalError,
     web,
     measured,
-    billed: measured && responseUsage(message, measured),
+    billed: responseUsage(message, measured),
   };
 }
 
 function committedAssistant(message: AssistantMessage) {
   let prepared = committedAssistants.get(message);
   if (!prepared) {
-    prepared = prepareAssistant(message, false);
+    prepared = prepareAssistant(message);
     committedAssistants.set(message, prepared);
   }
   return prepared;
@@ -474,18 +474,102 @@ export function projectPiTurn(options: {
   let endedAt: number | undefined;
   const toolTimes: NonNullable<RuntimeDurableTurn['timing']>['tools'][number][] = [];
 
+  function appendThinking(id: string, text: string, hasText: boolean, state: 'streaming' | 'done') {
+    const statusOnly = options.active && !options.fullReasoning;
+    const previous = parts.at(-1);
+    // Adjacent summaries remain one phase, including across provider retries.
+    // Keep a growing phase visible even before its first readable summary arrives.
+    if (previous?.type === 'reasoning') {
+      if (statusOnly) previous.hasText = previous.hasText || hasText;
+      else if (hasText) previous.text = `${previous.text}\n\n${text}`;
+      previous.state = state;
+    } else if (hasText || state === 'streaming') {
+      parts.push({
+        id,
+        type: 'reasoning',
+        text: statusOnly ? '' : text,
+        ...(statusOnly ? { hasText } : {}),
+        state,
+      });
+    }
+  }
+
+  function appendToolCall(id: string, call: ToolCall, streaming: boolean) {
+    const binding = stored.tools.find(
+      (tool) =>
+        tool.providerName ===
+        (call.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : call.name),
+    );
+    const target =
+      call.name === 'tool_call' && typeof call.arguments.name === 'string'
+        ? stored.tools.find(
+            (tool) => tool.ref.source === 'mcp' && tool.providerName === call.arguments.name,
+          )
+        : binding;
+    const args =
+      target && call.name === 'tool_call' ? (call.arguments.params ?? null) : call.arguments;
+    // A growing file body streams as a bounded preview instead of its full partial input.
+    const inputPreview =
+      streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
+    const approvalId = !streaming && options.active ? options.approvalIds?.get(call.id) : undefined;
+    const part: ToolPart = {
+      id,
+      type: 'tool',
+      toolCallId: call.id,
+      toolRef: target?.ref ?? { source: 'meta', name: call.name },
+      // Code Mode keeps its own name so the transcript tells it from stored run_js results.
+      providerName:
+        call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? call.name),
+      displayName: target?.displayName ?? call.name,
+      state: streaming
+        ? 'input-streaming'
+        : approvalId
+          ? 'awaiting-approval'
+          : (options.toolStates?.get(call.id) ?? 'input-available'),
+      ...(approvalId ? { approvalId } : {}),
+      ...(inputPreview
+        ? { inputPreview }
+        : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
+    };
+    parts.push(part);
+    toolsByCall.set(call.id, part);
+    if (options.active && options.nestedTools) {
+      const calls: RuntimeToolProgress['calls'] = [...options.nestedTools].flatMap(
+        ([callId, nested]) => {
+          if (nested.parentCallId !== call.id) return [];
+          const tool = stored.tools.find((item) => item.providerName === nested.name);
+          return [
+            {
+              id: callId,
+              name: nested.name,
+              // The client translates built-in names; an MCP alias needs its display name.
+              ...(tool?.ref.source === 'mcp' ? { title: tool.displayName } : {}),
+              args: nested.args,
+              status: nested.status,
+            },
+          ];
+        },
+      );
+      if (calls.length) part.progress = { calls };
+    }
+    if (part.state === 'interrupted')
+      part.output = createInterruptedToolResult('The tool ended without a confirmed result.');
+  }
+
   function assistant(message: AssistantMessage, prefix: string, streaming: boolean) {
     updatedAt = Math.max(updatedAt, message.timestamp);
     // A response's timestamp is its request start; its duration ends it.
     startedAt = Math.min(startedAt ?? message.timestamp, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp + (message.durationMs ?? 0));
-    const { blocks, terminalError, web, measured, billed } = streaming
-      ? prepareAssistant(message, true)
-      : committedAssistant(message);
-    if (measured && (measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
-    if (billed)
+    const prepared = streaming ? undefined : committedAssistant(message);
+    const terminalError = prepared ? prepared.terminalError : readPiTerminalError(message);
+    const web = prepared ? prepared.web : readPiWebResult(message);
+    if (prepared) {
+      const { measured, billed } = prepared;
+      if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])
         usage[key] = (usage[key] ?? 0) + (billed[key] ?? 0);
+    }
     // A later provider attempt owns the final outcome, including recovery after an error.
     error = terminalError ?? null;
     if (terminalError) {
@@ -499,95 +583,42 @@ export function projectPiTurn(options: {
       // the failure shown by the Host, including explicit-user-retry eligibility.
       error = (imageTool?.type === 'tool' ? imageTool.error : undefined) ?? terminalError;
     }
-    for (const block of blocks) {
-      const id = `${prefix}:block:${block.index}`;
-      if (block.type === 'text') {
-        parts.push({ id, type: 'text', text: block.text, state: streaming ? 'streaming' : 'done' });
-        continue;
-      }
-      if (block.type === 'thinking') {
-        const statusOnly = options.active && !options.fullReasoning;
-        const state =
-          streaming && block.index === message.content.length - 1 ? 'streaming' : 'done';
-        const previous = parts.at(-1);
-        // Adjacent summaries remain one phase, including across provider retries.
-        // Keep a growing phase visible even before its first readable summary arrives.
-        if (previous?.type === 'reasoning') {
-          if (statusOnly) previous.hasText = previous.hasText || block.hasText;
-          else if (block.hasText) previous.text = `${previous.text}\n\n${block.text}`;
-          previous.state = state;
-        } else if (block.hasText || state === 'streaming') {
-          parts.push({
-            id,
-            type: 'reasoning',
-            text: statusOnly ? '' : block.text,
-            ...(statusOnly ? { hasText: block.hasText } : {}),
-            state,
-          });
+    if (prepared) {
+      for (const block of prepared.blocks) {
+        const id = `${prefix}:block:${block.index}`;
+        if (block.type === 'text') {
+          parts.push({ id, type: 'text', text: block.text, state: 'done' });
+        } else if (block.type === 'thinking') {
+          appendThinking(id, block.text, block.hasText, 'done');
+        } else {
+          appendToolCall(id, block.call, false);
         }
-        continue;
       }
-      const call = block.call;
-      const binding = stored.tools.find(
-        (tool) =>
-          tool.providerName ===
-          (call.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : call.name),
-      );
-      const target =
-        call.name === 'tool_call' && typeof call.arguments.name === 'string'
-          ? stored.tools.find(
-              (tool) => tool.ref.source === 'mcp' && tool.providerName === call.arguments.name,
-            )
-          : binding;
-      const args =
-        target && call.name === 'tool_call' ? (call.arguments.params ?? null) : call.arguments;
-      // A growing file body streams as a bounded preview instead of its full partial input.
-      const inputPreview =
-        streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
-      const approvalId =
-        !streaming && options.active ? options.approvalIds?.get(call.id) : undefined;
-      const part: ToolPart = {
-        id,
-        type: 'tool',
-        toolCallId: call.id,
-        toolRef: target?.ref ?? { source: 'meta', name: call.name },
-        // Code Mode keeps its own name so the transcript tells it from stored run_js results.
-        providerName:
-          call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? call.name),
-        displayName: target?.displayName ?? call.name,
-        state: streaming
-          ? 'input-streaming'
-          : approvalId
-            ? 'awaiting-approval'
-            : (options.toolStates?.get(call.id) ?? 'input-available'),
-        ...(approvalId ? { approvalId } : {}),
-        ...(inputPreview
-          ? { inputPreview }
-          : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
-      };
-      parts.push(part);
-      toolsByCall.set(call.id, part);
-      if (options.active && options.nestedTools) {
-        const calls: RuntimeToolProgress['calls'] = [...options.nestedTools].flatMap(
-          ([callId, nested]) => {
-            if (nested.parentCallId !== call.id) return [];
-            const tool = stored.tools.find((item) => item.providerName === nested.name);
-            return [
-              {
-                id: callId,
-                name: nested.name,
-                // The client translates built-in names; an MCP alias needs its display name.
-                ...(tool?.ref.source === 'mcp' ? { title: tool.displayName } : {}),
-                args: nested.args,
-                status: nested.status,
-              },
-            ];
-          },
-        );
-        if (calls.length) part.progress = { calls };
-      }
-      if (part.state === 'interrupted')
-        part.output = createInterruptedToolResult('The tool ended without a confirmed result.');
+    } else {
+      // Anthropic splits one answer at every citation; the fragments are a single paragraph flow.
+      const mergeText = message.api === 'anthropic-messages';
+      let answer: Extract<RuntimeOutputPart, { text: string }> | undefined;
+      message.content.forEach((block, index) => {
+        if (index === web?.replayIndex) return;
+        const id = `${prefix}:block:${index}`;
+        if (block.type === 'text') {
+          const text = web?.texts.find((item) => item.contentIndex === index)?.text ?? block.text;
+          if (answer) answer.text += text;
+          else {
+            const part = { id, type: 'text', text, state: 'streaming' } as const;
+            parts.push(part);
+            if (mergeText) answer = part;
+          }
+          return;
+        }
+        answer = undefined;
+        if (block.type === 'thinking') {
+          const state = index === message.content.length - 1 ? 'streaming' : 'done';
+          appendThinking(id, block.thinking, Boolean(block.thinking.trim()), state);
+        } else {
+          appendToolCall(id, block, true);
+        }
+      });
     }
     if (!web) return;
     for (const source of web.sources)
