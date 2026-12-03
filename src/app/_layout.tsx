@@ -239,6 +239,7 @@ function RootStack() {
         })}
       />
       <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/private-callback/[state]" options={{ headerShown: false }} />
       <Stack.Screen name="home" options={{ headerShown: false }} />
       <Stack.Screen
         name="search"
