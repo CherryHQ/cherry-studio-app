@@ -4032,3 +4032,652 @@ diff --git a/ios/input/ENRMWordsUtils.mm b/ios/input/ENRMWordsUtils.mm
    if (right < textLength) {
      NSRange searchRange = NSMakeRange(right, textLength - right);
      NSRange whitespaceHit = [text rangeOfCharacterFromSet:whitespace options:0 range:searchRange];
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+index 7bb48f44c..19f1c70ba 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+@@ -26,6 +26,7 @@ import com.swmansion.enriched.markdown.spans.MarginBottomSpan
+ import com.swmansion.enriched.markdown.spans.MathMeasureRequest
+ import com.swmansion.enriched.markdown.spans.MathMetrics
+ import com.swmansion.enriched.markdown.spans.MathRenderMode
++import com.swmansion.enriched.markdown.styles.MathStyle
+ import com.swmansion.enriched.markdown.styles.StyleConfig
+ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
+ import com.swmansion.enriched.markdown.utils.common.CodeBlockStreamingMode
+@@ -505,29 +506,7 @@ object MeasurementStore {
+       val segments = splitASTIntoSegments(ast)
+       val renderedSegments = MarkdownSegmentRenderer.render(segments, style, context, null, null)
+ 
+-      val mathHeightByIndex = HashMap<Int, Float>()
+-      val mathSegmentIndices = mutableListOf<Int>()
+-      val mathRequests = mutableListOf<MathMeasureRequest>()
+-      for ((i, segment) in renderedSegments.withIndex()) {
+-        if (segment is RenderedSegment.Math) {
+-          mathSegmentIndices.add(i)
+-          mathRequests.add(
+-            MathMeasureRequest(
+-              fontSize = style.mathStyle.fontSize,
+-              latex = segment.latex,
+-              mode = MathRenderMode.Display,
+-            ),
+-          )
+-        }
+-      }
+-      if (mathRequests.isNotEmpty()) {
+-        val mathResults = measureMathOnMainThread(context, mathRequests)
+-        for (i in mathSegmentIndices.indices) {
+-          val metrics = mathResults[i]
+-          mathHeightByIndex[mathSegmentIndices[i]] =
+-            ceil(metrics.ascent + metrics.descent).toInt() + (style.mathStyle.padding * 2)
+-        }
+-      }
++      val mathHeightByIndex = measureMathSegmentHeights(context, renderedSegments, style.mathStyle)
+ 
+       val widthPx = ceil(width).toInt().coerceAtLeast(1)
+       val lastIndex = renderedSegments.lastIndex
+@@ -856,6 +835,37 @@ object MeasurementStore {
+     return size to layout
+   }
+ 
++  internal fun measureMathSegmentHeights(
++    context: Context,
++    renderedSegments: List<RenderedSegment>,
++    mathStyle: MathStyle,
++  ): Map<Int, Float> {
++    val mathSegmentIndices = mutableListOf<Int>()
++    val mathRequests = mutableListOf<MathMeasureRequest>()
++    for ((i, segment) in renderedSegments.withIndex()) {
++      if (segment is RenderedSegment.Math) {
++        mathSegmentIndices.add(i)
++        mathRequests.add(
++          MathMeasureRequest(
++            fontSize = mathStyle.fontSize,
++            latex = segment.latex,
++            mode = MathRenderMode.Display,
++          ),
++        )
++      }
++    }
++    if (mathRequests.isEmpty()) return emptyMap()
++
++    val mathResults = measureMathOnMainThread(context, mathRequests)
++    val mathHeightByIndex = HashMap<Int, Float>()
++    for (i in mathSegmentIndices.indices) {
++      val metrics = mathResults[i]
++      mathHeightByIndex[mathSegmentIndices[i]] =
++        ceil(metrics.ascent + metrics.descent).toInt() + (mathStyle.padding * 2)
++    }
++    return mathHeightByIndex
++  }
++
+   private fun measureMathOnMainThread(
+     context: Context,
+     requests: List<MathMeasureRequest>,
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
+index 8027e6054..89c0c3bda 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
+@@ -14,6 +14,7 @@ import androidx.core.graphics.withSave
+ import com.facebook.react.common.ReactConstants
+ import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
+ import com.swmansion.enriched.markdown.EnrichedMarkdownInternalText
++import com.swmansion.enriched.markdown.MeasurementStore
+ import com.swmansion.enriched.markdown.parser.MarkdownASTNode
+ import com.swmansion.enriched.markdown.styles.BlockquoteStyle
+ import com.swmansion.enriched.markdown.styles.StyleConfig
+@@ -344,8 +345,8 @@ class BlockquoteContainerView(
+      * View-free height of a blockquote node at the given outer content width.
+      * The children are summed at the reduced inner width (outer minus horizontal
+      * inset) and the vertical inset is added; nested quotes recurse through this
+-     * same function via SegmentHeightMeasurer. Math child heights use the shared
+-     * estimate to avoid a main-thread measure from the layout pass.
++     * same function via SegmentHeightMeasurer. Display math uses the same
++     * measurement as at the document root.
+      *
+      * Potential win: this runs splitASTIntoSegments + render for measurement, and
+      * applyBlockquoteNode runs them again for display, so each nesting level renders
+@@ -375,6 +376,8 @@ class BlockquoteContainerView(
+       val segments = splitASTIntoSegments(node)
+       val rendered = MarkdownSegmentRenderer.render(segments, config, context, null, null, style)
+ 
++      val mathHeightByIndex = MeasurementStore.measureMathSegmentHeights(context, rendered, config.mathStyle)
++
+       val fontSize = style.fontSize
+       val breakStrategy = BreakStrategyUtils.resolveBreakStrategy(null)
+ 
+@@ -387,15 +390,10 @@ class BlockquoteContainerView(
+           fontSizePx = fontSize,
+           breakStrategy = breakStrategy,
+           allowTrailingMargin = false,
+-          mathHeightForIndex = { estimateMathHeight(config) },
++          mathHeightForIndex = { index -> mathHeightByIndex[index] ?: 0f },
+         )
+ 
+       return childrenHeight + verticalInset * 2f + headerReserved
+     }
+-
+-    private fun estimateMathHeight(config: StyleConfig): Float {
+-      val estimatedHeight = config.mathStyle.fontSize * 1.4f
+-      return estimatedHeight + config.mathStyle.padding * 2
+-    }
+   }
+ }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
+index c203527cc..0a8ffcc18 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
+@@ -1,6 +1,8 @@
+ package com.swmansion.enriched.markdown.segments
+ 
+ import com.swmansion.enriched.markdown.parser.MarkdownASTNode
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode.NodeType
++import com.swmansion.enriched.markdown.parser.isTopLevelBlock
+ 
+ sealed interface MarkdownSegment {
+   data class Text(
+@@ -32,54 +34,253 @@ sealed interface MarkdownSegment {
+ fun splitASTIntoSegments(root: MarkdownASTNode): List<MarkdownSegment> {
+   val segments = mutableListOf<MarkdownSegment>()
+   val currentTextNodes = mutableListOf<MarkdownASTNode>()
++  var hasTaskBefore = false
+ 
+   fun flushTextNodes() {
+     if (currentTextNodes.isNotEmpty()) {
+       segments.add(MarkdownSegment.Text(currentTextNodes.toList()))
+       currentTextNodes.clear()
+     }
++    hasTaskBefore = false
+   }
+ 
+-  for (child in root.children) {
++  fun appendParts(parts: List<MarkdownSegment>) {
++    for (part in parts) {
++      if (part is MarkdownSegment.Text) {
++        currentTextNodes.addAll(part.nodes)
++        if (part.nodes.any(::containsTaskItem)) hasTaskBefore = true
++      } else {
++        flushTextNodes()
++        segments.add(part)
++      }
++    }
++  }
++
++  for ((index, child) in root.children.withIndex()) {
+     when (child.type) {
+-      MarkdownASTNode.NodeType.Table -> {
++      NodeType.Table -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Table(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.LatexMathDisplay -> {
++      NodeType.LatexMathDisplay -> {
+         flushTextNodes()
+-        val latex =
+-          if (child.children.isNotEmpty()) {
+-            child.children.first().content
+-          } else {
+-            child.content
+-          }
+-        segments.add(MarkdownSegment.Math(latex, child))
++        segments.add(mathSegment(child))
++      }
++
++      NodeType.Paragraph -> {
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfterInRun(root.children, index)
++        val parts = if (preserveTaskOrder) null else splitMathChildren(child)
++        if (parts == null) {
++          currentTextNodes.add(child)
++          if (containsTaskItem(child)) hasTaskBefore = true
++        } else {
++          appendParts(parts)
++        }
+       }
+ 
+-      MarkdownASTNode.NodeType.CodeBlock -> {
++      NodeType.OrderedList,
++      NodeType.UnorderedList,
++      -> {
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfterInRun(root.children, index)
++        val parts = if (preserveTaskOrder) null else splitList(child)
++        if (parts == null) {
++          currentTextNodes.add(child)
++          if (containsTaskItem(child)) hasTaskBefore = true
++        } else {
++          appendParts(parts)
++        }
++      }
++
++      NodeType.CodeBlock -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.CodeBlock(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.Blockquote,
+-      MarkdownASTNode.NodeType.Admonition,
++      NodeType.Blockquote,
++      NodeType.Admonition,
+       -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Blockquote(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.Video -> {
++      NodeType.Video -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Video(child))
+       }
+ 
+       else -> {
+         currentTextNodes.add(child)
++        if (containsTaskItem(child)) hasTaskBefore = true
+       }
+     }
+   }
+   flushTextNodes()
+   return segments
+ }
++
++private fun containsTaskItem(node: MarkdownASTNode): Boolean =
++  (node.type == NodeType.ListItem && node.getAttribute("isTask") == "true") ||
++    node.children.any(::containsTaskItem)
++
++private fun MarkdownASTNode.isUpstreamBlockSegment(): Boolean =
++  type == NodeType.Table ||
++    type == NodeType.LatexMathDisplay ||
++    type == NodeType.CodeBlock ||
++    type == NodeType.Blockquote ||
++    type == NodeType.Admonition ||
++    type == NodeType.Video
++
++private fun hasTaskAfterInRun(
++  children: List<MarkdownASTNode>,
++  fromIndex: Int,
++): Boolean {
++  for (next in fromIndex + 1 until children.size) {
++    val sibling = children[next]
++    if (sibling.isUpstreamBlockSegment()) return false
++    if (containsTaskItem(sibling)) return true
++  }
++  return false
++}
++
++private fun mathSegment(node: MarkdownASTNode): MarkdownSegment.Math {
++  val latex = node.content.ifEmpty {
++    node.children.joinToString("") { child ->
++      when (child.type) {
++        NodeType.SoftBreak, NodeType.LineBreak -> " "
++        else -> child.content
++      }
++    }
++  }
++  return MarkdownSegment.Math(latex, node)
++}
++
++private fun isSeparator(node: MarkdownASTNode): Boolean =
++  when (node.type) {
++    NodeType.SoftBreak, NodeType.LineBreak -> true
++    NodeType.Text -> node.content.all { it == ' ' || it == '\t' || it == '\n' || it == '\r' }
++    else -> false
++  }
++
++private fun MarkdownASTNode.isTightParagraph(): Boolean =
++  type == NodeType.Paragraph && getAttribute("tight") == "true"
++
++private fun isMathBoundary(node: MarkdownASTNode?, inListItem: Boolean, beforeMath: Boolean): Boolean {
++  if (node == null || isSeparator(node)) return true
++  if (!inListItem) return false
++  if (!node.isTightParagraph()) return node.type.isTopLevelBlock()
++  val edge = if (beforeMath) node.children.lastOrNull() else node.children.firstOrNull()
++  return edge == null || isSeparator(edge)
++}
++
++private fun trimTightParagraph(node: MarkdownASTNode, beforeMath: Boolean): MarkdownASTNode? {
++  if (!node.isTightParagraph()) return node
++  val content = if (beforeMath) node.children.dropLastWhile(::isSeparator) else node.children.dropWhile(::isSeparator)
++  return if (content.isEmpty()) null else node.copy(children = content)
++}
++
++private fun splitMathChildren(node: MarkdownASTNode): List<MarkdownSegment>? {
++  val children = node.children
++  val inListItem = node.type == NodeType.ListItem
++  val mathIndices = children.indices.filter { index ->
++    children[index].type == NodeType.LatexMathDisplay &&
++      (isMathBoundary(children.getOrNull(index - 1), inListItem, beforeMath = true) ||
++        isMathBoundary(children.getOrNull(index + 1), inListItem, beforeMath = false))
++  }
++  if (mathIndices.isEmpty()) return null
++
++  val parts = mutableListOf<MarkdownSegment>()
++  var start = 0
++
++  fun appendText(end: Int) {
++    val trimmed = children.subList(start, end).mapIndexedNotNull { offset, child ->
++      val index = start + offset
++      var text: MarkdownASTNode? = child
++      if (inListItem && start > 0 && index == start) text = trimTightParagraph(child, beforeMath = false)
++      if (inListItem && end < children.size && index == end - 1 && text != null) {
++        text = trimTightParagraph(text, beforeMath = true)
++      }
++      text
++    }
++    val withoutLeadingSeparators = if (start > 0) trimmed.dropWhile(::isSeparator) else trimmed
++    val nodes = if (end < children.size) withoutLeadingSeparators.dropLastWhile(::isSeparator) else withoutLeadingSeparators
++    if (nodes.isNotEmpty()) {
++      parts.add(MarkdownSegment.Text(if (inListItem) nodes else listOf(node.copy(children = nodes))))
++    }
++  }
++
++  for (index in mathIndices) {
++    appendText(index)
++    parts.add(mathSegment(children[index]))
++    start = index + 1
++  }
++  appendText(children.size)
++  return parts
++}
++
++private fun splitListItem(item: MarkdownASTNode): List<MarkdownSegment>? {
++  val directParts = splitMathChildren(item) ?: listOf(MarkdownSegment.Text(item.children))
++  val parts = directParts.flatMap { part ->
++    if (part is MarkdownSegment.Text) {
++      part.nodes.flatMap { child ->
++        val paragraphParts = if (child.type == NodeType.Paragraph) splitMathChildren(child) else null
++        paragraphParts ?: listOf(MarkdownSegment.Text(listOf(child)))
++      }
++    } else {
++      listOf(part)
++    }
++  }
++  val firstMath = parts.indexOfFirst { it is MarkdownSegment.Math }
++  if (firstMath < 0) return null
++  if (parts.drop(firstMath + 1).any { it is MarkdownSegment.Text && it.nodes.any { node -> node.type != NodeType.Paragraph } }) {
++    return null
++  }
++  return parts
++}
++
++private fun splitList(list: MarkdownASTNode): List<MarkdownSegment>? {
++  if (containsTaskItem(list)) return null
++
++  val parts = mutableListOf<MarkdownSegment>()
++  val items = mutableListOf<MarkdownASTNode>()
++  val baseStart = list.getAttribute("start")?.toIntOrNull()?.coerceAtLeast(0) ?: 1
++  var startIndex = 0
++
++  fun flushItems() {
++    if (items.isEmpty()) return
++    val attributes =
++      if (list.type == NodeType.OrderedList && startIndex > 0) {
++        list.attributes + ("start" to (baseStart + startIndex).toString())
++      } else {
++        list.attributes
++      }
++    parts.add(MarkdownSegment.Text(listOf(list.copy(attributes = attributes, children = items.toList()))))
++    items.clear()
++  }
++
++  for ((index, item) in list.children.withIndex()) {
++    val itemParts = if (item.type == NodeType.ListItem) splitListItem(item) else null
++    if (itemParts == null) {
++      items.add(item)
++      continue
++    }
++
++    val beforeMath = itemParts.takeWhile { it is MarkdownSegment.Text }
++    val leadingNodes = beforeMath.flatMap { (it as MarkdownSegment.Text).nodes }
++    val markerNodes = leadingNodes.ifEmpty {
++      // A zero-width space keeps the existing list renderer's marker visible.
++      listOf(MarkdownASTNode(
++        NodeType.Paragraph,
++        attributes = mapOf("tight" to "true"),
++        children = listOf(MarkdownASTNode(NodeType.Text, content = "\u200B")),
++      ))
++    }
++    items.add(item.copy(children = markerNodes))
++    flushItems()
++    parts.addAll(itemParts.drop(beforeMath.size))
++    startIndex = index + 1
++  }
++  if (parts.isEmpty()) return null
++  flushItems()
++  return parts
++}
+diff --git a/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt
+new file mode 100644
+index 000000000..f10b5410f
+--- /dev/null
++++ b/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt
+@@ -0,0 +1,232 @@
++package com.swmansion.enriched.markdown.segments
++
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode.NodeType
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertSame
++import org.junit.Test
++
++class MarkdownSegmentMathPromotionTest {
++  @Test
++  fun rootDisplayMathUsesNodeContentOrAllChildren() {
++    val explicit = MarkdownASTNode(NodeType.LatexMathDisplay, content = "x", children = listOf(text("unused")))
++    val joined = node(NodeType.LatexMathDisplay, text("a"), softBreak, text("+"), lineBreak, text("b"))
++    assertEquals(listOf(math("x", explicit), math("a + b", joined)), split(explicit, joined))
++  }
++
++  @Test
++  fun tightListDistinguishesInlineTextFromLineBoundaries() {
++    val inline = ordered(1, item(tight(text("a ")), x, tight(text(" b"))))
++    assertUnsplit(inline)
++
++    val isolated = ordered(1, item(tight(text("a"), softBreak, text(" \t")), x, tight(lineBreak, softBreak, text("b"))))
++    assertEquals(
++      listOf(prose(ordered(1, item(tight(text("a"))))), math("x", x), prose(tight(text("b")))),
++      split(isolated),
++    )
++  }
++
++  @Test
++  fun tightItemFinalMathPromotesWithOrWithoutABreak() {
++    for ((before, expected) in listOf(
++      tight(text("a"), softBreak) to tight(text("a")),
++      tight(text("a ")) to tight(text("a ")),
++    )) {
++      assertEquals(
++        listOf(prose(ordered(1, item(expected))), math("x", x)),
++        split(ordered(1, item(before, x))),
++      )
++    }
++  }
++
++  @Test
++  fun looseItemsPromoteAndOrderedFragmentsCountOriginalItems() {
++    val lead = paragraph(text("a"))
++    val next = item(paragraph(text("next")))
++    for (start in listOf(0, 7)) {
++      assertEquals(
++        listOf(prose(ordered(start, item(lead))), math("x", x), prose(ordered(start + 1, next))),
++        split(ordered(start, item(lead, paragraph(x)), next)),
++      )
++    }
++    val unordered = node(NodeType.UnorderedList, item(lead, paragraph(x)), next)
++      .copy(attributes = mapOf("fixture" to "retained"))
++    assertEquals(
++      listOf(
++        prose(unordered.copy(children = listOf(item(lead)))),
++        math("x", x),
++        prose(unordered.copy(children = listOf(next))),
++      ),
++      split(unordered),
++    )
++    val tightLead = tight(text("a"))
++    assertEquals(
++      listOf(prose(ordered(1, item(tightLead))), math("x", x), math("y", y), prose(ordered(2, next))),
++      split(ordered(1, item(tight(text("a"), softBreak), x, softBreak, y), next)),
++    )
++  }
++
++  @Test
++  fun formulaOnlyItemsRetainExactlyOneMarker() {
++    val first = item(tight(text("第一项")))
++    val next = item(tight(text("结论")))
++    val formulaItem = item(x).copy(attributes = mapOf("fixture" to "retained"))
++    assertEquals(
++      listOf(
++        prose(ordered(7, marker.copy(attributes = formulaItem.attributes))),
++        math("x", x),
++        prose(ordered(8, next)),
++      ),
++      split(ordered(7, formulaItem, next)),
++    )
++    assertEquals(
++      listOf(prose(ordered(1, first, marker)), math("y", y), prose(ordered(3, next))),
++      split(ordered(1, first, item(y), next)),
++    )
++    val bullet = prose(node(NodeType.UnorderedList, marker))
++    assertEquals(
++      listOf(bullet, math("x", x), bullet, math("y", y)),
++      split(node(NodeType.UnorderedList, item(x), item(y))),
++    )
++  }
++
++  @Test
++  fun itemInitialMathLeavesContinuationOutsideTheList() {
++    val continuation = tight(text("续行"))
++    assertEquals(
++      listOf(prose(ordered(7, marker)), math("x", x), prose(continuation)),
++      split(ordered(7, item(tight(softBreak), x, tight(softBreak, text("续行"))))),
++    )
++    val next = item(tight(text("结论")))
++    assertEquals(
++      listOf(prose(ordered(7, marker)), math("x", x), prose(continuation, ordered(8, next))),
++      split(ordered(7, item(x, tight(softBreak, text("续行"))), next)),
++    )
++  }
++
++  @Test
++  fun blockquotesAndAdmonitionsPromoteTheirOwnParagraphsAndLists() {
++    for (container in listOf(NodeType.Blockquote, NodeType.Admonition)) {
++      val only = node(container, paragraph(x))
++      assertEquals(listOf(MarkdownSegment.Blockquote(only)), split(only))
++      assertEquals(listOf(math("x", x)), splitASTIntoSegments(only))
++
++      val lead = text("导语")
++      val end = text("结语")
++      assertEquals(
++        listOf(prose(paragraph(lead)), math("x", x), prose(paragraph(end))),
++        splitASTIntoSegments(node(container, paragraph(lead, softBreak, x, lineBreak, text(" "), end))),
++      )
++      val inline = paragraph(text("a "), x, text(" b"))
++      assertEquals(listOf(prose(inline)), splitASTIntoSegments(node(container, inline)))
++      assertEquals(
++        listOf(prose(ordered(1, item(tight(text("a"))))), math("x", x)),
++        splitASTIntoSegments(node(container, ordered(1, item(tight(text("a"), softBreak), x)))),
++      )
++    }
++  }
++
++  @Test
++  fun inlineMathTasksAndNestedListsKeepTheirStructure() {
++    val inline = paragraph(node(NodeType.LatexMathInline, text("x")))
++    assertUnsplit(inline)
++
++    val task = item(tight(text("task"))).copy(attributes = mapOf("isTask" to "true"))
++    assertUnsplit(ordered(1, item(x), task))
++
++    val nested = node(NodeType.UnorderedList, item(y))
++    assertUnsplit(ordered(1, item(nested)))
++    val protectedItem = item(tight(text("a"), softBreak), x, nested)
++    val input = ordered(7, protectedItem, item(y))
++    assertUnsplit(ordered(7, protectedItem))
++    assertEquals(
++      listOf(prose(ordered(7, protectedItem, marker)), math("y", y)),
++      split(input),
++    )
++    val promotable = ordered(7, item(tight(text("a"), softBreak), x))
++    split(promotable)
++    assertEquals(ordered(7, item(tight(text("a"), softBreak), x)), promotable)
++    assertEquals(ordered(7, protectedItem, item(y)), input)
++  }
++
++  @Test
++  fun skipsPromotionWhenSplittingWouldResetLaterTaskIndices() {
++    val taskA = item(tight(text("A"))).copy(attributes = mapOf("isTask" to "true"))
++    val taskB = item(tight(text("B"))).copy(attributes = mapOf("isTask" to "true"))
++    val firstTaskList = node(NodeType.UnorderedList, taskA)
++    val lastTaskList = node(NodeType.UnorderedList, taskB)
++    val formulaList = ordered(1, item(x))
++    val nextFormulaList = ordered(2, item(y))
++    val formulaParagraph = paragraph(x)
++    val formulaMarker = ordered(1, marker)
++
++    assertEquals(listOf(prose(firstTaskList, formulaList, lastTaskList)), split(firstTaskList, formulaList, lastTaskList))
++    assertEquals(
++      listOf(prose(firstTaskList, formulaList, nextFormulaList, lastTaskList)),
++      split(firstTaskList, formulaList, nextFormulaList, lastTaskList),
++    )
++    assertEquals(
++      listOf(prose(firstTaskList, formulaParagraph, lastTaskList)),
++      split(firstTaskList, formulaParagraph, lastTaskList),
++    )
++    assertUnsplit(ordered(1, item(tight(text("a")), firstTaskList), item(x)))
++
++    assertEquals(listOf(prose(firstTaskList, formulaMarker), math("x", x)), split(firstTaskList, formulaList))
++    assertEquals(listOf(prose(formulaMarker), math("x", x), prose(lastTaskList)), split(formulaList, lastTaskList))
++    val quote = node(NodeType.Blockquote, paragraph(text("quote")))
++    assertEquals(
++      listOf(prose(firstTaskList, formulaMarker), math("x", x), MarkdownSegment.Blockquote(quote), prose(lastTaskList)),
++      split(firstTaskList, formulaList, quote, lastTaskList),
++    )
++  }
++
++  @Test
++  fun preservesListItemWhenNonParagraphBlocksFollowMath() {
++    val code = MarkdownASTNode(NodeType.CodeBlock, content = "code")
++    val quote = node(NodeType.Blockquote, paragraph(text("quote")))
++    val next = item(paragraph(text("next")))
++    for (block in listOf(code, quote)) {
++      assertUnsplit(ordered(1, item(x, block), next))
++    }
++
++    val itemWithCode = item(x, code)
++    assertEquals(
++      listOf(prose(ordered(1, itemWithCode, marker)), math("y", y)),
++      split(ordered(1, itemWithCode, item(y))),
++    )
++    assertUnsplit(ordered(1, item(x, tight(softBreak, text("a ")), y, tight(text(" b")))))
++  }
++
++  private val softBreak = node(NodeType.SoftBreak)
++  private val lineBreak = node(NodeType.LineBreak)
++  private val x = node(NodeType.LatexMathDisplay, text("x"))
++  private val y = node(NodeType.LatexMathDisplay, text("y"))
++  private val marker = item(tight(text("\u200B")))
++
++  private fun node(type: NodeType, vararg children: MarkdownASTNode) =
++    MarkdownASTNode(type, children = children.toList())
++
++  private fun text(content: String) = MarkdownASTNode(NodeType.Text, content = content)
++
++  private fun paragraph(vararg children: MarkdownASTNode) = node(NodeType.Paragraph, *children)
++
++  private fun tight(vararg children: MarkdownASTNode) =
++    paragraph(*children).copy(attributes = mapOf("tight" to "true"))
++
++  private fun item(vararg children: MarkdownASTNode) = node(NodeType.ListItem, *children)
++
++  private fun ordered(start: Int, vararg items: MarkdownASTNode) =
++    node(NodeType.OrderedList, *items).copy(attributes = mapOf("start" to start.toString()))
++
++  private fun split(vararg children: MarkdownASTNode) =
++    splitASTIntoSegments(node(NodeType.Document, *children))
++
++  private fun prose(vararg nodes: MarkdownASTNode) = MarkdownSegment.Text(nodes.toList())
++
++  private fun math(latex: String, node: MarkdownASTNode) = MarkdownSegment.Math(latex, node)
++
++  private fun assertUnsplit(node: MarkdownASTNode) {
++    val segment = split(node).single() as MarkdownSegment.Text
++    assertSame(node, segment.nodes.single())
++  }
++}
