@@ -11,7 +11,10 @@ import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import { application } from '@/backend/core/application/Application';
 import { ApplicationHost, type HostProfile } from '@/backend/core/application/ApplicationHost';
-import { serviceList } from '@/backend/core/application/serviceRegistry';
+import {
+  serviceList,
+  supportsBoundRuntimeLanguageModel,
+} from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { createDataApiHandlers } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
@@ -54,6 +57,7 @@ import type { RegionService } from '@/backend/services/region';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import type { SshRuntime } from '@/backend/services/ssh';
+import { isSshNativeAvailable } from '@/backend/services/ssh/availability';
 import type { TrashRuntime } from '@/backend/services/trash';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackend } from '@/bootstrap/composition/createBackend';
@@ -271,6 +275,9 @@ export function createAppBootstrapRuntime(
     get ssh() {
       return getSsh();
     },
+    isSshAvailable: host.container.isOverridden('SshRuntime')
+      ? () => getSsh().isAvailable()
+      : isSshNativeAvailable,
     desktopConnectionManager,
     remoteAgent: host.container.get<RemoteAgentRuntime>('RemoteAgentRuntime'),
     get diagnostics() {
@@ -281,6 +288,12 @@ export function createAppBootstrapRuntime(
         'AgentRuntime',
       );
     },
+    supportsLanguageModel: host.container.isOverridden('AgentRuntime')
+      ? (provider, model) =>
+          host.container
+            .get<LanguageServingSupport & AgentRuntime & RuntimeTextGenerator>('AgentRuntime')
+            .supportsLanguageModel(provider, model)
+      : supportsBoundRuntimeLanguageModel,
     get screenAwake() {
       return host.container.get<ScreenAwakeRuntime>('ScreenAwakeRuntime');
     },

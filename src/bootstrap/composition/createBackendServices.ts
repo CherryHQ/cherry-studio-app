@@ -52,9 +52,13 @@ export function createBackendServices(infrastructure: BackendInfrastructure) {
       get ai() {
         return infrastructure.ai;
       },
-      // Module singletons, spread here only so the routing table reads one object.
-      devicePermissions,
-      fileContent,
+      // Module singletons, exposed through getters so unused modules stay unevaluated on cold start.
+      get devicePermissions() {
+        return devicePermissions;
+      },
+      get fileContent() {
+        return fileContent;
+      },
       get jobRuntime() {
         return infrastructure.jobRuntime;
       },

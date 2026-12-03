@@ -305,9 +305,12 @@ describe('createAppBootstrapRuntime', () => {
     const runtime = createRuntime();
     try {
       const agent = runtime.backend.agent;
+      const ssh = runtime.backend.ssh;
+      const cloud = runtime.backend.cloud;
       for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+      expect(cloud).toBeDefined();
 
-      expect(runtime.backend.ssh).toBe(mockSsh);
+      expect((ssh as unknown as typeof mockSsh).hasPendingStorageWork()).toBe(false);
       expect(get).toHaveBeenCalledWith('SshRuntime');
       expect(get).not.toHaveBeenCalledWith('MobileAgentHost');
       expect(agent.getSessionStatusIds()).toEqual(['session']);
@@ -679,6 +682,7 @@ describe('createAppBootstrapRuntime', () => {
       dbService: mockDb,
       desktopConnections: mockDesktopConnections,
       ssh: mockSsh,
+      isSshAvailable: expect.any(Function),
       remoteAgent: mockRemoteAgent,
       desktopConnectionManager: mockDesktopConnectionManager,
       diagnostics: mockDiagnostics,
@@ -686,6 +690,7 @@ describe('createAppBootstrapRuntime', () => {
       account: mockEnterpriseAccount,
       cloud: mockCloud,
       languageServing: mockAgentRuntime,
+      supportsLanguageModel: expect.any(Function),
       screenAwake: mockScreenAwake,
       providerAccounts: mockProviderAccounts,
       providerRegistryUpdater: mockProviderRegistryUpdater,

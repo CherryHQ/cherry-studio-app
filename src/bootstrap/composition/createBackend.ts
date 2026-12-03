@@ -160,10 +160,12 @@ export function createBackend(
     documentExport: DocumentExportRuntime;
     desktopConnections: DesktopConnectionRuntime;
     ssh: SshRuntime;
+    isSshAvailable?: () => boolean;
     desktopConnectionManager: DesktopConnectionManager;
     remoteAgent: RemoteAgentRuntime;
     diagnostics: Pick<DiagnosticsModule, 'uploadBundle' | 'getReportStatus'>;
     languageServing: LanguageServingSupport & AgentRuntime & RuntimeTextGenerator;
+    supportsLanguageModel?: LanguageServingSupport['supportsLanguageModel'];
     providerRegistryUpdater: Pick<ProviderRegistryUpdaterService, 'applyUpdate' | 'ensureReady'>;
     region: { getRegion(): Promise<NetworkRegion | null> };
     trash: Pick<TrashRuntime, 'trashFile'>;
@@ -172,7 +174,12 @@ export function createBackend(
   },
 ): BackendComposition {
   const { dbService } = infrastructure;
-  const deepseekImport = new DeepseekImportRuntime(dbService, services.preference);
+  let deepseekImportInstance: DeepseekImportRuntime | undefined;
+  const getDeepseekImport = () => {
+    deepseekImportInstance ??= new DeepseekImportRuntime(dbService, services.preference);
+    return deepseekImportInstance;
+  };
+  const deepseekImport = createLazyServicePort<Backend['deepseekImport']>(getDeepseekImport);
   const runtimeAccounts = createDeferredProviderAccountAdapter(
     () => infrastructure.languageServing.providerAccounts,
   );
@@ -188,9 +195,10 @@ export function createBackend(
   };
   // Capture this host's database; late work never resolves a replacement host.
   const exportFiles = new FileEntryService(dbService);
+  const lazyFileContent = createLazyServicePort(() => services.fileContent);
   infrastructure.remoteAgent.configure({
     connections: infrastructure.desktopConnectionManager,
-    files: services.fileContent,
+    files: lazyFileContent,
     background: infrastructure.remoteBackground,
     journal: new RemoteAgentCommandJournal(
       createLazyMmkv(profileScopedName('cherry-remote-agent-commands')),
@@ -210,136 +218,156 @@ export function createBackend(
   let desktopConnections: DesktopConnectionRuntime | undefined;
   let documentExport: DocumentExportRuntime | undefined;
   const { filterModelsSupportedBySystem, isModelSupportedBySystem } = createSystemModelSupport({
-    supportsLanguageModel: (provider, model) =>
-      infrastructure.languageServing.supportsLanguageModel(provider, model),
+    supportsLanguageModel:
+      infrastructure.supportsLanguageModel ??
+      ((provider, model) => infrastructure.languageServing.supportsLanguageModel(provider, model)),
   });
   const systemModelSupport: SystemModelSupportFilter = {
     filter: async (candidateModels) =>
       filterModelsSupportedBySystem(candidateModels, await services.provider.list()),
   };
-  const models = createModelsModule({
-    ai: {
-      listModels: async (input) => {
-        const provider = await services.provider.getByProviderId(input.providerId);
-        const models = await getLanguageServing().listAuthenticatedModels?.(
-          provider,
-          input.requestOptions.signal,
-        );
-        return models ?? services.ai.listModels(input);
+  let modelsInstance: Backend['models'] | undefined;
+  const getModels = () => {
+    modelsInstance ??= createModelsModule({
+      ai: {
+        listModels: async (input) => {
+          const provider = await services.provider.getByProviderId(input.providerId);
+          const listedModels = await getLanguageServing().listAuthenticatedModels?.(
+            provider,
+            input.requestOptions.signal,
+          );
+          return listedModels ?? services.ai.listModels(input);
+        },
       },
-    },
-    isOAuthSignedIn: async (provider) =>
-      infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
-      (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
-    checkChatModel: (model, options) =>
-      checkChatModel(getLanguageServing(), model, {
-        ...options,
-        onUsage: async (report, requestId) => {
+      isOAuthSignedIn: async (provider) =>
+        infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
+        (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
+      checkChatModel: (model, options) =>
+        checkChatModel(getLanguageServing(), model, {
+          ...options,
+          onUsage: async (report, requestId) => {
+            try {
+              await services.aiUsageRecord.recordInvocation({
+                completedAt: report.completedAt,
+                context: { ...report.context, messageRef: null, source: null },
+                modality: 'language',
+                requestId,
+                usage: report.usage,
+              });
+            } catch {
+              loggerService
+                .withContext('ModelsModule')
+                .warn('Failed to record chat model check usage');
+            }
+          },
+        }),
+      isSystemSupportedModel: isModelSupportedBySystem,
+      materializeRemoteModels,
+      models: {
+        get: (id) => services.model.getById(id),
+        list: (query) => services.model.list(query),
+        reconcile: async (providerId, input, provider) => {
+          const result = await services.model.reconcileProviderModels(
+            providerId,
+            input,
+            providerConfiguration(provider),
+          );
+          return { ...result, removedIds: result.removedIds as UniqueModelId[] };
+        },
+      },
+      providers: {
+        get: (id) => services.provider.getByProviderId(id),
+        keys: async (id) => (await services.provider.listApiKeys(id)).keys,
+        auth: (id) => services.provider.getAuthConfig(id),
+      },
+    });
+    return modelsInstance;
+  };
+  const models = createLazyServicePort<Backend['models']>(getModels);
+  let diagnosticsInstance: ReturnType<typeof createDiagnosticsModule> | undefined;
+  const getDiagnostics = () => {
+    diagnosticsInstance ??= createDiagnosticsModule({
+      get bundle() {
+        return infrastructure.diagnostics;
+      },
+      resolveConnection: resolveProviderConnection,
+      resolveServiceUrl: resolveProviderServiceUrl,
+      model: services.model,
+      provider: services.provider,
+      applicationData: (context, signal) => readDiagnosticDataState(dbService, context, signal),
+      runtimeStorage: async (signal) => {
+        const runtime = infrastructure.languageServing.conversations;
+        if (!runtime?.inspectStorage) throw new Error('Runtime storage inspection is unavailable');
+        return runtime.inspectStorage(signal);
+      },
+      language: () =>
+        resolveAppLanguage(
+          services.preference.readCached('app.language'),
+          getLocales().map((locale) => locale.languageTag),
+        ),
+      oauthSignedIn: async (provider) =>
+        infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
+        (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
+      plugins: async () => {
+        const { items } = await services.mcpServer.list({ isEnabled: true });
+        const selected = items.slice(0, 200);
+        const states = services.mcpRuntime.getCachedConnectionStates(selected);
+        const connections = selected.map((server) => ({ state: states[server.id] ?? 'disabled' }));
+        return {
+          enabledCount: items.length,
+          connectedCount: connections.filter((entry) => entry.state === 'connected').length,
+          truncated: selected.length < items.length,
+          connections,
+        };
+      },
+      agent: createDiagnosticAgent({
+        runtime: {
+          preflightModel: (model) => infrastructure.languageServing.preflightModel(model),
+          open: () => getLanguageServing().open(),
+        },
+        onUsage: async (report) => {
           try {
             await services.aiUsageRecord.recordInvocation({
-              completedAt: report.completedAt,
-              context: { ...report.context, messageRef: null, source: null },
+              ...report,
+              context: { ...report.context, source: null, messageRef: null },
               modality: 'language',
-              requestId,
-              usage: report.usage,
             });
           } catch {
             loggerService
-              .withContext('ModelsModule')
-              .warn('Failed to record chat model check usage');
+              .withContext('Diagnostics')
+              .warn('Failed to record diagnostic model usage');
           }
         },
       }),
-    isSystemSupportedModel: isModelSupportedBySystem,
-    materializeRemoteModels,
-    models: {
-      get: (id) => services.model.getById(id),
-      list: (query) => services.model.list(query),
-      reconcile: async (providerId, input, provider) => {
-        const result = await services.model.reconcileProviderModels(
-          providerId,
-          input,
-          providerConfiguration(provider),
-        );
-        return { ...result, removedIds: result.removedIds as UniqueModelId[] };
+    });
+    return diagnosticsInstance;
+  };
+  const diagnosticsPort = createLazyServicePort<Backend['diagnostics']>(
+    () => getDiagnostics().module,
+  );
+  let paintingsInstance: Backend['paintings'] | undefined;
+  const getPaintings = () => {
+    paintingsInstance ??= createPaintingsModule({
+      get scopes() {
+        return infrastructure.resourceScopes;
       },
-    },
-    providers: {
-      get: (id) => services.provider.getByProviderId(id),
-      keys: async (id) => (await services.provider.listApiKeys(id)).keys,
-      auth: (id) => services.provider.getAuthConfig(id),
-    },
-  });
-  const diagnostics = createDiagnosticsModule({
-    get bundle() {
-      return infrastructure.diagnostics;
-    },
-    resolveConnection: resolveProviderConnection,
-    resolveServiceUrl: resolveProviderServiceUrl,
-    model: services.model,
-    provider: services.provider,
-    applicationData: (context, signal) => readDiagnosticDataState(dbService, context, signal),
-    runtimeStorage: async (signal) => {
-      const runtime = infrastructure.languageServing.conversations;
-      if (!runtime?.inspectStorage) throw new Error('Runtime storage inspection is unavailable');
-      return runtime.inspectStorage(signal);
-    },
-    language: () =>
-      resolveAppLanguage(
-        services.preference.readCached('app.language'),
-        getLocales().map((locale) => locale.languageTag),
-      ),
-    oauthSignedIn: async (provider) =>
-      infrastructure.providerAccounts.getCapabilities(provider).flow === 'interactive' &&
-      (await infrastructure.providerAccounts.getStatus(provider.id)).signedIn,
-    plugins: async () => {
-      const { items } = await services.mcpServer.list({ isEnabled: true });
-      const selected = items.slice(0, 200);
-      const states = services.mcpRuntime.getCachedConnectionStates(selected);
-      const connections = selected.map((server) => ({ state: states[server.id] ?? 'disabled' }));
-      return {
-        enabledCount: items.length,
-        connectedCount: connections.filter((entry) => entry.state === 'connected').length,
-        truncated: selected.length < items.length,
-        connections,
-      };
-    },
-    agent: createDiagnosticAgent({
-      runtime: {
-        preflightModel: (model) => infrastructure.languageServing.preflightModel(model),
-        open: () => getLanguageServing().open(),
+      db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
+      files: services.fileContent,
+      jobs: {
+        cancelGenerate: async (jobId) => {
+          await services.jobRuntime.cancel(jobId);
+        },
+        enqueueGenerateTx: (tx, input, opts) =>
+          services.jobRuntime.enqueueTx(tx, 'painting.generate', input, opts),
+        findActiveGenerateTx: (tx, idempotencyKey) =>
+          services.job.findActiveByIdempotencyKeyTx(tx, idempotencyKey),
       },
-      onUsage: async (report) => {
-        try {
-          await services.aiUsageRecord.recordInvocation({
-            ...report,
-            context: { ...report.context, source: null, messageRef: null },
-            modality: 'language',
-          });
-        } catch {
-          loggerService.withContext('Diagnostics').warn('Failed to record diagnostic model usage');
-        }
-      },
-    }),
-  });
-  const paintings = createPaintingsModule({
-    get scopes() {
-      return infrastructure.resourceScopes;
-    },
-    db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
-    files: services.fileContent,
-    jobs: {
-      cancelGenerate: async (jobId) => {
-        await services.jobRuntime.cancel(jobId);
-      },
-      enqueueGenerateTx: (tx, input, opts) =>
-        services.jobRuntime.enqueueTx(tx, 'painting.generate', input, opts),
-      findActiveGenerateTx: (tx, idempotencyKey) =>
-        services.job.findActiveByIdempotencyKeyTx(tx, idempotencyKey),
-    },
-    paintings: services.painting,
-    getModel: (id) => services.model.getById(id),
-  });
+      paintings: services.painting,
+      getModel: (id) => services.model.getById(id),
+    });
+    return paintingsInstance;
+  };
+  const paintings = createLazyServicePort<Backend['paintings']>(getPaintings);
   const mcpServerMutations = createMcpServerMutations({
     runtime: {
       invalidateServer: (...args) => services.mcpRuntime.invalidateServer(...args),
@@ -401,16 +429,36 @@ export function createBackend(
   const systemEntry = createSystemEntryModule({
     importFiles: createSystemShareImporter(exportFiles),
   });
-  const githubSkills = createGithubSkillSource(createGithubSkillClients());
-  const cherryinClient = createCherryinSkillClient();
-  const cherryinSkills = createCherryinSkillSource(cherryinClient);
+  let githubSkillsInstance: ReturnType<typeof createGithubSkillSource> | undefined;
+  const getGithubSkills = () => {
+    githubSkillsInstance ??= createGithubSkillSource(createGithubSkillClients());
+    return githubSkillsInstance;
+  };
+  let cherryinClientInstance: ReturnType<typeof createCherryinSkillClient> | undefined;
+  const getCherryinClient = () => {
+    cherryinClientInstance ??= createCherryinSkillClient();
+    return cherryinClientInstance;
+  };
+  let cherryinSkillsInstance: ReturnType<typeof createCherryinSkillSource> | undefined;
+  const getCherryinSkills = () => {
+    cherryinSkillsInstance ??= createCherryinSkillSource(getCherryinClient());
+    return cherryinSkillsInstance;
+  };
+  let skillMarketplaceInstance: ReturnType<typeof createSkillMarketplace> | undefined;
+  const getSkillMarketplace = () => {
+    skillMarketplaceInstance ??= createSkillMarketplace(getGithubSkills(), {
+      client: getCherryinClient(),
+      source: getCherryinSkills(),
+    });
+    return skillMarketplaceInstance;
+  };
+  const githubSkills = createLazyServicePort(getGithubSkills);
+  const cherryinSkills = createLazyServicePort(getCherryinSkills);
+  const skillMarketplace = createLazyServicePort(getSkillMarketplace);
   const skillStorageWrites = new Set<Promise<unknown>>();
   let skillsStopped = false;
   const skills = createSkillsModule({
-    marketplace: createSkillMarketplace(githubSkills, {
-      client: cherryinClient,
-      source: cherryinSkills,
-    }),
+    marketplace: skillMarketplace,
     db: {
       async withWriteTx(fn) {
         storageMutationGate.assertWritable();
@@ -446,22 +494,27 @@ export function createBackend(
       preference,
       getLocales().map((locale) => locale.languageTag),
     );
-  const voice = createVoice({
-    getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
-    preference: services.preference,
-    permissions: services.devicePermissions,
-    language: () => appLanguage(services.preference.readCached('app.language')),
-    transcriptionLanguage: () =>
-      appLanguage(
-        services.preference.readCached('feature.voice.transcription_language') ??
-          services.preference.readCached('app.language'),
-      ),
-    dictationLanguage: () =>
-      appLanguage(
-        services.preference.readCached('feature.voice.dictation_language') ??
-          services.preference.readCached('app.language'),
-      ),
-  });
+  let voiceInstance: ReturnType<typeof createVoice> | undefined;
+  const getVoice = () => {
+    voiceInstance ??= createVoice({
+      getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
+      preference: services.preference,
+      permissions: services.devicePermissions,
+      language: () => appLanguage(services.preference.readCached('app.language')),
+      transcriptionLanguage: () =>
+        appLanguage(
+          services.preference.readCached('feature.voice.transcription_language') ??
+            services.preference.readCached('app.language'),
+        ),
+      dictationLanguage: () =>
+        appLanguage(
+          services.preference.readCached('feature.voice.dictation_language') ??
+            services.preference.readCached('app.language'),
+        ),
+    });
+    return voiceInstance;
+  };
+  const voicePort = createLazyServicePort<Backend['voice']>(() => getVoice().module);
 
   let configuredAgent: MobileAgentHost | undefined;
   const resolveAgent = () => {
@@ -469,36 +522,120 @@ export function createBackend(
     getLanguageServing();
     const agent = services.agent;
     agent.configureSkills(skills);
-    infrastructure.agentHostDependencies.configureVoice(voice.module);
+    infrastructure.agentHostDependencies.configureVoice(voicePort);
     return (configuredAgent = agent);
   };
   // The conversation provider captures this port during render.
   const agent = createLazyServicePort<Backend['agent']>(resolveAgent);
-  let plugins: Backend['plugins'] | undefined;
-
-  const appUpdate = createAppUpdateModule({
-    getRegion: () => infrastructure.region.getRegion(),
-    requestInstallPermission: () => services.devicePermissions.requestPackageInstallAuthorization(),
-  });
-  const agentTemplates = createAgentTemplatesModule({
-    getRegion: () => infrastructure.region.getRegion(),
-  });
-  const uuRemote = createUuRemoteModule({
-    connectionExists: async (id) => {
-      const connection = await desktopStore.getById(id).catch(() => null);
-      return connection !== null;
+  const cloud = createLazyServicePort<Backend['cloud']>(() => infrastructure.cloud);
+  const mcp = createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime);
+  const permissions = createLazyServicePort<Backend['permissions']>(
+    () => services.devicePermissions,
+  );
+  const sshBase = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh);
+  const isSshAvailable = infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable());
+  const ssh = new Proxy(sshBase, {
+    get(target, key, receiver) {
+      if (key === 'isAvailable') return isSshAvailable;
+      return Reflect.get(target, key, receiver);
     },
   });
+  let plugins: Backend['plugins'] | undefined;
+
+  let appUpdateInstance: ReturnType<typeof createAppUpdateModule> | undefined;
+  const getAppUpdate = () => {
+    appUpdateInstance ??= createAppUpdateModule({
+      getRegion: () => infrastructure.region.getRegion(),
+      requestInstallPermission: () =>
+        services.devicePermissions.requestPackageInstallAuthorization(),
+    });
+    return appUpdateInstance;
+  };
+  const appUpdate = createLazyServicePort<Backend['appUpdate']>(getAppUpdate);
+
+  let agentTemplatesInstance: ReturnType<typeof createAgentTemplatesModule> | undefined;
+  const getAgentTemplates = () => {
+    agentTemplatesInstance ??= createAgentTemplatesModule({
+      getRegion: () => infrastructure.region.getRegion(),
+    });
+    return agentTemplatesInstance;
+  };
+  const agentTemplates = createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates);
+
+  let uuRemoteInstance: ReturnType<typeof createUuRemoteModule> | undefined;
+  const getUuRemote = () => {
+    uuRemoteInstance ??= createUuRemoteModule({
+      connectionExists: async (id) => {
+        const connection = await desktopStore.getById(id).catch(() => null);
+        return connection !== null;
+      },
+    });
+    return uuRemoteInstance;
+  };
+  const uuRemotePort = createLazyServicePort<Backend['uuRemote']>(() => getUuRemote().module);
+
+  let fileModuleInstance: Backend['file'] | undefined;
+  const getFileModule = (): Backend['file'] => {
+    fileModuleInstance ??= {
+      observeFileOcr: services.fileContent.observeFileOcr,
+      createInternalEntry: services.fileContent.createInternalEntry,
+      prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
+      editImage: services.fileContent.editImage,
+      delete: services.fileContent.delete,
+      moveToTrash: (id) => infrastructure.trash.trashFile(FileEntryIdSchema.parse(id)),
+      prepareAttachments: services.fileContent.prepareAttachments,
+      generatePreviewUri: services.fileContent.generatePreviewUri,
+      getTrashThumbnailUri: services.fileContent.getTrashThumbnailUri,
+      getUri: services.fileContent.getUri,
+      resolveUris: services.fileContent.resolveUris,
+    };
+    return fileModuleInstance;
+  };
+  const file = createLazyServicePort<Backend['file']>(getFileModule);
+
+  let translationInstance: Backend['translation'] | undefined;
+  const getTranslation = () => {
+    translationInstance ??= createTranslationModule({
+      ai: {
+        generateText: (request, options) =>
+          getLanguageServing().generateText(request, {
+            ...options,
+            onUsage: async (report) => {
+              try {
+                await services.aiUsageRecord.recordInvocation({
+                  ...report,
+                  context: { ...report.context, messageRef: null, source: null },
+                  modality: 'language',
+                });
+              } catch {
+                loggerService
+                  .withContext('TranslationModule')
+                  .warn('Failed to record translation usage');
+              }
+            },
+          }),
+      },
+      cloud: {
+        getState: () => infrastructure.cloud.getState(),
+        refresh: (mode) => infrastructure.cloud.refresh(mode),
+      },
+      preference: services.preference,
+      models: services.model,
+      screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
+    });
+    return translationInstance;
+  };
+  const translation = createLazyServicePort<Backend['translation']>(getTranslation);
 
   return {
     resolveAgent,
-    disposeVoice: voice.dispose,
-    disposeAppUpdate: appUpdate.dispose,
-    disposeAgentTemplates: agentTemplates.dispose,
-    disposeUuRemote: uuRemote.dispose,
-    disposeDiagnostics: diagnostics.dispose,
-    disposeDeepseekImport: deepseekImport.dispose,
-    hasPendingDeepseekImport: deepseekImport.hasPendingStorageWork,
+    disposeVoice: () => voiceInstance?.dispose() ?? Promise.resolve(),
+    disposeAppUpdate: () => appUpdateInstance?.dispose() ?? Promise.resolve(),
+    disposeAgentTemplates: () => agentTemplatesInstance?.dispose() ?? Promise.resolve(),
+    disposeUuRemote: () => uuRemoteInstance?.dispose() ?? Promise.resolve(),
+    disposeDiagnostics: () => diagnosticsInstance?.dispose() ?? Promise.resolve(),
+    disposeDeepseekImport: () => deepseekImportInstance?.dispose() ?? Promise.resolve(),
+    hasPendingDeepseekImport: () => deepseekImportInstance?.hasPendingStorageWork() ?? false,
     disposeSystemEntry: systemEntry.dispose,
     hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
     disposeSkills: async () => {
@@ -516,9 +653,7 @@ export function createBackend(
     },
     backend: {
       account: infrastructure.account,
-      get cloud() {
-        return infrastructure.cloud;
-      },
+      cloud,
       appUpdate,
       get backgroundExecution() {
         return infrastructure.backgroundExecution;
@@ -541,11 +676,9 @@ export function createBackend(
         }
         return desktopConnections;
       },
-      uuRemote: uuRemote.module,
-      get ssh() {
-        return infrastructure.ssh;
-      },
-      diagnostics: diagnostics.module,
+      uuRemote: uuRemotePort,
+      ssh,
+      diagnostics: diagnosticsPort,
       get documentExport() {
         if (!documentExport) {
           const runtime = infrastructure.documentExport;
@@ -554,25 +687,11 @@ export function createBackend(
         }
         return documentExport;
       },
-      file: {
-        observeFileOcr: services.fileContent.observeFileOcr,
-        createInternalEntry: services.fileContent.createInternalEntry,
-        prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
-        editImage: services.fileContent.editImage,
-        delete: services.fileContent.delete,
-        moveToTrash: (id) => infrastructure.trash.trashFile(FileEntryIdSchema.parse(id)),
-        prepareAttachments: services.fileContent.prepareAttachments,
-        generatePreviewUri: services.fileContent.generatePreviewUri,
-        getTrashThumbnailUri: services.fileContent.getTrashThumbnailUri,
-        getUri: services.fileContent.getUri,
-        resolveUris: services.fileContent.resolveUris,
-      },
-      get mcp() {
-        return services.mcpRuntime;
-      },
+      file,
+      mcp,
       models,
       paintings,
-      permissions: services.devicePermissions,
+      permissions,
       get plugins() {
         if (!plugins) {
           const runtime = services.mcpRuntime;
@@ -583,38 +702,11 @@ export function createBackend(
       profile,
       providers,
       skills,
-      translation: createTranslationModule({
-        ai: {
-          generateText: (request, options) =>
-            getLanguageServing().generateText(request, {
-              ...options,
-              onUsage: async (report) => {
-                try {
-                  await services.aiUsageRecord.recordInvocation({
-                    ...report,
-                    context: { ...report.context, messageRef: null, source: null },
-                    modality: 'language',
-                  });
-                } catch {
-                  loggerService
-                    .withContext('TranslationModule')
-                    .warn('Failed to record translation usage');
-                }
-              },
-            }),
-        },
-        cloud: {
-          getState: () => infrastructure.cloud.getState(),
-          refresh: (mode) => infrastructure.cloud.refresh(mode),
-        },
-        preference: services.preference,
-        models: services.model,
-        screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
-      }),
+      translation,
       get webSearch() {
         return services.webSearch;
       },
-      voice: voice.module,
+      voice: voicePort,
     },
     dataApiDependencies: {
       agentAvatars,

@@ -102,7 +102,7 @@ export class LifecycleManager {
   validatePhases(): void {
     if (this.phasesValidated) return;
 
-    const graph = this.container.buildDependencyGraph();
+    const graph = this.container.buildGateValidationGraph();
     for (const adjustment of this.resolver.hoistGateDependencies(graph)) {
       this.container.updatePhase(adjustment.serviceName, adjustment.to);
     }

@@ -10,7 +10,11 @@ import {
 import { DependencyResolver } from '@/backend/core/lifecycle/DependencyResolver';
 import { LifecycleManager } from '@/backend/core/lifecycle/LifecycleManager';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
-import { Phase, type ServiceConstructor } from '@/backend/core/lifecycle/types';
+import {
+  isLazyServiceRegistration,
+  Phase,
+  type ServiceConstructor,
+} from '@/backend/core/lifecycle/types';
 
 // Registry metadata does not depend on native authorization; DevicePermissions tests own it.
 jest.mock('@/backend/services/permissions', () => ({
@@ -256,6 +260,32 @@ describe('service registry', () => {
     expect(layerOf('TraceStorageService')).toBeGreaterThanOrEqual(0);
     for (const producer of ['McpRuntimeService', 'MobileAgentHost', 'DiagnosticBundleService']) {
       expect(layerOf('TraceStorageService')).toBeLessThan(layerOf(producer));
+    }
+  });
+
+  test('keeps every PostReady service behind a lazy registration that Gate startup does not load', () => {
+    const lazyLoadSpies = new Map<string, jest.Mock>();
+    const instrumented = serviceList.map((registration) => {
+      if (!isLazyServiceRegistration(registration)) return registration;
+      const load = jest.fn(() => registration.load());
+      lazyLoadSpies.set(registration.name, load);
+      return { ...registration, load };
+    });
+
+    const container = new ServiceContainer();
+    container.registerAll(instrumented);
+    new LifecycleManager(container).validatePhases();
+    container.buildDependencyGraph(Phase.Gate);
+
+    expect(lazyLoadSpies.size).toBeGreaterThan(0);
+    for (const load of lazyLoadSpies.values()) {
+      expect(load).not.toHaveBeenCalled();
+    }
+
+    for (const [key, target] of entries) {
+      if (getPhase(target) === Phase.PostReady) {
+        expect(lazyLoadSpies.has(key)).toBe(true);
+      }
     }
   });
 });
