@@ -73,7 +73,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
     setActivePanel(null);
     setSheetMounted(false);
   }
-  if (isOpen && activePanel?.kind === 'files' && media !== 'all') {
+  if (isOpen && activePanel?.kind === 'files' && (media !== 'all' || mediaDisabled)) {
     setActivePanel(null);
   }
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);

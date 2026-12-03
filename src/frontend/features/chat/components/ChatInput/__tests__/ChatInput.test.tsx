@@ -19,8 +19,11 @@ let mockEditing: { messageId: string; initialText: string; attachmentCount: numb
 let mockDraft = '';
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
+  BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
+  Surface: ({ children, ...props }: { children?: ReactNode }) =>
+    jest.requireActual('react').createElement('Surface', props, children),
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
@@ -462,12 +465,23 @@ test.each(['Original question', '   '])(
   },
 );
 
-test('editing hides attachment actions but keeps model controls and sends changed text', async () => {
+test('editing keeps banner surface and menu with media and unsupported rows off', async () => {
+  mockSshAvailable = true;
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
   mockDraft = 'Changed question';
   await mount();
+  const banner = renderer.root.findByType('Surface' as never);
+  expect(banner.props).toMatchObject({ shape: 'pill', testID: 'chat-input-editing-banner' });
   const surface = renderer.root.findByType('TextSurface' as never);
-  expect(surface.props.leadingAction).toBeNull();
+  expect(surface.props.leadingAction.props).toMatchObject({
+    enabled: true,
+    media: 'all',
+    mediaDisabled: true,
+    onPickSsh: undefined,
+    promptAgentId: 'a',
+    showPlugins: false,
+    skillAgentId: 'a',
+  });
   expect(surface.props.attachmentMode).toBe('text-only');
   expect(surface.props.secondaryAction).toBeDefined();
   const composer = renderer.root.findByType('TextComposer' as never);
@@ -520,20 +534,53 @@ test.each(['text', 'image'] as const)(
   },
 );
 
-test('entering question edit removes the tools menu and restores it on cancel', async () => {
+test('question edit narrows the tools menu and restores it on cancel', async () => {
+  mockSshAvailable = true;
   await mount();
   const surface = () => renderer.root.findByType('TextSurface' as never);
-  expect(surface().props.leadingAction).not.toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: false,
+    showPlugins: true,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
+  expect(surface().props.leadingAction.props.onPickSsh).toEqual(expect.any(Function));
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
   await act(async () =>
     renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
   );
-  expect(surface().props.leadingAction).toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: true,
+    showPlugins: false,
+    onPickSsh: undefined,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
   mockEditing = null;
   await act(async () =>
     renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
   );
-  expect(surface().props.leadingAction).not.toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: false,
+    showPlugins: true,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
+  expect(surface().props.leadingAction.props.onPickSsh).toEqual(expect.any(Function));
+});
+
+test('painting presentation keeps the tools menu with media disabled while editing', async () => {
+  mockImageMode = true;
+  mockEditing = { messageId: 'question', initialText: 'Original prompt', attachmentCount: 1 };
+  mockDraft = 'Updated prompt';
+  await mount();
+  const paintingInput = renderer.root.findByType('PaintingInput' as never);
+  expect(paintingInput.props.attachmentsEnabled).toBe(false);
+  expect(paintingInput.props.menu.props).toMatchObject({
+    enabled: true,
+    media: 'images',
+    mediaDisabled: true,
+  });
 });
 
 test('keeps the first reply model and saves a later draft pick after the Session handoff', async () => {

@@ -226,7 +226,7 @@ function PaintingInputControls({
           ) : null}
           <ComposerField onLinkPress={onLinkPress} placeholder={t('painting.input.placeholder')} />
           <Composer.Toolbar>
-            {attachmentsEnabled ? (menu ?? <ComposerMenu media="images" />) : null}
+            {menu ?? (attachmentsEnabled ? <ComposerMenu media="images" /> : null)}
             {input.resolvedMode && paramFields.length > 0 ? (
               <Composer.Action
                 accessibilityLabel={
