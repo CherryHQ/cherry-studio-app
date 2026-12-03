@@ -17,6 +17,7 @@ import {
   type ResourceValue,
   useConversationResourceValue,
 } from '@/frontend/appShell/conversation';
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
@@ -137,6 +138,8 @@ export function ConversationInteractionHost({
   const activeOverlay = isActive ? overlay : INACTIVE_OVERLAY;
   const showExpandedDock = activeOverlay.expanded;
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
+
+  useHideFloatingDock(!isSheet && showExpandedDock);
 
   const expansion = useComposerExpansion();
   const composerHeightRef = useRef(0);
