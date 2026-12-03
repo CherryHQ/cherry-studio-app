@@ -6,6 +6,7 @@ import { useSidebarDrawerScreenOptions } from '../useSidebarDrawerScreenOptions'
 let mockCanDock = false;
 let mockColumn: SidebarColumn = { kind: 'inactive' };
 let mockIsCompactDrawerLeading = false;
+let mockIsShellNavVisible = true;
 let mockShellMode: 'compact-dock' | 'vertical-rail' | 'wide-rail' = 'compact-dock';
 
 jest.mock('react-native', () => {
@@ -34,6 +35,7 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useNavigationShellInteraction: () => ({ dragState: null }),
   useNavigationShellLayout: () => ({
     isCompactDrawerLeading: mockIsCompactDrawerLeading,
+    isShellNavVisible: mockIsShellNavVisible,
     shellMode: mockShellMode,
   }),
 }));
@@ -68,6 +70,7 @@ describe('useSidebarDrawerScreenOptions', () => {
     mockCanDock = false;
     mockColumn = { kind: 'inactive' };
     mockIsCompactDrawerLeading = false;
+    mockIsShellNavVisible = true;
     mockShellMode = 'compact-dock';
   });
 
@@ -117,5 +120,22 @@ describe('useSidebarDrawerScreenOptions', () => {
       renderer!.update(<ScreenOptionsProbe />);
     });
     expect(latestScreenOptions()).toBe(firstOptions);
+  });
+
+  it('blocks drawer swipe when shell nav is hidden (e.g. during multi-select)', () => {
+    mockColumn = { kind: 'overlay' };
+    mockIsCompactDrawerLeading = true;
+    mockIsShellNavVisible = true;
+
+    act(() => {
+      renderer = create(<ScreenOptionsProbe />);
+    });
+    expect(latestScreenOptions().swipeEnabled).toBe(true);
+
+    mockIsShellNavVisible = false;
+    act(() => {
+      renderer!.update(<ScreenOptionsProbe />);
+    });
+    expect(latestScreenOptions().swipeEnabled).toBe(false);
   });
 });

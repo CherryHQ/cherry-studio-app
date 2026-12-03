@@ -110,6 +110,7 @@ export type NavigationShellLayoutState = {
   isFileListCollapsed: boolean;
   isOnboardingBlocking: boolean;
   isSettingsRoute: boolean;
+  isShellNavVisible: boolean;
   middleColumnWidth: number;
   pinnedTabs: NavigationPinTabId[];
   restingDockClearance: number;
@@ -179,11 +180,12 @@ export function useOptionalNavigationShellLayout(): NavigationShellLayoutState |
   if (!shell) return null;
   return {
     dockClearance: shell.dockClearance,
-    isCompactDrawerLeading: false,
-    isDrawerOverlayEligible: false,
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
     isFileListCollapsed: shell.isFileListCollapsed,
     isOnboardingBlocking: shell.isOnboardingBlocking,
-    isSettingsRoute: false,
+    isSettingsRoute: shell.isSettingsRoute,
+    isShellNavVisible: shell.isDockVisible || shell.isVerticalRailVisible,
     middleColumnWidth: shell.middleColumnWidth,
     pinnedTabs: shell.pinnedTabs,
     restingDockClearance: shell.restingDockClearance,

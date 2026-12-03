@@ -443,6 +443,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const isSettingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
   const isDrawerOverlayEligible =
     isCompactDrawerLeading || isSettingsRoute || pathname === '/search';
+  const isShellNavVisible = isDockVisible || isVerticalRailVisible;
 
   const layoutValue = useMemo<NavigationShellLayoutState>(
     () => ({
@@ -452,6 +453,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       isFileListCollapsed,
       isOnboardingBlocking,
       isSettingsRoute,
+      isShellNavVisible,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,
@@ -465,6 +467,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       isFileListCollapsed,
       isOnboardingBlocking,
       isSettingsRoute,
+      isShellNavVisible,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,

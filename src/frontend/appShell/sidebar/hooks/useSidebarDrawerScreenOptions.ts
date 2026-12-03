@@ -33,7 +33,7 @@ export function useSidebarDrawerScreenOptions() {
   const canDock = useCanDockSidebar();
   const { theme } = useUniwind();
   const { column } = useSidebarColumn();
-  const { isCompactDrawerLeading, shellMode } = useNavigationShellLayout();
+  const { isCompactDrawerLeading, isShellNavVisible, shellMode } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [backgroundColor, sidebarColor, sidebarBorderColor, overlayColor] = useThemeColor([
     'background',
@@ -53,7 +53,11 @@ export function useSidebarDrawerScreenOptions() {
   const drawerPosition = 'position' in drawerStyle ? drawerStyle.position : undefined;
   const drawerWidth = drawerStyle.width;
   const swipeEnabled =
-    shellMode !== 'wide-rail' && column.kind === 'overlay' && isCompactDrawerLeading && !dragState;
+    shellMode !== 'wide-rail' &&
+    column.kind === 'overlay' &&
+    isCompactDrawerLeading &&
+    isShellNavVisible &&
+    !dragState;
 
   return useMemo(
     () => ({
