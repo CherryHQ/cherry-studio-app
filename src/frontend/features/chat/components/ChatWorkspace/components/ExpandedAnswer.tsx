@@ -54,7 +54,11 @@ import { useAfterNextFrame } from '@/frontend/hooks/useNextFrame';
 
 import { useAgentAnswers } from '../../../runtime';
 import { ConversationMessageContent } from '../../ConversationMessageContent';
-import { useFullScreenLayer, useFullScreenLayerProgress } from '../../FullScreenLayer';
+import {
+  useFullScreenLayer,
+  useFullScreenLayerProgress,
+  useIsFullScreenLayerPresented,
+} from '../../FullScreenLayer';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { useChatSessionId } from '../context/ChatSessionContext';
@@ -122,12 +126,23 @@ export function ExpandedAnswerProvider({
   const [transcriptHeight, setTranscriptHeight] = useState<number>();
   const fixedTranscriptHeight = request ? transcriptHeight : undefined;
   const composerInset = useComposerExpansion()?.meta.contentInset;
+  const hasFullScreenLayer = Boolean(useFullScreenLayerProgress());
+  const isFullScreenLayerPresented = useIsFullScreenLayerPresented();
+  // Clip only while the elevated workspace sits above the composer. Releasing the layer clears
+  // the clip a frame before `onClosed` frees the inner viewport, avoiding a transient shrink.
+  const clippedTranscriptHeight =
+    fixedTranscriptHeight && (!hasFullScreenLayer || isFullScreenLayerPresented)
+      ? fixedTranscriptHeight
+      : undefined;
   // The elevated workspace also contains the transcript's background. Clip it above the composer
   // so shrinking the answer reveals the input before the layer's closing spring has finished.
+  // Return a concrete value when unclipped: Reanimated drops `undefined` keys across JSI
+  // (`JSIDynamic.cpp`), leaving the last numeric `maxHeight` stuck in native updates and
+  // `settledStyle` after closing.
   const transcriptClipStyle = useAnimatedStyle(() => ({
-    maxHeight: fixedTranscriptHeight
-      ? Math.max(0, fixedTranscriptHeight - (composerInset?.get() ?? 0))
-      : undefined,
+    maxHeight: clippedTranscriptHeight
+      ? Math.max(0, clippedTranscriptHeight - (composerInset?.get() ?? 0))
+      : UNCLIPPED_MAX_HEIGHT,
   }));
   const expand = useCallback((next: ExpandAnswerRequest) => {
     Keyboard.dismiss();
@@ -144,21 +159,26 @@ export function ExpandedAnswerProvider({
   const close = useCallback(() => setExpanded(undefined), []);
   return (
     <ExpandAnswerContextProvider value={expand}>
-      {/* The transcript under an open answer leaves the accessibility tree. */}
-      <Animated.View
+      {/* Measure the unclipped workspace height here so a clipped frame can never overwrite the
+          resting baseline used on subsequent opens. */}
+      <View
         accessibilityElementsHidden={Boolean(request)}
-        className={request ? 'flex-1 overflow-hidden' : 'flex-1'}
+        className="flex-1"
         importantForAccessibility={request ? 'no-hide-descendants' : 'auto'}
         onLayout={(event) => {
           if (!request) setTranscriptHeight(event.nativeEvent.layout.height);
         }}
-        style={transcriptClipStyle}
       >
-        {/* Clipping must not resize the list's viewport or move the card it returns to. */}
-        <View style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : fillStyle}>
-          {children}
-        </View>
-      </Animated.View>
+        <Animated.View
+          className={clippedTranscriptHeight ? 'flex-1 overflow-hidden' : 'flex-1'}
+          style={transcriptClipStyle}
+        >
+          {/* Clipping must not resize the list's viewport or move the card it returns to. */}
+          <View style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : fillStyle}>
+            {children}
+          </View>
+        </Animated.View>
+      </View>
       {expanded && row ? (
         <ExpandedAnswer
           row={row}
@@ -548,3 +568,4 @@ function AnswerPage({
 }
 
 const fillStyle = { flex: 1 } as const;
+const UNCLIPPED_MAX_HEIGHT = '100%' as const;

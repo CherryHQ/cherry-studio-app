@@ -4,6 +4,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
+import { FullScreenLayerProvider } from '../../../FullScreenLayer';
 import { useExpandAnswer } from '../../context/ExpandAnswerContext';
 import { ExpandedAnswerProvider } from '../ExpandedAnswer';
 
@@ -19,6 +20,10 @@ jest.mock('expo-router', () => ({
     useEffect(() => (isFocused ? effect() : undefined), [effect, isFocused]);
   },
 }));
+
+jest.mock('@/frontend/appShell/navigation', () =>
+  jest.requireActual('@/frontend/appShell/navigation/useFocusedBackPress'),
+);
 
 jest.mock('react-native', () => {
   const React = jest.requireActual('react');
@@ -46,7 +51,7 @@ const mockWithTiming = jest.fn(finishAtOnce);
 const mockWithSpring = finishAtOnce;
 
 jest.mock('react-native-reanimated', () => {
-  const { useRef } = jest.requireActual('react');
+  const { useEffect, useRef } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
     __esModule: true,
@@ -54,7 +59,20 @@ jest.mock('react-native-reanimated', () => {
     Extrapolation: { CLAMP: 'clamp' },
     interpolate: () => 0,
     runOnJS: (fn: unknown) => fn,
-    useAnimatedReaction: () => undefined,
+    useAnimatedReaction: (
+      prepare: () => unknown,
+      react: (next: unknown, previous: unknown) => void,
+    ) => {
+      const previous = useRef(null);
+      useEffect(() => {
+        const next = prepare();
+        if (next !== previous.current) {
+          const prevValue = previous.current;
+          previous.current = next;
+          react(next, prevValue);
+        }
+      });
+    },
     useAnimatedStyle: (style: () => object) => style(),
     useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
@@ -266,7 +284,67 @@ describe('ExpandedAnswerProvider', () => {
     act(finishClose);
     await act(() => new Promise(requestAnimationFrame));
     expect(transcriptClip().props.className).toBe('flex-1');
-    expect(transcriptClip().props.style).toEqual({ maxHeight: undefined });
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
+    expect(viewport.props.style).toEqual({ flex: 1 });
+  });
+
+  test('closing and reopening preserves the measured workspace height and resets maxHeight', async () => {
+    await open('a1');
+    const viewport = transcriptClip().children[0] as ReactTestInstance;
+    expect(transcriptHost().props.onLayout).toBeDefined();
+    expect(transcriptClip().props.onLayout).toBeUndefined();
+    expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
+
+    await act(async () => close().props.onPress());
+    await act(() => new Promise(requestAnimationFrame));
+    expect(transcriptClip().props.className).toBe('flex-1');
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
+    expect(viewport.props.style).toEqual({ flex: 1 });
+
+    // Reopening without losing baseline height clips at the same inset instead of compounding.
+    act(() => renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id: 'a1' }));
+    const probe = renderer!.root.find(
+      (node) => node.props.pointerEvents === 'none' && typeof node.props.onLayout === 'function',
+    );
+    await act(async () => probe.props.onLayout());
+    act(() => content().props.onLayout());
+    expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
+    expect(viewport.props.style).toEqual({ height: 758 });
+  });
+
+  test('releasing the full-screen layer clears maxHeight before onClosed unlocks the viewport', async () => {
+    mockAnswers = new Map([
+      ['a1', answer('a1')],
+      ['a2', answer('a2', 'pending')],
+    ]);
+    await open('a2', undefined, {
+      rowItem: row({ pendingId: 'a2' }),
+      withFullScreenLayer: true,
+    });
+    const viewport = transcriptClip().children[0] as ReactTestInstance;
+    expect(transcriptClip().props.className).toBe('flex-1 overflow-hidden');
+    expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
+    expect(viewport.props.style).toEqual({ height: 758 });
+
+    // Hold progress above COVER_PROGRESS while closing so release only happens when done fires.
+    let finishClose: () => void = () => {};
+    mockWithTiming.mockImplementationOnce((_to, _config, done) => {
+      finishClose = () => done?.(true);
+      return 0.8;
+    });
+    await act(async () => close().props.onPress());
+    expect(transcriptClip().props.style).toEqual({ maxHeight: 642 });
+
+    // Finishing the animation releases FullScreenLayer a frame before onClosed runs.
+    act(finishClose);
+    expect(layer()).toBeTruthy();
+    expect(transcriptClip().props.className).toBe('flex-1');
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
+    expect(viewport.props.style).toEqual({ height: 758 });
+
+    await act(() => new Promise(requestAnimationFrame));
+    expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
     expect(viewport.props.style).toEqual({ flex: 1 });
   });
 
@@ -304,18 +382,30 @@ describe('ExpandedAnswerProvider', () => {
 
   test('the layer closes once its answers are gone, as after deleting the turn', async () => {
     await open('a1');
+    const viewport = transcriptClip().children[0] as ReactTestInstance;
 
     act(() => renderer!.update(tree([])));
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+    expect(transcriptClip().props.className).toBe('flex-1');
+    expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
+    expect(viewport.props.style).toEqual({ flex: 1 });
   });
 
-  async function open(id: string, selection?: Promise<boolean>, { layOut = true } = {}) {
+  async function open(
+    id: string,
+    selection?: Promise<boolean>,
+    {
+      layOut = true,
+      rowItem = row(),
+      withFullScreenLayer = false,
+    }: { layOut?: boolean; rowItem?: MessageListItem; withFullScreenLayer?: boolean } = {},
+  ) {
     const createWithNodeMock = create as unknown as (
       element: ReactElement,
       options: { createNodeMock: () => unknown },
     ) => ReactTestRenderer;
     act(() => {
-      renderer = createWithNodeMock(tree([row()]), {
+      renderer = createWithNodeMock(tree([rowItem], withFullScreenLayer), {
         createNodeMock: () => ({
           measureInWindow: (callback: (...frame: number[]) => void) => callback(0, 0, 402, 758),
           scrollTo: () => undefined,
@@ -323,7 +413,7 @@ describe('ExpandedAnswerProvider', () => {
         }),
       });
     });
-    act(() => transcriptClip().props.onLayout({ nativeEvent: { layout: { height: 758 } } }));
+    act(() => transcriptHost().props.onLayout({ nativeEvent: { layout: { height: 758 } } }));
     act(() => renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id, selection }));
     const probe = renderer!.root.find(
       (node) => node.props.pointerEvents === 'none' && typeof node.props.onLayout === 'function',
@@ -332,11 +422,16 @@ describe('ExpandedAnswerProvider', () => {
     if (layOut) act(() => content().props.onLayout());
   }
 
-  function tree(messages: MessageListItem[]) {
-    return (
+  function tree(messages: MessageListItem[], withFullScreenLayer = false) {
+    const contentTree = (
       <ExpandedAnswerProvider messages={messages} renderUsage={undefined}>
         <Opener />
       </ExpandedAnswerProvider>
+    );
+    return withFullScreenLayer ? (
+      <FullScreenLayerProvider>{contentTree}</FullScreenLayerProvider>
+    ) : (
+      contentTree
     );
   }
 
@@ -351,12 +446,23 @@ describe('ExpandedAnswerProvider', () => {
     );
   }
 
-  function transcriptClip() {
+  function transcriptHost() {
     return renderer!.root.find(
       (node) =>
         typeof node.type === 'string' &&
         typeof node.props.accessibilityElementsHidden === 'boolean' &&
         typeof node.props.onLayout === 'function',
+    );
+  }
+
+  function transcriptClip() {
+    const hostNode = transcriptHost();
+    return hostNode.find(
+      (node) =>
+        typeof node.type === 'string' &&
+        node !== hostNode &&
+        typeof node.props.className === 'string' &&
+        node.props.className.startsWith('flex-1'),
     );
   }
 
@@ -401,23 +507,27 @@ function Opener() {
   );
 }
 
-function answer(id: string): MessageListItem {
+function answer(id: string, status: MessageListItem['status'] = 'success'): MessageListItem {
   return {
     data: { parts: [{ state: 'done', text: id, type: 'text' }] },
     id,
     role: 'assistant',
-    status: 'success',
+    status,
   };
 }
 
-function row(): MessageListItem {
+function row({ pendingId }: { pendingId?: string } = {}): MessageListItem {
   return {
     ...answer('a1'),
     branch: {
       key: 'answers:q1',
       siblings: [
         { id: 'a1', modelId: 'anthropic::claude', status: 'success' },
-        { id: 'a2', modelId: 'openai::gpt', status: 'success' },
+        {
+          id: 'a2',
+          modelId: 'openai::gpt',
+          status: pendingId === 'a2' ? 'pending' : 'success',
+        },
       ],
     },
   };
