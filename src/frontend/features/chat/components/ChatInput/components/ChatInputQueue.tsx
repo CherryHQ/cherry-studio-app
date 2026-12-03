@@ -199,15 +199,15 @@ export function ChatInputQueue({ sessionId }: { sessionId?: string }) {
           ) : null}
         </Surface>
       ) : null}
-      {preview ? (
-        <QueuedInputPreview
-          input={preview}
-          pending={!!pending[preview.turnId] || composer.isSubmitting}
-          onClose={() => setPreview(undefined)}
-          onRemove={() => void withdraw(preview, false)}
-          onTakeBack={takeBack}
-        />
-      ) : null}
+      <QueuedInputPreview
+        input={preview}
+        pending={Boolean(preview && pending[preview.turnId]) || composer.isSubmitting}
+        onClose={() => setPreview(undefined)}
+        onRemove={() => {
+          if (preview) void withdraw(preview, false);
+        }}
+        onTakeBack={takeBack}
+      />
       <Alert
         isOpen={conflict}
         onOpenChange={setConflict}

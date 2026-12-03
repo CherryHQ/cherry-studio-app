@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { Provider } from '@/shared/data/types/provider';
@@ -68,14 +68,18 @@ jest.mock('react-native-gesture-handler', () => {
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
+let mockWithTimingCalls: { target: number; config?: object }[] = [];
+
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { ScrollView, View } = jest.requireActual('react-native');
   return {
     __esModule: true,
     default: { ScrollView, View },
-    FadeOut: { duration: () => ({ reduceMotion: () => undefined }) },
+    Easing: { bezier: jest.fn(), linear: jest.fn() },
     ReduceMotion: { System: 'system' },
+    useAnimatedStyle: (read: () => object) => read(),
+    useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
       const ref = useRef(initial);
       const shared = useRef({
@@ -85,6 +89,11 @@ jest.mock('react-native-reanimated', () => {
         },
       });
       return shared.current;
+    },
+    withTiming: (target: number, config?: object, callback?: (finished: boolean) => void) => {
+      mockWithTimingCalls.push({ target, config });
+      if (target === 0) callback?.(true);
+      return target;
     },
     useAnimatedScrollHandler: (handlers: ScrollHandlers) => {
       mockScrollHandlers = handlers;
@@ -115,6 +124,7 @@ describe('ModelPickerFastScroller interactions', () => {
     });
 
   beforeEach(() => {
+    mockWithTimingCalls = [];
     onNavigate = jest.fn();
     act(() => {
       renderer = create(
@@ -144,6 +154,29 @@ describe('ModelPickerFastScroller interactions', () => {
     finishTap();
     expect(onNavigate).toHaveBeenCalledWith(1);
     expect(preview()).toHaveLength(0);
+  });
+
+  test('centers the first preview before measurement and reuses the measured height on the next press', () => {
+    beginTap(80);
+    const firstPreview = preview()[0]!;
+    expect(firstPreview.props.entering).toBeUndefined();
+    expect(firstPreview.props.exiting).toBeUndefined();
+    expect(mockWithTimingCalls).toContainEqual({
+      target: 1,
+      config: { duration: 120, reduceMotion: 'system' },
+    });
+    expect(StyleSheet.flatten(firstPreview.props.style).top).toBe(7);
+    act(() => firstPreview.props.onLayout({ nativeEvent: { layout: { height: 146 } } }));
+    expect(StyleSheet.flatten(preview()[0]!.props.style).top).toBe(7);
+
+    act(() => firstPreview.props.onLayout({ nativeEvent: { layout: { height: 150 } } }));
+    finishTap(false);
+    expect(mockWithTimingCalls).toContainEqual({
+      target: 0,
+      config: { duration: 120, reduceMotion: 'system' },
+    });
+    beginTap(80);
+    expect(StyleSheet.flatten(preview()[0]!.props.style).top).toBe(5);
   });
 
   test('uses the current native scroll offset to resolve the pressed provider', () => {
