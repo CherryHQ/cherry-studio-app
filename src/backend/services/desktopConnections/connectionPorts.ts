@@ -1,6 +1,7 @@
 import type { DirectEndpoint, RelayEndpoint } from '@cherrystudio/remote-protocol';
 
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 
 import type { DesktopSession } from './DesktopSession';
 
@@ -17,7 +18,8 @@ export type DesktopLeaseState = {
     | 'no-location'
     | 'discovery-unavailable'
     | 'unreachable'
-    | 'unsupported-version';
+    | 'unsupported-version'
+    | RelayAdmissionReason;
 };
 /** Backend-only domain ownership; frontend modules receive credential-free projections. */
 export interface DesktopDomainLease {

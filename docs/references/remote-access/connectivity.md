@@ -27,11 +27,17 @@ hints stay in memory until an authenticated desktop supplies a durable address s
 
 ## Relay routes
 
-QR v4 accepts direct endpoints and/or `{ origin, targetId }` for a self-hosted Relay.
+QR v4 accepts direct endpoints and/or `{ origin, targetId }` for Cherry Relay or a self-hosted Relay.
 The origin must be HTTPS without credentials, path, query or fragment. The manager opens
 `wss://<origin>/v1/relay`, then passes the admitted stream to the same `DesktopSession`.
 Noise identity pinning, desktop approval and grants remain unchanged; Relay availability is
 never authorization. Desktop host keys and one-time attach tickets are not stored on the phone.
+
+The two official Cherry Relay origins require a short-lived grant from the signed-in account's
+regional Cloud service. The phone puts the grant in the WebSocket subprotocol list and refreshes it
+once if admission rejects it. Sign-in, region and entitlement errors appear in device settings.
+Capacity and service failures use the existing reconnect backoff. Self-hosted Relay uses its
+existing handshake and direct connections can open before any Relay grant request.
 
 A nullable `relay` column is added by migration `0018_rich_sugar_man`, preserving existing
 pairings and addresses. Initial approval atomically saves the QR target with the pairing.

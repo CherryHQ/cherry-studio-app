@@ -15,6 +15,7 @@ import { cloudSnapshot } from './_cloudFixtures';
 const mockPublicRequest = jest.fn();
 const mockGet = jest.fn();
 const mockPostEmpty = jest.fn();
+const mockGetRelayGrant = jest.fn();
 const mockRevoke = jest.fn();
 const mockInference = jest.fn();
 const mockHeaders = jest.fn();
@@ -70,6 +71,9 @@ jest.mock('../CloudSession', () => ({
     }
     postEmpty(path: string) {
       return mockPostEmpty(this.identity.profileId, path, this.origin);
+    }
+    getRelayGrant(audience: string, rejectedGrant?: string) {
+      return mockGetRelayGrant(this.origin, audience, rejectedGrant);
     }
     recoverRequest(status: number, code: string) {
       return status === 409 && code === 'REQUEST_REPLAYED';
@@ -195,6 +199,7 @@ beforeEach(() => {
   mockAdoptDefaultModel.mockClear();
   mockProject.mockClear();
   mockPostEmpty.mockReset();
+  mockGetRelayGrant.mockReset();
   mockRevoke.mockClear();
   mockInference.mockReset();
   mockHeaders
@@ -207,6 +212,33 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
+  const apiOrigin = 'https://cloud.cherryai.com';
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path.startsWith('/v1/models')) throw new Error('Catalog unavailable');
+    return reply(account, path);
+  });
+  mockGetRelayGrant.mockResolvedValue({
+    value: 'relay.signature',
+    signal: new AbortController().signal,
+  });
+
+  const { runtime } = await setup({ apiOrigin });
+  try {
+    await expect(runtime.refresh()).rejects.toThrow('Catalog unavailable');
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'relay.signature',
+    });
+    expect(mockGetRelayGrant).toHaveBeenCalledWith(apiOrigin, audience, undefined);
+    await expect(
+      runtime.getRelayGrant('https://cherry-studio-relay.cherryai.com.cn'),
+    ).rejects.toMatchObject({ reason: 'relay-region-mismatch' });
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('bounds a pending header wait even when the native fetch ignores abort', async () => {

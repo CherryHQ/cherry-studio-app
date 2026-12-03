@@ -8,10 +8,12 @@ type SocketEvent = {
   type: 'open' | 'message' | 'error' | 'close';
   data?: string;
   binary?: boolean;
+  protocol?: string;
+  upgradeStatus?: number;
 };
 interface NativeRelaySocket {
   addListener(name: 'socket', listener: (event: SocketEvent) => void): { remove(): void };
-  connect(id: string, url: string): void;
+  connect(id: string, url: string, protocols: readonly string[]): void;
   /** Resolves after the native send drains, not merely after enqueueing it. */
   send(id: string, data: string, binary: boolean): Promise<void>;
   received(id: string): void;
@@ -26,6 +28,8 @@ type Listener = (event: { data: unknown }) => void;
 /** Owns the JS queue and includes the one native in-flight write in bufferedAmount. */
 export class NativeRelayWebSocket implements RelayWebSocket {
   binaryType = 'arraybuffer';
+  protocol = '';
+  upgradeStatus: number | undefined;
   readyState = 0;
   bufferedAmount = 0;
   private readonly id = randomUUID();
@@ -37,10 +41,12 @@ export class NativeRelayWebSocket implements RelayWebSocket {
   constructor(
     private readonly native: NativeRelaySocket,
     url: string,
+    protocols: readonly string[] = [],
   ) {
     this.subscription = native.addListener('socket', (event) => {
       if (event.id !== this.id || this.readyState === 3) return;
       if (event.type === 'open') {
+        this.protocol = event.protocol ?? '';
         this.readyState = 1;
         this.emit('open');
       } else if (event.type === 'message') {
@@ -62,14 +68,16 @@ export class NativeRelayWebSocket implements RelayWebSocket {
         } finally {
           if (this.readyState === 1) native.received(this.id);
         }
-      } else if (event.type === 'error') this.fail();
-      else this.close();
+      } else if (event.type === 'error') {
+        this.upgradeStatus = event.upgradeStatus;
+        this.fail();
+      } else this.close();
     });
     // Keep factory events asynchronous so rendezvous installs every handler before admission.
     queueMicrotask(() => {
       if (this.readyState !== 0) return;
       try {
-        native.connect(this.id, url);
+        native.connect(this.id, url, protocols);
       } catch {
         this.fail();
       }
@@ -148,8 +156,11 @@ export class NativeRelayWebSocket implements RelayWebSocket {
   }
 }
 
-export function createRelaySocket(url: string): RelayWebSocket {
+export function createRelaySocket(
+  url: string,
+  protocols?: readonly string[],
+): NativeRelayWebSocket {
   const native = requireOptionalNativeModule<NativeRelaySocket>('RelaySocket');
   if (!native) throw new Error('Relay requires a development or release build with RelaySocket');
-  return new NativeRelayWebSocket(native, url);
+  return new NativeRelayWebSocket(native, url, protocols);
 }

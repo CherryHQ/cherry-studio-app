@@ -7,7 +7,7 @@ public class RelaySocketModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RelaySocket")
     Events("socket")
-    Function("connect") { (id: String, address: String) in
+    Function("connect") { (id: String, address: String, protocols: [String]) in
       DispatchQueue.main.async {
         guard self.sockets[id] == nil, self.sockets.count < 32,
           let url = URL(string: address), url.scheme == "wss", url.host != nil,
@@ -16,7 +16,7 @@ public class RelaySocketModule: Module {
           self.sendEvent("socket", ["id": id, "type": "error"])
           return
         }
-        let socket = RelayConnection(url: url) { [weak self] event in
+        let socket = RelayConnection(url: url, protocols: protocols) { [weak self] event in
           self?.sendEvent("socket", event.merging(["id": id]) { _, next in next })
           if event["type"] as? String == "close" { self?.sockets.removeValue(forKey: id) }
         }
@@ -49,6 +49,7 @@ public class RelaySocketModule: Module {
 /// State and completion delivery are serialized on main. Only one receive crosses the bridge at a time.
 private final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
   private let url: URL
+  private let protocols: [String]
   private let emit: ([String: Any]) -> Void
   private var session: URLSession!
   private var task: URLSessionWebSocketTask!
@@ -60,7 +61,11 @@ private final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
   private var awaitingReceipt = false
   private static let maxBytes = 65_560
 
-  init(url: URL, emit: @escaping ([String: Any]) -> Void) { self.url = url; self.emit = emit }
+  init(url: URL, protocols: [String], emit: @escaping ([String: Any]) -> Void) {
+    self.url = url
+    self.protocols = protocols
+    self.emit = emit
+  }
   func start() {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
@@ -68,7 +73,7 @@ private final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     configuration.urlCache = nil
     configuration.timeoutIntervalForRequest = 60
     session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
-    task = session.webSocketTask(with: url)
+    task = session.webSocketTask(with: url, protocols: protocols)
     task.maximumMessageSize = Self.maxBytes
     task.resume()
   }
@@ -125,7 +130,7 @@ private final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     receiveTimeout = nil
     receive()
   }
-  func finish(failed: Bool = false) {
+  func finish(failed: Bool = false, upgradeStatus: Int? = nil) {
     guard !closed else { return }
     closed = true
     sendTimeout?.cancel()
@@ -134,16 +139,22 @@ private final class RelayConnection: NSObject, URLSessionWebSocketDelegate {
     pendingSend = nil
     task?.cancel(with: .goingAway, reason: nil)
     session?.invalidateAndCancel()
-    if failed { emit(["type": "error"]) }
+    if failed {
+      var event: [String: Any] = ["type": "error"]
+      if let upgradeStatus { event["upgradeStatus"] = upgradeStatus }
+      emit(event)
+    }
     emit(["type": "close"])
   }
   func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
     guard !closed else { return }
     open = true
-    emit(["type": "open"])
+    emit(["type": "open", "protocol": `protocol` == "cherry-relay.v1" ? "cherry-relay.v1" : ""])
     receive()
   }
   func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { finish() }
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { finish(failed: error != nil) }
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    finish(failed: error != nil, upgradeStatus: (task.response as? HTTPURLResponse)?.statusCode)
+  }
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

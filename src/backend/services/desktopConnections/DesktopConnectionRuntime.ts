@@ -20,6 +20,7 @@ import type {
   DesktopPairingProgress,
   ProvidersModule,
 } from '@/shared/contracts';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
   type DesktopImportSelectionsDto,
@@ -458,6 +459,7 @@ function deviceName(): string {
 
 /** Protocol failures become the reason codes the settings screens already translate. */
 function translate(error: unknown): unknown {
+  if (error instanceof RelayAdmissionError) return desktopError(error.reason, error.message);
   if (error instanceof DesktopUnreachableError) {
     logger.warn('Desktop unreachable', { attempts: error.attempts });
     return new DataApiError(ErrorCode.INVALID_OPERATION, 'Could not connect to the desktop', {

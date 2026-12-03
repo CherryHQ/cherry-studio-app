@@ -201,6 +201,9 @@ export function createAppBootstrapRuntime(
     );
     return (configuredCloud = cloud);
   }
+  desktopConnectionManager.configureRelayGrantProvider((audience, rejectedGrant) =>
+    getCloud().getRelayGrant(audience, rejectedGrant),
+  );
   let configuredEnterpriseSync: EnterpriseSyncService | undefined;
   function getEnterpriseSync() {
     if (configuredEnterpriseSync) return configuredEnterpriseSync;

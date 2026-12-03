@@ -4,7 +4,7 @@ import { NativeRelayWebSocket } from '../relaySocket';
 
 jest.mock('react-native-quick-base64', () => jest.requireActual('base64-js'));
 
-function setup() {
+function setup(protocols?: readonly string[]) {
   let receive!: Parameters<ConstructorParameters<typeof NativeRelayWebSocket>[0]['addListener']>[1];
   const remove = jest.fn();
   const native = {
@@ -17,10 +17,15 @@ function setup() {
     received: jest.fn(),
     close: jest.fn(),
   };
-  const socket = new NativeRelayWebSocket(native, 'wss://relay.example.com/v1/relay');
-  const event = (type: 'open' | 'message' | 'close' | 'error', data?: string, binary?: boolean) => {
+  const socket = new NativeRelayWebSocket(native, 'wss://relay.example.com/v1/relay', protocols);
+  const event = (
+    type: 'open' | 'message' | 'close' | 'error',
+    data?: string,
+    binary?: boolean,
+    protocol?: string,
+  ) => {
     const id = native.connect.mock.calls[0][0];
-    receive({ id, type, data, binary });
+    receive({ id, type, data, binary, protocol });
   };
   return { native, socket, event, remove };
 }
@@ -114,4 +119,20 @@ it('closes once on native send failure and ignores late events', async () => {
   socket.close();
   expect(closed).toHaveBeenCalledTimes(1);
   expect(socket.readyState).toBe(3);
+});
+
+it('passes grant subprotocols only to the native handshake and reports the negotiated protocol before open', async () => {
+  const protocols = ['cherry-relay.v1', 'cherry-relay.grant.opaque.signature'];
+  const { socket, event, native } = setup(protocols);
+  const open = jest.fn(() => expect(socket.protocol).toBe('cherry-relay.v1'));
+  socket.addEventListener('open', open);
+  await tick();
+  expect(native.connect.mock.calls[0].slice(1)).toEqual([
+    'wss://relay.example.com/v1/relay',
+    protocols,
+  ]);
+  event('open', undefined, undefined, 'cherry-relay.v1');
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(native.send).not.toHaveBeenCalled();
+  socket.close();
 });

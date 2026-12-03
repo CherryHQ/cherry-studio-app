@@ -19,6 +19,8 @@ import {
 } from '@/backend/core/lifecycle';
 import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
 import { desktopConnectionName } from '@/backend/data/services/desktopConnectionName';
+import type { RelayGrantProvider } from '@/backend/services/cloud';
+import { isRelayAdmissionReason, RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
 import type {
@@ -36,9 +38,9 @@ import { DesktopDiscovery } from './DesktopDiscovery';
 import { DesktopEndpointResolver } from './DesktopEndpointResolver';
 import { DesktopSession } from './DesktopSession';
 import { loadDeviceIdentity } from './deviceIdentity';
+import { openDesktopRelayStream } from './relayConnection';
 import { DesktopUnreachableError, RemoteFailureError, WebSocketOpeningError } from './remoteErrors';
 import { openWebSocketStream } from './remoteSocket';
-import { transportLogger } from './transportLogger';
 
 type LeaseEntry = {
   purpose: 'active' | 'prewarm';
@@ -98,6 +100,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private readonly resolver = new DesktopEndpointResolver();
   private readonly discovery = new DesktopDiscovery((event) => this.resolver.accept(event));
   private store?: DesktopConnectionStore;
+  private getRelayGrant?: RelayGrantProvider;
   private readonly entries = new Map<string, ConnectionEntry>();
   private readonly work = new Set<Promise<unknown>>();
   private readonly temporary = new Map<DesktopSession, AbortController>();
@@ -111,6 +114,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   configure(store: DesktopConnectionStore, intents?: DesktopConnectionIntentStore) {
     this.store = store;
     this.intents = intents;
+  }
+
+  configureRelayGrantProvider(provider: RelayGrantProvider): void {
+    this.getRelayGrant = provider;
   }
 
   /** Android's connection notification owns this demand independently of page/task leases. */
@@ -367,7 +374,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               [state.status],
               state.reason === 'no-location' ||
                 state.reason === 'discovery-unavailable' ||
-                state.reason === 'unsupported-version'
+                state.reason === 'unsupported-version' ||
+                isRelayAdmissionReason(state.reason)
                 ? state.reason
                 : 'unreachable',
               retained.connectionFailures,
@@ -397,7 +405,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
                       [lease.state.status],
                       lease.state.reason === 'no-location' ||
                         lease.state.reason === 'discovery-unavailable' ||
-                        lease.state.reason === 'unsupported-version'
+                        lease.state.reason === 'unsupported-version' ||
+                        isRelayAdmissionReason(lease.state.reason)
                         ? lease.state.reason
                         : 'unreachable',
                       retained.connectionFailures,
@@ -696,6 +705,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     const promise = this.track(
       Promise.resolve().then(async () => {
         let session: DesktopSession | undefined;
+        let retry = true;
         try {
           const latest = await this.store!.getRow(id);
           controller.signal.throwIfAborted();
@@ -775,20 +785,25 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
             } else {
               entry.connectionFailures =
                 error instanceof DesktopUnreachableError ? error.connectionFailures : undefined;
+              const reason =
+                error instanceof DesktopUnreachableError || error instanceof RelayAdmissionError
+                  ? error.reason
+                  : 'unreachable';
+              retry = !(error instanceof RelayAdmissionError) || error.retryable;
               logger.debug('Desktop connection unavailable', {
                 connectionId: id,
-                reason: error instanceof DesktopUnreachableError ? error.reason : 'unreachable',
+                reason,
               });
               for (const lease of entry.leases)
                 this.update(lease, {
                   status: this.canConnect(entry) ? 'offline' : 'suspended',
-                  reason: error instanceof DesktopUnreachableError ? error.reason : 'unreachable',
+                  reason,
                 });
             }
           }
         } finally {
           if (entry.pending === promise) entry.pending = undefined;
-          this.scheduleReconnect(id, entry);
+          if (retry) this.scheduleReconnect(id, entry);
           this.publishConnections();
         }
       }),
@@ -990,22 +1005,9 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               () => attempt.abort(new Error('Direct connection phase timed out')),
               Math.max(1, directDeadline - Date.now()),
             );
-          if (useRelay) {
-            const { connectRelayStream } =
-              // eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro loads Relay only when this route is selected.
-              require('@cherrystudio/relay-client') as typeof import('@cherrystudio/relay-client');
-            const { createRelaySocket } =
-              // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep the native bridge out of direct-only startup.
-              require('./relaySocket') as typeof import('./relaySocket');
-            attempt.signal.throwIfAborted();
-            stream = await connectRelayStream(useRelay.targetId, {
-              origin: useRelay.origin,
-              createSocket: createRelaySocket,
-              signal: attempt.signal,
-              timeoutMs: 8000,
-              log: transportLogger.forComponent('relay'),
-            });
-          } else stream = await openWebSocketStream(url, attempt.signal);
+          stream = useRelay
+            ? await openDesktopRelayStream(useRelay, attempt.signal, this.getRelayGrant)
+            : await openWebSocketStream(url, attempt.signal);
           attempt.signal.throwIfAborted();
           clearTimeout(timer);
           timer = setTimeout(
@@ -1047,7 +1049,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           success = true;
           return session;
         } catch (error) {
-          if (error instanceof DesktopAuthorizationError) throw error;
+          if (error instanceof DesktopAuthorizationError || error instanceof RelayAdmissionError)
+            throw error;
           if (!round.signal.aborted) {
             if (id && endpoint) this.resolver.failed(id, endpoint);
             logger.debug('Desktop endpoint failed', {
@@ -1079,7 +1082,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       }
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof DesktopAuthorizationError) throw error;
+      if (error instanceof DesktopAuthorizationError || error instanceof RelayAdmissionError)
+        throw error;
       throw new DesktopUnreachableError(
         failures,
         incompatible

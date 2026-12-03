@@ -28,7 +28,7 @@ class RelaySocketModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RelaySocket")
     Events("socket")
-    Function("connect") { id: String, address: String ->
+    Function("connect") { id: String, address: String, protocols: List<String> ->
       handler.post {
         try {
           val url = URI(address)
@@ -38,8 +38,10 @@ class RelaySocketModule : Module() {
             sendEvent("socket", event + ("id" to id))
             if (event["type"] == "close") sockets.remove(id)
           }
+          val request = Request.Builder().url(address)
+          if (protocols.isNotEmpty()) request.header("Sec-WebSocket-Protocol", protocols.joinToString(", "))
           sockets[id] = connection
-          connection.socket = client.newWebSocket(Request.Builder().url(address).build(), connection)
+          connection.socket = client.newWebSocket(request.build(), connection)
         } catch (_: Exception) { sendEvent("socket", mapOf("id" to id, "type" to "error")) }
       }; Unit
     }
@@ -76,10 +78,11 @@ private class RelayConnection(
   private val maxBytes = 65_560
 
   override fun onOpen(webSocket: WebSocket, response: Response) {
-    handler.post { if (!closed) { open = true; emit(mapOf("type" to "open")) } }
+    val protocol = response.header("Sec-WebSocket-Protocol").takeIf { it == "cherry-relay.v1" }.orEmpty()
+    handler.post { if (!closed) { open = true; emit(mapOf("type" to "open", "protocol" to protocol)) } }
   }
   override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
-    handler.post { finish(true) }
+    handler.post { finish(true, response?.code) }
   }
   override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { handler.post { finish() } }
   override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { handler.post { finish() } }
@@ -132,7 +135,7 @@ private class RelayConnection(
       finish(true)
     }
   }
-  fun finish(failed: Boolean = false) {
+  fun finish(failed: Boolean = false, upgradeStatus: Int? = null) {
     if (closed) return
     closed = true
     drain?.let { handler.removeCallbacks(it) }
@@ -141,7 +144,10 @@ private class RelayConnection(
     pendingSend = null
     receipt.release()
     if (::socket.isInitialized) socket.cancel()
-    if (failed) emit(mapOf("type" to "error"))
+    if (failed) emit(
+      if (upgradeStatus == null) mapOf("type" to "error")
+      else mapOf("type" to "error", "upgradeStatus" to upgradeStatus)
+    )
     emit(mapOf("type" to "close"))
   }
 }

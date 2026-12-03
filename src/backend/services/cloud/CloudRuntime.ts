@@ -34,6 +34,7 @@ import {
   type CloudModule,
   type CloudState,
 } from '@/shared/contracts/cloud';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 
@@ -48,7 +49,12 @@ import {
   readCloudGatewayCode,
   readCloudUpstreamErrorBody,
 } from './cloudGatewayError';
-import { CloudSession, type CloudIdentitySource } from './CloudSession';
+import { CloudSession, type CloudIdentity, type CloudIdentitySource } from './CloudSession';
+import {
+  officialRelayCloudOrigin,
+  type RelayGrantProvider,
+  relayGrantFailure,
+} from './officialRelayGrant';
 import { projectCloudModels } from './projectCloudModels';
 
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
@@ -370,6 +376,48 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.refreshPlans(this.session, current);
   }
 
+  readonly getRelayGrant: RelayGrantProvider = async (audience, rejectedGrant) => {
+    const source = this.source;
+    const identity = source?.getIdentity();
+    if (!source || !identity) throw new RelayAdmissionError('relay-sign-in-required');
+    const origin = this.configuration?.apiOrigin;
+    if (!this.started || this.stopped || !origin)
+      throw new RelayAdmissionError('relay-unavailable');
+    if (officialRelayCloudOrigin(audience) !== origin)
+      throw new RelayAdmissionError('relay-region-mismatch');
+
+    const { signal } = this.lifetime;
+    try {
+      const session = await this.getSession(source, identity, origin, signal);
+      return await session.getRelayGrant(audience, rejectedGrant);
+    } catch (error) {
+      if (signal.aborted) throw new RelayAdmissionError('relay-sign-in-required');
+      throw relayGrantFailure(error);
+    }
+  };
+
+  private async getSession(
+    source: CloudIdentitySource,
+    identity: CloudIdentity,
+    apiOrigin: string,
+    signal: AbortSignal,
+  ): Promise<CloudSession> {
+    this.device ??= loadCloudDevice().catch((error: unknown) => {
+      this.device = undefined;
+      throw error;
+    });
+    const device = await this.device;
+    signal.throwIfAborted();
+    return (this.session ??= new CloudSession(
+      apiOrigin,
+      identity,
+      source,
+      device,
+      this.version,
+      signal,
+    ));
+  }
+
   private async load(
     signal: AbortSignal,
     mode: 'manual' | 'background' | 'admission',
@@ -390,21 +438,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal.throwIfAborted();
     const configuration = this.configuration;
     if (!configuration) throw new CloudAccessError('unavailable');
-    this.device ??= loadCloudDevice().catch((error: unknown) => {
-      this.device = undefined;
-      throw error;
-    });
-    const device = await this.device;
-    signal.throwIfAborted();
-    this.session ??= new CloudSession(
-      configuration.apiOrigin,
-      identity,
-      this.source,
-      device,
-      this.version,
-      signal,
-    );
-    const session = this.session;
+    const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
     const [accountRead, catalogRead] = await Promise.allSettled([
       session.get('/api/v1/account'),

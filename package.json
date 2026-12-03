@@ -130,7 +130,7 @@
     "@cherrystudio/mcp-app-webview": "workspace:*",
     "@cherrystudio/mermaid-webview": "workspace:*",
     "@cherrystudio/provider-registry": "0.9.0",
-    "@cherrystudio/relay-client": "file:vendor/remote-access/relay-client.tgz",
+    "@cherrystudio/relay-client": "0.1.0",
     "@cherrystudio/remote-protocol": "file:vendor/remote-access/cherrystudio-remote-protocol-0.12.0.tgz",
     "@cherrystudio/remote-transport": "file:vendor/remote-access/cherrystudio-remote-transport-p2p-0.2.9.tgz",
     "@cherrystudio/ui": "workspace:*",

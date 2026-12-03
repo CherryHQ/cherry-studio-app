@@ -18,7 +18,9 @@ from Relay protocol ACKs, which still govern the encrypted stream's receive cred
 
 Only WSS on `/v1/relay` is accepted. System certificate validation stays enabled; redirects,
 credentials, query strings and fragments are disallowed. iOS uses an ephemeral session with no
-credential or cookie store. A native message is capped at 65,560 bytes, including the Relay
+credential or cookie store. For official Relay, the adapter passes the offered subprotocols
+through the native handshake and reports only the selected public Relay protocol to JS.
+A native message is capped at 65,560 bytes, including the Relay
 frame header. URLSession applies this before receive completes. OkHttp's public callback
 arrives after message assembly, so Android currently rejects oversized messages at callback
 delivery; that check does not bound OkHttp's allocation for a hostile oversized wire message.

@@ -3,6 +3,7 @@ import { directEndpointUrl, type RemoteAuthorization } from '@cherrystudio/remot
 import { AppState, type AppStateStatus } from 'react-native';
 
 import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
@@ -191,6 +192,35 @@ describe('DesktopConnectionManager ownership', () => {
     expect(relaySignal.aborted).toBe(true);
     expect(lease.getSnapshot().status).toBe('suspended');
     lease.release();
+  });
+
+  it('reports an official Relay entitlement denial and waits for a manual retry', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest
+      .fn()
+      .mockRejectedValueOnce(new RelayAdmissionError('relay-entitlement-required'))
+      .mockResolvedValueOnce({ value: 'granted.signature', signal: signal() });
+    manager.configureRelayGrantProvider(getGrant);
+    const lease = await manager.retain(row.id, 'agent', signal());
+
+    await expect(lease.ready(signal())).rejects.toMatchObject({
+      reason: 'relay-entitlement-required',
+    });
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(lease.getSnapshot()).toMatchObject({
+      status: 'offline',
+      reason: 'relay-entitlement-required',
+    });
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(connectRelayStream).not.toHaveBeenCalled();
+
+    const channel = session();
+    jest.mocked(connectRelayStream).mockResolvedValueOnce({ abort: jest.fn() } as never);
+    connect.mockResolvedValueOnce(channel as never);
+    manager.reconnect(row.id);
+    await expect(lease.ready(signal())).resolves.toBe(channel);
+    expect(jest.mocked(connectRelayStream).mock.calls[0][1].accessGrant).toBe('granted.signature');
   });
 
   it('treats revoked authorization as terminal without falling back to Relay', async () => {
