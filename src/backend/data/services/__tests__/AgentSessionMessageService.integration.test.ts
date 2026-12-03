@@ -127,12 +127,64 @@ describe('AgentSessionMessageService persistence', () => {
     expect(first.nextCursor).toBeDefined();
 
     sqlite.exec("UPDATE agent_session SET active_node_id = 'alt-reply' WHERE id = 'session-1'");
-    const next = await agentSessionMessageService.listByCursor('session-1', {
-      cursor: first.nextCursor,
-      limit: 2,
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const next = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: first.nextCursor,
+        limit: 2,
+      });
+      expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
+      expect(next.nextCursor).toBeDefined();
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.some((statement) => statement.includes('AS "hasChild"'))).toBe(true);
+      expect(statements.filter((statement) => statement.includes('WITH RECURSIVE'))).toHaveLength(
+        1,
+      );
+      expect(statements.join('\n')).not.toMatch(/reach\(id|tree_depth/);
+    } finally {
+      prepare.mockRestore();
+    }
+
+    const newer = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: '2:answer',
+      direction: 'newer',
     });
-    expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
-    expect(next.nextCursor).toBeDefined();
+    expect(newer.items.map(({ id }) => id)).toEqual(['alt-reply']);
+  });
+
+  test('anchors an active cursor at its parent and reads no body or reachability walk', async () => {
+    for (const [createdAt, id] of ['root', 'parent', 'active'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    const active = await agentSessionMessageService.listByCursor('session-1', {
+      aroundMessageId: 'active',
+      limit: 1,
+    });
+    expect(active.nextCursor).toBeDefined();
+    sqlite.exec("UPDATE agent_session_message SET data = '{not json' WHERE id = 'active'");
+
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const page = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: active.nextCursor,
+        limit: 1,
+      });
+      expect(page.items.map(({ id }) => id)).toEqual(['parent']);
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.some((statement) => /WITH RECURSIVE\s+older\(/.test(statement))).toBe(true);
+      expect(statements.join('\n')).not.toMatch(/reach\(id|selected_path|tree_depth/);
+
+      sqlite.exec("UPDATE agent_session SET active_node_id = 'root' WHERE id = 'session-1'");
+      prepare.mockClear();
+      await expect(
+        agentSessionMessageService.listByCursor('session-1', { cursor: '0:root' }),
+      ).resolves.toEqual({ items: [] });
+      expect(prepare.mock.calls.some(([statement]) => statement.includes('WITH RECURSIVE'))).toBe(
+        false,
+      );
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   test('fills an older page past filtered messages after its cursor', async () => {
@@ -1074,6 +1126,41 @@ describe('AgentSessionMessageService persistence', () => {
     expect(newest.items.map((message) => message.id)).toEqual(['newest']);
     expect(newest.nextCursor).toBeDefined();
     expect(newest.previousCursor).toBeUndefined();
+  });
+
+  test('newer pages, around windows, and full transcripts use only the selected path', async () => {
+    for (const [createdAt, id] of ['root', 'middle', 'leaf', 'other'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'root' WHERE id = 'other';
+      UPDATE agent_session SET active_node_id = 'leaf' WHERE id = 'session-1';
+    `);
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const around = await agentSessionMessageService.listByCursor('session-1', {
+        aroundMessageId: 'middle',
+        limit: 1,
+      });
+      expect(around.items.map(({ id }) => id)).toEqual(['middle']);
+      expect(around.previousCursor).toBeDefined();
+      const newer = await agentSessionMessageService.listByCursor('session-1', {
+        direction: 'newer',
+        cursor: around.previousCursor,
+      });
+      expect(newer.items.map(({ id }) => id)).toEqual(['leaf']);
+      const transcript = await agentSessionMessageService.readTranscript('session-1');
+      expect(transcript.messages.map(({ id }) => id)).toEqual(['root', 'middle', 'leaf']);
+
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.filter((statement) => statement.includes('WITH RECURSIVE'))).toHaveLength(
+        3,
+      );
+      expect(statements.join('\n')).not.toContain('tree_depth');
+      expect(statements.some((statement) => statement.includes('WHERE path.id <> ?'))).toBe(true);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   test('rejects missing targets and targets from another session', async () => {

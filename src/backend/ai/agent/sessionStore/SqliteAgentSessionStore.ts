@@ -130,9 +130,15 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   /** @internal Test and legacy-state fixture; product creation uses reserveInitialSubmission. */
   async createEmptySession(input: { agentId: string; name?: string }): Promise<AgentSessionView> {
     return this.dbService.withWriteTx(async (tx) => {
+      const id = createOrderedUuid();
+      const lastActivityAt = Date.now();
       const [row] = await tx
         .insert(agentSessionTable)
         .values({
+          id,
+          rootSessionId: id,
+          lastActivityAt,
+          familyLastActivityAt: lastActivityAt,
           agentId: input.agentId,
           name: input.name ?? '',
           isNameManuallyEdited: input.name !== undefined,
@@ -248,10 +254,14 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           .limit(1);
         if (!registered) sessionModelId = undefined;
       }
+      const lastActivityAt = Date.now();
       const [sessionRow] = await tx
         .insert(agentSessionTable)
         .values({
           id: input.sessionId,
+          rootSessionId: input.sessionId,
+          lastActivityAt,
+          familyLastActivityAt: lastActivityAt,
           agentId: input.agentId,
           model: sessionModelId,
           workspaceFolderId: input.workspaceFolderId,
@@ -461,6 +471,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           model: source.model,
           workspaceFolderId: source.workspaceFolderId,
           forkedFromSessionId: source.id,
+          rootSessionId: source.rootSessionId ?? source.id,
           // A fork copies history but creates no conversation activity of its
           // own. Keep the last included message's original activity time.
           lastActivityAt:

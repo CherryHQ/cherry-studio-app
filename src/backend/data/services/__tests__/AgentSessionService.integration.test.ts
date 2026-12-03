@@ -193,6 +193,47 @@ describe('AgentSessionService persistence', () => {
     expect((await agentSessionService.listByCursor()).items).toHaveLength(5);
   });
 
+  test('reads indexed root recency after rewinds and after middle and root deletions', async () => {
+    for (const [id, lastActivityAt, parent] of [
+      ['main', 10, null],
+      ['other', 40, null],
+      ['middle', 15, 'main'],
+      ['leaf', 60, 'middle'],
+      ['sibling', 20, 'main'],
+      ['grandchild', 30, 'sibling'],
+    ] as const) {
+      insertSession(sqlite, { id, lastActivityAt, agentId: 'agent-1' });
+      if (parent)
+        sqlite
+          .prepare('UPDATE agent_session SET forked_from_session_id = ? WHERE id = ?')
+          .run(parent, id);
+    }
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    const listRoots = async (agentId?: string) => {
+      const { items } = await agentSessionService.listByCursor({ groupBy: 'root', agentId });
+      return items.map(({ id }) => id);
+    };
+    try {
+      expect(await listRoots()).toEqual(['main', 'other']);
+      sqlite.exec("UPDATE agent_session SET last_activity_at = 35 WHERE id = 'leaf'");
+      expect(await listRoots('agent-1')).toEqual(['other', 'main']);
+      sqlite.exec("DELETE FROM agent_session WHERE id = 'middle'");
+      expect(await listRoots()).toEqual(['other', 'leaf', 'main']);
+      sqlite.exec("DELETE FROM agent_session WHERE id = 'main'");
+      expect(await listRoots()).toEqual(['other', 'leaf', 'sibling']);
+      sqlite.exec("UPDATE agent_session SET last_activity_at = 45 WHERE id = 'grandchild'");
+      expect(await listRoots()).toEqual(['sibling', 'other', 'leaf']);
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements).toHaveLength(5);
+      for (const statement of statements) {
+        expect(statement).toContain('family_last_activity_at');
+        expect(statement).not.toMatch(/session_roots|WITH RECURSIVE/);
+      }
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   test('keeps sibling pagination stable when replies change activity ordering', async () => {
     insertSession(sqlite, { agentId: 'agent-1', id: 'root', lastActivityAt: 1 });
     for (const id of ['child-a', 'child-b', 'child-c']) {

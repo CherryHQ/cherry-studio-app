@@ -419,7 +419,7 @@ const AgentToolMessagePartSchema = z
     }
   });
 
-export const AgentMessagePartSchema = z.union([
+export const AgentMessagePartSchema = z.discriminatedUnion('type', [
   z.strictObject({
     id: z.string().min(1),
     type: z.literal('data-search-suggestions'),

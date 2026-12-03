@@ -61,6 +61,8 @@ test('retains sibling answers and the selected older branch with remapped identi
     name: 'Original title',
     activeNodeId: selected.id,
     lastPos: 3,
+    rootSessionId: result.session.id,
+    familyLastActivityAt: Date.parse(time),
     createdAt: Date.parse(time),
     lastActivityAt: Date.parse(time),
   });

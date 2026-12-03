@@ -26,10 +26,13 @@ import { timestampToISO } from './rowMappers';
 
 const logger = loggerService.withContext('agentSessionRows');
 
-export type AgentSessionViewRow = Omit<AgentSessionRow, 'lastPos'>;
+export type AgentSessionViewRow = Omit<
+  AgentSessionRow,
+  'lastPos' | 'rootSessionId' | 'familyLastActivityAt'
+>;
 
-export function toAgentSessionView(row: AgentSessionViewRow): AgentSessionView {
-  return AgentSessionViewSchema.parse({
+function toSessionViewInput(row: AgentSessionViewRow) {
+  return {
     id: row.id,
     agentId: row.agentId,
     ...(row.model ? { model: row.model } : {}),
@@ -41,12 +44,16 @@ export function toAgentSessionView(row: AgentSessionViewRow): AgentSessionView {
     activeNodeId: row.activeNodeId,
     createdAt: timestampToISO(row.createdAt),
     updatedAt: timestampToISO(row.updatedAt),
-  });
+  };
+}
+
+export function toAgentSessionView(row: AgentSessionViewRow): AgentSessionView {
+  return AgentSessionViewSchema.parse(toSessionViewInput(row));
 }
 
 export function toAgentSessionEntity(row: AgentSessionViewRow): AgentSessionEntity {
   return AgentSessionEntitySchema.parse({
-    ...toAgentSessionView(row),
+    ...toSessionViewInput(row),
     lastActivityAt: timestampToISO(row.lastActivityAt),
   });
 }

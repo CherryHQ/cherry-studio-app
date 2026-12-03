@@ -258,8 +258,10 @@ listing/cascade and MCP server delete-time disabling.
 | `isNameManuallyEdited` | integer (bool) | NOT NULL DEFAULT `false` | |
 | `workspaceFolderId` | text | FK → `file_folder.id` ON DELETE SET NULL | Optional shared library workspace; retained while trashed |
 | `runtimeRevision` | integer | NOT NULL DEFAULT `0` | Incremented on turn deletion/retry to invalidate Pi working copies |
-| `lastActivityAt` | integer | NOT NULL | Monotonic Session recency: reservation time or terminal `stats.runtimeTiming.completedAt` |
+| `lastActivityAt` | integer | NOT NULL | Session recency: reservation time or terminal `stats.runtimeTiming.completedAt`; can rewind after a turn deletion |
 | `lastPos` | integer | NOT NULL DEFAULT `0` | High-water mark for allocating message positions in the Session |
+| `rootSessionId` | text | NULL | Root of the fork family, derived from `forkedFromSessionId` |
+| `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
 | `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
@@ -267,6 +269,10 @@ listing/cascade and MCP server delete-time disabling.
 
 Indexes: `agent_session_agent_id_idx`, `agent_session_last_activity_at_idx` (list ordering is
 recency; no `orderKey`).
+
+Migration `0020` backfills family membership and recency. SQLite triggers maintain both when a
+Session is inserted, moved, deleted, or has its activity changed. The grouped catalog reads the
+indexed root recency directly, while individual Sessions retain their own activity time.
 
 ### `agent_session_message`
 
