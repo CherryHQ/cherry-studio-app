@@ -17,19 +17,78 @@ type RouteHandler = (input: {
 }) => Promise<unknown>;
 
 type CompiledRoute = {
+  groupOrder: number;
+  routeOrder: number;
   handlers: Partial<Record<HttpMethod, RouteHandler>>;
   segments: string[];
+  specificity: number;
   template: string;
 };
 
+export type LazyRouteGroup = {
+  /** Static first segments. Use an empty string for root or parameter-first routes. */
+  readonly prefixes: readonly string[];
+  readonly load: () => Partial<ApiImplementation>;
+};
+
+export type DataApiLazyRouteSource = { readonly lazyGroups: readonly LazyRouteGroup[] };
+export type DataApiRouteSource = ApiImplementation | DataApiLazyRouteSource;
+
 export class DataApiService implements ApiClient {
-  private readonly routes: CompiledRoute[];
+  private readonly routesByPrefix = new Map<string, CompiledRoute[]>();
+  private readonly pendingGroups = new Map<string, { group: LazyRouteGroup; order: number }[]>();
+  private readonly loadedGroups = new Set<LazyRouteGroup>();
 
   /** Committed backend writes publish the endpoint paths they invalidated; see `dataApiChanges`. */
   readonly subscribeChanges = subscribeDataApiChanges;
 
-  constructor(handlers: ApiImplementation) {
-    this.routes = compileRoutes(handlers);
+  constructor(routes: DataApiRouteSource) {
+    if ('lazyGroups' in routes) {
+      routes.lazyGroups.forEach((group, order) => {
+        for (const prefix of group.prefixes) {
+          const groups = this.pendingGroups.get(prefix);
+          if (groups) groups.push({ group, order });
+          else this.pendingGroups.set(prefix, [{ group, order }]);
+        }
+      });
+    } else {
+      this.indexRoutes(routes, 0);
+    }
+  }
+
+  private indexRoutes(handlers: Partial<ApiImplementation>, groupOrder: number): void {
+    const changed = new Set<CompiledRoute[]>();
+    Object.entries(handlers).forEach(([template, methods], routeOrder) => {
+      const segments = splitPath(template);
+      const first = segments[0];
+      const prefix = first && !first.startsWith(':') ? first : '';
+      let routes = this.routesByPrefix.get(prefix);
+      if (!routes) {
+        routes = [];
+        this.routesByPrefix.set(prefix, routes);
+      }
+      routes.push({
+        groupOrder,
+        routeOrder,
+        handlers: methods as Partial<Record<HttpMethod, RouteHandler>>,
+        segments,
+        specificity: routeSpecificity(segments),
+        template,
+      });
+      changed.add(routes);
+    });
+    for (const routes of changed) routes.sort(compareRoutes);
+  }
+
+  private loadGroups(prefix: string): void {
+    const pending = this.pendingGroups.get(prefix);
+    if (!pending) return;
+    for (const { group, order } of pending) {
+      if (this.loadedGroups.has(group)) continue;
+      this.indexRoutes(group.load(), order);
+      this.loadedGroups.add(group);
+    }
+    this.pendingGroups.delete(prefix);
   }
 
   delete<TPath extends ConcreteApiPaths>(
@@ -88,9 +147,18 @@ export class DataApiService implements ApiClient {
   ): Promise<unknown> {
     payload.signal?.throwIfAborted();
     const pathSegments = splitPath(path);
+    const prefix = pathSegments[0] ?? '';
+    this.loadGroups(prefix);
+    this.loadGroups('');
+    const direct = this.routesByPrefix.get(prefix);
+    const fallback = this.routesByPrefix.get('');
+    const candidates =
+      direct && fallback && direct !== fallback
+        ? [...direct, ...fallback].sort(compareRoutes)
+        : (direct ?? fallback ?? []);
     let matchedTemplate: string | undefined;
 
-    for (const route of this.routes) {
+    for (const route of candidates) {
       const params = matchSegments(route.segments, pathSegments);
       if (!params) {
         continue;
@@ -119,21 +187,16 @@ export class DataApiService implements ApiClient {
   }
 }
 
-function compileRoutes(handlers: ApiImplementation): CompiledRoute[] {
-  return Object.entries(handlers)
-    .map(([template, methods]) => ({
-      handlers: methods as Partial<Record<HttpMethod, RouteHandler>>,
-      segments: splitPath(template),
-      template,
-    }))
-    .sort((left, right) => routeSpecificity(right) - routeSpecificity(left));
+function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
+  return (
+    right.specificity - left.specificity ||
+    left.groupOrder - right.groupOrder ||
+    left.routeOrder - right.routeOrder
+  );
 }
 
-function routeSpecificity(route: CompiledRoute): number {
-  return (
-    route.segments.length * 100 +
-    route.segments.filter((segment) => !segment.startsWith(':')).length
-  );
+function routeSpecificity(segments: readonly string[]): number {
+  return segments.length * 100 + segments.filter((segment) => !segment.startsWith(':')).length;
 }
 
 function splitPath(path: string): string[] {

@@ -65,7 +65,7 @@ export type KeepAliveSource = {
  * when staying alive is warranted.
  */
 @Injectable('KeepAliveCoordinator')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @ErrorHandling('graceful')
 @DependsOn(['IosBackgroundExecutionSource', 'AndroidBackgroundActivityRuntime'])
 @AppStatePolicy('not-applicable')

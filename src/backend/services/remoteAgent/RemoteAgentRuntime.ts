@@ -50,10 +50,9 @@ function isTerminalExecutionState(state: RemoteSessionLivePreview['executionStat
 }
 
 @Injectable('RemoteAgentRuntime')
-// The lifecycle graph brings execution protection into Gate before routes can
-// open a desktop source; a recovered checkpoint must not receive a no-op turn.
+// Initialize execution protection before recovering desktop turns.
 @DependsOn(['DesktopConnectionManager', 'BackgroundReplyRuntime'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule {
   private dependencies?: {

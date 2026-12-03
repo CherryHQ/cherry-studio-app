@@ -58,7 +58,7 @@ function accountStatus(account: StoredProviderAccount | null): ProviderAccountSt
 /** Owns provider grants and browser attempts; vendor adapters never manage local session state. */
 @Injectable('ProviderAccountRuntime')
 @DependsOn(['DbService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class ProviderAccountRuntime extends BaseService implements ProviderAccountsModule {
   private store: Pick<ProviderAccountService, 'get' | 'replaceKeys'> | undefined;

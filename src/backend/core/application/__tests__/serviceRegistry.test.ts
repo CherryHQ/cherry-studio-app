@@ -1,4 +1,10 @@
-import { serviceList, services } from '@/backend/core/application/serviceRegistry';
+import {
+  createPostReadyServiceLoaders,
+  gateServiceList,
+  loadAllServiceList,
+  loadAllServices,
+  type ServiceRegistry,
+} from '@/backend/core/application/serviceRegistry';
 import {
   getAppStatePolicy,
   getDependencies,
@@ -11,6 +17,20 @@ import { DependencyResolver } from '@/backend/core/lifecycle/DependencyResolver'
 import { LifecycleManager } from '@/backend/core/lifecycle/LifecycleManager';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import { Phase, type ServiceConstructor } from '@/backend/core/lifecycle/types';
+
+// Throw when the inactive implementation is evaluated, including through a barrel.
+let mockRejectIosLoad = false;
+let mockRejectAndroidLoad = true;
+jest.mock('@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime', () => {
+  if (mockRejectAndroidLoad) throw new Error('Android implementation was evaluated on iOS');
+  return jest.requireActual(
+    '@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime',
+  );
+});
+jest.mock('@/backend/services/keepAlive/IosBackgroundExecutionSource', () => {
+  if (mockRejectIosLoad) throw new Error('iOS implementation was evaluated on Android');
+  return jest.requireActual('@/backend/services/keepAlive/IosBackgroundExecutionSource');
+});
 
 // Registry metadata does not depend on native authorization; DevicePermissions tests own it.
 jest.mock('@/backend/services/permissions', () => ({
@@ -39,9 +59,37 @@ jest.mock('expo-linking', () => ({
  * assertions are cheap and grow automatically as Stage B registers more
  * services.
  */
+const services = loadAllServices();
+const serviceList = loadAllServiceList();
 const entries = Object.entries(services) as [string, ServiceConstructor][];
 
 describe('service registry', () => {
+  test('uses a no-op for the inactive platform on iOS and Android', () => {
+    mockRejectIosLoad = true;
+    mockRejectAndroidLoad = false;
+    try {
+      jest.isolateModules(() => {
+        const registry =
+          jest.requireActual<typeof import('../serviceRegistry')>('../serviceRegistry');
+        const loaders = registry.createPostReadyServiceLoaders('android');
+        const container = new ServiceContainer();
+        container.registerAll(registry.gateServiceList);
+        container.registerLazyMap(loaders);
+        container.loadAllLazy();
+        expect(container.getMetadata('IosBackgroundExecutionSource')?.phase).toBe(Phase.PostReady);
+        const nodes = container.buildDependencyGraph();
+        expect(new DependencyResolver().hoistGateDependencies(nodes)).toEqual([]);
+        expect(new DependencyResolver().resolveLayered(nodes).flat()).toHaveLength(entries.length);
+      });
+    } finally {
+      mockRejectIosLoad = false;
+      mockRejectAndroidLoad = true;
+    }
+    const iosLoaders = createPostReadyServiceLoaders('ios');
+    expect(getServiceName(iosLoaders.AndroidBackgroundActivityRuntime())).toBe(
+      'AndroidBackgroundActivityRuntime',
+    );
+  });
   test('registers at least one service', () => {
     // Stage A shipped an empty registry deliberately; once it is populated an
     // accidental truncation should fail rather than silently pass every test
@@ -93,8 +141,17 @@ describe('service registry', () => {
   );
 
   test('declares the complete startup gate without phase promotions', () => {
+    expect(gateServiceList.map(getServiceName)).toEqual([
+      'ResourceScopeCoordinator',
+      'CacheService',
+      'DbService',
+      'PreferenceService',
+    ]);
     const container = new ServiceContainer();
     container.registerAll(serviceList);
+    expect(container.buildDependencyGraph(Phase.Gate).map((node) => node.name)).toEqual(
+      gateServiceList.map(getServiceName),
+    );
     const nodes = [
       ...container.buildDependencyGraph(Phase.Gate),
       ...container.buildDependencyGraph(Phase.PostReady),
@@ -108,7 +165,7 @@ describe('service registry', () => {
       'BackgroundActivityManager',
       'IosBackgroundExecutionSource',
     ] as const) {
-      expect(getPhase(services[name])).toBe(Phase.Gate);
+      expect(getPhase(services[name])).toBe(Phase.PostReady);
       expect(getErrorStrategy(services[name])).toBe('graceful');
     }
   });
@@ -118,7 +175,7 @@ describe('service registry', () => {
     container.registerAll(serviceList);
     new LifecycleManager(container).validatePhases();
     const layers = new DependencyResolver().resolveLayered(
-      container.buildDependencyGraph(Phase.Gate),
+      container.buildDependencyGraph(Phase.PostReady),
     );
     const layerOf = (name: string) => layers.findIndex((layer) => layer.includes(name));
     expect(layerOf('BackgroundReplyRuntime')).toBeGreaterThanOrEqual(0);
@@ -158,13 +215,10 @@ describe('service registry', () => {
       expect.arrayContaining(['McpRuntimeService', 'WebSearchService', 'AgentRuntime']),
     );
 
-    // MCP and the Host share PostReady, so their dependency layers carry the
-    // ordering. WebSearch is a Gate service: the phase boundary initializes it
-    // before every PostReady service, and global teardown reverses that order.
     expect(layerOf('McpRuntimeService')).toBeGreaterThanOrEqual(0);
     expect(layerOf('McpRuntimeService')).toBeLessThan(layerOf('MobileAgentHost'));
     expect(layerOf('AgentRuntime')).toBeLessThan(layerOf('AgentHostDependencies'));
-    expect(getPhase(services.WebSearchService)).toBe(Phase.Gate);
+    expect(layerOf('WebSearchService')).toBeLessThan(layerOf('AgentHostDependencies'));
     expect(getPhase(services.MobileAgentHost)).toBe(Phase.PostReady);
   });
 
@@ -180,7 +234,9 @@ describe('service registry', () => {
     container.register(hostPorts);
 
     const onInterrupt = jest.fn();
-    const execution = container.get(hostPorts).executionLease(onInterrupt, 'session-1');
+    const execution = container
+      .get<ServiceRegistry['AgentHostDependencies']>('AgentHostDependencies')
+      .executionLease(onInterrupt, 'session-1');
     expect(acquire).toHaveBeenCalledWith('agent.session', onInterrupt, {
       deepLinkUrl: 'cherrystudio-dev:///?sessionId=session-1',
       title: 'chat.backgroundReply.assistant',
@@ -197,8 +253,8 @@ describe('service registry', () => {
     expect(lease.release).toHaveBeenCalledTimes(1);
   });
 
-  test('injects the Gate desktop Agent runtime after existing Host dependencies', () => {
-    expect(getPhase(services.RemoteAgentRuntime)).toBe(Phase.Gate);
+  test('injects the desktop Agent runtime after existing Host dependencies', () => {
+    expect(getPhase(services.RemoteAgentRuntime)).toBe(Phase.PostReady);
     expect(getPhase(services.AgentHostDependencies)).toBe(Phase.PostReady);
     expect(getDependencies(services.AgentHostDependencies).slice(10)).toEqual([
       'SshRuntime',

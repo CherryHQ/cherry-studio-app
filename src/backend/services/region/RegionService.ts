@@ -28,7 +28,7 @@ const ResolveRegionSchema = z.object({ region: NetworkRegionSchema });
 /** Shared egress detection via Config Service, independent of data-collection consent. */
 @Injectable('RegionService')
 @DependsOn(['CacheService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('not-applicable')
 export class RegionService extends BaseService {
   private inflight: Promise<NetworkRegion | null> | undefined;

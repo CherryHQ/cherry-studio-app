@@ -99,7 +99,7 @@ type EnvironmentPort = {
  * and lease-source concern; this runtime never branches on it.
  */
 @Injectable('BackgroundReplyRuntime')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @ErrorHandling('graceful')
 @DependsOn(['BackgroundActivityManager', 'BackgroundActivityEnvironment', 'KeepAliveCoordinator'])
 @AppStatePolicy('background-presentation')

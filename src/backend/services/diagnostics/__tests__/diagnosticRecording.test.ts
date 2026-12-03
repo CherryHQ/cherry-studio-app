@@ -103,10 +103,23 @@ test('batches a startup burst without file I/O at each milestone or losing indiv
   expect(mockList).not.toHaveBeenCalled();
 
   jest.advanceTimersByTime(100);
-  expect(mockAppend).toHaveBeenCalledTimes(1);
-  expect(persisted().map((record) => record.facts.durationMs)).toEqual(
-    Array.from({ length: 60 }, (_, index) => index),
+  expect(mockAppend).not.toHaveBeenCalled();
+  writer(
+    createLogRecord('info', 'Startup stage', 'Startup', {}, [
+      { operation: 'startup.chat_input.ready', outcome: 'completed' },
+    ]),
   );
+  jest.advanceTimersByTime(99);
+  expect(mockAppend).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
+  expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(mockList).toHaveBeenCalledTimes(1);
+  expect(persisted().at(-1)?.facts.operation).toBe('startup.chat_input.ready');
+  expect(
+    persisted()
+      .slice(0, -1)
+      .map((record) => record.facts.durationMs),
+  ).toEqual(Array.from({ length: 60 }, (_, index) => index));
   expect(JSON.stringify(persisted())).not.toMatch(/private|repetition/);
   writer.flush?.();
   jest.advanceTimersByTime(100);
@@ -150,8 +163,11 @@ test('background/export flushes and writer replacement drain the pending batch e
 test('bounds buffered bytes while preserving every event in a large burst', () => {
   const writer = createDiagnosticLogWriter();
   for (let index = 0; index < 1000; index += 1) writer(startup(index));
+  jest.advanceTimersByTime(4_999);
+  expect(mockAppend).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
   expect(mockAppend).toHaveBeenCalled();
-  writer.flush?.();
+  expect(mockList).toHaveBeenCalledTimes(1);
   expect(mockAppend.mock.calls.every(([, bytes]) => bytes.length <= 64 * 1024)).toBe(true);
   expect(persisted().map((record) => record.facts.durationMs)).toEqual(
     Array.from({ length: 1000 }, (_, index) => index),
@@ -178,7 +194,8 @@ test('keeps a failed timer batch available to the next explicit flush', () => {
   mockAppend.mockImplementationOnce(() => {
     throw new Error('disk unavailable');
   });
-  expect(() => jest.advanceTimersByTime(100)).not.toThrow();
+  expect(() => jest.advanceTimersByTime(5_000)).not.toThrow();
+  expect(mockAppend).toHaveBeenCalledTimes(1);
   mockAppend.mockClear();
   writer.flush?.();
   expect(persisted().map((record) => record.facts.durationMs)).toEqual([1]);

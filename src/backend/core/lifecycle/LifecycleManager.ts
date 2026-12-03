@@ -86,7 +86,7 @@ export class LifecycleManager {
   private readonly initializationOrder: ServiceInitialization[] = [];
   private readonly initialization = new AbortController();
   private readonly serviceTiming = new Map<string, number>();
-  private phasesValidated = false;
+  private validatedServiceCount = -1;
 
   constructor(private readonly container: ServiceContainer) {}
 
@@ -97,16 +97,17 @@ export class LifecycleManager {
 
   /**
    * Promote `PostReady` services that a `Gate` service depends on.
-   * Idempotent; runs once before the first phase starts.
+   * Revalidates when the host registers another batch of constructors.
    */
   validatePhases(): void {
-    if (this.phasesValidated) return;
+    const count = this.container.registeredServiceCount;
+    if (this.validatedServiceCount === count) return;
 
     const graph = this.container.buildDependencyGraph();
     for (const adjustment of this.resolver.hoistGateDependencies(graph)) {
       this.container.updatePhase(adjustment.serviceName, adjustment.to);
     }
-    this.phasesValidated = true;
+    this.validatedServiceCount = count;
   }
 
   /**

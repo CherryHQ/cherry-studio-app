@@ -9,7 +9,11 @@ const mockCreateRuntime = jest.fn();
 const mockBridge = jest.fn();
 const mockRequest = jest.fn();
 const mockStore = new Map<string, string>();
-const mockMmkv = new Map<string, boolean>();
+const mockMmkv = new Map<string, boolean | string>();
+const mockGetRegistration = jest.fn((key: string) => mockStore.get(key) ?? null);
+const mockSetSecureItem = jest.fn(async (key: string, value: string) => {
+  mockStore.set(key, value);
+});
 const mockError = jest.fn();
 let mockScheme: string | undefined;
 let mockOrigin: unknown;
@@ -30,18 +34,16 @@ jest.mock('expo-constants', () => ({
 }));
 jest.mock('expo-crypto', () => ({}));
 jest.mock('expo-secure-store', () => ({
-  getItem: (key: string) => mockStore.get(key) ?? null,
-  setItem: (key: string, value: string) => mockStore.set(key, value),
-  setItemAsync: async (key: string, value: string) => {
-    mockStore.set(key, value);
-  },
+  getItem: mockGetRegistration,
+  setItemAsync: mockSetSecureItem,
   getItemAsync: async (key: string) => mockStore.get(key) ?? null,
 }));
 jest.mock('expo-web-browser', () => ({}));
 jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({
     getBoolean: (key: string) => mockMmkv.get(key),
-    set: (key: string, value: boolean) => {
+    getString: (key: string) => mockMmkv.get(key),
+    set: (key: string, value: boolean | string) => {
       mockMmkv.set(key, value);
     },
     remove: (key: string) => {
@@ -49,7 +51,7 @@ jest.mock('react-native-mmkv', () => ({
     },
   }),
 }));
-jest.mock('@/backend/services/enterprise', () => ({
+jest.mock('@/backend/services/enterprise/account/AccountRuntime', () => ({
   AccountRuntime: jest.fn((options: unknown) => mockCreateRuntime(options)),
 }));
 jest.mock('@/backend/services/http', () => ({
@@ -419,40 +421,44 @@ test.each([
   },
 );
 
-test('caches missing SecureStore registration in MMKV and re-enables lookup after preparePortal binds it', async () => {
-  const mmkvData = new Map<string, string>();
-  const mmkvModule = jest.requireMock<{ createMMKV: () => unknown }>('react-native-mmkv');
-  const secureStoreModule = jest.requireMock<{
-    getItem: (key: string, opts?: unknown) => string | null;
-  }>('expo-secure-store');
-  const mmkvSpy = jest.spyOn(mmkvModule, 'createMMKV').mockImplementation(() => ({
-    getString: (key: string) => mmkvData.get(key),
-    set: (key: string, value: string) => mmkvData.set(key, value),
-  }));
-  const getItemSpy = jest.spyOn(secureStoreModule, 'getItem');
+test('caches a missing registration and restores a newly bound portal without a synchronous SecureStore read', async () => {
+  launch();
+  expect(mockGetRegistration).toHaveBeenCalledTimes(1);
 
-  try {
-    // Cold start with no registration reads SecureStore once and caches 'absent' in MMKV.
-    launch();
-    expect(getItemSpy).toHaveBeenCalledTimes(1);
+  mockGetRegistration.mockClear();
+  const runtime = launch();
+  expect(mockGetRegistration).not.toHaveBeenCalled();
+  await runtime.preparePortal();
+  expect(mockSetSecureItem).toHaveBeenCalledTimes(1);
 
-    // Subsequent launches skip SecureStore synchronously while MMKV records 'absent'.
-    getItemSpy.mockClear();
-    const runtime = launch();
-    expect(getItemSpy).not.toHaveBeenCalled();
+  expect(launch().portal).not.toBeNull();
+  expect(mockGetRegistration).not.toHaveBeenCalled();
+  expect(mockCreatePortal).toHaveBeenLastCalledWith(
+    expect.objectContaining({ issuer: 'https://auth.cn.test' }),
+  );
+});
 
-    // Binding via preparePortal updates the MMKV state so subsequent launches read SecureStore again.
-    await runtime.preparePortal();
-    getItemSpy.mockClear();
-    launch();
-    expect(getItemSpy).toHaveBeenCalledTimes(1);
-    expect(mockCreatePortal).toHaveBeenLastCalledWith(
-      expect.objectContaining({ issuer: 'https://auth.cn.test' }),
-    );
-  } finally {
-    getItemSpy.mockRestore();
-    mmkvSpy.mockRestore();
-  }
+test('migrates a SecureStore-only registration once', async () => {
+  await launch().preparePortal();
+  mockMmkv.clear();
+  mockGetRegistration.mockClear();
+
+  expect(launch().portal).not.toBeNull();
+  expect(mockGetRegistration).toHaveBeenCalledTimes(1);
+  expect(launch().portal).not.toBeNull();
+  expect(mockGetRegistration).toHaveBeenCalledTimes(1);
+});
+
+test('recovers a corrupted registration cache from SecureStore', async () => {
+  await launch().preparePortal();
+  const bindingKey = [...mockStore.keys()][0]!;
+  mockMmkv.set(`registration-config:${bindingKey}`, '{invalid json');
+  mockGetRegistration.mockClear();
+
+  expect(launch().portal).not.toBeNull();
+  expect(mockGetRegistration).toHaveBeenCalledTimes(1);
+  expect(launch().portal).not.toBeNull();
+  expect(mockGetRegistration).toHaveBeenCalledTimes(1);
 });
 
 test('pendingCommunitySignIn marks, clears, and consumes once via MMKV', () => {

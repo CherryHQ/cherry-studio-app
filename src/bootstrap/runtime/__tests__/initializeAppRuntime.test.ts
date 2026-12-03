@@ -4,7 +4,7 @@ import { initializeAppRuntime } from '../initializeAppRuntime';
 
 const mockSetTheme = jest.fn();
 const mockUpdateCSSVariables = jest.fn();
-const mockInitI18n = jest.fn(async (..._args: unknown[]) => undefined);
+const mockInitI18n = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
 const mockCreateInitialAgent = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock('uniwind', () => ({
@@ -63,6 +63,39 @@ describe('initializeAppRuntime', () => {
     expect(mockInitI18n.mock.invocationCallOrder[0]).toBeLessThan(
       mockCreateInitialAgent.mock.invocationCallOrder[0],
     );
+  });
+
+  test('reads existing Agents alongside translation and skips seeding an existing local Agent', async () => {
+    const language = Promise.withResolvers<void>();
+    mockInitI18n.mockReturnValueOnce(language.promise);
+    const services = createServices();
+    services.agentData.list = jest.fn(async () => ({ items: [{ isManaged: false }] }) as never);
+
+    const initializing = initializeAppRuntime(services);
+    expect(mockInitI18n).toHaveBeenCalled();
+    expect(services.agentData.list).toHaveBeenCalledWith({ limit: 50 });
+    expect(mockSetTheme).not.toHaveBeenCalled();
+    language.resolve();
+    await initializing;
+
+    expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+  });
+
+  test.each(['managed only', 'read failed'])('lets the seeder decide when %s', async (scenario) => {
+    const language = Promise.withResolvers<void>();
+    mockInitI18n.mockReturnValueOnce(language.promise);
+    const services = createServices();
+    services.agentData.list = jest.fn(async () => {
+      if (scenario === 'read failed') throw new Error('Agent read failed');
+      return { items: [{ isManaged: true }] } as never;
+    });
+
+    const initializing = initializeAppRuntime(services);
+    await Promise.resolve();
+    expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+    language.resolve();
+    await initializing;
+    expect(mockCreateInitialAgent).toHaveBeenCalledWith({ name: 'Cherry Agent' });
   });
 
   test('does not run post-ready reconciliation on the startup critical path', async () => {

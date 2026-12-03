@@ -107,7 +107,7 @@ type BackgroundActivityEnvironmentPort = {
  * alive) belongs to the feature services driving the sessions.
  */
 @Injectable('BackgroundActivityManager')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @ErrorHandling('graceful')
 @DependsOn(['KeepAliveCoordinator', 'BackgroundActivityEnvironment'])
 @AppStatePolicy('background-presentation')

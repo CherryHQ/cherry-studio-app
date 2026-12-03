@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
+import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import {
   assertBackupBelongsToActiveProfile,
@@ -51,6 +51,7 @@ import {
 const INVENTORY_YIELD_ENTRIES = 64;
 
 @Injectable('BackupRuntime')
+@ServicePhase(Phase.PostReady)
 @DependsOn(['DbService'])
 export class BackupRuntime extends BaseService implements BackupModule {
   // `state` belongs to BaseService's lifecycle getter; shadowing it would drop every update.

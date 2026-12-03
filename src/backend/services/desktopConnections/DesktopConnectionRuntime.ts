@@ -91,7 +91,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /** Owns pairing/configuration workflows and drains their operations before the connection manager. */
 @Injectable('DesktopConnectionRuntime')
 @DependsOn(['DesktopConnectionManager', 'DbService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class DesktopConnectionRuntime extends BaseService implements DesktopConnectionsModule {
   private store: ConnectionStore | undefined;

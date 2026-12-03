@@ -62,13 +62,13 @@ const noSubscription = () => () => {};
 /**
  * Host-scoped platform inputs for background surfaces.
  *
- * Bootstrap configures this instance before installing the host. Keeping the
+ * Bootstrap configures this instance before PostReady initialization. Keeping the
  * inputs on the host prevents backend services from importing frontend widget
  * layouts while still replacing the complete graph on Fast Refresh and in
  * tests. The defaults make unsupported platforms a no-op capability.
  */
 @Injectable('BackgroundActivityEnvironment')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @ErrorHandling('graceful')
 export class BackgroundActivityEnvironment extends BaseService {
   private config: BackgroundActivityEnvironmentConfig = defaultConfig();

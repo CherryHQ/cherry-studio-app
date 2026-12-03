@@ -61,7 +61,7 @@ jest.mock('@/bootstrap/runtime/createAppBootstrapRuntime', () => ({
 }));
 
 function makeRuntime(
-  initializeImplementation: () => Promise<void>,
+  initializeImplementation: AppBootstrapRuntime['initialize'],
   dataApi: Partial<ApiClient> = {},
 ): {
   dispose: jest.Mock;
@@ -245,6 +245,23 @@ describe('AppBootstrapProvider startup gate', () => {
     const originalRaf = globalThis.requestAnimationFrame;
     const originalCancelRaf = globalThis.cancelAnimationFrame;
     const queuedFrames = new Map<number, FrameRequestCallback>();
+    const originalIdle = globalThis.requestIdleCallback;
+    const originalCancelIdle = globalThis.cancelIdleCallback;
+    const queuedIdle = new Map<number, Parameters<typeof requestIdleCallback>[0]>();
+    let nextIdleId = 1;
+    globalThis.requestIdleCallback = (callback) => {
+      const id = nextIdleId++;
+      queuedIdle.set(id, callback);
+      return id;
+    };
+    globalThis.cancelIdleCallback = (id) => {
+      if (typeof id === 'number') queuedIdle.delete(id);
+    };
+    const runFrames = () => {
+      const callbacks = [...queuedFrames.values()];
+      queuedFrames.clear();
+      for (const callback of callbacks) callback(0);
+    };
     let nextFrameId = 1;
     globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
       const id = nextFrameId++;
@@ -281,24 +298,26 @@ describe('AppBootstrapProvider startup gate', () => {
       });
       expect(runPostReadyTasks).not.toHaveBeenCalled();
 
-      await act(async () => {
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
-      });
-      expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
+      await act(async () => runFrames());
+      expect(runPostReadyTasks).not.toHaveBeenCalled();
+      expect(queuedIdle.size).toBe(1);
 
+      await act(async () => renderer?.update(tree(false)));
+      expect(queuedIdle.size).toBe(0);
+
+      await act(async () => renderer?.update(tree(true)));
+      await act(async () => runFrames());
       await act(async () => {
-        renderer?.update(tree(false));
-        renderer?.update(tree(true));
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
+        for (const callback of queuedIdle.values())
+          callback({ didTimeout: false, timeRemaining: () => 10 });
+        queuedIdle.clear();
       });
       expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
 
       await act(async () => renderer?.unmount());
     } finally {
+      globalThis.requestIdleCallback = originalIdle;
+      globalThis.cancelIdleCallback = originalCancelIdle;
       globalThis.requestAnimationFrame = originalRaf;
       globalThis.cancelAnimationFrame = originalCancelRaf;
     }
@@ -317,11 +336,15 @@ describe('last chat agent prefetch', () => {
     expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[timerIndex].value);
   }
 
-  async function mount(get: jest.Mock, child = <Text>gate-open</Text>) {
+  async function mount(
+    get: jest.Mock,
+    child = <Text>gate-open</Text>,
+    initialize: AppBootstrapRuntime['initialize'] = async () => undefined,
+  ) {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: 30_000 } },
     });
-    const { runtime, runPostReadyTasks } = makeRuntime(async () => undefined, {
+    const { runtime, runPostReadyTasks } = makeRuntime(initialize, {
       get: get as ApiClient['get'],
     });
     await act(async () => {
@@ -351,6 +374,23 @@ describe('last chat agent prefetch', () => {
     setTimer.mockRestore();
     clearTimer.mockRestore();
     jest.useRealTimers();
+  });
+
+  test('starts prefetch at the gate callback while app initialization is pending', async () => {
+    const appInitialization = Promise.withResolvers<void>();
+    const get = jest.fn(async () => ({ id: agentId }));
+    const { queryClient } = await mount(get, undefined, async (options) => {
+      options?.onGateReady?.();
+      await appInitialization.promise;
+    });
+
+    expect(get).toHaveBeenCalledWith(`/agents/${agentId}`);
+    expect(queryClient.getQueryData([`/agents/${agentId}`])).toEqual({ id: agentId });
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+
+    await act(async () => appInitialization.resolve());
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   test('the first gated commit already has the prefetched agent for the composer', async () => {

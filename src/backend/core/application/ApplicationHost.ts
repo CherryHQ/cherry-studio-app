@@ -11,8 +11,9 @@ import { Phase, type ServiceConstructor, type TeardownSummary } from '../lifecyc
 const logger = loggerService.withContext('Lifecycle');
 
 export type HostProfile = {
-  /** Service constructors to register. Usually `serviceList`. */
+  /** Service constructors to register up front. */
   readonly services: readonly ServiceConstructor[];
+  readonly lazyServices?: Readonly<Record<string, () => ServiceConstructor>>;
   /**
    * Pre-built instances that win over construction and receive no lifecycle
    * callbacks. The test seam: an in-memory `DbService` fake goes here and does
@@ -48,6 +49,7 @@ export class ApplicationHost {
   constructor(profile: HostProfile) {
     this.container = new ServiceContainer(profile.overrides);
     this.container.registerAll(profile.services);
+    if (profile.lazyServices) this.container.registerLazyMap(profile.lazyServices);
     this.lifecycle = new LifecycleManager(this.container);
   }
 
@@ -88,6 +90,7 @@ export class ApplicationHost {
     // graph while another service is still becoming Ready.
     this.postReady ??= (async () => {
       try {
+        this.container.loadAllLazy();
         await this.lifecycle.startPhase(Phase.PostReady);
         await this.lifecycle.runAllReady();
       } catch (error) {

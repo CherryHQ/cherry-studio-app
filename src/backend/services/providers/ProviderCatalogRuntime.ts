@@ -16,7 +16,7 @@ import { getProviderCatalogEdition } from './providerCatalogEdition';
 /** Installs the first recommended set using the same region policy as discovery. */
 @Injectable('ProviderCatalogRuntime')
 @DependsOn(['DbService', 'RegionService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('not-applicable')
 export class ProviderCatalogRuntime extends BaseService {
   private initialization: Promise<void> | undefined;

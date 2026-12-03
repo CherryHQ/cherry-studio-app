@@ -44,7 +44,7 @@ type TokenEntry = { fingerprint: string; token?: CachedToken; request?: TokenReq
 
 /** One application generation owns tokens; neither Pi's working copy nor provider rows store them. */
 @Injectable('VertexAuthClient')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class VertexAuthClient extends BaseService {
   private readonly cache = new Map<string, TokenEntry>();

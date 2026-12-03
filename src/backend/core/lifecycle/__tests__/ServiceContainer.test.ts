@@ -64,6 +64,36 @@ describe('ServiceContainer resolution', () => {
     expect(chat.database).toBe(container.get('Database'));
   });
 
+  it('loads constructors only for explicit resolution or phase registration', () => {
+    const override = { rows: [] };
+    const loadDatabase = jest.fn(() => Database);
+    const loadChat = jest.fn(() => Chat);
+    const container = new ServiceContainer({ Database: override });
+    container.registerLazyMap({ Database: loadDatabase, Chat: loadChat });
+
+    expect(container.has('Chat')).toBe(true);
+    expect(container.peek('Chat')).toBeUndefined();
+    expect(container.getMetadata('Chat')).toBeUndefined();
+    expect(loadChat).not.toHaveBeenCalled();
+    container.loadAllLazy();
+    expect(container.peek('Chat')).toBeUndefined();
+    expect(container.get<Chat>('Chat').database).toBe(override);
+    expect(loadChat).toHaveBeenCalledTimes(1);
+    expect(loadDatabase).not.toHaveBeenCalled();
+  });
+
+  it('resolves lazy dependencies and reuses their instances', () => {
+    const container = new ServiceContainer();
+    const loadDatabase = jest.fn(() => Database);
+    container.registerLazy('Database', loadDatabase);
+    container.registerLazy('Chat', () => Chat);
+
+    const chat = container.get<Chat>('Chat');
+    expect(chat.database).toBe(container.get('Database'));
+    expect(container.get('Chat')).toBe(chat);
+    expect(loadDatabase).toHaveBeenCalledTimes(1);
+  });
+
   it('throws for an unregistered service', () => {
     expect(() => new ServiceContainer().get('Missing')).toThrow(/not registered/);
   });

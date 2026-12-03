@@ -8,11 +8,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
-import {
-  AccountRuntime,
-  createEnterpriseApi,
-  createPrivateAccountApi,
-} from '@/backend/services/enterprise';
+import { AccountRuntime } from '@/backend/services/enterprise/account/AccountRuntime';
+import { createPrivateAccountApi } from '@/backend/services/enterprise/account/privateAccountApi';
+import { createEnterpriseApi } from '@/backend/services/enterprise/enterpriseApi';
 import { createFetchBridge } from '@/backend/services/http';
 import { nativeCallbackUrl } from '@/backend/utils/oauth';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
@@ -49,22 +47,40 @@ function createAccount(): AccountRuntime {
       ? `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`
       : undefined;
   const registrationStateKey = bindingKey ? `registration-state:${bindingKey}` : undefined;
+  const registrationConfigKey = bindingKey ? `registration-config:${bindingKey}` : undefined;
   const expectedIssuer =
     active.identity && 'issuer' in active.identity ? active.identity.issuer : undefined;
-  let config: CloudLoginConfig | undefined;
-  if (
-    bindingKey &&
-    redirectUri &&
-    (!registrationStateKey || store.getString?.(registrationStateKey) !== 'absent')
-  ) {
+
+  function cacheRegistration(serialized: string) {
+    if (registrationConfigKey) store.set?.(registrationConfigKey, serialized);
+    if (registrationStateKey) store.set?.(registrationStateKey, 'present');
+  }
+
+  function restoreRegistration(): CloudLoginConfig | undefined {
+    if (!bindingKey || !redirectUri || !registrationConfigKey || !registrationStateKey) return;
+    let cached: string | undefined;
+    try {
+      cached = store.getString?.(registrationConfigKey);
+      if (cached !== undefined) {
+        const registration = parseCloudLogin(JSON.parse(cached), redirectUri);
+        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
+          return registration;
+      } else if (store.getString?.(registrationStateKey) === 'absent') {
+        return;
+      }
+    } catch {
+      // Re-read the legacy registration if the cache could not be opened or parsed.
+    }
+
     try {
       const saved = SecureStore.getItem(bindingKey, STORAGE_OPTIONS);
       if (saved) {
         const registration = parseCloudLogin(JSON.parse(saved), redirectUri);
+        cacheRegistration(JSON.stringify(registration));
         if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
-          config = registration;
-        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
-      } else if (registrationStateKey) {
+          return registration;
+      } else {
+        if (cached !== undefined) store.remove?.(registrationConfigKey);
         store.set?.(registrationStateKey, 'absent');
       }
     } catch {
@@ -73,6 +89,7 @@ function createAccount(): AccountRuntime {
         .error('Could not read the cloud login registration');
     }
   }
+  let config = restoreRegistration();
   let portal = config ? createRegionalPortal(config) : null;
   const sessionContext = (session: AuthState): AccountSessionContext | null =>
     config && session._tag === 'signedIn'
@@ -89,8 +106,9 @@ function createAccount(): AccountRuntime {
       const next = await resolveCloudLogin(origin, Platform.OS, redirectUri, expectedIssuer);
       // Persist before beginSignIn saves PKCE and before handing control to the system browser.
       if (!portal || JSON.stringify(next) !== JSON.stringify(config)) {
-        SecureStore.setItem(bindingKey, JSON.stringify(next), STORAGE_OPTIONS);
-        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
+        const serialized = JSON.stringify(next);
+        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
+        cacheRegistration(serialized);
         portal = createRegionalPortal(next);
         config = next;
       }
@@ -123,7 +141,11 @@ function createAccount(): AccountRuntime {
         },
       };
       if (JSON.stringify(next) !== JSON.stringify(previous)) {
-        SecureStore.setItem(bindingKey, JSON.stringify(next), STORAGE_OPTIONS);
+        const serialized = JSON.stringify(next);
+        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
+        signal.throwIfAborted();
+        if (config !== previous || !isCurrent()) return;
+        cacheRegistration(serialized);
         config = next;
       }
     },

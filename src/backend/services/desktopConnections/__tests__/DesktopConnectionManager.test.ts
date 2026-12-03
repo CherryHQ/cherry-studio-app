@@ -10,6 +10,7 @@ import { DesktopSession, RemoteFailureError } from '../DesktopSession';
 import { WebSocketOpeningError } from '../remoteErrors';
 import { openWebSocketStream } from '../remoteSocket';
 
+const mockSetDiscoveryActive = jest.fn();
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
 
 jest.mock('@cherrystudio/remote-transport', () => ({}));
@@ -19,7 +20,9 @@ jest.mock('../DesktopDiscovery', () => ({
     constructor(receive: (event: DiscoveryEvent) => void) {
       mockDiscoveryReceive = receive;
     }
-    setActive() {}
+    setActive(active: boolean) {
+      mockSetDiscoveryActive(active);
+    }
     browse() {
       return () => {};
     }
@@ -127,6 +130,31 @@ describe('DesktopConnectionManager ownership', () => {
     await manager._doStop();
     await manager._doDestroy();
     jest.useRealTimers();
+  });
+
+  it('keeps discovery idle until a retained desktop or temporary dial needs it', async () => {
+    expect(mockSetDiscoveryActive).not.toHaveBeenCalledWith(true);
+
+    const first = session();
+    connect.mockResolvedValueOnce(first as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    expect(mockSetDiscoveryActive).toHaveBeenLastCalledWith(true);
+    await lease.ready(signal());
+    lease.release();
+    expect(mockSetDiscoveryActive).toHaveBeenLastCalledWith(false);
+
+    const pairing = session();
+    const dial = deferred<typeof pairing>();
+    connect.mockReturnValueOnce(dial.promise as never);
+    const temporary = manager.connectTemporary(
+      { endpoints: row.configuredEndpoints, desktopIdentity: row.desktopIdentity },
+      signal(),
+    );
+    expect(mockSetDiscoveryActive).toHaveBeenLastCalledWith(true);
+    dial.resolve(pairing);
+    const connected = await temporary;
+    expect(mockSetDiscoveryActive).toHaveBeenLastCalledWith(false);
+    connected.close();
   });
 
   it('reconnects over a synced VPN address after network changes clear QR hints', async () => {

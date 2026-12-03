@@ -43,7 +43,7 @@ let nextTaskId = 0;
 
 /** Foreground user tasks prefer continued processing; consented audio is fallback only. */
 @Injectable('IosBackgroundExecutionSource')
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @ErrorHandling('graceful')
 @DependsOn(['PreferenceService'])
 @AppStatePolicy('background-presentation')

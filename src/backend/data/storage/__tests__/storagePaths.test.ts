@@ -63,13 +63,13 @@ test.each([
   expect(new File(databaseDirectory(storageId), 'cherry.db').exists).toBe(true);
 });
 
-test('cleanup after a restore removes the legacy database through file URIs', () => {
+test('cleanup after a restore removes the legacy database through file URIs', async () => {
   const legacyDatabase = `${mockDocumentUri}/SQLite/cherry.db`;
   const legacySsh = `${mockDocumentUri}/ssh`;
   mockExisting.add(legacyDatabase);
   mockExisting.add(legacySsh);
 
-  expect(() => cleanupStorageAfterBoot()).not.toThrow();
+  await expect(cleanupStorageAfterBoot()).resolves.toBeUndefined();
   expect(mockExisting.has(legacyDatabase)).toBe(false);
   expect(mockExisting.has(legacySsh)).toBe(false);
 });

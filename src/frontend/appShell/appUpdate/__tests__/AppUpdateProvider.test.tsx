@@ -45,14 +45,27 @@ jest.mock('@/frontend/data/BackendProvider', () => ({
   useBackendModule: () => mockUpdate,
 }));
 let mockDialog: AppUpdateDialogProps;
+const mockDialogRendered = jest.fn();
 jest.mock('../AppUpdateDialog', () => ({
   AppUpdateDialog: (props: AppUpdateDialogProps) => {
     mockDialog = props;
+    mockDialogRendered();
     return null;
   },
 }));
 jest.mock('@/frontend/appShell/privacy', () => ({ usePrivacyConsentPending: () => false }));
-jest.mock('@/frontend/appShell/startup', () => ({ useStartupCoverVisible: () => false }));
+let mockCoverVisible = false;
+const mockCoverListeners = new Set<() => void>();
+jest.mock('@/frontend/appShell/startup', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  const subscribe = (listener: () => void) => {
+    mockCoverListeners.add(listener);
+    return () => {
+      mockCoverListeners.delete(listener);
+    };
+  };
+  return { useStartupCoverVisible: () => useSyncExternalStore(subscribe, () => mockCoverVisible) };
+});
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const oldRelease: ApkUpdateRelease = {
@@ -101,6 +114,7 @@ const recordAvailable = (release: AppUpdateRelease) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCoverVisible = false;
   mockUpdate.channel = 'apk';
   mockUpdate.checkRequiredVersion.mockReset().mockResolvedValue(null);
   mockUpdate.check.mockReset().mockResolvedValue({ status: 'available', ...latestRelease });
@@ -118,6 +132,20 @@ async function launch() {
 afterEach(() => {
   act(() => renderer.unmount());
   queryClient.clear();
+});
+
+test('starts the required-version query after the cover exits without rerendering the provider for no requirement', async () => {
+  mockCoverVisible = true;
+  await launch();
+  expect(mockUpdate.checkRequiredVersion).not.toHaveBeenCalled();
+  const renders = mockDialogRendered.mock.calls.length;
+
+  await act(async () => {
+    mockCoverVisible = false;
+    for (const listener of mockCoverListeners) listener();
+  });
+  expect(mockUpdate.checkRequiredVersion).toHaveBeenCalledTimes(1);
+  expect(mockDialogRendered).toHaveBeenCalledTimes(renders);
 });
 
 test('a recorded release opens the dialog without another request', async () => {

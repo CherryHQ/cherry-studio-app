@@ -24,7 +24,7 @@ import {
 
 @Injectable('DocumentExportRuntime')
 @DependsOn(['DbService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('foreground-only')
 export class DocumentExportRuntime extends BaseService implements DocumentExportModule {
   private dependencies: DocumentExportDependencies | undefined;

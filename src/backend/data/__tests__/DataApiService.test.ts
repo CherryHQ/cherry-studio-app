@@ -45,6 +45,44 @@ describe('DataApiService', () => {
     }
   });
 
+  it('loads only matching groups and indexes all prefixes from each group once', async () => {
+    const models = jest.fn(() => ({
+      '/models': { GET: async () => 'models' },
+      '/providers/:providerId/models:resolve': { GET: async () => 'provider models' },
+    }));
+    const providers = jest.fn(() => ({ '/providers': { GET: async () => 'providers' } }));
+    const unrelated = jest.fn(() => ({}));
+    const service = new DataApiService({
+      lazyGroups: [
+        { prefixes: ['models', 'providers'], load: models as never },
+        { prefixes: ['providers'], load: providers as never },
+        { prefixes: ['jobs'], load: unrelated },
+      ],
+    });
+
+    expect(models).not.toHaveBeenCalled();
+    await expect(service.get('/models')).resolves.toBe('models');
+    expect(providers).not.toHaveBeenCalled();
+    await expect(service.get('/providers')).resolves.toBe('providers');
+    await expect(service.get('/providers/acme/models:resolve' as never)).resolves.toBe(
+      'provider models',
+    );
+    expect(models).toHaveBeenCalledTimes(1);
+    expect(providers).toHaveBeenCalledTimes(1);
+    expect(unrelated).not.toHaveBeenCalled();
+  });
+
+  it('preserves specificity across static and parameter-first routes', async () => {
+    const service = createService({
+      '/:section/fixed/third': { GET: jest.fn(async ({ params }) => params.section) },
+      '/models/:id*': { GET: jest.fn(async () => 'greedy') },
+      '/': { GET: jest.fn(async () => 'root') },
+    });
+    await expect(service.get('/models/fixed/third')).resolves.toBe('models');
+    await expect(service.get('/models/other/third')).resolves.toBe('greedy');
+    await expect(service.get('/' as never)).resolves.toBe('root');
+  });
+
   it('prefers a static route over a path parameter', async () => {
     const ids = jest.fn(async () => ['painting-1']);
     const detail = jest.fn(async () => ({ id: 'painting-1' }));

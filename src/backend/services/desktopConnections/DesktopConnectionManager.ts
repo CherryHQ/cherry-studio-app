@@ -83,7 +83,7 @@ const scopeFor = (row: DesktopConnectionRow, domain: DesktopDomain, grantId: str
 /** One physical channel per desktop; domain leases own demand, never each other's authorization. */
 @Injectable('DesktopConnectionManager')
 @DependsOn(['DbService'])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class DesktopConnectionManager extends BaseService implements DesktopConnections {
   private readonly invalidations = new Set<(event: DesktopBindingInvalidation) => void>();
@@ -128,6 +128,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         this.reconcileVisibility(id, entry);
       }
     }
+    this.refreshDiscoveryActivity();
     this.publishConnections();
   }
 
@@ -318,6 +319,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       },
     };
     entry.leases.add(lease);
+    this.refreshDiscoveryActivity();
     let released = false;
     const release = () => {
       if (released) return;
@@ -572,6 +574,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     for (const lease of entry.leases)
       if (lease.domain === domain && lease.grantId === grantId)
         this.retire(lease, 'not-authorized');
+    this.refreshDiscoveryActivity();
     if (!this.hasDemand(entry)) this.close(entry);
     this.publishConnections();
     await this.updateAuthorization(entry, async () => {
@@ -743,6 +746,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               entry.connectionToken = undefined;
               for (const listener of this.invalidations) listener({ connectionId: id });
               for (const lease of entry.leases) this.retire(lease, 'needs-repair');
+              this.refreshDiscoveryActivity();
               await this.store!.updateStatus(
                 id,
                 { status: 'needs-repair' },
@@ -797,6 +801,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       if (!grants.some((grant) => grant.domain === lease.domain && grant.grantId === lease.grantId))
         this.retire(lease, 'not-authorized');
     }
+    this.refreshDiscoveryActivity();
     await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
     signal.throwIfAborted();
     if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
@@ -886,7 +891,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private refreshDiscoveryActivity() {
     this.discovery.setActive(
       !this.stopped &&
-        (this.foreground || [...this.entries.values()].some((entry) => this.canConnect(entry))),
+        (this.temporaryDials.size > 0 ||
+          [...this.entries.values()].some(
+            (entry) => this.hasDemand(entry) && this.canConnect(entry),
+          )),
     );
   }
 

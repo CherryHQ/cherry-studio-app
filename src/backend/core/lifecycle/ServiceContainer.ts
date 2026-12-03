@@ -38,6 +38,7 @@ const logger = loggerService.withContext('Lifecycle');
  */
 export class ServiceContainer {
   private readonly services = new Map<string, ServiceEntry>();
+  private readonly lazyLoaders = new Map<string, () => ServiceConstructor>();
   private readonly overrides: ReadonlyMap<string, unknown>;
 
   /**
@@ -69,12 +70,45 @@ export class ServiceContainer {
     };
 
     this.services.set(name, { metadata, useClass: target });
+    this.lazyLoaders.delete(name);
   }
 
   registerAll(targets: readonly ServiceConstructor[]): void {
     for (const target of targets) {
       this.register(target);
     }
+  }
+
+  get registeredServiceCount(): number {
+    return this.services.size;
+  }
+
+  registerLazy(name: string, loader: () => ServiceConstructor): void {
+    if (this.services.has(name) || this.lazyLoaders.has(name)) {
+      logger.warn(`Service '${name}' is already registered, skipping`);
+      return;
+    }
+    this.lazyLoaders.set(name, loader);
+  }
+
+  registerLazyMap(loaders: Readonly<Record<string, () => ServiceConstructor>>): void {
+    for (const [name, loader] of Object.entries(loaders)) this.registerLazy(name, loader);
+  }
+
+  loadAllLazy(): void {
+    for (const name of this.lazyLoaders.keys()) {
+      if (!this.overrides.has(name)) this.loadLazy(name);
+    }
+  }
+
+  private loadLazy(name: string): void {
+    const load = this.lazyLoaders.get(name);
+    if (!load) return;
+    const target = load();
+    if (getServiceName(target) !== name) {
+      throw new Error(`[ServiceContainer] Lazy constructor does not match service '${name}'`);
+    }
+    this.register(target);
   }
 
   /**
@@ -95,6 +129,7 @@ export class ServiceContainer {
       return override as T;
     }
 
+    if (!this.services.has(name)) this.loadLazy(name);
     const entry = this.services.get(name);
     if (!entry) {
       throw new Error(`[ServiceContainer] Service '${name}' is not registered`);
@@ -119,7 +154,7 @@ export class ServiceContainer {
 
   has(token: ServiceToken): boolean {
     const name = typeof token === 'string' ? token : getServiceName(token);
-    return this.services.has(name) || this.overrides.has(name);
+    return this.services.has(name) || this.overrides.has(name) || this.lazyLoaders.has(name);
   }
 
   /** The already-constructed instance, if any. Does not construct. */
@@ -130,6 +165,7 @@ export class ServiceContainer {
     return this.services.get(name)?.instance as T | undefined;
   }
 
+  /** Metadata for registered constructors only. Inspecting the graph does not load modules. */
   getMetadata(token: ServiceToken): ServiceMetadata | undefined {
     const name = typeof token === 'string' ? token : getServiceName(token);
     return this.services.get(name)?.metadata;

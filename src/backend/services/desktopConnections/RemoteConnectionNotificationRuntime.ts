@@ -33,7 +33,7 @@ const logger = loggerService.withContext('RemoteConnectionNotification');
   'BackgroundActivityEnvironment',
   'AndroidBackgroundActivityRuntime',
 ])
-@ServicePhase(Phase.Gate)
+@ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
 export class RemoteConnectionNotificationRuntime extends BaseService {
   private lease?: KeepAliveLease;

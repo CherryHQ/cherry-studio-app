@@ -1,4 +1,4 @@
-import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
+import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
@@ -42,6 +42,7 @@ type PreparedWebSearchContext = {
 
 @Injectable('WebSearchService')
 @DependsOn(['PreferenceService'])
+@ServicePhase(Phase.PostReady)
 export class WebSearchService extends BaseService {
   private readonly apiKeyRotationState = new ApiKeyRotationState();
 
