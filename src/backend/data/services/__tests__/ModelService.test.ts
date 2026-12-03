@@ -536,9 +536,12 @@ describe('ModelService', () => {
         isHidden: 0,
       },
     ]);
+    const sqliteReader = { getAllAsync };
     const service = await createService({
       getDb: () => db,
-      getSqlite: () => ({ getAllAsync }),
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
       withWriteTx: jest.fn(),
     } as unknown as DbService);
     providerRegistryService.clearRemoteSnapshot();

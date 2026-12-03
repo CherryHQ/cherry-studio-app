@@ -1382,31 +1382,23 @@ export class AiUsageRecordService {
   async analytics(
     query: AiUsageRecordAnalyticsQueryParams,
   ): Promise<AiUsageRecordAnalyticsResponse> {
-    return getAiUsageRecordAnalytics(
-      this.dbService.getSqlite(),
-      AiUsageRecordAnalyticsQuerySchema.parse(query),
-    );
+    const parsed = AiUsageRecordAnalyticsQuerySchema.parse(query);
+    return this.dbService.withRead((sqlite) => getAiUsageRecordAnalytics(sqlite, parsed));
   }
 
   async list(query: AiUsageRecordListQueryParams = {}): Promise<AiUsageRecordListResponse> {
-    return listAiUsageRecords(
-      this.dbService.getSqlite(),
-      AiUsageRecordListQuerySchema.parse(query),
-    );
+    const parsed = AiUsageRecordListQuerySchema.parse(query);
+    return this.dbService.withRead((sqlite) => listAiUsageRecords(sqlite, parsed));
   }
 
   async stats(query: AiUsageRecordStatsQueryParams): Promise<AiUsageRecordStatsResponse> {
-    return getAiUsageRecordStats(
-      this.dbService.getSqlite(),
-      AiUsageRecordStatsQuerySchema.parse(query),
-    );
+    const parsed = AiUsageRecordStatsQuerySchema.parse(query);
+    return this.dbService.withRead((sqlite) => getAiUsageRecordStats(sqlite, parsed));
   }
 
   async timeline(query: AiUsageRecordTimelineQueryParams): Promise<AiUsageRecordTimelineResponse> {
-    return getAiUsageRecordTimeline(
-      this.dbService.getSqlite(),
-      AiUsageRecordTimelineQuerySchema.parse(query),
-    );
+    const parsed = AiUsageRecordTimelineQuerySchema.parse(query);
+    return this.dbService.withRead((sqlite) => getAiUsageRecordTimeline(sqlite, parsed));
   }
 }
 

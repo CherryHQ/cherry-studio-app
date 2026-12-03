@@ -32,8 +32,13 @@ describe('EntitySearchService', () => {
           updatedAt: 300,
         },
       ]);
+    const sqliteReader = { getAllAsync };
     await installTestHost({
-      DbService: { getSqlite: () => ({ getAllAsync }) } as unknown as DbService,
+      DbService: {
+        getSqlite: () => sqliteReader,
+        withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+          callback(sqliteReader),
+      } as unknown as DbService,
     });
     const service = new EntitySearchService();
 

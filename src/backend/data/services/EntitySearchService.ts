@@ -97,11 +97,13 @@ export class EntitySearchService {
     const conditions: SQL[] = [isNull(agentTable.deletedAt)];
     conditions.push(sql`${agentTable.name} LIKE ${pattern} ESCAPE '\\'`);
     if (updatedAtFrom !== undefined) conditions.push(gte(agentTable.updatedAt, updatedAtFrom));
-    const rows = await readSqliteRows<{ id: string; name: string; updatedAt: number }>(
-      this.dbService.getSqlite(),
-      sql`SELECT id, name, updated_at AS "updatedAt" FROM ${agentTable}
-      WHERE ${and(...conditions)}
-      ORDER BY ${desc(agentTable.updatedAt)}, ${asc(agentTable.id)} LIMIT ${limit}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ id: string; name: string; updatedAt: number }>(
+        sqlite,
+        sql`SELECT id, name, updated_at AS "updatedAt" FROM ${agentTable}
+        WHERE ${and(...conditions)}
+        ORDER BY ${desc(agentTable.updatedAt)}, ${asc(agentTable.id)} LIMIT ${limit}`,
+      ),
     );
     return rows.map(
       (row): Extract<EntitySearchItem, { type: 'agent' }> => ({
@@ -121,22 +123,24 @@ export class EntitySearchService {
     if (updatedAtFrom !== undefined) {
       conditions.push(gte(agentSessionTable.updatedAt, updatedAtFrom));
     }
-    const rows = await readSqliteRows<{
-      agentId: string;
-      agentName: string | null;
-      id: string;
-      lastActivityAt: number;
-      title: string;
-      updatedAt: number;
-    }>(
-      this.dbService.getSqlite(),
-      sql`SELECT ${agentSessionTable.agentId} AS "agentId", ${agentTable.name} AS "agentName",
-        ${agentSessionTable.id}, ${agentSessionTable.lastActivityAt} AS "lastActivityAt",
-        ${agentSessionTable.name} AS title, ${agentSessionTable.updatedAt} AS "updatedAt"
-      FROM ${agentSessionTable} LEFT JOIN ${agentTable}
-        ON ${and(eq(agentSessionTable.agentId, agentTable.id), isNull(agentTable.deletedAt))}
-      WHERE ${and(...conditions)}
-      ORDER BY ${desc(agentSessionTable.lastActivityAt)}, ${asc(agentSessionTable.id)} LIMIT ${limit}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{
+        agentId: string;
+        agentName: string | null;
+        id: string;
+        lastActivityAt: number;
+        title: string;
+        updatedAt: number;
+      }>(
+        sqlite,
+        sql`SELECT ${agentSessionTable.agentId} AS "agentId", ${agentTable.name} AS "agentName",
+          ${agentSessionTable.id}, ${agentSessionTable.lastActivityAt} AS "lastActivityAt",
+          ${agentSessionTable.name} AS title, ${agentSessionTable.updatedAt} AS "updatedAt"
+        FROM ${agentSessionTable} LEFT JOIN ${agentTable}
+          ON ${and(eq(agentSessionTable.agentId, agentTable.id), isNull(agentTable.deletedAt))}
+        WHERE ${and(...conditions)}
+        ORDER BY ${desc(agentSessionTable.lastActivityAt)}, ${asc(agentSessionTable.id)} LIMIT ${limit}`,
+      ),
     );
     return rows.map(
       (row): Extract<EntitySearchItem, { type: 'session' }> => ({

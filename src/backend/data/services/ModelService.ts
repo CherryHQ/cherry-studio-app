@@ -453,9 +453,11 @@ export class ModelService {
       // react-doctor-disable-next-line async-await-in-loop -- chunks respect SQLite's variable limit
       const rows = await (db
         ? db.select(providerConfigColumns).from(userProviderTable).where(where)
-        : readSqliteRows<ModelProviderConfig & { providerId: string }>(
-            this.dbService.getSqlite(),
-            sql`SELECT ${providerConfigSelection} FROM ${userProviderTable} WHERE ${where}`,
+        : this.dbService.withRead((sqlite) =>
+            readSqliteRows<ModelProviderConfig & { providerId: string }>(
+              sqlite,
+              sql`SELECT ${providerConfigSelection} FROM ${userProviderTable} WHERE ${where}`,
+            ),
           ));
       for (const row of rows) configs.set(row.providerId, row);
     }
@@ -503,11 +505,13 @@ export class ModelService {
       conditions.push(eq(userModelTable.isEnabled, query.enabled));
     }
 
-    const rows = await readSqliteRows(
-      this.dbService.getSqlite(),
-      sql`SELECT ${modelSelection} FROM ${userModelTable}
-      WHERE ${and(...conditions) ?? sql`1 = 1`}
-      ORDER BY ${asc(userModelTable.providerId)}, ${asc(userModelTable.orderKey)}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${modelSelection} FROM ${userModelTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${asc(userModelTable.providerId)}, ${asc(userModelTable.orderKey)}`,
+      ),
     );
     const models = await this.enrichModels(rows.map(decodeModelRow), { allowStoredFallback: true });
     return query.capability

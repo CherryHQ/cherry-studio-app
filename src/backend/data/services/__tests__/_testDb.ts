@@ -110,6 +110,7 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
       getAllAsync: async (sql: string, params: SQLInputValue[]) =>
         sqlite.prepare(sql).all(...params),
     }),
+    withRead: async <TValue>(fn: (reader: unknown) => Promise<TValue>) => fn(dbService.getSqlite()),
     withWriteTx,
   } as unknown as DbService;
   return {

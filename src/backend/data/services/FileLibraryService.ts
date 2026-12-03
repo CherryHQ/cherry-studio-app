@@ -122,12 +122,14 @@ export class FileLibraryService {
             : isNull(libraryFileTable.folderId),
       cursor ? ordering.where(cursor) : undefined,
     );
-    const rows = await readSqliteRows<LibraryListRow>(
-      this.dbService.getSqlite(),
-      sql`${query.workspaceId ? folderTree(query.workspaceId, true) : sql.empty()}
-      SELECT ${libraryListSelection} FROM ${libraryFileTable}
-      INNER JOIN ${fileEntryTable} ON ${eq(libraryFileTable.currentEntryId, fileEntryTable.id)}
-      WHERE ${where} ORDER BY ${sql.join(ordering.orderBy, sql`, `)} LIMIT ${limit + 1}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<LibraryListRow>(
+        sqlite,
+        sql`${query.workspaceId ? folderTree(query.workspaceId, true) : sql.empty()}
+        SELECT ${libraryListSelection} FROM ${libraryFileTable}
+        INNER JOIN ${fileEntryTable} ON ${eq(libraryFileTable.currentEntryId, fileEntryTable.id)}
+        WHERE ${where} ORDER BY ${sql.join(ordering.orderBy, sql`, `)} LIMIT ${limit + 1}`,
+      ),
     );
     const page = rows.slice(0, limit);
     const tail = page.at(-1);
@@ -213,7 +215,7 @@ export class FileLibraryService {
         .where(and(eq(fileFolderTable.id, id), isNull(fileFolderTable.deletedAt)));
       if (!folder) throw DataApiErrorFactory.notFound('FileFolder', id);
       const parentId = changes.parentId === undefined ? folder.parentId : changes.parentId;
-      const descendants = await this.descendants(id);
+      const descendants = await this.descendants(this.dbService.getSqlite(), id);
       if (parentId && descendants.includes(parentId))
         throw DataApiErrorFactory.conflict('A folder cannot be moved into itself or a descendant.');
       const name = await availableLibraryName(tx, parentId, changes.name ?? folder.name, {
@@ -392,7 +394,10 @@ export class FileLibraryService {
     const file = await this.fileForEntry(entryId);
     if (!file?.folderId) return false;
     await requireActiveFolder(this.db, folderId);
-    return (await this.descendants(folderId, true)).includes(file.folderId);
+    const descendants = await this.dbService.withRead((sqlite) =>
+      this.descendants(sqlite, folderId, true),
+    );
+    return descendants.includes(file.folderId);
   }
 
   async resolveDirectory(workspaceId: string, path: string): Promise<FileFolder> {
@@ -465,7 +470,7 @@ export class FileLibraryService {
   async trashFolder(id: string, signal?: AbortSignal): Promise<string[]> {
     const entryIds = await this.mutate(async (tx) => {
       await requireActiveFolder(tx, id);
-      const ids = await this.descendants(id, true);
+      const ids = await this.descendants(this.dbService.getSqlite(), id, true);
       const deletedAt = Date.now();
       for (const folderId of ids)
         await tx
@@ -668,9 +673,13 @@ export class FileLibraryService {
     return file;
   }
 
-  private async descendants(id: string, activeOnly = false): Promise<string[]> {
+  private async descendants(
+    sqlite: ReturnType<DbService['getSqlite']>,
+    id: string,
+    activeOnly = false,
+  ): Promise<string[]> {
     const rows = await readSqliteRows<{ id: string }>(
-      this.dbService.getSqlite(),
+      sqlite,
       sql`${folderTree(id, activeOnly)} SELECT id FROM tree`,
     );
     return rows.map((row) => row.id);

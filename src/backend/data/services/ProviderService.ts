@@ -470,11 +470,11 @@ export class ProviderService {
     await application.get('ProviderCatalogRuntime').ensureReady();
     const where =
       query.enabled === undefined ? sql`1 = 1` : eq(userProviderTable.isEnabled, query.enabled);
-    const rows = await readSqliteRows<
-      Pick<UserProviderRow, 'presetProviderId'> & Record<string, unknown>
-    >(
-      this.dbService.getSqlite(),
-      sql`SELECT ${providerSelection} FROM ${userProviderTable} WHERE ${where} ORDER BY ${providerOrder}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<Pick<UserProviderRow, 'presetProviderId'> & Record<string, unknown>>(
+        sqlite,
+        sql`SELECT ${providerSelection} FROM ${userProviderTable} WHERE ${where} ORDER BY ${providerOrder}`,
+      ),
     );
 
     return rows
@@ -504,11 +504,13 @@ export class ProviderService {
       conditions.push(afterProviderCursor(cursor));
     }
 
-    const rows = await readSqliteRows(
-      this.dbService.getSqlite(),
-      sql`SELECT ${providerSelection} FROM ${userProviderTable}
-      WHERE ${and(...conditions) ?? sql`1 = 1`}
-      ORDER BY ${desc(userProviderTable.isEnabled)}, ${providerOrder} LIMIT ${limit + 1}`,
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${providerSelection} FROM ${userProviderTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${desc(userProviderTable.isEnabled)}, ${providerOrder} LIMIT ${limit + 1}`,
+      ),
     );
     const pageRows = rows.slice(0, limit).map(decodeProviderRow);
     const last = pageRows.at(-1);

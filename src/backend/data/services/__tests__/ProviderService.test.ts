@@ -447,10 +447,16 @@ async function createReadService(
   db: object,
   getAllAsync?: () => Promise<Record<string, unknown>[]>,
 ): Promise<ProviderService> {
+  const sqliteReader = { getAllAsync };
   await installTestHost({
     ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
-    DbService: { getDb: () => db, getSqlite: () => ({ getAllAsync }) } as unknown as DbService,
+    DbService: {
+      getDb: () => db,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
+    } as unknown as DbService,
   });
   return new ProviderService();
 }

@@ -63,14 +63,17 @@ describe('auxiliary Data API integration', () => {
       undefined as never,
       { casing: 'snake_case', schema },
     ) as unknown as Database;
+    const sqliteReader = {
+      getAllAsync: async (query: string, params: SQLInputValue[]) => {
+        asyncReads.push({ query, params });
+        return sqlite.prepare(query).all(...params);
+      },
+    };
     dbService = {
       getDb: () => database,
-      getSqlite: () => ({
-        getAllAsync: async (query: string, params: SQLInputValue[]) => {
-          asyncReads.push({ query, params });
-          return sqlite.prepare(query).all(...params);
-        },
-      }),
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
