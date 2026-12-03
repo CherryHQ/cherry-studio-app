@@ -150,3 +150,15 @@ it.each([false, true])(
     expect(mockWithRepeat).toHaveBeenCalledTimes(enabled ? 0 : 1);
   },
 );
+
+it('falls back to startup Reduce Motion if the native read rejects', async () => {
+  mockInitialReducedMotion = false;
+  const read = Promise.withResolvers<boolean>();
+  mockRead.mockReturnValueOnce(read.promise);
+
+  render();
+  expect(mockWithRepeat).not.toHaveBeenCalled();
+
+  await act(async () => read.reject(new Error('native read failed')));
+  expect(mockWithRepeat).toHaveBeenCalledTimes(1);
+});

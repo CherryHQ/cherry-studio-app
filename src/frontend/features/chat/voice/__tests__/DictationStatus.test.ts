@@ -79,12 +79,12 @@ test.each([false, true])(
       expect(mockSetOpacity).toHaveBeenLastCalledWith(1);
       expect(mockWithRepeat).not.toHaveBeenCalled();
     } else {
-      expect(mockSetOpacity.mock.calls).toEqual([[1], [0.45], [1]]);
-      expect(mockWithTiming).toHaveBeenCalledWith(1, {
+      expect(mockSetOpacity.mock.calls).toEqual([[1], [1], [0.45]]);
+      expect(mockWithTiming).toHaveBeenCalledWith(0.45, {
         duration: ambientMotion.pulseDuration / 2,
         easing: easing.inOut,
       });
-      expect(mockWithRepeat).toHaveBeenCalledWith(1, -1, true);
+      expect(mockWithRepeat).toHaveBeenCalledWith(0.45, -1, true);
     }
   },
 );
@@ -136,7 +136,7 @@ test.each([false, true])(
     Object.defineProperty(AccessibilityInfo, 'isReduceMotionEnabled', { value: undefined });
     try {
       renderListening();
-      expect(mockSetOpacity.mock.calls).toEqual(enabled ? [[1]] : [[0.45], [1]]);
+      expect(mockSetOpacity.mock.calls).toEqual(enabled ? [[1]] : [[1], [0.45]]);
       expect(mockWithRepeat).toHaveBeenCalledTimes(enabled ? 0 : 1);
     } finally {
       Object.defineProperty(AccessibilityInfo, 'isReduceMotionEnabled', descriptor);

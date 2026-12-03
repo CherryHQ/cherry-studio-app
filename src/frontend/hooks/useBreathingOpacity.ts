@@ -44,22 +44,27 @@ export function useBreathingOpacity({
         (enabled) => {
           if (isCurrent && !hasReceivedChange) setReduceMotion(enabled);
         },
-        () => {},
+        () => {
+          if (isCurrent && !hasReceivedChange) setReduceMotion(Boolean(initialReducedMotion));
+        },
       );
     }
     return () => {
       isCurrent = false;
       subscription?.remove();
     };
-  }, [hasNativeRead]);
+  }, [hasNativeRead, initialReducedMotion]);
 
   useEffect(() => {
     // The live preference gates the animation. Reanimated's system default can retain the startup value.
     if (active && !reduceMotion) {
-      opacity.set(minOpacity);
+      // Begin from the closer end when resting at maxOpacity (e.g. recording dot at 1.0) to avoid a 1-frame dip.
+      const startOpacity = restingOpacity === maxOpacity ? maxOpacity : minOpacity;
+      const targetOpacity = restingOpacity === maxOpacity ? minOpacity : maxOpacity;
+      opacity.set(startOpacity);
       opacity.set(
         withRepeat(
-          withTiming(maxOpacity, { duration: durationMs, easing: easing.inOut }),
+          withTiming(targetOpacity, { duration: durationMs, easing: easing.inOut }),
           -1,
           true,
           undefined,

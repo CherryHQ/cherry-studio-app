@@ -179,7 +179,7 @@ export function ChatInputQueue({ sessionId }: { sessionId?: string }) {
           >
             {`${t('chat.queue.title')} (${inputs.length})`}
           </Button>
-          <DisclosureContent>
+          <DisclosureContent animateOnMount={false}>
             {expanded ? (
               <View className="py-1 pl-4 pr-2">
                 {/* Native scrolling cancels row taps; only detail text is selectable. */}
