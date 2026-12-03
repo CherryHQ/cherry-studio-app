@@ -142,7 +142,7 @@ export const ChatInput = memo(function ChatInput({
   const { agent } = useAgentApiById(agentId);
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
-    mode === 'standard' && draft.includes('skill://')
+    mode === 'standard' && /skill:\/\//i.test(draft)
       ? readSkillMentions(draft).skillAction
       : undefined,
   );
