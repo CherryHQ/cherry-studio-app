@@ -29,9 +29,10 @@ describe('ModelPickerSheet dismissal', () => {
           }}
           onReset={onReset}
         >
-          {({ close, expand }) => (
+          {({ close, closeForNavigation, expand }) => (
             <>
               <Pressable testID="close" onPress={close} />
+              <Pressable testID="close-nav" onPress={closeForNavigation} />
               <Pressable testID="expand" onPress={expand} />
             </>
           )}
@@ -83,5 +84,23 @@ describe('ModelPickerSheet dismissal', () => {
 
     press('reopen');
     expect(sheet().props).toMatchObject({ open: true, size: 'medium' });
+  });
+
+  it('resets stale size and filters when reopened before a controlled close settles', () => {
+    press('close');
+    expect(onReset).not.toHaveBeenCalled();
+    expect(sheet().props).toMatchObject({ open: false, size: 'full' });
+
+    // Reopen before onClosed fires: must reset back to medium and invoke onReset.
+    press('reopen');
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(sheet().props).toMatchObject({ open: true, size: 'medium' });
+  });
+
+  it('unmounts immediately on closeForNavigation so pushed routes are not covered by a closing sheet', () => {
+    press('close-nav');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByType(BottomSheet)).toHaveLength(0);
   });
 });

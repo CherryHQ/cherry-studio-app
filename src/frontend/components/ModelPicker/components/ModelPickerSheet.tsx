@@ -1,5 +1,5 @@
 import { BottomSheet, type BottomSheetSize, SearchField } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
 
@@ -20,18 +20,38 @@ export function ModelPickerSheet({
   onReset(): void;
   headerAction?: ReactNode;
   footer?: ReactNode;
-  children(actions: { expand(): void; close(): void }): ReactNode;
+  children(actions: { expand(): void; close(): void; closeForNavigation(): void }): ReactNode;
 }) {
   const [mounted, setMounted] = useState(open);
   const [size, setSize] = useState<BottomSheetSize>('medium');
+  const [previousOpen, setPreviousOpen] = useState(open);
+  const [pendingReset, setPendingReset] = useState(false);
+  const [reopenResetCount, setReopenResetCount] = useState(0);
   if (open && !mounted) setMounted(true);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
+    if (open) {
+      if (pendingReset) {
+        setPendingReset(false);
+        setSize('medium');
+        setReopenResetCount((count) => count + 1);
+      }
+    } else if (mounted) {
+      setPendingReset(true);
+    }
+  }
+  useLayoutEffect(() => {
+    if (reopenResetCount > 0) onReset();
+  }, [onReset, reopenResetCount]);
   const expand = useCallback(() => setSize('full'), []);
   const reset = useCallback(() => {
     setSize('medium');
     onReset();
   }, [onReset]);
-  const handleInteractiveClose = useCallback(() => {
-    // Interactive dismissal has already settled. Controlled closes wait for onClosed.
+  const handleImmediateClose = useCallback(() => {
+    // Interactive dismissal has already settled; navigation closes unmount before pushing a route.
+    setPendingReset(false);
+    Keyboard.dismiss();
     reset();
     setMounted(false);
     requestClose();
@@ -43,9 +63,10 @@ export function ModelPickerSheet({
       bodyInset="none"
       footer={footer}
       headerAction={headerAction}
-      onClose={handleInteractiveClose}
+      onClose={handleImmediateClose}
       onClosed={() => {
         if (!open) {
+          setPendingReset(false);
           reset();
           setMounted(false);
         }
@@ -58,7 +79,7 @@ export function ModelPickerSheet({
       testID="model-picker"
       title={title}
     >
-      {children({ expand, close: requestClose })}
+      {children({ expand, close: requestClose, closeForNavigation: handleImmediateClose })}
     </BottomSheet>
   );
 }

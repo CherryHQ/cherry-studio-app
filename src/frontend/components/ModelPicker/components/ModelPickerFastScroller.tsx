@@ -1,6 +1,14 @@
 import { duration } from '@cherrystudio/ui/motion';
 import * as Haptics from 'expo-haptics';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type AccessibilityActionEvent,
@@ -12,11 +20,12 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  FadeIn,
-  FadeOut,
   ReduceMotion,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -36,9 +45,11 @@ const LONG_PRESS_DURATION_MS = 500;
 // The preview's 144-point minimum content height plus its border.
 const ESTIMATED_PREVIEW_HEIGHT = 146;
 const accessibilityActions = [{ name: 'increment' }, { name: 'decrement' }] as const;
-// Fade on press and release while provider changes during a hold keep the same bubble.
-const providerPreviewEnter = FadeIn.duration(duration.instant).reduceMotion(ReduceMotion.System);
-const providerPreviewExit = FadeOut.duration(duration.instant).reduceMotion(ReduceMotion.System);
+// A single shared opacity reverses cleanly when a tap or drag interrupts fade-in.
+const previewTiming = {
+  duration: duration.instant,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export const MODEL_PICKER_FAST_SCROLLER_WIDTH = 48;
 
@@ -67,11 +78,47 @@ export function ModelPickerFastScroller({
   const previewAnchorIndex = useSharedValue(-1);
   const [measuredRailHeight, setMeasuredRailHeight] = useState(0);
   const [pressPreview, setPressPreview] = useState<{ index: number; centerY: number } | null>(null);
+  const [retainedPreview, setRetainedPreview] = useState<{ index: number; centerY: number } | null>(
+    null,
+  );
   const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
+  const reducedMotion = useReducedMotion();
+  if (pressPreview && retainedPreview !== pressPreview) {
+    setRetainedPreview(pressPreview);
+  } else if (!pressPreview && retainedPreview && reducedMotion) {
+    setRetainedPreview(null);
+  }
+  const previewOpacity = useSharedValue(0);
   const contentHeight = anchors.length * NAVIGATION_ITEM_HEIGHT + RAIL_INSET * 2;
   const highlightedIndex = pressPreview?.index ?? activeIndex;
   const activeAnchor = anchors[highlightedIndex] ?? anchors[0];
-  const pressedAnchor = pressPreview === null ? undefined : anchors[pressPreview.index];
+  const displayedPreview = pressPreview ?? retainedPreview;
+  const displayedAnchor = displayedPreview === null ? undefined : anchors[displayedPreview.index];
+  const hasVisiblePreview = Boolean(pressPreview && anchors[pressPreview.index]);
+  const hasRetainedPreview = Boolean(retainedPreview);
+
+  useLayoutEffect(() => {
+    let current = true;
+    const finishHide = () => {
+      if (current) setRetainedPreview(null);
+    };
+    if (hasVisiblePreview) {
+      previewOpacity.set(reducedMotion ? 1 : withTiming(1, previewTiming));
+    } else if (hasRetainedPreview && !reducedMotion) {
+      previewOpacity.set(
+        withTiming(0, previewTiming, (finished) => {
+          if (finished) scheduleOnRN(finishHide);
+        }),
+      );
+    } else {
+      previewOpacity.set(0);
+    }
+    return () => {
+      current = false;
+    };
+  }, [hasRetainedPreview, hasVisiblePreview, previewOpacity, reducedMotion]);
+
+  const previewStyle = useAnimatedStyle(() => ({ opacity: previewOpacity.get() }));
 
   const navigate = useCallback(
     (index: number) => {
@@ -262,7 +309,10 @@ export function ModelPickerFastScroller({
 
   const previewTop = Math.max(
     0,
-    Math.min(measuredRailHeight - previewHeight, (pressPreview?.centerY ?? 0) - previewHeight / 2),
+    Math.min(
+      measuredRailHeight - previewHeight,
+      (displayedPreview?.centerY ?? 0) - previewHeight / 2,
+    ),
   );
   const accessibilityValueText = activeAnchor
     ? `${activeAnchor.label}, ${t('modelPicker.providerMarker')}`
@@ -331,19 +381,17 @@ export function ModelPickerFastScroller({
             </GestureDetector>
           </View>
         </GestureDetector>
-        {pressedAnchor ? (
+        {displayedAnchor ? (
           <Animated.View
             accessibilityElementsHidden
             className="absolute right-16"
-            entering={providerPreviewEnter}
-            exiting={providerPreviewExit}
             importantForAccessibility="no-hide-descendants"
             onLayout={handlePreviewLayout}
             pointerEvents="none"
-            style={{ top: previewTop }}
+            style={[{ top: previewTop }, previewStyle]}
             testID="model-picker-provider-preview"
           >
-            <ModelPickerProviderPreview anchor={pressedAnchor} blurTarget={blurTarget} />
+            <ModelPickerProviderPreview anchor={displayedAnchor} blurTarget={blurTarget} />
           </Animated.View>
         ) : null}
       </View>

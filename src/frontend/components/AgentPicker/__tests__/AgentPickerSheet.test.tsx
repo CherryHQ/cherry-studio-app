@@ -110,4 +110,14 @@ describe('AgentPickerSheet dismissal', () => {
     act(() => sheet().props.onClosed());
     expect(props.onEdit).not.toHaveBeenCalled();
   });
+
+  it('ignores concurrent selection after edit starts and cancels pending edit if currentAgentId changes mid-close', () => {
+    edit();
+    act(() => gamma().props.onPress());
+    expect(props.onSelect).not.toHaveBeenCalled();
+
+    update({ open: false, currentAgentId: 'gamma' });
+    act(() => sheet().props.onClosed());
+    expect(props.onEdit).not.toHaveBeenCalled();
+  });
 });

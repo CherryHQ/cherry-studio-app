@@ -64,8 +64,22 @@ export function AgentPickerSheet({
   useLayoutEffect(() => {
     if (open) pendingCloseAction.current = undefined;
   }, [open]);
+  const previousAgentIdRef = useRef(currentAgentId);
+  useLayoutEffect(() => {
+    if (previousAgentIdRef.current !== currentAgentId) {
+      previousAgentIdRef.current = currentAgentId;
+      pendingCloseAction.current = undefined;
+    }
+  }, [currentAgentId]);
+  useLayoutEffect(
+    () => () => {
+      pendingCloseAction.current = undefined;
+    },
+    [],
+  );
 
   const selectAgent = (agentId: string) => {
+    if (!open || pendingCloseAction.current) return;
     onClose();
     if (agentId !== currentAgentId) onSelect(agentId);
   };
