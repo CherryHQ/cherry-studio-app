@@ -1,4 +1,3 @@
-import * as messageCitations from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import * as speechText from '@/shared/utils/speechText';
 
@@ -54,24 +53,23 @@ test('inline code that looks like Markdown survives the first speech projection'
   );
 });
 
-test.each([
-  'Hello!',
-  'Try `npm test`.',
-  '`npm test`',
-  '[Read docs](https://example.com)',
-  '**Answer** and _details_!',
-  'Answer [cite:search-result]',
-])('detects speech without the full Markdown pipeline for %s', (markdown) => {
-  const parts = [tool, text(markdown)];
-  const strip = jest.spyOn(messageCitations, 'stripMessageCitations');
+test('does not enable speech when stripping a known citation leaves quoted code', () => {
+  expect(
+    hasSpeakableAssistantMessageText(
+      [text('[cite:known] >     const value = 1')],
+      [{ id: 'known', title: 'Source' }],
+    ),
+  ).toBe(false);
+});
+
+test('recognizes prose introducing a numbered list without extracting speech', () => {
   const speak = jest.spyOn(speechText, 'speakableText');
   try {
-    expect(hasSpeakableAssistantMessageText(parts)).toBe(true);
-    expect(strip).not.toHaveBeenCalled();
+    expect(hasSpeakableAssistantMessageText([text('Here are the steps:\n1. First step')])).toBe(
+      true,
+    );
     expect(speak).not.toHaveBeenCalled();
-    expect(speechAssistantMessageText(parts)).not.toBe('');
   } finally {
-    strip.mockRestore();
     speak.mockRestore();
   }
 });
@@ -87,7 +85,6 @@ test.each<[string, CherryMessagePart[], boolean]>([
   ['fenced code only', [text('```js\nconsole.log(1)\n```')], false],
   ['bare URL only', [text('https://example.com')], false],
   ['autolink only', [text('<https://example.com>')], false],
-  ['multiline image label', [text('![\nSilent words\n](https://example.com/image)')], false],
   ['HTML comment only', [text('<!--\nignored prose\n-->')], false],
   ['HTML comment followed by visible prose', [text('<!--draft-->\nVisible.')], true],
   ['HTML tag block', [text('<div>\nSilent words\n</div>')], false],

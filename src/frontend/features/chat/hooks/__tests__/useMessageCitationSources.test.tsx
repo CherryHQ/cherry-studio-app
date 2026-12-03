@@ -164,11 +164,7 @@ it('does not reuse earlier lookup facts across a history revision or desktop sco
 });
 
 it('keeps settled rows referentially stable and avoids re-scanning unchanged parts during streaming', async () => {
-  const messageCitations = jest.requireActual<typeof import('@/frontend/utils/messageCitations')>(
-    '@/frontend/utils/messageCitations',
-  );
-  const citationIdsSpy = jest.spyOn(messageCitations, 'citationIds');
-  const settledParts = [{ type: 'text' as const, text: 'Settled [cite:lookup-1]' }];
+  const readSettledText = jest.fn(() => 'Settled [cite:lookup-1]');
   const settled: ConversationMessage = {
     key: 'settled',
     state: 'success',
@@ -178,7 +174,16 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
       id: 'settled',
       role: 'assistant',
       status: 'success',
-      data: { parts: settledParts },
+      data: {
+        parts: [
+          {
+            type: 'text',
+            get text() {
+              return readSettledText();
+            },
+          },
+        ],
+      },
     },
     tools: [
       {
@@ -227,7 +232,8 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
   await act(settle);
   const firstSettledRow = current[0];
   expect(firstSettledRow.display.data.citationSources).toHaveLength(1);
-  citationIdsSpy.mockClear();
+  expect(readSettledText).toHaveBeenCalledTimes(1);
+  readSettledText.mockClear();
 
   await act(async () => {
     row.update(
@@ -238,10 +244,9 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
   });
   await act(settle);
   expect(current[0]).toBe(firstSettledRow);
-  const settledPartCalls = citationIdsSpy.mock.calls.filter(([parts]) => parts === settledParts);
-  expect(settledPartCalls).toHaveLength(0);
+  expect(current[1]).toBe(streaming2);
+  expect(readSettledText).not.toHaveBeenCalled();
 
-  citationIdsSpy.mockRestore();
   await act(async () => row.unmount());
   client.clear();
 });

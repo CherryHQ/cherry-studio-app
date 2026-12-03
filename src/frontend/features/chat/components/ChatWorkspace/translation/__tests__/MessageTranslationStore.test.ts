@@ -7,6 +7,7 @@ import {
 import type { SaveAgentMessageTranslation } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
+import * as translationText from '@/shared/utils/messageTranslation';
 import * as sha256 from '@/shared/utils/sha256';
 
 import { localMessageTranslationPersistence } from '../messageTranslationPersistence';
@@ -82,16 +83,20 @@ function setup() {
 test('untranslated rows leave no state or work for the next streamed snapshot', () => {
   const { store } = setup();
   const row = message();
-  const untranslated = messageTranslationSource(row.display)!;
+  const extract = jest.spyOn(translationText, 'messageTranslationText');
   const hash = jest.spyOn(sha256, 'sha256HexOfText');
   const readSource = jest.spyOn(translationSource, 'messageTranslationSource');
   try {
+    const untranslated = messageTranslationSource(row.display)!;
     expect(store.get(untranslated)).toBe(EMPTY_TRANSLATION);
     expect(store['states'].size).toBe(0);
+    readSource.mockClear();
     store.reconcile([row]);
+    expect(extract).not.toHaveBeenCalled();
     expect(hash).not.toHaveBeenCalled();
     expect(readSource).not.toHaveBeenCalled();
   } finally {
+    extract.mockRestore();
     hash.mockRestore();
     readSource.mockRestore();
   }

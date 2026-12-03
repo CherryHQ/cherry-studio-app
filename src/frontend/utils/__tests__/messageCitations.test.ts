@@ -50,10 +50,26 @@ test('shares tool and citation extraction across history snapshots, scanning onl
   expect(readToolOutput).toHaveBeenCalledTimes(1);
 });
 
+test('reuses the same citation IDs without reading unchanged message parts again', () => {
+  const readText = jest.fn(() => 'Answer [cite:lookup-1]');
+  const parts: readonly CherryMessagePart[] = [
+    {
+      type: 'text',
+      get text() {
+        return readText();
+      },
+    },
+  ];
+  const ids = citationIds(parts);
+  expect(ids).toEqual(['lookup-1']);
+  expect(citationIds(parts)).toBe(ids);
+  expect(readText).toHaveBeenCalledTimes(1);
+});
+
 test('citation IDs skip Markdown scanning for text without a citation marker', () => {
   const prose = 'Ordinary prose with `inline code` and [link](target).';
   const split = jest.spyOn(String.prototype, 'split');
-  let ids: string[];
+  let ids: readonly string[];
   let scanned: boolean;
   try {
     ids = citationIds([{ type: 'text', text: prose }]);

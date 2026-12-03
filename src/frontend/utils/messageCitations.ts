@@ -390,7 +390,7 @@ export function collectToolCitationSources(parts: readonly CherryMessagePart[]):
 }
 
 const toolCitationSourcesCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
-const citationIdsCache = new WeakMap<readonly CherryMessagePart[], string[]>();
+const citationIdsCache = new WeakMap<readonly CherryMessagePart[], readonly string[]>();
 
 function getCachedToolCitationSources(parts: readonly CherryMessagePart[]) {
   let sources = toolCitationSourcesCache.get(parts);
@@ -405,11 +405,7 @@ function hasCitationMarker(text: string): boolean {
   return text.includes('[cite:') || text.includes('\uE200cite\uE202');
 }
 
-export function citationIds(parts: readonly CherryMessagePart[]): string[] {
-  return [...getCachedCitationIds(parts)];
-}
-
-function getCachedCitationIds(parts: readonly CherryMessagePart[]): readonly string[] {
+export function citationIds(parts: readonly CherryMessagePart[]): readonly string[] {
   const cached = citationIdsCache.get(parts);
   if (cached) return cached;
   const ids = new Set<string>();
@@ -443,7 +439,7 @@ export function conversationCitationSources(
   const result = new Map<string, CitationSource[]>();
   for (const message of messages) {
     const tools = getCachedToolCitationSources(message.parts);
-    const ids = prior.size === 0 ? undefined : getCachedCitationIds(message.parts);
+    const ids = prior.size === 0 ? undefined : citationIds(message.parts);
     if (tools.length === 0 && message.sources.length === 0 && !ids?.length) {
       result.set(message.id, []);
       continue;

@@ -647,11 +647,9 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         if (observed?.dataKey === dataKey && observed.anchor === null && isPersisted(observed))
           return;
       } else {
-        const offset = event?.nativeEvent?.contentOffset?.y;
-        if (typeof offset === 'number') {
-          if (offset === lastScrollOffsetYRef.current) return;
-          lastScrollOffsetYRef.current = offset;
-        }
+        const offset = event.nativeEvent.contentOffset.y;
+        if (offset === lastScrollOffsetYRef.current) return;
+        lastScrollOffsetYRef.current = offset;
       }
       saveScrollAnchor();
     },

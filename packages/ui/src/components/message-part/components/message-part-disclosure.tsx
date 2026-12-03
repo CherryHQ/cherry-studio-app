@@ -37,11 +37,6 @@ export function MessagePartProcess({
   title,
 }: MessagePartProcessProps) {
   const [isOpen, setIsOpen] = useState(defaultExpanded);
-  const [previousState, setPreviousState] = useState(state);
-  if (previousState !== state) {
-    setPreviousState(state);
-    if (previousState === 'running' && state === 'complete') setIsOpen(defaultExpanded);
-  }
   const isRunning = state === 'running';
   const colorClassName =
     statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];

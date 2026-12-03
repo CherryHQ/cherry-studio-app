@@ -304,7 +304,7 @@ export function MessageList({
                   contentInsetEndAdjustment={bottomAccessoryHeight}
                   data={messages}
                   {...(dataKey ? { dataKey } : {})}
-                  drawDistance={320}
+                  drawDistance={80}
                   estimatedItemSize={300}
                   estimatedHeaderSize={contentTopInset}
                   extraData={listExtraData}

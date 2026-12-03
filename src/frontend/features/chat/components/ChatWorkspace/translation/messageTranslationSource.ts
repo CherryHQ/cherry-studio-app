@@ -1,6 +1,9 @@
 import type { MessageListItem } from '@/frontend/components/Message';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
-import { messageTranslationText } from '@/shared/utils/messageTranslation';
+import {
+  hasMessageTranslationText,
+  messageTranslationText,
+} from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 export type MessageTranslationSource = {
@@ -19,11 +22,13 @@ export function messageTranslationSource(
 ): MessageTranslationSource | undefined {
   const cached = sourceCache.get(message);
   if (cached !== undefined) return cached ?? undefined;
-  const text =
-    message.role === 'assistant' && message.status === 'success'
-      ? messageTranslationText(message.data.parts ?? [])
-      : '';
-  if (!text) {
+  const { parts } = message.data;
+  if (
+    message.role !== 'assistant' ||
+    message.status !== 'success' ||
+    !parts ||
+    !hasMessageTranslationText(parts)
+  ) {
     sourceCache.set(message, null);
     return undefined;
   }
@@ -32,9 +37,11 @@ export function messageTranslationSource(
     messageId: message.id,
     revision: message.revision,
     get contentHash() {
-      return (cachedHash ??= sha256HexOfText(text));
+      return (cachedHash ??= sha256HexOfText(messageTranslationText(parts) ?? ''));
     },
-    text,
+    get text() {
+      return messageTranslationText(parts) ?? '';
+    },
     translations: message.data.translations,
   };
   sourceCache.set(message, source);
