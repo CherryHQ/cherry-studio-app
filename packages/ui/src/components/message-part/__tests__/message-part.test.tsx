@@ -257,6 +257,32 @@ describe('MessagePart', () => {
     expect(renderer!.root.findByProps({ children: 'Reasoning and tools' })).toBeDefined();
   });
 
+  it.each([true, false])(
+    "applies the completion default %s once and then keeps the reader's toggle",
+    (defaultExpanded) => {
+      const content = (state: 'running' | 'complete', expanded: boolean) => (
+        <MessagePart.Process defaultExpanded={expanded} state={state} title="Process">
+          <Text>Process details</Text>
+        </MessagePart.Process>
+      );
+      act(() => {
+        renderer = create(content('running', !defaultExpanded));
+      });
+      expect(findRenderedByTestId(renderer!, 'process-trigger')).toHaveLength(0);
+      act(() => renderer!.update(content('complete', defaultExpanded)));
+      expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(
+        Number(defaultExpanded),
+      );
+
+      const trigger = findPressableByTestId(renderer!, 'process-trigger');
+      act(() => trigger.props.onPress());
+      act(() => renderer!.update(content('complete', defaultExpanded)));
+      expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(
+        Number(!defaultExpanded),
+      );
+    },
+  );
+
   it('keeps a manually reopened completed process open through later renders', () => {
     const onDisclosureToggle = jest.fn();
     const content = (defaultExpanded: boolean, title: string) => (

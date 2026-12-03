@@ -108,11 +108,13 @@ export function useMessageCitationSources(
     () =>
       messages.flatMap((message) => {
         const parts = message.display.data.parts ?? EMPTY_PARTS;
+        const citations = readCachedCitationIds(parts);
+        if (citations.length === 0) return [];
         const known = new Set([
           ...(loadedRegistry.get(message.key) ?? []).map((source) => source.id),
           ...parts.flatMap((part) => (part.type === 'source-url' ? [part.sourceId] : [])),
         ]);
-        const ids = readCachedCitationIds(parts).filter((id) => !known.has(id));
+        const ids = citations.filter((id) => !known.has(id));
         return ids.length ? [{ messageId: message.key, ids }] : [];
       }),
     [loadedRegistry, messages],

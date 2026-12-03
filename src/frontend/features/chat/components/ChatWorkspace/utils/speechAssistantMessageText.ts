@@ -4,73 +4,45 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { speakableText } from '@/shared/utils/speechText';
 
 const HAS_WORD_CHAR = /[\p{L}\p{N}]/u;
-const INDENTED_CODE_LINE = /^(?: {0,3}>[ \t]?)*(?:\t| {2,})/;
-const FENCE_LINE = /^(?: {0,3}>[ \t]?)* {0,3}(`{3,}|~{3,})(.*)$/;
-const STANDALONE_MATH_DELIMITER = /^(?: {0,3}>[ \t]?)* {0,3}(\$\$|\\\[|\\\])[ \t]*$/;
-const NEEDS_FULL_SPEECH_PARSE = /[`<$\\~![]|https?:\/\//i;
+const HAS_LETTER = /\p{L}/u;
+const AMBIGUOUS_BLOCK = /^(?: {4}| {0,3}\t| {0,3}(?:>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))/;
+const UNSAFE_INLINE = /[<$\\~&]|\](?:\[|:)|!\[/;
 
-function hasUnambiguousSpokenProseLine(text: string): boolean {
-  let fence: { char: string; count: number } | undefined;
-  let inHtmlComment = false;
-  let inHtmlTagBlock = false;
-  let mathBlock: '$$' | '\\[' | undefined;
+function hasUnambiguousSpokenProseLine(text: string): boolean | undefined {
+  if (UNSAFE_INLINE.test(text)) return;
+  const inline =
+    /\x60([^\x60\r\n]*)\x60|\[(?:cite:[\w,; \t-]+|\d{1,3})\](?!\()|\[([^[\]\x60!\r\n]+)\]\([^()\s[\]\x60]+\)|([^[\x60]+)/gy;
+  let hasProse = false;
 
-  for (const rawLine of text.split(/\r\n?|\n/)) {
-    const line = rawLine.trimEnd();
-    if (fence) {
-      const closeMatch = FENCE_LINE.exec(line);
-      if (
-        closeMatch &&
-        closeMatch[1][0] === fence.char &&
-        closeMatch[1].length >= fence.count &&
-        closeMatch[2].trim() === ''
-      ) {
-        fence = undefined;
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (AMBIGUOUS_BLOCK.test(line)) return;
+    inline.lastIndex = 0;
+    let hasCitation = false;
+    let hasSlash = false;
+    while (inline.lastIndex < line.length) {
+      const segment = inline.exec(line);
+      if (!segment) return;
+      const [, code, label, prose] = segment;
+      if (code !== undefined) {
+        // Repeated backticks can open a fence or a code span across lines.
+        if (!code || line[inline.lastIndex] === '\x60') return;
+        hasProse ||= HAS_WORD_CHAR.test(code);
+      } else if (label !== undefined) {
+        hasProse ||= HAS_WORD_CHAR.test(label);
+      } else if (prose !== undefined) {
+        if (prose.includes('//')) return;
+        hasSlash ||= prose.includes('/');
+        // Digits alone can turn into an empty ordered-list marker when a
+        // preceding citation is removed.
+        hasProse ||= HAS_LETTER.test(prose);
+      } else {
+        hasCitation = true;
       }
-      continue;
     }
-    if (inHtmlComment) {
-      if (line.includes('-->')) inHtmlComment = false;
-      continue;
-    }
-    if (inHtmlTagBlock) {
-      if (!line.trim()) inHtmlTagBlock = false;
-      continue;
-    }
-    const mathMatch = STANDALONE_MATH_DELIMITER.exec(line);
-    if (mathBlock) {
-      if (mathMatch && mathMatch[1] === (mathBlock === '$$' ? '$$' : '\\]')) {
-        mathBlock = undefined;
-      }
-      continue;
-    }
-
-    const fenceMatch = FENCE_LINE.exec(line);
-    if (fenceMatch && (fenceMatch[1][0] !== '`' || !fenceMatch[2].includes('`'))) {
-      fence = { char: fenceMatch[1][0], count: fenceMatch[1].length };
-      continue;
-    }
-    if (line.includes('<!--')) {
-      if (!line.includes('-->')) inHtmlComment = true;
-      continue;
-    }
-    if (/^\s*</.test(line)) {
-      if (line.trim()) inHtmlTagBlock = true;
-      continue;
-    }
-    if (mathMatch && (mathMatch[1] === '$$' || mathMatch[1] === '\\[')) {
-      mathBlock = mathMatch[1];
-      continue;
-    }
-    if (
-      !INDENTED_CODE_LINE.test(line) &&
-      !NEEDS_FULL_SPEECH_PARSE.test(line) &&
-      HAS_WORD_CHAR.test(line)
-    ) {
-      return true;
-    }
+    // Removing a marker may join two otherwise separate URL fragments.
+    if (hasCitation && hasSlash) return;
   }
-  return false;
+  return hasProse;
 }
 
 function extractSpeechAssistantMessageText(
@@ -96,7 +68,16 @@ export function hasSpeakableAssistantMessageText(
 ): boolean {
   const { parts: normalizedParts, bodyTextParts } = selectAssistantBodyTextParts(parts);
   if (bodyTextParts.length === 0) return false;
-  if (bodyTextParts.some(({ part }) => hasUnambiguousSpokenProseLine(part.text))) return true;
+  // A block or inline construct can span multiple text parts. Only skip the
+  // full parser when each part has a shape that cannot hide another part's prose.
+  let hasProse = false;
+  for (const { part } of bodyTextParts) {
+    const result = hasUnambiguousSpokenProseLine(part.text);
+    if (result === undefined)
+      return Boolean(extractSpeechAssistantMessageText(normalizedParts, bodyTextParts, sources));
+    hasProse ||= result;
+  }
+  if (hasProse) return true;
   return Boolean(extractSpeechAssistantMessageText(normalizedParts, bodyTextParts, sources));
 }
 

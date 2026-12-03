@@ -1,4 +1,6 @@
+import * as messageCitations from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
+import * as speechText from '@/shared/utils/speechText';
 
 import {
   hasSpeakableAssistantMessageText,
@@ -52,6 +54,28 @@ test('inline code that looks like Markdown survives the first speech projection'
   );
 });
 
+test.each([
+  'Hello!',
+  'Try `npm test`.',
+  '`npm test`',
+  '[Read docs](https://example.com)',
+  '**Answer** and _details_!',
+  'Answer [cite:search-result]',
+])('detects speech without the full Markdown pipeline for %s', (markdown) => {
+  const parts = [tool, text(markdown)];
+  const strip = jest.spyOn(messageCitations, 'stripMessageCitations');
+  const speak = jest.spyOn(speechText, 'speakableText');
+  try {
+    expect(hasSpeakableAssistantMessageText(parts)).toBe(true);
+    expect(strip).not.toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+    expect(speechAssistantMessageText(parts)).not.toBe('');
+  } finally {
+    strip.mockRestore();
+    speak.mockRestore();
+  }
+});
+
 test.each<[string, CherryMessagePart[], boolean]>([
   ['plain prose', [text('Hello world.')], true],
   ['fenced code followed by prose', [text('```ts\nconst a = 1\n```\nDone.')], true],
@@ -62,9 +86,15 @@ test.each<[string, CherryMessagePart[], boolean]>([
   ['indented code only', [text('    const a = 1')], false],
   ['fenced code only', [text('```js\nconsole.log(1)\n```')], false],
   ['bare URL only', [text('https://example.com')], false],
+  ['autolink only', [text('<https://example.com>')], false],
+  ['multiline image label', [text('![\nSilent words\n](https://example.com/image)')], false],
   ['HTML comment only', [text('<!--\nignored prose\n-->')], false],
+  ['HTML comment followed by visible prose', [text('<!--draft-->\nVisible.')], true],
+  ['HTML tag block', [text('<div>\nSilent words\n</div>')], false],
+  ['reference definition only', [text('[1]: /docs')], false],
   ['formula block only', [text('$$\nx = 1\n$$')], false],
   ['confirmed citation only', [tool, text('[cite:search-result]')], false],
+  ['citation removal joins a URL', [tool, text('https:/[cite:search-result]/example.com')], false],
   ['unknown citation preserved', [text('[cite:unknown]')], true],
 ])('availability check matches extracted speech in %s', (_name, parts, expected) => {
   const full = Boolean(speechAssistantMessageText(parts));

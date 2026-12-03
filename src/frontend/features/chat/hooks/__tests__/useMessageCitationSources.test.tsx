@@ -49,6 +49,43 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+it('does not inspect native source IDs or query history for prose without citation markers', async () => {
+  const readSourceId = jest.fn(() => 'native-1');
+  const reader = jest.fn();
+  const message: ConversationMessage = {
+    ...answer,
+    display: {
+      ...answer.display,
+      data: {
+        parts: [
+          { type: 'text', text: 'Ordinary answer' },
+          {
+            type: 'source-url',
+            url: 'https://example.com',
+            get sourceId() {
+              return readSourceId();
+            },
+          },
+        ],
+      },
+    },
+  };
+  const client = new QueryClient();
+  let row!: ReactTestRenderer;
+  await act(async () => {
+    row = create(
+      <QueryClientProvider client={client}>
+        <Probe messages={[message]} reader={reader} />
+      </QueryClientProvider>,
+    );
+  });
+  expect(current[0]).toBe(message);
+  expect(readSourceId).not.toHaveBeenCalled();
+  expect(reader).not.toHaveBeenCalled();
+  await act(async () => row.unmount());
+  client.clear();
+});
+
 it('admits prose before deferred tool sources finish and resolves without opening a detail', async () => {
   let resolve!: (value: ResourceValue) => void;
   const read = jest.fn(

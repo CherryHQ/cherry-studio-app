@@ -1,5 +1,7 @@
 import type { MessageListItem } from '@/frontend/components/Message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
+import * as translationText from '@/shared/utils/messageTranslation';
+import * as sha256 from '@/shared/utils/sha256';
 
 import { messageTranslationSource } from '../messageTranslationSource';
 
@@ -25,6 +27,26 @@ const message: MessageListItem = {
     ],
   },
 };
+
+test('reuses source text by message identity and hashes only on the first enumerable read', () => {
+  const extract = jest.spyOn(translationText, 'messageTranslationText');
+  const hash = jest.spyOn(sha256, 'sha256HexOfText');
+  try {
+    const snapshot = { ...message };
+    const source = messageTranslationSource(snapshot)!;
+    expect(messageTranslationSource(snapshot)).toBe(source);
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(hash).not.toHaveBeenCalled();
+
+    const plain = { ...source };
+    expect(plain.contentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(source).toEqual(plain);
+    expect(hash).toHaveBeenCalledTimes(1);
+  } finally {
+    extract.mockRestore();
+    hash.mockRestore();
+  }
+});
 
 test('extracts original answer Markdown and code without reasoning, tool results or old translations', () => {
   const before = JSON.stringify(message);

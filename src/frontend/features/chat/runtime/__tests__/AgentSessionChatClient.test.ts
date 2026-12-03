@@ -1166,8 +1166,10 @@ describe('AgentSessionChatClient', () => {
   });
 
   test.each([
-    [400_000, 200],
-    [8_000_000, 3000],
+    [2_000, 100],
+    [30_000, 200],
+    [75_000, 500],
+    [600_000, 3000],
   ])(
     'spaces out %i characters without postponing an existing %i ms deadline',
     async (length, interval) => {

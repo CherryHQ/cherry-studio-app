@@ -139,9 +139,12 @@ describe('ProcessGroupPart', () => {
       });
       expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
       expect(renderer!.root.findByType('MessagePartRenderer').props.part).toBe(reasoning);
+      const process = renderer!.root.findByType('MessagePartProcess');
 
       act(() => renderer!.update(draw('success')));
 
+      expect(renderer!.root.findByType('MessagePartProcess')).toBe(process);
+      expect(process.props.state).toBe('complete');
       expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
         !autoCollapse,
       );
