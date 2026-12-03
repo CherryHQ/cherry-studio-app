@@ -1,18 +1,9 @@
 import { Button, Dialog } from '@cherrystudio/ui/components';
-import {
-  createContext,
-  type PropsWithChildren,
-  use,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
 import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
-import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
 
 type AppContextEntry = { key: string; title: string; text: string };
@@ -25,47 +16,40 @@ type AppConversationActions = {
   consumed(snapshot: readonly AppContextEntry[]): void;
 };
 const ActionsContext = createContext<AppConversationActions | null>(null);
-const EMPTY_ENTRIES: readonly AppContextEntry[] = [];
-const PendingContext = createContext(EMPTY_ENTRIES);
+const PendingContext = createContext<readonly AppContextEntry[]>([]);
 
 /** Scope stays inside one ComposerSessionProvider, including when a draft becomes a session. */
 export function McpAppConversationProvider({
   children,
   enabled,
   agentId,
-  sessionKey,
-}: PropsWithChildren<{ enabled: boolean; agentId?: string; sessionKey?: string | number }>) {
+}: PropsWithChildren<{ enabled: boolean; agentId?: string }>) {
   const { inputRef } = useComposerMeta();
   const { addAttachments } = useComposerActions();
-  const [tracker] = useState(() => ({
-    key: sessionKey,
-    pending: createComposerValue(EMPTY_ENTRIES),
-  }));
-  const pending = tracker.key === sessionKey ? tracker.pending : createComposerValue(EMPTY_ENTRIES);
-  useLayoutEffect(() => {
-    tracker.key = sessionKey;
-    tracker.pending = pending;
-  }, [pending, sessionKey, tracker]);
-  const entries = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
+  const pending = useRef<readonly AppContextEntry[]>([]);
+  const [entries, setEntries] = useState<readonly AppContextEntry[]>([]);
   const actions = useMemo<AppConversationActions>(() => {
+    const publish = (next: readonly AppContextEntry[]) => {
+      pending.current = next;
+      setEntries(next);
+    };
     return {
       agentId,
       addAttachments,
       message(text) {
-        if (tracker.pending !== pending || !inputRef.current)
-          throw new Error('The conversation input is unavailable.');
+        if (!inputRef.current) throw new Error('The conversation input is unavailable.');
         inputRef.current.insertText(`\n${text}\n`);
       },
       updateContext(key, title, text) {
-        const others = pending.get().filter((entry) => entry.key !== key);
-        pending.set(text ? [...others.slice(-3), { key, title, text }] : others);
+        const others = pending.current.filter((entry) => entry.key !== key);
+        publish(text ? [...others.slice(-3), { key, title, text }] : others);
       },
-      snapshot: pending.get,
+      snapshot: () => pending.current,
       consumed(snapshot) {
-        pending.set(pending.get().filter((entry) => !snapshot.includes(entry)));
+        publish(pending.current.filter((entry) => !snapshot.includes(entry)));
       },
     };
-  }, [addAttachments, agentId, inputRef, pending, tracker]);
+  }, [addAttachments, agentId, inputRef]);
   return (
     <ActionsContext value={enabled ? actions : null}>
       <PendingContext value={entries}>{children}</PendingContext>
@@ -89,20 +73,14 @@ export function McpAppContextNotice() {
   const entries = use(PendingContext);
   const actions = useMcpAppConversation();
   const { t } = useTranslation();
-  const { sessionKey } = useComposerMeta();
-  const scope = useMemo(() => ({ sessionKey }), [sessionKey]);
-  const [reviewScope, setReviewScope] = useState<typeof scope>();
+  const [reviewing, setReviewing] = useState(false);
   if (!actions || !entries.length) return null;
   return (
     <>
-      <Button size="sm" variant="ghost" onPress={() => setReviewScope(scope)}>
+      <Button size="sm" variant="ghost" onPress={() => setReviewing(true)}>
         {t('mcp.apps.context')}
       </Button>
-      <Dialog
-        open={reviewScope === scope}
-        onOpenChange={(open) => setReviewScope(open ? scope : undefined)}
-        title={t('mcp.apps.contextTitle')}
-      >
+      <Dialog open={reviewing} onOpenChange={setReviewing} title={t('mcp.apps.contextTitle')}>
         <ScrollView className="max-h-96" contentContainerClassName="gap-4">
           {entries.map((entry) => (
             <View className="gap-2" key={entry.key}>
@@ -119,7 +97,7 @@ export function McpAppContextNotice() {
             </View>
           ))}
         </ScrollView>
-        <Button onPress={() => setReviewScope(undefined)}>{t('common.ok')}</Button>
+        <Button onPress={() => setReviewing(false)}>{t('common.ok')}</Button>
       </Dialog>
     </>
   );

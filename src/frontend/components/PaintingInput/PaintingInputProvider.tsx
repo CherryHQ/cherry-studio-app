@@ -1,22 +1,12 @@
 import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
 
-import {
-  useComposerAttachments,
-  useComposerDraftSelector,
-  useComposerMeta,
-} from '@/frontend/components/Composer';
+import { useComposerState } from '@/frontend/components/Composer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { ImageParamDraft } from '@/shared/utils/imageGenerationParams';
 
 import { usePaintingReference, type PaintingInputResult } from './usePaintingReference';
 
 type ParameterDraft = { modelId: string; values: ImageParamDraft };
-type Parameters = {
-  drafts: Readonly<Record<string, ParameterDraft>>;
-  last: ParameterDraft | undefined;
-};
-const emptyParameters: Parameters = { drafts: {}, last: undefined };
-
 type PaintingInputContextValue = {
   reference: ReturnType<typeof usePaintingReference>;
   parameterDrafts: Readonly<Record<string, ParameterDraft>>;
@@ -37,38 +27,20 @@ export function PaintingInputProvider({
   adoptSubmittedReference?: boolean;
   result?: PaintingInputResult;
 }>) {
-  const { sessionKey } = useComposerMeta();
-  const attachments = useComposerAttachments();
-  const hasDraft = useComposerDraftSelector((draft) => draft.length > 0);
-  const reference = usePaintingReference(
-    result,
-    hasDraft,
-    attachments,
-    adoptSubmittedReference,
-    sessionKey,
-  );
-  const scope = useMemo(() => ({ sessionKey }), [sessionKey]);
-  const [model, setModel] = useState<{ scope: typeof scope; id: UniqueModelId }>();
-  const localModelId = model?.scope === scope ? model.id : undefined;
-  const selectLocalModel = useCallback(
-    (id: UniqueModelId) =>
-      setModel((current) =>
-        current?.scope === scope && current.id === id ? current : { scope, id },
-      ),
-    [scope],
-  );
-  const [parameterState, setParameters] = useState<Parameters & { scope: typeof scope }>();
-  const parameters = parameterState?.scope === scope ? parameterState : emptyParameters;
-  const setParameterDraft = useCallback(
-    (key: string, draft: ParameterDraft) => {
-      setParameters((current) => {
-        const { drafts, last } = current?.scope === scope ? current : emptyParameters;
-        if (drafts[key]?.values === draft.values && last === drafts[key]) return current;
-        return { scope, drafts: { ...drafts, [key]: draft }, last: draft };
-      });
-    },
-    [scope],
-  );
+  const { attachments, draft } = useComposerState();
+  const reference = usePaintingReference(result, draft, attachments, adoptSubmittedReference);
+  const [localModelId, selectLocalModel] = useState<UniqueModelId>();
+  const [parameters, setParameters] = useState<{
+    drafts: Record<string, ParameterDraft>;
+    last: ParameterDraft | undefined;
+  }>({ drafts: {}, last: undefined });
+  const setParameterDraft = useCallback((key: string, draft: ParameterDraft) => {
+    setParameters((current) => {
+      if (current.drafts[key]?.values === draft.values && current.last === current.drafts[key])
+        return current;
+      return { drafts: { ...current.drafts, [key]: draft }, last: draft };
+    });
+  }, []);
   const value = useMemo<PaintingInputContextValue>(
     () => ({
       reference,
@@ -78,7 +50,7 @@ export function PaintingInputProvider({
       localModelId,
       selectLocalModel,
     }),
-    [parameters, reference, setParameterDraft, localModelId, selectLocalModel],
+    [parameters, reference, setParameterDraft, localModelId],
   );
   return <PaintingInputContext value={value}>{children}</PaintingInputContext>;
 }

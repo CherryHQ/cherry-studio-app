@@ -81,7 +81,6 @@ export type ComposerAttachmentStore = Pick<
 };
 
 type ComposerMetaContextValue = {
-  sessionKey?: string | number;
   failedSend?: ComposerDraft['failedSend'];
   isFocused?: boolean;
   /**
@@ -131,7 +130,6 @@ function ComposerStateProvider({
 type ComposerProviderProps = PropsWithChildren<{
   attachmentStore: ComposerAttachmentStore;
   draftStore: ComposerDraft;
-  sessionKey?: string | number;
   retainEditing?: boolean;
   failedSend?: ComposerDraft['failedSend'];
   isFocused?: boolean;
@@ -147,7 +145,6 @@ export function ComposerProvider({
   attachmentStore,
   children,
   draftStore: buffer,
-  sessionKey,
   retainEditing,
   failedSend,
   isFocused = true,
@@ -232,10 +229,7 @@ export function ComposerProvider({
     ],
   );
 
-  const metaValue = useMemo(
-    () => ({ inputRef, failedSend, isFocused, sessionKey }),
-    [failedSend, isFocused, sessionKey],
-  );
+  const metaValue = useMemo(() => ({ inputRef, failedSend, isFocused }), [failedSend, isFocused]);
 
   return (
     <ComposerDraftStoreContext value={buffer}>

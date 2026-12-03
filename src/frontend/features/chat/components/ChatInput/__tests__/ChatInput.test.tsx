@@ -13,12 +13,10 @@ import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMent
 import { ChatInput } from '../ChatInput';
 import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
-import { createSkillActionMention, createSkillMentionUrl } from '../utils/skillMentions';
+import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
 let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
 let mockDraft = '';
-let mockSessionKey = 0;
-let mockSetDraft: jest.Mock;
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
@@ -135,10 +133,9 @@ jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachments: () => null,
   useComposerActions: () => ({
     getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
-    setDraft: mockSetDraft,
+    setDraft: mockNoop,
   }),
   useComposerAttachments: () => [],
-  useComposerMeta: () => ({ sessionKey: mockSessionKey }),
   useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
@@ -239,10 +236,6 @@ beforeEach(() => {
   mockGetRememberedTarget.mockReset();
   mockDecideRememberedTarget.mockReset();
   mockDraft = '';
-  mockSessionKey = 0;
-  mockSetDraft = jest.fn((update: (draft: string) => string) => {
-    mockDraft = update(mockDraft);
-  });
   mockUseModelPickerDataCalls.length = 0;
   mockUseSelectedModelItemCalls.length = 0;
   mockControls.canSend = true;
@@ -402,29 +395,6 @@ test('dismissing SSH restoration cancels admission so the composer can keep the 
   expect(mockSend).not.toHaveBeenCalled();
 });
 
-test('leaving a session dismisses its SSH confirmation and cancels the pending send', async () => {
-  mockSshAvailable = true;
-  mockGetRememberedTarget.mockResolvedValueOnce(mockSshProfile);
-  await mount();
-  let pending!: Promise<void>;
-  await act(async () => {
-    pending = renderer.root.findByType('TextComposer' as never).props.onSend({
-      text: 'Check status',
-      attachments: [],
-    } satisfies ComposerSendPayload);
-    void pending.catch(() => {});
-  });
-  expect(renderer.root.findAllByType('Dialog' as never)).toHaveLength(1);
-  mockSessionKey = 1;
-  await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="next" controls={mockControls as never} />),
-  );
-  expect(renderer.root.findAllByType('Dialog' as never)).toHaveLength(0);
-  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-  expect(mockDecideRememberedTarget).not.toHaveBeenCalled();
-  expect(mockSend).not.toHaveBeenCalled();
-});
-
 test('parallel sends skip SSH restoration and reject drafts that explicitly mention SSH', async () => {
   mockSshAvailable = true;
   mockGetRememberedTarget.mockResolvedValue(mockSshProfile);
@@ -475,41 +445,6 @@ test('image send captures before attachment preparation and consumes that attemp
   expect(mockSend.mock.calls[0][0].parts).toEqual([{ type: 'text', text: 'Draw it', ...fields }]);
   expect(mockCapture).toHaveBeenCalledTimes(1);
   expect(mockFinish.mock.calls).toEqual([[true], [false]]);
-});
-
-test('an image send settling after a switch leaves the new draft quote attempt open', async () => {
-  mockImageMode = true;
-  const nextFinish = jest.fn();
-  const nextFields = { ...fields, quoteAuthor: { role: 'assistant' as const, name: 'Next Agent' } };
-  mockCapture.mockReturnValueOnce({ fields, finish: mockFinish });
-  mockCapture.mockReturnValueOnce({ fields: nextFields, finish: nextFinish });
-  await mount();
-  const painting = () => renderer.root.findByType('PaintingInput' as never).props;
-  const first = painting();
-  first.preparePrompt('Old prompt', []);
-  mockSessionKey = 1;
-  mockSetDraft = jest.fn();
-  await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="next" controls={mockControls as never} />),
-  );
-  painting().preparePrompt('New prompt', []);
-  first.onSubmissionSettled();
-  expect(mockFinish.mock.calls).toEqual([[false]]);
-  expect(nextFinish).not.toHaveBeenCalled();
-  await act(async () =>
-    painting().onGenerate({
-      prompt: 'New prompt',
-      attachments: [],
-      mode: 'generate',
-      paramValues: {},
-      modelId: 'p::m',
-      modelName: 'Model',
-    } satisfies PaintingInputSubmission),
-  );
-  expect(mockSend.mock.calls[0][0].parts).toEqual([
-    { type: 'text', text: 'New prompt', ...nextFields },
-  ]);
-  expect(nextFinish).toHaveBeenCalledWith(true);
 });
 
 test('image preparation failure releases its attempt without admitting or clearing the quote', async () => {
@@ -686,60 +621,6 @@ test('keeps the first reply model and saves a later draft pick after the Session
   expect(mockUpdateAgentSession).toHaveBeenCalledTimes(1);
   expect(mockUpdateAgentSession).toHaveBeenCalledWith('s', { model: 'p::next' });
   expect(mockPickerApi.selectedModelId).toBe('p::next');
-});
-
-test('retains skill mentions in the new buffer but clears them on an Agent change within it', async () => {
-  const input = (agentId: string) => (
-    <ChatInput agentId={agentId} controls={{ ...mockControls } as never} />
-  );
-  const mention = createSkillActionMention('create', 'Create');
-  await act(async () => {
-    renderer = create(input('first'));
-  });
-
-  mockSessionKey = 1;
-  mockDraft = mention;
-  const firstBuffer = mockSetDraft;
-  mockSetDraft = jest.fn((update: (draft: string) => string) => {
-    mockDraft = update(mockDraft);
-  });
-  await act(async () => renderer.update(input('second')));
-  expect(mockSetDraft).not.toHaveBeenCalled();
-  expect(firstBuffer).not.toHaveBeenCalled();
-  expect(mockDraft).toBe(mention);
-  expect(renderer.root.findByType('TextSurface' as never).props.placeholder).toBe(
-    'skills.create.hint',
-  );
-
-  await act(async () => renderer.update(input('third')));
-  expect(mockSetDraft).toHaveBeenCalledTimes(1);
-  expect(mockDraft).not.toContain('skill://');
-});
-
-test('forgets temporary model, parallel, and SSH choices on a same-Agent session switch', async () => {
-  mockAgentModel = 'p::default';
-  mockSshAvailable = true;
-  const input = (sshDraftId: string) => (
-    <ChatInput agentId="a" sshDraftId={sshDraftId} controls={{ ...mockControls } as never} />
-  );
-  const menu = () => renderer.root.findByType('TextSurface' as never).props.leadingAction.props;
-  await act(async () => {
-    renderer = create(input('first'));
-  });
-  await act(async () => {
-    mockPickerApi.selectModel('p::picked');
-    menu().onPickSsh();
-    mockPickerApi.setReplyModels(['p::picked', 'p::parallel']);
-  });
-  expect(mockPickerApi.selectedModelId).toBe('p::picked');
-  expect(mockPickerApi.replyModels).toEqual(['p::picked', 'p::parallel']);
-  expect(menu().sshContextId).toBe('draft:first');
-
-  mockSessionKey = 1;
-  await act(async () => renderer.update(input('second')));
-  expect(mockPickerApi.selectedModelId).toBe('p::default');
-  expect(mockPickerApi.replyModels).toBeNull();
-  expect(menu().sshContextId).toBe('draft:second');
 });
 
 test('falls back from removed or disallowed draftModel to agent.model and clears replyModels on Agent switch', async () => {

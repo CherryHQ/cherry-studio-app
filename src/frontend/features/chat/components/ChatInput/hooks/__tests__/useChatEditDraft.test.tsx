@@ -2,9 +2,7 @@ import { createRef, type Ref, useImperativeHandle } from 'react';
 import { act, create } from 'react-test-renderer';
 
 import { ComposerTestProvider } from '@/frontend/components/Composer/components/__tests__/_composerTestProvider';
-import { ComposerSessionProvider } from '@/frontend/components/Composer/components/ComposerSessionProvider';
 import { ComposerSurface } from '@/frontend/components/Composer/components/ComposerSurface';
-import { ComposerDraft } from '@/frontend/components/Composer/ComposerDraft';
 import {
   useComposerActions,
   useComposerMeta,
@@ -37,8 +35,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useComposerExpansion: () => null,
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
-
-jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
 
 const mockFocus = jest.fn();
 const mockToastShow = jest.fn();
@@ -143,42 +139,6 @@ describe('useChatEditDraft', () => {
     expect(probeRef.current?.draft).toBe('Original question');
     expect(probeRef.current?.attachmentCount).toBe(0);
 
-    act(() => renderer.unmount());
-  });
-
-  test('keeps the edit through a same-key handoff and restores only the departing buffer', async () => {
-    const ref = createRef<ProbeHandle>();
-    const first = new ComposerDraft('Draft A', [attachment]);
-    const second = new ComposerDraft('Draft B');
-    const tree = (sessionKey: number, draftStore: ComposerDraft) => (
-      <ComposerSessionProvider sessionKey={sessionKey} draftStore={draftStore}>
-        <ChatEditingProvider sessionKey={sessionKey}>
-          <Probe ref={ref} />
-        </ChatEditingProvider>
-      </ComposerSessionProvider>
-    );
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(tree(1, first));
-    });
-    act(() => ref.current?.beginEdit(target));
-    act(() => renderer.update(tree(1, first)));
-    expect(ref.current?.editing).toEqual(target);
-    expect(first.text.get()).toBe(target.initialText);
-    expect(first.attachments.get()).toEqual([]);
-    const admission = Promise.withResolvers<void>();
-    const submitted = ref.current!.submitEdit('Changed question', false, () => admission.promise);
-    act(() => renderer.update(tree(2, second)));
-    expect(ref.current?.editing).toBeNull();
-    expect(ref.current?.draft).toBe('Draft B');
-    expect(first.text.get()).toBe('Draft A');
-    expect(first.attachments.get()).toEqual([attachment]);
-    await act(async () => {
-      admission.reject(missingMessage);
-      await submitted;
-    });
-    expect(second.text.get()).toBe('Draft B');
-    expect(second.attachments.get()).toEqual([]);
     act(() => renderer.unmount());
   });
 

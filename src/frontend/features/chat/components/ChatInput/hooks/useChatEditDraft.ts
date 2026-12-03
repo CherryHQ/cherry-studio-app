@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useRef } from 'react';
 
 import {
   useComposerActions,
@@ -21,29 +21,14 @@ import { useChatEditing } from '../../../context/ChatEditingProvider';
 export function useChatEditDraft() {
   const { addAttachments, clearAttachments, getState, setAttachments, setDraft } =
     useComposerActions();
-  const { inputRef, sessionKey } = useComposerMeta();
+  const { inputRef } = useComposerMeta();
   const { editing, endEdit } = useChatEditing();
   const pendingEditSend = useRef<symbol | undefined>(undefined);
   const stash = useRef<
-    | {
-        draft: string;
-        attachments: readonly ComposerAttachmentDraft[];
-        restore: () => void;
-      }
-    | undefined
+    { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined
   >(undefined);
 
   const loadedMessageId = useRef<string | undefined>(undefined);
-  const restoreStash = useCallback(() => {
-    pendingEditSend.current = undefined;
-    loadedMessageId.current = undefined;
-    const saved = stash.current;
-    stash.current = undefined;
-    saved?.restore();
-  }, []);
-  // Restore into the originating buffer before any edit in the new session loads.
-  useLayoutEffect(() => restoreStash, [restoreStash, sessionKey]);
-
   const editingMessageId = editing?.messageId;
   useLayoutEffect(() => {
     if (!editingMessageId) {
@@ -55,21 +40,27 @@ export function useChatEditDraft() {
     // Switching questions replaces only the edit buffer, never the interrupted draft.
     if (!stash.current) {
       const { draft, attachments } = getState();
-      stash.current = {
-        draft,
-        attachments,
-        restore: () => {
-          setDraft(draft);
-          setAttachments([...attachments]);
-        },
-      };
+      stash.current = { draft, attachments };
     }
     pendingEditSend.current = undefined;
     loadedMessageId.current = editingMessageId;
     clearAttachments();
     setDraft(editing?.initialText ?? '');
     inputRef.current?.focus();
-  }, [clearAttachments, editing, editingMessageId, getState, inputRef, setAttachments, setDraft]);
+  }, [clearAttachments, editing, editingMessageId, getState, inputRef, setDraft]);
+
+  // Edit mode belongs to the screen. On departure return its borrowed buffer to the conversation.
+  const restoreStash = useCallback(() => {
+    pendingEditSend.current = undefined;
+    const saved = stash.current;
+    if (!saved) return;
+    stash.current = undefined;
+    loadedMessageId.current = undefined;
+    setDraft(saved.draft);
+    setAttachments([...saved.attachments]);
+  }, [setAttachments, setDraft]);
+  const releaseEdit = useEffectEvent(restoreStash);
+  useLayoutEffect(() => () => releaseEdit(), []);
 
   const cancelEdit = useCallback(() => {
     restoreStash();

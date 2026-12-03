@@ -416,11 +416,11 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
         workspaceFolderId={!sessionId ? workspace.folderId : undefined}
-        sessionKey={composerSession.key}
+        key={composerSession.key}
         draftStore={controls.composer.draft}
         isFocused={isFocused}
       >
-        <ChatEditingProvider sessionKey={composerSession.key}>
+        <ChatEditingProvider>
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
             <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
           ) : null}
@@ -433,7 +433,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
             highlight={quoteNavigation.highlight}
           >
             <McpAppConversationProvider
-              sessionKey={composerSession.key}
               enabled={hasComposer && agent.agent?.mode !== 'minimal'}
               agentId={resolvedAgentId}
             >

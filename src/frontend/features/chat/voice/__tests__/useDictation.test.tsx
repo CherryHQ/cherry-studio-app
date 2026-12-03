@@ -22,8 +22,6 @@ const mockSubscribeDraftEdits = (listener: () => void) => {
 };
 let mockDraft = '';
 let mockFocused = true;
-let mockSessionKey: string;
-let mockSessionSetDraft: typeof mockSetDraft;
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: { light: jest.fn() },
@@ -46,10 +44,10 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({
     getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
-    setDraft: mockSessionSetDraft,
+    setDraft: mockSetDraft,
     subscribeDraftEdits: mockSubscribeDraftEdits,
   }),
-  useComposerMeta: () => ({ sessionKey: mockSessionKey }),
+  useComposerState: () => ({ draft: mockDraft }),
 }));
 jest.mock('@/frontend/components/AiFailure', () => ({ aiFailureReasonTitleKey: () => undefined }));
 jest.mock('@/frontend/data', () => ({
@@ -88,8 +86,6 @@ describe('dictation into the composer draft', () => {
     jest.clearAllMocks();
     mockDraftEditListeners.clear();
     mockFocused = true;
-    mockSessionKey = 'first';
-    mockSessionSetDraft = mockSetDraft;
     mockDraft = 'Meeting notes:';
     result = deferred<string>();
     mockStartDictation.mockImplementation(async (start: DictationOptions) => {
@@ -185,42 +181,6 @@ describe('dictation into the composer draft', () => {
       renderer.update(<Probe />);
     });
     expect(mockStartDictation).toHaveBeenCalledTimes(1);
-  });
-
-  test('switching sessions while focused restores only the old draft and ignores late audio callbacks', async () => {
-    mockStartDictation.mockImplementationOnce(async (start: DictationOptions) => {
-      options = start;
-      return { result: result.promise, stop: jest.fn() };
-    });
-    await act(async () => {
-      void dictation.start();
-    });
-    act(() => {
-      options.onText?.('partial words');
-      options.onLevel?.(0.5);
-    });
-    expect(mockDraft).toBe('Meeting notes: partial words');
-    expect(dictation).toMatchObject({ state: 'listening', level: 0.5 });
-
-    const secondSetDraft = jest.fn();
-    act(() => {
-      mockSessionKey = 'second';
-      mockSessionSetDraft = secondSetDraft;
-      renderer.update(<Probe />);
-    });
-    expect(options.signal?.aborted).toBe(true);
-    expect(mockDraft).toBe('Meeting notes:');
-    expect(dictation).toMatchObject({ state: 'idle', level: 0 });
-
-    act(() => {
-      options.onText?.('late words');
-      options.onLevel?.(1);
-      options.onTranscribing?.();
-    });
-    await act(async () => result.resolve('late final words'));
-    expect(mockDraft).toBe('Meeting notes:');
-    expect(secondSetDraft).not.toHaveBeenCalled();
-    expect(dictation).toMatchObject({ state: 'idle', level: 0 });
   });
 
   test('cancelling before a queued final result is applied still discards dictation', async () => {

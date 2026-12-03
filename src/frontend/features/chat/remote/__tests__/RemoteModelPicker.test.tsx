@@ -12,13 +12,11 @@ import { createComposerValue } from '@/frontend/components/Composer/ComposerDraf
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
 
 import { RemoteComposer } from '../RemoteComposer';
-import { RemoteComposerMenu } from '../RemoteComposerMenu';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 const mockText = createComposerValue('');
 const mockAttachments: readonly never[] = [];
-const mockSession = { sessionKey: 'first' };
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
   ComposerModelPillButton: jest.fn(() => null),
@@ -32,25 +30,13 @@ jest.mock('@/frontend/components/Composer', () => ({
     const React = jest.requireActual<typeof import('react')>('react');
     return React.useSyncExternalStore(mockText.subscribe, () => Boolean(mockText.get().trim()));
   },
-  useComposerMeta: () => mockSession,
   useComposerActions: () => ({}),
   useComposerEvents: () => undefined,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
 jest.mock('../../components/ChatInput', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: ({
-    leadingAction,
-    secondaryAction,
-  }: {
-    leadingAction?: ReactNode;
-    secondaryAction?: ReactNode;
-  }) => (
-    <>
-      {leadingAction}
-      {secondaryAction}
-    </>
-  ),
+  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
@@ -117,7 +103,6 @@ function list() {
 }
 beforeEach(() => {
   mockText.set('');
-  mockSession.sessionKey = 'first';
   jest.clearAllMocks();
   jest.mocked(useRemoteModels).mockReturnValue({
     data: { pages: [{ items: [first] }, { items: [first, second] }] },
@@ -214,45 +199,6 @@ test('remote draft persistence receives each edit while sendability updates only
 
   act(() => mockText.set(''));
   expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
-});
-
-test('remote composer remounts the tools menu when switching sessions on the same agent', () => {
-  type Props = ComponentProps<typeof RemoteComposer>;
-  const view = (sessionKey: string) => (
-    <RemoteComposer
-      agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-      snapshot={{
-        actions: {
-          inputPolicy: { attachments: false, pluginReferences: false, modelSelection: false },
-        },
-        executions: [],
-        freshness: { state: 'current' },
-        historyVersion: sessionKey as Props['snapshot']['historyVersion'],
-        interactions: [],
-        liveMessages: [],
-        title: sessionKey,
-        workspaceKind: 'system',
-      }}
-      draftKey={`session:${sessionKey}`}
-      modelSelection={{ model: undefined, setModel: jest.fn() }}
-      draft={{ draft: undefined, state: undefined, error: undefined }}
-      workspaces={{ items: [] } as unknown as Props['workspaces']}
-      supportsAttachments={false}
-      onSelectWorkspace={jest.fn()}
-    />
-  );
-  act(() => {
-    screen = create(view(mockSession.sessionKey));
-  });
-  const menu = screen.root.findByType(RemoteComposerMenu);
-  const composer = screen.root.findByType(ComposerSurface);
-  act(() => screen.update(view(mockSession.sessionKey)));
-  expect(screen.root.findByType(RemoteComposerMenu)).toBe(menu);
-
-  mockSession.sessionKey = 'second';
-  act(() => screen.update(view(mockSession.sessionKey)));
-  expect(screen.root.findByType(RemoteComposerMenu)).not.toBe(menu);
-  expect(screen.root.findByType(ComposerSurface)).toBe(composer);
 });
 
 test('remote composer retains the full-height picker through closing while its new model draft is unresolved', async () => {

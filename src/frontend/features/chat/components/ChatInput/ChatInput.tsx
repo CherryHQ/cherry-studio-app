@@ -21,7 +21,6 @@ import {
   useComposerActions,
   useComposerDraftModelHandoff,
   useComposerDraftSelector,
-  useComposerMeta,
 } from '@/frontend/components/Composer';
 import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
@@ -108,35 +107,28 @@ export const ChatInput = memo(function ChatInput({
 }: ChatInputProps) {
   const { t } = useTranslation();
   const quoteActions = useChatQuoteActions();
-  const { setDraft } = useComposerActions();
-  const { sessionKey } = useComposerMeta();
-  const [imageAttempts] = useState(
-    () => new WeakMap<typeof setDraft, ReturnType<NonNullable<typeof quoteActions>['capture']>>(),
+  const imageAttempt = useRef<ReturnType<NonNullable<typeof quoteActions>['capture']> | undefined>(
+    undefined,
   );
   const prepareImagePrompt = useCallback(
     (text: string) => {
-      const attempt = quoteActions?.capture(text);
-      if (attempt) imageAttempts.set(setDraft, attempt);
-      return readQuoteMentions(text, attempt?.fields.quotes).text;
+      imageAttempt.current = quoteActions?.capture(text);
+      return readQuoteMentions(text, imageAttempt.current?.fields.quotes).text;
     },
-    [imageAttempts, quoteActions, setDraft],
+    [quoteActions],
   );
   const finishImageAttempt = useCallback(() => {
-    imageAttempts.get(setDraft)?.finish(false);
-    imageAttempts.delete(setDraft);
-  }, [imageAttempts, setDraft]);
+    imageAttempt.current?.finish(false);
+    imageAttempt.current = undefined;
+  }, []);
   useChatSelectionHandoff(selectionHandoff);
-  const previousComposer = useRef({ agentId, sessionKey, setDraft });
+  const { setDraft } = useComposerActions();
+  const previousAgentId = useRef(agentId);
   useLayoutEffect(() => {
-    const previous = previousComposer.current;
-    previousComposer.current = { agentId, sessionKey, setDraft };
-    if (
-      previous.sessionKey === sessionKey &&
-      previous.setDraft === setDraft &&
-      previous.agentId !== agentId
-    )
-      setDraft(removeSkillMentions);
-  }, [agentId, sessionKey, setDraft]);
+    if (previousAgentId.current === agentId) return;
+    previousAgentId.current = agentId;
+    setDraft(removeSkillMentions);
+  }, [agentId, setDraft]);
   const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
@@ -157,20 +149,16 @@ export const ChatInput = memo(function ChatInput({
   const { data: session } = useAgentSession(sessionId);
   const { updateAgentSession } = useAgentSessionMutations(sessionId);
   const { allowedModelIds } = useModelChoice();
-  const [draftModelChoice, setDraftModel] = useState<{
-    sessionKey: typeof sessionKey;
+  const [draftModel, setDraftModel] = useState<{
     agentId: string;
     modelId: UniqueModelId;
     followsDefault: boolean;
   }>();
-  // Parallel replies are a temporary composer choice, scoped to the current conversation.
-  const [replyChoice, setReplySelection] = useState<{
-    sessionKey: typeof sessionKey;
+  // Parallel replies are a temporary composer choice, scoped to the mounted conversation.
+  const [replySelection, setReplySelection] = useState<{
     agentId: string | undefined;
     models: readonly UniqueModelId[];
   } | null>(null);
-  const draftModel = draftModelChoice?.sessionKey === sessionKey ? draftModelChoice : undefined;
-  const replySelection = replyChoice?.sessionKey === sessionKey ? replyChoice : null;
   const needsFullCatalog =
     Boolean(draftModel && draftModel.agentId === agentId && !draftModel.followsDefault) ||
     Boolean(replySelection && replySelection.agentId === agentId);
@@ -233,9 +221,9 @@ export const ChatInput = memo(function ChatInput({
       if (modelId === selectedModelId) return;
       if (sessionId) selectSessionModel(modelId);
       else if (agentId)
-        setDraftModel({ sessionKey, agentId, modelId, followsDefault: modelId === agent?.model });
+        setDraftModel({ agentId, modelId, followsDefault: modelId === agent?.model });
     },
-    [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId, sessionKey],
+    [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId],
   );
   const submitMessage = useComposerDraftModelHandoff({
     agentId,
@@ -252,9 +240,9 @@ export const ChatInput = memo(function ChatInput({
   }, [agentId, isModelAvailable, replySelection]);
   const setReplyModels = useCallback(
     (models: readonly UniqueModelId[] | null) => {
-      setReplySelection(models ? { sessionKey, agentId, models } : null);
+      setReplySelection(models ? { agentId, models } : null);
     },
-    [agentId, sessionKey],
+    [agentId],
   );
   const singleSelectedModel = useSelectedModelItem({
     enabled: !needsFullCatalog,
@@ -305,7 +293,7 @@ export const ChatInput = memo(function ChatInput({
             }),
           ),
         );
-      const attempt = imageAttempts.get(setDraft);
+      const attempt = imageAttempt.current;
       try {
         const result = await submitMessage({
           parts: attachMessageQuote(
@@ -320,20 +308,18 @@ export const ChatInput = memo(function ChatInput({
         return result;
       } finally {
         attempt?.finish(false);
-        imageAttempts.delete(setDraft);
+        imageAttempt.current = undefined;
       }
     },
     [
       draftModelId,
       editMessage,
       editing,
-      imageAttempts,
       isBusy,
       mode,
       reasoningEfforts,
       reasoningSelection,
       sessionId,
-      setDraft,
       submitEdit,
       submitMessage,
     ],
@@ -409,7 +395,7 @@ export const ChatInput = memo(function ChatInput({
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             menu={
               <ChatInputMenu
-                key={`${sessionKey}:${agentId}`}
+                key={agentId}
                 agentId={agentId}
                 enabled={!controls.isApprovalPending}
                 media="images"
@@ -505,12 +491,7 @@ const TextChatInput = memo(function TextChatInput({
   const router = useRouter();
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
-  const { sessionKey } = useComposerMeta();
-  const [sshPicker, setSshPickerContext] = useState<{
-    sessionKey: typeof sessionKey;
-    contextId: string;
-  }>();
-  const sshPickerContext = sshPicker?.sessionKey === sessionKey ? sshPicker?.contextId : undefined;
+  const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
   const { cancel, canSend, compactContext, editMessage, isApprovalPending, isBusy, sendMessage } =
     controls;
   const { editing, submitEdit } = edit;
@@ -542,13 +523,12 @@ const TextChatInput = memo(function TextChatInput({
       router.setParams({ sshDraftId: id });
       contextId = `draft:${id}`;
     }
-    setSshPickerContext({ sessionKey, contextId });
-  }, [router, sessionKey, sshContextId]);
+    setSshPickerContext(contextId);
+  }, [router, sshContextId]);
   const isSshAvailable = mode === 'standard' && ssh.isAvailable();
   const modelPicker = useChatInputModelPicker({
     agentId,
     agentModelAnswersInParallel,
-    sessionKey,
     replyModels,
     selectedModelId,
     selectModel,
@@ -780,7 +760,7 @@ const TextChatInput = memo(function TextChatInput({
                 onStop={handleStop}
                 leadingAction={
                   <ChatInputMenu
-                    key={`${sessionKey}:${agentId}`}
+                    key={agentId}
                     agentId={agentId}
                     enabled={!isApprovalPending}
                     media={mode === 'minimal' ? 'images' : 'all'}

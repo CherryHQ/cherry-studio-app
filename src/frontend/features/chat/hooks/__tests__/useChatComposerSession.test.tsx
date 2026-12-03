@@ -1,4 +1,4 @@
-import { StrictMode, useEffect } from 'react';
+import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
@@ -6,7 +6,6 @@ import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navi
 import { type ChatComposerSessionState, useChatComposerSession } from '../useChatComposerSession';
 
 type ProbeProps = {
-  onRender?: (session: ChatComposerSessionState) => void;
   draftHandoff?: AgentChatDraftHandoff;
   target: ChatTarget;
 };
@@ -14,13 +13,12 @@ type ProbeProps = {
 let composerSession: ChatComposerSessionState | undefined;
 let completeAppend: ((token: string) => void) | undefined;
 
-function Probe({ draftHandoff, onRender, target }: ProbeProps) {
+function Probe({ draftHandoff, target }: ProbeProps) {
   const { composerSession: value, completeAppend: complete } = useChatComposerSession(
     target,
     draftHandoff,
   );
 
-  onRender?.(value);
   useEffect(() => {
     composerSession = value;
     completeAppend = complete;
@@ -37,31 +35,6 @@ describe('useChatComposerSession', () => {
     composerSession = undefined;
     completeAppend = undefined;
     renderer = undefined;
-  });
-
-  it.each([false, true])('resolves a route switch in one render pass (StrictMode=%s)', (strict) => {
-    const onRender = jest.fn();
-    const tree = (sessionId: string, composerHandoff?: string) => {
-      const probe = (
-        <Probe target={{ kind: 'session', sessionId, composerHandoff }} onRender={onRender} />
-      );
-      return strict ? <StrictMode>{probe}</StrictMode> : probe;
-    };
-    act(() => {
-      renderer = create(tree('A'));
-    });
-    const rendersPerPass = onRender.mock.calls.length;
-    onRender.mockClear();
-    act(() => renderer?.update(tree('B')));
-    expect(onRender).toHaveBeenCalledTimes(rendersPerPass);
-    expect(current().key).toBe(1);
-    onRender.mockClear();
-    act(() => renderer?.update(tree('B', 'append')));
-    expect(onRender).toHaveBeenCalledTimes(rendersPerPass);
-    expect(current().pendingAppend).toBe('append');
-    act(() => completeAppend?.('append'));
-    expect(current()).toMatchObject({ key: 1, appendHandoff: 'append' });
-    expect(current().pendingAppend).toBeUndefined();
   });
 
   it('seeds a session composer from a handoff', () => {

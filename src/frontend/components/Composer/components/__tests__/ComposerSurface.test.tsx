@@ -39,7 +39,6 @@ const mockLoggerDebug = jest.fn();
 const mockLoggerError = jest.fn();
 const mockLoggerWarn = jest.fn();
 let mockComposerProps: MockComposerProps | undefined;
-const mockComposerValues: string[] = [];
 let mockComposerActions: ReturnType<typeof useComposerActions> | undefined;
 let mockComposerState: ReturnType<typeof useComposerState> | undefined;
 let mockPresentationActions: ReturnType<typeof useComposerPresentationActions> | undefined;
@@ -54,7 +53,6 @@ jest.mock('@cherrystudio/ui/components', () => {
 
   function MockComposer(props: MockComposerProps) {
     mockComposerProps = props;
-    mockComposerValues.push(props.value);
     return React.createElement(View, { testID: 'mock-composer' }, props.children);
   }
 
@@ -95,7 +93,6 @@ describe('ComposerSurface', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockComposerProps = undefined;
-    mockComposerValues.length = 0;
     mockComposerActions = undefined;
     mockComposerState = undefined;
     mockPresentationActions = undefined;
@@ -120,25 +117,6 @@ describe('ComposerSurface', () => {
     expect(onSend).toHaveBeenCalledWith({ attachments: [], text: 'Latest' });
     expect(mockComposerProps?.value).toBe('');
     expect(mockComposerProps?.canSend).toBe(false);
-  });
-
-  it('renders the new session draft immediately and retains the active buffer on same-key updates', () => {
-    const onSend = jest.fn();
-    const onStop = jest.fn();
-    const tree = (sessionKey: string, text: string) => (
-      <ComposerSessionProvider initialDraft={() => text} sessionKey={sessionKey}>
-        <ComposerSurface onSend={onSend} onStop={onStop} streaming={false} />
-      </ComposerSessionProvider>
-    );
-    act(() => {
-      renderer = create(tree('A', 'Draft A'));
-    });
-    act(() => mockComposerProps?.onChangeText('Edited A'));
-    act(() => renderer?.update(tree('A', 'Unused initializer')));
-    expect(mockComposerProps?.value).toBe('Edited A');
-    mockComposerValues.length = 0;
-    act(() => renderer?.update(tree('B', 'Draft B')));
-    expect(mockComposerValues).toEqual(['Draft B']);
   });
 
   it('hands the draft back before field edits, including clearing or unchanged text', () => {

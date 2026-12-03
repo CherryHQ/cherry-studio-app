@@ -236,48 +236,30 @@ describe('useManagedComposerAttachments', () => {
     expect(mockDeleteEntry).not.toHaveBeenCalled();
   });
 
-  it('settles imports and failed-send restores in the originating draft without notifying the active session', async () => {
+  it('finishes an import in its original draft across a switch without importing twice', async () => {
     const a = new ComposerDraft();
     const b = new ComposerDraft();
     const importing = deferred<ReturnType<typeof resolvedFile>>();
-    const failing = deferred<ReturnType<typeof resolvedFile>>();
-    mockCreateInternalEntry
-      .mockReturnValueOnce(importing.promise)
-      .mockReturnValueOnce(failing.promise);
-    const tree = (buffer: ComposerDraft) => <Probe buffer={buffer} initialAttachments={[]} />;
+    mockCreateInternalEntry.mockReturnValueOnce(importing.promise);
+    const tree = (id: string, buffer: ComposerDraft) => (
+      <Probe key={id} buffer={buffer} initialAttachments={[]} />
+    );
     await act(async () => {
-      renderer = create(tree(a));
+      renderer = create(tree('A', a));
     });
-    const { addAttachments, restoreAttachments } = snapshot!;
-    await act(async () => addAttachments([source('slow.pdf'), source('failure.pdf')]));
-    await act(async () => renderer!.update(tree(b)));
-    const onAttachments = jest.fn();
-    const unsubscribe = snapshot!.subscribeAttachmentChanges!(onAttachments);
+    await act(async () => snapshot!.addAttachments([source('slow.pdf')]));
+    await act(async () => renderer!.update(tree('B', b)));
+    expect(snapshot!.attachments).toEqual([]);
     await act(async () => {
       importing.resolve(resolvedFile('00000000-0000-7000-8000-000000000014', 'slow.pdf'));
-      failing.reject(new Error('Import failed'));
-      await Promise.allSettled([importing.promise, failing.promise]);
+      await importing.promise;
     });
-    const imported = a.attachments.get()[0] as ComposerAttachmentReady;
-    expect(imported).toMatchObject({ name: 'slow.pdf', status: 'ready' });
-    act(() =>
-      restoreAttachments([
-        {
-          ...imported,
-          id: 'restored',
-          name: 'restored.pdf',
-          fileEntryId: '00000000-0000-7000-8000-000000000015',
-        },
-      ]),
-    );
     expect(snapshot!.attachments).toEqual([]);
-    expect(onAttachments).not.toHaveBeenCalled();
-    expect(mockToastShow).not.toHaveBeenCalled();
-    unsubscribe();
-
-    await act(async () => renderer!.update(tree(a)));
-    expect(snapshot!.attachments.map(({ name }) => name)).toEqual(['slow.pdf', 'restored.pdf']);
-    expect(mockCreateInternalEntry).toHaveBeenCalledTimes(2);
+    await act(async () => renderer!.update(tree('A', a)));
+    expect(snapshot!.attachments).toEqual([
+      expect.objectContaining({ name: 'slow.pdf', status: 'ready' }),
+    ]);
+    expect(mockCreateInternalEntry).toHaveBeenCalledTimes(1);
   });
 
   it('keeps an import that finishes after the composer unmounts', async () => {
@@ -527,8 +509,8 @@ function Probe({
   buffer?: ComposerDraft;
   initialAttachments: readonly ComposerInitialAttachment[];
 }) {
-  const [draft] = useState(() => new ComposerDraft('', initialAttachments));
-  const store = useManagedComposerAttachments(buffer ?? draft);
+  const [draft] = useState(() => buffer ?? new ComposerDraft('', initialAttachments));
+  const store = useManagedComposerAttachments(draft);
 
   useEffect(() => {
     snapshot = store;

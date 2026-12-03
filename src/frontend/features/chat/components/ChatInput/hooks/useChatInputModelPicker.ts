@@ -19,7 +19,6 @@ export function useChatInputModelPicker({
   agentModelAnswersInParallel,
   replyModels,
   selectedModelId,
-  sessionKey,
   selectModel,
   setReplyModels,
 }: {
@@ -29,29 +28,18 @@ export function useChatInputModelPicker({
   replyModels: readonly UniqueModelId[] | null;
   /** The conversation's single model. */
   selectedModelId: UniqueModelId | null;
-  sessionKey?: string | number;
   selectModel: (modelId: UniqueModelId) => void;
   setReplyModels: (models: readonly UniqueModelId[] | null) => void;
 }) {
-  const [picker, setPicker] = useState<{
-    sessionKey: typeof sessionKey;
-    open: boolean;
-    models: readonly UniqueModelId[] | null;
-  }>();
-  const current = picker?.sessionKey === sessionKey ? picker : undefined;
-  const isOpen = current?.open ?? false;
-  // Non-null in multi-select mode, including a partial choice with fewer than two models.
-  const pickerModels = current?.models ?? null;
+  const [isOpen, setIsOpen] = useState(false);
+  // Non-null while the sheet is in multi-select mode, in pick order. Fewer than two
+  // models use the single selection, so the sheet keeps the partial choice itself.
+  const [pickerModels, setPickerModels] = useState<readonly UniqueModelId[] | null>(null);
   const open = useCallback(() => {
-    setPicker({ sessionKey, open: true, models: replyModels });
-  }, [replyModels, sessionKey]);
-  const close = useCallback(() => {
-    setPicker((previous) =>
-      previous?.sessionKey === sessionKey && previous?.open
-        ? { ...previous, open: false }
-        : previous,
-    );
-  }, [sessionKey]);
+    setPickerModels(replyModels);
+    setIsOpen(true);
+  }, [replyModels]);
+  const close = useCallback(() => setIsOpen(false), []);
   const select = useCallback(
     (item: ModelPickerModelItem) => {
       if (pickerModels) {
@@ -60,39 +48,33 @@ export function useChatInputModelPicker({
           : pickerModels.length < MAX_PARALLEL_ANSWERS
             ? [...pickerModels, item.modelId]
             : pickerModels;
-        setPicker({ sessionKey, open: isOpen, models: next });
+        setPickerModels(next);
         setReplyModels(next.length >= MIN_PARALLEL_MODELS ? next : null);
         return;
       }
-      close();
+      setIsOpen(false);
       setReplyModels(null);
       if (agentId) selectModel(item.modelId);
     },
-    [agentId, close, isOpen, pickerModels, selectModel, sessionKey, setReplyModels],
+    [agentId, pickerModels, selectModel, setReplyModels],
   );
   const multiSelect = useMemo<ModelPickerMultiSelect>(
     () => ({
       enabled: pickerModels !== null,
       onEnabledChange: (enabled) => {
-        const models = enabled
-          ? selectedModelId && agentModelAnswersInParallel
-            ? [selectedModelId]
-            : []
-          : null;
-        setPicker({ sessionKey, open: isOpen, models });
+        setPickerModels(
+          enabled
+            ? selectedModelId && agentModelAnswersInParallel
+              ? [selectedModelId]
+              : []
+            : null,
+        );
         if (!enabled) setReplyModels(null);
       },
       selectedModelIds: pickerModels ?? [],
       maxCount: MAX_PARALLEL_ANSWERS,
     }),
-    [
-      agentModelAnswersInParallel,
-      isOpen,
-      pickerModels,
-      selectedModelId,
-      sessionKey,
-      setReplyModels,
-    ],
+    [agentModelAnswersInParallel, pickerModels, selectedModelId, setReplyModels],
   );
   return { close, isOpen, multiSelect, open, select };
 }

@@ -21,33 +21,26 @@ type Props = {
   attachments?: ComposerAttachmentReady[];
   draft?: string;
   ids: string[];
-  sessionKey?: string;
 };
 const noAttachments: ComposerAttachmentReady[] = [];
 
 describe('painting reference intent', () => {
   let renderer: ReactTestRenderer;
   let reference: ReturnType<typeof usePaintingReference>;
-  function Probe({
-    adoptSubmitted,
-    ids,
-    draft = '',
-    attachments = noAttachments,
-    sessionKey,
-  }: Props) {
+  function Probe({ adoptSubmitted, ids, draft = '', attachments = noAttachments }: Props) {
     reference = usePaintingReference(
       { id: ids.join(','), images: ids.map(image) },
       draft,
       attachments,
       adoptSubmitted,
-      sessionKey,
     );
     return null;
   }
-  const update = (props: Props) => act(() => renderer.update(<Probe {...props} />));
+  const update = (props: Props, key = 'session-1') =>
+    act(() => renderer.update(<Probe {...props} key={key} />));
   beforeEach(() => {
     act(() => {
-      renderer = create(<Probe ids={[]} />);
+      renderer = create(<Probe ids={[]} key="session-1" />);
     });
   });
   afterEach(() => act(() => renderer.unmount()));
@@ -116,47 +109,12 @@ describe('painting reference intent', () => {
     act(() => reference.beginSubmission([attachment('manual')]));
     act(() => reference.rejectSubmission());
     expect(reference.selection?.image.fileEntryId).toBe('manual');
-    update({ ids: [], sessionKey: 'session-2' });
+    update({ ids: [] }, 'session-2');
     expect(reference.selection).toBeUndefined();
-  });
-
-  it('starts with fresh selection, picker and submission intent when a mounted composer changes sessions', () => {
-    update({ ids: ['same'], sessionKey: 'first' });
-    act(() => {
-      reference.beginSubmission([attachment('same')]);
-      reference.select(image('chosen'));
-      reference.choose();
-    });
-    expect(reference.selection?.image.fileEntryId).toBe('chosen');
-    expect(reference.isPickerOpen).toBe(true);
-
-    update({ ids: ['same'], sessionKey: 'second' });
-    expect(reference.selection).toEqual({ image: image('same'), origin: 'automatic' });
-    expect(reference.isPickerOpen).toBe(false);
-
-    update({ ids: ['same'], draft: 'Typed and cleared in the new session', sessionKey: 'second' });
-    update({ ids: ['same'], sessionKey: 'second' });
-    update({ ids: ['new-1', 'new-2'], sessionKey: 'second' });
-    expect(reference.selection).toBeUndefined();
-    expect(reference.isPickerOpen).toBe(true);
-  });
-
-  it('keeps the new submission active when the previous session rejects late', () => {
-    update({ ids: ['old'], sessionKey: 'first' });
-    act(() => reference.beginSubmission([attachment('old')]));
-    const rejectOld = reference.rejectSubmission;
-
-    update({ ids: ['current'], sessionKey: 'second' });
-    act(() => reference.beginSubmission([attachment('current')]));
-    act(() => rejectOld());
-    update({ ids: ['current'], draft: 'Next edit', sessionKey: 'second' });
-    update({ ids: ['current'], sessionKey: 'second' });
-    update({ ids: ['latest'], sessionKey: 'second' });
-    expect(reference.selection?.image.fileEntryId).toBe('current');
   });
 
   it('leaves a submitted image behind when the caller owns the reference', () => {
-    update({ adoptSubmitted: false, ids: [], sessionKey: 'board' });
+    update({ adoptSubmitted: false, ids: [] }, 'board');
     act(() => reference.beginSubmission([attachment('focused')]));
     act(() => reference.rejectSubmission());
     expect(reference.selection).toBeUndefined();

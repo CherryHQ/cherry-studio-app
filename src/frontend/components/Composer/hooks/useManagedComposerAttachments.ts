@@ -1,12 +1,5 @@
 import { useToast } from '@cherrystudio/ui/components';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
@@ -40,13 +33,7 @@ export function useManagedComposerAttachments(
   const { t } = useTranslation();
   const { toast } = useToast();
   const file = useBackendModule('file');
-  const activeBufferRef = useRef<ComposerDraft | null>(null);
-  useLayoutEffect(() => {
-    activeBufferRef.current = buffer;
-    return () => {
-      activeBufferRef.current = null;
-    };
-  }, [buffer]);
+  const isMountedRef = useRef(true);
   const attachments = useSyncExternalStore(
     buffer.attachments.subscribe,
     buffer.attachments.get,
@@ -66,8 +53,7 @@ export function useManagedComposerAttachments(
   const commitAttachments = useCallback(
     (next: ComposerAttachmentDraft[], notify = true) => {
       buffer.attachments.set(next);
-      if (notify && activeBufferRef.current === buffer)
-        for (const listener of listeners.current) listener(next);
+      if (notify) for (const listener of listeners.current) listener(next);
     },
     [buffer],
   );
@@ -138,7 +124,7 @@ export function useManagedComposerAttachments(
         }),
       );
       const failureCount = results.filter((result) => result === 'failed').length;
-      if (activeBufferRef.current === buffer && failureCount > 0) {
+      if (isMountedRef.current && failureCount > 0) {
         toast.show({
           label: t('chat.attachments.importFailed', { count: failureCount }),
           variant: 'danger',
@@ -231,7 +217,7 @@ export function useManagedComposerAttachments(
 
   const replaceAttachment = useCallback(
     (attachmentId: string, sourceId: FileEntryId, replacement: ComposerAttachmentReady) => {
-      if (activeBufferRef.current !== buffer) return false;
+      if (!isMountedRef.current) return false;
       const next = replaceComposerAttachment(
         buffer.attachments.get(),
         attachmentId,
@@ -245,6 +231,13 @@ export function useManagedComposerAttachments(
     },
     [buffer, commitAttachments],
   );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const sources = buffer.attachments.get().flatMap((item): ComposerAttachmentSource[] => {

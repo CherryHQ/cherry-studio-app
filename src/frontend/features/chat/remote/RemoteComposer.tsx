@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, Composer, Section, useToast } from '@cherrystudio/ui/components';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -30,7 +30,6 @@ import {
   useComposerDraftSelector,
   useComposerEvents,
   useComposerHasSendableContent,
-  useComposerMeta,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
@@ -80,14 +79,9 @@ export function RemoteComposer({
   const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const { model: selectedModel, setModel } = modelSelection;
-  const { sessionKey } = useComposerMeta();
-  const pickerScope = useMemo(() => ({ sessionKey }), [sessionKey]);
-  const [modelPicker, setModelPicker] = useState<typeof pickerScope>();
-  const [workspacePicker, setWorkspacePicker] = useState<typeof pickerScope>();
-  const [executionPicker, setExecutionPicker] = useState<typeof pickerScope>();
-  const choosingModel = modelPicker === pickerScope;
-  const choosingWorkspace = workspacePicker === pickerScope;
-  const choosingExecution = executionPicker === pickerScope;
+  const [choosingModel, setChoosingModel] = useState(false);
+  const [choosingWorkspace, setChoosingWorkspace] = useState(false);
+  const [choosingExecution, setChoosingExecution] = useState(false);
   const canSelectModel = !existing && draft.state?.sessionModelSelection === true;
   useRemoteDraftPromotion(draft.state?.created, Boolean(session), onSessionCreated);
 
@@ -108,7 +102,7 @@ export function RemoteComposer({
     } catch {
       toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
     }
-    setModelPicker(undefined);
+    setChoosingModel(false);
   };
   const boundTarget = preparation?.draft?.draftTarget;
   const stagedModel = boundTarget?.model;
@@ -140,7 +134,7 @@ export function RemoteComposer({
         : (selectedModel?.name ?? agent?.modelName);
   const canChangeWorkspace = !existing && !starting && attachments.length === 0 && !boundTarget;
   if (choosingWorkspace && !canChangeWorkspace) {
-    setWorkspacePicker(undefined);
+    setChoosingWorkspace(false);
   }
   const showWorkspaceRow =
     !existing || snapshot.workspaceKind === 'system' || Boolean(snapshot.workspaceId);
@@ -199,7 +193,7 @@ export function RemoteComposer({
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
   const stop = async (index: number) => {
-    setExecutionPicker(undefined);
+    setChoosingExecution(false);
     const result = await cancellations[index]?.cancel?.execute(undefined);
     if (result?.state === 'rejected' || result?.state === 'interrupted')
       toast.show({ label: t('chat.input.stopFailed'), variant: 'danger' });
@@ -257,7 +251,7 @@ export function RemoteComposer({
         }}
         onStop={() => {
           if (cancellations.length === 1) void stop(0);
-          else void runInputReplacement(() => setExecutionPicker(pickerScope));
+          else void runInputReplacement(() => setChoosingExecution(true));
         }}
         testID="chat-composer"
       >
@@ -304,7 +298,7 @@ export function RemoteComposer({
                 variant="ghost"
                 onPress={() =>
                   preparation.reviseModel
-                    ? void runInputReplacement(() => setModelPicker(pickerScope))
+                    ? void runInputReplacement(() => setChoosingModel(true))
                     : stageAttachments(attachments)
                 }
               >
@@ -332,7 +326,6 @@ export function RemoteComposer({
           leadingAction={
             hasMenuContent ? (
               <RemoteComposerMenu
-                key={sessionKey}
                 attachmentsCount={attachments.length}
                 canChangeWorkspace={canChangeWorkspace}
                 enabled
@@ -361,7 +354,7 @@ export function RemoteComposer({
                       ) : undefined
                     }
                     label={modelName ?? undefined}
-                    onPress={() => setModelPicker(pickerScope)}
+                    onPress={() => setChoosingModel(true)}
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
@@ -373,7 +366,7 @@ export function RemoteComposer({
                   <Composer.Pill
                     accessibilityLabel={t('remoteAgent.workspace')}
                     disabled={!canChangeWorkspace}
-                    onPress={() => void runInputReplacement(() => setWorkspacePicker(pickerScope))}
+                    onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
                     icon={<FolderIcon className="size-5 text-foreground" />}
                     testID="composer-workspace-button"
                   >
@@ -397,17 +390,17 @@ export function RemoteComposer({
           defaultModelIdentity={agent.modelIdentity}
           defaultModelName={agent.modelName}
           selected={boundTarget ? stagedModel : selectedModel}
-          onClose={() => setModelPicker(undefined)}
+          onClose={() => setChoosingModel(false)}
           onSelect={selectModel}
         />
       ) : null}
       {choosingWorkspace && canChangeWorkspace ? (
         <RemoteWorkspaceSheet
           disabled={starting}
-          onClose={() => setWorkspacePicker(undefined)}
+          onClose={() => setChoosingWorkspace(false)}
           onSelect={(item) => {
             onSelectWorkspace(item);
-            setWorkspacePicker(undefined);
+            setChoosingWorkspace(false);
           }}
           open
           presentation="default"
@@ -418,7 +411,7 @@ export function RemoteComposer({
       {choosingExecution ? (
         <BottomSheet
           open
-          onClose={() => setExecutionPicker(undefined)}
+          onClose={() => setChoosingExecution(false)}
           title={t('chat.input.action.stopGenerating')}
           size="content"
         >

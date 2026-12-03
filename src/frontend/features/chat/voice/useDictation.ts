@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
+import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
@@ -15,12 +15,9 @@ export type DictationState = 'idle' | 'starting' | 'listening' | 'finishing';
 
 type ActiveDictation = {
   controller: AbortController;
-  sessionKey: ReturnType<typeof useComposerMeta>['sessionKey'];
-  setDraft: ReturnType<typeof useComposerActions>['setDraft'];
   session?: DictationSession;
   /** User edits and sending hand the draft back even when its text matches an earlier result. */
   ownsDraft: boolean;
-  discard: () => void;
 };
 
 /**
@@ -39,28 +36,23 @@ export function useDictation() {
   const showDictationSetup = useDictationSetup();
   const router = useRouter();
   const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
-  const { sessionKey } = useComposerMeta();
   const active = useRef<ActiveDictation | null>(null);
   const [state, setState] = useState<DictationState>('idle');
   const [level, setLevel] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
-      const getOwner = () => {
-        const owner = active.current;
-        if (owner && owner.sessionKey === sessionKey && owner.setDraft === setDraft) return owner;
-      };
       const unsubscribe = subscribeDraftEdits(() => {
-        const owner = getOwner();
+        const owner = active.current;
         if (!owner) return;
         owner.ownsDraft = false;
         owner.controller.abort();
       });
       return () => {
         unsubscribe();
-        getOwner()?.discard();
+        active.current?.controller.abort();
       };
-    }, [sessionKey, setDraft, subscribeDraftEdits]),
+    }, [subscribeDraftEdits]),
   );
 
   const report = useCallback(
@@ -97,48 +89,28 @@ export function useDictation() {
     if (active.current) return;
     const controller = new AbortController();
     const base = getState().draft;
+    const owner: ActiveDictation = { controller, ownsDraft: true };
+    active.current = owner;
     let written = base;
-    const owner: ActiveDictation = {
-      controller,
-      sessionKey,
-      setDraft,
-      ownsDraft: true,
-      discard: () => {
-        controller.abort();
-        write(base);
-        finish();
-      },
-    };
-    const isActive = () => active.current === owner && !controller.signal.aborted;
     const write = (next: string) => {
-      if (active.current !== owner || !owner.ownsDraft) return;
+      if (!owner.ownsDraft) return;
       const expected = written;
       written = next;
       setDraft((current) => (owner.ownsDraft && current === expected ? next : current));
     };
-    const finish = () => {
-      if (active.current === owner) {
-        active.current = null;
-        setState('idle');
-        setLevel(0);
-      }
-    };
-    active.current = owner;
     setState('starting');
     try {
       owner.session = await voice.startDictation({
         signal: controller.signal,
         onText: (text) => {
-          if (isActive()) write(appendUtterance(base, text));
+          if (!controller.signal.aborted) write(appendUtterance(base, text));
         },
-        onLevel: (next) => {
-          if (isActive()) setLevel(next);
-        },
+        onLevel: setLevel,
         onTranscribing: () => {
-          if (isActive()) setState('finishing');
+          if (!controller.signal.aborted) setState('finishing');
         },
       });
-      if (isActive()) {
+      if (!controller.signal.aborted) {
         setState('listening');
         haptics.light();
       }
@@ -148,11 +120,15 @@ export function useDictation() {
     } catch (error) {
       // Any end other than stopping, including backgrounding, returns the draft to where it was.
       write(base);
-      if (isActive()) report(error);
+      if (!controller.signal.aborted) report(error);
     } finally {
-      finish();
+      if (active.current === owner) {
+        active.current = null;
+        setState('idle');
+        setLevel(0);
+      }
     }
-  }, [getState, report, sessionKey, setDraft, voice]);
+  }, [getState, report, setDraft, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;

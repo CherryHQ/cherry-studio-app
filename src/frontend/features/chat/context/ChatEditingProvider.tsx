@@ -27,20 +27,15 @@ const ChatEditingContext = createContext<ChatEditingContextValue>({
  * The edit action on a sent question and the composer sit in different subtrees
  * (transcript vs dock); this carries the editing session between them.
  */
-export function ChatEditingProvider({
-  children,
-  sessionKey,
-}: PropsWithChildren<{ sessionKey?: string | number }>) {
-  const scope = useMemo(() => ({ sessionKey }), [sessionKey]);
-  const [edit, setEdit] = useState<{ scope: typeof scope; target: ChatEditingTarget } | null>(null);
-  const editing = edit?.scope === scope ? edit.target : null;
+export function ChatEditingProvider({ children }: PropsWithChildren) {
+  const [editing, setEditing] = useState<ChatEditingTarget | null>(null);
   const value = useMemo(
     () => ({
       editing,
-      beginEdit: (target: ChatEditingTarget) => setEdit({ scope, target }),
-      endEdit: () => setEdit((current) => (current?.scope === scope ? null : current)),
+      beginEdit: (target: ChatEditingTarget) => setEditing(target),
+      endEdit: () => setEditing(null),
     }),
-    [editing, scope],
+    [editing],
   );
   return <ChatEditingContext value={value}>{children}</ChatEditingContext>;
 }

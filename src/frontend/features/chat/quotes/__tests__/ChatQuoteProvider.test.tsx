@@ -1,14 +1,12 @@
-import { AnchoredInfoPopover } from '@cherrystudio/ui/components';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import {
   type MessageSelectionAction,
   useMessageSelectionAction,
 } from '@/frontend/components/Message';
 
-import { type QuoteState, useChatQuoteActions, useChatQuoteState } from '../ChatQuoteContext';
+import { useChatQuoteActions, useChatQuoteState } from '../ChatQuoteContext';
 import { ChatQuoteProvider } from '../ChatQuoteProvider';
 import { attachMessageQuote } from '../messageQuoteInput';
 import { createQuoteMention } from '../quoteMentions';
@@ -49,13 +47,9 @@ function Probe() {
   });
   return null;
 }
-const tree = (
-  sessionId: string | undefined,
-  enabled = true,
-  store?: ReturnType<typeof createComposerValue<QuoteState>>,
-) => (
+const tree = (sessionId: string | undefined, enabled = true) => (
   <ChatQuoteProvider
-    store={store}
+    key={sessionId}
     sessionId={sessionId}
     enabled={enabled}
     authorName="Captured Agent"
@@ -144,28 +138,16 @@ test('captures exactly one send attempt, locks selection, retains rejection and 
   expect(state.fields).toEqual({});
 });
 
-test('switches to the supplied store and closes previews while keeping drafts by store', () => {
-  const first = createComposerValue<QuoteState>({ fields: {}, isBusy: false });
-  const second = createComposerValue<QuoteState>({ fields: {}, isBusy: false });
+test('a session switch clears the draft quote; the same session keeps it', () => {
   act(() => {
-    renderer = create(tree('A', true, first));
+    renderer = create(tree('A'));
   });
   quote();
-  const fields = state.fields;
-  const anchor = { pageX: 1, pageY: 2, width: 10, height: 10 };
-  act(() => actions.previewQuote({ ...anchor, url: `quote://${fields.quotes![0]!.id}` }));
-  const popover = () => renderer.root.findByType(AnchoredInfoPopover).props;
-  expect(popover().anchor).toEqual(anchor);
-  act(() => renderer.update(tree('A', true, first)));
-  expect(state.fields).toBe(fields);
-  expect(popover().anchor).toEqual(anchor);
-  act(() => renderer.update(tree('B', true, second)));
+  const kept = state.fields;
+  act(() => renderer.update(tree('A')));
+  expect(state.fields).toBe(kept);
+  act(() => renderer.update(tree('B')));
   expect(state.fields).toEqual({});
-  expect(actions.getFields()).toEqual({});
-  expect(popover().anchor).toBeUndefined();
-  act(() => renderer.update(tree('A', true, first)));
-  expect(state.fields).toBe(fields);
-  expect(popover().anchor).toBeUndefined();
 });
 
 test('a disabled or unsaved conversation offers no selection action', () => {
@@ -178,20 +160,17 @@ test('a disabled or unsaved conversation offers no selection action', () => {
 });
 
 test('late admission rejection after a session switch cannot restore the old quote in the new composer', () => {
-  const first = createComposerValue<QuoteState>({ fields: {}, isBusy: false });
-  const second = createComposerValue<QuoteState>({ fields: {}, isBusy: false });
   act(() => {
-    renderer = create(tree('A', true, first));
+    renderer = create(tree('A'));
   });
   quote();
   let attempt!: ReturnType<typeof actions.capture>;
   act(() => {
     attempt = actions.capture(draft());
   });
-  act(() => renderer.update(tree('B', true, second)));
+  act(() => renderer.update(tree('B')));
   act(() => attempt.finish(false));
   expect(state.fields).toEqual({});
-  expect(first.get().fields.quotes).toHaveLength(1);
 });
 
 test('captures several selections in editor order and excludes deleted quotes', () => {

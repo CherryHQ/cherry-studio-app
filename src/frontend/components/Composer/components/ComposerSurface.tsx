@@ -139,7 +139,7 @@ export function ComposerSurface({
 
   const handleSend = useCallback(
     async (nativeDraft?: string) => {
-      const { attachments, draft, isSubmitting } = getState();
+      const { attachments, draft } = getState();
       const { onSend } = latest.current;
       const attachmentSnapshot = attachments.filter(isComposerAttachmentReady);
       if (attachmentSnapshot.length !== attachments.length) {
@@ -148,7 +148,7 @@ export function ComposerSurface({
         return;
       }
 
-      const attemptId = isSubmitting ? null : beginSendAttempt();
+      const attemptId = beginSendAttempt();
       if (attemptId === null) {
         logger.debug('Ignored duplicate message send');
         return;
