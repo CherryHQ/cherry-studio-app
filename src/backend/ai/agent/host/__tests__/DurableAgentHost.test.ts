@@ -4722,6 +4722,69 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('clears cached completed parts on session isolation and drains an in-flight write', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const tool = {
+      id: 'tool-1',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'output-available',
+      output: { value: 'Result', artifacts: [] },
+    } satisfies RuntimeDurableTurn['parts'][number];
+    const parts = [...running.parts, tool];
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const completedPartWrites = state.host['completedPartWrites'];
+    const pendingWrites = state.host['pendingWrites'];
+    state.emit({ ...running, parts });
+    try {
+      await state.host.initialize();
+      const [key, saved] = completedPartWrites.entries().next().value!;
+      await saved.writeChain;
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toContainEqual(expect.objectContaining({ id: tool.id, state: 'output-available' }));
+
+      const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+      jest.spyOn(state.store, 'saveCompletedMessageParts').mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+      const text = { id: 'followup', type: 'text', text: 'After the tool', state: 'done' } as const;
+      state.emit({ ...running, updatedAt: running.updatedAt + 1, parts: [...parts, text] });
+      await entered.promise;
+      const entry = completedPartWrites.get(key)!;
+      const { committedParts, writeChain } = entry;
+      expect(committedParts.has(tool.id)).toBe(true);
+      expect(pendingWrites.has(writeChain)).toBe(true);
+
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      expect(completedPartWrites.get(key)).toBe(entry);
+      expect(committedParts.size).toBe(0);
+      expect(entry.writeChain).toBe(writeChain);
+      expect(pendingWrites.has(writeChain)).toBe(true);
+
+      release.resolve();
+      await expect(writeChain).resolves.toBeUndefined();
+      expect(pendingWrites.has(writeChain)).toBe(false);
+      expect(committedParts.size).toBe(0);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toContainEqual(text);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
   test('saves completed parts in the unselected sibling reply with a separate storage identity', async () => {
     const state = fixture();
     const firstId = uuid();
