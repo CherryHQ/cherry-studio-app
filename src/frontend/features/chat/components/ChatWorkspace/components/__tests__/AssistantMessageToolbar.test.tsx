@@ -17,7 +17,12 @@ import {
 import { AssistantMessageActionsProvider } from '../../context/AssistantMessageActionsProvider';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
+import { ActionIconMorph } from '../ActionIconMorph';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+
+jest.mock('../ActionIconMorph', () => ({
+  ActionIconMorph: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
   useMessageTranslation: () => mockMessageTranslation,
@@ -142,6 +147,7 @@ describe('AssistantMessageToolbar', () => {
 
   afterEach(() => {
     act(() => renderer?.unmount());
+    renderer = undefined;
   });
 
   test('disables retry while the session is busy', () => {
@@ -215,9 +221,10 @@ describe('AssistantMessageToolbar', () => {
     expect(
       renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.accessibilityLabel,
     ).toBe('chat.messageActions.copied');
-    expect(
-      renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.icon.props.className,
-    ).toBe('text-success');
+    expect(copyButton?.findByType(ActionIconMorph).props).toMatchObject({
+      iconKey: 'copied',
+      children: { props: { className: 'text-success' } },
+    });
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
@@ -362,29 +369,35 @@ describe('AssistantMessageToolbar', () => {
   });
 
   test('reflects preparing, playing, and paused speech states on the toolbar icon', () => {
-    mockSpeech.mockReturnValueOnce({
-      isSpeaking: true,
-      phase: 'preparing',
-      toggle: mockToggleSpeech,
-    });
-    renderToolbar(createMessage('success', 'Answer'));
-    let button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
+    const message = createMessage('success', 'Answer');
+    renderToolbar(message);
+    const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
+    const icon = button.findByType(ActionIconMorph);
+    expect(icon.props.iconKey).toBe('idle');
+
+    mockSpeechPhase = 'preparing';
+    renderToolbar({ ...message });
     expect(button?.props.accessibilityLabel).toBe('voice.speech.stop');
+    expect(icon.props.iconKey).toBe('preparing');
     expect(renderer?.root.findByType('Spinner' as never).props.size).toBe('sm');
 
-    mockSpeech.mockReturnValueOnce({
-      isSpeaking: true,
-      phase: 'playing',
-      toggle: mockToggleSpeech,
+    mockSpeechPhase = 'playing';
+    renderToolbar({ ...message });
+    expect(icon.props).toMatchObject({
+      iconKey: 'playing',
+      children: { props: { className: 'text-primary' } },
     });
-    renderToolbar(createMessage('success', 'Answer'));
-    button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    expect(button?.props.icon?.props?.className).toBe('text-primary');
 
-    mockSpeech.mockReturnValueOnce({ isSpeaking: true, phase: 'paused', toggle: mockToggleSpeech });
-    renderToolbar(createMessage('success', 'Answer'));
-    button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    expect(button?.props.icon?.props?.className).toBe('text-foreground');
+    mockSpeechPhase = 'paused';
+    renderToolbar({ ...message });
+    expect(icon.props).toMatchObject({
+      iconKey: 'paused',
+      children: { props: { className: 'text-foreground' } },
+    });
+
+    mockSpeechPhase = 'idle';
+    renderToolbar({ ...message });
+    expect(icon.props.iconKey).toBe('idle');
   });
 
   test('adds an answer from the model chosen with @', async () => {
@@ -546,6 +559,7 @@ describe('AssistantMessageToolbar', () => {
       };
       const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
       renderToolbar(createMessage('success', 'Answer'));
+      expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
       act(() =>
         zone === 'pinned'
           ? renderer!.root.findByProps({ testID: 'assistant-message-translate' }).props.onPress()
@@ -556,9 +570,39 @@ describe('AssistantMessageToolbar', () => {
       expect(picker.props.open).toBe(true);
       await act(async () => picker.props.onValueChange('ja-JP'));
       expect(mockTranslationStart).toHaveBeenCalledWith(mockMessageTranslation.source, 'ja-JP');
-      act(() => picker.props.onClose());
-      expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
       dismiss.mockRestore();
+    },
+  );
+
+  test.each([false, true])(
+    'keeps the language picker mounted until close completes (reopened=%p)',
+    (reopened) => {
+      mockMessageTranslation = {
+        state: { status: 'idle', visible: false },
+        source: { messageId: 'assistant-1' },
+        store: { toggle: mockTranslationToggle, start: mockTranslationStart },
+      };
+      renderToolbar(createMessage('success', 'Answer'));
+      act(() => menuItem('translate')!.onPress());
+      const picker = renderer!.root.findByType('OptionPickerBottomSheet');
+
+      act(() => picker.props.onClose());
+      expect(renderer!.root.findByType('OptionPickerBottomSheet')).toBe(picker);
+      expect(picker.props.open).toBe(false);
+      const onClosed = picker.props.onClosed;
+
+      if (reopened) {
+        act(() => menuItem('translate')!.onPress());
+        expect(picker.props.open).toBe(true);
+      }
+      act(() => onClosed());
+
+      if (reopened) {
+        expect(renderer!.root.findByType('OptionPickerBottomSheet')).toBe(picker);
+        expect(picker.props.open).toBe(true);
+      } else {
+        expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
+      }
     },
   );
 
@@ -677,11 +721,13 @@ describe('AssistantMessageToolbar', () => {
         </AssistantMessageActionsProvider>
       );
       const policy = agentPolicy({ isManaged: Boolean(allowedModelIds), allowedModelIds });
-      renderer = create(
+      const tree = (
         <ChatShareSelectionStoreContext value={selectionStore}>
           <PolicyScope policy={policy}>{toolbar}</PolicyScope>
-        </ChatShareSelectionStoreContext>,
+        </ChatShareSelectionStoreContext>
       );
+      if (renderer) renderer.update(tree);
+      else renderer = create(tree);
     });
   }
 });

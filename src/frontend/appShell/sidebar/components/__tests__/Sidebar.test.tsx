@@ -1,10 +1,12 @@
+import { duration, easing } from '@cherrystudio/ui/motion';
 import type { ComponentProps, ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AppSearchOutcome } from '@/frontend/appShell/search';
+import type { AppSearchOutcome, AppSearchRequest } from '@/frontend/appShell/search';
 
 import type { SidebarActions } from '../../context';
 import type { SessionSearchResult } from '../../hooks/sessionSearch';
+import type { SidebarColumnContent } from '../../resolveSidebarColumn';
 import { DockedSidebar, Sidebar } from '../Sidebar';
 
 const mockPush = jest.fn();
@@ -15,12 +17,23 @@ const mockCloseDrawer = jest.fn();
 const mockCancelPending = jest.fn();
 const mockWaitForClose = jest.fn(async () => true);
 const mockDispatch = jest.fn();
-const mockOpenSessionSearch = jest.fn<Promise<AppSearchOutcome<SessionSearchResult>>, []>();
-const mockSetContent = jest.fn();
+const mockOpenSessionSearch = jest.fn<
+  Promise<AppSearchOutcome<SessionSearchResult>>,
+  [AppSearchRequest<SessionSearchResult>, () => void]
+>();
+const mockSetContent = jest.fn((content: SidebarColumnContent) => {
+  mockColumnContent = content;
+});
+const mockWithTiming = jest.fn(
+  (target: number, _config: unknown, _onComplete?: (finished: boolean) => void) => target,
+);
+const mockScheduleOnRN = jest.fn<void, [() => void]>();
 let mockConnectionId: string | undefined;
 let mockSource: 'local' | 'remote' = 'local';
 let mockCanDock = false;
 let mockColumnKind: 'permanent' | 'overlay' | undefined;
+let mockColumnContent: SidebarColumnContent = 'sidebar';
+let mockReducedMotion = false;
 let mockPage = ['(chat)'];
 let mockParams: Record<string, string> = {};
 let mockContentStack: { index: number; key: string; routes?: unknown[] } | undefined;
@@ -43,6 +56,36 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('expo-router/drawer', () => ({ useDrawerStatus: () => mockDrawerStatus }));
+jest.mock('@cherrystudio/ui/motion', () => ({
+  duration: { fast: 200, instant: 120 },
+  easing: { settle: (value: number) => value },
+}));
+jest.mock('react-native-reanimated', () => {
+  const { useState } = jest.requireActual('react');
+  return {
+    __esModule: true,
+    default: { View: jest.requireActual('react-native').View },
+    ReduceMotion: { System: 'system' },
+    useAnimatedStyle: (style: () => object) => style(),
+    useReducedMotion: () => mockReducedMotion,
+    useSharedValue: (initial: number) => {
+      const [sharedValue] = useState(() => {
+        let value = initial;
+        return {
+          get: () => value,
+          set: (next: number) => {
+            value = next;
+          },
+        };
+      });
+      return sharedValue;
+    },
+    withTiming: (...args: Parameters<typeof mockWithTiming>) => mockWithTiming(...args),
+  };
+});
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: () => void) => mockScheduleOnRN(callback),
+}));
 jest.mock('@/frontend/appShell/startup', () => ({
   useStartupCoverVisible: () => mockCoverVisible,
 }));
@@ -70,7 +113,10 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({
-    column: { kind: mockColumnKind ?? (mockCanDock ? 'permanent' : 'overlay') },
+    column:
+      (mockColumnKind ?? (mockCanDock ? 'permanent' : 'overlay')) === 'permanent'
+        ? { kind: 'permanent', content: mockColumnContent, foldGap: 0 }
+        : { kind: 'overlay' },
     setContent: mockSetContent,
   }),
 }));
@@ -112,6 +158,9 @@ const navigation = {
   }),
 } as unknown as ComponentProps<typeof Sidebar>['navigation'];
 
+const SearchPanel = () => null;
+const searchOverlay = { className: 'absolute inset-0' };
+
 describe('Sidebar', () => {
   let renderer: ReactTestRenderer;
 
@@ -121,6 +170,8 @@ describe('Sidebar', () => {
     mockSource = 'local';
     mockConnectionId = undefined;
     mockCanDock = false;
+    mockColumnContent = 'sidebar';
+    mockReducedMotion = false;
     mockPage = ['(chat)'];
     mockParams = {};
     mockContentStack = { index: 0, key: 'main' };
@@ -315,10 +366,117 @@ describe('Sidebar', () => {
 
   test('opens local search in the permanent sidebar column', () => {
     mockCanDock = true;
-    render(() => null);
-    act(() => mockActions.openSearch?.());
+    render(SearchPanel);
+    act(() => {
+      mockActions.openSearch?.();
+      renderer.update(sidebar(SearchPanel));
+    });
+
     expect(mockSetContent).toHaveBeenCalledWith('search');
     expect(mockOpenSessionSearch).not.toHaveBeenCalled();
+    expect(renderer.root.findByProps(searchOverlay).props).toMatchObject({
+      pointerEvents: 'auto',
+      accessibilityElementsHidden: false,
+      importantForAccessibility: 'auto',
+    });
+    expect(mockWithTiming).toHaveBeenCalledWith(1, {
+      duration: duration.fast,
+      easing: easing.settle,
+      reduceMotion: 'system',
+    });
+  });
+
+  test('releases touches and accessibility as wide search fades out, then unmounts it', () => {
+    mockCanDock = true;
+    mockColumnContent = 'search';
+    render(SearchPanel);
+
+    act(() => {
+      renderer.root.findByType(SearchPanel).props.onClose();
+      renderer.update(sidebar(SearchPanel));
+    });
+
+    expect(renderer.root.findByProps(searchOverlay).props).toMatchObject({
+      pointerEvents: 'none',
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no-hide-descendants',
+    });
+    expect(mockWithTiming).toHaveBeenLastCalledWith(
+      0,
+      { duration: duration.instant, easing: easing.settle, reduceMotion: 'system' },
+      expect.any(Function),
+    );
+
+    const finishAnimation = mockWithTiming.mock.lastCall?.[2];
+    act(() => finishAnimation?.(true));
+    expect(mockScheduleOnRN).toHaveBeenCalledTimes(1);
+    act(() => mockScheduleOnRN.mock.lastCall?.[0]());
+
+    expect(renderer.root.findAllByProps(searchOverlay)).toHaveLength(0);
+  });
+
+  test('unmounts wide search immediately with reduced motion', () => {
+    mockCanDock = true;
+    mockColumnContent = 'search';
+    mockReducedMotion = true;
+    render(SearchPanel);
+    expect(renderer.root.findAllByProps(searchOverlay, { deep: false })).toHaveLength(1);
+
+    mockColumnContent = 'sidebar';
+    act(() => renderer.update(sidebar(SearchPanel)));
+
+    expect(renderer.root.findAllByProps(searchOverlay)).toHaveLength(0);
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockScheduleOnRN).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])(
+    'ignores the earlier fade-out completion after wide search reopens (closed again=%s)',
+    (closedAgain) => {
+      mockCanDock = true;
+      mockColumnContent = 'search';
+      render(SearchPanel);
+
+      mockColumnContent = 'sidebar';
+      act(() => renderer.update(sidebar(SearchPanel)));
+      const finishAnimation = mockWithTiming.mock.lastCall?.[2];
+      act(() => finishAnimation?.(true));
+      expect(mockScheduleOnRN).toHaveBeenCalledTimes(1);
+      const finishClose = mockScheduleOnRN.mock.lastCall?.[0];
+
+      mockColumnContent = 'search';
+      act(() => renderer.update(sidebar(SearchPanel)));
+      expect(mockWithTiming).toHaveBeenLastCalledWith(1, {
+        duration: duration.fast,
+        easing: easing.settle,
+        reduceMotion: 'system',
+      });
+
+      if (closedAgain) {
+        mockColumnContent = 'sidebar';
+        act(() => renderer.update(sidebar(SearchPanel)));
+      }
+      act(() => finishClose?.());
+
+      expect(renderer.root.findByProps(searchOverlay).props.pointerEvents).toBe(
+        closedAgain ? 'none' : 'auto',
+      );
+    },
+  );
+
+  test('removes the fading wrapper when the wide search panel prop is removed', () => {
+    mockCanDock = true;
+    mockColumnContent = 'search';
+    render(SearchPanel);
+
+    mockColumnContent = 'sidebar';
+    act(() => renderer.update(sidebar(SearchPanel)));
+    expect(renderer.root.findAllByProps(searchOverlay, { deep: false })).toHaveLength(1);
+    act(() => renderer.update(sidebar()));
+    expect(renderer.root.findAllByProps(searchOverlay)).toHaveLength(0);
+
+    act(() => renderer.update(sidebar(SearchPanel)));
+    expect(renderer.root.findAllByProps(searchOverlay)).toHaveLength(0);
   });
 
   test('keeps the compact drawer open while search is open and after cancellation', async () => {
@@ -342,7 +500,7 @@ describe('Sidebar', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  test('closes the drawer and opens the selected session after search resolves', async () => {
+  test('closes the covered drawer on selection and opens the session after search exits', async () => {
     const search = Promise.withResolvers<AppSearchOutcome<SessionSearchResult>>();
     mockOpenSessionSearch.mockReturnValueOnce(search.promise);
     mockContentStack = { index: 1, key: 'main' };
@@ -351,6 +509,15 @@ describe('Sidebar', () => {
     expect(mockCloseDrawer).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
 
+    mockPage = ['search'];
+    act(() => renderer.update(sidebar()));
+    const [, onSelectionStart] = mockOpenSessionSearch.mock.calls[0];
+    act(() => onSelectionStart());
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    mockPage = ['(chat)'];
     await act(async () =>
       search.resolve({
         type: 'selected',

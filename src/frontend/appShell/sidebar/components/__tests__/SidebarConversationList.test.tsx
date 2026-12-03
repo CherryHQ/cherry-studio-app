@@ -36,6 +36,7 @@ let mockSidebarPresence: 'open' | 'closed' = 'open';
 let mockIsSessionTreeEnabled = true;
 let mockSource: ConversationSource | undefined;
 let mockUseSelectionProvider = false;
+let mockRetainDisclosureContent = false;
 let mockSelectionStore: ReturnType<typeof useSidebarSelection> | undefined;
 const mockPreview = jest.fn((_ref: ConversationSummary['ref']) => ({}));
 const mockDrawerSelection = jest.fn((): { registerList: (...args: unknown[]) => () => void } => {
@@ -92,7 +93,10 @@ jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatu
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'currentColor' }));
+jest.mock('@/frontend/hooks/useThemeColor', () => ({
+  useThemeColor: (tokens: string | string[]) =>
+    Array.isArray(tokens) ? tokens.map(() => 'currentColor') : 'currentColor',
+}));
 jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelection: () =>
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelection() : mockDrawerSelection(),
@@ -100,7 +104,12 @@ jest.mock('../../SidebarSelectionProvider', () => ({
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelectionSnapshot(select) : false,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
-  DisclosureContent: ({ children }: { children?: ReactNode }) => children ?? null,
+  DisclosureContent: ({ children }: { children?: ReactNode }) => {
+    const { useState } = jest.requireActual('react') as typeof import('react');
+    const [retained, setRetained] = useState(children);
+    if (mockRetainDisclosureContent && children && children !== retained) setRetained(children);
+    return children ?? (mockRetainDisclosureContent ? retained : null) ?? null;
+  },
   DisclosureChevron: () => null,
   ContentState: { Loading: () => null, Empty: () => null, Error: () => null },
   ContextMenu: { Trigger: jest.requireActual('react-native').Pressable },
@@ -171,6 +180,7 @@ beforeEach(() => {
   mockIsSessionTreeEnabled = true;
   mockSource = undefined;
   mockUseSelectionProvider = false;
+  mockRetainDisclosureContent = false;
   mockSelectionStore = undefined;
   mockPath.mockReturnValue({ items: [] });
   mockChildren.mockReturnValue({ items: [], hasNextPage: false, isLoading: false, isError: false });
@@ -259,6 +269,35 @@ it('loads each nested sibling list only after its own disclosure is expanded', (
   press('sidebar-session-expand-child');
   expect(renderer.root.findAllByProps({ testID: 'share-session-grandchild' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'share-session-child' })).not.toHaveLength(0);
+});
+
+it('removes collapsing branches from bulk selection while their rows finish exiting', () => {
+  const root = { ...mockSession, hasChildren: true };
+  const child = { ...mockSession, ref: { ...mockSession.ref, sessionId: 'child' } };
+  mockSessions.mockReturnValue({ data: {}, items: [root], isSuccess: true });
+  mockChildren.mockReturnValue({ items: [child] });
+  const unregisterChildList = jest.fn();
+  const registerList = jest.fn((key: unknown) =>
+    key === 'local-scope:children:session-1' ? unregisterChildList : () => {},
+  );
+  mockDrawerSelection.mockReturnValue({ registerList });
+  mockRetainDisclosureContent = true;
+  act(() =>
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    ),
+  );
+
+  press('sidebar-session-expand-session-1');
+  expect(registerList).toHaveBeenCalledWith('local-scope:children:session-1', expect.anything(), [
+    child,
+  ]);
+  expect(unregisterChildList).not.toHaveBeenCalled();
+
+  press('sidebar-session-expand-session-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-child' })).toBeDefined();
+  expect(mockChildren).toHaveBeenLastCalledWith(root.ref, false);
+  expect(unregisterChildList).toHaveBeenCalledTimes(1);
 });
 
 it.each(['sessions', 'agents'] as const)(

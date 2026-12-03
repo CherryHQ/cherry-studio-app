@@ -337,7 +337,11 @@ function FilePickerFileRow({
           {description}
         </Text>
       </View>
-      <SelectionIndicator disabled={isDisabled} selected={isAttached || isSelected} />
+      <SelectionIndicator
+        disabled={isDisabled}
+        recyclingKey={item.entry.id}
+        selected={isAttached || isSelected}
+      />
     </Pressable>
   );
 }

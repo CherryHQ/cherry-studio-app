@@ -5,6 +5,10 @@ import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import {
+  type NavigationShellActions,
+  NavigationShellActionsContext,
+} from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
@@ -869,4 +873,91 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
   expect(renderer.root.findByProps({ children: 'Choose deployment target' })).toBeDefined();
   expect(queryHostByTestID('remote-interaction-action-cancel')).toHaveLength(1);
   expect(findHostByTestID('remote-interaction-action-submit')).toBeDefined();
+});
+
+it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const unregisterHideDock = jest.fn();
+  const registerHideDock = jest.fn(() => unregisterHideDock);
+  const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
+  const test = fixture();
+  const pendingInteractions = test.snapshot.interactions;
+  test.update({ ...test.snapshot, interactions: [] });
+
+  const renderWithNavShell = async (isSheet = false, sessionId = 'session-1') => {
+    await act(async () => {
+      const tree = (
+        <NavigationShellActionsContext value={navigationActions}>
+          <QueryClientProvider client={queryClient}>
+            <ConversationInteractionHost
+              composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              isSheet={isSheet}
+              sessionId={sessionId}
+              snapshot={test.snapshot}
+            >
+              <ComposerMarker />
+            </ConversationInteractionHost>
+          </QueryClientProvider>
+        </NavigationShellActionsContext>
+      );
+      if (renderer) renderer.update(tree);
+      else renderer = create(tree);
+      await settle();
+    });
+    await act(settle);
+  };
+
+  await renderWithNavShell();
+  expect(registerHideDock).not.toHaveBeenCalled();
+
+  test.update({ ...test.snapshot, interactions: pendingInteractions });
+  await renderWithNavShell();
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(1);
+  expect(unregisterHideDock).not.toHaveBeenCalled();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(unregisterHideDock).toHaveBeenCalledTimes(1);
+
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(registerHideDock).toHaveBeenCalledTimes(2);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(1);
+
+  await renderWithNavShell(true);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(2);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(2);
+
+  await renderWithNavShell(false);
+  expect(registerHideDock).toHaveBeenCalledTimes(3);
+
+  const localQuestion = {
+    ...pendingInteractions[0],
+    id: 'question',
+    kind: 'question' as const,
+    input: {
+      kind: 'inline' as const,
+      value: {
+        kind: 'user-question' as const,
+        question: {
+          questions: [
+            {
+              id: 'budget',
+              question: 'Budget?',
+              selection: 'single' as const,
+              options: [{ id: 'opt-1', label: 'Option 1' }],
+            },
+          ],
+        },
+      },
+    },
+  };
+  test.update({ ...test.snapshot, interactions: [localQuestion] });
+  await renderWithNavShell(false);
+  expect(findByTestID('user-question-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(3);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(2);
+
+  test.update({ ...test.snapshot, interactions: [] });
+  await renderWithNavShell(false, 'session-2');
+  expect(unregisterHideDock).toHaveBeenCalledTimes(3);
 });

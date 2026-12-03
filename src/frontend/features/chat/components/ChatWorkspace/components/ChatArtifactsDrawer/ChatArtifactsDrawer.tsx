@@ -10,7 +10,7 @@ import {
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useIsFocused } from 'expo-router';
-import { use, useCallback, useMemo, useState } from 'react';
+import { use, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, type LayoutChangeEvent, Pressable, ScrollView, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -49,6 +49,7 @@ import {
 import { queryKeys, useQuery } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useBreathingOpacity } from '@/frontend/hooks/useBreathingOpacity';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import type { ChatArtifactsHandleDock } from '@/shared/data/cache/cacheSchemas';
 import { desktopTaskPipTargetKey } from '@/shared/utils/desktopTaskPipModel';
 
@@ -76,6 +77,11 @@ const HANDLE_SIZE = { width: HANDLE_WIDTH, height: HANDLE_HEIGHT };
 const BAR_SIZE = { width: 4.5, height: 40 };
 const FILE_PREVIEW_SIZE = 40;
 const MORPH = { duration: duration.fast, easing: easing.inOut };
+const PANEL_TIMING = {
+  duration: duration.base,
+  easing: easing.settle,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 function persistDock(dock: NonNullable<ChatArtifactsHandleDock>) {
   cacheService.setPersist(DOCK_CACHE_KEY, dock);
@@ -140,6 +146,9 @@ function ArtifactsHandle({
     () => cacheService.getPersist(DOCK_CACHE_KEY) ?? DEFAULT_HANDLE_DOCK,
   );
   const [isOpen, setIsOpen] = useState(false);
+  const [hasExited, setHasExited] = useState(true);
+  const presentation = useRef({ open: false, closeId: 0 });
+  const isVisible = isOpen || !hasExited;
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [popoverHeight, setPopoverHeight] = useState(0);
   const reducedMotion = useReducedMotion();
@@ -150,6 +159,7 @@ function ArtifactsHandle({
   const panOffsetY = useSharedValue(0);
   const dragStart = useSharedValue({ x: 0, y: 0 });
   const wakeProgress = useSharedValue(0);
+  const panelProgress = useSharedValue(0);
   const breath = useBreathingOpacity({
     active: isFocused && !isOpen && sessions.some((view) => isRemoteDispatchActive(view.state)),
   });
@@ -195,9 +205,12 @@ function ArtifactsHandle({
     opacity: wakeProgress.get(),
     transform: [{ scale: 0.9 + 0.1 * wakeProgress.get() }],
   }));
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: 0.12 * panelProgress.get() }));
   const panelPosition = useAnimatedStyle(() => {
+    const isDockedLeft = edgeProgress.get() === 0;
+    const progress = Math.min(1, Math.max(0, panelProgress.get()));
     const position = resolvePopoverPosition({
-      side: edgeProgress.get() === 0 ? 'left' : 'right',
+      side: isDockedLeft ? 'left' : 'right',
       handleY: dockY.get(),
       containerWidth: width,
       minY,
@@ -207,7 +220,12 @@ function ArtifactsHandle({
     return {
       ...position,
       maxHeight: Math.min(PANEL_MAX_HEIGHT, position.maxHeight),
-      opacity: popoverHeight > 0 && position.maxHeight > 0 ? 1 : 0,
+      opacity: popoverHeight > 0 && position.maxHeight > 0 ? progress : 0,
+      transformOrigin: isDockedLeft ? 'left center' : 'right center',
+      transform: [
+        { translateX: (isDockedLeft ? -12 : 12) * (1 - progress) },
+        { scale: 0.92 + 0.08 * progress },
+      ],
     };
   });
 
@@ -222,17 +240,40 @@ function ArtifactsHandle({
     // Keep the dwell under Reduce Motion, then switch to the resting bar immediately.
     wakeProgress.set(withDelay(TUCK_DELAY, withTiming(0, MORPH), ReduceMotion.Never));
   }, [wakeProgress]);
-  const open = useCallback(() => {
+  // The dock is available as soon as close begins. A reopen reverses from the current progress.
+  const open = useCommittedCallback(() => {
+    if (presentation.current.open) return;
+    presentation.current.open = true;
     wake();
-    setPopoverHeight(0);
     Keyboard.dismiss();
     haptics.light();
+    setHasExited(false);
     setIsOpen(true);
-  }, [setIsOpen, setPopoverHeight, wake]);
-  const close = useCallback(() => {
+    panelProgress.set(reducedMotion ? 1 : withTiming(1, PANEL_TIMING));
+  });
+  const finishExit = useCommittedCallback((closeId: number) => {
+    if (!presentation.current.open && presentation.current.closeId === closeId) {
+      setHasExited(true);
+      setPopoverHeight(0);
+    }
+  });
+  const close = useCommittedCallback(() => {
+    if (!presentation.current.open) return;
+    presentation.current.open = false;
+    const closeId = ++presentation.current.closeId;
     setIsOpen(false);
     tuck();
-  }, [setIsOpen, tuck]);
+    if (reducedMotion) {
+      panelProgress.set(0);
+      finishExit(closeId);
+      return;
+    }
+    panelProgress.set(
+      withTiming(0, PANEL_TIMING, (finished) => {
+        if (finished) scheduleOnRN(finishExit, closeId);
+      }),
+    );
+  });
   useFocusedBackPress(close, isOpen);
 
   const gesture = useMemo(() => {
@@ -319,31 +360,42 @@ function ArtifactsHandle({
 
   return (
     <View
-      className={isOpen ? 'absolute inset-0 z-10' : 'absolute inset-0'}
+      className={isVisible ? 'absolute inset-0 z-10' : 'absolute inset-0'}
       onLayout={onLayout}
       pointerEvents="box-none"
     >
-      {isOpen ? (
+      {isVisible ? (
         <>
-          <BackgroundPressExclusion className="absolute inset-0">
-            <Pressable
-              accessible={false}
-              className="absolute inset-0"
-              onPress={close}
-              testID="chat-artifacts-backdrop"
-            />
-          </BackgroundPressExclusion>
           <Animated.View
-            accessibilityViewIsModal
+            className="absolute inset-0 bg-scrim"
+            pointerEvents="none"
+            style={backdropStyle}
+          />
+          {isOpen ? (
+            <BackgroundPressExclusion className="absolute inset-0">
+              <Pressable
+                accessible={false}
+                className="absolute inset-0"
+                onPress={close}
+                testID="chat-artifacts-backdrop"
+              />
+            </BackgroundPressExclusion>
+          ) : null}
+          <Animated.View
+            accessibilityElementsHidden={!isOpen}
+            accessibilityViewIsModal={isOpen}
             className="absolute top-0 left-0 max-w-full rounded-3xl border border-border-subtle bg-popover shadow-md"
+            importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
             onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
+            pointerEvents={isOpen ? 'auto' : 'none'}
             style={panelPosition}
             testID="chat-artifacts-popover"
           >
             <DrawerSections fileEntryIds={fileEntryIds} onClose={close} sessions={sessions} />
           </Animated.View>
         </>
-      ) : width > 0 ? (
+      ) : null}
+      {!isOpen && width > 0 ? (
         <Animated.View className="absolute top-0 left-0" style={[HANDLE_SIZE, handlePosition]}>
           <BackgroundPressExclusion>
             <GestureDetector gesture={gesture}>

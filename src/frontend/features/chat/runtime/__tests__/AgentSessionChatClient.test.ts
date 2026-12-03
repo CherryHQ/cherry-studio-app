@@ -765,6 +765,33 @@ describe('AgentSessionChatClient', () => {
     expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
   });
 
+  test('distinguishes initial snapshots from refreshes and preserves initial transcriptRevision', async () => {
+    const firstSnapshot = snapshot();
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: firstSnapshot,
+      unsubscribe: jest.fn(),
+    }));
+    const onSnapshotInstalled = jest.fn();
+    const onTranscriptChanged = jest.fn();
+    const client = new AgentSessionChatClient(protocol, {
+      onSnapshotInstalled,
+      onTranscriptChanged,
+    });
+
+    await client.observe('session-1');
+    expect(onSnapshotInstalled).toHaveBeenCalledWith('session-1', firstSnapshot, {
+      isRefresh: false,
+    });
+    expect(onTranscriptChanged).not.toHaveBeenCalled();
+    expect(client.getState('session-1').transcriptRevision).toBe(0);
+
+    await client.refresh('session-1');
+    expect(onSnapshotInstalled).toHaveBeenLastCalledWith('session-1', firstSnapshot, {
+      isRefresh: true,
+    });
+    expect(client.getState('session-1').transcriptRevision).toBe(1);
+  });
+
   test('invalidates Session queries when a user message advances conversation activity', async () => {
     let listener: ((event: AgentEvent) => void) | undefined;
     const protocol = protocolWithObservation(async (_sessionId, nextListener) => {

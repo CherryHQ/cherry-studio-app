@@ -1,6 +1,9 @@
 import { Pressable, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
+import { pressMotion } from '../../../motion';
+import { useTactilePress } from '../../button/use-tactile-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerPillProps } from '../composer.types';
 import { actionHitSlop, composerActionSize, pillStyle } from '../utils/composer-layout';
@@ -26,6 +29,10 @@ export function ComposerPill({
   const fallbackClassName = className ?? 'bg-secondary';
   const fill = useResolveClassNames(className ?? 'bg-secondary');
   const tintColor = typeof fill.backgroundColor === 'string' ? fill.backgroundColor : undefined;
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
 
   return (
     <Pressable
@@ -39,19 +46,23 @@ export function ComposerPill({
       disabled={disabled}
       hitSlop={actionHitSlop}
       onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       style={style}
       testID={testID}
     >
-      <SurfaceFrame
-        className={fallbackClassName}
-        cornerRadius={composerActionSize / 2}
-        interactive
-        style={pillStyle}
-        tintColor={tintColor}
-      >
-        {icon ? <View className="shrink-0">{icon}</View> : null}
-        {children}
-      </SurfaceFrame>
+      <Animated.View style={animatedStyle}>
+        <SurfaceFrame
+          className={fallbackClassName}
+          cornerRadius={composerActionSize / 2}
+          interactive
+          style={pillStyle}
+          tintColor={tintColor}
+        >
+          {icon ? <View className="shrink-0">{icon}</View> : null}
+          {children}
+        </SurfaceFrame>
+      </Animated.View>
     </Pressable>
   );
 }

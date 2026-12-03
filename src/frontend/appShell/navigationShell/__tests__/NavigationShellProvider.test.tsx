@@ -96,7 +96,7 @@ jest.mock('@/frontend/appShell/layout', () => ({
   useWindowClass: () => mockWindowClass,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({
-  useFirstUseAdmission: () => 'admitted',
+  useFirstUseAdmission: () => 'admitted' as const,
 }));
 jest.mock('@/frontend/data/hooks/usePreference', () => ({
   usePreference: () => [

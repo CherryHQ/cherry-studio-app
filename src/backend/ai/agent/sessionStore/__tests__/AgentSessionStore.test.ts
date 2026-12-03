@@ -107,14 +107,18 @@ describe('SqliteAgentSessionStore conformance', () => {
         parentMessageId: original.assistantMessage.id,
       },
     ];
-    await store.syncInputParents(session.id, inputs, {
-      from: guided.assistantMessage.id,
-      to: waiting.assistantMessage.id,
-    });
-    await store.syncInputParents(session.id, inputs, {
-      from: guided.assistantMessage.id,
-      to: waiting.assistantMessage.id,
-    });
+    expect(
+      await store.syncInputParents(session.id, inputs, {
+        from: guided.assistantMessage.id,
+        to: waiting.assistantMessage.id,
+      }),
+    ).toBe(true);
+    expect(
+      await store.syncInputParents(session.id, inputs, {
+        from: guided.assistantMessage.id,
+        to: waiting.assistantMessage.id,
+      }),
+    ).toBe(false);
     const expected = [original, guided, waiting].flatMap((turn) => [
       turn.userMessage.id,
       turn.assistantMessage.id,
@@ -3004,5 +3008,53 @@ describe('SqliteAgentSessionStore message tree', () => {
       (await store.loadRuntimeTurnContext(sessionId, null, turns[0]!.assistantMessage.id))
         .referencedFileEntryIds,
     ).toEqual([INPUT_FILE_ID]);
+    const withoutFiles = await store.loadRuntimeTurnContext(
+      sessionId,
+      null,
+      turns[0]!.assistantMessage.id,
+      { includeReferencedFiles: false },
+    );
+    expect(withoutFiles.referencedFileEntryIds).toEqual([]);
+    expect(withoutFiles.hasMessages).toBe(true);
+    expect(withoutFiles.history).toHaveLength(2);
+  });
+
+  test('loads long runtime history in bounded path batches without full-tree depth scans and honors abort', async () => {
+    const turnCount = 40;
+    const expectedIds: string[] = [];
+    for (let index = 0; index < turnCount; index += 1) {
+      const turn = await settleTurn(store, sessionId, `Question ${index}`);
+      expectedIds.push(turn.userMessage.id, turn.assistantMessage.id);
+    }
+
+    const prepare = jest.spyOn(harness.raw!, 'prepare');
+    try {
+      const context = await store.loadRuntimeTurnContext(sessionId, null, undefined, {
+        includeReferencedFiles: false,
+      });
+      expect(context.history.map((message) => message.id)).toEqual(expectedIds);
+      expect(context.hasMessages).toBe(true);
+      expect(context.referencedFileEntryIds).toEqual([]);
+      expect(
+        prepare.mock.calls.some(
+          ([statement]) => typeof statement === 'string' && statement.includes('tree_depth'),
+        ),
+      ).toBe(false);
+      const batchQueries = prepare.mock.calls.filter(
+        ([statement]) => typeof statement === 'string' && statement.includes('AND message.id IN ('),
+      );
+      expect(batchQueries.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      prepare.mockRestore();
+    }
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      store.loadRuntimeTurnContext(sessionId, null, undefined, {
+        includeReferencedFiles: false,
+        signal: aborted.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

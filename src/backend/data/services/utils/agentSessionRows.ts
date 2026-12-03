@@ -75,7 +75,10 @@ export type AgentMessageViewRow = Pick<
   keyof typeof agentMessageViewColumns
 >;
 
-type AgentMessageViewSqlRow = Omit<AgentMessageViewRow, 'data' | 'inferenceSnapshot' | 'stats'> & {
+export type AgentMessageViewSqlRow = Omit<
+  AgentMessageViewRow,
+  'data' | 'inferenceSnapshot' | 'stats'
+> & {
   data: string;
   inferenceSnapshot: string | null;
   stats: string | null;

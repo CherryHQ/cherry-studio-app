@@ -31,6 +31,7 @@ import {
   pinTab,
   reorderPinnedTab,
   resolveActiveDockTab,
+  resolveCompactLeadingAction,
   resolveNavDestination,
   unpinTab,
 } from './dockTabs';
@@ -50,6 +51,8 @@ import {
   NavigationShellContext,
   type NavigationShellInteraction,
   NavigationShellInteractionContext,
+  NavigationShellLayoutContext,
+  type NavigationShellLayoutState,
   type NavigationShellState,
   type NavPinPopoverState,
 } from './state';
@@ -436,16 +439,21 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     [],
   );
 
-  const stateValue = useMemo<NavigationShellState>(
+  const isCompactDrawerLeading = resolveCompactLeadingAction(pathname, pinnedTabs) === 'drawer';
+  const isSettingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
+  const isDrawerOverlayEligible =
+    isCompactDrawerLeading || isSettingsRoute || pathname === '/search';
+  const isShellNavVisible = isDockVisible || isVerticalRailVisible;
+
+  const layoutValue = useMemo<NavigationShellLayoutState>(
     () => ({
-      activeDestination,
-      activeDockTab,
       dockClearance,
-      isAtRoot,
-      isDockVisible,
-      isOnboardingBlocking,
+      isCompactDrawerLeading,
+      isDrawerOverlayEligible,
       isFileListCollapsed,
-      isVerticalRailVisible,
+      isOnboardingBlocking,
+      isSettingsRoute,
+      isShellNavVisible,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,
@@ -453,20 +461,31 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       shellMode,
     }),
     [
-      activeDestination,
-      activeDockTab,
       dockClearance,
-      isAtRoot,
-      isDockVisible,
-      isOnboardingBlocking,
+      isCompactDrawerLeading,
+      isDrawerOverlayEligible,
       isFileListCollapsed,
-      isVerticalRailVisible,
+      isOnboardingBlocking,
+      isSettingsRoute,
+      isShellNavVisible,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,
       restingDockHeight,
       shellMode,
     ],
+  );
+
+  const stateValue = useMemo<NavigationShellState>(
+    () => ({
+      ...layoutValue,
+      activeDestination,
+      activeDockTab,
+      isAtRoot,
+      isDockVisible,
+      isVerticalRailVisible,
+    }),
+    [activeDestination, activeDockTab, isAtRoot, isDockVisible, isVerticalRailVisible, layoutValue],
   );
 
   const actionsValue = useMemo<NavigationShellActions>(
@@ -530,11 +549,13 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   return (
     <NavigationShellActionsContext value={actionsValue}>
-      <NavigationShellContext value={stateValue}>
-        <NavigationShellInteractionContext value={interactionValue}>
-          {children}
-        </NavigationShellInteractionContext>
-      </NavigationShellContext>
+      <NavigationShellLayoutContext value={layoutValue}>
+        <NavigationShellContext value={stateValue}>
+          <NavigationShellInteractionContext value={interactionValue}>
+            {children}
+          </NavigationShellInteractionContext>
+        </NavigationShellContext>
+      </NavigationShellLayoutContext>
     </NavigationShellActionsContext>
   );
 }
