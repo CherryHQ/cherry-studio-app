@@ -79,7 +79,7 @@ export function FullScreenLayerHost({ children }: PropsWithChildren) {
       ref={ref}
       style={
         isPresented && restingBottom !== undefined
-          ? { marginBottom: restingBottom - windowHeight, zIndex: 20 }
+          ? { marginBottom: Math.min(0, restingBottom - windowHeight), zIndex: 20 }
           : undefined
       }
     >

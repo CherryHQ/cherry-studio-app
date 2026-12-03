@@ -89,6 +89,24 @@ describe('FullScreenLayer', () => {
     expect(host().props.style).toBeUndefined();
   });
 
+  test('the host does not shrink with a positive margin when resting bottom exceeds window height', () => {
+    act(() => {
+      const createWithNodeMock = create as unknown as (
+        element: ReactElement,
+        options: { createNodeMock: () => unknown },
+      ) => ReactTestRenderer;
+      renderer = createWithNodeMock(tree(false, false), {
+        createNodeMock: () => ({
+          measureInWindow: (callback: (...frame: number[]) => void) => callback(0, 36, 402, 874),
+        }),
+      });
+    });
+    act(() => host().props.onLayout());
+
+    act(() => renderer!.update(tree(true, false)));
+    expect(host().props.style).toEqual({ marginBottom: 0, zIndex: 20 });
+  });
+
   function tree(first: boolean, second: boolean) {
     return (
       <FullScreenLayerProvider>
