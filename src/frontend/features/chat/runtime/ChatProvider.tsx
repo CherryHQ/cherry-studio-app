@@ -429,26 +429,44 @@ export function useAgentChatControls(
         : Promise.resolve('unavailable' as const),
     [client, sessionId],
   );
-  return {
-    composer,
-    cancel,
-    compactContext,
-    completePendingSend: composer.acknowledge,
-    pendingSend,
-    enteringUserMessageId: currentSubmission?.userMessageId,
-    canSend:
-      isAdmitting ||
-      isSubmitting ||
-      (isSessionExecuting && !isComposerBusy) ||
-      (pendingSend && sessionId && observationStatus !== 'ready')
-        ? false
-        : undefined,
-    isApprovalPending:
-      activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input',
-    editMessage,
-    isBusy: isAdmitting || isComposerBusy || isSubmitting,
-    sendMessage: send,
-  };
+  const canSend =
+    isAdmitting ||
+    isSubmitting ||
+    (isSessionExecuting && !isComposerBusy) ||
+    (pendingSend && sessionId && observationStatus !== 'ready')
+      ? false
+      : undefined;
+  const isApprovalPending =
+    activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input';
+  const isBusy = isAdmitting || isComposerBusy || isSubmitting;
+  const enteringUserMessageId = currentSubmission?.userMessageId;
+  return useMemo(
+    () => ({
+      composer,
+      cancel,
+      compactContext,
+      completePendingSend: composer.acknowledge,
+      pendingSend,
+      enteringUserMessageId,
+      canSend,
+      isApprovalPending,
+      editMessage,
+      isBusy,
+      sendMessage: send,
+    }),
+    [
+      canSend,
+      cancel,
+      compactContext,
+      composer,
+      editMessage,
+      enteringUserMessageId,
+      isApprovalPending,
+      isBusy,
+      pendingSend,
+      send,
+    ],
+  );
 }
 
 function useAgentSessionSelection<TValue>(
@@ -495,6 +513,48 @@ function selectRunningAnswerId(state: AgentSessionChatState): string | undefined
     }
   }
   return undefined;
+}
+
+export type AgentRuntimeStatusView = Readonly<{
+  status: AgentSessionChatState['status'];
+  error: unknown;
+  isRetrying: boolean;
+  isPaused: boolean;
+  contextStatus: AgentSessionChatState['contextStatus'];
+}>;
+
+function createRuntimeStatusSelector() {
+  let previous: AgentRuntimeStatusView | undefined;
+  return (state: AgentSessionChatState): AgentRuntimeStatusView => {
+    const isRetrying =
+      state.activeTurn?.status === 'running' && state.activeTurn.isRetrying === true;
+    const isPaused = state.activeTurn?.status === 'running' && state.activeTurn.isPaused === true;
+    if (
+      previous &&
+      previous.status === state.status &&
+      previous.error === state.error &&
+      previous.isRetrying === isRetrying &&
+      previous.isPaused === isPaused &&
+      previous.contextStatus === state.contextStatus
+    ) {
+      return previous;
+    }
+    previous = {
+      status: state.status,
+      error: state.error,
+      isRetrying,
+      isPaused,
+      contextStatus: state.contextStatus,
+    };
+    return previous;
+  };
+}
+
+/** Narrow runtime status slice so streamed message deltas do not re-render status notices. */
+export function useAgentRuntimeStatus(sessionId: string | undefined): AgentRuntimeStatusView {
+  const { client } = useAgentChatContext();
+  const select = useMemo(() => createRuntimeStatusSelector(), []);
+  return useAgentSessionSelection(client, sessionId, select);
 }
 
 /** Queue subscribers do not rerender for streamed message content. */

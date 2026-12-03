@@ -3,6 +3,7 @@ import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
+import { useComposerIsSubmitting } from '@/frontend/components/Composer';
 import {
   FileEntryPreview,
   useOpenFileEntry,
@@ -28,6 +29,8 @@ export function QueuedInputPreview({
 }) {
   const { t } = useTranslation();
   const focused = useIsFocused();
+  const isSubmitting = useComposerIsSubmitting();
+  const isPending = pending || isSubmitting;
   return (
     <BottomSheet
       open={focused}
@@ -39,8 +42,8 @@ export function QueuedInputPreview({
         <View className="gap-2">
           <Button
             accessibilityLabel={t('chat.queue.takeBack')}
-            disabled={pending}
-            loading={pending}
+            disabled={isPending}
+            loading={isPending}
             onPress={onTakeBack}
             testID="queue-take-back"
           >
@@ -48,7 +51,7 @@ export function QueuedInputPreview({
           </Button>
           <Button
             accessibilityLabel={t('common.remove')}
-            disabled={pending}
+            disabled={isPending}
             onPress={onRemove}
             variant="ghost"
             testID="queue-detail-remove"

@@ -128,7 +128,12 @@ jest.mock('@/frontend/components/Composer', () => ({
     '@/frontend/components/Composer/hooks/useComposerDraftModelHandoff',
   ).useComposerDraftModelHandoff,
   ComposerAttachments: () => null,
-  useComposerActions: () => ({ setDraft: mockNoop }),
+  useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
+    setDraft: mockNoop,
+  }),
+  useComposerAttachments: () => [],
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
 }));
@@ -526,12 +531,16 @@ test('entering question edit removes the tools menu and restores it on cancel', 
   expect(surface().props.leadingAction).not.toBeNull();
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
   expect(surface().props.leadingAction).toBeNull();
   mockEditing = null;
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
   expect(surface().props.leadingAction).not.toBeNull();
 });
@@ -580,7 +589,7 @@ test('falls back from removed or disallowed draftModel to agent.model and clears
         allowedModelIds ? { isManaged: true, allowedModelIds } : { isManaged: false },
       )}
     >
-      <ChatInput agentId={agentId} controls={mockControls as never} />
+      <ChatInput agentId={agentId} controls={{ ...mockControls } as never} />
     </PolicyScope>
   );
 
@@ -667,7 +676,7 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
           tokens: 1000,
           canCompact: true,
         }}
-        controls={mockControls as never}
+        controls={{ ...mockControls } as never}
       />,
     );
   });

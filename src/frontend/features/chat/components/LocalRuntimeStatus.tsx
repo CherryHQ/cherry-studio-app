@@ -1,27 +1,30 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { AgentProtocolError } from '@/shared/contracts/agent';
 
-import { useAgentChatClient, useAgentSessionState } from '../runtime';
+import { useAgentChatClient, useAgentRuntimeStatus } from '../runtime';
 
 /** Transient engine state; it never rewrites a turn that can resume from durable storage. */
-export function LocalRuntimeStatus({ sessionId }: { sessionId: string }) {
+export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
+  sessionId,
+}: {
+  sessionId: string;
+}) {
   const { t } = useTranslation();
   const { client } = useAgentChatClient();
-  const state = useAgentSessionState(sessionId);
+  const state = useAgentRuntimeStatus(sessionId);
   const failed = state.status === 'error';
   const error = state.error instanceof AgentProtocolError ? state.error.view : undefined;
   const recoveryFailed = error?.code === 'SESSION_RECOVERY_FAILED';
   const storageUnavailable = error?.code === 'EXECUTION_UNAVAILABLE' && error.retryable === false;
-  const retrying = state.activeTurn?.status === 'running' && state.activeTurn.isRetrying === true;
-  const paused = state.activeTurn?.status === 'running' && state.activeTurn.isPaused === true;
-  const notice = paused
+  const notice = state.isPaused
     ? t('chat.runtime.paused')
     : state.contextStatus === 'compacting'
       ? t('chat.compaction.compacting')
-      : retrying
+      : state.isRetrying
         ? t('chat.runtime.retrying')
         : state.contextStatus === 'compaction-failed'
           ? t('chat.compaction.failed')
@@ -59,4 +62,4 @@ export function LocalRuntimeStatus({ sessionId }: { sessionId: string }) {
       )}
     </View>
   );
-}
+});
