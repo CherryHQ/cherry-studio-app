@@ -3,7 +3,7 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -18,9 +18,9 @@ import {
   ComposerAttachments,
   type ComposerSendPayload,
   useChatInputReasoningEffortSelection,
-  useComposerDraftModelHandoff,
   useComposerActions,
-  useComposerState,
+  useComposerDraftModelHandoff,
+  useComposerDraftSelector,
 } from '@/frontend/components/Composer';
 import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
@@ -94,7 +94,7 @@ type ChatInputProps = {
 
 const logger = loggerService.withContext('ChatInput');
 
-export function ChatInput({
+export const ChatInput = memo(function ChatInput({
   agentId,
   contextUsage,
   controls,
@@ -122,7 +122,6 @@ export function ChatInput({
     imageAttempt.current = undefined;
   }, []);
   useChatSelectionHandoff(selectionHandoff);
-  const { draft } = useComposerState();
   const { setDraft } = useComposerActions();
   const previousAgentId = useRef(agentId);
   useLayoutEffect(() => {
@@ -133,12 +132,18 @@ export function ChatInput({
   const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
-  const canSendEdit =
-    !editing || (!isBusy && draft.trim().length > 0 && draft.trim() !== editing.initialText.trim());
+  const editingInitialTrimmed = editing?.initialText.trim();
+  const canSendEdit = useComposerDraftSelector((draft) =>
+    editingInitialTrimmed === undefined
+      ? true
+      : !isBusy && draft.trim().length > 0 && draft.trim() !== editingInitialTrimmed,
+  );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
-  const skillAction = mode === 'standard' ? readSkillMentions(draft).skillAction : undefined;
+  const skillAction = useComposerDraftSelector((draft) =>
+    mode === 'standard' ? readSkillMentions(draft).skillAction : undefined,
+  );
   const { data: session } = useAgentSession(sessionId);
   const { updateAgentSession } = useAgentSessionMutations(sessionId);
   const { allowedModelIds } = useModelChoice();
@@ -320,6 +325,10 @@ export function ChatInput({
   const cancelGeneration = useCallback(() => {
     void cancel();
   }, [cancel]);
+  const textControls = useMemo(
+    () => ({ ...controls, sendMessage: submitMessage }),
+    [controls, submitMessage],
+  );
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -410,7 +419,7 @@ export function ChatInput({
             edit={edit}
             agentId={agentId}
             skillAction={skillAction}
-            controls={{ ...controls, sendMessage: submitMessage }}
+            controls={textControls}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             placeholder={placeholder}
             providerSetupReturnTo={providerSetupReturnTo}
@@ -428,9 +437,9 @@ export function ChatInput({
       </View>
     </PaintingInputProvider>
   );
-}
+});
 
-function TextChatInput({
+const TextChatInput = memo(function TextChatInput({
   sessionId,
   draftModelId,
   mode,
@@ -481,27 +490,31 @@ function TextChatInput({
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
-  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
+  const { cancel, canSend, compactContext, editMessage, isApprovalPending, isBusy, sendMessage } =
+    controls;
   const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
-  const compatibleUsage =
-    !isParallel &&
-    selectedModelItem &&
-    contextUsage &&
-    !isImageGenerationModel(selectedModelItem.model) &&
-    selectedModelItem.modelId === contextUsage.modelId &&
-    selectedModelItem.model.providerId === contextUsage.providerId &&
-    selectedModelItem.model.modelId === contextUsage.providerModelId
-      ? deriveContextUsage(
-          resolveContextInputBudget(selectedModelItem.model),
-          contextUsage.tokens,
-          contextUsage.estimated,
-        )
-      : undefined;
+  const compatibleUsage = useMemo(
+    () =>
+      !isParallel &&
+      selectedModelItem &&
+      contextUsage &&
+      !isImageGenerationModel(selectedModelItem.model) &&
+      selectedModelItem.modelId === contextUsage.modelId &&
+      selectedModelItem.model.providerId === contextUsage.providerId &&
+      selectedModelItem.model.modelId === contextUsage.providerModelId
+        ? deriveContextUsage(
+            resolveContextInputBudget(selectedModelItem.model),
+            contextUsage.tokens,
+            contextUsage.estimated,
+          )
+        : undefined,
+    [contextUsage, isParallel, selectedModelItem],
+  );
   const { isReasoningEffortSelected, reasoningEffort, selectReasoningEffort } = reasoningSelection;
-  function prepareSshPicker() {
+  const prepareSshPicker = useCallback(() => {
     let contextId = sshContextId;
     if (!contextId) {
       const id = randomUUID();
@@ -509,7 +522,7 @@ function TextChatInput({
       contextId = `draft:${id}`;
     }
     setSshPickerContext(contextId);
-  }
+  }, [router, sshContextId]);
   const isSshAvailable = mode === 'standard' && ssh.isAvailable();
   const modelPicker = useChatInputModelPicker({
     agentId,
@@ -538,10 +551,19 @@ function TextChatInput({
       if (cloudModel && !cloudAnswerMessage) openModelPicker();
     }, [cloudAnswerMessage, cloudModel, openModelPicker]),
   );
-  const dismissPicker = () => {
+  const dismissPicker = useCallback(() => {
     if (cloudModel && !cloudAnswerMessage) router.setParams({ cloudModel: undefined });
     closeModelPicker();
-  };
+  }, [closeModelPicker, cloudAnswerMessage, cloudModel, router]);
+  const handleStop = useCallback(() => {
+    void cancel();
+  }, [cancel]);
+  const compactMessageId =
+    sessionId && contextUsage?.canCompact && !editing ? contextUsage.messageId : undefined;
+  const handleCompactContext = useMemo(
+    () => (compactMessageId ? () => compactContext(compactMessageId) : undefined),
+    [compactContext, compactMessageId],
+  );
   const handleAddProvider = useCallback(() => {
     closeModelPicker();
     openProviderSetup();
@@ -707,7 +729,7 @@ function TextChatInput({
               dismissKeyboardOnSend={dismissKeyboardOnSend}
               getSendErrorLabel={getSendErrorLabel}
               onSend={handleSendPress}
-              onStop={() => void cancel()}
+              onStop={handleStop}
               streaming={isBusy}
               testID="chat-composer"
             >
@@ -724,11 +746,7 @@ function TextChatInput({
                 contextUsageSessionId={sessionId}
                 contextUsageMessageId={contextUsage?.messageId}
                 contextStatus={contextUsage?.contextStatus}
-                onCompactContext={
-                  sessionId && contextUsage?.canCompact && !editing
-                    ? () => controls.compactContext(contextUsage.messageId)
-                    : undefined
-                }
+                onCompactContext={handleCompactContext}
                 compactDisabled={isBusy || controls.canSend === false}
                 onLinkPress={quoteActions?.previewQuote}
                 streaming={isBusy}
@@ -737,7 +755,7 @@ function TextChatInput({
                     ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
                     : placeholder
                 }
-                onStop={() => void cancel()}
+                onStop={handleStop}
                 leadingAction={
                   <ChatInputMenu
                     key={agentId}
@@ -813,4 +831,4 @@ function TextChatInput({
       />
     </>
   );
-}
+});

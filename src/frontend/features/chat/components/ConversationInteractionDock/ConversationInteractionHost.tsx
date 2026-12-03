@@ -1,6 +1,7 @@
 import { ContentState, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
 import {
   type ComponentProps,
+  memo,
   type ReactNode,
   useCallback,
   useLayoutEffect,
@@ -36,12 +37,14 @@ import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
 
+type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'>;
+
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
   isSheet?: boolean;
   sessionId?: string;
-  snapshot: ConversationSnapshot;
+  snapshot: ConversationInteractionSnapshot;
 };
 
 type RemoteFormRequest = {
@@ -112,12 +115,14 @@ type DockOverlayState = {
 };
 
 const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
+const VISIBLE_SLOT_STYLE = { opacity: 1 } as const;
+const HIDDEN_SLOT_STYLE = { opacity: 0 } as const;
 
 /**
  * Replaces blocking full-screen modal sheets with a floating bottom dock card layered over
  * ComposerDock. Keeps ComposerDock mounted and syncs expanded dock height to transcript clearance.
  */
-export function ConversationInteractionHost({
+export const ConversationInteractionHost = memo(function ConversationInteractionHost({
   children,
   composerDockProps,
   isSheet = false,
@@ -146,23 +151,29 @@ export function ConversationInteractionHost({
   const expandedDockHeightRef = useRef(0);
   const { onHeightChange: onComposerHeightChange } = composerDockProps;
 
-  const handleComposerHeightChange = (height: number) => {
-    composerHeightRef.current = Math.ceil(height);
-    if (showExpandedDock) {
-      if (expandedDockHeightRef.current > 0) {
-        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+  const handleComposerHeightChange = useCallback(
+    (height: number) => {
+      composerHeightRef.current = Math.ceil(height);
+      if (showExpandedDock) {
+        if (expandedDockHeightRef.current > 0) {
+          expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        }
+        return;
       }
-      return;
-    }
-    onComposerHeightChange?.(height);
-  };
+      onComposerHeightChange?.(height);
+    },
+    [expansion, onComposerHeightChange, showExpandedDock],
+  );
 
-  const handleExpandedDockHeightChange = (height: number) => {
-    expandedDockHeightRef.current = Math.ceil(height);
-    if (!showExpandedDock) return;
-    expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
-    onComposerHeightChange?.(height);
-  };
+  const handleExpandedDockHeightChange = useCallback(
+    (height: number) => {
+      expandedDockHeightRef.current = Math.ceil(height);
+      if (!showExpandedDock) return;
+      expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+      onComposerHeightChange?.(height);
+    },
+    [expansion, onComposerHeightChange, showExpandedDock],
+  );
 
   useLayoutEffect(() => {
     if (showExpandedDock) {
@@ -197,7 +208,7 @@ export function ConversationInteractionHost({
         className="absolute inset-0"
         importantForAccessibility={showExpandedDock ? 'no-hide-descendants' : 'auto'}
         pointerEvents={showExpandedDock ? 'none' : 'box-none'}
-        style={{ opacity: showExpandedDock ? 0 : 1 }}
+        style={showExpandedDock ? HIDDEN_SLOT_STYLE : VISIBLE_SLOT_STYLE}
         testID="interaction-dock-composer-slot"
       >
         <ComposerDock
@@ -227,7 +238,7 @@ export function ConversationInteractionHost({
       ) : null}
     </>
   );
-}
+});
 
 function ActiveConversationInteractionOverlay({
   isSheet,
@@ -238,7 +249,7 @@ function ActiveConversationInteractionOverlay({
   isSheet: boolean;
   onHeightChange: (height: number) => void;
   onOverlayChange: (state: DockOverlayState) => void;
-  snapshot: ConversationSnapshot;
+  snapshot: ConversationInteractionSnapshot;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
