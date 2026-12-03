@@ -7,6 +7,10 @@ import { SelectionIndicator } from '../selection-indicator';
 
 let mockReducedMotion = false;
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: () => void) => callback(),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -14,6 +18,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     Easing: { bezier: () => 'bezier' },
+    cancelAnimation: jest.fn(),
     useAnimatedStyle: (read: () => object) => read(),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
@@ -70,7 +75,7 @@ describe('SelectionIndicator', () => {
     expect(withSpring).not.toHaveBeenCalled();
   });
 
-  test('supports unselected overlay contrast and disabled feedback', () => {
+  test('supports unselected overlay contrast and disabled feedback without mounting an idle mark', () => {
     act(() => {
       renderer = create(<SelectionIndicator disabled selected={false} variant="overlay" />);
     });
@@ -82,22 +87,44 @@ describe('SelectionIndicator', () => {
     expect(indicator.props.className).toContain('border-2 border-border-strong');
     expect(indicator.props.className).toContain('bg-constant-black/30');
     expect(indicator.props.className).toContain('opacity-40');
-    expect(markStyle()).toEqual({ opacity: 0, transform: [{ scale: 0.75 }] });
+    expect(renderer!.root.findAllByProps({ testID: 'selection-check' })).toHaveLength(0);
   });
 
-  test('retains the mark so it can animate selection and deselection in place', () => {
+  test('mounts the mark on selection, animates deselection, and unmounts once hidden', () => {
     act(() => {
-      renderer = create(<SelectionIndicator selected={false} />);
+      renderer = create(<SelectionIndicator recyclingKey="item-1" selected={false} />);
     });
+    expect(renderer!.root.findAllByProps({ testID: 'selection-check' })).toHaveLength(0);
+
+    act(() => renderer!.update(<SelectionIndicator recyclingKey="item-1" selected />));
+    expect(withSpring).toHaveBeenLastCalledWith(1, spring.morph, expect.any(Function));
     const check = renderer!.root.findByProps({ testID: 'selection-check' });
 
-    act(() => renderer!.update(<SelectionIndicator selected />));
-    expect(withSpring).toHaveBeenLastCalledWith(1, spring.morph);
+    act(() => renderer!.update(<SelectionIndicator recyclingKey="item-1" selected={false} />));
+    expect(withSpring).toHaveBeenLastCalledWith(0, spring.morph, expect.any(Function));
     expect(renderer!.root.findByProps({ testID: 'selection-check' })).toBe(check);
 
-    act(() => renderer!.update(<SelectionIndicator selected={false} />));
-    expect(withSpring).toHaveBeenLastCalledWith(0, spring.morph);
-    expect(renderer!.root.findByProps({ testID: 'selection-check' })).toBe(check);
+    const finishHide = (withSpring as jest.Mock).mock.calls.at(-1)?.[2] as
+      | ((finished: boolean) => void)
+      | undefined;
+    expect(finishHide).toBeDefined();
+    act(() => finishHide!(true));
+    expect(renderer!.root.findAllByProps({ testID: 'selection-check' })).toHaveLength(0);
+  });
+
+  test('snaps without springing when recyclingKey switches items in a recycled list', () => {
+    act(() => {
+      renderer = create(<SelectionIndicator recyclingKey="item-a" selected />);
+    });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(<SelectionIndicator recyclingKey="item-b" selected={false} />));
+    expect(withSpring).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'selection-check' })).toHaveLength(0);
+
+    act(() => renderer!.update(<SelectionIndicator recyclingKey="item-c" selected />));
+    expect(withSpring).not.toHaveBeenCalled();
+    expect(markStyle()).toEqual({ opacity: 1, transform: [{ scale: 1 }] });
   });
 
   test('updates the mark instantly with reduced motion', () => {

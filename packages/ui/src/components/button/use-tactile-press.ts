@@ -24,7 +24,7 @@ const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.N
  * triggering React re-renders. Uses a JS press ref rather than comparing the
  * shared value so fast taps cannot get stuck scaled down.
  */
-export function useTactilePress({
+export function useTactilePressScale({
   disabled = false,
   scaleTo = pressMotion.scale,
 }: UseTactilePressOptions = {}) {
@@ -58,6 +58,16 @@ export function useTactilePress({
     isPressedRef.current = false;
     scale.set(withSpring(1, PRESS_OUT_CONFIG));
   };
+
+  return {
+    handlePressIn,
+    handlePressOut,
+    scale,
+  };
+}
+
+export function useTactilePress(options: UseTactilePressOptions = {}) {
+  const { handlePressIn, handlePressOut, scale } = useTactilePressScale(options);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.get() }],

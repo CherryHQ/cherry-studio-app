@@ -16,11 +16,11 @@ jest.mock('react-native-reanimated', () => ({
   createAnimatedComponent: (component: unknown) => component,
   Easing: { bezier: () => 'bezier' },
   ReduceMotion: { Never: 'never' },
-  useAnimatedStyle: (read: () => { transform: unknown }) => ({
+  useAnimatedStyle: jest.fn((read: () => { transform: unknown }) => ({
     get transform() {
       return read().transform;
     },
-  }),
+  })),
   useSharedValue: (initial: number) => {
     const value = jest.requireActual('react').useRef(initial);
     return { get: () => value.current, set: (next: number) => (value.current = next) };
@@ -324,5 +324,62 @@ describe('Chip', () => {
 
     expect(removeButton.props.disabled).toBe(true);
     expect(removeButton.props.accessibilityState.disabled).toBe(true);
+  });
+
+  test('clears pressed function-style state if disabled mid-press and lets caller className override active/opacity', () => {
+    const style = ({ pressed }: { pressed: boolean }) => ({ minWidth: pressed ? 48 : 44 });
+    const tree = render(
+      <Chip.Selectable
+        className="active:bg-primary opacity-100"
+        onSelectedChange={jest.fn()}
+        selected={false}
+        style={style}
+      >
+        Search
+      </Chip.Selectable>,
+    );
+    const chip = findByAccessibilityRole(tree, 'checkbox');
+    expect(chip.props.className.split(' ')).toContain('active:bg-primary');
+    expect(chip.props.className.split(' ')).not.toContain('active:bg-secondary-active');
+
+    act(() => chip.props.onPressIn({}));
+    expect(StyleSheet.flatten(findByAccessibilityRole(tree, 'checkbox').props.style).minWidth).toBe(
+      48,
+    );
+
+    act(() => {
+      tree.update(
+        <Chip.Selectable
+          className="active:bg-primary opacity-100"
+          disabled
+          onSelectedChange={jest.fn()}
+          selected={false}
+          style={style}
+        >
+          Search
+        </Chip.Selectable>,
+      );
+    });
+    expect(findByAccessibilityRole(tree, 'checkbox').props.className.split(' ')).toContain(
+      'opacity-100',
+    );
+
+    // Re-enabling after a missed onPressOut must not leave pressed stuck true.
+    act(() => {
+      tree.update(
+        <Chip.Selectable
+          className="active:bg-primary opacity-100"
+          disabled={false}
+          onSelectedChange={jest.fn()}
+          selected={false}
+          style={style}
+        >
+          Search
+        </Chip.Selectable>,
+      );
+    });
+    expect(StyleSheet.flatten(findByAccessibilityRole(tree, 'checkbox').props.style).minWidth).toBe(
+      44,
+    );
   });
 });

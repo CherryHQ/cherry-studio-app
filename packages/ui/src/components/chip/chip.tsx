@@ -5,7 +5,7 @@ import { createAnimatedComponent, useAnimatedStyle } from 'react-native-reanimat
 
 import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
-import { useTactilePress } from '../button/use-tactile-press';
+import { useTactilePressScale } from '../button/use-tactile-press';
 
 type ChipChildren = {
   children: ReactNode;
@@ -89,7 +89,10 @@ function ChipSelectable({
   ...props
 }: ChipSelectableProps) {
   const [isFunctionPressed, setIsFunctionPressed] = useState(false);
-  const { handlePressIn, handlePressOut, scale } = useTactilePress({
+  if (disabled && isFunctionPressed) {
+    setIsFunctionPressed(false);
+  }
+  const { handlePressIn, handlePressOut, scale } = useTactilePressScale({
     disabled,
     scaleTo: pressMotion.subtleScale,
   });
@@ -102,10 +105,9 @@ function ChipSelectable({
   const resolvedStyle = hasFunctionStyle ? style(pressableState) : style;
   const transform = StyleSheet.flatten(resolvedStyle)?.transform;
   const callerTransform = Array.isArray(transform) ? transform : undefined;
-  const animatedStyle = useAnimatedStyle(
-    () => ({ transform: [...(callerTransform ?? []), { scale: scale.get() }] }),
-    [callerTransform, scale],
-  );
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [...(callerTransform ?? []), { scale: scale.get() }],
+  }));
 
   return (
     <AnimatedChipPressable
@@ -115,9 +117,9 @@ function ChipSelectable({
       className={cn(
         chipBaseClassName,
         selected && chipSelectedClassName,
-        className,
         !disabled && 'active:bg-secondary-active',
         disabled && 'opacity-disabled',
+        className,
       )}
       disabled={disabled}
       onPress={() => onSelectedChange(!selected)}

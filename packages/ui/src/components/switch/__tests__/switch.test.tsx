@@ -14,6 +14,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     Easing: { bezier: () => 'bezier' },
+    cancelAnimation: jest.fn(),
     useAnimatedStyle: (read: () => object) => read(),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
@@ -143,6 +144,19 @@ describe('Switch', () => {
     act(() => renderer!.update(<FallbackSwitchControl value />));
     const thumb = renderer!.root.find((node) => node.type === View && node.props.style?.transform);
     expect(thumb.props.style.transform).toEqual([{ translateX: -20 }]);
+    expect(withSpring).not.toHaveBeenCalled();
+  });
+
+  test('snaps without springing when recyclingKey changes in a recycled list', () => {
+    act(() => {
+      renderer = create(<FallbackSwitchControl recyclingKey="provider-a" value />);
+    });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(<FallbackSwitchControl recyclingKey="provider-b" value={false} />));
+    act(() => renderer!.update(<FallbackSwitchControl recyclingKey="provider-b" value={false} />));
+    const thumb = renderer!.root.find((node) => node.type === View && node.props.style?.transform);
+    expect(thumb.props.style.transform).toEqual([{ translateX: 0 }]);
     expect(withSpring).not.toHaveBeenCalled();
   });
 

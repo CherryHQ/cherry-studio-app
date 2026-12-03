@@ -21,9 +21,12 @@ jest.mock('react-native-reanimated', () => {
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useReducedMotion: () => mockReducedMotion.value,
-    useSharedValue: (initial: number) =>
+    useSharedValue: (initial: unknown) =>
       jest.requireActual('react').useRef({
-        set(next: number) {
+        get() {
+          return this.value;
+        },
+        set(next: unknown) {
           this.value = next;
         },
         value: initial,
@@ -241,7 +244,7 @@ describe('Composer.Collapsible', () => {
     const measured = tree.root.findAll((node) => typeof node.props.onLayout === 'function').at(-1);
     act(() => measured!.props.onLayout({ nativeEvent: { layout: { height: 48 } } }));
     update(tree, <View />, onClosed);
-    expect(row(tree).props.style).toEqual({ height: 48, opacity: 1 });
+    expect(row(tree).props.style).toEqual({ height: 'auto', opacity: 1 });
     expect(onClosed).not.toHaveBeenCalled();
 
     update(tree, null, onClosed);
@@ -252,7 +255,7 @@ describe('Composer.Collapsible', () => {
     expect(mockWithTiming).not.toHaveBeenCalled();
   });
 
-  it('mounts already-expanded content in flow without animating when animateOnMount is false', () => {
+  it('keeps settled open in normal flow without clipping nested/streaming resizes or 1-frame collapse', () => {
     const onAnimatingChange = jest.fn();
     const onClosed = jest.fn();
     act(() => {
@@ -271,8 +274,9 @@ describe('Composer.Collapsible', () => {
     const measuredBeforeLayout = tree.root
       .findAll((node) => typeof node.props.onLayout === 'function')
       .at(-1)!;
+    // Always attaches the animated clip style from render 1 (`height: 'auto'`) so Fabric never drops height.
     expect(measuredBeforeLayout.props.className).toBeUndefined();
-    expect(row(tree).props.style).toBeUndefined();
+    expect(row(tree).props.style).toEqual({ height: 'auto', opacity: 1 });
     expect(mockWithTiming).not.toHaveBeenCalled();
     expect(mockWithDelay).not.toHaveBeenCalled();
     expect(onAnimatingChange).not.toHaveBeenCalled();
@@ -281,19 +285,69 @@ describe('Composer.Collapsible', () => {
     const measuredAfterLayout = tree.root
       .findAll((node) => typeof node.props.onLayout === 'function')
       .at(-1)!;
-    expect(measuredAfterLayout.props.className).toContain('absolute');
-    expect(row(tree).props.style).toEqual({ height: 48, opacity: 1 });
+    expect(measuredAfterLayout.props.className).toBeUndefined();
+    expect(row(tree).props.style).toEqual({ height: 'auto', opacity: 1 });
+
+    // Resizes while settled open (streaming text or nested disclosures) stay in normal flow with zero withTiming restarts.
+    act(() => measuredAfterLayout.props.onLayout({ nativeEvent: { layout: { height: 72 } } }));
     expect(mockWithTiming).not.toHaveBeenCalled();
     expect(mockWithDelay).not.toHaveBeenCalled();
     expect(onAnimatingChange).not.toHaveBeenCalled();
 
+    // Collapsing starts smoothly from the latest measured height and stays in normal flow until settled.
     const { settle } = easing;
     const heightTiming = { duration: duration.base, easing: settle };
-    act(() => measuredAfterLayout.props.onLayout({ nativeEvent: { layout: { height: 72 } } }));
-    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+    act(() => {
+      tree.update(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          {null}
+        </ComposerCollapsible>,
+      );
+    });
+    // Mid-close reopen retargets to the latest measured height (72) even if onLayout does not refire.
+    act(() => {
+      tree.update(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          <Text>Reopened Mid-Close</Text>
+        </ComposerCollapsible>,
+      );
+    });
+    expect(mockWithDelay).toHaveBeenCalledWith(50, 1);
     expect(mockWithTiming).toHaveBeenLastCalledWith(72, heightTiming, expect.any(Function));
-    expect(mockWithDelay).not.toHaveBeenCalled();
 
+    // Completing open removes absolute while holding height=72 on that commit, then releases to 'auto' in useLayoutEffect.
+    const finishMidReopen = mockWithTiming.mock.calls.at(-1)?.[2];
+    act(() => finishMidReopen!(true));
+    expect(
+      tree.root.findAll((node) => typeof node.props.onLayout === 'function').at(-1)?.props
+        .className,
+    ).toBeUndefined();
+    expect(row(tree).props.style).toEqual({ height: 72, opacity: 1 });
+    act(() => {
+      tree.update(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          <Text>Reopened Mid-Close</Text>
+        </ComposerCollapsible>,
+      );
+    });
+    expect(row(tree).props.style).toEqual({ height: 'auto', opacity: 1 });
+
+    // Full collapse -> onClosed -> reopen still animates cleanly.
     act(() => {
       tree.update(
         <ComposerCollapsible

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { I18nManager, Pressable, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -27,6 +28,7 @@ export function SwitchControl({
   importantForAccessibility,
   onValueChange,
   pointerEvents,
+  recyclingKey,
   size = 'default',
   style,
   testID,
@@ -36,15 +38,18 @@ export function SwitchControl({
   const target = value ? thumbTravel * (I18nManager.isRTL ? -1 : 1) : 0;
   const reduced = useReducedMotion();
   const position = useSharedValue(target);
-  const previousTarget = useRef(target);
+  const previousRef = useRef({ recyclingKey, target });
   useLayoutEffect(() => {
-    if (reduced) {
+    const isRecycled = previousRef.current.recyclingKey !== recyclingKey;
+    const hasTargetChanged = previousRef.current.target !== target;
+    previousRef.current = { recyclingKey, target };
+    if (reduced || isRecycled) {
+      cancelAnimation(position);
       position.set(target);
-    } else if (previousTarget.current !== target) {
+    } else if (hasTargetChanged) {
       position.set(withSpring(target, spring.tactile));
     }
-    previousTarget.current = target;
-  }, [position, reduced, target]);
+  }, [position, recyclingKey, reduced, target]);
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.get() }] }));
 
   return (

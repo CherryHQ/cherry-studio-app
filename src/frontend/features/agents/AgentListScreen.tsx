@@ -569,7 +569,11 @@ const AgentListRowView = memo(function AgentListRow({
           </Text>
         </View>
         {isEditing ? (
-          <SelectionIndicator locked={!isSelectable} selected={isSelected} />
+          <SelectionIndicator
+            locked={!isSelectable}
+            recyclingKey={agent.id}
+            selected={isSelected}
+          />
         ) : (
           <Sortable.Exclusion>
             <Pressable
