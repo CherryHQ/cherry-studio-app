@@ -4,6 +4,7 @@ import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundRepl
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
+  AgentEventSchema,
   AgentProtocolError,
   type AgentEvent,
   type AgentInferenceSnapshotV1,
@@ -4538,6 +4539,116 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     try {
       await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('starts the background preview immediately and defers subsequent streaming frames', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      await settle();
+      expect(state.reply.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: turn.assistantMessageId }),
+      );
+      state.reply.update.mockClear();
+      state.emit({ ...turn, updatedAt: turn.updatedAt + 1 });
+      expect(state.reply.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: turn.assistantMessageId }),
+        { deferPreview: true },
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('publishes trusted streaming deltas without reparsing or exposing the active message', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const deltas: Extract<AgentEvent, { type: 'message.delta' }>['delta'][] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type !== 'message.delta') return;
+      deltas.push(structuredClone(event.delta));
+      if (event.delta.op === 'text.append') event.delta.text = 'listener mutation';
+      else if (
+        event.delta.op !== 'tool.input.preview' &&
+        event.delta.part.type === 'dynamic-tool'
+      ) {
+        const input = event.delta.part.input as { items: string[] };
+        input.items.push('listener mutation');
+      }
+    });
+    const parse = jest.spyOn(AgentEventSchema, 'parse');
+    try {
+      const reasoning = turn.parts[0]!;
+      const text = { id: 'answer', type: 'text', text: 'Answer plus', state: 'done' } as const;
+      const tool = {
+        id: 'tool',
+        type: 'tool',
+        toolCallId: 'tool-1',
+        toolRef: { source: 'builtin', capabilityId: 'test' },
+        providerName: 'test',
+        displayName: 'Test',
+        state: 'input-available',
+        input: { items: ['first'], count: 1 },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      state.emit({ ...turn, parts: [reasoning, text, tool] });
+      // Property insertion order in projected JSON does not constitute a replacement.
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { count: 1, items: ['first'] } }],
+      });
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { items: ['second'], count: 1 } }],
+      });
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { items: ['second'], count: 1 } }],
+      });
+      expect(deltas).toEqual([
+        { op: 'text.append', partId: 'answer', text: ' plus' },
+        expect.objectContaining({ op: 'part.add', index: 2 }),
+        expect.objectContaining({
+          op: 'part.replace',
+          part: expect.objectContaining({ input: { items: ['second'], count: 1 } }),
+        }),
+      ]);
+      expect(
+        parse.mock.calls.filter(([event]) => (event as AgentEvent).type === 'message.delta'),
+      ).toEqual([]);
+
+      const preview = { text: 'Streaming tool input', name: undefined, truncated: false };
+      state.host['publish'](
+        state.sessionId,
+        {
+          type: 'message.delta',
+          messageId: turn.assistantMessageId,
+          delta: { op: 'tool.input.preview', partId: 'tool', preview },
+        },
+        { trusted: true },
+      );
+      expect(preview.text).toBe('Streaming tool input');
+      const delivered = deltas.at(-1);
+      expect(delivered).toMatchObject({
+        preview: { text: 'Streaming tool input', truncated: false },
+      });
+      expect(delivered).not.toHaveProperty('preview.name');
+      expect(parse).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'message.delta' }));
+
+      const untrusted: AgentEvent = {
+        type: 'message.delta',
+        messageId: turn.assistantMessageId,
+        delta: { op: 'text.append', partId: '', text: 'invalid' },
+      };
+      expect(() => state.host['publish'](state.sessionId, untrusted)).toThrow();
+      state.host['publish'](state.sessionId, { type: 'runtime.recovered' }, { trusted: true });
+      expect(parse).toHaveBeenLastCalledWith({ type: 'runtime.recovered' });
+    } finally {
+      parse.mockRestore();
+      observation.unsubscribe();
       await state.host.close();
     }
   });

@@ -3545,7 +3545,8 @@ export class DurableAgentHost implements AgentProtocol {
       state.background = null;
       state.backgroundRequestId = null;
     }
-    if (state.background && view.assistant) state.background.update(view.assistant);
+    if (state.background && view.assistant)
+      state.background.update(view.assistant, { deferPreview: true });
     // One background reply per Session, even while several answers run.
     if (!this.liveStates(sessionId).some((candidate) => candidate.background))
       this.track(this.startBackgroundReply(state, requestId));
@@ -3749,11 +3750,15 @@ export class DurableAgentHost implements AgentProtocol {
       for (const [index, part] of assistant.parts.entries()) {
         const old = previous.parts[index];
         if (!old)
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.add', index, part },
-          });
+          this.publish(
+            sessionId,
+            {
+              type: 'message.delta',
+              messageId: assistant.id,
+              delta: { op: 'part.add', index, part },
+            },
+            { trusted: true },
+          );
         else if (
           (part.type === 'text' || part.type === 'reasoning') &&
           old.type === part.type &&
@@ -3763,17 +3768,25 @@ export class DurableAgentHost implements AgentProtocol {
         ) {
           const text = part.text.slice(old.text.length);
           if (text)
-            this.publish(sessionId, {
+            this.publish(
+              sessionId,
+              {
+                type: 'message.delta',
+                messageId: assistant.id,
+                delta: { op: 'text.append', partId: part.id, text },
+              },
+              { trusted: true },
+            );
+        } else if (!sameJsonValue(old, part))
+          this.publish(
+            sessionId,
+            {
               type: 'message.delta',
               messageId: assistant.id,
-              delta: { op: 'text.append', partId: part.id, text },
-            });
-        } else if (JSON.stringify(old) !== JSON.stringify(part))
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.replace', part },
-          });
+              delta: { op: 'part.replace', part },
+            },
+            { trusted: true },
+          );
       }
     if (state) {
       // Queue placeholders do not replace the current active assistant presentation.
@@ -3843,10 +3856,23 @@ export class DurableAgentHost implements AgentProtocol {
       state.waiters.delete(waiter);
     }
   }
-  private publish(sessionId: string, event: AgentEvent) {
+  private publish(sessionId: string, event: AgentEvent, options?: { trusted?: boolean }) {
     const listeners = this.listeners.get(sessionId);
     if (!listeners?.size) return;
-    const value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
+    let value: AgentEvent;
+    if (options?.trusted && event.type === 'message.delta') {
+      const { type, messageId, delta } = event;
+      value = {
+        type,
+        messageId,
+        delta:
+          delta.op === 'text.append'
+            ? { op: delta.op, partId: delta.partId, text: delta.text }
+            : cloneJsonValue(delta),
+      };
+    } else {
+      value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
+    }
     for (const listener of listeners)
       try {
         listener(value);
@@ -4261,6 +4287,18 @@ const TOOL_BLUEPRINT_COMPARATORS: Record<
   deferred: (left, right) => left.deferred === right.deferred,
 };
 const TOOL_BLUEPRINT_CHECKS = Object.values(TOOL_BLUEPRINT_COMPARATORS);
+
+/** Detach a validated JSON-shaped value before handing it to listeners. */
+function cloneJsonValue<T>(value: T): T {
+  if (Array.isArray(value)) return Array.from(value, (item) => cloneJsonValue(item ?? null)) as T;
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([key, item]) =>
+        item === undefined ? [] : [[key, cloneJsonValue(item)]],
+      ),
+    ) as T;
+  return value;
+}
 
 /** Structural JSON equality matching JSON.stringify semantics (omitting undefined object keys). */
 function sameJsonValue(left: unknown, right: unknown): boolean {
