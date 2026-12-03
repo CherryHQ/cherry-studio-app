@@ -259,6 +259,10 @@ test('restores a backup from before the Agent field alignment and upgrades its h
       role: row.role as string,
       status: row.status as string,
       data: JSON.parse(row.data as string),
+      parts: restored
+        .prepare('SELECT payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq')
+        .all(row.id)
+        .map(({ payload }) => JSON.parse(payload as string)),
       stats: JSON.parse(row.stats as string),
       modelId: null,
       inferenceSnapshot: null,
@@ -551,8 +555,8 @@ test.each([
     VALUES ('session', 'agent', 'message', 2, 1, 2);
     INSERT INTO agent_session_message
       (id, session_id, parent_id, siblings_group_id, role, data, status, created_at, updated_at)
-    VALUES ('question', 'session', NULL, 0, 'user', '{"parts":[]}', 'success', 1, 1),
-           ('message', 'session', 'question', 7, 'assistant', '{"parts":[]}', 'success', 2, 2);
+    VALUES ('question', 'session', NULL, 0, 'user', '{}', 'success', 1, 1),
+           ('message', 'session', 'question', 7, 'assistant', '{}', 'success', 2, 2);
   `);
   database.exec(sql);
   database.close();
@@ -593,18 +597,75 @@ test.each([
         session_id: 'session',
         parent_id: null,
         siblings_group_id: 0,
-        data: '{"parts":[]}',
+        data: '{}',
       },
       {
         id: 'message',
         session_id: 'session',
         parent_id: 'question',
         siblings_group_id: 7,
-        data: '{"parts":[]}',
+        data: '{}',
       },
     ]);
   } finally {
     exported.close();
+  }
+});
+
+test('upgrades a 0017 backup and copies the split parts and outputs on the next export', async () => {
+  const path = join(workDirectory, 'storage-cutover.db');
+  const oldBundle = {
+    ...currentBundle,
+    journal: { ...currentBundle.journal, entries: currentBundle.journal.entries.slice(0, 18) },
+  };
+  const legacy = createAppDatabase(path, oldBundle);
+  legacy.exec(`
+    INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Agent', 'a0', 1, 1);
+    INSERT INTO agent_session (id, agent_id, active_node_id, last_activity_at, created_at, updated_at)
+      VALUES ('session', 'agent', 'answer', 1, 1, 1);
+  `);
+  const output = { value: 'x'.repeat(40_000), artifacts: [] };
+  const part = {
+    id: 'receipt',
+    type: 'dynamic-tool',
+    toolCallId: 'call',
+    toolName: 'run_js',
+    title: 'Run JS',
+    toolRef: { source: 'builtin', capabilityId: 'run_js' },
+    state: 'output-available',
+    output,
+  };
+  legacy
+    .prepare(`
+    INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
+    VALUES ('answer', 'session', 'assistant', ?, 'success', 1, 1)
+  `)
+    .run(JSON.stringify({ parts: [part] }));
+  legacy.close();
+
+  const file = new File(path);
+  await normalizeBackupDatabase(file, await captureVersion(oldBundle));
+  await prepareRestoredDatabase(file, []);
+  const version = await captureVersion(currentBundle);
+  await normalizeBackupDatabase(file, version, 'export');
+  await validateBackupDatabase(file, version);
+  await normalizeBackupDatabase(file, version);
+
+  const restored = new DatabaseSync(path);
+  try {
+    const saved = restored.prepare('SELECT id, payload FROM agent_session_message_part').get()!;
+    expect(JSON.parse(saved.payload as string)).toMatchObject({
+      id: part.id,
+      output: {
+        $deferredToolResult: { sessionId: 'session', messageId: 'answer', partId: saved.id },
+      },
+    });
+    expect(restored.prepare('SELECT part_id, output FROM agent_session_tool_output').all()).toEqual(
+      [{ part_id: saved.id, output: JSON.stringify(output) }],
+    );
+    expect(restored.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {
+    restored.close();
   }
 });
 

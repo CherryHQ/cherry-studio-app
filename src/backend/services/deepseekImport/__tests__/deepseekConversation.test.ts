@@ -67,7 +67,7 @@ test('retains sibling answers and the selected older branch with remapped identi
   expect(other.parentId).toBe(question.id);
   expect(selected.turnId).toBe(question.turnId);
   expect(other.turnId).toBe(question.turnId);
-  expect(selected.data.parts).toEqual(
+  expect(selected.parts).toEqual(
     expect.arrayContaining([expect.objectContaining({ type: 'reasoning', text: 'Reasoning' })]),
   );
   expect(selected.searchableText).toBe('Selected answer');
@@ -191,7 +191,7 @@ test('retains stopped answer text while excluding failure templates from model-v
     searchableText: 'Selected answer',
   });
   expect(result.messages[2]).toMatchObject({ status: 'error', searchableText: '' });
-  expect(result.messages[2].data.parts).toEqual([
+  expect(result.messages[2].parts).toEqual([
     expect.objectContaining({
       type: 'data-error',
       data: expect.objectContaining({
@@ -251,7 +251,7 @@ test.each([
     });
     const result = convert(source, new Map([[deepseekFileKey(value.id, file), entry]]));
     expect(result.missingAttachments).toBe(1);
-    expect(result.messages[0].data.parts).toEqual([
+    expect(result.messages[0].parts).toEqual([
       expect.objectContaining({ type: 'file', fileEntryId: entry.id, filename, mediaType }),
       expect.objectContaining({ type: 'text', text: '📎 notes.pdf' }),
     ]);

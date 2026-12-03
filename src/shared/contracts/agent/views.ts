@@ -274,6 +274,56 @@ export const AgentToolResultSchema = z.strictObject({
   ),
 });
 
+export const DeferredToolResultRefSchema = z.strictObject({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  toolCallId: z.string(),
+  partId: z.string().min(1),
+  byteLength: z.number().int().nonnegative(),
+  excerpt: z.string().max(512).optional(),
+});
+export type DeferredToolResultRef = z.infer<typeof DeferredToolResultRefSchema>;
+
+const summaryText = z.string().max(512).optional();
+const summaryNumber = z.number().optional();
+export const DeferredToolOutputSummarySchema = z.strictObject({
+  isError: z.boolean().optional(),
+  status: summaryText,
+  exitCode: summaryNumber,
+  state: summaryText,
+  error: summaryText,
+  filename: summaryText,
+  lineCount: summaryNumber,
+  startLine: summaryNumber,
+  totalLines: summaryNumber,
+  characterCount: summaryNumber,
+  offset: summaryNumber,
+  totalCharacters: summaryNumber,
+  code: summaryText,
+  replacements: summaryNumber,
+  size: summaryNumber,
+  name: summaryText,
+});
+export type DeferredToolOutputSummary = z.infer<typeof DeferredToolOutputSummarySchema>;
+
+export const DeferredToolOutputSchema = z.strictObject({
+  $deferredToolResult: DeferredToolResultRefSchema,
+  artifacts: AgentToolResultSchema.shape.artifacts,
+  mcpSource: McpResultSourceSchema.optional(),
+  mcpApp: McpAppReferenceSchema.optional(),
+  summary: DeferredToolOutputSummarySchema.optional(),
+});
+export type DeferredToolOutput = z.infer<typeof DeferredToolOutputSchema>;
+
+export function isDeferredToolOutput(value: unknown): value is DeferredToolOutput {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    '$deferredToolResult' in value &&
+    DeferredToolOutputSchema.safeParse(value).success
+  );
+}
+
 const TERMINAL_TOOL_STATES = new Set(['output-available', 'denied', 'error', 'interrupted']);
 
 const DeniedToolResultSchema = z.strictObject({
@@ -351,6 +401,11 @@ const AgentToolMessagePartSchema = z
           : part.state === 'interrupted'
             ? InterruptedToolResultSchema
             : AgentToolResultSchema;
+    if (
+      (part.state === 'output-available' || part.state === 'error') &&
+      isDeferredToolOutput(part.output)
+    )
+      return;
     if (!outputSchema.safeParse(part.output).success) {
       context.addIssue({
         code: 'custom',

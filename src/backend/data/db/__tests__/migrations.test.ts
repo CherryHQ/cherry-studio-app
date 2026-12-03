@@ -220,7 +220,7 @@ describe('bundled SQLite migrations', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       const index = readMigrationJournal().entries.findIndex(
         ({ tag }) => tag === '0010_fearless_jubilee',
       );
@@ -410,7 +410,7 @@ describe('bundled SQLite migrations', () => {
   test('adds the runtime revision and drops interim replay without rewriting transcript data', () => {
     const database = new DatabaseSync(':memory:');
     try {
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       for (const sql of files.slice(0, 4)) database.exec(sql);
       database.exec(`
         INSERT INTO agent (id, name, order_key, created_at, updated_at)
@@ -528,7 +528,7 @@ describe('bundled SQLite migrations', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       const alignmentIndex = readMigrationJournal().entries.findIndex(
         ({ tag }) => tag === '0003_align_agent_fields',
       );
@@ -858,6 +858,8 @@ describe('bundled SQLite migrations', () => {
         'agent_global_skill',
         'agent_session',
         'agent_session_message',
+        'agent_session_message_part',
+        'agent_session_tool_output',
         'agent_skill',
         'agent_tool_binding',
         'ai_usage_record',

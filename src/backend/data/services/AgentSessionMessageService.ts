@@ -4,14 +4,14 @@ import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import {
-  agentSessionMessageResourceCandidate,
-  agentSessionMessageResourceIndex,
+  agentSessionMessagePartTable,
   agentSessionMessageTable,
   type AgentSessionRow,
 } from '@/backend/data/db/schemas';
 import {
   type AgentMessageSibling,
   type AgentMessageView,
+  AgentMessagePartSchema,
   AgentToolResultSchema,
 } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
@@ -50,8 +50,13 @@ import {
   messageTreeDepthsSql,
 } from './utils/agentMessageTree';
 import {
+  attachAgentSessionMessagePartsAsync,
+  FULL_MESSAGE_PARTS,
+  validMessagePartPayload,
+} from './utils/agentSessionMessageParts';
+import {
   agentMessageViewSqlColumns,
-  type AgentMessageViewRow,
+  type StoredAgentMessageViewRow,
   type AgentMessageViewSqlRow,
   fromAgentMessageViewSqlRow,
   toAgentSessionView,
@@ -84,6 +89,8 @@ function sqlList(values: readonly string[]): SQL {
     sql`, `,
   );
 }
+
+const DISPLAY_MESSAGE_PARTS = { deferToolOutputs: false, omitReasoningText: true };
 
 function toSessionRow(row: TranscriptSqlRow): AgentSessionRow {
   return {
@@ -134,7 +141,23 @@ export class AgentSessionMessageService {
         )
         .limit(1);
       if (!message) throw DataApiErrorFactory.notFound('AgentSessionMessage', messageId);
-      const text = messageTranslationText(message.data.parts);
+      const storedParts = await tx
+        .select({ payload: agentSessionMessagePartTable.payload })
+        .from(agentSessionMessagePartTable)
+        .where(
+          and(
+            eq(agentSessionMessagePartTable.sessionId, sessionId),
+            eq(agentSessionMessagePartTable.messageId, messageId),
+            sql`${agentSessionMessagePartTable.type} IN ('text', 'data-code') AND json_valid(${agentSessionMessagePartTable.payload})`,
+          ),
+        )
+        .orderBy(agentSessionMessagePartTable.seq)
+        .all();
+      const parts = storedParts.flatMap(({ payload }) => {
+        const part = AgentMessagePartSchema.safeParse(payload);
+        return part.success ? [part.data] : [];
+      });
+      const text = messageTranslationText(parts);
       if (
         message.role !== 'assistant' ||
         message.status !== 'success' ||
@@ -155,7 +178,10 @@ export class AgentSessionMessageService {
       };
       await tx
         .update(agentSessionMessageTable)
-        .set({ data: { ...message.data, translations } })
+        .set({
+          data: { ...message.data, translations },
+          updatedAt: sql`${agentSessionMessageTable.updatedAt}`,
+        })
         .where(eq(agentSessionMessageTable.id, messageId));
       return translations;
     });
@@ -194,7 +220,14 @@ export class AgentSessionMessageService {
       return {
         items: await this.withSiblings(
           sessionId,
-          toReadableAgentMessageViews(rows.map(fromAgentMessageViewSqlRow)),
+          toReadableAgentMessageViews(
+            await attachAgentSessionMessagePartsAsync(
+              sqlite,
+              rows.map(fromAgentMessageViewSqlRow),
+              DISPLAY_MESSAGE_PARTS,
+              signal,
+            ),
+          ),
           signal,
         ),
       };
@@ -230,7 +263,18 @@ export class AgentSessionMessageService {
     const head = pageRows[0];
     const tail = pageRows.at(-1);
     return {
-      items: await this.withSiblings(sessionId, toReadableAgentMessageViews(pageRows), signal),
+      items: await this.withSiblings(
+        sessionId,
+        toReadableAgentMessageViews(
+          await attachAgentSessionMessagePartsAsync(
+            sqlite,
+            pageRows,
+            DISPLAY_MESSAGE_PARTS,
+            signal,
+          ),
+        ),
+        signal,
+      ),
       ...(tail && (isNewer ? cursor : rows.length > limit)
         ? { nextCursor: encodeCursor(tail.createdAt, tail.id) }
         : {}),
@@ -240,7 +284,7 @@ export class AgentSessionMessageService {
     };
   }
 
-  /** One SELECT holds SQLite's read snapshot for both selection and session metadata. */
+  /** Read selection membership and session metadata together, then load complete parts. */
   async readSelection(
     sessionId: string,
     ids: string[],
@@ -267,7 +311,7 @@ export class AgentSessionMessageService {
     };
   }
 
-  /** The selected path and its metadata come from one read, without the sharing selection limit. */
+  /** Read the selected path without the sharing selection limit. */
   async readTranscript(sessionId: string, signal?: AbortSignal): Promise<AgentTranscriptSelection> {
     const rows = await this.readTranscriptRows(sessionId, this.onSelectedPath(sessionId), signal);
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
@@ -282,9 +326,6 @@ export class AgentSessionMessageService {
 
   /** Read the selected path and all its resources in one SQLite snapshot. */
   async readResources(sessionId: string, signal?: AbortSignal): Promise<AgentSessionResources> {
-    const selectedLeafWithCandidates = sql`CASE
-      WHEN EXISTS (SELECT 1 FROM resource_candidates) THEN ${activeNodeIdSql(sessionId)}
-    END`;
     const rows = await readSqliteRows<{
       messageId: string | null;
       toolCallId: string | null;
@@ -294,16 +335,14 @@ export class AgentSessionMessageService {
     }>(
       this.sqlite,
       sql`
-        WITH resource_candidates AS MATERIALIZED (
-          SELECT id FROM agent_session_message INDEXED BY ${sql.identifier(agentSessionMessageResourceIndex)}
-          WHERE session_id = ${sessionId} AND ${agentSessionMessageResourceCandidate}
-        ), assistant_parts AS MATERIALIZED (
-          SELECT message.id AS message_id, path.distance, CAST(part.key AS INTEGER) AS part_index,
-            CASE WHEN part.type = 'object' THEN part.value ELSE '{}' END AS body
-          FROM (${messagePathRowsSql(sessionId, selectedLeafWithCandidates)}) AS path
-          JOIN resource_candidates AS candidate ON candidate.id = path.id
-          JOIN agent_session_message AS message ON message.id = candidate.id
-          CROSS JOIN json_each(CASE WHEN json_valid(message.data) THEN message.data ELSE '{}' END, '$.parts') AS part
+        WITH assistant_parts AS MATERIALIZED (
+          SELECT message.id AS message_id, path.distance, part.seq AS part_index,
+            ${validMessagePartPayload} AS body
+          FROM agent_session_message_part AS part INDEXED BY agent_session_message_part_session_type_msg_idx
+          JOIN (${messagePathRowsSql(sessionId)}) AS path ON path.id = part.message_id
+          JOIN agent_session_message AS message ON message.id = part.message_id
+          WHERE part.session_id = ${sessionId} AND message.session_id = ${sessionId} AND message.role = 'assistant'
+            AND part.type IN ('file', 'dynamic-tool', 'tool-desktop_dispatch_task')
         )
         SELECT resource.message_id AS "messageId",
           resource.tool_call_id AS "toolCallId",
@@ -375,16 +414,16 @@ export class AgentSessionMessageService {
         FROM agent_session AS session
         LEFT JOIN (
           SELECT message.id, path.distance, (
-            SELECT substr(ltrim(json_extract(part.value, '$.text'), ${' \t\r\n'}), 1,
+            SELECT substr(ltrim(json_extract(${validMessagePartPayload}, '$.text'), ${' \t\r\n'}), 1,
               ${CONVERSATION_TURN_PREVIEW_LENGTH + 1})
-            FROM json_each(CASE WHEN json_valid(message.data) THEN message.data ELSE '{}' END, '$.parts') AS part
-            WHERE CASE WHEN part.type = 'object' THEN json_extract(part.value, '$.type') END = 'text'
-              AND CASE WHEN part.type = 'object' THEN json_type(part.value, '$.text') END = 'text'
-              AND CASE WHEN part.type = 'object' THEN trim(json_extract(part.value, '$.text'), ${' \t\r\n'}) END <> ''
-            ORDER BY part.key LIMIT 1
+            FROM agent_session_message_part AS part INDEXED BY agent_session_message_part_session_type_msg_idx
+            WHERE part.session_id = ${sessionId} AND part.message_id = message.id AND part.type = 'text'
+              AND json_type(${validMessagePartPayload}, '$.text') = 'text'
+              AND trim(json_extract(${validMessagePartPayload}, '$.text'), ${' \t\r\n'}) <> ''
+            ORDER BY part.seq LIMIT 1
           ) AS preview
           FROM (${messagePathRowsSql(sessionId)}) AS path
-          JOIN agent_session_message AS message ON message.id = path.id AND message.role = 'user'
+          CROSS JOIN agent_session_message AS message ON message.id = path.id AND message.role = 'user'
         ) AS turn ON 1 = 1
         WHERE session.id = ${sessionId}
         ORDER BY turn.distance
@@ -432,13 +471,19 @@ export class AgentSessionMessageService {
       `,
       signal,
     );
+    const messages = await attachAgentSessionMessagePartsAsync(
+      sqlite,
+      rows.flatMap((row) =>
+        row.id === null ? [] : [fromAgentMessageViewSqlRow(row as AgentMessageViewSqlRow)],
+      ),
+      FULL_MESSAGE_PARTS,
+      signal,
+    );
+    const byId = new Map(messages.map((message) => [message.id, message]));
     return rows.map((row) => ({
       session: toSessionRow(row),
       assistantName: row.assistantName,
-      message:
-        row.id === null
-          ? null
-          : fromAgentMessageViewSqlRow(row as unknown as AgentMessageViewSqlRow),
+      message: row.id === null ? null : (byId.get(row.id) ?? null),
     }));
   }
 
@@ -499,7 +544,13 @@ export class AgentSessionMessageService {
     const head = rows[0];
     const tail = rows[rows.length - 1];
     return {
-      items: await this.withSiblings(sessionId, toReadableAgentMessageViews(rows), signal),
+      items: await this.withSiblings(
+        sessionId,
+        toReadableAgentMessageViews(
+          await attachAgentSessionMessagePartsAsync(sqlite, rows, DISPLAY_MESSAGE_PARTS, signal),
+        ),
+        signal,
+      ),
       ...(older.length > olderCount ? { nextCursor: encodeCursor(tail.createdAt, tail.id) } : {}),
       ...(newer.length > newerCount
         ? { previousCursor: encodeCursor(head.createdAt, head.id) }
@@ -514,7 +565,7 @@ export class AgentSessionMessageService {
     cursor: { key: number; id: string } | null,
     settledOnly = false,
     signal?: AbortSignal,
-  ): Promise<AgentMessageViewRow[]> {
+  ): Promise<StoredAgentMessageViewRow[]> {
     if (direction === 'desc') {
       const older = await this.readOlderRows(
         sessionId,
@@ -563,7 +614,7 @@ export class AgentSessionMessageService {
     cursorId: string | null,
     settledOnly: boolean,
     signal?: AbortSignal,
-  ): Promise<AgentMessageViewRow[] | null> {
+  ): Promise<StoredAgentMessageViewRow[] | null> {
     const settledFilter = this.settledTurnFilterSql(settledOnly);
     const eligible = settledFilter
       ? sql`(message.session_id = ${sessionId} AND (${settledFilter}))`

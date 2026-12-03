@@ -78,7 +78,7 @@ beforeEach(() => {
     INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, active_node_id)
     VALUES ('${sourceId}', 'agent', 'Source', 1, 1, 1, 'message');
     INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
-    VALUES ('message', '${sourceId}', 'user', '{"parts":[]}', 'success', 1, 1);
+    VALUES ('message', '${sourceId}', 'user', '{}', 'success', 1, 1);
     INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, forked_from_session_id, fork_boundary_message_id)
     VALUES ('${forkId}', 'agent', 'Fork', 1, 1, 1, '${sourceId}', 'boundary');
     INSERT INTO library_file (id, name, name_key, current_entry_id, created_at, updated_at)

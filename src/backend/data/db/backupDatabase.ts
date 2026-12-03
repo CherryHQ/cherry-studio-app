@@ -322,6 +322,9 @@ export async function normalizeBackupDatabase(
     await withBackupDatabase(file, async (source) => {
       if (purpose === 'restore') await validateMigrationJournal(source, version);
       await withBackupDatabase(new File(directory, 'cherry.db'), async (db) => {
+        // Match the source schema here, including part/output tables in 0018+.
+        // Older backups still hold inline parts. Their restore applies the remaining migrations
+        // after these records have been copied into the matching historical schema.
         await applyMigrations(db, version.migrations.length);
         await copyBackupRows(db, file);
         // Search row IDs and FTS tables are derived state, not portable records.

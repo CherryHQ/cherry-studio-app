@@ -121,6 +121,16 @@ test('creates one new DeepSeek agent and assigns every conversation while preser
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
     count: 4,
   });
+  expect(sqlite.prepare('SELECT DISTINCT data FROM agent_session_message').all()).toEqual([
+    { data: '{}' },
+  ]);
+  expect(
+    sqlite
+      .prepare(`SELECT count(*) AS count FROM agent_session_message_part AS part
+    JOIN agent_session_message AS message ON message.id = part.message_id
+    WHERE part.session_id = message.session_id AND part.type = 'text' AND part.seq = 0`)
+      .get(),
+  ).toEqual({ count: 4 });
   expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   const second = await importer.importFromUrl(url, {
     signal: new AbortController().signal,
@@ -258,10 +268,11 @@ test.each(['scan', 'photo.txt', 'photo.PNG'])(
       { uri: path, name: filename, mediaType: 'image/png' },
       expect.anything(),
     );
-    const row = sqlite
-      .prepare(`SELECT data FROM agent_session_message WHERE data LIKE '%fileEntryId%'`)
-      .get() as { data: string };
-    expect(JSON.parse(row.data).parts).toEqual([
+    const parts = sqlite
+      .prepare("SELECT payload FROM agent_session_message_part WHERE type = 'file'")
+      .all()
+      .map(({ payload }) => JSON.parse(payload as string));
+    expect(parts).toEqual([
       expect.objectContaining({
         type: 'file',
         fileEntryId: entry.id,
