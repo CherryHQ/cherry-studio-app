@@ -451,17 +451,19 @@ async function listAiUsageRecords(
   if (cursor) conditions.push(cursorWhere(sortExpression, query.sortOrder, cursor));
   const where = and(...conditions) ?? sql`1 = 1`;
   const orderExpression = query.sortOrder === 'asc' ? asc(sortExpression) : desc(sortExpression);
-  const rows = await readSqliteRows(
-    sqlite,
-    sql`SELECT ${usageRecordSelection} FROM ${aiUsageRecordTable} WHERE ${where}
-      ORDER BY ${sortExpression} IS NULL, ${orderExpression},
-        ${desc(aiUsageRecordTable.createdAt)}, ${asc(aiUsageRecordTable.id)}
-      LIMIT ${query.limit + 1}`,
-  );
-  const [countRow] = await readSqliteRows<{ count: number }>(
-    sqlite,
-    sql`SELECT count(*) AS count FROM ${aiUsageRecordTable} WHERE ${filterWhere}`,
-  );
+  const [rows, [countRow]] = await Promise.all([
+    readSqliteRows(
+      sqlite,
+      sql`SELECT ${usageRecordSelection} FROM ${aiUsageRecordTable} WHERE ${where}
+        ORDER BY ${sortExpression} IS NULL, ${orderExpression},
+          ${desc(aiUsageRecordTable.createdAt)}, ${asc(aiUsageRecordTable.id)}
+        LIMIT ${query.limit + 1}`,
+    ),
+    readSqliteRows<{ count: number }>(
+      sqlite,
+      sql`SELECT count(*) AS count FROM ${aiUsageRecordTable} WHERE ${filterWhere}`,
+    ),
+  ]);
   const pageRows = rows.slice(0, query.limit).map(decodeUsageRecordRow);
   const tail = pageRows.at(-1);
   return {
@@ -723,17 +725,19 @@ async function getAiUsageRecordStats(
   const where = and(...rangeConditions(query));
   const groups = groupIdentityColumns(query.groupBy);
   const metrics = metricsSelect(query.currency);
-  const rows = await readSqliteRows<GroupIdentityRow & MetricsRow>(
-    sqlite,
-    sql`SELECT ${sqliteSelection({ ...groupIdentitySelect(query.groupBy), ...metrics })}
-      FROM ${aiUsageRecordTable} WHERE ${where}
-      ${groups.length ? sql`GROUP BY ${sql.join(groups, sql`, `)}` : sql.empty()}
-      ORDER BY ${desc(aggregateOrder(query.metric, query.currency))} LIMIT ${query.limit}`,
-  );
-  const [totalRow] = await readSqliteRows<MetricsRow>(
-    sqlite,
-    sql`SELECT ${sqliteSelection(metrics)} FROM ${aiUsageRecordTable} WHERE ${where}`,
-  );
+  const [rows, [totalRow]] = await Promise.all([
+    readSqliteRows<GroupIdentityRow & MetricsRow>(
+      sqlite,
+      sql`SELECT ${sqliteSelection({ ...groupIdentitySelect(query.groupBy), ...metrics })}
+        FROM ${aiUsageRecordTable} WHERE ${where}
+        ${groups.length ? sql`GROUP BY ${sql.join(groups, sql`, `)}` : sql.empty()}
+        ORDER BY ${desc(aggregateOrder(query.metric, query.currency))} LIMIT ${query.limit}`,
+    ),
+    readSqliteRows<MetricsRow>(
+      sqlite,
+      sql`SELECT ${sqliteSelection(metrics)} FROM ${aiUsageRecordTable} WHERE ${where}`,
+    ),
+  ]);
   const buckets: AiUsageRecordStatsBucket[] = rows.map((row) => ({
     ...toStatsGroupIdentity(row, query.groupBy),
     ...toMetrics(row, query.currency),
@@ -843,24 +847,26 @@ async function getAiUsageRecordTimeline(
     estimatedRequestCount: sql<number>`coalesce(sum(CASE WHEN ${aiUsageRecordTable.recordKind} = 'legacy-aggregate' THEN ${aiUsageRecordTable.requestCount} ELSE 0 END), 0)`,
     unpricedRequestCount: sql<number>`coalesce(sum(CASE WHEN ${aiUsageRecordTable.cost} IS NULL THEN ${aiUsageRecordTable.requestCount} ELSE 0 END), 0)`,
   };
-  const dailyTotals = await readSqliteRows<MetricsRow & { date: string }>(
-    sqlite,
-    sql`SELECT ${sqliteSelection({ date: dayBucket, ...timelineMetrics })}
-      FROM ${aiUsageRecordTable} WHERE ${where}
-      GROUP BY ${dayBucket} ORDER BY ${asc(dayBucket)}`,
-  );
-  const dailyCostRows = await readSqliteRows<{
-    date: string;
-    currency: Currency | null;
-    total: number;
-  }>(
-    sqlite,
-    sql`SELECT ${dayBucket} AS date, ${aiUsageRecordTable.costCurrency} AS currency,
-        coalesce(sum(${aiUsageRecordTable.cost}), 0) AS total
-      FROM ${aiUsageRecordTable} WHERE ${and(where, isNotNull(aiUsageRecordTable.costCurrency))}
-      GROUP BY ${dayBucket}, ${aiUsageRecordTable.costCurrency}
-      ORDER BY ${asc(dayBucket)}, ${asc(aiUsageRecordTable.costCurrency)}`,
-  );
+  const [dailyTotals, dailyCostRows] = await Promise.all([
+    readSqliteRows<MetricsRow & { date: string }>(
+      sqlite,
+      sql`SELECT ${sqliteSelection({ date: dayBucket, ...timelineMetrics })}
+        FROM ${aiUsageRecordTable} WHERE ${where}
+        GROUP BY ${dayBucket} ORDER BY ${asc(dayBucket)}`,
+    ),
+    readSqliteRows<{
+      date: string;
+      currency: Currency | null;
+      total: number;
+    }>(
+      sqlite,
+      sql`SELECT ${dayBucket} AS date, ${aiUsageRecordTable.costCurrency} AS currency,
+          coalesce(sum(${aiUsageRecordTable.cost}), 0) AS total
+        FROM ${aiUsageRecordTable} WHERE ${and(where, isNotNull(aiUsageRecordTable.costCurrency))}
+        GROUP BY ${dayBucket}, ${aiUsageRecordTable.costCurrency}
+        ORDER BY ${asc(dayBucket)}, ${asc(aiUsageRecordTable.costCurrency)}`,
+    ),
+  ]);
   const dailyCosts = dailyCostRows.flatMap((row) =>
     row.currency === null ? [] : [{ date: row.date, currency: row.currency, total: row.total }],
   );
@@ -1032,44 +1038,50 @@ async function getAiUsageRecordAnalytics(
     providerReportedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'provider' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
     computedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'computed' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
   });
-  const [summary] = await readSqliteRows<
-    AiUsageRecordAnalyticsResponse['composition'] &
-      Pick<
-        AiUsageRecordAnalyticsResponse,
-        'firstRecordAt' | 'providerReportedRequestCount' | 'computedRequestCount'
-      >
-  >(sqlite, sql`SELECT ${selection} FROM ${aiUsageRecordTable} WHERE ${where}`);
+  const [[summary], stats] = await Promise.all([
+    readSqliteRows<
+      AiUsageRecordAnalyticsResponse['composition'] &
+        Pick<
+          AiUsageRecordAnalyticsResponse,
+          'firstRecordAt' | 'providerReportedRequestCount' | 'computedRequestCount'
+        >
+    >(sqlite, sql`SELECT ${selection} FROM ${aiUsageRecordTable} WHERE ${where}`),
+    getAiUsageRecordStats(sqlite, query),
+  ]);
   const { firstRecordAt, providerReportedRequestCount, computedRequestCount, ...composition } =
     summary;
   const days =
     (query.to - (query.from === 0 ? (firstRecordAt ?? query.to) : query.from)) / 86_400_000;
   const granularity = days <= 62 ? 'day' : days <= 3650 ? 'month' : 'year';
-  const stats = await getAiUsageRecordStats(sqlite, query);
-  const timeline = await getAiUsageRecordTimeline(sqlite, query, granularity, stats);
-  const performance = query.includePerformance
-    ? {
-        timeFirstTokenMs: await getPerformanceSummary(
-          sqlite,
-          where,
-          aiUsageRecordTable.timeFirstTokenMs,
-        ),
-        timeCompletionMs: await getPerformanceSummary(
-          sqlite,
-          where,
-          aiUsageRecordTable.timeCompletionMs,
-        ),
-        timeThinkingMs: await getPerformanceSummary(
-          sqlite,
-          where,
-          aiUsageRecordTable.timeThinkingMs,
-        ),
-        tokensPerSecond: await getPerformanceSummary(
-          sqlite,
-          and(where, eq(aiUsageRecordTable.modality, 'language')),
-          tokensPerSecondValue(),
-        ),
-      }
-    : undefined;
+  let timeline: AiUsageRecordTimelineResponse;
+  let performance: AiUsageRecordAnalyticsResponse['performance'];
+  let performanceByModel: AiUsageRecordAnalyticsResponse['performanceByModel'];
+  if (query.includePerformance) {
+    const [
+      timelineResult,
+      timeFirstTokenMs,
+      timeCompletionMs,
+      timeThinkingMs,
+      tokensPerSecond,
+      modelPerformance,
+    ] = await Promise.all([
+      getAiUsageRecordTimeline(sqlite, query, granularity, stats),
+      getPerformanceSummary(sqlite, where, aiUsageRecordTable.timeFirstTokenMs),
+      getPerformanceSummary(sqlite, where, aiUsageRecordTable.timeCompletionMs),
+      getPerformanceSummary(sqlite, where, aiUsageRecordTable.timeThinkingMs),
+      getPerformanceSummary(
+        sqlite,
+        and(where, eq(aiUsageRecordTable.modality, 'language')),
+        tokensPerSecondValue(),
+      ),
+      getModelPerformance(sqlite, where, query.limit),
+    ]);
+    timeline = timelineResult;
+    performance = { timeFirstTokenMs, timeCompletionMs, timeThinkingMs, tokensPerSecond };
+    performanceByModel = modelPerformance;
+  } else {
+    timeline = await getAiUsageRecordTimeline(sqlite, query, granularity, stats);
+  }
   return {
     stats,
     timeline,
@@ -1077,9 +1089,7 @@ async function getAiUsageRecordAnalytics(
     firstRecordAt,
     composition,
     performance,
-    performanceByModel: query.includePerformance
-      ? await getModelPerformance(sqlite, where, query.limit)
-      : undefined,
+    performanceByModel,
     providerReportedRequestCount,
     computedRequestCount,
   };
