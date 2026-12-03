@@ -1453,6 +1453,7 @@ export class DurableAgentHost implements AgentProtocol {
             referencedFileEntryIds: [...plan.resources.inputFiles.keys()],
             hasHistoryBeforeActiveTurn: plan.hasMessages,
             parentMessageId: reserved.userMessage.parentId ?? null,
+            userCreatedAt: reserved.userMessage.createdAt,
             ...(targets.length > 1 ? { readOnlyTools: true } : {}),
           },
         });

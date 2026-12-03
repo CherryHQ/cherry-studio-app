@@ -28,6 +28,8 @@ export const DurableTurnMetadataSchema = z.object({
   readOnlyTools: z.boolean().optional(),
   /** The question's parent in the message tree, so live rows can be placed on a branch. */
   parentMessageId: z.string().nullable().optional(),
+  /** The question's original creation time, preserved when retrying or adding sibling answers. */
+  userCreatedAt: z.string().optional(),
 });
 
 /** The desktop-aligned message timing: wall clock, tool execution, and approval waits. */
@@ -86,6 +88,7 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
     };
     const user = AgentMessageViewSchema.parse({
       ...common,
+      ...(metadata.userCreatedAt ? { createdAt: metadata.userCreatedAt } : {}),
       ...(metadata.parentMessageId !== undefined ? { parentId: metadata.parentMessageId } : {}),
       id: turn.userMessageId,
       role: 'user',
