@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
 
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
@@ -30,7 +30,7 @@ type RegisterEndReachedHandler = (handler?: () => void) => void;
  */
 export function SidebarBody({ dockHeight }: { dockHeight: number }) {
   const insets = useSafeAreaInsets();
-  const shell = useOptionalNavigationShell();
+  const layout = useOptionalNavigationShellLayout();
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const { theme } = useUniwind();
   const backgroundColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
@@ -41,7 +41,7 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
     endReachedHandlerRef.current = handler;
   }, []);
   const handleEndReached = useCallback(() => endReachedHandlerRef.current?.(), []);
-  const footerHiddenInWide = shell?.shellMode === 'wide-rail' && !isSelecting;
+  const footerHiddenInWide = layout?.shellMode === 'wide-rail' && !isSelecting;
   const bodyBottomPadding = footerHiddenInWide
     ? insets.bottom + 12
     : dockBottomPadding + dockHeight + appSidebar.headerGapY;

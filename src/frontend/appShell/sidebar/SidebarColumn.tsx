@@ -1,4 +1,3 @@
-import { usePathname } from 'expo-router';
 import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,9 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCanDockSidebar, useWindowFoldRegion } from '@/frontend/appShell/layout';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import {
-  getNavHref,
-  resolveCompactLeadingAction,
-  useOptionalNavigationShell,
+  useOptionalNavigationShellLayout,
   useReportMiddleColumnWidth,
   WIDE_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell/state';
@@ -64,25 +61,17 @@ export function useSidebarColumn() {
   if (!state) throw new Error('useSidebarColumn requires SidebarColumnProvider');
   const canDock = useCanDockSidebar();
   const { isChatFocused } = useChatSource();
-  const pathname = usePathname();
-  const shell = useOptionalNavigationShell();
+  const layout = useOptionalNavigationShellLayout();
   const fold = useWindowFoldRegion();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const railOffset = shell?.shellMode === 'wide-rail' ? WIDE_RAIL_WIDTH : 0;
-  const isOnSettings = pathname === '/settings' || pathname.startsWith('/settings/');
-  const canOpenCompactDrawer = shell
-    ? (shell.activeDestination === 'chat' && shell.isAtRoot) ||
-      (shell.isAtRoot &&
-        resolveCompactLeadingAction(
-          shell.activeDestination ? getNavHref(shell.activeDestination) : '',
-          shell.pinnedTabs,
-        ) === 'drawer')
-    : isChatFocused;
+  const railOffset = layout?.shellMode === 'wide-rail' ? WIDE_RAIL_WIDTH : 0;
+  const isOnSettings = layout?.isSettingsRoute ?? false;
+  const canOpenCompactDrawer = layout ? layout.isDrawerOverlayEligible : isChatFocused;
   const adjustedFold =
     fold && railOffset > 0 ? { ...fold, x: Math.max(0, fold.x - railOffset) } : fold;
   const column = resolveSidebarColumn({
-    canOpenCompactDrawer: canOpenCompactDrawer || isOnSettings || pathname === '/search',
+    canOpenCompactDrawer,
     content: state.content,
     fold: adjustedFold,
     insetLeft: insets.left,

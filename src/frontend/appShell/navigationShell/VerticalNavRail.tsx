@@ -1,7 +1,7 @@
 import { Surface } from '@cherrystudio/ui/components';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -41,10 +41,24 @@ export function VerticalNavRail() {
     [dragState, pinnedTabs],
   );
 
-  const animatedCapsuleStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(isVerticalRailVisible ? 1 : 0, navChromeTimingConfig),
-    transform: [{ translateX: withTiming(isVerticalRailVisible ? 0 : 20, navChromeTimingConfig) }],
-  }));
+  const railVisibility = useSharedValue(isVerticalRailVisible ? 1 : 0);
+  const didMountVisibilityRef = useRef(false);
+
+  useEffect(() => {
+    if (!didMountVisibilityRef.current) {
+      didMountVisibilityRef.current = true;
+      return;
+    }
+    railVisibility.set(withTiming(isVerticalRailVisible ? 1 : 0, navChromeTimingConfig));
+  }, [isVerticalRailVisible, railVisibility]);
+
+  const animatedCapsuleStyle = useAnimatedStyle(() => {
+    const progress = railVisibility.get();
+    return {
+      opacity: progress,
+      transform: [{ translateX: (1 - progress) * 20 }],
+    };
+  });
 
   const measureCapsuleBounds = useMeasureNavBounds(
     capsuleRef,
@@ -95,7 +109,7 @@ export function VerticalNavRail() {
           animatedCapsuleStyle,
         ]}
       >
-        <Surface shape="pill">
+        <Surface interactive shape="pill" tone="chrome">
           <View
             ref={capsuleRef}
             className="items-center gap-1 p-1"
