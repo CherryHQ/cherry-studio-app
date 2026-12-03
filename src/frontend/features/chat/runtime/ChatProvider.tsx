@@ -31,6 +31,7 @@ import {
   type AgentMessageView,
   AgentProtocolError,
   type AgentQueuedInput,
+  type AgentSessionSnapshot,
   type AgentEditUserMessageInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
@@ -76,6 +77,57 @@ const EMPTY_AGENT_SESSION_STATE: AgentSessionChatState = Object.freeze({
   status: 'idle',
 });
 
+const SNAPSHOT_FRESHNESS_MARGIN_MS = 5_000;
+
+function isIdleObservationSnapshot(snapshot: AgentSessionSnapshot): boolean {
+  return (
+    snapshot.activeTurn === null &&
+    snapshot.queuedInputs.length === 0 &&
+    snapshot.activeUserMessage === null &&
+    snapshot.streamingMessage === null &&
+    !(snapshot.additionalMessages && snapshot.additionalMessages.length > 0)
+  );
+}
+
+/**
+ * Skip redundant refetches when opening an idle conversation whose persisted transcript queries
+ * were just fetched after the Session's last mutation.
+ */
+function shouldInvalidateTranscriptQueryForSnapshot(
+  query: {
+    queryKey: readonly unknown[];
+    state: { data: unknown; dataUpdatedAt: number; fetchStatus: string };
+  },
+  snapshot: AgentSessionSnapshot,
+  prefixLength: number,
+  now = Date.now(),
+): boolean {
+  const sessionUpdatedAt = Date.parse(snapshot.session.updatedAt);
+  if (!Number.isFinite(sessionUpdatedAt)) return true;
+  if (query.state.fetchStatus === 'fetching') {
+    return now - sessionUpdatedAt <= SNAPSHOT_FRESHNESS_MARGIN_MS;
+  }
+  if (query.state.dataUpdatedAt <= 0 || query.state.data === undefined) return true;
+  if (query.state.dataUpdatedAt - sessionUpdatedAt <= SNAPSHOT_FRESHNESS_MARGIN_MS) return true;
+
+  // Live-edge message windows must also agree with the snapshot's selected leaf.
+  const filter = query.queryKey[prefixLength];
+  if (
+    filter &&
+    typeof filter === 'object' &&
+    'settledOnly' in filter &&
+    !(filter as { aroundMessageId?: unknown }).aroundMessageId
+  ) {
+    const data = query.state.data as
+      | { pages?: readonly { items?: readonly { id?: string }[] }[] }
+      | undefined;
+    const headId = data?.pages?.[0]?.items?.[0]?.id ?? null;
+    const activeNodeId = snapshot.session.activeNodeId ?? null;
+    if (headId !== activeNodeId) return true;
+  }
+  return false;
+}
+
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
 
 /** Owns the local Session observation client together with composer navigation. */
@@ -107,6 +159,19 @@ export function ChatProvider({ children }: PropsWithChildren) {
         onTranscriptChanged: (sessionId) => {
           void queryClient.invalidateQueries({
             queryKey: queryKeys.agentSessions.messages(sessionId),
+          });
+        },
+        onSnapshotInstalled: (sessionId, snapshot, { isRefresh }) => {
+          const queryKey = queryKeys.agentSessions.messages(sessionId);
+          const skipFreshQueries = !isRefresh && isIdleObservationSnapshot(snapshot);
+          void queryClient.invalidateQueries({
+            queryKey,
+            ...(skipFreshQueries
+              ? {
+                  predicate: (query) =>
+                    shouldInvalidateTranscriptQueryForSnapshot(query, snapshot, queryKey.length),
+                }
+              : {}),
           });
         },
       }),

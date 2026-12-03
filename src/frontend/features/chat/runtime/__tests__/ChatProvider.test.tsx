@@ -901,6 +901,117 @@ describe('ChatProvider Draft handoff', () => {
       consoleError.mockRestore();
     }
   });
+
+  it('skips redundant message and resource invalidations when opening an unchanged idle session', () => {
+    act(() => {
+      renderer = create(<Harness sessionId="session-1" />);
+    });
+    const clientCtor = jest.mocked(
+      jest.requireMock<typeof import('../AgentSessionChatClient')>('../AgentSessionChatClient')
+        .AgentSessionChatClient,
+    );
+    const options = clientCtor.mock.calls.at(-1)?.[1];
+    expect(options?.onSnapshotInstalled).toBeDefined();
+
+    const oldUpdatedAt = '2026-08-01T00:00:00.000Z';
+    const freshTimestamp = Date.parse('2026-08-02T00:00:00.000Z');
+    const idleSnapshot = {
+      activeTurn: null,
+      queuedInputs: [],
+      activeUserMessage: null,
+      agent: { id: 'agent-1', name: 'Agent' },
+      capabilities: { approvals: true, attachments: false, reasoning: true, tools: true },
+      pendingApprovals: [],
+      pendingQuestion: null,
+      hasHistoryBeforeActiveTurn: null,
+      session: {
+        agentId: 'agent-1',
+        activeNodeId: 'msg-latest',
+        createdAt: oldUpdatedAt,
+        forkBoundaryMessageId: null,
+        forkedFromSessionId: null,
+        id: 'session-1',
+        name: '',
+        isNameManuallyEdited: false,
+        updatedAt: oldUpdatedAt,
+      },
+      streamingMessage: null,
+    };
+
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: false });
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
+    const idleCall = mockInvalidateQueries.mock.calls[0]?.[0] as {
+      predicate?: (query: {
+        queryKey: readonly unknown[];
+        state: { data: unknown; dataUpdatedAt: number; fetchStatus: string };
+      }) => boolean;
+      queryKey: readonly unknown[];
+    };
+    expect(idleCall.queryKey).toEqual(['agent-sessions', 'session-1', 'messages']);
+    expect(idleCall.predicate).toBeDefined();
+
+    // Fresh live-edge page matching activeNodeId and fresh resources query skip invalidation.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', 'resources'],
+        state: {
+          data: { dispatches: [], files: [] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { answers: ['msg-alt'] }],
+        state: {
+          data: [],
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+
+    // Stale cache (fetched before session updatedAt) or mismatched activeNodeId must invalidate.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: Date.parse(oldUpdatedAt) - 10_000,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-older' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+
+    // Explicit refresh after pause/recovery always invalidates unconditionally.
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: true });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['agent-sessions', 'session-1', 'messages'],
+    });
+  });
 });
 
 function imageMessage(id: string): AgentMessageView {
