@@ -47,7 +47,11 @@ jest.mock('@cherrystudio/ui/components', () => {
       <Text onPress={onPress} testID={testID} />
     ),
     ContextMenuExclusion: (props: object) => <View {...props} />,
-    DisclosureContent: (props: { children: ReactNode; onClosed?: () => void }) => {
+    DisclosureContent: (props: {
+      animateOnMount?: boolean;
+      children: ReactNode;
+      onClosed?: () => void;
+    }) => {
       const { children, onClosed } = props;
       useLayoutEffect(() => {
         if (mockCloseImmediately && children === null) onClosed?.();
@@ -102,7 +106,22 @@ describe('translation disclosure', () => {
     translation.state.visible = true;
     mockTranslationState = translation;
     update();
+    expect(disclosure().props.animateOnMount).toBe(true);
     expect(disclosure().findByProps({ testID: 'message-translation' })).toBeTruthy();
+  });
+
+  it('skips initial mount animation when already visible, then animates on reopen after collapse', () => {
+    render();
+    expect(disclosure().props.animateOnMount).toBe(false);
+
+    mockTranslationState!.state.visible = false;
+    update();
+    act(() => disclosure().props.onClosed?.());
+    expect(renderer.toJSON()).toBeNull();
+
+    mockTranslationState!.state.visible = true;
+    update();
+    expect(disclosure().props.animateOnMount).toBe(true);
   });
 
   it.each(['hidden', 'cleared'])('keeps a %s translation mounted until onClosed', (mode) => {
@@ -156,8 +175,25 @@ describe('translation disclosure', () => {
     update(nextMessage);
     const next = disclosure();
     expect(next).not.toBe(initial);
+    expect(next.props.animateOnMount).toBe(true);
     act(() => onClosed?.());
     expect(disclosure()).toBe(next);
+  });
+
+  it('mounts a fresh disclosure without animating when switching directly to an already-visible message', () => {
+    render();
+    const initial = disclosure();
+    mockTranslationState!.state.visible = false;
+    update();
+
+    const nextMessage = { ...message, id: 'm2' };
+    mockTranslationState!.source.messageId = nextMessage.id;
+    mockTranslationState!.state.visible = true;
+    update(nextMessage);
+
+    const next = disclosure();
+    expect(next).not.toBe(initial);
+    expect(next.props.animateOnMount).toBe(false);
   });
 
   it('unmounts when reduced motion calls onClosed immediately', () => {

@@ -33,12 +33,26 @@ export function MessageTranslationContent({ message }: { message: MessageListIte
 function MessageTranslationDisclosure({ message }: { message: MessageListItem }) {
   const translation = useMessageTranslation(message);
   const shouldShow = translation?.state.visible === true;
-  const [isPresent, setIsPresent] = useState(shouldShow);
-  if (shouldShow && !isPresent) setIsPresent(true);
-  if (!shouldShow && !isPresent) return null;
+  const [presentation, setPresentation] = useState(() => ({
+    animateOnMount: !shouldShow,
+    isPresent: shouldShow,
+  }));
+  if (shouldShow && !presentation.isPresent) {
+    setPresentation({ animateOnMount: true, isPresent: true });
+  } else if (!shouldShow && !presentation.animateOnMount) {
+    setPresentation((current) => ({ ...current, animateOnMount: true }));
+  }
+  if (!shouldShow && !presentation.isPresent) return null;
 
   return (
-    <DisclosureContent onClosed={shouldShow ? undefined : () => setIsPresent(false)}>
+    <DisclosureContent
+      animateOnMount={presentation.animateOnMount}
+      onClosed={
+        shouldShow
+          ? undefined
+          : () => setPresentation((current) => ({ ...current, isPresent: false }))
+      }
+    >
       {shouldShow ? (
         <VisibleMessageTranslation message={message} translation={translation} />
       ) : null}
