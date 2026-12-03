@@ -98,11 +98,15 @@ describe('backend CacheService', () => {
   test('persist subscriptions ignore same values and observe reset to default', async () => {
     const storage = createInMemoryBackendCacheStorage();
     const service = await createService(storage);
+    const write = jest.spyOn(storage, 'set');
+    const remove = jest.spyOn(storage, 'delete');
     const subscriber = jest.fn();
     service.subscribePersistChange(PERSIST_KEY, subscriber);
 
+    service.deletePersist(PERSIST_KEY);
     service.setPersist(PERSIST_KEY, 7);
     service.setPersist(PERSIST_KEY, 7);
+    service.deletePersist(PERSIST_KEY);
     service.deletePersist(PERSIST_KEY);
 
     expect(subscriber).toHaveBeenNthCalledWith(1, 7, 0);
@@ -111,6 +115,42 @@ describe('backend CacheService', () => {
     expect(service.getPersist(PERSIST_KEY)).toBe(0);
     expect(service.hasPersist(PERSIST_KEY)).toBe(false);
     expect(storage.getString(PERSIST_KEY)).toBeUndefined();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries failed writes and deletes on the same value, then returns to no-op writes', async () => {
+    const storage = createInMemoryBackendCacheStorage();
+    const service = await createService(storage);
+    const write = jest.spyOn(storage, 'set').mockImplementationOnce(() => {
+      throw new Error('mmkv write failed');
+    });
+    const remove = jest.spyOn(storage, 'delete').mockImplementationOnce(() => {
+      throw new Error('mmkv delete failed');
+    });
+    const subscriber = jest.fn();
+    service.subscribePersistChange(PERSIST_KEY, subscriber);
+
+    service.setPersist(PERSIST_KEY, 42);
+    expect(service.getPersist(PERSIST_KEY)).toBe(42);
+    expect(storage.getString(PERSIST_KEY)).toBeUndefined();
+    service.setPersist(PERSIST_KEY, 42);
+    service.setPersist(PERSIST_KEY, 42);
+    expect(storage.getString(PERSIST_KEY)).toBe('42');
+    expect(write).toHaveBeenCalledTimes(2);
+
+    service.deletePersist(PERSIST_KEY);
+    expect(service.getPersist(PERSIST_KEY)).toBe(0);
+    expect(storage.getString(PERSIST_KEY)).toBe('42');
+    service.deletePersist(PERSIST_KEY);
+    service.deletePersist(PERSIST_KEY);
+    expect(storage.getString(PERSIST_KEY)).toBeUndefined();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(subscriber.mock.calls).toEqual([
+      [42, 0],
+      [0, 42],
+    ]);
+    expect(mockLoggerError).toHaveBeenCalledTimes(2);
   });
 
   test('drops corrupt and unknown persisted entries without affecting defaults', async () => {

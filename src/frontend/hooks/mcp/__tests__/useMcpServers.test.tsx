@@ -1,4 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -9,7 +14,11 @@ import type { Backend, McpPromptEntry } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
-import { useCachedMcpPrompts, useMcpServerMutations } from '../useMcpServers';
+import {
+  useCachedMcpPrompts,
+  useMcpServerMutations,
+  useMcpServerRuntimeSummaries,
+} from '../useMcpServers';
 
 const mockInvalidateQueries = jest.fn<Promise<void>, [unknown]>(async () => undefined);
 const mockDelete = jest.fn(async (): Promise<void> => undefined);
@@ -165,12 +174,59 @@ describe('useMcpServerMutations', () => {
   });
 });
 
+it('reuses fresh runtime summaries on remount and still refetches when invalidated', async () => {
+  const summariesClient = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
+  });
+  const servers = [makeServer()];
+  const getRuntimeSummaries = jest.fn(async () => ({}));
+  const backend = { mcp: { getRuntimeSummaries } } as unknown as Backend;
+  let summariesRenderer: ReactTestRenderer | undefined;
+
+  function SummariesProbe() {
+    useMcpServerRuntimeSummaries(servers);
+    return null;
+  }
+
+  const mountProbe = () => (
+    <QueryClientProvider client={summariesClient}>
+      <BackendProvider backend={backend}>
+        <SummariesProbe />
+      </BackendProvider>
+    </QueryClientProvider>
+  );
+  const queryKey = queryKeys.mcpServers.runtimeSummaries(servers);
+  try {
+    await act(async () => {
+      summariesRenderer = create(mountProbe());
+    });
+    expect(summariesClient.getQueryData(queryKey)).toEqual({});
+    await act(async () => {
+      summariesRenderer?.unmount();
+    });
+    await act(async () => {
+      summariesRenderer = create(mountProbe());
+    });
+    expect(getRuntimeSummaries).toHaveBeenCalledTimes(1);
+
+    await act(async () => summariesClient.invalidateQueries({ queryKey }));
+    expect(getRuntimeSummaries).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => summariesRenderer?.unmount());
+    summariesClient.clear();
+  }
+});
+
 describe('useCachedMcpPrompts', () => {
   it('refetches updated cached prompts when remounted after prompt changes occurred while closed', async () => {
     let cached: Record<string, readonly McpPromptEntry[]> = {};
     const getCachedPrompts = jest.fn(async () => cached);
     const unsubscribe = jest.fn();
-    const subscribePromptCatalogs = jest.fn(() => unsubscribe);
+    let catalogChanged!: () => void;
+    const subscribePromptCatalogs = jest.fn((listener: () => void) => {
+      catalogChanged = listener;
+      return unsubscribe;
+    });
     const backend = {
       mcp: { getCachedPrompts, subscribePromptCatalogs },
     } as unknown as Backend;
@@ -207,6 +263,14 @@ describe('useCachedMcpPrompts', () => {
       expect(latestPrompts).toEqual({});
 
       await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      expect(getCachedPrompts).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
         promptRenderer?.unmount();
         promptRenderer = undefined;
       });
@@ -233,9 +297,19 @@ describe('useCachedMcpPrompts', () => {
 
       expect(getCachedPrompts).toHaveBeenCalledTimes(2);
       expect(latestPrompts).toEqual(cached);
+
+      cached = {};
+      await act(async () => catalogChanged());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(getCachedPrompts).toHaveBeenCalledTimes(3);
+      expect(latestPrompts).toEqual({});
     } finally {
       await act(async () => promptRenderer?.unmount());
       promptsQueryClient.clear();
+      focusManager.setFocused(undefined);
+      onlineManager.setOnline(true);
     }
   });
 });

@@ -61,6 +61,17 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 
 const logger = loggerService.withContext('CacheService');
 
+export const MAX_DYNAMIC_TEMPLATE_ENTRIES = 100;
+const BOUNDED_TEMPLATE_PREFIXES = [
+  'chat.last_seen_turn.',
+  'chat.scroll_anchor.',
+  'chat.draft_workspace.',
+];
+
+function boundedTemplatePrefix(key: string): string | undefined {
+  return BOUNDED_TEMPLATE_PREFIXES.find((prefix) => key.startsWith(prefix));
+}
+
 export { createInMemoryCacheStorage as createInMemoryKvStorage } from '@/shared/data/cache/cacheStorage';
 
 export class CacheService {
@@ -76,6 +87,7 @@ export class CacheService {
 
   // Persist tier backing store (one entry per schema key, JSON-encoded)
   private readonly storage: CacheStorage;
+  private readonly failedPersistKeys = new Set<PersistCacheKey>();
 
   constructor(
     storage: CacheStorage = adaptCacheStorage(
@@ -136,6 +148,10 @@ export class CacheService {
       return undefined;
     }
 
+    if (boundedTemplatePrefix(key)) {
+      this.memoryCache.delete(key);
+      this.memoryCache.set(key, entry);
+    }
     return entry.value;
   }
 
@@ -166,6 +182,7 @@ export class CacheService {
 
   private setInternal(key: string, value: any, ttl?: number): void {
     const existingEntry = this.memoryCache.get(key);
+    const prefix = boundedTemplatePrefix(key);
 
     // Value comparison optimization: deep-equal value is treated as unchanged
     // so object/array/Record values are short-circuited by content, not reference.
@@ -175,6 +192,10 @@ export class CacheService {
       if (!Object.is(existingEntry.expireAt, newExpireAt)) {
         existingEntry.expireAt = newExpireAt;
       }
+      if (prefix) {
+        this.memoryCache.delete(key);
+        this.memoryCache.set(key, existingEntry);
+      }
       return; // Skip notification
     }
 
@@ -183,8 +204,28 @@ export class CacheService {
       expireAt: ttl ? Date.now() + ttl : undefined,
     };
 
+    if (prefix && existingEntry) this.memoryCache.delete(key);
     this.memoryCache.set(key, entry);
     this.notifySubscribers(key);
+    if (prefix && !existingEntry) this.evictTemplateEntries(prefix);
+  }
+
+  private evictTemplateEntries(prefix: string): void {
+    let excess = -MAX_DYNAMIC_TEMPLATE_ENTRIES;
+    for (const key of this.memoryCache.keys()) {
+      if (key.startsWith(prefix)) excess++;
+    }
+    if (excess <= 0) return;
+
+    const evicted: string[] = [];
+    for (const key of this.memoryCache.keys()) {
+      if (!key.startsWith(prefix) || this.activeHookCounts.get(key)) continue;
+
+      this.memoryCache.delete(key);
+      evicted.push(key);
+      if (--excess === 0) break;
+    }
+    for (const key of evicted) this.notifySubscribers(key);
   }
 
   /**
@@ -287,23 +328,28 @@ export class CacheService {
    * minimal and making `deletePersist` a true removal.
    */
   setPersist<K extends PersistCacheKey>(key: K, value: PersistCacheSchema[K]): void {
-    // Deep comparison gates only the memory update + notification. Storage
-    // canonicalization below runs unconditionally so a previously failed MMKV
-    // write — or a stale stored entry that now equals the schema default —
-    // self-heals on the next setPersist instead of being blocked forever by
-    // this short-circuit. The redundant single-key write is µs-level.
-    if (!deepEqual(this.getPersist(key), value)) {
-      this.persistCache.set(key, value);
+    const defaultValue = DefaultPersistCache[key];
+    const currentValue = this.getPersist(key);
+    const changed = !deepEqual(currentValue, value);
+    if (!changed && !this.failedPersistKeys.has(key)) return;
+
+    const isDefault =
+      Object.is(value, defaultValue) ||
+      (Object.is(currentValue, defaultValue) ? !changed : deepEqual(value, defaultValue));
+    if (changed) {
+      this.persistCache.set(key, isDefault ? defaultValue : value);
       this.notifySubscribers(key);
     }
 
     try {
-      if (deepEqual(value, DefaultPersistCache[key])) {
+      if (isDefault) {
         this.storage.delete(key);
       } else {
         this.storage.set(key, JSON.stringify(value));
       }
+      this.failedPersistKeys.delete(key);
     } catch (error) {
+      this.failedPersistKeys.add(key);
       logger.error(`Failed to persist cache key "${key}"`, error as Error);
     }
   }
@@ -351,6 +397,8 @@ export class CacheService {
 
     if (currentCount === 1) {
       this.activeHookCounts.delete(key);
+      const prefix = boundedTemplatePrefix(key);
+      if (prefix && this.memoryCache.has(key)) this.evictTemplateEntries(prefix);
       return;
     }
 
@@ -553,14 +601,26 @@ export class CacheService {
         continue;
       }
 
+      const defaultValue = DefaultPersistCache[key];
+      let value: unknown = defaultValue;
       try {
-        this.persistCache.set(key, JSON.parse(stored));
+        value = JSON.parse(stored);
       } catch (error) {
         logger.error(
           `Dropping corrupted persist cache entry "${key}", falling back to default`,
           error as Error,
         );
-        this.storage.delete(key);
+      }
+
+      if (deepEqual(value, defaultValue)) {
+        try {
+          this.storage.delete(key);
+        } catch (error) {
+          this.failedPersistKeys.add(key);
+          logger.error(`Failed to prune persist cache key "${key}"`, error as Error);
+        }
+      } else {
+        this.persistCache.set(key, value);
       }
     }
 
@@ -581,12 +641,14 @@ export class CacheService {
     for (const key of this.storage.getAllKeys()) this.storage.delete(key);
     this.memoryCache.clear();
     this.persistCache.clear();
+    this.failedPersistKeys.clear();
   }
 
   /** Cleanup service resources (tests / hot-reload helper). */
   cleanup(): void {
     this.memoryCache.clear();
     this.persistCache.clear();
+    this.failedPersistKeys.clear();
     this.activeHookCounts.clear();
     this.subscribers.clear();
   }

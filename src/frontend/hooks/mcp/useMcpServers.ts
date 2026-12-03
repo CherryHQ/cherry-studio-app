@@ -52,7 +52,6 @@ export function useMcpServerRuntimeSummaries(servers: readonly McpServer[]) {
     enabled: servers.length > 0,
     queryFn: () => mcp.getRuntimeSummaries(servers),
     queryKey: queryKeys.mcpServers.runtimeSummaries(servers),
-    refetchOnMount: 'always',
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
@@ -82,7 +81,7 @@ export function useCachedMcpPrompts(options?: { enabled?: boolean }) {
     queryFn: () => mcp.getCachedPrompts(),
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
-    staleTime: 0,
+    staleTime: Infinity,
     retry: false,
   });
   return query.data ?? EMPTY_MCP_PROMPTS;

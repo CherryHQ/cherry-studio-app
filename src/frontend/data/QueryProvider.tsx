@@ -7,7 +7,8 @@ export function createMobileQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
-        gcTime: 1000 * 60 * 60 * 24,
+        gcTime: 1000 * 60 * 10,
+        refetchOnWindowFocus: false,
         retry: 1,
       },
       mutations: {

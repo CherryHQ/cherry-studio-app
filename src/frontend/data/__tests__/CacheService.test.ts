@@ -1,6 +1,10 @@
 import { DefaultPersistCache } from '@/shared/data/cache/cacheSchemas';
 
-import { CacheService, createInMemoryKvStorage } from '../CacheService';
+import {
+  CacheService,
+  createInMemoryKvStorage,
+  MAX_DYNAMIC_TEMPLATE_ENTRIES,
+} from '../CacheService';
 
 const MEMORY_KEY = 'internal.memory_probe.frontend' as const;
 
@@ -88,6 +92,69 @@ describe('CacheService memory tier', () => {
     expect(broken).toHaveBeenCalledTimes(1);
     expect(healthy).toHaveBeenCalledTimes(1);
   });
+
+  test.each(['chat.last_seen_turn', 'chat.scroll_anchor', 'chat.draft_workspace'] as const)(
+    'bounds unreferenced %s entries independently and notifies on eviction',
+    (prefix) => {
+      const oldest = `${prefix}.0` as const;
+      const otherBoundedKey =
+        prefix === 'chat.scroll_anchor' ? 'chat.last_seen_turn.other' : 'chat.scroll_anchor.other';
+      service.set(MEMORY_KEY, 'other template');
+      service.set(otherBoundedKey, null);
+      service.set(oldest, null);
+      const observed = jest.fn(() => service.get(oldest));
+      service.subscribe(oldest, observed);
+
+      for (let index = 1; index <= MAX_DYNAMIC_TEMPLATE_ENTRIES; index++) {
+        service.set(`${prefix}.${index}`, null);
+      }
+
+      expect(observed).toHaveReturnedWith(undefined);
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(service.get(oldest)).toBeUndefined();
+      expect(service.get(`${prefix}.${MAX_DYNAMIC_TEMPLATE_ENTRIES}`)).toBeNull();
+      expect(service.get(otherBoundedKey)).toBeNull();
+      expect(service.get(MEMORY_KEY)).toBe('other template');
+      expect(service.getStats().summary.memory.totalCount).toBe(MAX_DYNAMIC_TEMPLATE_ENTRIES + 2);
+    },
+  );
+
+  test('promotes cached reads and same-value writes before eviction', () => {
+    for (let index = 0; index < MAX_DYNAMIC_TEMPLATE_ENTRIES; index++) {
+      service.set(`chat.last_seen_turn.${index}`, 'turn');
+    }
+    expect(service.get('chat.last_seen_turn.0')).toBe('turn');
+    service.set('chat.last_seen_turn.1', 'turn');
+
+    service.set('chat.last_seen_turn.new', 'turn');
+    service.set('chat.last_seen_turn.newer', 'turn');
+
+    expect(service.get('chat.last_seen_turn.0')).toBe('turn');
+    expect(service.get('chat.last_seen_turn.1')).toBe('turn');
+    expect(service.get('chat.last_seen_turn.2')).toBeUndefined();
+    expect(service.get('chat.last_seen_turn.3')).toBeUndefined();
+  });
+
+  test('keeps mounted entries over the cap until their final hook unregisters', () => {
+    const first = 'chat.draft_workspace.0';
+    for (let index = 0; index <= MAX_DYNAMIC_TEMPLATE_ENTRIES; index++) {
+      const key = `chat.draft_workspace.${index}` as const;
+      service.registerHook(key);
+      service.set(key, 'workspace');
+    }
+    service.registerHook(first);
+    expect(service.getStats().summary.memory.totalCount).toBe(MAX_DYNAMIC_TEMPLATE_ENTRIES + 1);
+    service.set('chat.draft_workspace.unmounted', 'workspace');
+    expect(service.get('chat.draft_workspace.unmounted')).toBeUndefined();
+
+    service.unregisterHook(first);
+    expect(service.get(first)).toBe('workspace');
+    service.unregisterHook(first);
+
+    expect(service.get(first)).toBeUndefined();
+    expect(service.get('chat.draft_workspace.1')).toBe('workspace');
+    expect(service.getStats().summary.memory.totalCount).toBe(MAX_DYNAMIC_TEMPLATE_ENTRIES);
+  });
 });
 
 describe('CacheService TTL', () => {
@@ -164,15 +231,20 @@ describe('CacheService persist tier', () => {
   });
 
   test('setPersist notifies subscribers and skips no-op writes', () => {
-    const service = new CacheService(createInMemoryKvStorage());
+    const storage = createInMemoryKvStorage();
+    const write = jest.spyOn(storage, 'set');
+    const remove = jest.spyOn(storage, 'delete');
+    const service = new CacheService(storage);
     const subscriber = jest.fn();
-    service.subscribe('internal.persist_probe', subscriber);
+    service.subscribe('skills.translations', subscriber);
 
-    service.setPersist('internal.persist_probe', 42);
-    expect(subscriber).toHaveBeenCalledTimes(1);
+    service.setPersist('skills.translations', {});
+    service.setPersist('skills.translations', { 'revision:en-US': 'text' });
+    service.setPersist('skills.translations', { 'revision:en-US': 'text' });
 
-    service.setPersist('internal.persist_probe', 42);
     expect(subscriber).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   test('setting the default value removes the stored entry (absent = default)', () => {
@@ -231,10 +303,29 @@ describe('CacheService persist tier', () => {
     storage.set('internal.persist_probe', JSON.stringify(0));
 
     const service = new CacheService(storage);
-    service.deletePersist('internal.persist_probe');
-
     expect(storage.getAllKeys()).not.toContain('internal.persist_probe');
     expect(service.getPersist('internal.persist_probe')).toBe(0);
+  });
+
+  test('retries a failed default removal without notifying subscribers again', () => {
+    const storage = createInMemoryKvStorage();
+    const service = new CacheService(storage);
+    service.setPersist('internal.persist_probe', 42);
+    const subscriber = jest.fn();
+    service.subscribe('internal.persist_probe', subscriber);
+    const remove = jest.spyOn(storage, 'delete').mockImplementationOnce(() => {
+      throw new Error('mmkv delete failed');
+    });
+
+    service.deletePersist('internal.persist_probe');
+    expect(service.getPersist('internal.persist_probe')).toBe(0);
+    expect(storage.getString('internal.persist_probe')).toBe('42');
+    service.deletePersist('internal.persist_probe');
+    service.deletePersist('internal.persist_probe');
+
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(storage.getString('internal.persist_probe')).toBeUndefined();
+    expect(subscriber).toHaveBeenCalledTimes(1);
   });
 
   test('a corrupted stored entry falls back to default and is dropped', () => {

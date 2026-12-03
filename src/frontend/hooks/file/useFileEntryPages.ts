@@ -126,7 +126,8 @@ export function useFileEntryPages({
     return (item: ResolvedFileEntry, libraryFile: LibraryFile | undefined) => {
       const previous = cache.get(item);
       if (previous && previous.libraryFile === libraryFile) return previous;
-      const resolved = { ...item, libraryFile };
+      // The URI cache can outlive metadata changes that share the same timestamp.
+      const resolved = { ...item, entry: libraryFile?.entry ?? item.entry, libraryFile };
       cache.set(item, resolved);
       return resolved;
     };
