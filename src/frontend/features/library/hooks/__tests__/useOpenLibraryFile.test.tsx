@@ -63,6 +63,30 @@ describe('useOpenLibraryFile', () => {
     expect(mockOpenFileEntry).not.toHaveBeenCalled();
   });
 
+  it('ignores repeated presses while the painting lookup is in flight', async () => {
+    let resolvePainting!: (painting: { id: string }) => void;
+    mockGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePainting = resolve;
+      }),
+    );
+    const image = file('generated');
+    const firstPress = open(image);
+    await open(image);
+
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    resolvePainting({ id: 'painting-1' });
+    await firstPress;
+    expect(mockPush).toHaveBeenCalledTimes(1);
+
+    mockGet.mockResolvedValueOnce({ id: 'painting-1' });
+    await open(image);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockPush).toHaveBeenCalledTimes(2);
+  });
+
   it('falls back to the file viewer when no painting owns the generated image', async () => {
     mockGet.mockResolvedValue(null);
 

@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ConversationSource } from '../contracts';
 import { ConversationSourceBoundary, useConversationSource } from '../ConversationSourceBoundary';
 
-const mockModule = { open: jest.fn() };
+const mockModule = { open: jest.fn(), peek: jest.fn() };
 
 jest.mock('../ConversationProvider', () => ({ useConversationSources: () => mockModule }));
 jest.mock('@cherrystudio/ui/components', () => ({ ContentState: {} }));
@@ -69,11 +69,36 @@ describe('ConversationSourceBoundary ownership', () => {
 
   beforeEach(() => {
     mockModule.open.mockReset();
+    mockModule.peek.mockReset();
   });
 
   afterEach(async () => {
     await act(async () => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('renders a peeked local source immediately and retains it for the boundary lifetime', async () => {
+    const pending = deferredLease();
+    const retained = lease();
+    retained.source = { ...retained.source, ref: { kind: 'local' } };
+    mockModule.peek.mockReturnValue(retained.source);
+    mockModule.open.mockReturnValue(pending.promise);
+    const fallback = jest.fn(() => null);
+    await act(async () => {
+      renderer = create(
+        <ConversationSourceBoundary source={{ kind: 'local' }} fallback={fallback}>
+          <ConnectedContent />
+        </ConversationSourceBoundary>,
+      );
+    });
+    const content = renderer!.root.findByType(ConnectedContent);
+    expect(content.findByProps({ testID: 'connected-device' }).props.children).toBe('local');
+    expect(fallback).not.toHaveBeenCalled();
+
+    await act(async () => pending.resolve(retained));
+    expect(renderer!.root.findByType(ConnectedContent)).toBe(content);
+    await act(async () => renderer!.update(<></>));
+    expect(retained.release).toHaveBeenCalledTimes(1);
   });
 
   it('retains header state when loading content becomes connected content', async () => {

@@ -86,7 +86,7 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
 }));
 jest.mock('../../context', () => ({
-  useSidebarActions: () => ({ closeDrawer: jest.fn() }),
+  useSidebarActions: () => ({ navigateToSession: jest.fn() }),
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
@@ -130,6 +130,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: () => void) => callback(),
 }));
+jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
 jest.mock('react-native-reanimated', () => {
   const transition = {
     duration: () => transition,
@@ -337,13 +338,13 @@ it.each(['sessions', 'agents'] as const)(
     expect(
       renderer.root.findAllByProps({ testID: 'sidebar-session-expand-session-1' }),
     ).toHaveLength(0);
-    expect(mockPath).toHaveBeenLastCalledWith(undefined);
+    expect(mockPath).toHaveBeenLastCalledWith(undefined, true);
     expect(mockChildren).not.toHaveBeenCalled();
 
     mockIsSessionTreeEnabled = true;
     mockSessions.mockReturnValue({ data: {}, items: [root], isSuccess: true });
     act(() => renderer.update(sidebar()));
-    expect(mockPath).toHaveBeenLastCalledWith('branch');
+    expect(mockPath).toHaveBeenLastCalledWith('branch', true);
     expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
     expect(
       renderer.root.findByProps({ testID: 'sidebar-session-branch' }).props.accessibilityState
@@ -381,7 +382,7 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
       <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
     ),
   );
-  expect(mockPath).toHaveBeenCalledWith('grandchild');
+  expect(mockPath).toHaveBeenCalledWith('grandchild', true);
   expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
   expect(mockChildren).toHaveBeenCalledWith(branch.ref, true);
   expect(
@@ -390,6 +391,7 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
   ).toBe(true);
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).not.toHaveLength(0);
 
+  const rootRow = renderer.root.findByProps({ testID: 'sidebar-session-session-1' });
   press('sidebar-session-expand-child');
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-grandchild' })).toHaveLength(0);
   mockChildren.mockClear();
@@ -399,8 +401,9 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
       <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
     ),
   );
-  expect(mockPath).toHaveBeenLastCalledWith(undefined);
-  expect(mockChildren).not.toHaveBeenCalled();
+  expect(mockPath).toHaveBeenLastCalledWith('grandchild', false);
+  expect(mockChildren).toHaveBeenCalledWith(root.ref, false);
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBe(rootRow);
 
   mockSidebarPresence = 'open';
   act(() =>
@@ -410,6 +413,7 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
   );
   expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
   expect(mockChildren).toHaveBeenCalledWith(branch.ref, true);
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBe(rootRow);
   expect(
     renderer.root.findByProps({ testID: 'sidebar-session-grandchild' }).props.accessibilityState
       .selected,

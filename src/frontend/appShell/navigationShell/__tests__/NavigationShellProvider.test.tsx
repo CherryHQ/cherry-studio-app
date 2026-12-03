@@ -2,6 +2,7 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { NavigationContext } from 'expo-router/react-navigation';
 import { type ContextType, useLayoutEffect } from 'react';
 import { Keyboard, type KeyboardEvent } from 'react-native';
+import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationShellProvider } from '../NavigationShellProvider';
@@ -12,6 +13,7 @@ import {
   useNavigationShellInteraction,
   useReportMiddleColumnWidth,
 } from '../state';
+import { usePinDragGesture } from '../usePinDragGesture';
 
 const mockToastShow = jest.fn();
 const mockSetPreference = jest.fn().mockResolvedValue(undefined);
@@ -35,6 +37,40 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     success: jest.fn(),
     trigger: jest.fn(),
     warning: jest.fn(),
+  },
+}));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    callback(...args),
+  ),
+}));
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Pan: () => {
+      const handlers: Record<string, unknown> = {};
+      const gesture = {
+        handlers,
+        activateAfterLongPress: () => gesture,
+        shouldCancelWhenOutside: () => gesture,
+        onStart(fn: unknown) {
+          handlers.onStart = fn;
+          return gesture;
+        },
+        onUpdate(fn: unknown) {
+          handlers.onUpdate = fn;
+          return gesture;
+        },
+        onEnd(fn: unknown) {
+          handlers.onEnd = fn;
+          return gesture;
+        },
+        onFinalize(fn: unknown) {
+          handlers.onFinalize = fn;
+          return gesture;
+        },
+      };
+      return gesture;
+    },
   },
 }));
 jest.mock('react-native-reanimated', () => {
@@ -89,6 +125,9 @@ jest.mock('react-native', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets,
+}));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFirstUseAdmission: () => 'admitted',
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
@@ -451,6 +490,60 @@ describe('NavigationShellProvider', () => {
       );
     });
     expect(latestInteraction.popover).toBeNull();
+  });
+
+  it('bridges pin gestures only when drag metadata changes and keeps coordinates live', () => {
+    type Gesture = ReturnType<typeof usePinDragGesture>;
+    type DragEvent = Parameters<NonNullable<Gesture['handlers']['onStart']>>[0];
+    let handlers!: Gesture['handlers'];
+    function DragProbe() {
+      const gesture = usePinDragGesture('drawings', 'more');
+      useLayoutEffect(() => {
+        handlers = gesture.handlers;
+      }, [gesture]);
+      return <Probe />;
+    }
+
+    act(() => {
+      renderer = create(
+        <NavigationShellProvider>
+          <DragProbe />
+        </NavigationShellProvider>,
+      );
+    });
+    act(() => latest.registerDockRect({ height: 46, width: 400, x: 0, y: 780 }));
+
+    const eventAt = (absoluteX: number, absoluteY: number, translationX = 10) =>
+      ({ absoluteX, absoluteY, translationX, translationY: 0 }) as DragEvent;
+    act(() => {
+      handlers.onStart?.(eventAt(80, 700));
+      handlers.onUpdate?.(eventAt(80, 700, 2));
+    });
+    expect(scheduleOnRN).toHaveBeenCalledTimes(1);
+    expect(latestInteraction.dragState).toBeNull();
+
+    act(() => handlers.onUpdate?.(eventAt(80, 710)));
+    expect(latestInteraction.dragState).toMatchObject({ overDock: true, insertIndex: 0 });
+    expect(scheduleOnRN).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      handlers.onUpdate?.(eventAt(85, 711));
+      handlers.onUpdate?.(eventAt(90, 712));
+    });
+    expect(latestInteraction.dragPosition.x.get()).toBe(90);
+    expect(latestInteraction.dragPosition.y.get()).toBe(712);
+    expect(scheduleOnRN).toHaveBeenCalledTimes(2);
+
+    act(() => handlers.onUpdate?.(eventAt(300, 720)));
+    expect(latestInteraction.dragState?.insertIndex).toBe(1);
+    expect(scheduleOnRN).toHaveBeenCalledTimes(3);
+    act(() => {
+      handlers.onEnd?.(eventAt(300, 720), true);
+      handlers.onFinalize?.(eventAt(300, 720), true);
+    });
+    expect(scheduleOnRN).toHaveBeenCalledTimes(4);
+    expect(latestInteraction.dragState).toBeNull();
+    expect(mockSetPreference).toHaveBeenCalledWith(['agents', 'drawings']);
   });
 
   it('tracks symmetrical middle drop slots, 72pt top slop, and executes pin/reorder/unpin on drop', () => {

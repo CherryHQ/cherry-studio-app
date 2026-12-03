@@ -5,7 +5,9 @@ import { NavigationShellProvider } from '../NavigationShellProvider';
 import {
   useNavigationDockClearance,
   useNavigationShell,
+  useNavigationShellActions,
   useNavigationShellLayout,
+  useNavigationShellVisibility,
   useRootNavigationDockClearance,
 } from '../state';
 
@@ -123,13 +125,13 @@ describe('NavigationShellLayoutContext isolation', () => {
     const LayoutConsumer = memo(function LayoutConsumer() {
       layoutRenders += 1;
       latestLayout = useNavigationShellLayout();
-      latestClearance = useNavigationDockClearance();
       latestRestingClearance = useRootNavigationDockClearance();
       return null;
     });
 
     const RouteConsumer = memo(function RouteConsumer() {
       routeRenders += 1;
+      latestClearance = useNavigationDockClearance();
       const shell = useNavigationShell();
       latestDestination = shell.activeDestination;
       return null;
@@ -183,5 +185,36 @@ describe('NavigationShellLayoutContext isolation', () => {
     expect(layoutRenders).toBe(3);
     expect(latestLayout?.isSettingsRoute).toBe(true);
     expect(latestLayout?.isDrawerOverlayEligible).toBe(true);
+  });
+  it('keeps structural consumers isolated when an overlay hides and restores shell navigation', () => {
+    const renderLayout = jest.fn();
+    const renderVisibility = jest.fn();
+    let hideDock: ReturnType<typeof useNavigationShellActions>['registerHideDock'];
+    const LayoutConsumer = memo(function LayoutConsumer() {
+      renderLayout(useNavigationShellLayout());
+      hideDock = useNavigationShellActions().registerHideDock;
+      return null;
+    });
+    const VisibilityConsumer = memo(function VisibilityConsumer() {
+      renderVisibility(useNavigationShellVisibility().isShellNavVisible);
+      return null;
+    });
+    act(() => {
+      renderer = create(
+        <NavigationShellProvider>
+          <LayoutConsumer />
+          <VisibilityConsumer />
+        </NavigationShellProvider>,
+      );
+    });
+
+    let showDock!: () => void;
+    act(() => {
+      showDock = hideDock();
+    });
+    act(() => showDock());
+
+    expect(renderLayout).toHaveBeenCalledTimes(1);
+    expect(renderVisibility.mock.calls).toEqual([[true], [false], [true]]);
   });
 });
