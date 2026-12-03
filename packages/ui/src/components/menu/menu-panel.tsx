@@ -21,6 +21,7 @@ export function MenuPanel({
   maxHeight,
   onLayout,
   progress,
+  slideDirection = 1,
   surfaceClassName = 'bg-popover',
   testID,
 }: {
@@ -31,6 +32,7 @@ export function MenuPanel({
   maxHeight?: number;
   onLayout: (event: LayoutChangeEvent) => void;
   progress: SharedValue<number>;
+  slideDirection?: 1 | -1;
   surfaceClassName?: string;
   testID?: string;
 }) {
@@ -38,7 +40,7 @@ export function MenuPanel({
     filter: [{ blur: Math.max(0, 1 - progress.value) * menuBlurRadius }],
     opacity: progress.value,
     transform: [
-      { translateX: menuSlideDistance * (1 - progress.value) },
+      { translateX: menuSlideDistance * slideDirection * (1 - progress.value) },
       { scale: menuRestingScale + (1 - menuRestingScale) * progress.value },
     ],
   }));

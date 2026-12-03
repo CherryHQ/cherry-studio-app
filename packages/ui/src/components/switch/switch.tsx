@@ -10,6 +10,7 @@ export function Switch({
   disabled = false,
   locked,
   onValueChange,
+  recyclingKey,
   size = 'default',
   style,
   testID,
@@ -41,6 +42,7 @@ export function Switch({
     >
       <SwitchIndicator
         disabled={disabled}
+        recyclingKey={recyclingKey}
         size={size}
         style={style}
         testID={testID ? `${testID}-indicator` : undefined}

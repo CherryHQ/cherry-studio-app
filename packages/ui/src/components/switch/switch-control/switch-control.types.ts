@@ -9,6 +9,7 @@ export type SwitchControlProps = {
   importantForAccessibility?: AccessibilityProps['importantForAccessibility'];
   onValueChange?: (value: boolean) => void;
   pointerEvents?: ViewProps['pointerEvents'];
+  recyclingKey?: string;
   size?: SwitchSize;
   style?: StyleProp<ViewStyle>;
   testID?: string;
