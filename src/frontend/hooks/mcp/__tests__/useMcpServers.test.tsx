@@ -10,7 +10,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { queryKeys } from '@/frontend/data';
 import { BackendProvider } from '@/frontend/data/BackendProvider';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
-import type { Backend, McpPromptEntry } from '@/shared/contracts';
+import type { Backend, McpPromptEntry, McpServerRuntimeSummary } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
@@ -174,12 +174,16 @@ describe('useMcpServerMutations', () => {
   });
 });
 
-it('reuses fresh runtime summaries on remount and still refetches when invalidated', async () => {
+it('refreshes runtime summaries on remount and when invalidated', async () => {
   const summariesClient = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity } },
   });
-  const servers = [makeServer()];
-  const getRuntimeSummaries = jest.fn(async () => ({}));
+  const server = makeServer();
+  const servers = [server];
+  let runtimeSummaries: Record<string, McpServerRuntimeSummary> = {
+    [server.id]: { state: 'error', lastError: 'Connection refused' },
+  };
+  const getRuntimeSummaries = jest.fn(async () => runtimeSummaries);
   const backend = { mcp: { getRuntimeSummaries } } as unknown as Backend;
   let summariesRenderer: ReactTestRenderer | undefined;
 
@@ -200,17 +204,21 @@ it('reuses fresh runtime summaries on remount and still refetches when invalidat
     await act(async () => {
       summariesRenderer = create(mountProbe());
     });
-    expect(summariesClient.getQueryData(queryKey)).toEqual({});
+    expect(summariesClient.getQueryData(queryKey)).toEqual(runtimeSummaries);
     await act(async () => {
       summariesRenderer?.unmount();
+      summariesRenderer = undefined;
     });
+
+    runtimeSummaries = { [server.id]: { state: 'connected', toolCount: 1 } };
     await act(async () => {
       summariesRenderer = create(mountProbe());
     });
-    expect(getRuntimeSummaries).toHaveBeenCalledTimes(1);
+    expect(summariesClient.getQueryData(queryKey)).toEqual(runtimeSummaries);
+    expect(getRuntimeSummaries).toHaveBeenCalledTimes(2);
 
     await act(async () => summariesClient.invalidateQueries({ queryKey }));
-    expect(getRuntimeSummaries).toHaveBeenCalledTimes(2);
+    expect(getRuntimeSummaries).toHaveBeenCalledTimes(3);
   } finally {
     await act(async () => summariesRenderer?.unmount());
     summariesClient.clear();

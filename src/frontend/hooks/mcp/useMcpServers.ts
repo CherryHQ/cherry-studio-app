@@ -52,6 +52,8 @@ export function useMcpServerRuntimeSummaries(servers: readonly McpServer[]) {
     enabled: servers.length > 0,
     queryFn: () => mcp.getRuntimeSummaries(servers),
     queryKey: queryKeys.mcpServers.runtimeSummaries(servers),
+    // The runtime can update connection and tool state without invalidating this query.
+    refetchOnMount: 'always',
     retry: false,
     staleTime: 5 * 60 * 1000,
   });

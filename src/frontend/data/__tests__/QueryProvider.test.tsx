@@ -12,7 +12,7 @@ it('uses mobile defaults for freshness, garbage collection and focus behavior', 
   });
 });
 
-it('forwards foreground focus and refreshes only queries that opt in', async () => {
+it('refreshes stale voice queries and explicit opt-ins on foreground', async () => {
   let onAppStateChange!: (status: AppStateStatus) => void;
   const remove = jest.fn();
   const subscription = jest
@@ -22,6 +22,7 @@ it('forwards foreground focus and refreshes only queries that opt in', async () 
       return { remove };
     });
   const readDefault = jest.fn(async () => 'local');
+  const readVoice = jest.fn(async () => 'available');
   const readOptIn = jest.fn(async () => 'system');
   let client: ReturnType<typeof createMobileQueryClient> | undefined;
   let renderer: ReactTestRenderer | undefined;
@@ -34,6 +35,13 @@ it('forwards foreground focus and refreshes only queries that opt in', async () 
       queryFn: readDefault,
       queryKey: ['local'],
       refetchOnMount: false,
+    });
+    useQuery({
+      initialData: 'unavailable',
+      queryFn: readVoice,
+      queryKey: ['voice', 'engine-status', 'dictation', 'system'],
+      refetchOnMount: false,
+      staleTime: 0,
     });
     useQuery({
       initialData: 'system',
@@ -54,6 +62,7 @@ it('forwards foreground focus and refreshes only queries that opt in', async () 
       );
     });
     expect(readDefault).not.toHaveBeenCalled();
+    expect(readVoice).not.toHaveBeenCalled();
     expect(readOptIn).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -63,6 +72,7 @@ it('forwards foreground focus and refreshes only queries that opt in', async () 
     });
     expect(focusManager.isFocused()).toBe(true);
     expect(readDefault).not.toHaveBeenCalled();
+    expect(readVoice).toHaveBeenCalledTimes(1);
     expect(readOptIn).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => renderer?.unmount());
