@@ -45,7 +45,7 @@ export function useCatalog<T>(
     gcTime: shared ? 5 * 60_000 : 0,
     staleTime: refetchInterval ? 0 : shared ? 30_000 : 0,
     refetchInterval,
-    refetchOnMount: source.catalog.subscribe ? true : 'always',
+    refetchOnMount: source.ref.kind === 'local' && source.catalog.subscribe ? true : 'always',
   });
   useEffect(() => {
     const key = JSON.parse(serializedKey) as unknown[];

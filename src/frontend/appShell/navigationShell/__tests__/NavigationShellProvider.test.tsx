@@ -195,6 +195,41 @@ function Probe({
   return null;
 }
 
+type PinDragHandlers = ReturnType<typeof usePinDragGesture>['handlers'];
+type PinDragEvent = Parameters<NonNullable<PinDragHandlers['onStart']>>[0];
+let moreHandlers: PinDragHandlers;
+let drawingsHandlers: PinDragHandlers;
+let agentsHandlers: PinDragHandlers;
+
+function PinDragProbe() {
+  const more = usePinDragGesture('drawings', 'more');
+  const drawings = usePinDragGesture('drawings', 'dock');
+  const agents = usePinDragGesture('agents', 'dock');
+  useLayoutEffect(() => {
+    moreHandlers = more.handlers;
+    drawingsHandlers = drawings.handlers;
+    agentsHandlers = agents.handlers;
+  }, [more, drawings, agents]);
+  return null;
+}
+
+function dragShell(hideDock = false) {
+  return (
+    <NavigationShellProvider>
+      <Probe hideDock={hideDock} />
+      <PinDragProbe />
+    </NavigationShellProvider>
+  );
+}
+
+const eventAt = (absoluteX: number, absoluteY: number, translationX = 10) =>
+  ({ absoluteX, absoluteY, translationX, translationY: 0 }) as PinDragEvent;
+
+function beginDrag(handlers: PinDragHandlers, x: number, y: number) {
+  handlers.onStart?.(eventAt(x, y, 0));
+  handlers.onUpdate?.(eventAt(x, y));
+}
+
 describe('NavigationShellProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -277,18 +312,14 @@ describe('NavigationShellProvider', () => {
 
     try {
       act(() => {
-        renderer = create(
-          <NavigationShellProvider>
-            <Probe />
-          </NavigationShellProvider>,
-        );
+        renderer = create(dragShell());
       });
       expect(latest.isDockVisible).toBe(true);
       expect(addListenerSpy).not.toHaveBeenCalled();
 
       act(() => {
         latest.registerDockRect({ height: 46, width: 400, x: 0, y: 760 });
-        latest.startDrag({ id: 'drawings', source: 'more', x: 140, y: 700 });
+        beginDrag(moreHandlers, 140, 700);
       });
       expect(latestInteraction.dragState).not.toBeNull();
       expect(keyboardListeners.keyboardDidShow).toBeDefined();
@@ -300,21 +331,13 @@ describe('NavigationShellProvider', () => {
       expect(latest.isDockVisible).toBe(true);
 
       act(() => {
-        renderer.update(
-          <NavigationShellProvider>
-            <Probe hideDock />
-          </NavigationShellProvider>,
-        );
+        renderer.update(dragShell(true));
       });
       expect(latest.isDockVisible).toBe(false);
 
       mockPathname = '/files/123';
       act(() => {
-        renderer.update(
-          <NavigationShellProvider>
-            <Probe />
-          </NavigationShellProvider>,
-        );
+        renderer.update(dragShell());
       });
       expect(latest.isDockVisible).toBe(false);
       expect(latest.dockClearance).toBe(0);
@@ -370,11 +393,7 @@ describe('NavigationShellProvider', () => {
     mockPlatformOS = 'android';
     mockInsets = { bottom: 24, left: 0, right: 0, top: 24 };
     act(() => {
-      renderer = create(
-        <NavigationShellProvider>
-          <Probe />
-        </NavigationShellProvider>,
-      );
+      renderer = create(dragShell());
     });
 
     expect(latest.dockClearance).toBe(66);
@@ -382,17 +401,13 @@ describe('NavigationShellProvider', () => {
 
     act(() => {
       latest.registerDockRect({ height: 46, width: 400, x: 0, y: 760 });
-      latest.startDrag({ id: 'drawings', source: 'more', x: 140, y: 700 });
+      beginDrag(moreHandlers, 140, 700);
     });
     expect(latestInteraction.dragState).not.toBeNull();
 
     mockPathname = '/drawings/templates';
     act(() => {
-      renderer.update(
-        <NavigationShellProvider>
-          <Probe />
-        </NavigationShellProvider>,
-      );
+      renderer.update(dragShell());
     });
     expect(latest.dockClearance).toBe(0);
     expect(latest.restingDockClearance).toBe(66);
@@ -493,53 +508,36 @@ describe('NavigationShellProvider', () => {
   });
 
   it('bridges pin gestures only when drag metadata changes and keeps coordinates live', () => {
-    type Gesture = ReturnType<typeof usePinDragGesture>;
-    type DragEvent = Parameters<NonNullable<Gesture['handlers']['onStart']>>[0];
-    let handlers!: Gesture['handlers'];
-    function DragProbe() {
-      const gesture = usePinDragGesture('drawings', 'more');
-      useLayoutEffect(() => {
-        handlers = gesture.handlers;
-      }, [gesture]);
-      return <Probe />;
-    }
-
     act(() => {
-      renderer = create(
-        <NavigationShellProvider>
-          <DragProbe />
-        </NavigationShellProvider>,
-      );
+      renderer = create(dragShell());
     });
     act(() => latest.registerDockRect({ height: 46, width: 400, x: 0, y: 780 }));
 
-    const eventAt = (absoluteX: number, absoluteY: number, translationX = 10) =>
-      ({ absoluteX, absoluteY, translationX, translationY: 0 }) as DragEvent;
     act(() => {
-      handlers.onStart?.(eventAt(80, 700));
-      handlers.onUpdate?.(eventAt(80, 700, 2));
+      moreHandlers.onStart?.(eventAt(80, 700));
+      moreHandlers.onUpdate?.(eventAt(80, 700, 2));
     });
     expect(scheduleOnRN).toHaveBeenCalledTimes(1);
     expect(latestInteraction.dragState).toBeNull();
 
-    act(() => handlers.onUpdate?.(eventAt(80, 710)));
+    act(() => moreHandlers.onUpdate?.(eventAt(80, 710)));
     expect(latestInteraction.dragState).toMatchObject({ overDock: true, insertIndex: 0 });
     expect(scheduleOnRN).toHaveBeenCalledTimes(2);
 
     act(() => {
-      handlers.onUpdate?.(eventAt(85, 711));
-      handlers.onUpdate?.(eventAt(90, 712));
+      moreHandlers.onUpdate?.(eventAt(85, 711));
+      moreHandlers.onUpdate?.(eventAt(90, 712));
     });
     expect(latestInteraction.dragPosition.x.get()).toBe(90);
     expect(latestInteraction.dragPosition.y.get()).toBe(712);
     expect(scheduleOnRN).toHaveBeenCalledTimes(2);
 
-    act(() => handlers.onUpdate?.(eventAt(300, 720)));
+    act(() => moreHandlers.onUpdate?.(eventAt(300, 720)));
     expect(latestInteraction.dragState?.insertIndex).toBe(1);
     expect(scheduleOnRN).toHaveBeenCalledTimes(3);
     act(() => {
-      handlers.onEnd?.(eventAt(300, 720), true);
-      handlers.onFinalize?.(eventAt(300, 720), true);
+      moreHandlers.onEnd?.(eventAt(300, 720), true);
+      moreHandlers.onFinalize?.(eventAt(300, 720), true);
     });
     expect(scheduleOnRN).toHaveBeenCalledTimes(4);
     expect(latestInteraction.dragState).toBeNull();
@@ -548,17 +546,13 @@ describe('NavigationShellProvider', () => {
 
   it('tracks symmetrical middle drop slots, 72pt top slop, and executes pin/reorder/unpin on drop', () => {
     act(() => {
-      renderer = create(
-        <NavigationShellProvider>
-          <Probe />
-        </NavigationShellProvider>,
-      );
+      renderer = create(dragShell());
     });
 
     act(() => {
       latest.registerDockRect({ height: 46, width: 400, x: 0, y: 780 });
       // Enter top hit slop (780 - 72 = 708): x in left half of middle band -> insertIndex 0
-      latest.startDrag({ id: 'drawings', source: 'more', x: 140, y: 720 });
+      beginDrag(moreHandlers, 140, 720);
     });
     expect(latestInteraction.dragState).toMatchObject({
       draggingOut: false,
@@ -572,7 +566,7 @@ describe('NavigationShellProvider', () => {
 
     // Move to right half of middle band -> insertIndex 1
     act(() => {
-      latest.updateDrag(280, 790);
+      moreHandlers.onUpdate?.(eventAt(280, 790));
     });
     expect(latestInteraction.dragState).toMatchObject({
       insertIndex: 1,
@@ -583,15 +577,15 @@ describe('NavigationShellProvider', () => {
 
     // Drop on dock -> pins drawings at index 1
     act(() => {
-      latest.endDrag();
+      moreHandlers.onEnd?.(eventAt(280, 790), true);
     });
     expect(latestInteraction.dragState).toBeNull();
     expect(mockSetPreference).toHaveBeenLastCalledWith(['agents', 'drawings']);
 
     // Now reorder drawings to slot 0 inside dock
     act(() => {
-      latest.startDrag({ id: 'drawings', source: 'dock', x: 260, y: 800 });
-      latest.updateDrag(120, 800);
+      beginDrag(drawingsHandlers, 260, 800);
+      drawingsHandlers.onUpdate?.(eventAt(120, 800));
     });
     expect(latestInteraction.dragState).toMatchObject({
       draggingOut: false,
@@ -599,27 +593,27 @@ describe('NavigationShellProvider', () => {
       overDock: true,
     });
     act(() => {
-      latest.endDrag();
+      drawingsHandlers.onEnd?.(eventAt(120, 800), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['drawings', 'agents']);
 
     // Drag drawings above dock (780 - 56 = 724) -> unpins on release, whereas agents cannot unpin
     act(() => {
-      latest.startDrag({ id: 'agents', source: 'dock', x: 260, y: 800 });
-      latest.updateDrag(260, 700);
+      beginDrag(agentsHandlers, 260, 800);
+      agentsHandlers.onUpdate?.(eventAt(260, 700));
     });
     expect(latestInteraction.dragState?.draggingOut).toBe(false);
     act(() => {
-      latest.endDrag();
+      agentsHandlers.onEnd?.(eventAt(260, 700), true);
     });
 
     act(() => {
-      latest.startDrag({ id: 'drawings', source: 'dock', x: 140, y: 800 });
-      latest.updateDrag(140, 700);
+      beginDrag(drawingsHandlers, 140, 800);
+      drawingsHandlers.onUpdate?.(eventAt(140, 700));
     });
     expect(latestInteraction.dragState?.draggingOut).toBe(true);
     act(() => {
-      latest.endDrag();
+      drawingsHandlers.onEnd?.(eventAt(140, 700), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['agents']);
   });
@@ -630,11 +624,7 @@ describe('NavigationShellProvider', () => {
     mockDimensions = { height: 678, width: 466 };
 
     act(() => {
-      renderer = create(
-        <NavigationShellProvider>
-          <Probe />
-        </NavigationShellProvider>,
-      );
+      renderer = create(dragShell());
     });
 
     expect(latest.shellMode).toBe('vertical-rail');
@@ -643,7 +633,7 @@ describe('NavigationShellProvider', () => {
     act(() => {
       latest.registerDockRect({ height: 152, width: 52, x: 397, y: 500 });
       // Enter leftward hit slop (397 - 56 = 341): y in upper middle band -> insertIndex 0
-      latest.startDrag({ id: 'drawings', source: 'more', x: 360, y: 540 });
+      beginDrag(moreHandlers, 360, 540);
     });
     expect(latestInteraction.dragState).toMatchObject({
       draggingOut: false,
@@ -653,7 +643,7 @@ describe('NavigationShellProvider', () => {
 
     // Move to lower middle band -> insertIndex 1
     act(() => {
-      latest.updateDrag(420, 610);
+      moreHandlers.onUpdate?.(eventAt(420, 610));
     });
     expect(latestInteraction.dragState).toMatchObject({
       insertIndex: 1,
@@ -661,14 +651,14 @@ describe('NavigationShellProvider', () => {
     });
 
     act(() => {
-      latest.endDrag();
+      moreHandlers.onEnd?.(eventAt(420, 610), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['agents', 'drawings']);
 
     // Reorder inside vertical rail
     act(() => {
-      latest.startDrag({ id: 'drawings', source: 'dock', x: 420, y: 600 });
-      latest.updateDrag(420, 535);
+      beginDrag(drawingsHandlers, 420, 600);
+      drawingsHandlers.onUpdate?.(eventAt(420, 535));
     });
     expect(latestInteraction.dragState).toMatchObject({
       draggingOut: false,
@@ -676,27 +666,27 @@ describe('NavigationShellProvider', () => {
       overDock: true,
     });
     act(() => {
-      latest.endDrag();
+      drawingsHandlers.onEnd?.(eventAt(420, 535), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['drawings', 'agents']);
 
     // Drag left outside rail (x < 397 - 56 = 341) -> unpin drawings, while protecting core agents
     act(() => {
-      latest.startDrag({ id: 'agents', source: 'dock', x: 420, y: 580 });
-      latest.updateDrag(300, 580);
+      beginDrag(agentsHandlers, 420, 580);
+      agentsHandlers.onUpdate?.(eventAt(300, 580));
     });
     expect(latestInteraction.dragState?.draggingOut).toBe(false);
     act(() => {
-      latest.endDrag();
+      agentsHandlers.onEnd?.(eventAt(300, 580), true);
     });
 
     act(() => {
-      latest.startDrag({ id: 'drawings', source: 'dock', x: 420, y: 535 });
-      latest.updateDrag(300, 535);
+      beginDrag(drawingsHandlers, 420, 535);
+      drawingsHandlers.onUpdate?.(eventAt(300, 535));
     });
     expect(latestInteraction.dragState?.draggingOut).toBe(true);
     act(() => {
-      latest.endDrag();
+      drawingsHandlers.onEnd?.(eventAt(300, 535), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['agents']);
   });
@@ -739,6 +729,7 @@ describe('NavigationShellProvider', () => {
         <LayoutConsumer />
         <ActionConsumer />
         <InteractionConsumer />
+        <PinDragProbe />
       </>
     );
 
@@ -761,7 +752,7 @@ describe('NavigationShellProvider', () => {
 
     // Dragging outside the dock hit zone through release causes 0 layout/action re-renders.
     act(() => {
-      actionsRef.startDrag({ id: 'drawings', source: 'more', x: 100, y: 200 });
+      beginDrag(moreHandlers, 100, 200);
     });
     expect(layoutRenders).toBe(1);
     expect(actionRenders).toBe(1);
@@ -769,9 +760,9 @@ describe('NavigationShellProvider', () => {
 
     // Continuous pointer movement inside the same discrete region updates SharedValues with 0 React re-renders.
     act(() => {
-      actionsRef.updateDrag(125, 225);
-      actionsRef.updateDrag(130, 230);
-      actionsRef.updateDrag(135, 235);
+      moreHandlers.onUpdate?.(eventAt(125, 225));
+      moreHandlers.onUpdate?.(eventAt(130, 230));
+      moreHandlers.onUpdate?.(eventAt(135, 235));
     });
 
     expect(layoutRenders).toBe(1);
@@ -781,7 +772,7 @@ describe('NavigationShellProvider', () => {
     expect(interactionRef!.dragPosition.y.get()).toBe(235);
 
     act(() => {
-      actionsRef.endDrag();
+      moreHandlers.onEnd?.(eventAt(135, 235), true);
     });
     expect(layoutRenders).toBe(1);
     expect(actionRenders).toBe(1);
@@ -789,10 +780,10 @@ describe('NavigationShellProvider', () => {
 
     // Dropping on dock mutates pinnedTabs -> layout consumer updates once, actions stay constant.
     act(() => {
-      actionsRef.startDrag({ id: 'drawings', source: 'more', x: 120, y: 720 });
+      beginDrag(moreHandlers, 120, 720);
     });
     act(() => {
-      actionsRef.endDrag();
+      moreHandlers.onEnd?.(eventAt(120, 720), true);
     });
     expect(mockSetPreference).toHaveBeenLastCalledWith(['drawings', 'agents']);
     expect(layoutRenders).toBe(2);

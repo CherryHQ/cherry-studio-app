@@ -36,7 +36,7 @@ import {
   resolveNavDestination,
   unpinTab,
 } from './dockTabs';
-import { resolveDragMetrics, sameDragMetrics } from './dragMetrics';
+import { sameDragMetrics } from './dragMetrics';
 import {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
   resolveFloatingDockClearance,
@@ -133,12 +133,10 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     });
   }, [dragLayout, dragOrientation, pinnedTabs]);
 
-  const dockRectRef = useRef<DockRect | null>(null);
   const mainNavigatorRef = useRef<MainNavigatorHandler | null>(null);
   const dragStateRef = useRef<NavDragState | null>(null);
   const pinnedTabsRef = useRef(pinnedTabs);
   const pathnameRef = useRef(pathname);
-  const dragOrientationRef = useRef<'horizontal' | 'vertical'>(dragOrientation);
   const setRawPinnedTabsRef = useRef(setRawPinnedTabs);
   const routerRef = useRef(router);
   const toastRef = useRef(toast);
@@ -147,7 +145,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     pinnedTabsRef.current = pinnedTabs;
     pathnameRef.current = pathname;
-    dragOrientationRef.current = dragOrientation;
     setRawPinnedTabsRef.current = setRawPinnedTabs;
     routerRef.current = router;
     toastRef.current = toast;
@@ -216,7 +213,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   const registerDockRect = useCallback(
     (rect: DockRect | null) => {
-      dockRectRef.current = rect;
       dragDockRect.set(rect);
     },
     [dragDockRect],
@@ -308,39 +304,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     dragStateRef.current = next;
     setDragState(next);
   }, []);
-
-  const getDragMetrics = useCallback(
-    (id: NavigationPinTabId, source: 'dock' | 'more', x: number, y: number) =>
-      resolveDragMetrics(
-        dockRectRef.current,
-        pinnedTabsRef.current.length,
-        source,
-        x,
-        y,
-        dragOrientationRef.current,
-        canUnpinTab(pinnedTabsRef.current, id),
-      ),
-    [],
-  );
-
-  const startDrag = useCallback<NavigationShellActions['startDrag']>(
-    ({ id, source, x, y }) => {
-      dragPositionX.set(x);
-      dragPositionY.set(y);
-      activateDrag(id, source, getDragMetrics(id, source, x, y));
-    },
-    [activateDrag, dragPositionX, dragPositionY, getDragMetrics],
-  );
-
-  const updateDrag = useCallback(
-    (x: number, y: number) => {
-      dragPositionX.set(x);
-      dragPositionY.set(y);
-      const current = dragStateRef.current;
-      if (current) updateDragMetrics(getDragMetrics(current.id, current.source, x, y));
-    },
-    [dragPositionX, dragPositionY, getDragMetrics, updateDragMetrics],
-  );
 
   const endDrag = useCallback(() => {
     const current = dragStateRef.current;
@@ -468,10 +431,8 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       reportDockHeight,
       reportMiddleColumnWidth,
       setFileListCollapsed,
-      startDrag,
       toggleFileListCollapsed,
       unpinTabFromDock,
-      updateDrag,
     }),
     [
       closePinPopover,
@@ -486,10 +447,8 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       reorderMiddleTab,
       reportDockHeight,
       reportMiddleColumnWidth,
-      startDrag,
       toggleFileListCollapsed,
       unpinTabFromDock,
-      updateDrag,
     ],
   );
 

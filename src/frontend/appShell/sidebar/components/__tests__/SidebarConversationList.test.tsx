@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect } from 'react';
+import { Fragment, type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -12,6 +12,7 @@ import type {
   useSidebarSelection,
   useSidebarSelectionSnapshot,
 } from '../../SidebarSelectionProvider';
+import type { RenderSidebarViewport } from '../SidebarBranchScrollView';
 import { ConversationDestinationList, SidebarConversationList } from '../SidebarConversationList';
 
 const mockAgent: AgentSummary = {
@@ -418,6 +419,82 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
     renderer.root.findByProps({ testID: 'sidebar-session-grandchild' }).props.accessibilityState
       .selected,
   ).toBe(true);
+});
+
+it('releases auto-expanded roots on family changes and retains manually expanded roots', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const family = (rootId: string, forkId: string) => {
+    const root = {
+      ...mockSession,
+      ref: { ...mockSession.ref, sessionId: rootId },
+      hasChildren: true,
+    };
+    const fork = {
+      ...mockSession,
+      ref: { ...mockSession.ref, sessionId: forkId },
+      forkedFromSessionId: rootId,
+    };
+    return { root, fork };
+  };
+  const a = family('root-a', 'fork-a');
+  const b = family('root-b', 'fork-b');
+  mockSessions.mockReturnValue({ data: {}, items: [a.root, b.root], isSuccess: true });
+  mockPath.mockImplementation((sessionId?: string) => ({
+    items:
+      sessionId === 'fork-a' ? [a.root, a.fork] : sessionId === 'fork-b' ? [b.root, b.fork] : [],
+  }));
+  mockChildren.mockImplementation((parent: ConversationSummary['ref']) => ({
+    items: [parent.sessionId === 'root-a' ? a.fork : b.fork],
+  }));
+
+  let alwaysRenderKeys: string[] | undefined;
+  const renderViewport: RenderSidebarViewport = (header, list) => {
+    alwaysRenderKeys = list?.alwaysRender?.keys;
+    return (
+      <>
+        {header}
+        {list?.data?.map((item, index, data) => (
+          <Fragment key={list.keyExtractor?.(item, index)}>
+            {list.renderItem?.({ item, index, data, extraData: list.extraData, type: undefined })}
+          </Fragment>
+        ))}
+      </>
+    );
+  };
+  function selectFork(sessionId: string) {
+    mockSelectedSessionId = sessionId;
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={jest.fn()}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+  }
+  const forkRows = (id: string) =>
+    renderer.root.findAllByProps({ testID: `sidebar-session-${id}` });
+
+  selectFork('fork-a');
+  expect(alwaysRenderKeys).toEqual(['root-a']);
+  expect(forkRows('fork-a')).not.toHaveLength(0);
+
+  selectFork('fork-b');
+  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(forkRows('fork-a')).toHaveLength(0);
+  expect(forkRows('fork-b')).not.toHaveLength(0);
+
+  press('sidebar-session-expand-root-a');
+  selectFork('fork-a');
+  selectFork('fork-b');
+  expect(alwaysRenderKeys).toEqual(['root-a', 'root-b']);
+  expect(forkRows('fork-a')).not.toHaveLength(0);
+
+  press('sidebar-session-expand-root-a');
+  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(forkRows('fork-a')).toHaveLength(0);
 });
 
 function press(testID: string) {

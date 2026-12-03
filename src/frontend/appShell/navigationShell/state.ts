@@ -163,15 +163,8 @@ export type NavigationShellActions = {
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
-  startDrag: (input: {
-    id: NavigationPinTabId;
-    source: 'dock' | 'more';
-    x: number;
-    y: number;
-  }) => void;
   toggleFileListCollapsed: () => void;
   unpinTabFromDock: (id: NavigationPinTabId) => boolean;
-  updateDrag: (x: number, y: number) => void;
 };
 
 export type NavigationShellInteraction = {
@@ -227,16 +220,7 @@ export function useNavigationShellLayout(): NavigationShellLayoutState {
 }
 
 export function useOptionalNavigationShellVisibility(): NavigationShellVisibilityState | null {
-  const visibility = use(NavigationShellVisibilityContext);
-  if (visibility) return visibility;
-  const shell = use(NavigationShellContext);
-  if (!shell) return null;
-  return {
-    dockClearance: shell.dockClearance,
-    isDockVisible: shell.isDockVisible,
-    isShellNavVisible: shell.isDockVisible || shell.isVerticalRailVisible,
-    isVerticalRailVisible: shell.isVerticalRailVisible,
-  };
+  return use(NavigationShellVisibilityContext);
 }
 
 export function useNavigationShellVisibility(): NavigationShellVisibilityState {

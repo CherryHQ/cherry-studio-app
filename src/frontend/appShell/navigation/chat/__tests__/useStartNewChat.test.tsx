@@ -9,9 +9,12 @@ import { useStartNewChat } from '../useStartNewChat';
 const mockGet = jest.fn();
 const mockPush = jest.fn();
 const mockSetParams = jest.fn();
+const mockCreateChatComposerHandoff = jest.fn(() => 'blank-composer');
 const mockParams = { sessionId: 'session-1' };
+let mockIsFocused = true;
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockIsFocused,
   useLocalSearchParams: () => mockParams,
   useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
 }));
@@ -20,7 +23,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
   useAgentSession: () => ({ data: { agentId: 'current-agent' } }),
 }));
 jest.mock('../chatComposerHandoff', () => ({
-  createChatComposerHandoff: () => 'blank-composer',
+  createChatComposerHandoff: () => mockCreateChatComposerHandoff(),
 }));
 
 let startNewChat: ReturnType<typeof useStartNewChat>;
@@ -36,15 +39,20 @@ describe('useStartNewChat', () => {
   let renderer: ReactTestRenderer;
   let queryClient: QueryClient;
 
+  const renderProbe = () => (
+    <QueryClientProvider client={queryClient}>
+      <Probe />
+    </QueryClientProvider>
+  );
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGet.mockReset();
+    mockParams.sessionId = 'session-1';
+    mockIsFocused = true;
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() => {
-      renderer = create(
-        <QueryClientProvider client={queryClient}>
-          <Probe />
-        </QueryClientProvider>,
-      );
+      renderer = create(renderProbe());
     });
   });
 
@@ -72,5 +80,56 @@ describe('useStartNewChat', () => {
     mockGet.mockResolvedValueOnce({ items: [] });
     await act(() => startNewChat());
     expect(mockPush).toHaveBeenCalledWith('/agents');
+  });
+
+  it('uses a stale agent catalog immediately without fetching it again', async () => {
+    const items = [{ id: 'first-agent' }, { id: 'current-agent' }];
+    mockGet.mockResolvedValueOnce({ items });
+    queryClient.setQueryData(['/agents', { limit: AGENTS_MAX_LIMIT }], { items }, { updatedAt: 1 });
+
+    await act(async () => {
+      const opening = startNewChat();
+      const callsBeforeAwait = mockSetParams.mock.calls.length;
+      await opening;
+      expect(callsBeforeAwait).toBe(1);
+    });
+
+    expect(mockSetParams).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'current-agent', composerHandoff: 'blank-composer' }),
+    );
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the selected session changes',
+      () => {
+        mockParams.sessionId = 'session-2';
+      },
+    ],
+    [
+      'the chat route loses focus',
+      () => {
+        mockIsFocused = false;
+      },
+    ],
+  ] as const)('ignores the catalog response when %s', async (_scenario, changeRoute) => {
+    const catalog = Promise.withResolvers<{ items: { id: string }[] }>();
+    mockGet.mockReturnValueOnce(catalog.promise);
+    const opening = startNewChat();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      changeRoute();
+      renderer.update(renderProbe());
+    });
+    await act(async () => {
+      catalog.resolve({ items: [{ id: 'current-agent' }] });
+      await opening;
+    });
+
+    expect(mockCreateChatComposerHandoff).not.toHaveBeenCalled();
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

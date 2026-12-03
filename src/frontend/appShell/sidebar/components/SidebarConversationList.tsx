@@ -621,11 +621,7 @@ function SidebarSessionList({
         extraData,
         keyExtractor: sidebarSessionKey,
         renderItem,
-        ListFooterComponent: (
-          <View className="px-2" onLayout={refreshBranchLayout}>
-            {footer}
-          </View>
-        ),
+        ListFooterComponent: <View className="px-2">{footer}</View>,
       },
     );
   }
@@ -674,18 +670,24 @@ function SidebarSessionTreeNode({
   const selectedId = activePath.at(-1)?.ref.sessionId;
   const onSelectedPath = activePath.some((item) => item.ref.sessionId === session.ref.sessionId);
   const id = session.ref.sessionId;
-  const expansionTarget = visible && onSelectedPath && selectedId !== id ? selectedId : undefined;
+  const isOnActiveAncestorPath = onSelectedPath && selectedId !== id;
+  const expansionTarget = visible && isOnActiveAncestorPath ? selectedId : undefined;
   const [disclosure, setDisclosure] = useState(() => ({
     target: expansionTarget,
-    expanded: Boolean(expansionTarget),
+    manualExpanded: false,
+    autoExpanded: Boolean(expansionTarget),
   }));
-  if (disclosure.target !== expansionTarget) {
+  if (
+    disclosure.target !== expansionTarget ||
+    (!isOnActiveAncestorPath && disclosure.autoExpanded)
+  ) {
     setDisclosure({
+      ...disclosure,
       target: expansionTarget,
-      expanded: Boolean(expansionTarget) || disclosure.expanded,
+      autoExpanded: isOnActiveAncestorPath && (Boolean(expansionTarget) || disclosure.autoExpanded),
     });
   }
-  const expanded = canExpand && disclosure.expanded;
+  const expanded = canExpand && (disclosure.manualExpanded || disclosure.autoExpanded);
   useEffect(() => (expanded ? retainRoot?.(id) : undefined), [expanded, id, retainRoot]);
   const position: SidebarSessionBranchPosition = {
     kind: 'session',
@@ -698,7 +700,12 @@ function SidebarSessionTreeNode({
   const branch: SidebarSessionBranchAction | undefined = canExpand
     ? {
         expanded,
-        toggle: () => setDisclosure((value) => ({ ...value, expanded: !value.expanded })),
+        toggle: () =>
+          setDisclosure((value) => ({
+            ...value,
+            manualExpanded: !(value.manualExpanded || value.autoExpanded),
+            autoExpanded: false,
+          })),
       }
     : undefined;
   const descendants = canExpand ? (

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
@@ -16,16 +16,27 @@ export function useOpenLibraryFile() {
   const api = useApiClient();
   const router = useRouter();
   const { openFileEntry } = useOpenFileEntry();
-  const openingRef = useRef(false);
+  const requestTokenRef = useRef(0);
+  const inFlightRef = useRef<{ entryId: string; token: number } | null>(null);
+
+  useLayoutEffect(
+    () => () => {
+      requestTokenRef.current += 1;
+      inFlightRef.current = null;
+    },
+    [],
+  );
 
   return useCallback(
     async (file: ResolvedFile) => {
-      if (openingRef.current) return;
-      openingRef.current = true;
+      const { entry } = file;
+      if (inFlightRef.current?.entryId === entry.id) return;
+      const token = ++requestTokenRef.current;
+      inFlightRef.current = { entryId: entry.id, token };
       try {
-        const { entry } = file;
         if (entry.provenance === 'generated' && isComposerImageMediaType(entry.mediaType)) {
           const painting = await api.get(`/paintings/by-output/${entry.id}`).catch(() => null);
+          if (requestTokenRef.current !== token) return;
           if (painting) {
             router.push({
               pathname: '/paintings',
@@ -37,7 +48,9 @@ export function useOpenLibraryFile() {
         // Each edit is already a new library entry; accepting it only advances the viewer.
         openFileEntry(file, () => true);
       } finally {
-        openingRef.current = false;
+        if (inFlightRef.current?.token === token) {
+          inFlightRef.current = null;
+        }
       }
     },
     [api, openFileEntry, router],
