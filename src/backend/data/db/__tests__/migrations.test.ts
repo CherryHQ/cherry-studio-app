@@ -995,6 +995,7 @@ describe('bundled SQLite migrations', () => {
         'workspace_folder_id',
         'active_node_id',
         'model',
+        'last_pos',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',
@@ -1014,6 +1015,8 @@ describe('bundled SQLite migrations', () => {
         'updated_at',
         'parent_id',
         'siblings_group_id',
+        'pos',
+        'reply_id',
       ]);
       expect(columnNames(database, 'agent_tool_binding')).toEqual([
         'id',

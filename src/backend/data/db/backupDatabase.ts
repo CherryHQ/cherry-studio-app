@@ -271,13 +271,17 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
         if (
           columns.some((column) => {
             if (sourceColumns.has(column.name)) return false;
-            // These defaults cannot replace the data backfill in 0012_message_tree.
-            // Older restore targets do not include these columns yet; their upgrade does.
-            const isMessageTreeColumn =
-              (name === 'agent_session' && column.name === 'active_node_id') ||
+            // These values are backfilled only when restoring a database from before their
+            // migrations. A backup claiming the newer schema must carry the persisted values.
+            const isTranscriptColumn =
+              (name === 'agent_session' &&
+                (column.name === 'active_node_id' || column.name === 'last_pos')) ||
               (name === 'agent_session_message' &&
-                (column.name === 'parent_id' || column.name === 'siblings_group_id'));
-            return (column.notnull && column.dflt_value === null) || isMessageTreeColumn;
+                (column.name === 'parent_id' ||
+                  column.name === 'siblings_group_id' ||
+                  column.name === 'pos' ||
+                  column.name === 'reply_id'));
+            return (column.notnull && column.dflt_value === null) || isTranscriptColumn;
           })
         )
           throw new BackupError('invalid', `Missing required backup column in ${name}.`);

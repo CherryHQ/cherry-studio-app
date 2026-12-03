@@ -84,10 +84,15 @@ export const agentSessionMessageTable = sqliteTable(
     // Stable integer surrogate for the FTS5 content_rowid: trigger-assigned,
     // local-only, and nullable because the AFTER INSERT trigger fills it.
     ftsRowid: integer(),
+    /** Storage order is assigned once and survives retry, edit, and parent changes. */
+    pos: integer('pos').notNull().default(0),
+    /** The user question answered by this assistant row, independent of its turn ID. */
+    replyId: text('reply_id'),
     ...createUpdateTimestamps,
   },
   (t) => [
     index('agent_session_message_session_created_idx').on(t.sessionId, t.createdAt),
+    index('agent_session_message_session_pos_idx').on(t.sessionId, t.pos),
     index('agent_session_message_model_id_idx').on(t.modelId),
     // Mobile short-word search scans bounded global history windows between input events.
     index('agent_session_message_created_id_idx').on(t.createdAt, t.id),

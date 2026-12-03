@@ -52,6 +52,8 @@ export const agentSessionTable = sqliteTable(
     // and model history walk parentId upward from it. Application-owned, like
     // forkBoundaryMessageId; NULL only for a Session without messages.
     activeNodeId: text(),
+    /** Highest message position allocated in this session, including deleted positions. */
+    lastPos: integer('last_pos').notNull().default(0),
   },
   (t) => [
     index('agent_session_agent_id_idx').on(t.agentId),

@@ -60,9 +60,15 @@ test('retains sibling answers and the selected older branch with remapped identi
   expect(result.session).toMatchObject({
     name: 'Original title',
     activeNodeId: selected.id,
+    lastPos: 3,
     createdAt: Date.parse(time),
     lastActivityAt: Date.parse(time),
   });
+  expect(result.messages.map(({ pos, replyId }) => [pos, replyId])).toEqual([
+    [1, null],
+    [2, question.id],
+    [3, question.id],
+  ]);
   expect(selected.parentId).toBe(question.id);
   expect(other.parentId).toBe(question.id);
   expect(selected.turnId).toBe(question.turnId);
@@ -146,8 +152,13 @@ test('resolves turns across retained assistant and tool output hops and falls ba
     });
     const [user, first, tool, followUp, orphan, orphanChild] = messages;
     expect([first.turnId, tool.turnId, followUp.turnId]).toEqual(Array(3).fill(user.turnId));
-    expect(orphan).toMatchObject({ parentId: null, turnId: orphan.id });
-    expect(orphanChild).toMatchObject({ parentId: orphan.id, turnId: orphanChild.id });
+    expect([first.replyId, tool.replyId, followUp.replyId]).toEqual(Array(3).fill(user.id));
+    expect(orphan).toMatchObject({ parentId: null, turnId: orphan.id, replyId: null });
+    expect(orphanChild).toMatchObject({
+      parentId: orphan.id,
+      turnId: orphanChild.id,
+      replyId: null,
+    });
   } finally {
     repair.mockRestore();
   }

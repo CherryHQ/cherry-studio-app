@@ -17,6 +17,7 @@ import m0015 from '../../../../migrations/sqlite-drizzle/0015_managed_remote_id.
 import m0016 from '../../../../migrations/sqlite-drizzle/0016_agent_session_model.sql';
 import m0017 from '../../../../migrations/sqlite-drizzle/0017_agent_message_resource_index.sql';
 import m0018 from '../../../../migrations/sqlite-drizzle/0018_agent_session_message_parts.sql';
+import m0019 from '../../../../migrations/sqlite-drizzle/0019_agent_session_timeline_pos.sql';
 import journal from '../../../../migrations/sqlite-drizzle/meta/_journal.json';
 
 // Expo SQLite migrations must be bundled into JS; unlike the desktop main
@@ -46,5 +47,6 @@ export const migrations = {
     m0016,
     m0017,
     m0018,
+    m0019,
   },
 };

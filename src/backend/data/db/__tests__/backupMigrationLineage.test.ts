@@ -419,7 +419,10 @@ describe.each(['export', 'restore'] as const)('%s normalization', (purpose) => {
   test.each([
     'ALTER TABLE agent RENAME COLUMN name TO legacy_name',
     'ALTER TABLE agent_session RENAME COLUMN active_node_id TO legacy_active_node_id',
+    'ALTER TABLE agent_session RENAME COLUMN last_pos TO legacy_last_pos',
     'ALTER TABLE agent_session_message RENAME COLUMN parent_id TO legacy_parent_id',
+    'ALTER TABLE agent_session_message RENAME COLUMN pos TO legacy_pos',
+    'ALTER TABLE agent_session_message RENAME COLUMN reply_id TO legacy_reply_id',
     'ALTER TABLE agent_session_message RENAME COLUMN siblings_group_id TO legacy_siblings_group_id',
     'DROP TABLE preference',
     `PRAGMA foreign_keys = OFF;
@@ -623,6 +626,8 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
     INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Agent', 'a0', 1, 1);
     INSERT INTO agent_session (id, agent_id, active_node_id, last_activity_at, created_at, updated_at)
       VALUES ('session', 'agent', 'answer', 1, 1, 1);
+    INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
+      VALUES ('question', 'session', 'user', '{"parts":[]}', 'success', 1, 1);
   `);
   const output = { value: 'x'.repeat(40_000), artifacts: [] };
   const part = {
@@ -637,8 +642,8 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
   };
   legacy
     .prepare(`
-    INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
-    VALUES ('answer', 'session', 'assistant', ?, 'success', 1, 1)
+    INSERT INTO agent_session_message (id, session_id, parent_id, role, data, status, created_at, updated_at)
+    VALUES ('answer', 'session', 'question', 'assistant', ?, 'success', 1, 1)
   `)
     .run(JSON.stringify({ parts: [part] }));
   legacy.close();
@@ -646,6 +651,19 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
   const file = new File(path);
   await normalizeBackupDatabase(file, await captureVersion(oldBundle));
   await prepareRestoredDatabase(file, []);
+  const upgraded = new DatabaseSync(path);
+  try {
+    expect(
+      upgraded.prepare("SELECT pos, reply_id FROM agent_session_message WHERE id = 'answer'").get(),
+    ).toEqual({ pos: 2, reply_id: 'question' });
+    expect(upgraded.prepare('SELECT last_pos FROM agent_session').get()).toEqual({ last_pos: 2 });
+    // Deleted positions are gaps. Subsequent backups preserve the high-water mark.
+    upgraded.exec(
+      "UPDATE agent_session SET last_pos = 8; UPDATE agent_session_message SET pos = 5 WHERE id = 'answer'",
+    );
+  } finally {
+    upgraded.close();
+  }
   const version = await captureVersion(currentBundle);
   await normalizeBackupDatabase(file, version, 'export');
   await validateBackupDatabase(file, version);
@@ -653,6 +671,10 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
 
   const restored = new DatabaseSync(path);
   try {
+    expect(
+      restored.prepare("SELECT pos, reply_id FROM agent_session_message WHERE id = 'answer'").get(),
+    ).toEqual({ pos: 5, reply_id: 'question' });
+    expect(restored.prepare('SELECT last_pos FROM agent_session').get()).toEqual({ last_pos: 8 });
     const saved = restored.prepare('SELECT id, payload FROM agent_session_message_part').get()!;
     expect(JSON.parse(saved.payload as string)).toMatchObject({
       id: part.id,

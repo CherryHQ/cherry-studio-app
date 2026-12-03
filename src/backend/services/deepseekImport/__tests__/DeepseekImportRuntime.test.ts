@@ -121,6 +121,22 @@ test('creates one new DeepSeek agent and assigns every conversation while preser
   expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_message').get()).toEqual({
     count: 4,
   });
+  expect(sqlite.prepare('SELECT last_pos FROM agent_session').all()).toEqual([
+    { last_pos: 2 },
+    { last_pos: 2 },
+  ]);
+  expect(
+    sqlite
+      .prepare(`
+    SELECT answer.pos, question.pos AS question_pos FROM agent_session_message AS answer
+    JOIN agent_session_message AS question ON question.id = answer.reply_id AND question.session_id = answer.session_id
+    WHERE answer.role = 'assistant' AND question.role = 'user'
+  `)
+      .all(),
+  ).toEqual([
+    { pos: 2, question_pos: 1 },
+    { pos: 2, question_pos: 1 },
+  ]);
   expect(sqlite.prepare('SELECT DISTINCT data FROM agent_session_message').all()).toEqual([
     { data: '{}' },
   ]);

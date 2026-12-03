@@ -14,7 +14,11 @@ const SEARCH_SNIPPET_CONTEXT_LENGTH = 24;
  * plain text keeps formatting from splitting a visible match. Reasoning and tool payloads are not
  * prose and stay out of search.
  */
-export function toSearchableText(parts: readonly AgentMessagePart[]): string {
+type SearchablePart =
+  | AgentMessagePart
+  | Pick<Extract<AgentMessagePart, { type: 'text' }>, 'type' | 'text'>;
+
+export function toSearchableText(parts: readonly SearchablePart[]): string {
   const text = parts
     .flatMap((part) => (part.type === 'text' && part.text.trim() !== '' ? [part.text] : []))
     .join('\n');
