@@ -74,7 +74,15 @@ describe('ProviderService', () => {
       .mockImplementation((providerId) => ['grok-cli', 'openai-codex'].includes(providerId));
     const service = await createReadService(
       {},
-      jest.fn(async () => rows),
+      jest.fn(async () =>
+        rows.map((row) => ({
+          ...sqliteProviderRow(row),
+          ...(row.presetProviderId &&
+          providerRegistryService.isProviderExcluded(row.presetProviderId)
+            ? { providerSettings: 'invalid JSON' }
+            : {}),
+        })),
+      ),
     );
 
     await expect(service.list()).resolves.toEqual([
@@ -89,6 +97,21 @@ describe('ProviderService', () => {
       'gemini',
       'custom-provider',
     ]);
+  });
+
+  test('does not decode the extra row used to determine whether there is another page', async () => {
+    const service = await createReadService({}, async () => [
+      sqliteProviderRow(createProviderRow({})),
+      {
+        ...sqliteProviderRow(createProviderRow({}, { providerId: 'next', orderKey: 'a1' })),
+        providerSettings: 'invalid JSON',
+      },
+    ]);
+
+    await expect(service.listPage({ limit: 1 })).resolves.toMatchObject({
+      items: [{ id: 'custom-provider', isEnabled: true }],
+      nextCursor: expect.any(String),
+    });
   });
 
   test('blocks direct access to a retained unsupported preset provider row', async () => {
@@ -422,7 +445,7 @@ describe('ProviderService', () => {
  */
 async function createReadService(
   db: object,
-  getAllAsync?: () => Promise<UserProviderRow[]>,
+  getAllAsync?: () => Promise<Record<string, unknown>[]>,
 ): Promise<ProviderService> {
   await installTestHost({
     ProviderCatalogRuntime: { ensureReady: async () => {} },
@@ -524,5 +547,14 @@ function createProviderRow(
     providerSettings,
     updatedAt: 1_767_225_600_000,
     ...overrides,
+  };
+}
+
+function sqliteProviderRow(row: UserProviderRow) {
+  return {
+    ...row,
+    isEnabled: row.isEnabled ? 1 : 0,
+    apiKeys: JSON.stringify(row.apiKeys),
+    providerSettings: JSON.stringify(row.providerSettings),
   };
 }

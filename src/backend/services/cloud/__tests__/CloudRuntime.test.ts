@@ -734,6 +734,10 @@ test.each(['paid', 'unsubscribed', 'failed'])(
       phase: result === 'failed' ? 'error' : 'ready',
       isRefreshing: false,
     });
+    if (result === 'failed') {
+      expect(runtime.getState().models).toEqual([]);
+      expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[]]);
+    }
     changeAppState('inactive');
     changeAppState('active');
     changeAppState('background');
@@ -770,11 +774,11 @@ test('a new cold-start runtime checks the same saved account again', async () =>
   await second.runtime._doStop();
 });
 
-test('projects entitled models first on signed-in cold start and withdraws on identity changes', async () => {
+test('withdraws persisted models before projecting signed-in entitlements and on identity changes', async () => {
   const { runtime, change } = await setup();
   try {
     await jest.advanceTimersByTimeAsync(0);
-    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([cloudSnapshot().models]);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[], cloudSnapshot().models]);
 
     mockProject.mockClear();
     change({ key: 'b', profileId: 'account-b', ...replacementService });

@@ -450,16 +450,21 @@ export async function projectPublishedSkills(
     .where(inArray(agentSkillTable.skillId, [...skillIds.values()]));
   const affectedAgentIds = new Set(bindings.map(({ agentId }) => agentId));
 
-  const managedAgents = await tx
-    .select({ id: agentTable.id, remoteId: agentTable.managedRemoteId })
-    .from(agentTable)
-    .where(isNotNull(agentTable.managedRemoteId));
-  const agentIds = new Map(managedAgents.map((row) => [row.remoteId!, row.id]));
-  for (const setup of input.agents) {
-    if (!setup.agent) continue;
+  const targets = input.agents.flatMap((setup) => {
+    if (!setup.agent) return [];
     const boundSkillIds = setup.skillRemoteIds.flatMap((id) => skillIds.get(id) ?? []);
-    if (!boundSkillIds.length) continue;
-    const agentId = agentIds.get(setup.remoteId);
+    return boundSkillIds.length ? [{ remoteId: setup.remoteId, boundSkillIds }] : [];
+  });
+  const targetRemoteIds = [...new Set(targets.map(({ remoteId }) => remoteId))];
+  const managedAgents = targetRemoteIds.length
+    ? await tx
+        .select({ id: agentTable.id, remoteId: agentTable.managedRemoteId })
+        .from(agentTable)
+        .where(inArray(agentTable.managedRemoteId, targetRemoteIds))
+    : [];
+  const agentIds = new Map(managedAgents.map(({ remoteId, id }) => [remoteId, id]));
+  for (const { remoteId, boundSkillIds } of targets) {
+    const agentId = agentIds.get(remoteId);
     if (!agentId) continue;
     await tx
       .insert(agentSkillTable)

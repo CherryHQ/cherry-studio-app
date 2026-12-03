@@ -70,12 +70,11 @@ export async function writeFileTextCache(
       return;
     const folder = directory();
     folder.create({ intermediates: true, idempotent: true });
-    if (typeof file.write === 'function') await file.write(data);
-    else file.writeSync(data);
+    await file.write(data);
     const now = Date.now();
     if (lastPruneAt === 0 || now - lastPruneAt >= PRUNE_COOLDOWN_MS) {
       lastPruneAt = now;
-      await pruneFileTextCache(folder);
+      void pruneFileTextCache(folder).catch(() => {});
     }
   } catch {
     // Cache storage failure must not discard successfully extracted document text.

@@ -32,7 +32,6 @@ import {
 } from '@/shared/data/types/fileLibrary';
 
 import { FileEntryService, rowToFileEntry } from './FileEntryService';
-import { withFileEntryMutationLock } from './utils/fileEntryLock';
 import {
   availableLibraryName,
   placeLibraryVersion,
@@ -440,29 +439,27 @@ export class FileLibraryService {
 
   /** Trash the logical file that owns this version, with all its versions. */
   async trashFileEntry(entryId: string, signal?: AbortSignal): Promise<string[]> {
-    return withFileEntryMutationLock(entryId, async () => {
-      const ids = await this.mutate(async (tx) => {
-        const [entry] = await tx
-          .select()
-          .from(fileEntryTable)
-          .where(and(eq(fileEntryTable.id, entryId), isNull(fileEntryTable.deletedAt)));
-        if (!entry?.libraryFileId) throw DataApiErrorFactory.notFound('FileEntry', entryId);
-        const file = await this.requireFile(tx, entry.libraryFileId);
-        const deletedAt = Date.now();
-        await tx
-          .update(libraryFileTable)
-          .set({ deletedAt, trashedWith: null, updatedAt: sql`${libraryFileTable.updatedAt}` })
-          .where(eq(libraryFileTable.id, file.id));
-        const rows = await tx
-          .update(fileEntryTable)
-          .set({ deletedAt, trashedWith: file.id, updatedAt: sql`${fileEntryTable.updatedAt}` })
-          .where(eq(fileEntryTable.libraryFileId, file.id))
-          .returning({ id: fileEntryTable.id });
-        return rows.map((row) => row.id);
-      }, signal);
-      publishFileEntryChanges(ids);
-      return ids;
-    });
+    const ids = await this.mutate(async (tx) => {
+      const [entry] = await tx
+        .select()
+        .from(fileEntryTable)
+        .where(and(eq(fileEntryTable.id, entryId), isNull(fileEntryTable.deletedAt)));
+      if (!entry?.libraryFileId) throw DataApiErrorFactory.notFound('FileEntry', entryId);
+      const file = await this.requireFile(tx, entry.libraryFileId);
+      const deletedAt = Date.now();
+      await tx
+        .update(libraryFileTable)
+        .set({ deletedAt, trashedWith: null, updatedAt: sql`${libraryFileTable.updatedAt}` })
+        .where(eq(libraryFileTable.id, file.id));
+      const rows = await tx
+        .update(fileEntryTable)
+        .set({ deletedAt, trashedWith: file.id, updatedAt: sql`${fileEntryTable.updatedAt}` })
+        .where(eq(fileEntryTable.libraryFileId, file.id))
+        .returning({ id: fileEntryTable.id });
+      return rows.map((row) => row.id);
+    }, signal);
+    publishFileEntryChanges(ids);
+    return ids;
   }
 
   async trashFolder(id: string, signal?: AbortSignal): Promise<string[]> {

@@ -85,6 +85,67 @@ test('a legacy empty catalog starts enabled and a later opt-out survives sync an
   ]);
 });
 
+test('an empty catalog revokes only available Cloud rows through one conditional update', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  await db.database
+    .insert(userProviderTable)
+    .values({ providerId: 'personal', name: 'My provider', orderKey: 'a0' });
+  await db.database.insert(userModelTable).values(
+    [
+      {
+        id: 'active',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'active',
+        orderKey: 'a0',
+        isHidden: true,
+      },
+      {
+        id: 'visible',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'visible',
+        orderKey: 'a1',
+        isEnabled: false,
+      },
+      {
+        id: 'revoked',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'revoked',
+        orderKey: 'a2',
+        isEnabled: false,
+        isHidden: true,
+      },
+      { id: 'personal', providerId: 'personal', modelId: 'personal', orderKey: 'a0' },
+    ].map((row) => ({ ...row, name: row.modelId, capabilities: [], supportsStreaming: true })),
+  );
+  const prepare = jest.spyOn(db.sqlite, 'prepare');
+  const modelStatements = () =>
+    prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('"user_model"'));
+  const revoke = () =>
+    db.dbService.withWriteTx((tx) => projectCloudModels(tx, 'https://cloud.example', [], () => {}));
+
+  expect((await revoke()).sort()).toEqual(['active', 'visible']);
+  expect(modelStatements()).toEqual([
+    expect.stringMatching(
+      /^update "user_model" .* where .*"is_enabled".* or .*"is_hidden".* returning "id"$/,
+    ),
+  ]);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, 'personal')),
+  ).toMatchObject([{ isEnabled: true, isHidden: false }]);
+  expect(
+    await db.database
+      .select()
+      .from(userProviderTable)
+      .where(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID)),
+  ).toMatchObject([
+    { endpointConfigs: { 'openai-chat-completions': { baseUrl: 'https://cloud.example' } } },
+  ]);
+
+  prepare.mockClear();
+  await expect(revoke()).resolves.toEqual([]);
+  expect(modelStatements()).toHaveLength(1);
+});
+
 test('a revoked generation rolls back its catalog writes', async () => {
   await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
   let checks = 0;

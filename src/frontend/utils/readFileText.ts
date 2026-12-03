@@ -17,13 +17,9 @@ export function decodeFileText(bytes: Uint8Array): FileText {
 
 /** Read one extra byte to detect truncation without loading the whole file. */
 export async function readFileText(uri: string): Promise<FileText> {
-  await Promise.resolve();
   const handle = new File(uri).open(FileMode.ReadOnly);
   try {
-    const bytes =
-      typeof handle.readBytes === 'function'
-        ? await handle.readBytes(FILE_VIEWER_MAX_BYTES + 1)
-        : handle.readBytesSync(FILE_VIEWER_MAX_BYTES + 1);
+    const bytes = await handle.readBytes(FILE_VIEWER_MAX_BYTES + 1);
     return decodeFileText(bytes);
   } finally {
     handle.close();

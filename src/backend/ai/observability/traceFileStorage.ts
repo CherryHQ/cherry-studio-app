@@ -92,26 +92,19 @@ export const traceFileStorage: TraceFileStorage = {
       try {
         const handle = new File(file.uri).open(FileMode.ReadWrite);
         try {
-          const write = async (data: Uint8Array) => {
-            if (typeof handle.writeBytes === 'function') await handle.writeBytes(data);
-            else handle.writeBytesSync(data);
-          };
           let size = file.size;
           handle.offset = size;
           // Isolate an interrupted final line so it cannot consume the next valid record.
           if (size && !file.verifiedNewline) {
             handle.offset = size - 1;
-            const tail =
-              typeof handle.readBytes === 'function'
-                ? await handle.readBytes(1)
-                : handle.readBytesSync(1);
+            const tail = await handle.readBytes(1);
             handle.offset = size;
             if (tail[0] !== 0x0a) {
-              await write(newline);
+              await handle.writeBytes(newline);
               size += 1;
             }
           }
-          await write(bytes);
+          await handle.writeBytes(bytes);
           activeFile = { ...file, size: size + bytes.length, verifiedNewline: true };
         } finally {
           handle.close();
@@ -127,8 +120,7 @@ export const traceFileStorage: TraceFileStorage = {
     let committed = false;
     try {
       temporary.create();
-      if (typeof temporary.write === 'function') await temporary.write(bytes);
-      else temporary.writeSync(bytes);
+      await temporary.write(bytes);
       await temporary.move(destination);
       committed = true;
       activeFile = { dirUri, day, uri: destination.uri, size: bytes.length, verifiedNewline: true };
@@ -204,8 +196,7 @@ export const traceFileStorage: TraceFileStorage = {
         diagnostics,
         files: files.map(({ name, size }) => ({ name, size })),
       });
-      if (typeof manifest.write === 'function') await manifest.write(body);
-      else manifest.writeSync(body);
+      await manifest.write(body);
       files.push({ name: manifest.name, uri: manifest.uri, size: manifest.size });
       return {
         directoryUri: directory.uri,

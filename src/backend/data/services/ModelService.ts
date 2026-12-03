@@ -4,10 +4,9 @@ import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
 import {
-  parseSqliteJson,
+  createSqliteRowDecoder,
   readSqliteRows,
   sqliteSelection,
-  type SqliteRow,
 } from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
@@ -98,30 +97,13 @@ type ModelProviderConfig = {
 };
 
 const modelSelection = sqliteSelection(getTableColumns(userModelTable));
+const decodeModelRow = createSqliteRowDecoder(userModelTable);
 const providerConfigColumns = {
   providerId: userProviderTable.providerId,
   presetProviderId: userProviderTable.presetProviderId,
   defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
 };
 const providerConfigSelection = sqliteSelection(providerConfigColumns);
-
-function decodeModelRow(row: SqliteRow<UserModelRow>): UserModelRow {
-  return {
-    ...row,
-    capabilities: parseSqliteJson(row.capabilities),
-    inputModalities: parseSqliteJson(row.inputModalities),
-    inputModalitiesExplicit: Number(row.inputModalitiesExplicit) === 1,
-    outputModalities: parseSqliteJson(row.outputModalities),
-    endpointTypes: parseSqliteJson(row.endpointTypes),
-    supportsStreaming: row.supportsStreaming === null ? null : Number(row.supportsStreaming) === 1,
-    reasoning: parseSqliteJson(row.reasoning),
-    parameters: parseSqliteJson(row.parameters),
-    pricing: parseSqliteJson(row.pricing),
-    isEnabled: Number(row.isEnabled) === 1,
-    isHidden: Number(row.isHidden) === 1,
-    isDeprecated: Number(row.isDeprecated) === 1,
-  };
-}
 
 export const UPDATE_MODEL_FIELD_MAP: (UpdateField | [UpdateField, keyof InsertUserModelRow])[] = [
   'name',
@@ -521,7 +503,7 @@ export class ModelService {
       conditions.push(eq(userModelTable.isEnabled, query.enabled));
     }
 
-    const rows = await readSqliteRows<SqliteRow<UserModelRow>>(
+    const rows = await readSqliteRows(
       this.dbService.getSqlite(),
       sql`SELECT ${modelSelection} FROM ${userModelTable}
       WHERE ${and(...conditions) ?? sql`1 = 1`}

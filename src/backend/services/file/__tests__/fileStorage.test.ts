@@ -26,6 +26,7 @@ jest.mock('uuid', () => ({
 jest.mock('expo-file-system', () => {
   const directories = new Set<string>();
   const files = new Map<string, number>();
+  const contents = new Map<string, string | Uint8Array>();
   const copies: { destination: string; source: string }[] = [];
   const failures = new Set<string>();
   const writeFailures = new Set<string>();
@@ -92,6 +93,9 @@ jest.mock('expo-file-system', () => {
     async copy(destination: MockFile) {
       copies.push({ destination: destination.uri, source: this.uri });
       files.set(destination.uri, files.get(this.uri) ?? 0);
+      const content = contents.get(this.uri);
+      if (content === undefined) contents.delete(destination.uri);
+      else contents.set(destination.uri, content);
       if (failures.has(this.uri)) {
         throw new Error(`copy failed: ${this.uri}`);
       }
@@ -99,6 +103,7 @@ jest.mock('expo-file-system', () => {
 
     delete() {
       files.delete(this.uri);
+      contents.delete(this.uri);
     }
 
     writeSync() {
@@ -108,6 +113,7 @@ jest.mock('expo-file-system', () => {
     async write(content: string | Uint8Array, options?: unknown) {
       writes.push({ content, options, uri: this.uri });
       files.set(this.uri, content.length);
+      contents.set(this.uri, content);
       if (writeFailures.has(this.uri)) {
         throw new Error(`write failed: ${this.uri}`);
       }
@@ -119,6 +125,7 @@ jest.mock('expo-file-system', () => {
     File: MockFile,
     Paths: paths,
     testState: {
+      contents,
       copies,
       directories,
       failures,
@@ -131,6 +138,7 @@ jest.mock('expo-file-system', () => {
 });
 
 type FileSystemTestState = {
+  contents: Map<string, string | Uint8Array>;
   copies: { destination: string; source: string }[];
   directories: Set<string>;
   failures: Set<string>;
@@ -149,6 +157,7 @@ describe('fileStorage', () => {
   beforeEach(() => {
     onFileChange = jest.fn();
     unsubscribe = subscribeDataApiChanges(onFileChange);
+    testState.contents.clear();
     testState.copies.length = 0;
     testState.directories.clear();
     testState.failures.clear();
@@ -693,14 +702,12 @@ describe('fileStorage', () => {
     expect(onFileChange).not.toHaveBeenCalled();
   });
 
-  test('stages and copies outside write transactions and rejects a changed draft revision', async () => {
+  test('rejects a revision changed during draft preparation without overwriting the original bytes', async () => {
     const entry = { ...internalEntry(), provenance: 'generated' as const };
     const uri = `file:///documents/Data/Files/${entry.id}.txt`;
-    testState.files.set(uri, entry.size);
+    await new File(uri).write('old');
     const writing = Promise.withResolvers<void>();
     const finishWrite = Promise.withResolvers<void>();
-    const copying = Promise.withResolvers<void>();
-    const finishCopy = Promise.withResolvers<void>();
     const conflict = new Error('The draft changed. Read it again before editing.');
     let currentUpdatedAt = entry.updatedAt;
     let activeWrites = 0;
@@ -719,15 +726,6 @@ describe('fileStorage', () => {
         }
       }),
     };
-    const copy = File.prototype.copy;
-    const slowCopy = jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (
-      this: File,
-      ...args
-    ) {
-      copying.resolve();
-      await finishCopy.promise;
-      await copy.call(this, ...args);
-    });
     const write = File.prototype.write;
     const slowWrite = jest.spyOn(File.prototype, 'write').mockImplementationOnce(async function (
       this: File,
@@ -742,13 +740,10 @@ describe('fileStorage', () => {
       const result = expect(rewrite).rejects.toBe(conflict);
       await writing.promise;
       expect(activeWrites).toBe(0);
-      finishWrite.resolve();
-      await copying.promise;
-      expect(activeWrites).toBe(0);
       await entries.withWriteTx(async () => {
         currentUpdatedAt++;
       });
-      finishCopy.resolve();
+      finishWrite.resolve();
       await result;
       expect(entries.findByIdTx).toHaveBeenCalledTimes(2);
       expect(entries.assertCurrentTx).toHaveBeenLastCalledWith(expect.anything(), entry.id, {
@@ -756,13 +751,13 @@ describe('fileStorage', () => {
         workspaceFolderId: undefined,
       });
       expect(entries.updateSizeTx).not.toHaveBeenCalled();
+      expect(testState.contents.get(uri)).toBe('old');
+      expect(testState.copies).toEqual([]);
       expect([...testState.files.keys()]).toEqual([uri]);
       expect(onFileChange).not.toHaveBeenCalled();
     } finally {
       finishWrite.resolve();
-      finishCopy.resolve();
       slowWrite.mockRestore();
-      slowCopy.mockRestore();
     }
   });
 

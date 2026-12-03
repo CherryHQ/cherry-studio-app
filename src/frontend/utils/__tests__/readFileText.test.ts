@@ -1,7 +1,6 @@
 import { decodeFileText, FILE_VIEWER_MAX_BYTES, readFileText } from '../readFileText';
 
 const mockRead = jest.fn();
-const mockReadSync = jest.fn();
 const mockClose = jest.fn();
 const mockOpen = jest.fn();
 jest.mock('expo-file-system', () => ({
@@ -11,24 +10,23 @@ jest.mock('expo-file-system', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockOpen.mockReturnValue({ close: mockClose, readBytes: mockRead, readBytesSync: mockReadSync });
+  mockOpen.mockReturnValue({ close: mockClose, readBytes: mockRead });
 });
 
-it('yields, reads bounded bytes asynchronously and closes the read-only handle', async () => {
+it('reads bounded bytes asynchronously and closes the read-only handle', async () => {
   mockRead.mockResolvedValue(new TextEncoder().encode('hello'));
-  const reading = readFileText('file:///note.txt');
-  expect(mockOpen).not.toHaveBeenCalled();
-  await expect(reading).resolves.toEqual({ isTruncated: false, text: 'hello' });
+  await expect(readFileText('file:///note.txt')).resolves.toEqual({
+    isTruncated: false,
+    text: 'hello',
+  });
   expect(mockOpen).toHaveBeenCalledWith('r');
   expect(mockRead).toHaveBeenCalledWith(FILE_VIEWER_MAX_BYTES + 1);
-  expect(mockReadSync).not.toHaveBeenCalled();
   expect(mockClose).toHaveBeenCalledTimes(1);
 });
 
 it('closes the handle if the asynchronous read fails', async () => {
   mockRead.mockRejectedValueOnce(new Error('unreadable'));
   await expect(readFileText('file:///note.txt')).rejects.toThrow('unreadable');
-  expect(mockReadSync).not.toHaveBeenCalled();
   expect(mockClose).toHaveBeenCalledTimes(1);
 });
 

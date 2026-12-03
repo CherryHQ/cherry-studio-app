@@ -23,10 +23,9 @@ import { Emitter } from '@/backend/core/lifecycle/event';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import {
-  parseSqliteJson,
+  createSqliteRowDecoder,
   readSqliteRows,
   sqliteSelection,
-  type SqliteRow,
 } from '@/backend/data/db/readSqliteRows';
 import { agentSessionMessageTable } from '@/backend/data/db/schemas/agentSessionMessage';
 import {
@@ -131,6 +130,7 @@ export type MessageUsageProjection = Pick<
 const PER_MILLION = 1_000_000;
 const logger = loggerService.withContext('AiUsageRecordService');
 const usageRecordSelection = sqliteSelection(getTableColumns(aiUsageRecordTable));
+const decodeUsageRecordRow = createSqliteRowDecoder(aiUsageRecordTable);
 type Sqlite = ReturnType<DbService['getSqlite']>;
 
 function optionalCount(value: number | undefined, field: string): number | null {
@@ -312,11 +312,9 @@ type ListSortBy = AiUsageRecordListQuery['sortBy'];
 type ListSortOrder = AiUsageRecordListQuery['sortOrder'];
 type MetricCursor = { value: number | null; createdAt: number; id: string };
 
-function rowToRecord(row: SqliteRow<AiUsageRecordRow>): AiUsageRecordEntry {
+function rowToRecord(row: AiUsageRecordRow): AiUsageRecordEntry {
   return {
     ...row,
-    costBreakdown: parseSqliteJson(row.costBreakdown),
-    pricingSnapshot: parseSqliteJson(row.pricingSnapshot),
     createdAt: timestampToISO(row.createdAt),
   };
 }
@@ -348,7 +346,7 @@ function tokensPerSecondValue(): SQL<number | null> {
   END`;
 }
 
-function getListSortValue(row: SqliteRow<AiUsageRecordRow>, sortBy: ListSortBy): number | null {
+function getListSortValue(row: AiUsageRecordRow, sortBy: ListSortBy): number | null {
   switch (sortBy) {
     case 'createdAt':
       return row.createdAt;
@@ -453,7 +451,7 @@ async function listAiUsageRecords(
   if (cursor) conditions.push(cursorWhere(sortExpression, query.sortOrder, cursor));
   const where = and(...conditions) ?? sql`1 = 1`;
   const orderExpression = query.sortOrder === 'asc' ? asc(sortExpression) : desc(sortExpression);
-  const rows = await readSqliteRows<SqliteRow<AiUsageRecordRow>>(
+  const rows = await readSqliteRows(
     sqlite,
     sql`SELECT ${usageRecordSelection} FROM ${aiUsageRecordTable} WHERE ${where}
       ORDER BY ${sortExpression} IS NULL, ${orderExpression},
@@ -464,7 +462,7 @@ async function listAiUsageRecords(
     sqlite,
     sql`SELECT count(*) AS count FROM ${aiUsageRecordTable} WHERE ${filterWhere}`,
   );
-  const pageRows = rows.slice(0, query.limit);
+  const pageRows = rows.slice(0, query.limit).map(decodeUsageRecordRow);
   const tail = pageRows.at(-1);
   return {
     items: pageRows.map(rowToRecord),

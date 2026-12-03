@@ -46,7 +46,6 @@ export type MarkdownSelectionAction = {
 };
 
 export type MarkdownTextProps = {
-  allowTrailingMargin?: boolean;
   /**
    * URL prefix of inline citation markers. Citations annotate the answer rather
    * than navigate away from it, so they render in a low-emphasis neutral instead
@@ -146,7 +145,6 @@ export function MarkdownText(props: MarkdownTextProps) {
 
 /** Private shared renderer. Standalone CodeBlock owns its header and exact-source copy. */
 export function MarkdownContent({
-  allowTrailingMargin = false,
   citationLinkPrefix,
   externalCodeBlockControls = false,
   fontSizeStep,
@@ -323,7 +321,7 @@ export function MarkdownContent({
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
       key={key}
-      allowTrailingMargin={isTail && allowTrailingMargin}
+      allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
       flavor="github"
       markdown={markdown}

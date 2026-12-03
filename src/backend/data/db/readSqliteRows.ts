@@ -1,4 +1,12 @@
-import { type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import {
+  Column,
+  getTableColumns,
+  type InferSelectModel,
+  type SQL,
+  type SQLWrapper,
+  sql,
+  type Table,
+} from 'drizzle-orm';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
@@ -14,14 +22,22 @@ export function sqliteSelection(fields: Record<string, SQLWrapper>): SQL {
   );
 }
 
-type SqliteValue<T> = T extends boolean ? T | number : T extends object ? T | string : T;
-export type SqliteRow<TRow> = { [Key in keyof TRow]: SqliteValue<TRow[Key]> };
-
-export function parseSqliteJson<T>(value: T | string): T {
-  return typeof value === 'string' ? (JSON.parse(value) as T) : value;
+/** Decode aliased native rows with the same column mapping as a Drizzle select. */
+export function createSqliteRowDecoder<TTable extends Table>(table: TTable) {
+  const mappedColumns = Object.entries(getTableColumns(table)).filter(
+    ([, column]) => column.mapFromDriverValue !== Column.prototype.mapFromDriverValue,
+  );
+  return (row: Record<string, unknown>): InferSelectModel<TTable> => {
+    const decoded = { ...row };
+    for (const [key, column] of mappedColumns) {
+      const value = row[key];
+      if (value !== null && value !== undefined) decoded[key] = column.mapFromDriverValue(value);
+    }
+    return decoded as InferSelectModel<TTable>;
+  };
 }
 
-export async function readSqliteRows<TRow>(
+export async function readSqliteRows<TRow = Record<string, unknown>>(
   sqlite: Pick<SQLiteDatabase, 'getAllAsync'>,
   query: SQL,
   signal?: AbortSignal,

@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 
 import type { Database } from '@/backend/data/db/DbService';
 import { userModelTable, userProviderTable } from '@/backend/data/db/schemas';
@@ -30,8 +30,6 @@ export async function projectCloudModels(
   assertCurrent();
   const providerWhere = eq(userProviderTable.providerId, CLOUD_PROVIDER_ID);
   const modelScope = eq(userModelTable.providerId, CLOUD_PROVIDER_ID);
-  const previous = await tx.select().from(userModelTable).where(modelScope);
-  const existingModels = new Map(previous.map((model) => [model.id, model]));
   if (origin === null) {
     if (models.length) throw new Error('Cloud models require a configured API origin');
   } else {
@@ -49,6 +47,20 @@ export async function projectCloudModels(
       await tx.update(userProviderTable).set(values).where(providerWhere);
     }
   }
+  if (models.length === 0) {
+    assertCurrent();
+    const revoked = await tx
+      .update(userModelTable)
+      .set({ isEnabled: false, isHidden: true })
+      .where(
+        and(modelScope, or(eq(userModelTable.isEnabled, true), eq(userModelTable.isHidden, false))),
+      )
+      .returning({ id: userModelTable.id });
+    assertCurrent();
+    return revoked.map((row) => row.id);
+  }
+  const previous = await tx.select().from(userModelTable).where(modelScope);
+  const existingModels = new Map(previous.map((model) => [model.id, model]));
   const incomingIds = new Set<string>(
     models.map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
   );

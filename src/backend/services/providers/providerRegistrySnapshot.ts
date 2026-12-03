@@ -55,8 +55,7 @@ async function writeJsonAtomically(destination: File, body: string): Promise<voi
   destination.parentDirectory.create({ intermediates: true, idempotent: true });
   const temporary = new File(destination.parentDirectory, `${destination.name}.tmp`);
   temporary.create({ overwrite: true });
-  if (typeof temporary.write === 'function') await temporary.write(body);
-  else temporary.writeSync(body);
+  await temporary.write(body);
   await temporary.move(destination, { overwrite: true });
 }
 

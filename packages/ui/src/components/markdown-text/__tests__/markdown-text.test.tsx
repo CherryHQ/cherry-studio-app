@@ -117,19 +117,6 @@ describe('MarkdownText', () => {
     },
   );
 
-  test('keeps the original block spacing at a virtualized Markdown boundary', () => {
-    const renderer = render(
-      <MarkdownText
-        allowTrailingMargin
-        fontSizeStep={0}
-        markdown="Paragraph"
-        onLinkPress={jest.fn()}
-      />,
-    );
-    expect(renderer.root.findByType('EnrichedMarkdownText').props.allowTrailingMargin).toBe(true);
-    act(() => renderer.unmount());
-  });
-
   test.each(['light', 'dark'] as const)('%s mode highlights code with its own palette', (mode) => {
     mockTheme = mode;
     const renderer = render(

@@ -523,7 +523,19 @@ describe('ModelService', () => {
         }),
       }),
     };
-    const getAllAsync = jest.fn(async () => [row]);
+    const getAllAsync = jest.fn(async () => [
+      {
+        ...row,
+        capabilities: JSON.stringify(row.capabilities),
+        inputModalities: JSON.stringify(row.inputModalities),
+        outputModalities: JSON.stringify(row.outputModalities),
+        inputModalitiesExplicit: 1,
+        supportsStreaming: 1,
+        isDeprecated: 0,
+        isEnabled: 1,
+        isHidden: 0,
+      },
+    ]);
     const service = await createService({
       getDb: () => db,
       getSqlite: () => ({ getAllAsync }),

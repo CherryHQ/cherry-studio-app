@@ -118,6 +118,11 @@ afterEach(() => jest.restoreAllMocks());
 test('persists the complete extraction result across reader instances without device paths', async () => {
   source().writeSync('pdf bytes');
   const cache = fileTextCacheFile(source(), 'zh-CN');
+  const write = cache.write.bind(cache);
+  jest.spyOn(cache, 'write').mockImplementationOnce(async (...args) => {
+    await new Promise(setImmediate);
+    await write(...args);
+  });
   await writeFileTextCache(cache, result);
   await expect(readFileTextCache(new File(cache.uri))).resolves.toEqual(result);
   expect(await cache.text()).not.toContain('file:///');
@@ -185,6 +190,7 @@ test('evicts old disk entries on the first write and after the cooldown', async 
   mockTime = 3;
   const cache = fileTextCacheFile(source(), 'zh-CN');
   await writeFileTextCache(cache, result);
+  await new Promise(setImmediate);
   expect(older.exists).toBe(false);
   expect(newer.exists).toBe(true);
   expect(readDirectoryAsync).toHaveBeenCalledTimes(1);
@@ -199,6 +205,7 @@ test('evicts old disk entries on the first write and after the cooldown', async 
 
   now.mockReturnValue(1_300_000);
   await writeFileTextCache(cache, result);
+  await new Promise(setImmediate);
   expect(older.exists).toBe(false);
   expect(newer.exists).toBe(true);
   expect(readDirectoryAsync).toHaveBeenCalledTimes(2);

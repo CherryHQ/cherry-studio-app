@@ -198,7 +198,20 @@ describe('projectConfiguration', () => {
     expect(result.changedServers).toEqual([docs!.id]);
   });
 
-  it('only binds published Skills to supported Agents and preserves unrelated Agent choices', async () => {
+  it('skips the Agent query when no supported Agent binds a published Skill', async () => {
+    const unrelated = { ...agent('1'), skillRemoteIds: ['99'] };
+    await project(raw, [unrelated]);
+    const prepare = jest.spyOn(db.sqlite, 'prepare');
+    const paths = await db.dbService.withWriteTx((tx) =>
+      projectPublishedSkills(tx, { agents: [unrelated], publishedSkills: [researchSkill] }),
+    );
+    expect(prepare.mock.calls.map(([sql]) => sql)).not.toContainEqual(
+      expect.stringContaining('from "agent"'),
+    );
+    expect(paths).toEqual(['/skills']);
+  });
+
+  it('only queries and binds supported Agents that use published Skills', async () => {
     const supported = { ...agent('1'), skillRemoteIds: ['7'] };
     const unsupported = { ...agent('2'), skillRemoteIds: ['7'] };
     await project({ ...raw, agents: [{ id: 1 }, { id: 2 }] }, [supported, unsupported]);
@@ -207,12 +220,16 @@ describe('projectConfiguration', () => {
       .set({ toolApprovalMode: 'auto' })
       .where(eq(agentTable.managedRemoteId, '1'));
     const before = await db.database.select().from(agentTable);
+    const prepare = jest.spyOn(db.sqlite, 'prepare');
     const paths = await db.dbService.withWriteTx((tx) =>
       projectPublishedSkills(tx, {
         agents: [supported, { ...unsupported, agent: null }],
         publishedSkills: [researchSkill],
       }),
     );
+    expect(
+      prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('from "agent"')),
+    ).toEqual([expect.stringMatching(/where "agent"\."managed_remote_id" in \(\?\)$/)]);
     const [skill] = await db.database.select().from(agentGlobalSkillTable);
     const first = before.find(({ managedRemoteId }) => managedRemoteId === '1');
     expect(await db.database.select().from(agentSkillTable)).toEqual([
