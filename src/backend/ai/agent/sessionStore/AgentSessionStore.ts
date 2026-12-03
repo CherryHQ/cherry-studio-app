@@ -295,7 +295,11 @@ export interface AgentSessionStore {
   listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]>;
 
   /** Managed-file grants on the ancestor chain, without loading message bodies. */
-  listReferencedFileEntryIds(sessionId: string, through?: string | null): Promise<string[]>;
+  listReferencedFileEntryIds(
+    sessionId: string,
+    through?: string | null,
+    signal?: AbortSignal,
+  ): Promise<string[]>;
 
   /** Whether any message continues from `messageId`. */
   hasChildren(sessionId: string, messageId: string): Promise<boolean>;
@@ -308,6 +312,7 @@ export interface AgentSessionStore {
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
+    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
   ): Promise<StoredRuntimeTurnContext>;
 
   /** Skill load receipts and explicit selections across the history, oldest first. */
@@ -332,6 +337,7 @@ export interface AgentSessionStore {
     sessionId: string,
     excludeAssistantMessageId?: string,
     through?: string | null,
+    signal?: AbortSignal,
   ): Promise<StoredRuntimeContextCheckpoint | null>;
   /** Save idle background compaction without replacing the already committed answer or timing. */
   saveContextCheckpoint(
