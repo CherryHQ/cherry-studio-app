@@ -53,12 +53,14 @@ describe('private account protocol', () => {
     );
   });
 
+  const authorize = 'https://sso.example.com/login/oauth/authorize?client_id=app';
   it.each([
-    [302, true],
-    [401, false],
-    [404, false],
-  ])('reads single sign-on from the sign-in page answering %i', async (status, expected) => {
-    request.mockResolvedValue({ data: '', status, headers: {} });
+    [302, authorize, true],
+    [302, 'https://private.example.com/maintenance', false],
+    [401, undefined, false],
+    [404, undefined, false],
+  ])('reads single sign-on from a %i to %s', async (status, location, expected) => {
+    request.mockResolvedValue({ data: '', status, headers: location ? { location } : {} });
     const api = createPrivateAccountApi('https://private.example.com/api');
     await expect(api.supportsSso()).resolves.toBe(expected);
     expect(request).toHaveBeenCalledWith(
