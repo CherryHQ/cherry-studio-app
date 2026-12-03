@@ -223,6 +223,27 @@ export type RuntimeMcpNamespace = {
   instructions?: string;
 };
 
+/**
+ * Serializable tool contract persisted in durable conversation snapshots and compared
+ * before queuing follow-up input behind an active turn.
+ */
+export type RuntimeDurableToolBlueprint = Pick<
+  RuntimeTool,
+  | 'ref'
+  | 'providerName'
+  | 'displayName'
+  | 'description'
+  | 'inputSchema'
+  | 'outputSchema'
+  | 'inputPreview'
+  | 'executionSettingsKey'
+  | 'approval'
+  | 'effect'
+  | 'failureGroup'
+  | 'autoApprovalEligible'
+  | 'deferred'
+>;
+
 export type RuntimeConversationConfiguration = {
   /** Direct image requests execute as a single unsafe capability, without a language-model request. */
   kind?: 'language' | 'image';

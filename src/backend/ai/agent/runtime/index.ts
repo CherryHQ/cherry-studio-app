@@ -6,6 +6,7 @@ export type {
   RuntimeConversationSnapshot,
   RuntimeContextUsage,
   RuntimeDurableSubmission,
+  RuntimeDurableToolBlueprint,
   RuntimeDurableTurn,
   RuntimeTurnTiming,
   RuntimeExecutionIdentity,
