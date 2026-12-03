@@ -251,4 +251,120 @@ describe('Composer.Collapsible', () => {
 
     expect(mockWithTiming).not.toHaveBeenCalled();
   });
+
+  it('mounts already-expanded content in flow without animating when animateOnMount is false', () => {
+    const onAnimatingChange = jest.fn();
+    const onClosed = jest.fn();
+    act(() => {
+      renderer = create(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          <Text>Translated</Text>
+        </ComposerCollapsible>,
+      );
+    });
+    const tree = renderer!;
+    const measuredBeforeLayout = tree.root
+      .findAll((node) => typeof node.props.onLayout === 'function')
+      .at(-1)!;
+    expect(measuredBeforeLayout.props.className).toBeUndefined();
+    expect(row(tree).props.style).toBeUndefined();
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockWithDelay).not.toHaveBeenCalled();
+    expect(onAnimatingChange).not.toHaveBeenCalled();
+
+    act(() => measuredBeforeLayout.props.onLayout({ nativeEvent: { layout: { height: 48 } } }));
+    const measuredAfterLayout = tree.root
+      .findAll((node) => typeof node.props.onLayout === 'function')
+      .at(-1)!;
+    expect(measuredAfterLayout.props.className).toContain('absolute');
+    expect(row(tree).props.style).toEqual({ height: 48, opacity: 1 });
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockWithDelay).not.toHaveBeenCalled();
+    expect(onAnimatingChange).not.toHaveBeenCalled();
+
+    const { settle } = easing;
+    const heightTiming = { duration: duration.base, easing: settle };
+    act(() => measuredAfterLayout.props.onLayout({ nativeEvent: { layout: { height: 72 } } }));
+    expect(mockWithTiming).toHaveBeenCalledTimes(1);
+    expect(mockWithTiming).toHaveBeenLastCalledWith(72, heightTiming, expect.any(Function));
+    expect(mockWithDelay).not.toHaveBeenCalled();
+
+    act(() => {
+      tree.update(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          {null}
+        </ComposerCollapsible>,
+      );
+    });
+    const finishClose = mockWithTiming.mock.calls.at(-1)?.[2];
+    expect(finishClose).toBeDefined();
+    act(() => finishClose!(true));
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    mockWithTiming.mockClear();
+    mockWithDelay.mockClear();
+    act(() => {
+      tree.update(
+        <ComposerCollapsible
+          animateOnMount={false}
+          onAnimatingChange={onAnimatingChange}
+          onClosed={onClosed}
+          testID="row"
+        >
+          <Text>Reopened</Text>
+        </ComposerCollapsible>,
+      );
+    });
+    const measuredReopen = tree.root
+      .findAll((node) => typeof node.props.onLayout === 'function')
+      .at(-1)!;
+    act(() => measuredReopen.props.onLayout({ nativeEvent: { layout: { height: 56 } } }));
+    expect(mockWithDelay).toHaveBeenCalledWith(50, 1);
+    expect(mockWithTiming).toHaveBeenLastCalledWith(56, heightTiming, expect.any(Function));
+  });
+
+  it('collapses cleanly when closed before initial measurement with animateOnMount false', () => {
+    const onClosed = jest.fn();
+    act(() => {
+      renderer = create(
+        <ComposerCollapsible animateOnMount={false} onClosed={onClosed} testID="row">
+          <Text>Translated</Text>
+        </ComposerCollapsible>,
+      );
+    });
+    const tree = renderer!;
+
+    act(() => {
+      tree.update(
+        <ComposerCollapsible animateOnMount={false} onClosed={onClosed} testID="row">
+          {null}
+        </ComposerCollapsible>,
+      );
+    });
+    expect(mockWithTiming).toHaveBeenNthCalledWith(1, 0, {
+      duration: duration.instant,
+      easing: easing.settle,
+    });
+    expect(mockWithTiming).toHaveBeenNthCalledWith(
+      2,
+      0,
+      { duration: duration.base, easing: easing.settle },
+      expect.any(Function),
+    );
+    const finishClose = mockWithTiming.mock.calls.at(-1)?.[2];
+    expect(finishClose).toBeDefined();
+    act(() => finishClose!(true));
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByType(Text)).toHaveLength(0);
+  });
 });

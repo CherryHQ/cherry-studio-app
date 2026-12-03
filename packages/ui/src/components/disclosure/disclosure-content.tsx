@@ -17,6 +17,7 @@ const openOpacityTiming = { duration: duration.fast - 40, easing: easing.settle 
 const closeOpacityTiming = { duration: duration.instant, easing: easing.settle };
 
 export type DisclosureContentProps = {
+  animateOnMount?: boolean;
   children?: ReactNode;
   onAnimatingChange?: (animating: boolean) => void;
   onClosed?: () => void;
@@ -26,6 +27,7 @@ export type DisclosureContentProps = {
 
 /** Measure only mounted content. A reversal retargets the clip from its current height. */
 export function DisclosureContent({
+  animateOnMount = true,
   children,
   onAnimatingChange,
   onClosed,
@@ -39,10 +41,15 @@ export function DisclosureContent({
   const displayed = expanded ? children : retained;
   const mounted = displayed !== null && displayed !== undefined && displayed !== false;
   const [measured, setMeasured] = useState(0);
+  const [awaitingInitialOpen, setAwaitingInitialOpen] = useState(() => !animateOnMount && expanded);
+  if (awaitingInitialOpen && (!expanded || measured > 0)) {
+    setAwaitingInitialOpen(false);
+  }
   const height = useSharedValue(0);
-  const opacity = useSharedValue(0);
+  const opacity = useSharedValue(awaitingInitialOpen ? 1 : 0);
   const reduced = useReducedMotion();
   const hasStartedOpenRef = useRef(false);
+  const shouldSkipInitialOpenRef = useRef(awaitingInitialOpen);
   const animatingRef = useRef(false);
   const onAnimatingChangeRef = useRef(onAnimatingChange);
   const onClosedRef = useRef(onClosed);
@@ -77,14 +84,18 @@ export function DisclosureContent({
       setAnimating(false);
       return;
     }
-    if (!expanded) hasStartedOpenRef.current = false;
+    if (!expanded) {
+      hasStartedOpenRef.current = false;
+      shouldSkipInitialOpenRef.current = false;
+    }
 
     if (expanded) {
       if (targetHeight <= 0) {
         setAnimating(false);
         return;
       }
-      if (reduced) {
+      if (reduced || shouldSkipInitialOpenRef.current) {
+        shouldSkipInitialOpenRef.current = false;
         opacity.set(1);
         height.set(targetHeight);
         setAnimating(false);
@@ -122,10 +133,17 @@ export function DisclosureContent({
   }, [expanded, height, mounted, opacity, reduced, setAnimating, targetHeight]);
 
   const clip = useAnimatedStyle(() => ({ height: height.value, opacity: opacity.value }));
-  const measure = useCallback((event: LayoutChangeEvent) => {
-    const next = Math.ceil(event.nativeEvent.layout.height);
-    setMeasured((previous) => (Math.abs(previous - next) <= 1 ? previous : next));
-  }, []);
+  const measure = useCallback(
+    (event: LayoutChangeEvent) => {
+      const next = Math.ceil(event.nativeEvent.layout.height);
+      if (shouldSkipInitialOpenRef.current && next > 0) {
+        height.set(next);
+        opacity.set(1);
+      }
+      setMeasured((previous) => (Math.abs(previous - next) <= 1 ? previous : next));
+    },
+    [height, opacity],
+  );
 
   return (
     <Animated.View
@@ -133,11 +151,15 @@ export function DisclosureContent({
       className="overflow-hidden"
       importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
       pointerEvents={expanded ? 'auto' : 'none'}
-      style={clip}
+      style={awaitingInitialOpen ? undefined : clip}
       testID={testID}
     >
       {mounted ? (
-        <View className="absolute top-0 right-0 left-0" onLayout={measure} style={style}>
+        <View
+          className={awaitingInitialOpen ? undefined : 'absolute top-0 right-0 left-0'}
+          onLayout={measure}
+          style={style}
+        >
           {displayed}
         </View>
       ) : null}
