@@ -15,6 +15,7 @@ import {
   type AccountSessionContext,
   type AccountState,
   normalizeEnterpriseAddress,
+  type PrivateServer,
   type PrivateSignIn,
 } from '@/shared/contracts/account';
 import {
@@ -51,6 +52,18 @@ type Portal = Pick<
 type SignInRedirects = {
   callback?: { url: string; result: Promise<boolean> };
   routed: boolean;
+  /** The private single sign-on this attempt opened; its callback must return the same state. */
+  privateSso?: { state: string; address: string };
+};
+
+type PrivatePasswordSignIn = Extract<PrivateSignIn, { method: 'password' }>;
+
+type PrivateTokens = {
+  accessToken: string;
+  refreshToken: string | null;
+  serverUniqueId: string | null;
+  /** The user the server named with the token, when it named one. */
+  user?: { id: string };
 };
 
 export interface AccountRuntimeOptions {
@@ -86,6 +99,13 @@ export interface AccountRuntimeOptions {
     delete(profileId: string): Promise<void>;
   };
   openBrowser(url: string, redirectUri: string): Promise<string | null>;
+  /**
+   * This build's callback for private single sign-on; each attempt appends its state as a path
+   * segment. Absent where the build has no native callback scheme.
+   */
+  privateSsoCallback?: string;
+  /** An unguessable single sign-on state, URL-safe without escaping. */
+  createSsoState(): string;
   /** Restarts JavaScript so the selected profile's stores open from scratch. */
   reload(): Promise<void>;
 }
@@ -215,9 +235,24 @@ export class AccountRuntime implements AccountModule {
 
   readonly signIn = async (options?: PrivateSignIn) =>
     (await this.busy(async () => {
-      if (options) return this.signInPrivate(options);
-      return this.openCloudSignIn(true);
+      if (!options) return this.openCloudSignIn(true);
+      if (options.method === 'sso') return this.openPrivateSso(options.address);
+      return this.signInPrivate(options);
     })) ?? false;
+
+  readonly inspectPrivateServer = async (address: string): Promise<PrivateServer> => {
+    const enterpriseAddress = normalizeEnterpriseAddress(address);
+    try {
+      const offersSso = await this.options.createPrivateApi(enterpriseAddress).supportsSso();
+      return {
+        address: enterpriseAddress,
+        sso: offersSso && this.options.privateSsoCallback !== undefined,
+      };
+    } catch (error) {
+      if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
+      throw error;
+    }
+  };
 
   readonly switchSpace = async () => (await this.busy(() => this.openCloudSignIn(false))) ?? false;
 
@@ -272,7 +307,10 @@ export class AccountRuntime implements AccountModule {
     redirects.routed = routed;
     const ownsBusy = !this.state.isBusy;
     if (ownsBusy) this.update({ isBusy: true });
-    const result = this.completeCloudSignIn(url).finally(() => {
+    const completion = this.isPrivateSsoCallback(url)
+      ? this.completePrivateSso(redirects, url)
+      : this.completeCloudSignIn(url);
+    const result = completion.finally(() => {
       if (ownsBusy) this.update({ isBusy: false });
     });
     // Keep the result until another sign-in starts; a late browser/deep-link duplicate is consumed once.
@@ -691,13 +729,68 @@ export class AccountRuntime implements AccountModule {
       throw new AccountError('rejected');
   }
 
-  private async signInPrivate({ address, username, password }: PrivateSignIn): Promise<boolean> {
+  private async signInPrivate({
+    address,
+    username,
+    password,
+  }: PrivatePasswordSignIn): Promise<boolean> {
     const enterpriseAddress = normalizeEnterpriseAddress(address);
     if (!username.trim() || !password) throw new AccountError('credentials');
+    return this.admitPrivateSession(
+      enterpriseAddress,
+      () => this.options.createPrivateApi(enterpriseAddress).signIn(username.trim(), password),
+      'credentials',
+    );
+  }
+
+  /** Opens the deployment's single sign-on page; its callback carries the access token. */
+  private async openPrivateSso(address: string): Promise<boolean> {
+    const enterpriseAddress = normalizeEnterpriseAddress(address);
+    const callback = this.options.privateSsoCallback;
+    if (!callback) throw new AccountError('unavailable');
+    const state = this.options.createSsoState();
+    const redirectUri = `${callback}/${state}`;
+    const redirects: SignInRedirects = {
+      routed: false,
+      privateSso: { state, address: enterpriseAddress },
+    };
+    this.redirects = redirects;
+    const url = this.options.createPrivateApi(enterpriseAddress).ssoUrl(redirectUri);
+    const result = await this.options.openBrowser(url, redirectUri);
+    if (!result) return false;
+    const stayed = await this.finishRedirect(redirects, result);
+    return stayed && !redirects.routed;
+  }
+
+  private isPrivateSsoCallback(url: string): boolean {
+    const callback = this.options.privateSsoCallback;
+    return callback !== undefined && url.startsWith(`${callback}/`);
+  }
+
+  private async completePrivateSso(redirects: SignInRedirects, url: string): Promise<boolean> {
+    const pending = redirects.privateSso;
+    const [state, query = ''] = url.slice(this.options.privateSsoCallback!.length + 1).split('?');
+    const token = new URLSearchParams(query).get('token');
+    if (!pending || state !== pending.state || !token) throw new AccountError('rejected');
+    delete redirects.privateSso;
+    return this.admitPrivateSession(
+      pending.address,
+      async () => ({ accessToken: token, refreshToken: null, serverUniqueId: null }),
+      'rejected',
+    );
+  }
+
+  /**
+   * Verifies a private token against the server's user and identity, stores it for that data
+   * profile and opens the profile. Password and single sign-on reach the same profile.
+   */
+  private async admitPrivateSession(
+    enterpriseAddress: string,
+    obtainTokens: () => Promise<PrivateTokens>,
+    refusal: 'credentials' | 'rejected',
+  ): Promise<boolean> {
     try {
-      const tokens = await this.options
-        .createPrivateApi(enterpriseAddress)
-        .signIn(username.trim(), password);
+      const tokens = await obtainTokens();
       const api = this.options.createApi(enterpriseAddress, {
         getProductToken: async () => tokens.accessToken,
       });
@@ -706,7 +799,7 @@ export class AccountRuntime implements AccountModule {
       if (!user.success) throw new AccountError('response', { cause: user.error });
       if (!server.success) throw new AccountError('response', { cause: server.error });
       if (
-        user.data.id !== tokens.user.id ||
+        (tokens.user && user.data.id !== tokens.user.id) ||
         (tokens.serverUniqueId && tokens.serverUniqueId !== server.data.serverUniqueId)
       )
         throw new AccountError('rejected');
@@ -719,9 +812,10 @@ export class AccountRuntime implements AccountModule {
         enterpriseAddress,
       );
       const credentials: PrivateCredentials = {
-        ...tokens,
-        user: user.data,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
         serverUniqueId: server.data.serverUniqueId,
+        user: user.data,
       };
       // Reauthentication wins over any rotation started by this profile's previous session.
       if (profile.id === this.options.active.id) {
@@ -749,7 +843,7 @@ export class AccountRuntime implements AccountModule {
       return false;
     } catch (error) {
       if (error instanceof AccountError) throw error;
-      if (isAuthenticationRejection(error)) throw new AccountError('credentials', { cause: error });
+      if (isAuthenticationRejection(error)) throw new AccountError(refusal, { cause: error });
       if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
       throw error;
     }

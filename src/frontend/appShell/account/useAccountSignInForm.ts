@@ -28,7 +28,9 @@ export function useAccountSignInForm({
     if (!canSignIn) return false;
     try {
       rememberAccountReturnTo(returnTo);
-      return await account.signIn(isPrivate ? { address, username, password } : undefined);
+      return await account.signIn(
+        isPrivate ? { method: 'password', address, username, password } : undefined,
+      );
     } catch (error) {
       reportError(error, 'account.signIn');
       return false;
