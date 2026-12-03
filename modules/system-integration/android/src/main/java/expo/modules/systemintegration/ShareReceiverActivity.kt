@@ -2,11 +2,11 @@ package expo.modules.systemintegration
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,13 +18,16 @@ import kotlinx.coroutines.withContext
 class ShareReceiverActivity : Activity() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var dialog: AlertDialog? = null
-  @Volatile private var stagedId: String? = null
-  private var transferred = false
+  @Volatile private var isStagingCancelled = false
+  @Volatile private var transferred = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    if (savedInstanceState != null || intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) { finish(); return }
+    if (savedInstanceState != null || intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
+      finish()
+      return
+    }
     // The first extra read unparcels the sender's whole bundle; an unknown Parcelable in it
     // throws (BadParcelableException) and must not crash this exported activity.
     val (text, uris) = try {
@@ -34,15 +37,11 @@ class ShareReceiverActivity : Activity() {
           item.text?.toString() ?: item.uri?.takeIf { it.scheme in listOf("http", "https") }?.toString()
         }.joinToString("\n\n") }.orEmpty()
       sharedText to receiveUris(intent)
-    } catch (_: Exception) { finish(); return }
-    // No source content is staged until the user confirms the share.
-    dialog = AlertDialog.Builder(this)
-      .setTitle(R.string.cherry_share_title)
-      .setMessage(R.string.cherry_share_confirm)
-      .setNegativeButton(R.string.cherry_share_close) { _, _ -> finish() }
-      .setPositiveButton(R.string.cherry_share_continue) { _, _ -> stage(text, uris) }
-      .setOnCancelListener { finish() }
-      .show()
+    } catch (_: Exception) {
+      showFailure()
+      return
+    }
+    stage(text, uris)
   }
 
   @Suppress("DEPRECATION")
@@ -56,40 +55,54 @@ class ShareReceiverActivity : Activity() {
   }
 
   private fun stage(text: String, uris: List<Uri>) {
-    dialog = AlertDialog.Builder(this).setMessage(R.string.cherry_share_preparing)
-      .setNegativeButton(R.string.cherry_share_close) { _, _ -> finish() }
-      .setOnCancelListener { finish() }.show()
+    val preparing = AlertDialog.Builder(this).setMessage(R.string.cherry_share_preparing)
+      .setNegativeButton(R.string.cherry_share_close, null)
+      .setOnCancelListener { isStagingCancelled = true }.show()
+    dialog = preparing
+    preparing.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+      isStagingCancelled = true
+      preparing.dismiss()
+    }
+    val context = applicationContext
     scope.launch {
       try {
-        val activityScope = scope
-        val id = withContext(Dispatchers.IO) {
-          val staged = SystemEntryStore.stageShare(applicationContext, text, uris) { !activityScope.isActive }
-          stagedId = staged
-          if (!activityScope.isActive) {
-            SystemEntryStore.complete(applicationContext, staged)
-            throw CancellationException()
+        withContext(Dispatchers.IO) {
+          val id = SystemEntryStore.stageShare(context, text, uris) { isStagingCancelled || !isActive }
+          try {
+            withContext(Dispatchers.Main) transfer@{
+              // Android can dismiss the dialog before delivering its cancellation callback.
+              if (!preparing.isShowing || isFinishing) return@transfer
+              val launch = packageManager.getLaunchIntentForPackage(packageName)
+                ?: throw IllegalStateException("Application entry is unavailable")
+              startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+              transferred = true
+              try {
+                setIntent(Intent())
+                SystemEntryStore.publishShare(id)
+              } finally {
+                finish()
+              }
+            }
+          } finally {
+            if (!transferred) SystemEntryStore.complete(context, id)
           }
-          staged
         }
-        if (!isActive || isFinishing) {
-          withContext(Dispatchers.IO) { SystemEntryStore.complete(applicationContext, id) }
+      } catch (_: Exception) {
+        if (!isActive || transferred || isFinishing) return@launch
+        if (preparing.isShowing) {
+          showFailure()
           return@launch
         }
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-          ?: throw IllegalStateException("Application entry is unavailable")
-        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        transferred = true
-        setIntent(Intent())
-        finish()
-      } catch (_: CancellationException) {
-        // onDestroy cleans any share that was not transferred.
-      } catch (_: Exception) {
-        dialog?.dismiss()
-        dialog = AlertDialog.Builder(this@ShareReceiverActivity).setMessage(R.string.cherry_share_failed)
-          .setPositiveButton(R.string.cherry_share_close) { _, _ -> finish() }
-          .setOnCancelListener { finish() }.show()
       }
+      if (!transferred && !isFinishing) finish()
     }
+  }
+
+  private fun showFailure() {
+    dialog?.dismiss()
+    dialog = AlertDialog.Builder(this).setMessage(R.string.cherry_share_failed)
+      .setPositiveButton(R.string.cherry_share_close) { _, _ -> finish() }
+      .setOnCancelListener { finish() }.show()
   }
 
   override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("closed", true) }
@@ -98,8 +111,6 @@ class ShareReceiverActivity : Activity() {
     scope.cancel()
     dialog?.dismiss()
     dialog = null
-    if (!transferred) stagedId?.let { SystemEntryStore.complete(applicationContext, it) }
-    stagedId = null
     setIntent(Intent())
     super.onDestroy()
   }
