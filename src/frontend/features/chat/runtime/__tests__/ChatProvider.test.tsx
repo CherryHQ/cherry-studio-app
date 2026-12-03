@@ -30,6 +30,12 @@ const mockChatState: AgentSessionChatState = {
   pendingApprovals: [],
   pendingQuestion: null,
 };
+let mockHostAccepting = true;
+const mockHostListeners = new Set<() => void>();
+const mockSubscribeHostAccepting = (listener: () => void) => {
+  mockHostListeners.add(listener);
+  return () => mockHostListeners.delete(listener);
+};
 const mockChatListeners = new Set<() => void>();
 const mockSubscribe = jest.fn((_sessionId: string, listener: () => void) => {
   mockChatListeners.add(listener);
@@ -78,6 +84,8 @@ jest.mock('../AgentSessionChatClient', () => ({
     startSession: mockStartSession,
     submitMessage: mockSubmitMessage,
     getState: () => mockChatState,
+    isHostAccepting: () => mockHostAccepting,
+    subscribeHostAccepting: mockSubscribeHostAccepting,
     subscribe: mockSubscribe,
     toolInputPreviews: {},
   })),
@@ -171,6 +179,8 @@ describe('ChatProvider Draft handoff', () => {
     draftHandoff = undefined;
     imageResult = undefined;
     mockChatListeners.clear();
+    mockHostListeners.clear();
+    mockHostAccepting = true;
     mockChatState.status = 'ready';
     mockChatState.liveMessages = [];
     mockChatState.activeTurn = null;
@@ -179,6 +189,20 @@ describe('ChatProvider Draft handoff', () => {
     mockChatState.snapshot = undefined;
     mockStartSession.mockImplementation(async (input) => ({ id: input.sessionId }));
     mockSubmitMessage.mockResolvedValue({});
+  });
+
+  it('enables send when the host finishes recovery', () => {
+    mockHostAccepting = false;
+    act(() => {
+      renderer = create(<Harness initialDraft="Hello" />);
+    });
+    expect(currentControls().canSend).toBe(false);
+
+    act(() => {
+      mockHostAccepting = true;
+      for (const listener of mockHostListeners) listener();
+    });
+    expect(currentControls().canSend).toBeUndefined();
   });
 
   it('keeps a queued-only composer sendable without showing an active-generation stop state', () => {

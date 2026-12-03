@@ -51,7 +51,6 @@ type AppBootstrapState =
 const AppBootstrapContext = createContext<AppBootstrapState | null>(null);
 const AppBootstrapPostReadyContext = createContext<(() => void) | null>(null);
 const LAST_CHAT_AGENT_PREFETCH_TIMEOUT_MS = 40;
-const POST_READY_IDLE_TIMEOUT_MS = 50;
 const logger = loggerService.withContext('AppBootstrap');
 
 function startPostReadyOnce(runtime: AppBootstrapRuntime, started: WeakSet<AppBootstrapRuntime>) {
@@ -193,20 +192,8 @@ export function AppBootstrapPostReady({ ready }: { ready: boolean }) {
       return;
     }
 
-    let cancelDeferredStart: (() => void) | undefined;
-    const frame = requestAnimationFrame(() => {
-      if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
-        const idle = requestIdleCallback(startPostReady, { timeout: POST_READY_IDLE_TIMEOUT_MS });
-        cancelDeferredStart = () => cancelIdleCallback(idle);
-      } else {
-        const timer = setTimeout(startPostReady, 0);
-        cancelDeferredStart = () => clearTimeout(timer);
-      }
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      cancelDeferredStart?.();
-    };
+    const frame = requestAnimationFrame(startPostReady);
+    return () => cancelAnimationFrame(frame);
   }, [ready, startPostReady, state.status]);
 
   return null;

@@ -244,19 +244,11 @@ describe('AppBootstrapProvider startup gate', () => {
   test('defers post-ready tasks until AppBootstrapPostReady marks startup ready', async () => {
     const originalRaf = globalThis.requestAnimationFrame;
     const originalCancelRaf = globalThis.cancelAnimationFrame;
-    const queuedFrames = new Map<number, FrameRequestCallback>();
     const originalIdle = globalThis.requestIdleCallback;
     const originalCancelIdle = globalThis.cancelIdleCallback;
-    const queuedIdle = new Map<number, Parameters<typeof requestIdleCallback>[0]>();
-    let nextIdleId = 1;
-    globalThis.requestIdleCallback = (callback) => {
-      const id = nextIdleId++;
-      queuedIdle.set(id, callback);
-      return id;
-    };
-    globalThis.cancelIdleCallback = (id) => {
-      if (typeof id === 'number') queuedIdle.delete(id);
-    };
+    globalThis.requestIdleCallback = jest.fn(() => 1);
+    globalThis.cancelIdleCallback = jest.fn();
+    const queuedFrames = new Map<number, FrameRequestCallback>();
     const runFrames = () => {
       const callbacks = [...queuedFrames.values()];
       queuedFrames.clear();
@@ -298,28 +290,19 @@ describe('AppBootstrapProvider startup gate', () => {
       });
       expect(runPostReadyTasks).not.toHaveBeenCalled();
 
-      await act(async () => runFrames());
-      expect(runPostReadyTasks).not.toHaveBeenCalled();
-      expect(queuedIdle.size).toBe(1);
-
       await act(async () => renderer?.update(tree(false)));
-      expect(queuedIdle.size).toBe(0);
+      expect(queuedFrames.size).toBe(0);
 
       await act(async () => renderer?.update(tree(true)));
       await act(async () => runFrames());
-      await act(async () => {
-        for (const callback of queuedIdle.values())
-          callback({ didTimeout: false, timeRemaining: () => 10 });
-        queuedIdle.clear();
-      });
       expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
 
       await act(async () => renderer?.unmount());
     } finally {
-      globalThis.requestIdleCallback = originalIdle;
-      globalThis.cancelIdleCallback = originalCancelIdle;
       globalThis.requestAnimationFrame = originalRaf;
       globalThis.cancelAnimationFrame = originalCancelRaf;
+      globalThis.requestIdleCallback = originalIdle;
+      globalThis.cancelIdleCallback = originalCancelIdle;
     }
   });
 });

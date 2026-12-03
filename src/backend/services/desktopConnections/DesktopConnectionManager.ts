@@ -190,10 +190,11 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private hasDemand(entry: ConnectionEntry): boolean {
-    return (
-      Boolean(entry.connectionToken) ||
-      [...entry.leases].some((lease) => !lease.controller.signal.aborted)
-    );
+    if (entry.connectionToken) return true;
+    for (const lease of entry.leases) {
+      if (!lease.controller.signal.aborted) return true;
+    }
+    return false;
   }
   protected override onInit() {
     // iOS reports `inactive` for Control Center, system alerts and Face ID; only `background` hides the app.
@@ -889,13 +890,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private refreshDiscoveryActivity() {
-    this.discovery.setActive(
-      !this.stopped &&
-        (this.temporaryDials.size > 0 ||
-          [...this.entries.values()].some(
-            (entry) => this.hasDemand(entry) && this.canConnect(entry),
-          )),
-    );
+    this.discovery.setActive(!this.stopped && this.hasDiscoveryDemand());
+  }
+
+  private hasDiscoveryDemand(): boolean {
+    if (this.temporaryDials.size > 0) return true;
+    for (const entry of this.entries.values()) {
+      if (this.hasDemand(entry) && this.canConnect(entry)) return true;
+    }
+    return false;
   }
 
   private async connectCandidates(

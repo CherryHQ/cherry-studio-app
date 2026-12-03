@@ -1178,6 +1178,30 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
   });
 });
 
+test('publishes submission readiness as the host initializes, reopens, and closes', async () => {
+  const { host } = fixture();
+  const onAccepting = jest.fn(() => host.isAccepting());
+  const unsubscribe = host.subscribeAccepting(onAccepting);
+  const initializing = host.initialize();
+  expect(host.isAccepting()).toBe(false);
+  expect(onAccepting).not.toHaveBeenCalled();
+
+  await initializing;
+  expect(host.isAccepting()).toBe(true);
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true]);
+
+  await host.suspend(new Error('Suspended'));
+  expect(host.isAccepting()).toBe(true);
+  expect(onAccepting).toHaveBeenCalledTimes(1);
+  await host.resumeSuspended();
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true, false, true]);
+
+  await host.close();
+  expect(host.isAccepting()).toBe(false);
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true, false, true, false]);
+  unsubscribe();
+});
+
 test('screen-awake port failures do not throw into generation transitions', async () => {
   const release = jest.fn(() => {
     throw new Error('Release failed');

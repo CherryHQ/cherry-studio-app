@@ -264,6 +264,8 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly controller = new AbortController();
   private readonly naming: MobileAgentHostNaming;
   private accepting = false;
+  private publishedAccepting = false;
+  private readonly acceptingListeners = new Set<() => void>();
   private closing: Promise<void> | undefined;
   private suspension: Promise<void> | undefined;
   private resuming: Promise<void> | undefined;
@@ -295,6 +297,24 @@ export class DurableAgentHost implements AgentProtocol {
   get isReady() {
     return this.accepting;
   }
+  isAccepting(): boolean {
+    return this.accepting || (this.suspended && !this.controller.signal.aborted);
+  }
+
+  subscribeAccepting(listener: () => void): () => void {
+    this.acceptingListeners.add(listener);
+    return () => {
+      this.acceptingListeners.delete(listener);
+    };
+  }
+
+  private publishAccepting() {
+    const accepting = this.isAccepting();
+    if (accepting === this.publishedAccepting) return;
+    this.publishedAccepting = accepting;
+    for (const listener of this.acceptingListeners) listener();
+  }
+
   hasPendingStorageWork() {
     return (
       !this.accepting ||
@@ -362,7 +382,10 @@ export class DurableAgentHost implements AgentProtocol {
 
   async initialize(signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const cancel = () => this.controller.abort(signal?.reason);
+    const cancel = () => {
+      this.controller.abort(signal?.reason);
+      this.publishAccepting();
+    };
     signal?.addEventListener('abort', cancel, { once: true });
     try {
       await this.initializeGeneration();
@@ -615,6 +638,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.conversations.resume();
       this.reconcileScreenAwake();
       recovery?.end('ok');
+      this.publishAccepting();
     } catch (error) {
       recovery?.end('error', traceErrorAttributes(error));
       if (!this.controller.signal.aborted) {
@@ -643,6 +667,7 @@ export class DurableAgentHost implements AgentProtocol {
   private async closeGeneration() {
     this.accepting = false;
     this.controller.abort(new Error('The Agent Host generation is closing.'));
+    this.publishAccepting();
     if (this.autoReopen) this.autoReopen.cancelled = true;
     this.reconcileScreenAwake();
     for (const admission of this.admissions.values())
@@ -908,6 +933,7 @@ export class DurableAgentHost implements AgentProtocol {
     return (this.suspension ??= this.traceOperation('ai.suspend', {}, async () => {
       this.accepting = false;
       this.suspended = true;
+      this.publishAccepting();
       this.reconcileScreenAwake();
       for (const admission of this.admissions.values()) admission.controller.abort(reason);
       await Promise.allSettled([...this.admissions.values()].map((entry) => entry.promise));
@@ -1040,11 +1066,13 @@ export class DurableAgentHost implements AgentProtocol {
       if (this.controller.signal.aborted) return;
       this.suspended = false;
       this.suspension = undefined;
+      this.publishAccepting();
       try {
         await this.initialize();
         if (resetStorageRecovery && this.accepting) this.storageRecovery = 'idle';
       } catch (error) {
         this.suspended = true;
+        this.publishAccepting();
         throw error;
       }
     })().finally(() => {
@@ -3924,7 +3952,7 @@ export class DurableAgentHost implements AgentProtocol {
     // session on screen to carry the retry action.
     if (this.suspended && !this.controller.signal.aborted)
       return this.resumeSuspended().then(() => this.admit(sessionId, kind, operation));
-    if (!this.accepting)
+    if (!this.isAccepting())
       fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not accepting submissions.');
     this.assertSessionRecovered(sessionId);
     storageMutationGate.assertWritable();

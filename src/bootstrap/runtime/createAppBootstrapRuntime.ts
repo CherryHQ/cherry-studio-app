@@ -677,6 +677,13 @@ export function createAppBootstrapRuntime(
 
       await yieldToMain();
       if (disposePromise || host.state !== 'ready') return;
+      try {
+        cleanupStorageAfterBoot();
+      } catch (error) {
+        loggerService
+          .withContext('Backup')
+          .warn('Could not clean previous backup staging files', error as Error);
+      }
       const results = await Promise.allSettled([
         Promise.resolve().then(() => account.verify()),
         measureStartupStage('startup.skills', initializeSkills),
@@ -692,16 +699,6 @@ export function createAppBootstrapRuntime(
             .withContext('AppBootstrap')
             .warn('Post-ready background initialization failed', result.reason);
         }
-      }
-
-      await yieldToMain();
-      if (disposePromise || host.state !== 'ready') return;
-      try {
-        await cleanupStorageAfterBoot();
-      } catch (error) {
-        loggerService
-          .withContext('Backup')
-          .warn('Could not clean previous backup staging files', error as Error);
       }
     },
   };

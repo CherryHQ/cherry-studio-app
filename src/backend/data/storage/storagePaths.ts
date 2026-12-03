@@ -151,8 +151,7 @@ export function failStorageBoot(): void {
 }
 
 /** Run after a successful boot, at most once per native process. Keeps only the current generation. */
-export async function cleanupStorageAfterBoot(): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+export function cleanupStorageAfterBoot(): void {
   const native = getBackupStorage();
   if (!native) return;
   const state = getStorageBoot();

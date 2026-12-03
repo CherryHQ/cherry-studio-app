@@ -316,6 +316,11 @@ export function useAgentChatControls(
   const { client, composers, sendMessage } = useAgentChatContext();
   const { agentId, composerKey, sessionId, workspaceFolderId, sshDraftId } = input;
   const isFocused = input.isFocused ?? true;
+  const isHostAccepting = useSyncExternalStore(
+    client.subscribeHostAccepting,
+    client.isHostAccepting,
+    client.isHostAccepting,
+  );
   const ssh = useBackendModule('ssh');
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
@@ -502,6 +507,7 @@ export function useAgentChatControls(
     pendingSend,
     enteringUserMessageId: currentSubmission?.userMessageId,
     canSend:
+      !isHostAccepting ||
       isAdmitting ||
       isSubmitting ||
       (isSessionExecuting && !isComposerBusy) ||

@@ -12,8 +12,15 @@ const mockAgentHostDependencies = { configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
+let mockAgentAccepting = false;
+const mockAgentListeners = new Set<() => void>();
 const mockAgent = {
   kind: 'agent',
+  isAccepting: () => mockAgentAccepting,
+  subscribeAccepting: (listener: () => void) => {
+    mockAgentListeners.add(listener);
+    return () => mockAgentListeners.delete(listener);
+  },
   quiesce: jest.fn(),
   interrupt: jest.fn(async (_reason: Error) => {}),
   hasPendingStorageWork: () => false,
@@ -60,7 +67,11 @@ const mockFailStorageBoot = jest.fn();
 const mockRejectStorageCandidate = jest.fn();
 const mockValidateRestoringStorage = jest.fn(async () => {});
 const mockDocumentExport = { kind: 'document-export' };
-const mockRemoteAgent = { kind: 'agent-controller', configure: jest.fn() };
+const mockRemoteAgent = {
+  kind: 'agent-controller',
+  configure: jest.fn(),
+  peekDispatch: jest.fn(() => ({ status: 'pending' })),
+};
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
@@ -240,6 +251,8 @@ const createRuntime = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockAccountListeners.clear();
+  mockAgentListeners.clear();
+  mockAgentAccepting = false;
   mockAccountState.needsSignIn = false;
   mockIsEnterpriseProfile.mockReturnValue(false);
   mockProviderCatalog.hasPendingStorageWork.mockReturnValue(false);
@@ -288,7 +301,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockEnterpriseSync.stop).not.toHaveBeenCalled();
   });
 
-  test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
+  function createRuntimeWithRealComposition() {
     const realServices = jest.requireActual<
       typeof import('@/bootstrap/composition/createBackendServices')
     >('@/bootstrap/composition/createBackendServices');
@@ -308,8 +321,12 @@ describe('createAppBootstrapRuntime', () => {
           infra as Parameters<typeof realBackend.createBackend>[1],
         ) as unknown as ReturnType<typeof mockCreateBackend>,
     );
+    return createRuntime();
+  }
+
+  test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
     const get = jest.spyOn(ServiceContainer.prototype, 'get');
-    const runtime = createRuntime();
+    const runtime = createRuntimeWithRealComposition();
     try {
       const agent = runtime.backend.agent;
       for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
@@ -324,6 +341,64 @@ describe('createAppBootstrapRuntime', () => {
       expect(agent.getSessionStatusIds()).toEqual(['session']);
       expect(mockAgent.configureSkills).toHaveBeenCalledTimes(1);
       expect(mockAgentHostDependencies.configureVoice).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test.each([false, true])(
+    'observes Agent readiness without loading services (host ready before wiring: %s)',
+    async (alreadyAccepting) => {
+      const get = jest.spyOn(ServiceContainer.prototype, 'get');
+      const runtime = createRuntimeWithRealComposition();
+      const agent = runtime.backend.agent;
+      const onAccepting = jest.fn(() => agent.isAccepting());
+      const unsubscribe = agent.subscribeAccepting(onAccepting);
+
+      try {
+        expect(agent.isAccepting()).toBe(false);
+        for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+        expect(mockAgent.configureSkills).not.toHaveBeenCalled();
+        expect(mockAgentHostDependencies.configureVoice).not.toHaveBeenCalled();
+
+        await runtime.initialize();
+        mockAgentAccepting = alreadyAccepting;
+        await runtime.runPostReadyTasks();
+        expect(get).toHaveBeenCalledWith('MobileAgentHost');
+        expect(agent.isAccepting()).toBe(alreadyAccepting);
+        expect(onAccepting).toHaveBeenCalledTimes(alreadyAccepting ? 1 : 0);
+
+        if (!alreadyAccepting) {
+          mockAgentAccepting = true;
+          for (const listener of mockAgentListeners) listener();
+        }
+        expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true]);
+        expect(agent.isAccepting()).toBe(true);
+      } finally {
+        unsubscribe();
+        await runtime.dispose();
+      }
+    },
+  );
+
+  test('captures the remote Agent port without resolving its services', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      const remoteAgent = runtime.backend.remoteAgent;
+      expect(remoteAgent).toBe(runtime.backend.remoteAgent);
+      for (const name of [
+        'RemoteAgentRuntime',
+        'DesktopConnectionManager',
+        'BackgroundReplyRuntime',
+        'KeepAliveCoordinator',
+      ]) {
+        expect(get).not.toHaveBeenCalledWith(name);
+      }
+      const result = remoteAgent.peekDispatch?.('desktop', 'draft', 'operation');
+      expect(get).toHaveBeenCalledWith('RemoteAgentRuntime');
+      expect(mockRemoteAgent.peekDispatch).toHaveBeenCalledWith('desktop', 'draft', 'operation');
+      expect(result).toBe(mockRemoteAgent.peekDispatch.mock.results[0]?.value);
     } finally {
       await runtime.dispose();
     }
@@ -355,27 +430,34 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockEnterpriseSync.stop).toHaveBeenCalledTimes(1);
   });
 
-  test('yields between phase start, background initialization, and storage cleanup', async () => {
+  test('cleans storage after the PostReady yield while network work is pending', async () => {
     const runtime = createRuntime();
     await runtime.initialize();
     const runPostReady = jest.spyOn(ApplicationHost.prototype, 'runPostReady');
     const skills = Promise.withResolvers<void>();
-    const reachedSkills = Promise.withResolvers<void>();
-    mockInitializeSkills.mockImplementationOnce(() => {
-      reachedSkills.resolve();
-      return skills.promise;
+    const verification = Promise.withResolvers<void>();
+    const verifying = Promise.withResolvers<void>();
+    mockInitializeSkills.mockReturnValueOnce(skills.promise);
+    mockEnterpriseAccount.verify.mockImplementationOnce(() => {
+      verifying.resolve();
+      return verification.promise;
     });
 
     const postReady = runtime.runPostReadyTasks();
-    expect(runPostReady).toHaveBeenCalledTimes(1);
-    expect(mockInitializeSkills).not.toHaveBeenCalled();
-    expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
-    await reachedSkills.promise;
-    expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
-    skills.resolve();
-    await postReady;
-    expect(mockCleanupStorageAfterBoot).toHaveBeenCalledTimes(1);
-    await runtime.dispose();
+    try {
+      expect(runPostReady).toHaveBeenCalledTimes(1);
+      expect(mockInitializeSkills).not.toHaveBeenCalled();
+      expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
+
+      await verifying.promise;
+      expect(mockInitializeSkills).toHaveBeenCalledTimes(1);
+      expect(mockCleanupStorageAfterBoot).toHaveBeenCalledTimes(1);
+    } finally {
+      skills.resolve();
+      verification.resolve();
+      await postReady;
+      await runtime.dispose();
+    }
   });
 
   test('skips later tiers if disposal begins after phase start', async () => {

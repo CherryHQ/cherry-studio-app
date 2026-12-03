@@ -5,6 +5,7 @@ import { initializeAppRuntime } from '../initializeAppRuntime';
 const mockSetTheme = jest.fn();
 const mockUpdateCSSVariables = jest.fn();
 const mockInitI18n = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
+const mockHasLocalAgent = jest.fn(async () => false);
 const mockCreateInitialAgent = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock('uniwind', () => ({
@@ -31,6 +32,7 @@ function createServices(message?: {
   return {
     agentData: {
       createInitialAgent: mockCreateInitialAgent,
+      hasLocalAgent: mockHasLocalAgent,
     },
     message,
     preference: {
@@ -49,6 +51,7 @@ describe('initializeAppRuntime', () => {
     mockUpdateCSSVariables.mockClear();
     mockInitI18n.mockClear();
     mockCreateInitialAgent.mockClear();
+    mockHasLocalAgent.mockClear();
   });
 
   test('applies boot preferences and initializes i18n', async () => {
@@ -65,38 +68,29 @@ describe('initializeAppRuntime', () => {
     );
   });
 
-  test('reads existing Agents alongside translation and skips seeding an existing local Agent', async () => {
-    const language = Promise.withResolvers<void>();
-    mockInitI18n.mockReturnValueOnce(language.promise);
-    const services = createServices();
-    services.agentData.list = jest.fn(async () => ({ items: [{ isManaged: false }] }) as never);
+  test.each([true, false])(
+    'checks for a local Agent alongside translation (exists: %s)',
+    async (hasLocalAgent) => {
+      const language = Promise.withResolvers<void>();
+      mockInitI18n.mockReturnValueOnce(language.promise);
+      mockHasLocalAgent.mockResolvedValueOnce(hasLocalAgent);
 
-    const initializing = initializeAppRuntime(services);
-    expect(mockInitI18n).toHaveBeenCalled();
-    expect(services.agentData.list).toHaveBeenCalledWith({ limit: 50 });
-    expect(mockSetTheme).not.toHaveBeenCalled();
-    language.resolve();
-    await initializing;
+      const initializing = initializeAppRuntime(createServices());
+      expect(mockInitI18n).toHaveBeenCalled();
+      expect(mockHasLocalAgent).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+      expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+      expect(mockSetTheme).not.toHaveBeenCalled();
 
-    expect(mockCreateInitialAgent).not.toHaveBeenCalled();
-  });
-
-  test.each(['managed only', 'read failed'])('lets the seeder decide when %s', async (scenario) => {
-    const language = Promise.withResolvers<void>();
-    mockInitI18n.mockReturnValueOnce(language.promise);
-    const services = createServices();
-    services.agentData.list = jest.fn(async () => {
-      if (scenario === 'read failed') throw new Error('Agent read failed');
-      return { items: [{ isManaged: true }] } as never;
-    });
-
-    const initializing = initializeAppRuntime(services);
-    await Promise.resolve();
-    expect(mockCreateInitialAgent).not.toHaveBeenCalled();
-    language.resolve();
-    await initializing;
-    expect(mockCreateInitialAgent).toHaveBeenCalledWith({ name: 'Cherry Agent' });
-  });
+      language.resolve();
+      await initializing;
+      if (hasLocalAgent) {
+        expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+      } else {
+        expect(mockCreateInitialAgent).toHaveBeenCalledWith({ name: 'Cherry Agent' });
+      }
+    },
+  );
 
   test('does not run post-ready reconciliation on the startup critical path', async () => {
     const message = {

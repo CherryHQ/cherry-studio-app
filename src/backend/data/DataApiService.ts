@@ -26,13 +26,12 @@ type CompiledRoute = {
 };
 
 export type LazyRouteGroup = {
-  /** Static first segments. Use an empty string for root or parameter-first routes. */
+  /** Static first segments of all route templates in this group. */
   readonly prefixes: readonly string[];
   readonly load: () => Partial<ApiImplementation>;
 };
 
 export type DataApiLazyRouteSource = { readonly lazyGroups: readonly LazyRouteGroup[] };
-export type DataApiRouteSource = ApiImplementation | DataApiLazyRouteSource;
 
 export class DataApiService implements ApiClient {
   private readonly routesByPrefix = new Map<string, CompiledRoute[]>();
@@ -42,26 +41,24 @@ export class DataApiService implements ApiClient {
   /** Committed backend writes publish the endpoint paths they invalidated; see `dataApiChanges`. */
   readonly subscribeChanges = subscribeDataApiChanges;
 
-  constructor(routes: DataApiRouteSource) {
-    if ('lazyGroups' in routes) {
-      routes.lazyGroups.forEach((group, order) => {
-        for (const prefix of group.prefixes) {
-          const groups = this.pendingGroups.get(prefix);
-          if (groups) groups.push({ group, order });
-          else this.pendingGroups.set(prefix, [{ group, order }]);
-        }
-      });
-    } else {
-      this.indexRoutes(routes, 0);
-    }
+  constructor({ lazyGroups }: DataApiLazyRouteSource) {
+    lazyGroups.forEach((group, order) => {
+      for (const prefix of group.prefixes) {
+        const groups = this.pendingGroups.get(prefix);
+        if (groups) groups.push({ group, order });
+        else this.pendingGroups.set(prefix, [{ group, order }]);
+      }
+    });
   }
 
   private indexRoutes(handlers: Partial<ApiImplementation>, groupOrder: number): void {
     const changed = new Set<CompiledRoute[]>();
     Object.entries(handlers).forEach(([template, methods], routeOrder) => {
       const segments = splitPath(template);
-      const first = segments[0];
-      const prefix = first && !first.startsWith(':') ? first : '';
+      const prefix = segments[0];
+      if (!prefix || prefix.startsWith(':')) {
+        throw new Error(`Data API route requires a static first segment: ${template}`);
+      }
       let routes = this.routesByPrefix.get(prefix);
       if (!routes) {
         routes = [];
@@ -147,15 +144,9 @@ export class DataApiService implements ApiClient {
   ): Promise<unknown> {
     payload.signal?.throwIfAborted();
     const pathSegments = splitPath(path);
-    const prefix = pathSegments[0] ?? '';
-    this.loadGroups(prefix);
-    this.loadGroups('');
-    const direct = this.routesByPrefix.get(prefix);
-    const fallback = this.routesByPrefix.get('');
-    const candidates =
-      direct && fallback && direct !== fallback
-        ? [...direct, ...fallback].sort(compareRoutes)
-        : (direct ?? fallback ?? []);
+    const prefix = pathSegments[0];
+    if (prefix) this.loadGroups(prefix);
+    const candidates = prefix ? (this.routesByPrefix.get(prefix) ?? []) : [];
     let matchedTemplate: string | undefined;
 
     for (const route of candidates) {

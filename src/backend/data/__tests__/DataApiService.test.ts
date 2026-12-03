@@ -1,12 +1,17 @@
 import type { ModelService } from '@/backend/data/services/ModelService';
 import { ErrorCode } from '@/shared/data/api/errors';
+import type { ApiImplementation, HttpMethod } from '@/shared/data/api/types';
 
+import { createLazyDataApiRoutes, type DataApiDependencies } from '../api/handlers/apiHandlers';
 import { createModelHandlers } from '../api/handlers/models';
 import { publishDataApiChanges } from '../dataApiChanges';
 import { DataApiService } from '../DataApiService';
 
-function createService(handlers: Record<string, Record<string, jest.Mock>>) {
-  return new DataApiService(handlers as never);
+function createService(handlers: Record<string, object>) {
+  const prefixes = [...new Set(Object.keys(handlers).map((path) => path.split('/')[1]!))];
+  return new DataApiService({
+    lazyGroups: [{ prefixes, load: () => handlers as Partial<ApiImplementation> }],
+  });
 }
 
 describe('DataApiService', () => {
@@ -72,16 +77,24 @@ describe('DataApiService', () => {
     expect(unrelated).not.toHaveBeenCalled();
   });
 
-  it('preserves specificity across static and parameter-first routes', async () => {
+  it('preserves specificity between a static path and a wildcard under the same prefix', async () => {
     const service = createService({
-      '/:section/fixed/third': { GET: jest.fn(async ({ params }) => params.section) },
-      '/models/:id*': { GET: jest.fn(async () => 'greedy') },
-      '/': { GET: jest.fn(async () => 'root') },
+      '/models/:uniqueModelId*': { GET: jest.fn(async () => 'greedy') },
+      '/models/fixed/third': { GET: jest.fn(async () => 'fixed') },
     });
-    await expect(service.get('/models/fixed/third')).resolves.toBe('models');
+    await expect(service.get('/models/fixed/third')).resolves.toBe('fixed');
     await expect(service.get('/models/other/third')).resolves.toBe('greedy');
-    await expect(service.get('/' as never)).resolves.toBe('root');
   });
+
+  it.each(['/', '/:section/detail'])(
+    'rejects a route without a static prefix (%s)',
+    async (path) => {
+      const service = new DataApiService({
+        lazyGroups: [{ prefixes: ['models'], load: () => ({ [path]: { GET: jest.fn() } }) }],
+      });
+      await expect(service.get('/models')).rejects.toThrow('requires a static first segment');
+    },
+  );
 
   it('prefers a static route over a path parameter', async () => {
     const ids = jest.fn(async () => ['painting-1']);
@@ -138,7 +151,7 @@ describe('DataApiService', () => {
     const handlers = createModelHandlers(models as unknown as ModelService, {
       filter: async (items) => [...items],
     });
-    const service = new DataApiService(handlers as ConstructorParameters<typeof DataApiService>[0]);
+    const service = createService(handlers);
 
     await service.patch('/models/cherryin::team/order', { body: { name: 'Renamed' } });
     expect(models.update).toHaveBeenCalledWith('cherryin', 'team/order', { name: 'Renamed' });
@@ -157,8 +170,45 @@ describe('DataApiService', () => {
     await expect(service.delete('/agents')).rejects.toMatchObject({
       code: ErrorCode.METHOD_NOT_ALLOWED,
     });
-    await expect(service.get('/unknown-route' as never)).rejects.toMatchObject({
-      code: ErrorCode.NOT_FOUND,
-    });
+    for (const path of ['/', '/unknown-route']) {
+      await expect(service.get(path as never)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+    }
   });
+});
+
+test('each real lazy route group declares the exact prefixes for its reachable routes', async () => {
+  // Factories close over dependencies. Use route-specific results to test dispatch without I/O.
+  const routes = createLazyDataApiRoutes({} as DataApiDependencies);
+  const requests = new Map<string, { template: string; method: HttpMethod }>();
+  for (const group of routes.lazyGroups) {
+    const handlers = group.load();
+    const prefixes = new Set<string>();
+    for (const [template, methods] of Object.entries(handlers)) {
+      prefixes.add(template.split('/')[1]!);
+      for (const method of Object.keys(methods) as HttpMethod[]) {
+        const key = `${method} ${template}`;
+        expect(requests.has(key)).toBe(false);
+        requests.set(key, { template, method });
+        jest
+          .spyOn(methods as Record<HttpMethod, () => Promise<unknown>>, method)
+          .mockResolvedValue(key);
+      }
+    }
+    expect(new Set(group.prefixes)).toEqual(prefixes);
+    expect(group.prefixes).toHaveLength(prefixes.size);
+    for (const prefix of group.prefixes) expect(prefix).toMatch(/^[^/:][^/]*$/);
+    jest.spyOn(group, 'load').mockReturnValue(handlers);
+  }
+
+  const service = new DataApiService(routes) as unknown as Record<
+    Lowercase<HttpMethod>,
+    (path: string, options: { body: undefined }) => Promise<unknown>
+  >;
+  for (const [key, { template, method }] of requests) {
+    const path = template.replace(/(^|\/):\w+\*?/g, '$1route-test');
+    const request = method.toLowerCase() as Lowercase<HttpMethod>;
+    await expect(service[request](path, { body: undefined })).resolves.toBe(key);
+  }
 });

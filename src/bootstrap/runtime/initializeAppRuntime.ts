@@ -16,7 +16,7 @@ export async function initializeAppRuntime(services: BackendServices) {
   await Promise.all([
     languageReady,
     measureStartupStage('startup.agent', async () => {
-      const hasLocalAgent = await hasExistingLocalAgent(services.agentData);
+      const hasLocalAgent = await services.agentData.hasLocalAgent();
       if (hasLocalAgent) return;
       await languageReady;
       await services.agentData.createInitialAgent({ name: i18n.t('agent.default.name') });
@@ -31,16 +31,5 @@ export async function initializeAppRuntime(services: BackendServices) {
   } catch (error) {
     finishTheme('failed');
     throw error;
-  }
-}
-
-async function hasExistingLocalAgent(agentData: BackendServices['agentData']): Promise<boolean> {
-  if (typeof agentData.list !== 'function') return false;
-  try {
-    const { items } = await agentData.list({ limit: 50 });
-    return items.some((agent) => !agent.isManaged);
-  } catch {
-    // The seeder owns the definitive check, including deleted agents.
-    return false;
   }
 }

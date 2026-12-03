@@ -59,8 +59,14 @@ export type DataApiDependencies = {
   providerAccounts: ProviderAccountCleanup;
 };
 
+type UnionToIntersection<T> = (T extends unknown ? (value: T) => void : never) extends (
+  value: infer Intersection,
+) => void
+  ? Intersection
+  : never;
+
 export function createLazyDataApiRoutes(dependencies: DataApiDependencies): DataApiLazyRouteSource {
-  return {
+  const routes = {
     lazyGroups: [
       {
         prefixes: ['ssh-profiles'],
@@ -236,10 +242,10 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
         },
       },
     ],
-  };
-}
+  } satisfies DataApiLazyRouteSource;
 
-export function createDataApiHandlers(dependencies: DataApiDependencies): ApiImplementation {
-  const { lazyGroups } = createLazyDataApiRoutes(dependencies);
-  return Object.assign({}, ...lazyGroups.map((group) => group.load())) as ApiImplementation;
+  type HandlerMaps = ReturnType<(typeof routes.lazyGroups)[number]['load']>;
+  return routes satisfies UnionToIntersection<HandlerMaps> extends ApiImplementation
+    ? DataApiLazyRouteSource
+    : never;
 }

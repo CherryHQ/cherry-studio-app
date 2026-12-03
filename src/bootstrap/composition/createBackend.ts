@@ -500,16 +500,33 @@ export function createBackend(
   });
 
   let configuredAgent: MobileAgentHost | undefined;
+  const acceptingListeners = new Set<() => void>();
+  const notifyAccepting = () => {
+    for (const listener of acceptingListeners) listener();
+  };
   const resolveAgent = () => {
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(getVoice().module);
-    return (configuredAgent = agent);
+    configuredAgent = agent;
+    agent.subscribeAccepting(notifyAccepting);
+    if (agent.isAccepting()) notifyAccepting();
+    return agent;
   };
-  // The conversation provider captures this port during render.
-  const agent = createLazyServicePort<Backend['agent']>(resolveAgent);
+  const agent = createLazyServicePort<Backend['agent']>(resolveAgent, {
+    isAccepting: () => configuredAgent?.isAccepting() ?? false,
+    subscribeAccepting: (listener) => {
+      acceptingListeners.add(listener);
+      return () => {
+        acceptingListeners.delete(listener);
+      };
+    },
+  });
+  const remoteAgent = createLazyServicePort<Backend['remoteAgent']>(
+    () => infrastructure.remoteAgent,
+  );
   let plugins: Backend['plugins'] | undefined;
 
   const getAppUpdate = deferModule(() => {
@@ -638,9 +655,7 @@ export function createBackend(
       get agentTemplates() {
         return getAgentTemplates();
       },
-      get remoteAgent() {
-        return infrastructure.remoteAgent;
-      },
+      remoteAgent,
       get desktopConnections() {
         if (!desktopConnections) {
           const runtime = infrastructure.desktopConnections;
