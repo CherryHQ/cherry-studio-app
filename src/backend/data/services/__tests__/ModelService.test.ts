@@ -10,14 +10,6 @@ import { ModelService } from '../ModelService';
 import { providerRegistryService } from '../ProviderRegistryService';
 import { insertManyWithOrderKey } from '../utils/orderKey';
 
-jest.mock('@/backend/data/db/schemas/userModel', () => ({
-  userModelTable: {
-    id: 'id',
-    presetModelId: 'presetModelId',
-    providerId: 'providerId',
-  },
-}));
-
 jest.mock('../utils/orderKey', () => ({
   applyScopedMoves: jest.fn(),
   insertManyWithOrderKey: jest.fn(async (_tx, _table, values) =>
@@ -526,14 +518,15 @@ describe('ModelService', () => {
             whereCalls.push(condition);
             return {
               limit: async () => [row],
-              orderBy: async () => [row],
             };
           },
         }),
       }),
     };
+    const getAllAsync = jest.fn(async () => [row]);
     const service = await createService({
       getDb: () => db,
+      getSqlite: () => ({ getAllAsync }),
       withWriteTx: jest.fn(),
     } as unknown as DbService);
     providerRegistryService.clearRemoteSnapshot();
@@ -556,7 +549,11 @@ describe('ModelService', () => {
     await expect(service.getByKey('openai', 'gpt-4o')).rejects.toThrow(
       'Model registry has not been downloaded yet',
     );
-    expect(whereCalls).toHaveLength(3);
+    expect(whereCalls).toHaveLength(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('FROM "user_model"'), [
+      'openai::gpt-4o',
+      1,
+    ]);
   });
 
   test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {

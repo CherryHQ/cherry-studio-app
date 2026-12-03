@@ -60,7 +60,7 @@ test('image consumers share one recognition and reuse its disk result after an i
   const image = { ...source, uri: `file:///managed/${ID}.png`, name: `${ID}.png` } as File;
   const disk = new Map<string, ExtractResult>();
   jest.mocked(readFileTextCache).mockImplementation(async (file) => disk.get(file.uri));
-  jest.mocked(writeFileTextCache).mockImplementation((file, value) => {
+  jest.mocked(writeFileTextCache).mockImplementation(async (file, value) => {
     disk.set(file.uri, value);
   });
   const started = deferred<AbortSignal>();
@@ -107,7 +107,7 @@ test('empty image recognition is cached, while an unsupported language is not', 
 test('later turns and tool reads reuse persisted text without starting OCR', async () => {
   const disk = new Map<string, ExtractResult>();
   jest.mocked(readFileTextCache).mockImplementation(async (file) => disk.get(file.uri));
-  jest.mocked(writeFileTextCache).mockImplementation((file, value) => {
+  jest.mocked(writeFileTextCache).mockImplementation(async (file, value) => {
     disk.set(file.uri, value);
   });
   await expect(readPdfText(source, signal())).resolves.toEqual(result);

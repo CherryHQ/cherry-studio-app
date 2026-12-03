@@ -38,7 +38,7 @@ jest.mock('@/frontend/utils/capturePng', () => ({
   readPngDimensions: (uri: string) => mockReadDimensions(uri),
 }));
 jest.mock('@/frontend/utils/readFileText', () => ({
-  readFileText: () => ({ text: '<main>Content</main>', isTruncated: false }),
+  readFileText: async () => ({ text: '<main>Content</main>', isTruncated: false }),
 }));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ convertHtml: mockConvertHtml }),

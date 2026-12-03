@@ -81,8 +81,45 @@ function serve(snapshotToServe: ReturnType<typeof snapshot>) {
 }
 
 let updater: Updater;
+const pendingIdle = new Map<number, Parameters<typeof requestIdleCallback>[0]>();
+let idleId = 0;
+const originalIdleRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestIdleCallback');
+const originalIdleCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelIdleCallback');
+const cancelIdle = jest.fn((id: number) => pendingIdle.delete(id));
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'requestIdleCallback', {
+    configurable: true,
+    value: (callback: Parameters<typeof requestIdleCallback>[0]) => {
+      pendingIdle.set(++idleId, callback);
+      return idleId;
+    },
+  });
+  Object.defineProperty(globalThis, 'cancelIdleCallback', {
+    configurable: true,
+    value: cancelIdle,
+  });
+});
+afterAll(() => {
+  for (const [key, descriptor] of [
+    ['requestIdleCallback', originalIdleRequest],
+    ['cancelIdleCallback', originalIdleCancel],
+  ] as const) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else Reflect.deleteProperty(globalThis, key);
+  }
+});
+
+function flushIdle() {
+  for (const [id, callback] of pendingIdle) {
+    pendingIdle.delete(id);
+    callback({ didTimeout: false, timeRemaining: () => 10 });
+  }
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  pendingIdle.clear();
   mockGetRegion.mockResolvedValue('GLOBAL');
   providerRegistryService.clearRemoteSnapshot();
   providerRegistryUpdates.clear();
@@ -90,6 +127,7 @@ beforeEach(() => {
   jest.mocked(readParsedProviderRegistryCache).mockResolvedValue(null);
   jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([]);
   jest.mocked(readProviderRegistrySnapshotSlot).mockResolvedValue(null);
+  jest.mocked(writeParsedProviderRegistryCache).mockResolvedValue(undefined);
   jest.mocked(writeProviderRegistrySnapshot).mockResolvedValue('a');
   updater = new Updater();
 });
@@ -488,6 +526,8 @@ it('falls back to the active raw snapshot and refreshes cache when parsed cache 
   expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-3');
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledTimes(1);
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledWith('a');
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+  flushIdle();
   expect(writeParsedProviderRegistryCache).toHaveBeenCalledWith(
     'a',
     raw.manifest,
@@ -495,6 +535,34 @@ it('falls back to the active raw snapshot and refreshes cache when parsed cache 
       models: expect.objectContaining({ version: 'models-3' }),
     }),
   );
+});
+
+it('cancels the deferred raw-snapshot backfill when stopped before idle', async () => {
+  const raw = snapshot(3);
+  jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([raw]);
+
+  await updater.start();
+  expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-3');
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+  expect(pendingIdle.size).toBe(1);
+
+  await updater.stop();
+  expect(cancelIdle).toHaveBeenCalledWith(idleId);
+  flushIdle();
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+});
+
+it('cancels pending backfill before publishing a newer active slot', async () => {
+  const raw = snapshot(3);
+  jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([raw]);
+  serve(snapshot(4));
+
+  await updater.start();
+  expect(pendingIdle.size).toBe(1);
+  await updater.applyUpdate();
+  expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-4');
+  flushIdle();
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
 });
 
 it('falls back to the active raw snapshot when parsed cache revision mismatches active pointer', async () => {
@@ -522,6 +590,7 @@ it('falls back to the active raw snapshot when parsed cache revision mismatches 
 
   expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-4');
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledWith('b');
+  flushIdle();
   expect(writeParsedProviderRegistryCache).toHaveBeenCalledWith(
     'b',
     current.manifest,

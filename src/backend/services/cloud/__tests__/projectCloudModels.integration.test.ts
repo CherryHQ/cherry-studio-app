@@ -100,3 +100,48 @@ test('a revoked generation rolls back its catalog writes', async () => {
   ]);
   expect(await db.database.select().from(userModelTable)).toEqual([]);
 });
+
+test('batches new models and writes only changed or newly withdrawn catalog rows', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  const origin = 'https://cloud.example';
+  const [template] = cloudSnapshot().models;
+  const models = Array.from({ length: 33 }, (_, index) => ({ ...template, id: `model-${index}` }));
+  models[0] = { ...template, id: 'o3', capabilities: ['reasoning'] };
+  const insert = jest.spyOn(db.database, 'insert');
+  const update = jest.spyOn(db.database, 'update');
+  const project = (catalog: typeof models) =>
+    db.dbService.withWriteTx((tx) => projectCloudModels(tx, origin, catalog, () => {}));
+
+  const ids = await project(models);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, ids[0]!)),
+  ).toMatchObject([{ reasoning: expect.any(Object) }]);
+  expect(insert.mock.calls.filter(([table]) => table === userModelTable)).toHaveLength(2);
+  expect(
+    (await db.database.select().from(userModelTable).orderBy(userModelTable.orderKey)).map(
+      (row) => row.id,
+    ),
+  ).toEqual(ids);
+  insert.mockClear();
+  update.mockClear();
+
+  await project(models);
+  expect(insert).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+
+  const changed = { ...models[2]!, display_name: 'Updated model' };
+  const next = [changed, ...models.slice(3)];
+  await project(next);
+  expect(update.mock.calls).toEqual([[userModelTable], [userModelTable]]);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, ids[2]!)),
+  ).toMatchObject([{ name: 'Updated model', isEnabled: true, isHidden: false }]);
+  for (const id of ids.slice(0, 2)) {
+    expect(
+      await db.database.select().from(userModelTable).where(eq(userModelTable.id, id)),
+    ).toMatchObject([{ isEnabled: false, isHidden: true }]);
+  }
+  update.mockClear();
+  await project(next);
+  expect(update).not.toHaveBeenCalled();
+});

@@ -770,6 +770,39 @@ test('a new cold-start runtime checks the same saved account again', async () =>
   await second.runtime._doStop();
 });
 
+test('projects entitled models first on signed-in cold start and withdraws on identity changes', async () => {
+  const { runtime, change } = await setup();
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([cloudSnapshot().models]);
+
+    mockProject.mockClear();
+    change({ key: 'b', profileId: 'account-b', ...replacementService });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([
+      [],
+      cloudSnapshot('account-b').models,
+    ]);
+
+    mockProject.mockClear();
+    change(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('withdraws persisted model availability on signed-out cold start', async () => {
+  const { runtime } = await setup(null);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
 test('background refresh publishes new quota silently and coalesces concurrent reads', async () => {
   const { runtime } = await setup();
   await jest.advanceTimersByTimeAsync(0);

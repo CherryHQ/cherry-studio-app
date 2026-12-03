@@ -72,11 +72,10 @@ describe('ProviderService', () => {
     jest
       .mocked(providerRegistryService.isProviderExcluded)
       .mockImplementation((providerId) => ['grok-cli', 'openai-codex'].includes(providerId));
-    const service = await createReadService({
-      select: () => ({
-        from: () => ({ orderBy: async () => rows }),
-      }),
-    });
+    const service = await createReadService(
+      {},
+      jest.fn(async () => rows),
+    );
 
     await expect(service.list()).resolves.toEqual([
       expect.objectContaining({ id: 'openrouter' }),
@@ -421,11 +420,14 @@ describe('ProviderService', () => {
  * These helpers exercise the ordinary per-call host resolution, including cache
  * access, rather than the explicit database binding used during seeding.
  */
-async function createReadService(db: object): Promise<ProviderService> {
+async function createReadService(
+  db: object,
+  getAllAsync?: () => Promise<UserProviderRow[]>,
+): Promise<ProviderService> {
   await installTestHost({
     ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
-    DbService: { getDb: () => db } as unknown as DbService,
+    DbService: { getDb: () => db, getSqlite: () => ({ getAllAsync }) } as unknown as DbService,
   });
   return new ProviderService();
 }

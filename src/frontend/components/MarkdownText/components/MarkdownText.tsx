@@ -14,6 +14,7 @@ import type { FontSizeStep } from '@/shared/data/preference';
 import { CITATION_LINK_PREFIX, resolveCitationLinkUrl } from '../citationLink';
 
 type MarkdownTextProps = {
+  allowTrailingMargin?: boolean;
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
@@ -22,6 +23,7 @@ type MarkdownTextProps = {
 };
 
 export function MarkdownText({
+  allowTrailingMargin,
   fontSizeStep,
   isStreaming = false,
   markdown,
@@ -39,6 +41,7 @@ export function MarkdownText({
 
   return (
     <CherryMarkdownText
+      allowTrailingMargin={allowTrailingMargin}
       citationLinkPrefix={CITATION_LINK_PREFIX}
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? storedFontSizeStep)}
       isStreaming={isStreaming}

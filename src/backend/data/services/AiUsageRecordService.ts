@@ -4,6 +4,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   gte,
   isNotNull,
@@ -20,7 +21,13 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { application } from '@/backend/core/application/Application';
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
-import type { Database } from '@/backend/data/db/DbService';
+import type { Database, DbService } from '@/backend/data/db/DbService';
+import {
+  parseSqliteJson,
+  readSqliteRows,
+  sqliteSelection,
+  type SqliteRow,
+} from '@/backend/data/db/readSqliteRows';
 import { agentSessionMessageTable } from '@/backend/data/db/schemas/agentSessionMessage';
 import {
   type AiUsageRecordRow,
@@ -123,6 +130,8 @@ export type MessageUsageProjection = Pick<
 
 const PER_MILLION = 1_000_000;
 const logger = loggerService.withContext('AiUsageRecordService');
+const usageRecordSelection = sqliteSelection(getTableColumns(aiUsageRecordTable));
+type Sqlite = ReturnType<DbService['getSqlite']>;
 
 function optionalCount(value: number | undefined, field: string): number | null {
   if (value === undefined) return null;
@@ -303,9 +312,11 @@ type ListSortBy = AiUsageRecordListQuery['sortBy'];
 type ListSortOrder = AiUsageRecordListQuery['sortOrder'];
 type MetricCursor = { value: number | null; createdAt: number; id: string };
 
-function rowToRecord(row: AiUsageRecordRow): AiUsageRecordEntry {
+function rowToRecord(row: SqliteRow<AiUsageRecordRow>): AiUsageRecordEntry {
   return {
     ...row,
+    costBreakdown: parseSqliteJson(row.costBreakdown),
+    pricingSnapshot: parseSqliteJson(row.pricingSnapshot),
     createdAt: timestampToISO(row.createdAt),
   };
 }
@@ -337,7 +348,7 @@ function tokensPerSecondValue(): SQL<number | null> {
   END`;
 }
 
-function getListSortValue(row: AiUsageRecordRow, sortBy: ListSortBy): number | null {
+function getListSortValue(row: SqliteRow<AiUsageRecordRow>, sortBy: ListSortBy): number | null {
   switch (sortBy) {
     case 'createdAt':
       return row.createdAt;
@@ -410,7 +421,7 @@ function cursorWhere(
 }
 
 async function listAiUsageRecords(
-  db: Database,
+  sqlite: Sqlite,
   query: AiUsageRecordListQuery,
 ): Promise<AiUsageRecordListResponse> {
   const filterConditions = usageFilterConditions(query);
@@ -426,7 +437,7 @@ async function listAiUsageRecords(
   if (query.costCurrency) {
     filterConditions.push(eq(aiUsageRecordTable.costCurrency, query.costCurrency));
   }
-  const filterWhere = filterConditions.length > 0 ? and(...filterConditions) : undefined;
+  const filterWhere = and(...filterConditions) ?? sql`1 = 1`;
   const sortExpression =
     query.sortBy === 'totalTokens'
       ? totalTokensValue()
@@ -440,23 +451,19 @@ async function listAiUsageRecords(
   const conditions = [...filterConditions];
   const cursor = decodeCursor(query.cursor);
   if (cursor) conditions.push(cursorWhere(sortExpression, query.sortOrder, cursor));
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(...conditions) ?? sql`1 = 1`;
   const orderExpression = query.sortOrder === 'asc' ? asc(sortExpression) : desc(sortExpression);
-  const rows = await db
-    .select()
-    .from(aiUsageRecordTable)
-    .where(where)
-    .orderBy(
-      sql`${sortExpression} IS NULL`,
-      orderExpression,
-      desc(aiUsageRecordTable.createdAt),
-      asc(aiUsageRecordTable.id),
-    )
-    .limit(query.limit + 1);
-  const [countRow] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(aiUsageRecordTable)
-    .where(filterWhere);
+  const rows = await readSqliteRows<SqliteRow<AiUsageRecordRow>>(
+    sqlite,
+    sql`SELECT ${usageRecordSelection} FROM ${aiUsageRecordTable} WHERE ${where}
+      ORDER BY ${sortExpression} IS NULL, ${orderExpression},
+        ${desc(aiUsageRecordTable.createdAt)}, ${asc(aiUsageRecordTable.id)}
+      LIMIT ${query.limit + 1}`,
+  );
+  const [countRow] = await readSqliteRows<{ count: number }>(
+    sqlite,
+    sql`SELECT count(*) AS count FROM ${aiUsageRecordTable} WHERE ${filterWhere}`,
+  );
   const pageRows = rows.slice(0, query.limit);
   const tail = pageRows.at(-1);
   return {
@@ -499,37 +506,30 @@ function groupIdentitySelect(groupBy: GroupDimension) {
   const byProvider = groupBy !== undefined && !bySource;
   const byApiKey = groupBy === 'apiKey';
   return {
-    providerId: byProvider
-      ? aiUsageRecordTable.providerId
-      : sql<string | null>`NULL`.as('provider_id'),
+    providerId: byProvider ? aiUsageRecordTable.providerId : sql<string | null>`NULL`,
     providerName: byProvider
-      ? sql<string | null>`max(${aiUsageRecordTable.providerName})`.as('provider_name')
-      : sql<string | null>`NULL`.as('provider_name'),
+      ? sql<string | null>`max(${aiUsageRecordTable.providerName})`
+      : sql<string | null>`NULL`,
     sourceType: bySource
       ? aiUsageRecordTable.sourceType
-      : sql<AiUsageRecordSourceType | null>`NULL`.as('source_type'),
-    sourceId: bySource ? aiUsageRecordTable.sourceId : sql<string | null>`NULL`.as('source_id'),
+      : sql<AiUsageRecordSourceType | null>`NULL`,
+    sourceId: bySource ? aiUsageRecordTable.sourceId : sql<string | null>`NULL`,
     sourceName: bySource
-      ? sql<string | null>`max(${aiUsageRecordTable.sourceName})`.as('source_name')
-      : sql<string | null>`NULL`.as('source_name'),
+      ? sql<string | null>`max(${aiUsageRecordTable.sourceName})`
+      : sql<string | null>`NULL`,
     sourceIcon: bySource
-      ? sql<string | null>`max(${aiUsageRecordTable.sourceIcon})`.as('source_icon')
-      : sql<string | null>`NULL`.as('source_icon'),
-    apiKeyId: byApiKey ? aiUsageRecordTable.apiKeyId : sql<string | null>`NULL`.as('api_key_id'),
+      ? sql<string | null>`max(${aiUsageRecordTable.sourceIcon})`
+      : sql<string | null>`NULL`,
+    apiKeyId: byApiKey ? aiUsageRecordTable.apiKeyId : sql<string | null>`NULL`,
     apiKeyLabel: byApiKey
-      ? sql<string | null>`max(${aiUsageRecordTable.apiKeyLabel})`.as('api_key_label')
-      : sql<string | null>`NULL`.as('api_key_label'),
+      ? sql<string | null>`max(${aiUsageRecordTable.apiKeyLabel})`
+      : sql<string | null>`NULL`,
     apiKeyMasked: byApiKey
-      ? sql<string | null>`max(${aiUsageRecordTable.apiKeyMasked})`.as('api_key_masked')
-      : sql<string | null>`NULL`.as('api_key_masked'),
-    apiKeyAttribution: byApiKey
-      ? aiUsageRecordTable.apiKeyAttribution
-      : sql<string | null>`NULL`.as('api_key_attribution'),
-    authMethod: byApiKey
-      ? aiUsageRecordTable.authMethod
-      : sql<string | null>`NULL`.as('auth_method'),
-    modelId:
-      groupBy === 'model' ? aiUsageRecordTable.modelId : sql<string | null>`NULL`.as('model_id'),
+      ? sql<string | null>`max(${aiUsageRecordTable.apiKeyMasked})`
+      : sql<string | null>`NULL`,
+    apiKeyAttribution: byApiKey ? aiUsageRecordTable.apiKeyAttribution : sql<string | null>`NULL`,
+    authMethod: byApiKey ? aiUsageRecordTable.authMethod : sql<string | null>`NULL`,
+    modelId: groupBy === 'model' ? aiUsageRecordTable.modelId : sql<string | null>`NULL`,
   };
 }
 
@@ -719,26 +719,28 @@ function aggregateOrder(metric: AiUsageRecordMetric, currency: Currency | undefi
 }
 
 async function getAiUsageRecordStats(
-  db: Database,
+  sqlite: Sqlite,
   query: AiUsageRecordStatsQuery,
 ): Promise<AiUsageRecordStatsResponse> {
   const where = and(...rangeConditions(query));
-  const rows = await db
-    .select({ ...groupIdentitySelect(query.groupBy), ...metricsSelect(query.currency) })
-    .from(aiUsageRecordTable)
-    .where(where)
-    .groupBy(...groupIdentityColumns(query.groupBy))
-    .orderBy(desc(aggregateOrder(query.metric, query.currency)))
-    .limit(query.limit);
-  const [totalRow] = await db
-    .select(metricsSelect(query.currency))
-    .from(aiUsageRecordTable)
-    .where(where);
+  const groups = groupIdentityColumns(query.groupBy);
+  const metrics = metricsSelect(query.currency);
+  const rows = await readSqliteRows<GroupIdentityRow & MetricsRow>(
+    sqlite,
+    sql`SELECT ${sqliteSelection({ ...groupIdentitySelect(query.groupBy), ...metrics })}
+      FROM ${aiUsageRecordTable} WHERE ${where}
+      ${groups.length ? sql`GROUP BY ${sql.join(groups, sql`, `)}` : sql.empty()}
+      ORDER BY ${desc(aggregateOrder(query.metric, query.currency))} LIMIT ${query.limit}`,
+  );
+  const [totalRow] = await readSqliteRows<MetricsRow>(
+    sqlite,
+    sql`SELECT ${sqliteSelection(metrics)} FROM ${aiUsageRecordTable} WHERE ${where}`,
+  );
   const buckets: AiUsageRecordStatsBucket[] = rows.map((row) => ({
     ...toStatsGroupIdentity(row, query.groupBy),
     ...toMetrics(row, query.currency),
   }));
-  const totals = toMetrics(totalRow as MetricsRow, query.currency);
+  const totals = toMetrics(totalRow, query.currency);
   return { buckets, totals, other: subtractMetrics(totals, buckets) };
 }
 
@@ -815,7 +817,7 @@ function toTimelineMetrics(
 }
 
 async function getAiUsageRecordTimeline(
-  db: Database,
+  sqlite: Sqlite,
   query: AiUsageRecordTimelineQuery,
   granularity: AiUsageRecordGranularity = 'day',
   rankedGroups?: AiUsageRecordStatsResponse,
@@ -843,22 +845,24 @@ async function getAiUsageRecordTimeline(
     estimatedRequestCount: sql<number>`coalesce(sum(CASE WHEN ${aiUsageRecordTable.recordKind} = 'legacy-aggregate' THEN ${aiUsageRecordTable.requestCount} ELSE 0 END), 0)`,
     unpricedRequestCount: sql<number>`coalesce(sum(CASE WHEN ${aiUsageRecordTable.cost} IS NULL THEN ${aiUsageRecordTable.requestCount} ELSE 0 END), 0)`,
   };
-  const dailyTotals = await db
-    .select({ date: dayBucket, ...timelineMetrics })
-    .from(aiUsageRecordTable)
-    .where(where)
-    .groupBy(dayBucket)
-    .orderBy(asc(dayBucket));
-  const dailyCostRows = await db
-    .select({
-      date: dayBucket,
-      currency: aiUsageRecordTable.costCurrency,
-      total: sql<number>`coalesce(sum(${aiUsageRecordTable.cost}), 0)`,
-    })
-    .from(aiUsageRecordTable)
-    .where(and(where, isNotNull(aiUsageRecordTable.costCurrency)))
-    .groupBy(dayBucket, aiUsageRecordTable.costCurrency)
-    .orderBy(asc(dayBucket), asc(aiUsageRecordTable.costCurrency));
+  const dailyTotals = await readSqliteRows<MetricsRow & { date: string }>(
+    sqlite,
+    sql`SELECT ${sqliteSelection({ date: dayBucket, ...timelineMetrics })}
+      FROM ${aiUsageRecordTable} WHERE ${where}
+      GROUP BY ${dayBucket} ORDER BY ${asc(dayBucket)}`,
+  );
+  const dailyCostRows = await readSqliteRows<{
+    date: string;
+    currency: Currency | null;
+    total: number;
+  }>(
+    sqlite,
+    sql`SELECT ${dayBucket} AS date, ${aiUsageRecordTable.costCurrency} AS currency,
+        coalesce(sum(${aiUsageRecordTable.cost}), 0) AS total
+      FROM ${aiUsageRecordTable} WHERE ${and(where, isNotNull(aiUsageRecordTable.costCurrency))}
+      GROUP BY ${dayBucket}, ${aiUsageRecordTable.costCurrency}
+      ORDER BY ${asc(dayBucket)}, ${asc(aiUsageRecordTable.costCurrency)}`,
+  );
   const dailyCosts = dailyCostRows.flatMap((row) =>
     row.currency === null ? [] : [{ date: row.date, currency: row.currency, total: row.total }],
   );
@@ -880,20 +884,17 @@ async function getAiUsageRecordTimeline(
   }
 
   const top =
-    rankedGroups ?? (await getAiUsageRecordStats(db, { ...query, groupBy: query.groupBy }));
+    rankedGroups ?? (await getAiUsageRecordStats(sqlite, { ...query, groupBy: query.groupBy }));
   const identityWhere = topGroupCondition(query.groupBy, top.buckets);
   if (!identityWhere) return { buckets: [], costTotals, dailyCosts };
 
-  const selectedRows = await db
-    .select({
-      date: dayBucket,
-      ...groupIdentitySelect(query.groupBy),
-      ...timelineMetrics,
-    })
-    .from(aiUsageRecordTable)
-    .where(and(...baseConditions, identityWhere))
-    .groupBy(dayBucket, ...groupIdentityColumns(query.groupBy))
-    .orderBy(asc(dayBucket));
+  const selectedRows = await readSqliteRows<GroupIdentityRow & MetricsRow & { date: string }>(
+    sqlite,
+    sql`SELECT ${sqliteSelection({ date: dayBucket, ...groupIdentitySelect(query.groupBy), ...timelineMetrics })}
+      FROM ${aiUsageRecordTable} WHERE ${and(...baseConditions, identityWhere)}
+      GROUP BY ${sql.join([dayBucket, ...groupIdentityColumns(query.groupBy)], sql`, `)}
+      ORDER BY ${asc(dayBucket)}`,
+  );
   const selected = selectedRows.map(
     (row): AiUsageRecordTimelineBucket => ({
       ...toGroupIdentity(row, query.groupBy),
@@ -964,131 +965,108 @@ async function getAiUsageRecordTimeline(
   return { buckets: [...selected, ...other], costTotals, dailyCosts };
 }
 
-function performanceSummarySelect(ranked: {
-  value: SQLWrapper;
-  rank: SQLWrapper;
-  count: SQLWrapper;
-}) {
-  return {
-    sampleCount: sql<number>`count(*)`,
-    average: sql<number | null>`avg(${ranked.value})`,
-    median: sql<
-      number | null
-    >`avg(case when ${ranked.rank} in ((${ranked.count} + 1) / 2, (${ranked.count} + 2) / 2) then ${ranked.value} end)`,
-    p95: sql<
-      number | null
-    >`max(case when ${ranked.rank} = (${ranked.count} * 95 + 99) / 100 then ${ranked.value} end)`,
-  };
-}
+const performanceSummarySelection = sql`
+  count(*) AS "sampleCount", avg(sample_value) AS average,
+  avg(case when sample_rank in ((sample_count + 1) / 2, (sample_count + 2) / 2)
+    then sample_value end) AS median,
+  max(case when sample_rank = (sample_count * 95 + 99) / 100 then sample_value end) AS p95
+`;
 
 async function getPerformanceSummary(
-  db: Database,
+  sqlite: Sqlite,
   where: SQL | undefined,
   value: SQLWrapper,
 ): Promise<AiUsageRecordPerformanceSummary> {
   // Rank inside SQLite: full history does not transfer every timing sample to JS.
-  const samples = db
-    .select({ value: sql<number>`${value}`.as('sample_value') })
-    .from(aiUsageRecordTable)
-    .where(and(where, eq(aiUsageRecordTable.recordKind, 'invocation'), isNotNull(value)))
-    .as('usage_samples');
-  const ranked = db
-    .select({
-      value: samples.value,
-      rank: sql<number>`row_number() over (order by ${samples.value})`.as('sample_rank'),
-      count: sql<number>`count(*) over ()`.as('sample_count'),
-    })
-    .from(samples)
-    .as('ranked_usage_samples');
-  const [result] = await db.select(performanceSummarySelect(ranked)).from(ranked);
+  const [result] = await readSqliteRows<AiUsageRecordPerformanceSummary>(
+    sqlite,
+    sql`WITH usage_samples AS (
+        SELECT ${value} AS sample_value FROM ${aiUsageRecordTable}
+        WHERE ${and(where, eq(aiUsageRecordTable.recordKind, 'invocation'), isNotNull(value))}
+      ), ranked_usage_samples AS (
+        SELECT sample_value, row_number() OVER (ORDER BY sample_value) AS sample_rank,
+          count(*) OVER () AS sample_count FROM usage_samples
+      )
+      SELECT ${performanceSummarySelection} FROM ranked_usage_samples`,
+  );
   return result;
 }
 
 async function getModelPerformance(
-  db: Database,
+  sqlite: Sqlite,
   where: SQL | undefined,
   limit: number,
 ): Promise<AiUsageRecordModelPerformance[]> {
   const partition = sql`${aiUsageRecordTable.providerId}, ${aiUsageRecordTable.modelId}`;
-  const ranked = db
-    .select({
-      providerId: aiUsageRecordTable.providerId,
-      providerName: aiUsageRecordTable.providerName,
-      modelId: aiUsageRecordTable.modelId,
-      value: aiUsageRecordTable.timeFirstTokenMs,
-      rank: sql<number>`row_number() over (partition by ${partition} order by ${aiUsageRecordTable.timeFirstTokenMs})`.as(
-        'sample_rank',
-      ),
-      count: sql<number>`count(*) over (partition by ${partition})`.as('sample_count'),
-    })
-    .from(aiUsageRecordTable)
-    .where(
-      and(
-        where,
-        eq(aiUsageRecordTable.recordKind, 'invocation'),
-        isNotNull(aiUsageRecordTable.timeFirstTokenMs),
-      ),
-    )
-    .as('ranked_model_samples');
-  // One bounded result for all model comparisons, without fetching every sample
-  // or issuing a separate percentile query for each model.
-  return db
-    .select({
-      providerId: ranked.providerId,
-      providerName: sql<string | null>`max(${ranked.providerName})`,
-      modelId: ranked.modelId,
-      ...performanceSummarySelect(ranked),
-    })
-    .from(ranked)
-    .groupBy(ranked.providerId, ranked.modelId)
-    .orderBy(desc(sql`count(*)`), asc(ranked.providerId), asc(ranked.modelId))
-    .limit(limit);
+  const value = aiUsageRecordTable.timeFirstTokenMs;
+  const filter = and(where, eq(aiUsageRecordTable.recordKind, 'invocation'), isNotNull(value));
+  return readSqliteRows<AiUsageRecordModelPerformance>(
+    sqlite,
+    sql`WITH ranked_model_samples AS (
+        SELECT ${partition}, ${aiUsageRecordTable.providerName}, ${value} AS sample_value,
+          row_number() OVER (PARTITION BY ${partition} ORDER BY ${value}) AS sample_rank,
+          count(*) OVER (PARTITION BY ${partition}) AS sample_count
+        FROM ${aiUsageRecordTable} WHERE ${filter}
+      )
+      SELECT provider_id AS "providerId", max(provider_name) AS "providerName", model_id AS "modelId",
+        ${performanceSummarySelection} FROM ranked_model_samples
+      GROUP BY provider_id, model_id
+      ORDER BY count(*) DESC, provider_id ASC, model_id ASC LIMIT ${limit}`,
+  );
 }
 
 async function getAiUsageRecordAnalytics(
-  db: Database,
+  sqlite: Sqlite,
   query: AiUsageRecordAnalyticsQuery,
 ): Promise<AiUsageRecordAnalyticsResponse> {
   const where = and(...rangeConditions(query));
   const sum = (column: AnySQLiteColumn) => sql<number | null>`sum(${column})`;
-  const [summary] = await db
-    .select({
-      firstRecordAt: sql<number | null>`min(${aiUsageRecordTable.createdAt})`,
-      totalTokens: sql<number | null>`sum(${totalTokensValue()})`,
-      inputTokens: sum(aiUsageRecordTable.inputTokens),
-      outputTokens: sum(aiUsageRecordTable.outputTokens),
-      reasoningTokens: sum(aiUsageRecordTable.reasoningTokens),
-      noCacheTokens: sum(aiUsageRecordTable.noCacheTokens),
-      cacheReadTokens: sum(aiUsageRecordTable.cacheReadTokens),
-      cacheWriteTokens: sum(aiUsageRecordTable.cacheWriteTokens),
-      imageCount: sum(aiUsageRecordTable.imageCount),
-      providerReportedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'provider' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
-      computedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'computed' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
-    })
-    .from(aiUsageRecordTable)
-    .where(where);
+  const selection = sqliteSelection({
+    firstRecordAt: sql<number | null>`min(${aiUsageRecordTable.createdAt})`,
+    totalTokens: sql<number | null>`sum(${totalTokensValue()})`,
+    inputTokens: sum(aiUsageRecordTable.inputTokens),
+    outputTokens: sum(aiUsageRecordTable.outputTokens),
+    reasoningTokens: sum(aiUsageRecordTable.reasoningTokens),
+    noCacheTokens: sum(aiUsageRecordTable.noCacheTokens),
+    cacheReadTokens: sum(aiUsageRecordTable.cacheReadTokens),
+    cacheWriteTokens: sum(aiUsageRecordTable.cacheWriteTokens),
+    imageCount: sum(aiUsageRecordTable.imageCount),
+    providerReportedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'provider' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
+    computedRequestCount: sql<number>`coalesce(sum(case when ${aiUsageRecordTable.costSource} = 'computed' then ${aiUsageRecordTable.requestCount} else 0 end), 0)`,
+  });
+  const [summary] = await readSqliteRows<
+    AiUsageRecordAnalyticsResponse['composition'] &
+      Pick<
+        AiUsageRecordAnalyticsResponse,
+        'firstRecordAt' | 'providerReportedRequestCount' | 'computedRequestCount'
+      >
+  >(sqlite, sql`SELECT ${selection} FROM ${aiUsageRecordTable} WHERE ${where}`);
   const { firstRecordAt, providerReportedRequestCount, computedRequestCount, ...composition } =
     summary;
   const days =
     (query.to - (query.from === 0 ? (firstRecordAt ?? query.to) : query.from)) / 86_400_000;
   const granularity = days <= 62 ? 'day' : days <= 3650 ? 'month' : 'year';
-  const stats = await getAiUsageRecordStats(db, query);
-  const timeline = await getAiUsageRecordTimeline(db, query, granularity, stats);
+  const stats = await getAiUsageRecordStats(sqlite, query);
+  const timeline = await getAiUsageRecordTimeline(sqlite, query, granularity, stats);
   const performance = query.includePerformance
     ? {
         timeFirstTokenMs: await getPerformanceSummary(
-          db,
+          sqlite,
           where,
           aiUsageRecordTable.timeFirstTokenMs,
         ),
         timeCompletionMs: await getPerformanceSummary(
-          db,
+          sqlite,
           where,
           aiUsageRecordTable.timeCompletionMs,
         ),
-        timeThinkingMs: await getPerformanceSummary(db, where, aiUsageRecordTable.timeThinkingMs),
+        timeThinkingMs: await getPerformanceSummary(
+          sqlite,
+          where,
+          aiUsageRecordTable.timeThinkingMs,
+        ),
         tokensPerSecond: await getPerformanceSummary(
-          db,
+          sqlite,
           and(where, eq(aiUsageRecordTable.modality, 'language')),
           tokensPerSecondValue(),
         ),
@@ -1102,7 +1080,7 @@ async function getAiUsageRecordAnalytics(
     composition,
     performance,
     performanceByModel: query.includePerformance
-      ? await getModelPerformance(db, where, query.limit)
+      ? await getModelPerformance(sqlite, where, query.limit)
       : undefined,
     providerReportedRequestCount,
     computedRequestCount,
@@ -1397,25 +1375,28 @@ export class AiUsageRecordService {
     query: AiUsageRecordAnalyticsQueryParams,
   ): Promise<AiUsageRecordAnalyticsResponse> {
     return getAiUsageRecordAnalytics(
-      this.dbService.getDb(),
+      this.dbService.getSqlite(),
       AiUsageRecordAnalyticsQuerySchema.parse(query),
     );
   }
 
   async list(query: AiUsageRecordListQueryParams = {}): Promise<AiUsageRecordListResponse> {
-    return listAiUsageRecords(this.dbService.getDb(), AiUsageRecordListQuerySchema.parse(query));
+    return listAiUsageRecords(
+      this.dbService.getSqlite(),
+      AiUsageRecordListQuerySchema.parse(query),
+    );
   }
 
   async stats(query: AiUsageRecordStatsQueryParams): Promise<AiUsageRecordStatsResponse> {
     return getAiUsageRecordStats(
-      this.dbService.getDb(),
+      this.dbService.getSqlite(),
       AiUsageRecordStatsQuerySchema.parse(query),
     );
   }
 
   async timeline(query: AiUsageRecordTimelineQueryParams): Promise<AiUsageRecordTimelineResponse> {
     return getAiUsageRecordTimeline(
-      this.dbService.getDb(),
+      this.dbService.getSqlite(),
       AiUsageRecordTimelineQuerySchema.parse(query),
     );
   }

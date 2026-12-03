@@ -1,9 +1,10 @@
-import { Directory, File } from 'expo-file-system';
+import { Directory, File, type FileWriteOptions } from 'expo-file-system';
 
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { createOrderedUuid } from '@/backend/data/db/schemas';
 import { publishFileEntryChanges } from '@/backend/data/fileEntryChanges';
 import type { FileEntryService } from '@/backend/data/services/FileEntryService';
+import { withFileEntryMutationLock } from '@/backend/data/services/utils/fileEntryLock';
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
 import type { ResolvedFile } from '@/shared/contracts';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -126,6 +127,11 @@ function resolveMediaType(...candidates: (string | null | undefined)[]): string 
   return FALLBACK_MEDIA_TYPE;
 }
 
+async function writeFileAsync(file: File, data: string | Uint8Array, options?: FileWriteOptions) {
+  if (typeof file.write === 'function') await file.write(data, options);
+  else file.writeSync(data, options);
+}
+
 async function writeInternalFile(
   input: CreateInternalEntryInput,
   signal?: AbortSignal,
@@ -133,7 +139,7 @@ async function writeInternalFile(
   const id = createOrderedUuid();
   let filename: string;
   let mediaType: string;
-  let write: (destination: File) => Promise<void> | void;
+  let write: (destination: File) => Promise<void>;
 
   if (input.source === 'uri') {
     const source = new File(input.uri);
@@ -150,11 +156,11 @@ async function writeInternalFile(
     const name = SafeNameSchema.parse(input.name ?? `painting-${id}`);
     filename = filenameExtension(name) ? name : `${name}.${ext}`;
     const payload = input.data.includes(',') ? (input.data.split(',', 2)[1] ?? '') : input.data;
-    write = (destination) => destination.writeSync(payload, { encoding: 'base64' });
+    write = (destination) => writeFileAsync(destination, payload, { encoding: 'base64' });
   } else {
     mediaType = resolveMediaType(input.mediaType);
     filename = SafeNameSchema.parse(input.name);
-    write = (destination) => destination.writeSync(input.data);
+    write = (destination) => writeFileAsync(destination, input.data);
   }
 
   const destination = new File(ensureFileDirectory(), `${id}${extSuffix(filename)}`);
@@ -287,28 +293,31 @@ export async function rewriteInternalTextEntry(
   signal?: AbortSignal,
 ): Promise<FileEntry> {
   signal?.throwIfAborted();
-  const updatedEntry = await entries.withWriteTx(async (tx) => {
+  const updatedEntry = await withFileEntryMutationLock(input.id, async () => {
     signal?.throwIfAborted();
-    const entry = await entries.findByIdTx(tx, input.id, null);
+    const { entry, file } = await entries.withWriteTx(async (tx) => {
+      signal?.throwIfAborted();
+      const entry = await entries.findByIdTx(tx, input.id, null);
+      signal?.throwIfAborted();
+      if (!entry) {
+        throw new Error(`Draft file entry does not exist: ${input.id}`);
+      }
+      if (entry.provenance === 'imported') throw new Error('Imported file originals are immutable');
+      const file = managedFileForEntry(entry);
+      if (!file.exists) {
+        throw new Error(`Draft file bytes are missing: ${input.id}`);
+      }
+      await entries.assertCurrentTx(tx, entry.id, input);
+      return { entry, file };
+    });
     signal?.throwIfAborted();
-    if (!entry) {
-      throw new Error(`Draft file entry does not exist: ${input.id}`);
-    }
-    if (entry.provenance === 'imported') throw new Error('Imported file originals are immutable');
-    const file = managedFileForEntry(entry);
-    if (!file.exists) {
-      throw new Error(`Draft file bytes are missing: ${input.id}`);
-    }
-    await entries.assertCurrentTx(tx, entry.id, input);
-    signal?.throwIfAborted();
-    // Availability, synchronous bytes and metadata share the deletion write queue.
-    // Once bytes change, complete bookkeeping even if the caller cancels.
     const aiContentLabel = input.aiOperation
       ? null
       : await readSourceAiContent({ uri: file.uri, mediaType: entry.mediaType }, signal);
     const pending = new File(fileDirectory(), createOrderedUuid() + '.draft');
+    let size: number;
     try {
-      pending.writeSync(input.data);
+      await writeFileAsync(pending, input.data);
       await completeFileAiContent(
         {
           uri: pending.uri,
@@ -320,6 +329,7 @@ export async function rewriteInternalTextEntry(
       );
       signal?.throwIfAborted();
       await pending.copy(file, { overwrite: true });
+      size = file.size;
     } finally {
       try {
         if (pending.exists) pending.delete();
@@ -327,11 +337,20 @@ export async function rewriteInternalTextEntry(
         logger.warn('Failed to discard draft preparation file', error as Error, { id: entry.id });
       }
     }
-    const size = file.size;
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`Rewritten internal file has an invalid size: ${file.uri}`);
     }
-    return entries.updateSizeTx(tx, entry.id, size);
+    // Once bytes change, complete bookkeeping even if the caller cancels.
+    return entries.withWriteTx(async (tx) => {
+      if (!(await entries.findByIdTx(tx, entry.id, null))) {
+        throw new Error(`Draft file entry does not exist: ${entry.id}`);
+      }
+      await entries.assertCurrentTx(tx, entry.id, {
+        workspaceFolderId: input.workspaceFolderId,
+        baseUpdatedAt: input.baseUpdatedAt ?? entry.updatedAt,
+      });
+      return entries.updateSizeTx(tx, entry.id, size);
+    });
   });
   publishFileEntryChanges([updatedEntry.id]);
   return updatedEntry;

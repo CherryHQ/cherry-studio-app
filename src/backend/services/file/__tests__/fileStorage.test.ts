@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
@@ -99,7 +101,11 @@ jest.mock('expo-file-system', () => {
       files.delete(this.uri);
     }
 
-    writeSync(content: string | Uint8Array, options?: unknown) {
+    writeSync() {
+      throw new Error('Unexpected synchronous file write');
+    }
+
+    async write(content: string | Uint8Array, options?: unknown) {
       writes.push({ content, options, uri: this.uri });
       files.set(this.uri, content.length);
       if (writeFailures.has(this.uri)) {
@@ -152,7 +158,10 @@ describe('fileStorage', () => {
     testState.paths.document.uri = 'file:///documents/';
   });
 
-  afterEach(() => unsubscribe());
+  afterEach(() => {
+    unsubscribe();
+    jest.restoreAllMocks();
+  });
 
   test('copies files with a normalized extension and records their actual size', async () => {
     testState.files.set('file:///picker/brief.PDF', 42);
@@ -352,6 +361,8 @@ describe('fileStorage', () => {
   });
 
   test('writes generated base64 and persists its internal entry', async () => {
+    const write = jest.spyOn(File.prototype, 'write');
+    const writeSync = jest.spyOn(File.prototype, 'writeSync');
     const entries = createEntryStore();
     const entry = await createInternalEntry(entries, {
       data: 'data:image/png;base64,AAAA',
@@ -371,6 +382,8 @@ describe('fileStorage', () => {
     expect(testState.writes).toEqual([
       expect.objectContaining({ content: 'AAAA', options: { encoding: 'base64' } }),
     ]);
+    expect(write).toHaveBeenCalledWith('AAAA', { encoding: 'base64' });
+    expect(writeSync).not.toHaveBeenCalled();
     expect(onFileChange).toHaveBeenCalledTimes(1);
   });
 
@@ -678,6 +691,79 @@ describe('fileStorage', () => {
     expect(testState.writes).toEqual([]);
     expect(entries.updateSizeTx).not.toHaveBeenCalled();
     expect(onFileChange).not.toHaveBeenCalled();
+  });
+
+  test('stages and copies outside write transactions and rejects a changed draft revision', async () => {
+    const entry = { ...internalEntry(), provenance: 'generated' as const };
+    const uri = `file:///documents/Data/Files/${entry.id}.txt`;
+    testState.files.set(uri, entry.size);
+    const writing = Promise.withResolvers<void>();
+    const finishWrite = Promise.withResolvers<void>();
+    const copying = Promise.withResolvers<void>();
+    const finishCopy = Promise.withResolvers<void>();
+    const conflict = new Error('The draft changed. Read it again before editing.');
+    let currentUpdatedAt = entry.updatedAt;
+    let activeWrites = 0;
+    const entries = {
+      findByIdTx: jest.fn(async () => ({ ...entry, updatedAt: currentUpdatedAt })),
+      assertCurrentTx: jest.fn(async (_tx, _id, { baseUpdatedAt }) => {
+        if (baseUpdatedAt !== undefined && baseUpdatedAt !== currentUpdatedAt) throw conflict;
+      }),
+      updateSizeTx: jest.fn(),
+      withWriteTx: jest.fn(async (callback: (tx: object) => Promise<unknown>) => {
+        activeWrites++;
+        try {
+          return await callback({});
+        } finally {
+          activeWrites--;
+        }
+      }),
+    };
+    const copy = File.prototype.copy;
+    const slowCopy = jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (
+      this: File,
+      ...args
+    ) {
+      copying.resolve();
+      await finishCopy.promise;
+      await copy.call(this, ...args);
+    });
+    const write = File.prototype.write;
+    const slowWrite = jest.spyOn(File.prototype, 'write').mockImplementationOnce(async function (
+      this: File,
+      ...args
+    ) {
+      writing.resolve();
+      await finishWrite.promise;
+      await write.call(this, ...args);
+    });
+    try {
+      const rewrite = rewriteInternalTextEntry(entries as never, { id: entry.id, data: 'new' });
+      const result = expect(rewrite).rejects.toBe(conflict);
+      await writing.promise;
+      expect(activeWrites).toBe(0);
+      finishWrite.resolve();
+      await copying.promise;
+      expect(activeWrites).toBe(0);
+      await entries.withWriteTx(async () => {
+        currentUpdatedAt++;
+      });
+      finishCopy.resolve();
+      await result;
+      expect(entries.findByIdTx).toHaveBeenCalledTimes(2);
+      expect(entries.assertCurrentTx).toHaveBeenLastCalledWith(expect.anything(), entry.id, {
+        baseUpdatedAt: entry.updatedAt,
+        workspaceFolderId: undefined,
+      });
+      expect(entries.updateSizeTx).not.toHaveBeenCalled();
+      expect([...testState.files.keys()]).toEqual([uri]);
+      expect(onFileChange).not.toHaveBeenCalled();
+    } finally {
+      finishWrite.resolve();
+      finishCopy.resolve();
+      slowWrite.mockRestore();
+      slowCopy.mockRestore();
+    }
   });
 
   test('does not rewrite a draft when cancelled while its entry lookup is pending', async () => {
