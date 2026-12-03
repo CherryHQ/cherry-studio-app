@@ -205,7 +205,7 @@ export function RemoteConversationBody({
     <ChatScreenFrame header={header} headerPlacement={headerPlacement} surface={surface}>
       <ChatShareSelectionProvider target={shareTarget} messages={messages}>
         <ComposerSessionProvider
-          key={`${source.scope}:${identity}`}
+          sessionKey={`${source.scope}:${identity}`}
           initialDraft={() => readRemoteDraft(draftKey)}
           isFocused={isFocused}
         >

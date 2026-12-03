@@ -36,6 +36,7 @@ let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
 let mockComposerProviderMountCount: number;
+let mockComposerProviderProps: { sessionKey?: number; draftStore?: object };
 let mockRouteParams: { agentId?: string; sessionId?: string };
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
@@ -112,10 +113,18 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
   useComposerHandoffAppend: jest.fn(),
   ComposerDropArea: ({ children }: { children?: React.ReactNode }) => children,
-  ComposerSessionProvider: ({ children }: { children?: React.ReactNode }) => {
+  ComposerSessionProvider: ({
+    children,
+    ...props
+  }: {
+    children?: React.ReactNode;
+    sessionKey?: number;
+    draftStore?: object;
+  }) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [instance] = useState(() => ++mockComposerProviderMountCount);
     mockComposerProviderInstance = instance;
+    mockComposerProviderProps = props;
     return children;
   },
 }));
@@ -257,6 +266,8 @@ describe('ChatScreen composer dock wiring', () => {
     mockRouteResolverRendered = false;
     mockComposerProviderInstance = undefined;
     mockComposerProviderMountCount = 0;
+    mockComposerProviderProps = {};
+    mockChatControls.composer.draft = {};
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
     mockLastAgentId = null;
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
@@ -361,12 +372,18 @@ describe('ChatScreen composer dock wiring', () => {
       renderer = create(<ChatScreen />);
     });
     expect(mockComposerProviderInstance).toBe(1);
+    const first = mockComposerProviderProps;
+    const nextDraft = {};
+    mockChatControls.composer.draft = nextDraft;
 
     mockRouteParams = { agentId: 'agent-1' };
     mockSessionData = undefined;
     act(() => renderer?.update(<ChatScreen />));
 
-    expect(mockComposerProviderInstance).toBe(2);
+    expect(mockComposerProviderInstance).toBe(1);
+    expect(mockComposerProviderProps.sessionKey).toBe((first.sessionKey ?? 0) + 1);
+    expect(mockComposerProviderProps.draftStore).toBe(nextDraft);
+    expect(mockComposerProviderProps.draftStore).not.toBe(first.draftStore);
   });
 
   it('starts a fresh composer session when the route switches Sessions', () => {
@@ -374,6 +391,9 @@ describe('ChatScreen composer dock wiring', () => {
       renderer = create(<ChatScreen />);
     });
     expect(mockComposerProviderInstance).toBe(1);
+    const first = mockComposerProviderProps;
+    const nextDraft = {};
+    mockChatControls.composer.draft = nextDraft;
 
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-2' };
     mockSessionData = { agentId: 'agent-1', id: 'session-2' };
@@ -381,8 +401,11 @@ describe('ChatScreen composer dock wiring', () => {
       renderer?.update(<ChatScreen />);
     });
 
-    expect(mockComposerProviderInstance).toBe(2);
-    expect(mockComposerProviderMountCount).toBe(2);
+    expect(mockComposerProviderInstance).toBe(1);
+    expect(mockComposerProviderProps.sessionKey).toBe((first.sessionKey ?? 0) + 1);
+    expect(mockComposerProviderProps.draftStore).toBe(nextDraft);
+    expect(mockComposerProviderProps.draftStore).not.toBe(first.draftStore);
+    expect(mockComposerProviderMountCount).toBe(1);
   });
 
   it('mounts the cached draft route immediately without unmounting when params finish syncing', () => {
