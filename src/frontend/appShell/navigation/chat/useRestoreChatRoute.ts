@@ -49,7 +49,10 @@ export function useRestoreChatRoute() {
 
     const fallbackAgent = agents.data?.items[0];
     if (needsFallback && fallbackAgent && fallbackAgent.id === restoreState.target.agentId) {
-      queryClient.setQueryData(queryKeys.agents.detail(fallbackAgent.id), fallbackAgent);
+      const detailKey = queryKeys.agents.detail(fallbackAgent.id);
+      if (queryClient.getQueryData(detailKey) === undefined) {
+        queryClient.setQueryData(detailKey, fallbackAgent);
+      }
     }
     navigation.setParams(chatRouteParams(restoreState.target));
   }, [agents.data?.items, navigation, needsFallback, queryClient, restoreState]);

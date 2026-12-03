@@ -85,6 +85,7 @@ export type { DialogProps } from './dialog';
 export { FileBrowserRow } from './file-browser-row';
 export type { FileBrowserRowProps } from './file-browser-row';
 export { DisclosureChevron, DisclosureContent } from './disclosure';
+export type { DisclosureContentProps } from './disclosure';
 export {
   FileAttachmentPreview,
   FilePreview,

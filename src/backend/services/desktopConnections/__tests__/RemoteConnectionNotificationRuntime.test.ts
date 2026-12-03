@@ -69,6 +69,17 @@ test('cold start without persistent connections avoids waking notice and action 
   expect(notifications).toHaveBeenCalledTimes(1);
 });
 
+test('clears a stale notice when the connection ends after a failed update', async () => {
+  connect();
+  notifications.mockRejectedValueOnce(new Error('Could not update notice'));
+  connect('generation-2');
+  await Promise.resolve();
+
+  disconnect('pc 1');
+
+  expect(notifications).toHaveBeenNthCalledWith(3, []);
+});
+
 test('a current disconnect releases the connection while a stale card cannot disconnect its replacement', () => {
   connect();
   expect(notifications).toHaveBeenLastCalledWith([

@@ -157,6 +157,7 @@ export type {
   DialogAction,
   DialogActionRole,
   DialogProps,
+  DisclosureContentProps,
   DotMatrixSquare19Props,
   DotMatrixSquare20Props,
   DotMatrixSquare2Props,

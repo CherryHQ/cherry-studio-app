@@ -316,6 +316,11 @@ export function useAgentChatControls(
   const { client, composers, sendMessage } = useAgentChatContext();
   const { agentId, composerKey, sessionId, workspaceFolderId, sshDraftId } = input;
   const isFocused = input.isFocused ?? true;
+  const isHostAccepting = useSyncExternalStore(
+    client.subscribeHostAccepting,
+    client.isHostAccepting,
+    client.isHostAccepting,
+  );
   const ssh = useBackendModule('ssh');
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
@@ -399,6 +404,11 @@ export function useAgentChatControls(
       /** The draft's persisted choice, separate from the first reply model. */
       sessionModelId?: UniqueModelId;
     }) => {
+      // A tap can arrive before React commits a readiness change. Keep the draft in that case.
+      if (!client.isHostAccepting())
+        throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
+          name: 'AbortError',
+        });
       const isCurrent = () => mountedComposer.current === composer;
       const request = {
         ...message,
@@ -495,6 +505,7 @@ export function useAgentChatControls(
     [client, sessionId],
   );
   const canSend =
+    !isHostAccepting ||
     isAdmitting ||
     isSubmitting ||
     (isSessionExecuting && !isComposerBusy) ||

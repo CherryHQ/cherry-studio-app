@@ -173,6 +173,11 @@ export class AgentSessionChatClient {
     private readonly options: AgentSessionChatClientOptions = {},
   ) {}
 
+  isHostAccepting = (): boolean => this.protocol.isAccepting?.() ?? true;
+
+  subscribeHostAccepting = (listener: () => void): (() => void) =>
+    this.protocol.subscribeAccepting?.(listener) ?? (() => {});
+
   getState(sessionId: string): AgentSessionChatState {
     return this.getEntry(sessionId).state;
   }

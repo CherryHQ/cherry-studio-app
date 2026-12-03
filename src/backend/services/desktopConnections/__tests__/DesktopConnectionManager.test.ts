@@ -132,6 +132,31 @@ describe('DesktopConnectionManager ownership', () => {
     jest.useRealTimers();
   });
 
+  it('keeps discovery idle until a retained desktop or temporary dial needs it', async () => {
+    expect(mockDiscoverySetActive).not.toHaveBeenCalledWith(true);
+
+    const first = session();
+    connect.mockResolvedValueOnce(first as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    await lease.ready(signal());
+    lease.release();
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+
+    const pairing = session();
+    const dial = deferred<typeof pairing>();
+    connect.mockReturnValueOnce(dial.promise as never);
+    const temporary = manager.connectTemporary(
+      { endpoints: row.configuredEndpoints, desktopIdentity: row.desktopIdentity },
+      signal(),
+    );
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    dial.resolve(pairing);
+    const connected = await temporary;
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+    connected.close();
+  });
+
   it('reconnects over a synced VPN address after network changes clear QR hints', async () => {
     const vpn = { host: '100.64.0.2', port: 23333, security: 'ws' as const };
     row.configuredEndpoints = [];
@@ -1048,17 +1073,5 @@ describe('DesktopConnectionManager ownership', () => {
     dial.resolve(channel as never);
     await rejected;
     expect(channel.close).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps discovery inactive during startup until a desktop connection has demand', async () => {
-    expect(mockDiscoverySetActive).not.toHaveBeenCalledWith(true);
-
-    const channel = session();
-    connect.mockResolvedValueOnce(channel as never);
-    const lease = await manager.retain(row.id, 'agent', signal());
-    expect(mockDiscoverySetActive).toHaveBeenCalledWith(true);
-
-    lease.release();
-    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
   });
 });

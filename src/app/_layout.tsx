@@ -48,8 +48,8 @@ import {
 } from '@/frontend/appShell/startup';
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
-import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram';
-import { QueryProvider } from '@/frontend/data';
+import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
+import { QueryProvider } from '@/frontend/data/QueryProvider';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { LanguagePreferenceObserver } from '@/frontend/i18n';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';

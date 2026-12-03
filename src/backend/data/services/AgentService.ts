@@ -175,21 +175,23 @@ export class AgentService {
     return rowToAgent(row, await this.getModelName(row.model));
   }
 
+  /** Includes deleted local Agents so startup can honor a user's decision to remove one. */
+  async hasLocalAgent(): Promise<boolean> {
+    const [existing] = await this.db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(isNull(agentTable.managedRemoteId))
+      .limit(1);
+    return existing !== undefined;
+  }
+
   /**
    * Seeds the profile's own Agent without recreating one the user deleted. Organization-managed
    * Agents are not the user's, so they never replace it.
    */
   async createInitialAgent(dto: CreateAgentDto): Promise<Agent | null> {
     this.validateName(dto.name);
-
-    const [existingBeforeTx] = await this.db
-      .select({ id: agentTable.id })
-      .from(agentTable)
-      .where(isNull(agentTable.managedRemoteId))
-      .limit(1);
-    if (existingBeforeTx) {
-      return null;
-    }
+    if (await this.hasLocalAgent()) return null;
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx

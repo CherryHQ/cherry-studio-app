@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
 import type { PiRuntimeService } from '@/backend/ai/agent/runtime/pi/PiRuntimeService';
@@ -9,11 +11,10 @@ import { CacheService } from '@/backend/data/CacheService';
 import { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/PreferenceService';
 import type { AnalyticsService } from '@/backend/services/analytics';
-import { AndroidBackgroundActivityRuntime } from '@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime';
 import { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
-import { BackupRuntime } from '@/backend/services/backup';
+import { BackupRuntime } from '@/backend/services/backup/BackupRuntime';
 import type { CloudRuntime } from '@/backend/services/cloud';
 import {
   DesktopConnectionManager,
@@ -25,7 +26,6 @@ import { DocumentExportRuntime } from '@/backend/services/documentExport';
 import type { EnterpriseSyncService } from '@/backend/services/enterprise';
 import type { JobHandlerRegistry } from '@/backend/services/jobs/JobHandlerRegistry';
 import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
-import { IosBackgroundExecutionSource } from '@/backend/services/keepAlive/IosBackgroundExecutionSource';
 import { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import { ProviderCatalogRuntime } from '@/backend/services/providers/ProviderCatalogRuntime';
@@ -40,6 +40,14 @@ import { WebSearchService } from '@/backend/services/webSearch/WebSearchService'
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
+import { BaseService } from '../lifecycle/BaseService';
+import {
+  AppStatePolicy,
+  DependsOn,
+  ErrorHandling,
+  Injectable,
+  ServicePhase,
+} from '../lifecycle/decorators';
 import {
   type LazyServiceRegistration,
   Phase,
@@ -47,6 +55,50 @@ import {
   type ServiceRegistration,
 } from '../lifecycle/types';
 import { ResourceScopeCoordinator } from '../resources/ResourceScopeCoordinator';
+
+@Injectable('AndroidBackgroundActivityRuntime')
+@ServicePhase(Phase.Gate)
+@ErrorHandling('graceful')
+@DependsOn(['BackgroundActivityEnvironment'])
+@AppStatePolicy('background-presentation')
+class NoopAndroidBackgroundActivityRuntime extends BaseService {
+  acquire() {
+    return { release: () => {} };
+  }
+}
+
+@Injectable('IosBackgroundExecutionSource')
+@ServicePhase(Phase.Gate)
+@ErrorHandling('graceful')
+@DependsOn(['PreferenceService'])
+@AppStatePolicy('background-presentation')
+class NoopIosBackgroundExecutionSource extends BaseService {
+  acquire() {
+    return { release: () => {} };
+  }
+}
+
+function resolvePlatformBackgroundServices() {
+  /* eslint-disable @typescript-eslint/no-require-imports -- load only the active platform's implementation */
+  return {
+    AndroidBackgroundActivityRuntime:
+      Platform.OS === 'android'
+        ? (
+            require('@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime') as typeof import('@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime')
+          ).AndroidBackgroundActivityRuntime
+        : NoopAndroidBackgroundActivityRuntime,
+    IosBackgroundExecutionSource:
+      Platform.OS === 'ios'
+        ? (
+            require('@/backend/services/keepAlive/IosBackgroundExecutionSource') as typeof import('@/backend/services/keepAlive/IosBackgroundExecutionSource')
+          ).IosBackgroundExecutionSource
+        : NoopIosBackgroundExecutionSource,
+  };
+  /* eslint-enable @typescript-eslint/no-require-imports */
+}
+
+const { AndroidBackgroundActivityRuntime, IosBackgroundExecutionSource } =
+  resolvePlatformBackgroundServices();
 
 function lazyPostReady<T>(
   name: string,

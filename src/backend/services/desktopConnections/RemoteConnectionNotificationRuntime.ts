@@ -92,7 +92,7 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
     }));
     const signature = JSON.stringify(notifications);
     if (signature !== this.signature) {
-      const isInitialEmpty = this.signature === undefined && notifications.length === 0;
+      const isInitialEmpty = !this.hasPublishedNotices && notifications.length === 0;
       this.signature = signature;
       if (!isInitialEmpty) {
         this.hasPublishedNotices = true;

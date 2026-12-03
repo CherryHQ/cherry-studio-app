@@ -61,7 +61,7 @@ jest.mock('@/bootstrap/runtime/createAppBootstrapRuntime', () => ({
 }));
 
 function makeRuntime(
-  initializeImplementation: () => Promise<void>,
+  initializeImplementation: AppBootstrapRuntime['initialize'],
   dataApi: Partial<ApiClient> = {},
 ): {
   dispose: jest.Mock;
@@ -244,7 +244,16 @@ describe('AppBootstrapProvider startup gate', () => {
   test('defers post-ready tasks until AppBootstrapPostReady marks startup ready', async () => {
     const originalRaf = globalThis.requestAnimationFrame;
     const originalCancelRaf = globalThis.cancelAnimationFrame;
+    const originalIdle = globalThis.requestIdleCallback;
+    const originalCancelIdle = globalThis.cancelIdleCallback;
+    globalThis.requestIdleCallback = jest.fn(() => 1);
+    globalThis.cancelIdleCallback = jest.fn();
     const queuedFrames = new Map<number, FrameRequestCallback>();
+    const runFrames = () => {
+      const callbacks = [...queuedFrames.values()];
+      queuedFrames.clear();
+      for (const callback of callbacks) callback(0);
+    };
     let nextFrameId = 1;
     globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
       const id = nextFrameId++;
@@ -281,26 +290,19 @@ describe('AppBootstrapProvider startup gate', () => {
       });
       expect(runPostReadyTasks).not.toHaveBeenCalled();
 
-      await act(async () => {
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
-      });
-      expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
+      await act(async () => renderer?.update(tree(false)));
+      expect(queuedFrames.size).toBe(0);
 
-      await act(async () => {
-        renderer?.update(tree(false));
-        renderer?.update(tree(true));
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
-      });
+      await act(async () => renderer?.update(tree(true)));
+      await act(async () => runFrames());
       expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
 
       await act(async () => renderer?.unmount());
     } finally {
       globalThis.requestAnimationFrame = originalRaf;
       globalThis.cancelAnimationFrame = originalCancelRaf;
+      globalThis.requestIdleCallback = originalIdle;
+      globalThis.cancelIdleCallback = originalCancelIdle;
     }
   });
 });
@@ -317,11 +319,15 @@ describe('last chat agent prefetch', () => {
     expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[timerIndex].value);
   }
 
-  async function mount(get: jest.Mock, child = <Text>gate-open</Text>) {
+  async function mount(
+    get: jest.Mock,
+    child = <Text>gate-open</Text>,
+    initialize: AppBootstrapRuntime['initialize'] = async () => undefined,
+  ) {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: 30_000 } },
     });
-    const { runtime, runPostReadyTasks } = makeRuntime(async () => undefined, {
+    const { runtime, runPostReadyTasks } = makeRuntime(initialize, {
       get: get as ApiClient['get'],
     });
     await act(async () => {
@@ -351,6 +357,23 @@ describe('last chat agent prefetch', () => {
     setTimer.mockRestore();
     clearTimer.mockRestore();
     jest.useRealTimers();
+  });
+
+  test('starts prefetch at the gate callback while app initialization is pending', async () => {
+    const appInitialization = Promise.withResolvers<void>();
+    const get = jest.fn(async () => ({ id: agentId }));
+    const { queryClient } = await mount(get, undefined, async (options) => {
+      options?.onGateReady?.();
+      await appInitialization.promise;
+    });
+
+    expect(get).toHaveBeenCalledWith(`/agents/${agentId}`);
+    expect(queryClient.getQueryData([`/agents/${agentId}`])).toEqual({ id: agentId });
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+
+    await act(async () => appInitialization.resolve());
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   test('the first gated commit already has the prefetched agent for the composer', async () => {
