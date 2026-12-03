@@ -19,9 +19,10 @@
    - Derive App Store and Google Play notes for every existing store locale from the approved
      `release-notes-en.md` and `release-notes-zh-CN.md` (reconciling against the tagged commit if
      anything changed).
-   - Draft the Feishu version page from the approved Chinese notes and reuse the screenshots from
-     the operations update HTML. Prepare any changed store assets, replies to prior rejections, and
-     `release-status.md` in the same window.
+   - Draft the Feishu version page from the approved Chinese notes and add feature screenshots
+     directly to the Feishu version page (do not generate a separate operations update HTML).
+     Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
+     same window.
 4. While the builds run, verify the release commit is present in the GitCode mirror and that any
    existing GitCode release tag resolves to the tagged GitHub commit. If the mirror is behind, use
    the existing pull mirror with branch overwrites disabled and verify the refs after syncing.
