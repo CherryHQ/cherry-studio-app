@@ -35,6 +35,7 @@ import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/fr
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
@@ -412,7 +413,10 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                     <ChatShareComposerGuard>
                       <ConversationInteractionHost
                         composerDockProps={{
-                          backgroundClassName: 'bg-chat-background',
+                          backgroundClassName:
+                            isLiquidGlassAvailable && dockClearance > 0
+                              ? undefined
+                              : 'bg-chat-background',
                           layoutMode: 'expandable-overlay',
                           onHeightChange: setComposerHeight,
                         }}

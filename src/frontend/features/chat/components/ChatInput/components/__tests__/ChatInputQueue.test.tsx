@@ -124,6 +124,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     Alert: host('QueueAlert'),
     Button: host('QueueButton'),
+    DisclosureChevron: host('DisclosureChevron'),
+    DisclosureContent: host('DisclosureContent'),
     Surface: host('Surface'),
     Composer: Object.assign(host('NormalComposer'), {
       Action: host('ComposerAction'),
@@ -320,14 +322,23 @@ beforeEach(() => {
 it('shows the queue title and count as a button label and starts expanded', async () => {
   render();
   const toggle = tree.root.findByProps({ testID: 'chat-input-queue-toggle' });
+  const disclosure = tree.root.findByType('DisclosureContent' as never);
   expect(toggle.props.children).toBe('Queued (2)');
+  expect(toggle.props.accessibilityState.expanded).toBe(true);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(disclosure.props.children).toBeNull();
+  expect(toggle.props.accessibilityState.expanded).toBe(false);
+  expect(toggle.props.icon.props.expanded).toBe(false);
   expect(queueCount()).toBe('0');
   expect(tree.root.findByProps({ testID: 'chat-input-queue-toggle' }).props.children).toBe(
     'Queued (2)',
   );
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
 });
 afterEach(() => {
