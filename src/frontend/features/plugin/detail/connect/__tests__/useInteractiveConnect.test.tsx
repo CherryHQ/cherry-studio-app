@@ -502,4 +502,39 @@ describe('useInteractiveConnect', () => {
 
     expect(hook.error).toBe('request');
   });
+
+  it('does not abort a manually reopened browser on a retained observation error until a new error arrives', async () => {
+    let resolveBrowser!: () => void;
+    mockOpenInAppBrowser.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveBrowser = resolve;
+        }),
+    );
+
+    mount();
+    emit({ state: waitingState, busy: false, error: 'network' });
+
+    mockAuthorization.check.mockImplementationOnce(() => {
+      observerListener?.({ state: waitingState, busy: true, error: 'network' });
+    });
+
+    await act(async () => {
+      void hook.openConfirmation(waitingState);
+    });
+
+    expect(mockOpenInAppBrowser).toHaveBeenCalledTimes(1);
+    expect(lastOpenOptions?.signal?.aborted).toBe(false);
+
+    emit({ state: waitingState, busy: false });
+    expect(lastOpenOptions?.signal?.aborted).toBe(false);
+
+    emit({ state: waitingState, busy: false, error: 'network' });
+    expect(lastOpenOptions?.signal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveBrowser();
+      await Promise.resolve();
+    });
+  });
 });

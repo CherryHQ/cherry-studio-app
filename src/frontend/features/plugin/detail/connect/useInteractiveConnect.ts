@@ -37,6 +37,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   const { toast } = useToast();
   const refresh = useRefreshPluginConnections();
   const [observation, setObservation] = useState<PluginAuthorizationObservation | null>(null);
+  const latestObservation = useRef<PluginAuthorizationObservation | null>(null);
   const [actionError, setActionError] = useState<{
     reason: PluginErrorReason;
     diagnostic?: string;
@@ -58,6 +59,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
     attemptId: string;
     stage: string;
     sawWaiting: boolean;
+    retainedError: PluginErrorReason | undefined;
     controller: AbortController;
   } | null>(null);
   const name = t(`plugins.catalog.${entry.id}.name`);
@@ -93,10 +95,15 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
       const attach = () => {
         foreground.current = true;
         detach ??= plugins.authorization.observe(entry.id, method.id, (next) => {
+          latestObservation.current = next;
           setObservation(next);
           const activeSession = browserSession.current;
           if (method.interaction === 'polling' && activeSession) {
-            if (next.connection || next.error) {
+            if (!next.error) {
+              activeSession.retainedError = undefined;
+            }
+            const hasNewError = Boolean(next.error && next.error !== activeSession.retainedError);
+            if (next.connection || hasNewError) {
               activeSession.controller.abort();
             } else if (
               next.state.status === 'waiting' &&
@@ -158,6 +165,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
       attemptId: state.attemptId,
       stage: state.stage,
       sawWaiting: false,
+      retainedError: latestObservation.current?.error,
       controller,
     };
     try {
