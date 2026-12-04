@@ -1,3 +1,14 @@
+export {
+  type CloudBillingCapability,
+  type CloudBillingChannel,
+  type CloudBillingSurface,
+  resolveCloudBillingCapability,
+} from './billingChannel';
+export {
+  type CloudBillingActionResult,
+  type CloudBillingCheckoutAdapter,
+  createCloudBillingCheckoutAdapter,
+} from './billingCheckoutAdapter';
 export { CloudAmdReturnBridge } from './CloudAmdReturnBridge';
 export { CloudAvatarRing } from './CloudAvatarRing';
 export type { CloudModelOffer } from './cloudModelOffers';
