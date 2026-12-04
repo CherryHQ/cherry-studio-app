@@ -278,14 +278,18 @@ describe('SqliteAgentSessionStore conformance', () => {
         parentMessageId: original.assistantMessage.id,
       },
     ];
-    await store.syncInputParents(session.id, inputs, {
-      from: guided.assistantMessage.id,
-      to: waiting.assistantMessage.id,
-    });
-    await store.syncInputParents(session.id, inputs, {
-      from: guided.assistantMessage.id,
-      to: waiting.assistantMessage.id,
-    });
+    expect(
+      await store.syncInputParents(session.id, inputs, {
+        from: guided.assistantMessage.id,
+        to: waiting.assistantMessage.id,
+      }),
+    ).toBe(true);
+    expect(
+      await store.syncInputParents(session.id, inputs, {
+        from: guided.assistantMessage.id,
+        to: waiting.assistantMessage.id,
+      }),
+    ).toBe(false);
     const expected = [original, guided, waiting].flatMap((turn) => [
       turn.userMessage.id,
       turn.assistantMessage.id,

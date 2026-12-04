@@ -9,6 +9,7 @@ export type AlertShowOptions = {
 };
 
 export type AlertConfirmOptions = {
+  cancelLabel?: string;
   confirmLabel: string;
   description?: string;
   onConfirm: () => Promise<void> | void;

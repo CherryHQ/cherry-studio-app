@@ -66,9 +66,9 @@ export function SidebarSessionBranchFrame({
   disclosure?: ReactNode;
 } & Pick<ComponentProps<typeof Animated.View>, 'layout' | 'exiting'>) {
   const [height, setHeight] = useState(44);
-  const { ref, viewport } = useSidebarBranchRow(position?.depth ?? 0);
+  const { ref, viewport } = useSidebarBranchRow(position?.depth);
   const width = useSharedValue(0);
-  const offset = viewport?.offset;
+  const offset = position && position.depth > 0 ? viewport?.offset : undefined;
   const indentation = getSidebarBranchLayout(position?.depth ?? 0).indentation;
   const canvasStyle = useAnimatedStyle(() => {
     // A shallower sibling must not lose its title's beginning beyond the left viewport edge.
@@ -89,10 +89,15 @@ export function SidebarSessionBranchFrame({
         'relative min-h-11 flex-row items-stretch rounded-xl',
         selected && 'bg-secondary/70',
       )}
-      onLayout={(event) => {
-        setHeight(event.nativeEvent.layout.height);
-        viewport?.refresh();
-      }}
+      onLayout={
+        position
+          ? (event) => {
+              const nextHeight = event.nativeEvent.layout.height;
+              setHeight((previous) => (previous === nextHeight ? previous : nextHeight));
+              viewport?.refresh();
+            }
+          : undefined
+      }
     >
       <View
         className="min-w-0 flex-1 overflow-hidden"

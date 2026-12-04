@@ -5,7 +5,7 @@ import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-en
 import { useCSSVariable, useResolveClassNames } from 'uniwind';
 
 import type { ComposerInputHandle, ComposerInputProps } from '../composer.types';
-import { useComposerActions, useComposerState } from '../hooks/use-composer-context';
+import { useComposerActions, useComposerValue } from '../hooks/use-composer-context';
 import { pasteWrapperStyle, textInputBoxStyle } from '../utils/composer-layout';
 import { composerTextStyle } from '../utils/composer-text-style/composer-text-style';
 import { useComposerEditorInput } from './composer-editor';
@@ -43,7 +43,7 @@ export function ComposerInput({
   submitOnReturn = false,
   testID,
 }: ComposerInputProps) {
-  const { value } = useComposerState('Composer.Input');
+  const value = useComposerValue('Composer.Input');
   const { changeText } = useComposerActions('Composer.Input');
   const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';

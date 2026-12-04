@@ -10,6 +10,10 @@ export const fileQueryKeys = {
   trashThumbnailUri: (id: FileEntryId, deletedAt: number) =>
     ['files', id, 'trash-thumbnail-uri', deletedAt] as const,
   uri: (entryId: FileEntryId) => ['files', entryId, 'uri'] as const,
-  previewUriPage: (entries: readonly FileEntry[]) =>
-    ['files', 'preview-uri-page', entries] as const,
+  previewUriPage: (entries: readonly Pick<FileEntry, 'id' | 'updatedAt'>[]) =>
+    [
+      'files',
+      'preview-uri-page',
+      entries.map((entry) => `${entry.id}:${entry.updatedAt}`).join(','),
+    ] as const,
 };

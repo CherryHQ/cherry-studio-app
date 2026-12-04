@@ -27,16 +27,12 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
           ),
         );
         void queryClient.invalidateQueries({
-          predicate: ({ queryKey: [resource, idOrKind, entries], meta }) =>
+          predicate: ({ queryKey: [resource, idOrKind], meta }) =>
             changed.has(String(resource)) ||
             (fileIds.size > 0 &&
               ((Array.isArray(meta?.fileEntryIds) &&
                 meta.fileEntryIds.some((id) => fileIds.has(id))) ||
-                (resource === 'files' &&
-                  (fileIds.has(String(idOrKind)) ||
-                    (idOrKind === 'preview-uri-page' &&
-                      Array.isArray(entries) &&
-                      entries.some((entry) => fileIds.has(entry.id))))))),
+                (resource === 'files' && fileIds.has(String(idOrKind))))),
         });
       }, 300);
     });

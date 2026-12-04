@@ -2,7 +2,6 @@ import { useCallback, useEffectEvent, useLayoutEffect, useRef } from 'react';
 
 import {
   useComposerActions,
-  useComposerState,
   useComposerMeta,
 } from '@/frontend/components/Composer/context/ComposerProvider';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
@@ -20,20 +19,14 @@ import { useChatEditing } from '../../../context/ChatEditingProvider';
  * the stash survives the composer changing presentations while editing.
  */
 export function useChatEditDraft() {
-  const { attachments, draft } = useComposerState();
-  const { addAttachments, clearAttachments, setAttachments, setDraft } = useComposerActions();
+  const { addAttachments, clearAttachments, getState, setAttachments, setDraft } =
+    useComposerActions();
   const { inputRef } = useComposerMeta();
   const { editing, endEdit } = useChatEditing();
   const pendingEditSend = useRef<symbol | undefined>(undefined);
   const stash = useRef<
     { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined
   >(undefined);
-  const draftRef = useRef(draft);
-  const attachmentsRef = useRef(attachments);
-  useLayoutEffect(() => {
-    draftRef.current = draft;
-    attachmentsRef.current = attachments;
-  }, [attachments, draft]);
 
   const loadedMessageId = useRef<string | undefined>(undefined);
   const editingMessageId = editing?.messageId;
@@ -45,13 +38,16 @@ export function useChatEditDraft() {
     }
     if (loadedMessageId.current === editingMessageId) return;
     // Switching questions replaces only the edit buffer, never the interrupted draft.
-    stash.current ??= { draft: draftRef.current, attachments: attachmentsRef.current };
+    if (!stash.current) {
+      const { draft, attachments } = getState();
+      stash.current = { draft, attachments };
+    }
     pendingEditSend.current = undefined;
     loadedMessageId.current = editingMessageId;
     clearAttachments();
     setDraft(editing?.initialText ?? '');
     inputRef.current?.focus();
-  }, [clearAttachments, editing, editingMessageId, inputRef, setDraft]);
+  }, [clearAttachments, editing, editingMessageId, getState, inputRef, setDraft]);
 
   // Edit mode belongs to the screen. On departure return its borrowed buffer to the conversation.
   const restoreStash = useCallback(() => {

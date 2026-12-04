@@ -1,7 +1,9 @@
-import { CacheService } from '@/frontend/data/CacheService';
+import { CacheService, cacheService } from '@/frontend/data/CacheService';
 
 import {
   getCachedSkillTranslationLanguage,
+  MAX_SKILL_TRANSLATION_CHARACTERS,
+  MAX_SKILL_TRANSLATION_ENTRIES,
   skillTranslationQueryOptions,
 } from '../skillTranslation';
 
@@ -73,5 +75,76 @@ test('ignores empty or unsupported cached targets when restoring a language', ()
     'revision-a:unsupported': '# Translation',
     'revision-b:ja-JP': '# 別の文書',
   });
+  expect(getCachedSkillTranslationLanguage(input.contentHash)).toBe('zh-CN');
+});
+
+test('prunes invalid entries and evicts the oldest translations at the entry cap', async () => {
+  const entries = Array.from({ length: MAX_SKILL_TRANSLATION_ENTRIES }, (_, index) => [
+    `revision-${index}:en-US`,
+    'translated',
+  ]);
+  cacheService.setPersist(
+    'skills.translations',
+    Object.fromEntries([
+      ...entries,
+      ['empty:en-US', '   '],
+      ['missing-language', 'translated'],
+      ['unsupported:nl-NL', 'translated'],
+      ['malformed:en-US', 42],
+    ]),
+  );
+  const translation = { translate: jest.fn().mockResolvedValue(translated) };
+  await skillTranslationQueryOptions(translation, input).queryFn({
+    signal: new AbortController().signal,
+  });
+  expect(Object.keys(cacheService.getPersist('skills.translations'))).toEqual([
+    ...entries.slice(1).map(([key]) => key),
+    'revision-a:zh-CN',
+  ]);
+});
+
+test('retains the newest translations at the character cap', async () => {
+  const recent = 'r'.repeat(MAX_SKILL_TRANSLATION_CHARACTERS - translated.length);
+  cacheService.setPersist('skills.translations', {
+    'old:en-US': 'old',
+    'recent:en-US': recent,
+  });
+  const translation = { translate: jest.fn().mockResolvedValue(translated) };
+  const context = { signal: new AbortController().signal };
+  await skillTranslationQueryOptions(translation, input).queryFn(context);
+  expect(Object.entries(cacheService.getPersist('skills.translations'))).toEqual([
+    ['recent:en-US', recent],
+    ['revision-a:zh-CN', translated],
+  ]);
+});
+
+test('returns an oversized translation without persisting it or replacing saved translations', async () => {
+  const saved = { 'revision-a:zh-CN': translated, 'other:en-US': 'previous translation' };
+  cacheService.setPersist('skills.translations', saved);
+  const oversized = 'x'.repeat(MAX_SKILL_TRANSLATION_CHARACTERS + 1);
+  const translation = { translate: jest.fn().mockResolvedValue(oversized) };
+  const options = skillTranslationQueryOptions(translation, { ...input, language: 'fr-FR' });
+
+  expect(await options.queryFn({ signal: new AbortController().signal })).toBe(oversized);
+  expect(options.initialData()).toBeUndefined();
+  expect(cacheService.getPersist('skills.translations')).toEqual(saved);
+  expect(getCachedSkillTranslationLanguage(input.contentHash)).toBe('zh-CN');
+});
+
+test('moves a saved target to the end when an in-flight translation replaces it', async () => {
+  const translation = { translate: jest.fn().mockResolvedValue(translated) };
+  const completed = skillTranslationQueryOptions(translation, input).queryFn({
+    signal: new AbortController().signal,
+  });
+  cacheService.setPersist('skills.translations', {
+    'revision-a:zh-CN': 'previous text',
+    'revision-a:fr-FR': 'another target',
+  });
+  await completed;
+
+  expect(Object.keys(cacheService.getPersist('skills.translations'))).toEqual([
+    'revision-a:fr-FR',
+    'revision-a:zh-CN',
+  ]);
   expect(getCachedSkillTranslationLanguage(input.contentHash)).toBe('zh-CN');
 });

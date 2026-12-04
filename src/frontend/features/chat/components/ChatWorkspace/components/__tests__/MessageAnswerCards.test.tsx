@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -8,6 +9,7 @@ import { MessageAnswerCards } from '../MessageAnswerCards';
 
 const mockSelectBranch = jest.fn();
 const mockExpand = jest.fn();
+const mockRenderMarkdown = jest.fn();
 let mockActions: Record<string, jest.Mock | undefined> = {};
 let mockAnswers = new Map<string, MessageListItem>();
 
@@ -44,7 +46,12 @@ jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 
 jest.mock('@/frontend/components/MarkdownText', () => {
   const { createElement } = jest.requireActual('react');
-  return { MarkdownText: (props: object) => createElement('MarkdownText', props) };
+  return {
+    MarkdownText: (props: object) => {
+      mockRenderMarkdown(props);
+      return createElement('MarkdownText', props);
+    },
+  };
 });
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
@@ -194,6 +201,39 @@ describe('MessageAnswerCards', () => {
     act(() => card('a1').props.onPress());
     expect(mockSelectBranch).not.toHaveBeenCalled();
     await expect(mockExpand.mock.calls[0]![0].selection).resolves.toBe(true);
+  });
+
+  test('keeps a folded card stable through further height changes and measures the pressed card', async () => {
+    renderCards();
+    const onLayout = (height: number) =>
+      card('a2')
+        .findAll(
+          (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function',
+        )[0]!
+        .props.onLayout({ nativeEvent: { layout: { height } } });
+    act(() => onLayout(10_000));
+    expect(texts()).toContain('chat.branch.length:{"length":"12"}');
+    mockRenderMarkdown.mockClear();
+    act(() => onLayout(10_001));
+    act(() => onLayout(10_001));
+    expect(mockRenderMarkdown).not.toHaveBeenCalled();
+
+    await act(async () => card('a2').props.onPress());
+    expect(mockSelectBranch).toHaveBeenCalledWith({ messageId: 'a1', targetId: 'a2' });
+    const [{ id, measure }] = mockExpand.mock.calls[0]!;
+    expect(id).toBe('a2');
+    // React Native's Jest preset attaches the ref to its mock View instance.
+    const view = View as unknown as { prototype: ViewInstance };
+    const measureInWindow = jest.spyOn(view.prototype, 'measureInWindow');
+    measureInWindow.mockImplementation((callback) => callback(12, 24, 200, 100));
+    try {
+      await expect(measure(id)).resolves.toEqual({ left: 12, top: 24, width: 200, height: 100 });
+      act(() => renderer!.unmount());
+      renderer = undefined;
+      await expect(measure(id)).resolves.toBeUndefined();
+    } finally {
+      measureInWindow.mockRestore();
+    }
   });
 
   function renderCards() {
