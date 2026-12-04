@@ -44,7 +44,7 @@ export function DeviceConnectionsScreen() {
         <ContentState.Loading title={t('settings.deviceConnections.loading')} />
       ) : error ? (
         <ContentState.Error
-          description={error.message}
+          description={t('settings.deviceConnections.loadFailedDescription')}
           primaryAction={{
             children: t('settings.deviceConnections.retry'),
             onPress: () => void refetch(),

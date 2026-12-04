@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
@@ -27,6 +27,7 @@ describe('PaintingService integration', () => {
   let sqlite: DatabaseSync;
   let service: PaintingService;
   let database: Database;
+  let withReadSpy: jest.Mock;
 
   beforeEach(async () => {
     sqlite = new DatabaseSync(':memory:');
@@ -49,8 +50,17 @@ describe('PaintingService integration', () => {
       undefined as never,
       { casing: 'snake_case', schema },
     ) as unknown as Database;
+    const sqliteReader = {
+      getAllAsync: async (querySql: string, params: SQLInputValue[]) =>
+        sqlite.prepare(querySql).all(...params),
+    };
+    withReadSpy = jest.fn(async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+      callback(sqliteReader),
+    );
     const dbService = {
       getDb: () => database,
+      getSqlite: () => sqliteReader,
+      withRead: withReadSpy,
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -121,6 +131,50 @@ describe('PaintingService integration', () => {
     await expect(service.listBoardsByCursor({ cursor: 'not-json' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
+  });
+
+  it('routes board gallery reads through DbService.withRead and handles empty or malformed painting files', async () => {
+    await expect(service.listBoardsByCursor()).resolves.toEqual({ items: [] });
+    expect(withReadSpy).toHaveBeenCalledTimes(1);
+
+    // Insert a board with no paintings, a board with corrupt files JSON, and a board with legacy array JSON.
+    sqlite
+      .prepare(
+        `INSERT INTO painting_board (id, title, created_at, updated_at)
+         VALUES ('board-empty', 'Empty', 10, 30),
+                ('board-corrupt', 'Corrupt', 10, 20),
+                ('board-legacy', 'Legacy', 10, 10)`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `INSERT INTO painting
+         (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at, files)
+         VALUES
+           ('p-corrupt', 'board-corrupt', 'provider', 'provider::model', 'p', 'a0', 1, 1, 'not-valid-json'),
+           ('p-legacy-array', 'board-legacy', 'provider', 'provider::model', 'p', 'a1', 2, 2, '["old"]'),
+           ('p-legacy-null', 'board-legacy', 'provider', 'provider::model', 'p', 'a2', 3, 3, '{"input":null,"output":null}')`,
+      )
+      .run();
+
+    const page = await service.listBoardsByCursor({ limit: 10 });
+    expect(page.items.map((item) => item.board.id)).toEqual([
+      'board-empty',
+      'board-corrupt',
+      'board-legacy',
+    ]);
+    expect(page.items[0]).toMatchObject({ imageCount: 0, paintingCount: 0, recentPaintings: [] });
+    expect(page.items[1]).toMatchObject({ imageCount: 0, paintingCount: 1 });
+    expect(page.items[1].recentPaintings[0].files).toEqual({ input: [], output: [] });
+    expect(page.items[2]).toMatchObject({ imageCount: 0, paintingCount: 2 });
+    expect(page.items[2].recentPaintings.map((p) => p.files)).toEqual([
+      { input: [], output: [] },
+      { input: [], output: [] },
+    ]);
+
+    // Malformed rows must not break output-file lookups either.
+    insertPainting(sqlite, 'p-valid', 'a3', 4, { input: [], output: ['valid-out'] }, 'board-valid');
+    await expect(service.findByOutputFile('valid-out')).resolves.toMatchObject({ id: 'p-valid' });
   });
 
   it('attaches generated outputs atomically without changing the original receipt', async () => {
