@@ -384,15 +384,23 @@ build cache changes.
 
 Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts`:
 
+- A secret-free `ubuntu-latest` `validate` job verifies `inputs.ref` is already merged into `main`
+  (`git merge-base --is-ancestor`) and supports the requested dry-run mode before any job runs on
+  the Mac Studio runner or touches `local-release` secrets.
 - Workflow permissions are strictly `contents: read`; no job dispatches store submissions or creates
-  GitHub/GitCode releases.
-- Dry-run builds write under an isolated `$RUNNER_TEMP/release-dry-run` root that is always cleaned
-  when the job ends, upload only lightweight diagnostics (`timings.json`, `gradle-profile.html`,
-  `build-manifest.json`, `SHA256SUMS`) as a 7-day artifact, and stamp `dryRun: true` into
-  `build-manifest.json`.
-- `findCompleteBuild`, `dispatchStoreSubmission`, and non-dry-run `uploadEmbeddedBundleFromArchive`
-  structurally refuse any archive marked `dryRun: true`.
-- Sentry symbol uploads are disabled by default during dry-runs; only enable `test_sentry_upload`
+  GitHub/GitCode releases, and `dry-run-build-mac` uses a dedicated concurrency group
+  (`cherry-studio-app-release-dry-run-build`) so a dry-run can never evict a queued production
+  `Release` run.
+- Dry-run builds require an explicit isolated `--root` outside production release roots, force
+  `EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`, skip `latest` symlink updates and archive pruning, write
+  under `$RUNNER_TEMP/release-dry-run` (always cleaned at job exit), upload only lightweight
+  diagnostics (`timings.json`, `gradle-profile.html`, `build-manifest.json`, `SHA256SUMS`) as a
+  7-day artifact, and stamp `dryRun: true` into `build-manifest.json`.
+- `findCompleteBuild`, `findLatestPendingBuild`, `dispatchStoreSubmission`, `verifyArchivedApk`
+  (GitCode staging), and non-dry-run `uploadEmbeddedBundleFromArchive` structurally validate
+  `build-manifest.json` and refuse any archive marked `dryRun: true`.
+- Sentry symbol uploads are disabled by default during dry-runs (iOS dry-runs still verify main-app
+  Mach-O `.dSYM` UUID alignment against `CherryStudio.xcarchive`); only enable `test_sentry_upload`
   when intentionally measuring real Sentry upload throughput.
 
 ## Release Status

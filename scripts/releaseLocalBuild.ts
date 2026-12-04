@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 
@@ -47,7 +47,7 @@ import {
   readSubmitReceipt,
   recordSubmitReceipt,
 } from './release/storeSubmission';
-import { verifyIosSymbolPackage } from './verifyIosSymbolPackage';
+import { readMachOSlices, verifyIosSymbolPackage } from './verifyIosSymbolPackage';
 
 export {
   assertNoSecretLeak,
@@ -332,6 +332,27 @@ export function resolveRepoReleasesDir(
   repoNamespace = REPO_RELEASE_NAMESPACE,
 ): string {
   return join(releaseRoot, repoNamespace);
+}
+
+function isSameOrSubpath(candidatePath: string, basePath: string): boolean {
+  const rel = relative(resolve(basePath), resolve(candidatePath));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function assertIsolatedDryRunRoot(
+  releaseRoot: string,
+  baseEnv: Record<string, string | undefined>,
+): void {
+  const defaultProductionRoot = resolveReleaseRoot(baseEnv);
+  const defaultHomeRoot = resolve(join(homedir(), 'releases'));
+  if (
+    isSameOrSubpath(releaseRoot, defaultProductionRoot) ||
+    isSameOrSubpath(releaseRoot, defaultHomeRoot)
+  ) {
+    throw new Error(
+      `Dry-run release root (${releaseRoot}) must be isolated outside production release roots (${defaultProductionRoot}, ${defaultHomeRoot}).`,
+    );
+  }
 }
 
 /**
@@ -666,22 +687,83 @@ async function inspectIpa({
   }
 
   if (skipSentryUpload) {
-    const archiveDsymsDir = join(
-      workdir,
-      'build',
-      'ios',
-      'build',
-      'CherryStudio.xcarchive',
-      'dSYMs',
+    const archiveDir = join(workdir, 'build', 'ios', 'build', 'CherryStudio.xcarchive');
+    const appsDir = join(archiveDir, 'Products', 'Applications');
+    if (!existsSync(appsDir) || !statSync(appsDir).isDirectory()) {
+      throw new Error(`Missing Xcode archive Applications directory at ${appsDir}`);
+    }
+    const appBundles = readdirSync(appsDir, { withFileTypes: true }).filter(
+      (entry) => entry.isDirectory() && entry.name.endsWith('.app'),
     );
+    let mainAppSlices: Array<{ uuid: string; arch: string }> | null = null;
+    for (const appBundle of appBundles) {
+      const appPath = join(appsDir, appBundle.name);
+      const appPlistPath = join(appPath, 'Info.plist');
+      if (!existsSync(appPlistPath)) continue;
+      const appPlistJson = await runChecked(
+        run,
+        'plutil',
+        ['-convert', 'json', '-o', '-', appPlistPath],
+        { env, secrets },
+      );
+      const appPlist = JSON.parse(appPlistJson.stdout) as {
+        CFBundleIdentifier?: string;
+        CFBundleExecutable?: string;
+      };
+      if (appPlist.CFBundleIdentifier !== expectedBundleId) continue;
+      const executableName = appPlist.CFBundleExecutable?.trim();
+      if (
+        !executableName ||
+        basename(executableName) !== executableName ||
+        executableName === '.' ||
+        executableName === '..'
+      ) {
+        throw new Error(`Invalid CFBundleExecutable in archived app Info.plist: ${appPlistPath}`);
+      }
+      const executablePath = join(appPath, executableName);
+      if (!existsSync(executablePath) || !statSync(executablePath).isFile()) {
+        throw new Error(`Missing archived main app executable at ${executablePath}`);
+      }
+      mainAppSlices = readMachOSlices(readFileSync(executablePath));
+      break;
+    }
+    if (!mainAppSlices || mainAppSlices.length === 0) {
+      throw new Error(
+        `Could not locate archived app bundle (${expectedBundleId}) with Mach-O UUID slices in ${appsDir}`,
+      );
+    }
+
+    const archiveDsymsDir = join(archiveDir, 'dSYMs');
     if (!existsSync(archiveDsymsDir) || !statSync(archiveDsymsDir).isDirectory()) {
       throw new Error(`Missing Xcode archive dSYMs directory at ${archiveDsymsDir}`);
     }
     const dsymBundles = readdirSync(archiveDsymsDir, { withFileTypes: true }).filter(
       (entry) => entry.isDirectory() && entry.name.endsWith('.dSYM'),
     );
-    if (dsymBundles.length === 0) {
-      throw new Error(`Expected at least one .dSYM bundle in ${archiveDsymsDir}`);
+    const dsymSliceKeys = new Set<string>();
+    for (const bundle of dsymBundles) {
+      const dwarfDir = join(archiveDsymsDir, bundle.name, 'Contents', 'Resources', 'DWARF');
+      if (!existsSync(dwarfDir) || !statSync(dwarfDir).isDirectory()) continue;
+      for (const dwarfEntry of readdirSync(dwarfDir, { withFileTypes: true })) {
+        if (!dwarfEntry.isFile()) continue;
+        const dwarfPath = join(dwarfDir, dwarfEntry.name);
+        if (statSync(dwarfPath).size === 0) continue;
+        try {
+          for (const slice of readMachOSlices(readFileSync(dwarfPath))) {
+            dsymSliceKeys.add(`${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`);
+          }
+        } catch {
+          // Ignore non-Mach-O or uninspectable vendor entries; required main-app slices are enforced below.
+        }
+      }
+    }
+    const missingSlices = mainAppSlices
+      .map((slice) => `${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`)
+      .filter((key) => !dsymSliceKeys.has(key));
+    if (missingSlices.length > 0) {
+      throw new Error(
+        `Missing matching .dSYM DWARF UUID slice(s) for ${expectedBundleId} in ${archiveDsymsDir}: ${missingSlices.join(', ')}`,
+      );
     }
     return {
       nativeBuildVersion: buildNumber,
@@ -1095,7 +1177,15 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
     );
   }
 
+  if (dryRun && !options.releaseRoot?.trim()) {
+    throw new Error(
+      'Dry-run builds require an explicit isolated --root directory outside the production release archive.',
+    );
+  }
   const releaseRoot = resolveReleaseRoot(baseEnv, options.releaseRoot);
+  if (dryRun) {
+    assertIsolatedDryRunRoot(releaseRoot, baseEnv);
+  }
   const releaseSecrets = assertReleaseEnv(baseEnv, { skipSentryUpload });
   const secretValues = [
     ...Object.values(releaseSecrets).filter((value): value is string => Boolean(value)),
@@ -1185,7 +1275,10 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP:
         baseEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1',
       // Move embedded OTA bsdiff uploads out of the build-native critical path (handled by upload-embedded).
-      EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: baseEnv.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE ?? '0',
+      // In dry-run mode, force disabled unconditionally so caller env cannot register production updates.
+      EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: dryRun
+        ? '0'
+        : (baseEnv.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE ?? '0'),
       SENTRY_ALLOW_FAILURE: 'false',
       SENTRY_DISABLE_AUTO_UPLOAD: skipSentryUpload ? 'true' : 'false',
       SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: skipSentryUpload ? 'true' : 'false',
@@ -1517,7 +1610,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       join(finalDir, '.complete'),
       `${JSON.stringify({ buildId: localBuildId, completedAt: now().toISOString() }, null, 2)}\n`,
     );
-    updateLatestSymlink(channelDir, basename(finalDir));
+    if (!dryRun) {
+      updateLatestSymlink(channelDir, basename(finalDir));
+    }
 
     const pruneResult =
       options.skipPrune || dryRun
@@ -2425,7 +2520,15 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
     });
   }
 
+  if (dryRun && !options.releaseRoot?.trim()) {
+    throw new Error(
+      'Dry-run builds require an explicit isolated --root directory outside the production release archive.',
+    );
+  }
   const releaseRoot = resolveReleaseRoot(baseEnv, options.releaseRoot);
+  if (dryRun) {
+    assertIsolatedDryRunRoot(releaseRoot, baseEnv);
+  }
   const workdirsRoot = join(releaseRoot, '_workdirs');
   mkdirSync(workdirsRoot, { recursive: true, mode: 0o700 });
   chmodSync(workdirsRoot, 0o700);

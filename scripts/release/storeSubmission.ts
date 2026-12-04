@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 import { sanitizeDiagnostic, sanitizeSecrets } from './shared';
 
@@ -366,20 +366,59 @@ export async function dispatchStoreSubmission({
   now?: () => Date;
 }): Promise<DispatchStoreSubmissionResult> {
   const startedAtMs = now().getTime();
-  const buildManifestPath = join(buildDir, 'build-manifest.json');
-  if (existsSync(buildManifestPath)) {
-    let isDryRunArchive = false;
-    try {
-      const parsedManifest = JSON.parse(readFileSync(buildManifestPath, 'utf8')) as {
-        dryRun?: boolean;
-      };
-      isDryRunArchive = parsedManifest.dryRun === true;
-    } catch {
-      // Ignore malformed manifest here; artifact integrity checks validate it separately.
+  const resolvedBuildDir = resolve(buildDir);
+  const resolvedArtifactPath = resolve(artifactPath);
+  const buildManifestPath = join(resolvedBuildDir, 'build-manifest.json');
+  if (!existsSync(buildManifestPath) || !statSync(buildManifestPath).isFile()) {
+    throw new Error(
+      `Missing build-manifest.json in ${resolvedBuildDir}; refusing store submission.`,
+    );
+  }
+  let parsedManifest: {
+    dryRun?: boolean;
+    localBuildId?: string;
+    artifact?: { filename?: string; sha256?: string };
+  };
+  try {
+    const raw: unknown = JSON.parse(readFileSync(buildManifestPath, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('Manifest root is not a JSON object.');
     }
-    if (isDryRunArchive) {
-      throw new Error(`Refusing store submission for a dry-run archive: ${buildDir}`);
-    }
+    parsedManifest = raw as typeof parsedManifest;
+  } catch (error) {
+    throw new Error(
+      `Invalid build-manifest.json in ${resolvedBuildDir}; refusing store submission.`,
+      { cause: error },
+    );
+  }
+  if (parsedManifest.dryRun === true) {
+    throw new Error(`Refusing store submission for a dry-run archive: ${resolvedBuildDir}`);
+  }
+  const expectedFilename = parsedManifest.artifact?.filename?.trim();
+  if (!expectedFilename || basename(expectedFilename) !== expectedFilename) {
+    throw new Error(
+      `Invalid artifact.filename in ${buildManifestPath}; refusing store submission.`,
+    );
+  }
+  const expectedArtifactPath = resolve(resolvedBuildDir, expectedFilename);
+  if (resolvedArtifactPath !== expectedArtifactPath) {
+    throw new Error(
+      `Refusing store submission: artifactPath (${resolvedArtifactPath}) does not match archive manifest (${expectedArtifactPath}).`,
+    );
+  }
+  if (parsedManifest.localBuildId && parsedManifest.localBuildId !== buildId) {
+    throw new Error(
+      `Refusing store submission: buildId (${buildId}) does not match archive manifest (${parsedManifest.localBuildId}).`,
+    );
+  }
+  if (
+    artifactSha256 &&
+    parsedManifest.artifact?.sha256 &&
+    parsedManifest.artifact.sha256.toLowerCase() !== artifactSha256.toLowerCase()
+  ) {
+    throw new Error(
+      `Refusing store submission: artifactSha256 does not match archive manifest in ${resolvedBuildDir}.`,
+    );
   }
   const existing = readSubmitReceipt(buildDir);
 

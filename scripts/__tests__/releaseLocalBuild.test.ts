@@ -1494,6 +1494,14 @@ describe('release hardening & integrity guards', () => {
       }
 
       const buildId = 'cherry-studio-app-999-android-google-play-attempt1';
+      writeFileSync(
+        join(archiveDir, 'build-manifest.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          localBuildId: buildId,
+          artifact: { filename: artifactName, sha256: expectedSha256 },
+        }),
+      );
       if (scenario === 'already-submitted') {
         recordSubmitReceipt({ buildDir: archiveDir, buildId, status: 'succeeded' });
       }
@@ -1915,12 +1923,49 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     ).rejects.toThrow('skipSentryUpload is only allowed when dryRun is true');
   });
 
-  it('runs Android dry-run builds with Sentry disabled, preserves Gradle profile, and isolates archives from findCompleteBuild', async () => {
+  it('runs Android dry-run builds with Sentry disabled, forces embedded upload off, isolates root, preserves Gradle profile, and excludes from findCompleteBuild', async () => {
     const root = makeTempDir();
     const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
-    const releaseRoot = join(root, 'releases');
-    const envWithoutSentryToken = makeReleaseEnv();
-    delete envWithoutSentryToken.SENTRY_AUTH_TOKEN;
+    const prodRoot = join(root, 'prod-releases');
+    const dryRunRoot = join(root, 'dry-run-releases');
+    const envWithEmbeddedEnabled: NodeJS.ProcessEnv = {
+      ...makeReleaseEnv(),
+      RUNNER_RELEASE_ROOT: prodRoot,
+      EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '1',
+    };
+    delete envWithEmbeddedEnabled.SENTRY_AUTH_TOKEN;
+
+    // Direct --dry-run without explicit isolated root or targeting production root must fail.
+    await expect(
+      runLocalReleaseBuild({
+        target: 'android-public',
+        tag: 'v0.6.2-dryrun.41',
+        commitSha,
+        runId: '41',
+        attempt: '1',
+        projectDir,
+        easCliPath,
+        localPluginPath,
+        env: envWithEmbeddedEnabled,
+        dryRun: true,
+      }),
+    ).rejects.toThrow('explicit isolated --root');
+
+    await expect(
+      runLocalReleaseBuild({
+        target: 'android-public',
+        tag: 'v0.6.2-dryrun.41',
+        commitSha,
+        runId: '41',
+        attempt: '1',
+        projectDir,
+        releaseRoot: join(prodRoot, 'nested-dryrun'),
+        easCliPath,
+        localPluginPath,
+        env: envWithEmbeddedEnabled,
+        dryRun: true,
+      }),
+    ).rejects.toThrow('isolated outside production release roots');
 
     let capturedEasEnv: NodeJS.ProcessEnv | undefined;
     const run: RunLocalCommand = jest.fn(async (cmd, args, opts) => {
@@ -1968,10 +2013,10 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       runId: '42',
       attempt: '1',
       projectDir,
-      releaseRoot,
+      releaseRoot: dryRunRoot,
       easCliPath,
       localPluginPath,
-      env: envWithoutSentryToken,
+      env: envWithEmbeddedEnabled,
       statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
       run,
       dryRun: true,
@@ -1984,6 +2029,9 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     expect(capturedEasEnv?.EAS_LOCAL_BUILD_SKIP_CLEANUP).toBe('1');
     expect(built.gradleProfile?.topTasks[0]?.path).toBe(':app:compileReleaseKotlin');
     expect(existsSync(join(built.archiveDir, 'gradle-profile.html'))).toBe(true);
+    expect(
+      existsSync(join(dryRunRoot, 'cherry-studio-app/v0.6.2-dryrun.42/android-public/latest')),
+    ).toBe(false);
 
     const manifest = JSON.parse(
       readFileSync(join(built.archiveDir, 'build-manifest.json'), 'utf8'),
@@ -2001,19 +2049,37 @@ Module._resolveFilename = function (request, parent, isMain, options) {
         target: 'android-public',
         tag: 'v0.6.2-dryrun.42',
         commitSha,
-        releaseRoot,
+        releaseRoot: dryRunRoot,
       }),
     ).resolves.toEqual({ found: false });
   });
 
-  it('runs iOS dry-run build with symbol gate disabled while verifying local Xcode archive dSYMs', async () => {
+  it('runs iOS dry-run build with symbol gate disabled while verifying main-app Mach-O dSYM UUID alignment', async () => {
     const root = makeTempDir();
     const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
-    const releaseRoot = join(root, 'releases');
+    const dryRunRoot = join(root, 'dry-run-releases');
     const verifySymbols = jest.fn();
 
+    const makeThinArm64MachO = (uuidHex: string) => {
+      const buf = Buffer.alloc(56);
+      buf.writeUInt32BE(0xcffaedfe, 0);
+      buf.writeUInt32LE(0x0100000c, 4);
+      buf.writeUInt32LE(0, 8);
+      buf.writeUInt32LE(1, 16);
+      buf.writeUInt32LE(24, 20);
+      buf.writeUInt32LE(0x1b, 32);
+      buf.writeUInt32LE(24, 36);
+      Buffer.from(uuidHex.replace(/-/g, ''), 'hex').copy(buf, 40);
+      return buf;
+    };
+
+    const appUuid = '11223344-5566-7788-99aa-bbccddeeff00';
+    const otherUuid = 'ffeeddcc-bbaa-9988-7766-554433221100';
+
     let capturedEasEnv: NodeJS.ProcessEnv | undefined;
-    const makeIosDryRunRunner = (createDsyms: boolean): RunLocalCommand =>
+    const makeIosDryRunRunner = (
+      mode: 'matching' | 'empty-dsym-dir' | 'mismatched-uuid',
+    ): RunLocalCommand =>
       jest.fn(async (cmd, args, opts) => {
         if (args[0] === easCliPath) {
           capturedEasEnv = opts?.env;
@@ -2021,13 +2087,24 @@ Module._resolveFilename = function (request, parent, isMain, options) {
             join(opts!.env!.EAS_LOCAL_BUILD_ARTIFACTS_DIR!, 'dryrun.ipa'),
             Buffer.from('dry-run-ipa-bytes'),
           );
-          if (createDsyms) {
-            mkdirSync(
-              join(
-                opts!.env!.EAS_LOCAL_BUILD_WORKINGDIR!,
-                'build/ios/build/CherryStudio.xcarchive/dSYMs/CherryStudio.app.dSYM',
-              ),
-              { recursive: true },
+          const archiveDir = join(
+            opts!.env!.EAS_LOCAL_BUILD_WORKINGDIR!,
+            'build/ios/build/CherryStudio.xcarchive',
+          );
+          const appDir = join(archiveDir, 'Products/Applications/CherryStudio.app');
+          mkdirSync(appDir, { recursive: true });
+          writeFileSync(join(appDir, 'Info.plist'), 'bplist00');
+          writeFileSync(join(appDir, 'CherryStudio'), makeThinArm64MachO(appUuid));
+
+          const dsymBundle = join(archiveDir, 'dSYMs/CherryStudio.app.dSYM');
+          if (mode === 'empty-dsym-dir') {
+            mkdirSync(dsymBundle, { recursive: true });
+          } else {
+            const dwarfDir = join(dsymBundle, 'Contents/Resources/DWARF');
+            mkdirSync(dwarfDir, { recursive: true });
+            writeFileSync(
+              join(dwarfDir, 'CherryStudio'),
+              makeThinArm64MachO(mode === 'matching' ? appUuid : otherUuid),
             );
           }
           return { stdout: '', stderr: '', exitCode: 0 };
@@ -2045,6 +2122,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
           return {
             stdout: JSON.stringify({
               CFBundleIdentifier: 'com.cherryai.cherrystudio-app',
+              CFBundleExecutable: 'CherryStudio',
               CFBundleVersion: '75',
             }),
             stderr: '',
@@ -2061,41 +2139,44 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       runId: '43',
       attempt: '1',
       projectDir,
-      releaseRoot,
+      releaseRoot: dryRunRoot,
       easCliPath,
       localPluginPath,
       env: makeReleaseEnv(),
       statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
-      run: makeIosDryRunRunner(true),
+      run: makeIosDryRunRunner('matching'),
       verifySymbols,
       dryRun: true,
     });
 
     expect(capturedEasEnv?.CHERRY_LOCAL_RELEASE_SYMBOL_GATE).toBe('false');
     expect(capturedEasEnv?.SENTRY_DISABLE_XCODE_DEBUG_UPLOAD).toBe('true');
+    expect(capturedEasEnv?.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE).toBe('0');
     expect(verifySymbols).not.toHaveBeenCalled();
     expect(built.symbolsDir).toBe('');
     expect(built.nativeBuildVersion).toBe('75');
 
-    // Missing dSYMs still fails the iOS dry-run verification.
-    await expect(
-      runLocalReleaseBuild({
-        target: 'ios-production',
-        tag: 'v0.6.2-dryrun.44',
-        commitSha,
-        runId: '44',
-        attempt: '1',
-        projectDir,
-        releaseRoot,
-        easCliPath,
-        localPluginPath,
-        env: makeReleaseEnv(),
-        statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
-        run: makeIosDryRunRunner(false),
-        verifySymbols,
-        dryRun: true,
-      }),
-    ).rejects.toThrow('Missing Xcode archive dSYMs directory');
+    // Empty .dSYM directory and mismatched UUID must both fail dry-run verification.
+    for (const badMode of ['empty-dsym-dir', 'mismatched-uuid'] as const) {
+      await expect(
+        runLocalReleaseBuild({
+          target: 'ios-production',
+          tag: 'v0.6.2-dryrun.44',
+          commitSha,
+          runId: '44',
+          attempt: '1',
+          projectDir,
+          releaseRoot: dryRunRoot,
+          easCliPath,
+          localPluginPath,
+          env: makeReleaseEnv(),
+          statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
+          run: makeIosDryRunRunner(badMode),
+          verifySymbols,
+          dryRun: true,
+        }),
+      ).rejects.toThrow('Missing matching .dSYM DWARF UUID slice');
+    }
   });
 
   it('verifies embedded JS bundle extraction in dry-run without calling EAS CLI and refuses real upload for dry-run archives', async () => {
@@ -2154,7 +2235,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     ).rejects.toThrow('Refusing to upload embedded bundle from a dry-run archive');
   });
 
-  it('release-dry-run.yml enforces read-only contents, default-branch guard, shared build lock, and zero release mutations', () => {
+  it('release-dry-run.yml validates trusted ancestor ref on secret-free ubuntu-latest, isolates concurrency from release.yml, and enforces zero release mutations', () => {
     const repo = resolve(__dirname, '../..');
     const raw = readFileSync(join(repo, '.github/workflows/release-dry-run.yml'), 'utf8');
     const dryRunWorkflow = parse(raw) as {
@@ -2164,6 +2245,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
         string,
         {
           if?: string;
+          needs?: string[];
           environment?: string;
           'runs-on'?: string | string[];
           concurrency?: { group?: string };
@@ -2178,12 +2260,22 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       'ios-production',
       'full',
     ]);
-    expect(dryRunWorkflow.jobs['preflight-mac']?.if).toContain('default_branch');
+    expect(dryRunWorkflow.jobs.validate?.['runs-on']).toBe('ubuntu-latest');
+    expect(dryRunWorkflow.jobs.validate?.environment).toBeUndefined();
+    expect(dryRunWorkflow.jobs.validate?.if).toContain('default_branch');
+    expect(dryRunWorkflow.jobs['preflight-mac']?.needs).toEqual(['validate']);
+    expect(dryRunWorkflow.jobs['dry-run-build-mac']?.needs).toEqual(['validate', 'preflight-mac']);
     expect(dryRunWorkflow.jobs['dry-run-build-mac']?.environment).toBe('local-release');
     expect(dryRunWorkflow.jobs['dry-run-build-mac']?.concurrency?.group).toBe(
+      'cherry-studio-app-release-dry-run-build',
+    );
+    expect(dryRunWorkflow.jobs['dry-run-build-mac']?.concurrency?.group).not.toBe(
       'cherry-studio-app-native-local-build',
     );
     expect(dryRunWorkflow.jobs['dry-run-cloud-await']?.['runs-on']).toBe('ubuntu-latest');
+    expect(raw).toContain('git merge-base --is-ancestor');
+    expect(raw).toContain('%{size_upload}');
+    expect(raw).not.toContain("|| echo '[]'");
     expect(raw).not.toContain('dispatch-submit');
     expect(raw).not.toContain('publishGitcodeRelease');
     expect(raw).not.toContain('gh release create');
