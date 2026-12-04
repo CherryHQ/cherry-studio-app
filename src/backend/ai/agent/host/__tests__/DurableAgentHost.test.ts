@@ -239,7 +239,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
           ? {
               id,
               name: 'Agent',
-              instructions: '',
+              soul: '',
               mode: 'standard',
               model: configuration.model,
               options: {},
@@ -1850,7 +1850,6 @@ describe('durable tool diagnostics', () => {
     jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
       ...configuration,
       instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
         appLanguage: 'zh-CN',
         tools: [tool],
       }),
@@ -1889,7 +1888,6 @@ describe('durable tool diagnostics', () => {
         ...configuration,
         version: 2,
         instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
           appLanguage: 'zh-CN',
           tools: [],
         }),
@@ -1945,7 +1943,6 @@ describe('durable tool diagnostics', () => {
     const storedConfig: RuntimeConversationSeed['configuration'] = {
       ...configuration,
       instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
         appLanguage: 'zh-CN',
         tools: [mcpTool],
       }),
@@ -1978,7 +1975,6 @@ describe('durable tool diagnostics', () => {
       configSpy.mockResolvedValue({
         ...configuration,
         instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
           appLanguage: 'zh-CN',
           tools: [],
         }),
@@ -1995,7 +1991,6 @@ describe('durable tool diagnostics', () => {
       configSpy.mockResolvedValue({
         ...configuration,
         instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
           appLanguage: 'zh-CN',
           tools: [mcpTool],
         }),
@@ -2034,7 +2029,6 @@ describe('durable tool diagnostics', () => {
     const storedConfig: RuntimeConversationSeed['configuration'] = {
       ...configuration,
       instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
         appLanguage: 'zh-CN',
         tools: [mcpTool],
       }),
@@ -2931,7 +2925,6 @@ describe('durable tool diagnostics', () => {
     jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
       ...configuration,
       instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
         appLanguage: 'zh-CN',
         tools: [],
       }),
@@ -8971,7 +8964,6 @@ describe('quoted requests through durable execution', () => {
     jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
       ...configuration,
       instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
         appLanguage: 'zh-CN',
         tools: [],
       }),

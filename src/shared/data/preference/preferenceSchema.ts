@@ -114,6 +114,9 @@ export interface PreferenceSchema {
 
   'desktop.dispatch.last_target': DesktopDispatchLastTarget | null;
 
+  'memory.generate.enabled': boolean;
+  'memory.organize.enabled': boolean;
+
   'feature.paintings.default_model_id': string | null;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
@@ -183,6 +186,9 @@ export const PreferenceDefaults = {
   'chat.input.enter_to_send': false,
 
   'desktop.dispatch.last_target': null,
+
+  'memory.generate.enabled': true,
+  'memory.organize.enabled': true,
 
   'feature.paintings.default_model_id': null,
   'feature.translate.model_id': null,

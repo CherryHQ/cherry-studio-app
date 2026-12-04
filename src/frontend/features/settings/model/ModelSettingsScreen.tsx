@@ -20,6 +20,7 @@ import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
+import { MemorySettingsSection } from './MemorySettingsSection';
 
 const VISIBLE_MODEL_SETTING_KINDS = MODEL_SETTING_KINDS.filter((kind) => kind !== 'naming');
 
@@ -172,6 +173,7 @@ function ModelSettingsView() {
             ) : null}
           </Section>
         </PolicyGroup>
+        <MemorySettingsSection />
       </SettingsScrollPage>
       {activeKind ? (
         <ModelPickerDrawer

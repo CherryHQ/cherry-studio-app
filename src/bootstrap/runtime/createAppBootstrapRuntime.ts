@@ -31,6 +31,7 @@ import {
   getStorageBoot,
   rejectStorageCandidate,
 } from '@/backend/data/storage/storagePaths';
+import type { AgentMemoryService } from '@/backend/services/agentMemory';
 import { subscribeBackgroundActivityActions } from '@/backend/services/backgroundActivity/actionTransport';
 import type { AndroidBackgroundActivityRuntime } from '@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
@@ -191,6 +192,7 @@ export function createAppBootstrapRuntime(
   });
   const cache = host.container.get<CacheService>('CacheService');
   const dbService = host.container.get<DbService>('DbService');
+  const memory = host.container.get<AgentMemoryService>('AgentMemoryService');
   const backup = host.container.get<BackupRuntime>('BackupRuntime');
   const resolveLanguageServing = () =>
     host.container.get<LanguageServingSupport & AgentRuntime & RuntimeTextGenerator>(
@@ -356,6 +358,7 @@ export function createAppBootstrapRuntime(
     },
     backup,
     dbService,
+    memory,
     get providerAccounts() {
       return getProviderAccounts();
     },
@@ -434,6 +437,7 @@ export function createAppBootstrapRuntime(
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
       hasPendingSkillStorageWork() ||
+      memory.hasPendingStorageWork() ||
       hasPendingDeepseekImport() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||
@@ -460,7 +464,7 @@ export function createAppBootstrapRuntime(
         return dataApiDependencies.agentAvatars;
       },
       get agents() {
-        return services.agentData;
+        return dataApiDependencies.agents;
       },
       get agentGlobalSkills() {
         return services.agentGlobalSkill;

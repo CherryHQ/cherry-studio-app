@@ -6,6 +6,7 @@ import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runt
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import type { AgentData } from '@/backend/data/api/handlers/agents';
 import type { McpServerMutations } from '@/backend/data/api/handlers/mcpServers';
 import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/models';
 import type { PluginCatalogReader } from '@/backend/data/api/handlers/pluginCatalog';
@@ -15,6 +16,7 @@ import type {
 } from '@/backend/data/api/handlers/skills';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
+import type { AgentMemoryService } from '@/backend/services/agentMemory';
 import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type {
@@ -37,7 +39,7 @@ import type { CloudModule } from '@/shared/contracts/cloud';
 import type { DiagnosticsModule } from '@/shared/contracts/diagnostics';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import { isUniqueModelId, parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
 import { createLazyServicePort } from './createLazyServicePort';
@@ -58,6 +60,7 @@ export type BackendComposition = {
   disposeDiagnostics(): Promise<void>;
   dataApiDependencies: {
     agentAvatars: AgentAvatars;
+    agents: AgentData;
     mcpServerMutations: McpServerMutations;
     pluginCatalog: PluginCatalogReader;
     skillAvailability: SkillAvailabilityReader;
@@ -77,6 +80,7 @@ export function createBackend(
     agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
+    memory: AgentMemoryService;
     resourceScopes: ResourceScopeCoordinator;
     screenAwake: ScreenAwakePort;
     providerAccounts: ProviderAccountRuntime;
@@ -371,6 +375,12 @@ export function createBackend(
       },
     });
   });
+  const getAgentProfiles = deferModule(() => {
+    const { createAgentProfiles }: typeof import('@/backend/services/agents/createAgentProfiles') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
+      require('@/backend/services/agents/createAgentProfiles');
+    return createAgentProfiles(services.agentData, infrastructure.memory.operations);
+  });
   const getAgentAvatars = deferModule(() => {
     const { agentAvatarImages }: typeof import('@/backend/services/agents/agentAvatarStorage') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
@@ -378,10 +388,23 @@ export function createBackend(
     const { createAgentAvatars }: typeof import('@/backend/services/agents/createAgentAvatars') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
       require('@/backend/services/agents/createAgentAvatars');
+    const agentProfiles = getAgentProfiles();
     return createAgentAvatars({
-      agents: services.agentData,
+      agents: {
+        getById: agentProfiles.getById,
+        setAvatar: async (...args) =>
+          agentProfiles.withSoul(await services.agentData.setAvatar(...args)),
+      },
       images: agentAvatarImages,
     });
+  });
+  const getMemory = deferModule(() => {
+    const {
+      createMemoryModule,
+    }: typeof import('@/backend/services/agentMemory/createMemoryModule') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
+      require('@/backend/services/agentMemory/createMemoryModule');
+    return createMemoryModule(infrastructure.memory);
   });
   const getProfile = deferModule(() => {
     const {
@@ -507,6 +530,61 @@ export function createBackend(
   });
 
   let configuredAgent: MobileAgentHost | undefined;
+  const {
+    createMemoryMaintenance,
+  }: typeof import('@/backend/services/agentMemory/memoryMaintenance') =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- configure maintenance lazily without resolving PostReady services
+    require('@/backend/services/agentMemory/memoryMaintenance');
+  infrastructure.memory.configureMaintenance(
+    createMemoryMaintenance({
+      db: dbService,
+      memory: infrastructure.memory,
+      preference: services.preference,
+      get jobs() {
+        return services.jobRuntime;
+      },
+      isIdle: () => !(configuredAgent?.hasPendingStorageWork() ?? false),
+      async model() {
+        const { DreamingError }: typeof import('@cherrystudio/memory') =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep memory model dependencies out of startup
+          require('@cherrystudio/memory');
+        const { estimateTokenCount }: typeof import('tokenx') =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep token estimation out of startup
+          require('tokenx');
+        const id = await services.preference.get('agent.default_model_id');
+        if (!id || !isUniqueModelId(id)) throw new DreamingError('model');
+        const selected = parseUniqueModelId(id);
+        const languageServing = getLanguageServing();
+        const limits = await languageServing.preflightModel(selected);
+        if (limits.contextWindow < 4096) throw new DreamingError('budget');
+        return {
+          id,
+          contextWindow: limits.contextWindow,
+          maxInputTokens: limits.maxInputTokens,
+          maxOutputTokens: limits.maxOutputTokens,
+          countTokens: estimateTokenCount,
+          generate: (request) =>
+            languageServing.generateText(
+              {
+                model: selected,
+                instructions: request.instructions,
+                text: request.text,
+                options: { reasoningEffort: 'none', maxOutputTokens: request.maxOutputTokens },
+              },
+              {
+                signal: request.signal,
+                onUsage: (report) =>
+                  services.aiUsageRecord.recordInvocation({
+                    ...report,
+                    context: { ...report.context, messageRef: null, source: null },
+                    modality: 'language',
+                  }),
+              },
+            ),
+        };
+      },
+    }),
+  );
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
     for (const listener of acceptingListeners) listener();
@@ -690,6 +768,7 @@ export function createBackend(
       },
       file: createLazyServicePort<Backend['file']>(getFile),
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
+      memory: createLazyServicePort<Backend['memory']>(getMemory),
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
@@ -721,6 +800,15 @@ export function createBackend(
     dataApiDependencies: {
       get agentAvatars() {
         return getAgentAvatars();
+      },
+      get agents(): AgentData {
+        const agentProfiles = getAgentProfiles();
+        return {
+          ...agentProfiles,
+          delete: (...args) => services.agentData.delete(...args),
+          reorder: (...args) => services.agentData.reorder(...args),
+          reorderBatch: (...args) => services.agentData.reorderBatch(...args),
+        };
       },
       get mcpServerMutations() {
         return getMcpServerMutations();

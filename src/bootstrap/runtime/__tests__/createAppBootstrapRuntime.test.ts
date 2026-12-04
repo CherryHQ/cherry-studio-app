@@ -31,6 +31,11 @@ const mockAgentRuntime = { kind: 'agent-runtime' };
 const mockAi = { kind: 'ai' };
 const mockTraces = { kind: 'traces' };
 const mockCache = { kind: 'cache', resetForRestore: jest.fn() };
+const mockAgentMemory = {
+  configureMaintenance: jest.fn(),
+  hasPendingStorageWork: () => false,
+  operations: {},
+};
 const mockDb = { kind: 'db' };
 const mockTrash = { entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
@@ -210,6 +215,7 @@ jest.mock('@/shared/data/activeProfile', () => ({
  */
 const createRuntime = () =>
   createAppBootstrapRuntime({
+    AgentMemoryService: mockAgentMemory,
     AgentHostDependencies: mockAgentHostDependencies,
     AgentRuntime: mockAgentRuntime,
     AiService: mockAi,
@@ -822,6 +828,7 @@ describe('createAppBootstrapRuntime', () => {
       backgroundExecution: mockKeepAlive,
       backup: mockBackup,
       dbService: mockDb,
+      memory: mockAgentMemory,
       desktopConnections: mockDesktopConnections,
       ssh: mockSsh,
       isSshAvailable: expect.any(Function),

@@ -2,7 +2,6 @@ import type { ApiImplementation } from '@/shared/data/api/types';
 
 import type { DataApiLazyRouteSource } from '../../DataApiService';
 import type { AgentGlobalSkillService } from '../../services/AgentGlobalSkillService';
-import type { AgentService } from '../../services/AgentService';
 import type { AgentSessionMessageService } from '../../services/AgentSessionMessageService';
 import type { AgentSessionService } from '../../services/AgentSessionService';
 import type { AgentToolBindingService } from '../../services/AgentToolBindingService';
@@ -18,7 +17,7 @@ import type { PluginAuthorizationService } from '../../services/PluginAuthorizat
 import type { ProviderService } from '../../services/ProviderService';
 import type { SshProfileService } from '../../services/SshProfileService';
 import type { TrashService } from '../../services/TrashService';
-import type { AgentAvatars } from './agents';
+import type { AgentAvatars, AgentData } from './agents';
 import type { AgentSessionMutations } from './agentSessions';
 import type { McpServerMutations } from './mcpServers';
 import type { SystemModelSupportFilter } from './models';
@@ -32,7 +31,7 @@ export type DataApiDependencies = {
   trash: TrashService;
   trashMutations: TrashMutations;
   agentAvatars: AgentAvatars;
-  agents: AgentService;
+  agents: AgentData;
   agentGlobalSkills: AgentGlobalSkillService;
   skillAvailability: SkillAvailabilityReader;
   skillInstructions: SkillInstructionReader;

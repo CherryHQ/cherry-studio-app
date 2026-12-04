@@ -248,7 +248,7 @@ describe('service registry', () => {
   test('injects the Gate desktop Agent runtime after existing Host dependencies', () => {
     expect(getPhase(services.RemoteAgentRuntime)).toBe(Phase.Gate);
     expect(getPhase(services.AgentHostDependencies)).toBe(Phase.PostReady);
-    expect(getDependencies(services.AgentHostDependencies).slice(10)).toEqual([
+    expect(getDependencies(services.AgentHostDependencies).slice(11)).toEqual([
       'SshRuntime',
       'ScreenAwakeRuntime',
       'RemoteAgentRuntime',

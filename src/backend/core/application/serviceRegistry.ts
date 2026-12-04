@@ -10,6 +10,7 @@ import type { TraceStorageService } from '@/backend/ai/observability/TraceStorag
 import { CacheService } from '@/backend/data/CacheService';
 import { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/PreferenceService';
+import { AgentMemoryService } from '@/backend/services/agentMemory';
 import type { AnalyticsService } from '@/backend/services/analytics';
 import { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
@@ -184,6 +185,7 @@ type ServiceConstructors = {
   ResourceScopeCoordinator: typeof ResourceScopeCoordinator;
   CacheService: typeof CacheService;
   DbService: typeof DbService;
+  AgentMemoryService: typeof AgentMemoryService;
   BackupRuntime: typeof BackupRuntime;
   TrashRuntime: typeof TrashRuntime;
   DesktopConnectionManager: typeof DesktopConnectionManager;
@@ -240,6 +242,7 @@ export const services: ServiceConstructors = {
   ResourceScopeCoordinator,
   CacheService,
   DbService,
+  AgentMemoryService,
   BackupRuntime,
   get TrashRuntime() {
     return loadTrashRuntime();
@@ -335,6 +338,7 @@ export const serviceList: readonly ServiceRegistration[] = [
   ResourceScopeCoordinator,
   CacheService,
   DbService,
+  AgentMemoryService,
   BackupRuntime,
   lazyPostReady('TrashRuntime', loadTrashRuntime),
   DesktopConnectionManager,

@@ -193,6 +193,11 @@ export type RuntimeExecutionPorts = {
   onRecoveryFailure?(lane: RuntimeLane, error: unknown): Promise<void>;
   traceModel?(owner: RuntimeUsageOwner): Promise<TraceSpan | undefined>;
   assertExecutionAllowed(owner: RuntimeUsageOwner, signal: AbortSignal): Promise<void>;
+  /** Live Host-owned instructions; refreshed for each request, including queued/recovered turns. */
+  resolveInstructions?(
+    owner: RuntimeExecutionIdentity,
+    signal: AbortSignal,
+  ): Promise<readonly { key: string; text: string }[]>;
   resolveTool(
     identity: RuntimeExecutionIdentity,
     ref: RuntimeToolRef,
