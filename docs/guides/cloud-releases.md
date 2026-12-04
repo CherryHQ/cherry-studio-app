@@ -368,6 +368,41 @@ not configure groups or submit the app for an App Store public release.
   `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/` (using `release-manifest.json`
   for domestic store builds rather than substituting the public APK).
 
+## Release Dry-Run And Runner Verification
+
+Use **Actions → [Release Dry-Run](../../.github/workflows/release-dry-run.yml)** (`workflow_dispatch`
+from `main`) to verify the release pipeline without shipping a release—for example when onboarding a
+new Mac runner, after macOS/Xcode/NDK or proxy changes, before a major release, or when benchmarking
+build cache changes.
+
+| Mode | What it runs | External side effects |
+| --- | --- | --- |
+| `preflight` (default) | Mac runner toolchain, load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, optional 25 MiB HTTP/2 upload probe, and `ubuntu-latest` read-only `await-submit` against the latest historical `FINISHED` submission | None (does not build or increment native version numbers) |
+| `android-public` | `preflight` + isolated dry-run public APK build (`--dry-run`), Gradle HTML profile capture, and dry-run embedded bundle extraction check (`upload-embedded --dry-run`) | Remote Android `versionCode` increments by 1 (same as `Branch Build`); no store, GitHub/GitCode Release, or Sentry writes |
+| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), local Xcode archive dSYM check, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
+| `full` | `preflight` + full 3-target parallel dry-run (`android-public` + `android-google-play` + `ios-production`) | Remote native build numbers increment; no store submissions, GitHub/GitCode Releases, or Sentry writes |
+
+Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts`:
+
+- A secret-free `ubuntu-latest` `validate` job verifies `inputs.ref` is already merged into `main`
+  (`git merge-base --is-ancestor`) and supports the requested dry-run mode before any job runs on
+  the Mac Studio runner or touches `local-release` secrets.
+- Workflow permissions are strictly `contents: read`; no job dispatches store submissions or creates
+  GitHub/GitCode releases, and `dry-run-build-mac` uses a dedicated concurrency group
+  (`cherry-studio-app-release-dry-run-build`) so a dry-run can never evict a queued production
+  `Release` run.
+- Dry-run builds require an explicit isolated `--root` outside production release roots, force
+  `EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`, skip `latest` symlink updates and archive pruning, write
+  under `$RUNNER_TEMP/release-dry-run` (always cleaned at job exit), upload only lightweight
+  diagnostics (`timings.json`, `gradle-profile.html`, `build-manifest.json`, `SHA256SUMS`) as a
+  7-day artifact, and stamp `dryRun: true` into `build-manifest.json`.
+- `findCompleteBuild`, `findLatestPendingBuild`, `dispatchStoreSubmission`, `verifyArchivedApk`
+  (GitCode staging), and non-dry-run `uploadEmbeddedBundleFromArchive` structurally validate
+  `build-manifest.json` and refuse any archive marked `dryRun: true`.
+- Sentry symbol uploads are disabled by default during dry-runs (iOS dry-runs still verify main-app
+  Mach-O `.dSYM` UUID alignment against `CherryStudio.xcarchive`); only enable `test_sentry_upload`
+  when intentionally measuring real Sentry upload throughput.
+
 ## Release Status
 
 Keep one `release-status.md` per version outside the repository, with a row for each channel:

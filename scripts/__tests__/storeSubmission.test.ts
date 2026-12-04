@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -47,6 +47,15 @@ describe('storeSubmission', () => {
 
   it('dispatches with --no-wait, persists submissionId, and reconciles or retries prior receipts without duplicate uploads', async () => {
     const dir = makeTempDir();
+    const artifactPath = join(dir, 'app.aab');
+    writeFileSync(
+      join(dir, 'build-manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        localBuildId: 'build-1',
+        artifact: { filename: 'app.aab', sha256: 'a'.repeat(64) },
+      }),
+    );
     const easCliPath = '/fake/eas-cli/bin/run';
     let tick = 1_700_000_000_000;
     const now = () => {
@@ -63,7 +72,7 @@ describe('storeSubmission', () => {
         '--profile',
         'production-google-play',
         '--path',
-        '/archive/app.aab',
+        artifactPath,
         '--non-interactive',
         '--no-wait',
       ]);
@@ -79,7 +88,7 @@ describe('storeSubmission', () => {
       buildId: 'build-1',
       platform: 'android',
       profile: 'production-google-play',
-      artifactPath: '/archive/app.aab',
+      artifactPath,
       nativeBuildVersion: '310',
       artifactSha256: 'a'.repeat(64),
       projectDir: dir,
@@ -111,7 +120,7 @@ describe('storeSubmission', () => {
       buildId: 'build-1',
       platform: 'android',
       profile: 'production-google-play',
-      artifactPath: '/archive/app.aab',
+      artifactPath,
       projectDir: dir,
       easCliPath,
       env: { NODE_ENV: 'test' },
@@ -143,7 +152,7 @@ describe('storeSubmission', () => {
       buildId: 'build-1',
       platform: 'android',
       profile: 'production-google-play',
-      artifactPath: '/archive/app.aab',
+      artifactPath,
       projectDir: dir,
       easCliPath,
       env: { NODE_ENV: 'test' },
@@ -165,7 +174,7 @@ describe('storeSubmission', () => {
       buildId: 'build-1',
       platform: 'android',
       profile: 'production-google-play',
-      artifactPath: '/archive/app.aab',
+      artifactPath,
       projectDir: dir,
       easCliPath,
       env: { NODE_ENV: 'test' },
@@ -183,7 +192,7 @@ describe('storeSubmission', () => {
       buildId: 'build-1',
       platform: 'android',
       profile: 'production-google-play',
-      artifactPath: '/archive/app.aab',
+      artifactPath,
       projectDir: dir,
       easCliPath,
       env: { NODE_ENV: 'test' },
@@ -196,6 +205,15 @@ describe('storeSubmission', () => {
 
   it('passes --no-auto-testflight-setup for iOS and falls back to eas submit:list when URL is absent', async () => {
     const dir = makeTempDir();
+    const artifactPath = join(dir, 'app.ipa');
+    writeFileSync(
+      join(dir, 'build-manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        localBuildId: 'ios-1',
+        artifact: { filename: 'app.ipa' },
+      }),
+    );
     const easCliPath = '/fake/eas-cli/bin/run';
     const fixedNow = new Date('2026-12-03T12:00:00.000Z');
 
@@ -228,7 +246,7 @@ describe('storeSubmission', () => {
       buildId: 'ios-1',
       platform: 'ios',
       profile: 'production',
-      artifactPath: '/archive/app.ipa',
+      artifactPath,
       projectDir: dir,
       easCliPath,
       env: { NODE_ENV: 'test' },
@@ -299,5 +317,84 @@ describe('storeSubmission', () => {
     });
     expect(rec.schemaVersion).toBe(2);
     expect(readSubmitReceipt(dir)?.status).toBe('succeeded');
+  });
+
+  it('refuses store submission for missing, corrupt, mismatched-path, or dry-run manifests before invoking eas-cli', async () => {
+    const dir = makeTempDir();
+    const otherDir = makeTempDir();
+    const run = jest.fn();
+
+    // Missing build-manifest.json
+    await expect(
+      dispatchStoreSubmission({
+        buildDir: dir,
+        buildId: 'dry-run-1',
+        platform: 'ios',
+        profile: 'production',
+        artifactPath: join(dir, 'dry-run.ipa'),
+        projectDir: dir,
+        easCliPath: '/fake/eas-cli/bin/run',
+        env: { NODE_ENV: 'test' },
+        run,
+      }),
+    ).rejects.toThrow('Missing build-manifest.json');
+
+    // Corrupt build-manifest.json
+    writeFileSync(join(dir, 'build-manifest.json'), '{not-json');
+    await expect(
+      dispatchStoreSubmission({
+        buildDir: dir,
+        buildId: 'dry-run-1',
+        platform: 'ios',
+        profile: 'production',
+        artifactPath: join(dir, 'dry-run.ipa'),
+        projectDir: dir,
+        easCliPath: '/fake/eas-cli/bin/run',
+        env: { NODE_ENV: 'test' },
+        run,
+      }),
+    ).rejects.toThrow('Invalid build-manifest.json');
+
+    // Dry-run archive manifest
+    writeFileSync(
+      join(dir, 'build-manifest.json'),
+      JSON.stringify({ dryRun: true, artifact: { filename: 'dry-run.ipa' } }),
+    );
+    await expect(
+      dispatchStoreSubmission({
+        buildDir: dir,
+        buildId: 'dry-run-1',
+        platform: 'ios',
+        profile: 'production',
+        artifactPath: join(dir, 'dry-run.ipa'),
+        projectDir: dir,
+        easCliPath: '/fake/eas-cli/bin/run',
+        env: { NODE_ENV: 'test' },
+        run,
+      }),
+    ).rejects.toThrow('Refusing store submission for a dry-run archive');
+
+    // Non-dry-run manifest in buildDir paired with an unrelated artifactPath in another directory
+    writeFileSync(
+      join(dir, 'build-manifest.json'),
+      JSON.stringify({
+        localBuildId: 'real-1',
+        artifact: { filename: 'real.ipa' },
+      }),
+    );
+    await expect(
+      dispatchStoreSubmission({
+        buildDir: dir,
+        buildId: 'real-1',
+        platform: 'ios',
+        profile: 'production',
+        artifactPath: join(otherDir, 'dry-run.ipa'),
+        projectDir: dir,
+        easCliPath: '/fake/eas-cli/bin/run',
+        env: { NODE_ENV: 'test' },
+        run,
+      }),
+    ).rejects.toThrow('does not match archive manifest');
+    expect(run).not.toHaveBeenCalled();
   });
 });

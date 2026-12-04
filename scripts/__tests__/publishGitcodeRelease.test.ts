@@ -26,6 +26,13 @@ function makeArchiveFixture(version = '0.6.2') {
   const checksumSha256 = createHash('sha256').update(checksumContent).digest('hex');
   writeFileSync(join(archiveDir, artifactName), apkBytes);
   writeFileSync(join(archiveDir, 'SHA256SUMS'), checksumContent);
+  writeFileSync(
+    join(archiveDir, 'build-manifest.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      artifact: { filename: artifactName, sha256: apkSha256 },
+    }),
+  );
   return {
     root,
     archiveDir,
@@ -766,6 +773,31 @@ describe('publishGitcodeRelease', () => {
         'cherry-studio-0.6.2-android.apk',
       ),
     ).toThrow('Missing or ambiguous SHA256SUMS entry');
+  });
+
+  it('refuses dry-run, missing, corrupt, or mismatched build-manifest.json in verifyArchivedApk', async () => {
+    const fixture = makeArchiveFixture('0.6.2');
+    writeFileSync(
+      join(fixture.archiveDir, 'build-manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        dryRun: true,
+        artifact: { filename: fixture.artifactName, sha256: fixture.apkSha256 },
+      }),
+    );
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Refusing to stage a dry-run archive to GitCode',
+    );
+
+    writeFileSync(join(fixture.archiveDir, 'build-manifest.json'), '{broken');
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Invalid build-manifest.json',
+    );
+
+    rmSync(join(fixture.archiveDir, 'build-manifest.json'));
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Archived build-manifest.json does not exist',
+    );
   });
 });
 
