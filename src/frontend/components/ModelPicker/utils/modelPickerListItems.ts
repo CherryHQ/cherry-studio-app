@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import type { ModelAvatar } from '@/frontend/components/Avatar';
 
-import type { ModelPickerBadge } from './modelPickerBadges';
+import type { ModelPickerCapabilityFilter } from './modelPickerBadges';
 
 export type ModelPickerOption = {
   key: string;
@@ -11,12 +11,13 @@ export type ModelPickerOption = {
   name: string;
   description?: string;
   avatar?: Pick<ComponentProps<typeof ModelAvatar>, 'model' | 'provider' | 'builtinOnly'>;
-  badges?: readonly ModelPickerBadge[];
+  badges?: readonly ModelPickerCapabilityFilter[];
   disabled?: boolean;
   trailing?: { content: ReactNode; label?: string };
 };
 
 export type ModelPickerListGroup = {
+  excludeFromFastScroll?: boolean;
   key: string;
   title: string;
   provider: { id: string; name: string; presetProviderId?: string; builtinOnly?: boolean };

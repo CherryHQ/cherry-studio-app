@@ -26,16 +26,21 @@ export function buildModelPickerFastScrollNavigation(
   let anchorIndex = -1;
   let modelCount = 0;
 
+  let inExcludedGroup = false;
+
   for (const [listIndex, item] of listItems.entries()) {
     if (item.type === 'groupHeader') {
-      anchors.push({
-        key: item.key,
-        label: item.title,
-        listIndex,
-        provider: item.provider,
-      });
-      anchorIndex += 1;
-    } else if (anchorIndex >= 0) {
+      inExcludedGroup = Boolean(item.excludeFromFastScroll);
+      if (!inExcludedGroup) {
+        anchors.push({
+          key: item.key,
+          label: item.title,
+          listIndex,
+          provider: item.provider,
+        });
+        anchorIndex += 1;
+      }
+    } else if (anchorIndex >= 0 && !inExcludedGroup) {
       modelCount += 1;
     }
 

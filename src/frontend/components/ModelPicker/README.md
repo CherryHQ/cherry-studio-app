@@ -31,8 +31,9 @@ This module owns the model selection surface, model metadata UI, and model setti
   and a two-line name. It reuses provider identity and uploaded-avatar resolution. The preview
   remains next to the index and may temporarily cover list content or selection marks; it fades
   out on release and respects reduced motion. A completed tap jumps to its group. When a long
-  press takes over, sliding across the visible markers updates the preview and highlight, and
-  releasing closes the preview. Dragging before the long press scrolls the index, clears the
+  press takes over, sliding across the visible markers updates the preview and highlight with a
+  selection haptic tick at each provider boundary, and releasing jumps directly to the previewed
+  provider while closing the preview. Dragging before the long press scrolls the index, clears the
   preview, and cancels the tap. A touch that stops momentum does not navigate. The immediate
   native press keeps the interaction inside the provider index.
   The preview never intercepts touches. Scrolling the model list reveals its current provider in
@@ -43,12 +44,13 @@ This module owns the model selection surface, model metadata UI, and model setti
   The list supplies one `BlurTargetView` for the index and preview, rendered before both effects.
   Android uses `dimezisBlurViewSdk31Plus`, with a translucent fallback on older systems. Material
   overlays, borders, and foregrounds use the shared light/dark theme tokens.
-  Rows span the sheet width, including their touch targets and neutral selected backgrounds,
-  without cards or outlines. Dark selection retains a neutral fill against the raised sheet;
-  the name weight and selection mark remain the primary cues. The provider index floats above the
-  rows. While the index is visible, the list reserves its 48-point touch area plus an 8-point gap
-  inside each row's content; short lists keep their existing insets. A fixed trailing slot holds
-  the compact selection mark in single and multiple selection clear of the permanent index.
+  Rows sit inside rounded inset surfaces (`rounded-2xl` / `rounded-xl` with `border-continuous`)
+  with a subtle neutral selection fill (`bg-secondary` + `border-border-subtle`) clear of the
+  floating provider index; the name weight and selection mark remain the primary cues. While the
+  index is visible, the row frame reserves the 48-point touch area on the trailing edge so selected
+  pills stop cleanly before the floating rail; short lists keep their existing insets. A fixed
+  trailing slot holds the compact selection mark in single and multiple selection clear of the
+  permanent index.
   Tapping the floating index navigates providers rather than selecting the row beneath.
   The diagnostic panel also embeds this public list and `useModelPickerData` so model selection
   stays inside its existing full-height sheet.
@@ -65,9 +67,12 @@ This module owns the model selection surface, model metadata UI, and model setti
   inherited Agent default and additional pages, and uses built-in artwork for remote providers.
 - `ModelPickerIcon` renders model identity used by picker consumers.
 - `ModelSearchControls` composes the shared controlled `InlineSearch`: native in the iOS header and
-  embedded in the Android controls frame. The drawer's `chat` and `usage` variants add the two
-  high-value model traits (`Free` and `Vision`) as row badges and a compact filter menu. The
-  default variant keeps the picker neutral.
+  embedded in the Android controls frame. The drawer's `chat` and `usage` variants add daily
+  model capability filters (`Free`, `Vision`, `Reasoning`, `Tool calling`, `Web search`) as row
+  icons and a compact filter menu, while the default variant keeps the picker neutral. Chat and
+  Agent pickers exclude pure image-generation models (keeping them in `image` Painting pickers and
+  `usage` filters) and show a lightweight `Recent` section backed by frontend `CacheService` at
+  the top when unfiltered.
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
 - Model setting and model type helpers are exported from `index.ts`.

@@ -1,8 +1,12 @@
 import { toCloudModelPreview, type CloudModelOffer } from '@/frontend/appShell/cloud';
 import { matchesSearchKeywords } from '@/frontend/utils/search';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import { MODEL_CAPABILITY } from '@/shared/data/types/model';
 
-import { matchesModelPickerBadges, type ModelPickerBadge } from './modelPickerBadges';
+import {
+  matchesModelPickerCapabilityFilters,
+  type ModelPickerCapabilityFilter,
+} from './modelPickerBadges';
 import type { ModelPickerGroup, ModelPickerModelItem } from './modelPickerData';
 
 type ModelPickerOfferItem = {
@@ -14,6 +18,7 @@ type ModelPickerOfferItem = {
 };
 
 export type LocalModelPickerGroup = Omit<ModelPickerGroup, 'items'> & {
+  excludeFromFastScroll?: boolean;
   items: readonly (ModelPickerModelItem | ModelPickerOfferItem)[];
 };
 
@@ -24,17 +29,23 @@ export const EMPTY_CHERRY_AI_GROUP: ModelPickerGroup = {
   title: CLOUD_PROVIDER_NAME,
 };
 
+function isImageOnlyCloudOffer(offer: CloudModelOffer): boolean {
+  return offer.model.capabilities.includes(MODEL_CAPABILITY.IMAGE_GENERATION);
+}
+
 /** Locked offers are browse-only, even if an earlier account left a selectable local row. */
 export function addCloudOffers(
   groups: readonly ModelPickerGroup[],
   offers: ReadonlyMap<string, CloudModelOffer>,
   keywords: readonly string[],
-  selectedBadge: ModelPickerBadge | null,
+  selectedBadge: ModelPickerCapabilityFilter | null,
   amdName: string,
+  excludeImageOnly = false,
 ): readonly LocalModelPickerGroup[] {
   const locked: ModelPickerOfferItem[] = [];
   for (const offer of offers.values()) {
     if (!offer.reason) continue;
+    if (excludeImageOnly && isImageOnlyCloudOffer(offer)) continue;
     const model = toCloudModelPreview(offer.model);
     if (
       !matchesSearchKeywords(keywords, [
@@ -45,7 +56,10 @@ export function addCloudOffers(
       ])
     )
       continue;
-    if (selectedBadge && !matchesModelPickerBadges(model, [selectedBadge], offer.model.is_free))
+    if (
+      selectedBadge &&
+      !matchesModelPickerCapabilityFilters(model, [selectedBadge], offer.model.is_free)
+    )
       continue;
     locked.push({
       offer,

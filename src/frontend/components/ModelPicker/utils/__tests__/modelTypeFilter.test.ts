@@ -2,7 +2,7 @@ import { ENDPOINT_TYPE, MODALITY, MODEL_CAPABILITY } from '@cherrystudio/provide
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 
-import { filterModelsByType, matchesModelTypeFilter } from '../modelTypeFilter';
+import { filterModelsByType, isImageOnlyModel, matchesModelTypeFilter } from '../modelTypeFilter';
 
 const chatModel = model('gpt-4o', { capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] });
 const imageModel = model('dall-e-3', { capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION] });
@@ -42,6 +42,25 @@ describe('model type filter', () => {
 
     expect(filterModelsByType(models, 'all')).toEqual(models);
     expect(filterModelsByType(models, 'image')).toEqual([imageModel, endpointImageModel]);
+  });
+
+  test('identifies pure image-only models while preserving chat and multimodal text+image models', () => {
+    const gptImage2 = model('gpt-image-2', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.IMAGE],
+    });
+    const multimodalTextImage = model('gemini-2.5-flash-image', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    });
+
+    expect(isImageOnlyModel(gptImage2)).toBe(true);
+    expect(isImageOnlyModel(imageModel)).toBe(true);
+    expect(isImageOnlyModel(endpointImageModel)).toBe(true);
+    expect(isImageOnlyModel(chatModel)).toBe(false);
+    expect(isImageOnlyModel(multimodalTextImage)).toBe(false);
   });
 });
 

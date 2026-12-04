@@ -110,8 +110,14 @@ describe('ModelPickerList', () => {
     const rows = renderer!.root
       .findAllByProps({ accessibilityLabel: 'Chat' })
       .filter((node) => typeof node.props.onPress === 'function');
-    expect(rows.some((row) => row.props.accessibilityState.selected)).toBe(true);
-    act(() => rows.find((row) => !row.props.accessibilityState.selected)!.props.onPress());
+    const selectedRow = rows.find((row) => row.props.accessibilityState.selected);
+    const unselectedRow = rows.find((row) => !row.props.accessibilityState.selected);
+    expect(selectedRow).toBeDefined();
+    expect(selectedRow?.props.className).toContain('rounded-2xl');
+    expect(selectedRow?.props.className).toContain('bg-secondary');
+    expect(selectedRow?.props.className).toContain('border-border-subtle');
+    expect(unselectedRow?.props.className).toContain('border-transparent');
+    act(() => unselectedRow!.props.onPress());
     expect(onPressRow).toHaveBeenCalledWith('a/chat');
   });
 

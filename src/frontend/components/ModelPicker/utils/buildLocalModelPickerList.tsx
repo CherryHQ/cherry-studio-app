@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
-import { getModelPickerBadges } from './modelPickerBadges';
+import { getModelPickerCapabilities } from './modelPickerBadges';
 import type { LocalModelPickerGroup } from './modelPickerCloudOffers';
 import type { ModelPickerModelItem } from './modelPickerData';
 import { buildModelPickerListItems } from './modelPickerListItems';
@@ -36,7 +36,7 @@ export function buildLocalModelPickerList(
           key: item.key,
           name: item.model.name,
           avatar: { model: item.model, provider: item.provider },
-          badges: showBadges ? getModelPickerBadges(item.model, item.isCloudFree) : undefined,
+          badges: showBadges ? getModelPickerCapabilities(item.model, item.isCloudFree) : undefined,
         };
         if ('offer' in item) {
           const { offer } = item;

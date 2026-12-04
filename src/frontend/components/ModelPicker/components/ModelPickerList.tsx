@@ -21,7 +21,7 @@ import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-nati
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 
-import { modelPickerBadgeLabelKeys } from '../utils/modelPickerBadges';
+import { modelPickerCapabilityFilterLabelKeys } from '../utils/modelPickerBadges';
 import {
   buildModelPickerFastScrollNavigation,
   MIN_MODEL_PICKER_FAST_SCROLL_MODEL_COUNT,
@@ -392,75 +392,82 @@ const ModelPickerRow = memo(function ModelPickerRow({
   const accessibilityLabel = [
     item.name,
     item.description,
-    ...(item.badges?.map((badge) => t(modelPickerBadgeLabelKeys[badge])) ?? []),
+    ...(item.badges?.map((badge) => t(modelPickerCapabilityFilterLabelKeys[badge])) ?? []),
     item.trailing?.label,
   ]
     .filter(Boolean)
     .join(', ');
+  const rowFrameStyle =
+    trailingInset === undefined ? undefined : { paddingRight: MODEL_PICKER_FAST_SCROLLER_WIDTH };
   return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole={multiple ? 'checkbox' : 'button'}
-      accessibilityState={
-        multiple
-          ? { checked: isSelected, disabled: isDisabled }
-          : { selected: isSelected, disabled: isDisabled }
-      }
-      className={cn(
-        'flex-row items-center gap-3 active:bg-secondary-active dark:active:bg-secondary-active/50',
-        density === 'compact' ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
-        contentInset === 'default' && 'px-5',
-        isSelected && 'bg-secondary',
-        isDisabled && 'opacity-40',
-      )}
-      disabled={isDisabled}
-      onPress={() => onPressRow(item.key)}
-      style={trailingInset === undefined ? undefined : { paddingRight: trailingInset }}
-    >
-      <View className={cn('h-6 justify-center', density === 'compact' ? 'w-6' : 'w-7')}>
-        {item.avatar ? (
-          <ModelAvatar
-            {...item.avatar}
-            artwork={density === 'compact' ? 'brand' : 'model'}
-            size={density === 'compact' ? 24 : 28}
-          />
-        ) : null}
-      </View>
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text
-          className={cn(
-            'text-foreground',
-            density === 'compact' ? 'text-sm' : 'text-base',
-            isSelected ? 'font-semibold' : 'font-medium',
-          )}
-          ellipsizeMode="middle"
-          numberOfLines={1}
-        >
-          {item.name}
-        </Text>
-        {item.description ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-            {item.description}
-          </Text>
-        ) : null}
-        {item.badges?.length ? (
-          <View className="flex-row items-center gap-1">
-            {item.badges.map((badge) => (
-              <ModelPickerBadge badge={badge} key={badge} variant="icon" />
-            ))}
-          </View>
-        ) : null}
-      </View>
-      {item.trailing ? (
-        item.trailing.content
-      ) : (
-        <View className="size-6 shrink-0 items-center justify-center">
-          {multiple || isSelected ? (
-            <SelectionIndicator className="size-5" recyclingKey={item.key} selected={isSelected} />
+    <View className={cn('py-0.5', contentInset === 'default' && 'px-2')} style={rowFrameStyle}>
+      <Pressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole={multiple ? 'checkbox' : 'button'}
+        accessibilityState={
+          multiple
+            ? { checked: isSelected, disabled: isDisabled }
+            : { selected: isSelected, disabled: isDisabled }
+        }
+        className={cn(
+          'flex-row items-center gap-3 border border-continuous active:bg-secondary-active dark:active:bg-secondary-active/50',
+          density === 'compact' ? 'min-h-11 rounded-xl py-2' : 'min-h-14 rounded-2xl py-2.5',
+          contentInset === 'default' ? 'px-3' : 'px-2.5',
+          isSelected ? 'border-border-subtle bg-secondary' : 'border-transparent',
+          isDisabled && 'opacity-40',
+        )}
+        disabled={isDisabled}
+        onPress={() => onPressRow(item.key)}
+      >
+        <View className={cn('h-6 justify-center', density === 'compact' ? 'w-6' : 'w-7')}>
+          {item.avatar ? (
+            <ModelAvatar
+              {...item.avatar}
+              artwork={density === 'compact' ? 'brand' : 'model'}
+              size={density === 'compact' ? 24 : 28}
+            />
           ) : null}
         </View>
-      )}
-    </Pressable>
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text
+            className={cn(
+              'text-foreground',
+              density === 'compact' ? 'text-sm' : 'text-base',
+              isSelected ? 'font-semibold' : 'font-medium',
+            )}
+            ellipsizeMode="middle"
+            numberOfLines={1}
+          >
+            {item.name}
+          </Text>
+          {item.description ? (
+            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+              {item.description}
+            </Text>
+          ) : null}
+          {item.badges?.length ? (
+            <View className="flex-row items-center gap-1.5">
+              {item.badges.map((badge) => (
+                <ModelPickerBadge badge={badge} key={badge} variant="icon" />
+              ))}
+            </View>
+          ) : null}
+        </View>
+        {item.trailing ? (
+          item.trailing.content
+        ) : (
+          <View className="size-6 shrink-0 items-center justify-center">
+            {multiple || isSelected ? (
+              <SelectionIndicator
+                className="size-5"
+                recyclingKey={item.key}
+                selected={isSelected}
+              />
+            ) : null}
+          </View>
+        )}
+      </Pressable>
+    </View>
   );
 });
 

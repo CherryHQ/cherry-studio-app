@@ -10,7 +10,12 @@ import {
   type CloudState,
 } from '@/shared/contracts/cloud';
 import { agentPolicy } from '@/shared/data/managedPolicy';
-import { createUniqueModelId } from '@/shared/data/types/model';
+import {
+  createUniqueModelId,
+  MODALITY,
+  MODEL_CAPABILITY,
+  type Model,
+} from '@/shared/data/types/model';
 import {
   DEFAULT_API_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
@@ -19,6 +24,7 @@ import {
 
 import type { ModelPickerGroup, ModelPickerModelItem } from '../../utils/modelPickerData';
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
+import { clearRecentModelIds } from '../../utils/recentModels';
 import { ModelPickerDrawer } from '../ModelPickerDrawer';
 
 let mockEnabledProviders = [{ id: CLOUD_PROVIDER_ID }];
@@ -226,6 +232,7 @@ describe('ModelPickerDrawer', () => {
   let renderer: ReactTestRenderer;
 
   beforeEach(() => {
+    clearRecentModelIds();
     mockCloudState = signedOutCloud;
     mockCloudPress.mockClear();
     mockGroups = [];
@@ -249,6 +256,7 @@ describe('ModelPickerDrawer', () => {
 
   afterEach(() => {
     act(() => renderer.unmount());
+    clearRecentModelIds();
   });
 
   test('shows the empty CherryAI group only while the provider is enabled', () => {
@@ -658,9 +666,194 @@ describe('ModelPickerDrawer', () => {
       false,
     );
   });
+
+  test('excludes pure image-only models in chat and default pickers while keeping them in painting and usage pickers', () => {
+    mockGroups = [
+      {
+        items: [
+          localModel('deepseek-v4-flash', 'DeepSeek V4 Flash'),
+          localModel('gpt-image-2', 'GPT-Image-2', {
+            capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
+            inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+            outputModalities: [MODALITY.IMAGE],
+          }),
+          localModel('gemini-flash-image', 'Gemini Flash Image', {
+            capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
+            inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+            outputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+          }),
+        ],
+        key: 'provider',
+        provider: localProvider,
+        title: 'Provider',
+      },
+    ];
+
+    const visibleModelNames = () =>
+      mockListProps?.listItems.filter((item) => item.type === 'model').map((item) => item.name);
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="all"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      );
+    });
+    expect(visibleModelNames()).toEqual(['DeepSeek V4 Flash', 'Gemini Flash Image']);
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="all"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="default"
+        />,
+      );
+    });
+    expect(visibleModelNames()).toEqual(['DeepSeek V4 Flash', 'Gemini Flash Image']);
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="image"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="default"
+        />,
+      );
+    });
+    expect(visibleModelNames()).toContain('GPT-Image-2');
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="all"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="usage"
+        />,
+      );
+    });
+    expect(visibleModelNames()).toEqual(['DeepSeek V4 Flash', 'GPT-Image-2', 'Gemini Flash Image']);
+  });
+
+  test('filters models by expanded capability filters (reasoning, functionCalling, webSearch)', () => {
+    mockGroups = [
+      {
+        items: [
+          localModel('r1', 'DeepSeek R1', { capabilities: [MODEL_CAPABILITY.REASONING] }),
+          localModel('sonnet', 'Claude Sonnet', { capabilities: [MODEL_CAPABILITY.FUNCTION_CALL] }),
+          localModel('sonar', 'Perplexity Sonar', { capabilities: [MODEL_CAPABILITY.WEB_SEARCH] }),
+        ],
+        key: 'provider',
+        provider: localProvider,
+        title: 'Provider',
+      },
+    ];
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      );
+    });
+
+    expect(mockFilterItems.map((item) => item.id)).toEqual([
+      'all',
+      'free',
+      'vision',
+      'reasoning',
+      'functionCalling',
+      'webSearch',
+    ]);
+
+    const visibleModelNames = () =>
+      mockListProps?.listItems.filter((item) => item.type === 'model').map((item) => item.name);
+
+    act(() => mockFilterItems.find((item) => item.id === 'reasoning')?.onPress());
+    expect(visibleModelNames()).toEqual(['DeepSeek R1']);
+
+    act(() => mockFilterItems.find((item) => item.id === 'functionCalling')?.onPress());
+    expect(visibleModelNames()).toEqual(['Claude Sonnet']);
+
+    act(() => mockFilterItems.find((item) => item.id === 'webSearch')?.onPress());
+    expect(visibleModelNames()).toEqual(['Perplexity Sonar']);
+  });
+
+  test('shows a Recent section at the top after selecting a model and hides it while filtering', () => {
+    const onSelect = jest.fn();
+    mockGroups = [
+      {
+        items: [localModel('deepseek', 'DeepSeek V4'), localModel('claude', 'Claude Sonnet')],
+        key: 'provider',
+        provider: localProvider,
+        title: 'Provider',
+      },
+    ];
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={onSelect}
+          open
+          selectedModelId="provider::deepseek"
+          variant="chat"
+        />,
+      );
+    });
+
+    // No Recent section before any selection has been recorded.
+    expect(
+      mockListProps?.listItems.some(
+        (item) => item.type === 'groupHeader' && item.title === 'modelPicker.recent',
+      ),
+    ).toBe(false);
+
+    // Select Claude while DeepSeek was active: both are placed into Recent for 1-tap switching.
+    act(() => mockListProps?.onPressRow('claude'));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'provider::claude' }));
+
+    expect(mockListProps?.listItems.slice(0, 3)).toMatchObject([
+      { type: 'groupHeader', title: 'modelPicker.recent', excludeFromFastScroll: true },
+      { type: 'model', key: 'provider::claude:recent', name: 'Claude Sonnet' },
+      { type: 'model', key: 'provider::deepseek:recent', name: 'DeepSeek V4' },
+    ]);
+
+    // Filtering hides the Recent section so search/filter results stay clean.
+    act(() => {
+      renderer.root
+        .findByProps({ testID: 'model-picker-search-input' })
+        .props.onChangeText('claude');
+    });
+    expect(
+      mockListProps?.listItems.some(
+        (item) => item.type === 'groupHeader' && item.title === 'modelPicker.recent',
+      ),
+    ).toBe(false);
+  });
 });
 
-function localModel(key: string, name = key): ModelPickerModelItem {
+function localModel(key: string, name = key, overrides: Partial<Model> = {}): ModelPickerModelItem {
   const id = createUniqueModelId(localProvider.id, key);
   return {
     key,
@@ -674,6 +867,7 @@ function localModel(key: string, name = key): ModelPickerModelItem {
       isEnabled: true,
       isHidden: false,
       supportsStreaming: true,
+      ...overrides,
     },
     provider: localProvider,
   };

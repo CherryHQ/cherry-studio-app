@@ -1,4 +1,7 @@
+import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
+import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
+import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { ActionMenu, Button, ContentState } from '@cherrystudio/ui/components';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,14 +24,19 @@ import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import { useModelPickerData } from '../hooks/useModelPickerData';
 import { buildLocalModelPickerList } from '../utils/buildLocalModelPickerList';
 import {
-  MODEL_PICKER_BADGES,
-  modelPickerBadgeLabelKeys,
-  matchesModelPickerBadges,
-  type ModelPickerBadge,
+  MODEL_PICKER_CAPABILITY_FILTERS,
+  modelPickerCapabilityFilterLabelKeys,
+  matchesModelPickerCapabilityFilters,
+  type ModelPickerCapabilityFilter,
 } from '../utils/modelPickerBadges';
 import { addCloudOffers, EMPTY_CHERRY_AI_GROUP } from '../utils/modelPickerCloudOffers';
 import type { ModelPickerModelItem } from '../utils/modelPickerData';
-import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+import { isImageOnlyModel, type ModelTypeFilter } from '../utils/modelTypeFilter';
+import {
+  buildRecentModelPickerGroup,
+  recordRecentModelSelection,
+  useRecentModelIds,
+} from '../utils/recentModels';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
 import { ModelPickerFilterIcon } from './ModelPickerFilterIcon';
@@ -89,7 +97,7 @@ export function ModelPickerDrawer({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [searchText, setSearchText] = useState('');
-  const [selectedBadge, setSelectedBadge] = useState<ModelPickerBadge | null>(null);
+  const [selectedBadge, setSelectedBadge] = useState<ModelPickerCapabilityFilter | null>(null);
   const deferredSearchText = useDeferredValue(searchText);
   // The sheet renders through a portal at the app root, outside the screen's PolicyScope.
   const { allowedModelIds } = useModelChoice();
@@ -207,27 +215,39 @@ function ModelPickerDrawerContent({
   onSearchFocus: () => void;
   onSearchTextChange: (value: string) => void;
   searchText: string;
-  selectedBadge: ModelPickerBadge | null;
-  setSelectedBadge: (badge: ModelPickerBadge | null) => void;
+  selectedBadge: ModelPickerCapabilityFilter | null;
+  setSelectedBadge: (badge: ModelPickerCapabilityFilter | null) => void;
 }) {
   const { t } = useTranslation();
+  const recentModelIds = useRecentModelIds();
   const { error, groups, hasLoadedCatalog, isLoading, providers, refresh } = useModelPickerData({
     cloudUse,
     modelType,
     providerId,
     searchText: deferredSearchText,
   });
+  const excludeImageOnlyModels = modelType === 'all' && variant !== 'usage';
+  const typeCompatibleGroups = useMemo(
+    () =>
+      excludeImageOnlyModels
+        ? groups.flatMap((group) => {
+            const items = group.items.filter((item) => !isImageOnlyModel(item.model));
+            return items.length > 0 ? [{ ...group, items }] : [];
+          })
+        : groups,
+    [excludeImageOnlyModels, groups],
+  );
   const filteredGroups = useMemo(
     () =>
       selectedBadge === null
-        ? groups
-        : groups.flatMap((group) => {
+        ? typeCompatibleGroups
+        : typeCompatibleGroups.flatMap((group) => {
             const items = group.items.filter((item) =>
-              matchesModelPickerBadges(item.model, [selectedBadge], item.isCloudFree),
+              matchesModelPickerCapabilityFilters(item.model, [selectedBadge], item.isCloudFree),
             );
             return items.length > 0 ? [{ ...group, items }] : [];
           }),
-    [groups, selectedBadge],
+    [selectedBadge, typeCompatibleGroups],
   );
   const visibleGroups = useMemo(
     () =>
@@ -273,9 +293,33 @@ function ModelPickerDrawerContent({
   const displayGroups = useMemo(
     () =>
       canOfferCherryAi
-        ? addCloudOffers(visibleGroups, offers, keywords, selectedBadge, amdName)
+        ? addCloudOffers(
+            visibleGroups,
+            offers,
+            keywords,
+            selectedBadge,
+            amdName,
+            excludeImageOnlyModels,
+          )
         : visibleGroups,
-    [amdName, canOfferCherryAi, keywords, offers, selectedBadge, visibleGroups],
+    [
+      amdName,
+      canOfferCherryAi,
+      excludeImageOnlyModels,
+      keywords,
+      offers,
+      selectedBadge,
+      visibleGroups,
+    ],
+  );
+  const handleSelectModel = useCallback(
+    (item: ModelPickerModelItem) => {
+      if (variant !== 'usage') {
+        recordRecentModelSelection(item.modelId, selectedModelId);
+      }
+      onSelect(item);
+    },
+    [onSelect, selectedModelId, variant],
   );
   useReturnedCloudModel({
     pathname: '/',
@@ -290,7 +334,7 @@ function ModelPickerDrawerContent({
       const offer = offers.get(id);
       if (offer && !offer.reason && !item && canOfferCherryAi) return undefined;
       return () => {
-        if (item && canOfferCherryAi && offer && !offer.reason) onSelect(item);
+        if (item && canOfferCherryAi && offer && !offer.reason) handleSelectModel(item);
         else if (canOfferCherryAi) pressCloudOffer(id);
       };
     },
@@ -331,26 +375,35 @@ function ModelPickerDrawerContent({
       signInAgain,
     ],
   );
+  const recentGroup = useMemo(
+    () =>
+      !hasConditions && variant !== 'usage'
+        ? buildRecentModelPickerGroup(displayGroups, recentModelIds, t('modelPicker.recent'))
+        : null,
+    [displayGroups, hasConditions, recentModelIds, t, variant],
+  );
+  const listGroups = useMemo(() => {
+    const providerGroups = showCherryAiEntry
+      ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups]
+      : displayGroups;
+    return recentGroup ? [recentGroup, ...providerGroups] : providerGroups;
+  }, [displayGroups, recentGroup, showCherryAiEntry]);
   const picker = useMemo(
     () =>
-      buildLocalModelPickerList(
-        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
-        {
-          onSelect,
-          onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
-          cloudHeader: cherryAiEntry,
-          showBadges,
-          t,
-        },
-      ),
+      buildLocalModelPickerList(listGroups, {
+        onSelect: handleSelectModel,
+        onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
+        cloudHeader: cherryAiEntry,
+        showBadges,
+        t,
+      }),
     [
       canOfferCherryAi,
       cherryAiEntry,
-      displayGroups,
-      onSelect,
+      handleSelectModel,
+      listGroups,
       pressCloudOffer,
       showBadges,
-      showCherryAiEntry,
       t,
     ],
   );
@@ -378,6 +431,12 @@ function ModelPickerDrawerContent({
   const filterIcon =
     selectedBadge === 'vision' ? (
       <EyeIcon className="text-tag-blue-foreground" />
+    ) : selectedBadge === 'reasoning' ? (
+      <BrainIcon className="text-tag-amber-foreground" />
+    ) : selectedBadge === 'functionCalling' ? (
+      <WrenchIcon className="text-foreground" />
+    ) : selectedBadge === 'webSearch' ? (
+      <GlobeIcon className="text-tag-blue-foreground" />
     ) : selectedBadge === 'free' ? (
       <ModelBadge badge="free" testIDPrefix="model-picker-filter-badge" />
     ) : (
@@ -396,10 +455,10 @@ function ModelPickerDrawerContent({
                 label: t('settings.provider.models.purpose.all'),
                 onPress: () => setSelectedBadge(null),
               },
-              ...MODEL_PICKER_BADGES.map((badge) => ({
+              ...MODEL_PICKER_CAPABILITY_FILTERS.map((badge) => ({
                 checked: selectedBadge === badge,
                 id: badge,
-                label: t(modelPickerBadgeLabelKeys[badge]),
+                label: t(modelPickerCapabilityFilterLabelKeys[badge]),
                 onPress: () => setSelectedBadge(badge),
               })),
             ]}
@@ -408,7 +467,9 @@ function ModelPickerDrawerContent({
               accessibilityLabel={t('common.filter')}
               accessibilityState={{ selected: hasActiveFilters }}
               accessibilityValue={
-                selectedBadge ? { text: t(modelPickerBadgeLabelKeys[selectedBadge]) } : undefined
+                selectedBadge
+                  ? { text: t(modelPickerCapabilityFilterLabelKeys[selectedBadge]) }
+                  : undefined
               }
               icon={filterIcon}
               testID="model-picker-filter"

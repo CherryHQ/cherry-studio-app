@@ -21,13 +21,21 @@ type ScrollHandlers = {
 
 let mockTapHandlers: TapHandlers;
 let mockHoldHandlers: { onFinalize?: () => void };
-let mockPreviewDragHandlers: { onStart?: () => void; onUpdate?: (event: { y: number }) => void };
+let mockPreviewDragHandlers: {
+  onStart?: () => void;
+  onUpdate?: (event: { y: number }) => void;
+  onEnd?: (event: object, success: boolean) => void;
+  onFinalize?: () => void;
+};
 let mockNativeScrollHandlers: { onFinalize?: (event: object, success: boolean) => void };
 let mockScrollHandlers: ScrollHandlers;
+const mockSelectionHaptic = jest.fn();
 
 jest.mock('@/frontend/components/Avatar', () => ({ ProviderAvatar: () => null }));
 jest.mock('../ModelPickerBackdrop', () => ({ ModelPickerBackdrop: () => null }));
-jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  haptics: { selection: () => mockSelectionHaptic() },
+}));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native-gesture-handler', () => {
   const chain = (handlers: object = {}) => {
@@ -125,6 +133,7 @@ describe('ModelPickerFastScroller interactions', () => {
 
   beforeEach(() => {
     mockWithTimingCalls = [];
+    mockSelectionHaptic.mockClear();
     onNavigate = jest.fn();
     act(() => {
       renderer = create(
@@ -186,34 +195,73 @@ describe('ModelPickerFastScroller interactions', () => {
     expect(onNavigate).toHaveBeenCalledWith(9);
   });
 
-  test('previews providers as a held finger moves over the scrolled rail', () => {
+  test('previews providers with haptic ticks across boundaries and navigates on drag release', () => {
     act(() => mockScrollHandlers.onScroll({ contentOffset: { y: 432 } }));
     beginTap();
     expect(preview()[0]!.findByProps({ children: 'Provider 10' })).toBeDefined();
+    expect(mockSelectionHaptic).not.toHaveBeenCalled();
 
     act(() => {
       mockPreviewDragHandlers.onStart?.();
       mockPreviewDragHandlers.onUpdate?.({ y: 80 });
     });
     expect(preview()[0]!.findByProps({ children: 'Provider 11' })).toBeDefined();
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
 
+    // Staying within the same provider should not re-fire haptics.
+    act(() => mockPreviewDragHandlers.onUpdate?.({ y: 84 }));
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
+
+    // Crossing back to Provider 10 ticks once more.
     act(() => mockPreviewDragHandlers.onUpdate?.({ y: 32 }));
     expect(preview()[0]!.findByProps({ children: 'Provider 10' })).toBeDefined();
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(2);
 
-    finishTap();
+    // Releasing navigates to the previewed provider even if hold finalizes before pan ends.
+    act(() => {
+      mockHoldHandlers.onFinalize?.();
+      mockPreviewDragHandlers.onEnd?.({}, true);
+      mockPreviewDragHandlers.onFinalize?.();
+    });
     expect(preview()).toHaveLength(0);
-    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith(9);
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(2);
   });
 
-  test('releasing a held drag within the same provider does not navigate', () => {
+  test('releasing a held drag within the same provider navigates with a selection haptic', () => {
     beginTap(60);
     act(() => {
       mockPreviewDragHandlers.onStart?.();
       mockPreviewDragHandlers.onUpdate?.({ y: 92 });
     });
     expect(preview()[0]!.findByProps({ children: 'Provider 2' })).toBeDefined();
+    expect(mockSelectionHaptic).not.toHaveBeenCalled();
 
-    finishTap();
+    act(() => {
+      mockHoldHandlers.onFinalize?.();
+      mockPreviewDragHandlers.onEnd?.({}, true);
+      mockPreviewDragHandlers.onFinalize?.();
+    });
+    expect(preview()).toHaveLength(0);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith(1);
+    expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
+  });
+
+  test('cancelling a held drag clears the preview without navigating', () => {
+    beginTap(32);
+    act(() => {
+      mockPreviewDragHandlers.onStart?.();
+      mockPreviewDragHandlers.onUpdate?.({ y: 80 });
+    });
+    expect(preview()[0]!.findByProps({ children: 'Provider 2' })).toBeDefined();
+
+    act(() => {
+      mockHoldHandlers.onFinalize?.();
+      mockPreviewDragHandlers.onEnd?.({}, false);
+      mockPreviewDragHandlers.onFinalize?.();
+    });
     expect(preview()).toHaveLength(0);
     expect(onNavigate).not.toHaveBeenCalled();
   });

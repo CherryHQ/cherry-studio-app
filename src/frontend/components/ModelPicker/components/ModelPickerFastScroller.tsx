@@ -1,5 +1,5 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { duration } from '@cherrystudio/ui/motion';
-import * as Haptics from 'expo-haptics';
 import {
   type RefObject,
   useCallback,
@@ -75,6 +75,8 @@ export function ModelPickerFastScroller({
   const isDragging = useSharedValue(false);
   const isMomentum = useSharedValue(false);
   const tapAnchorIndex = useSharedValue(-1);
+  const dragPreviewAnchorIndex = useSharedValue(-1);
+  const didDragCrossAnchor = useSharedValue(false);
   const previewAnchorIndex = useSharedValue(-1);
   const [measuredRailHeight, setMeasuredRailHeight] = useState(0);
   const [pressPreview, setPressPreview] = useState<{ index: number; centerY: number } | null>(null);
@@ -120,10 +122,21 @@ export function ModelPickerFastScroller({
 
   const previewStyle = useAnimatedStyle(() => ({ opacity: previewOpacity.get() }));
 
+  const triggerSelectionHaptic = useCallback(() => {
+    haptics.selection();
+  }, []);
   const navigate = useCallback(
     (index: number) => {
       if (anchors[index]) {
-        void Haptics.selectionAsync().catch(() => undefined);
+        haptics.selection();
+        onNavigate(index);
+      }
+    },
+    [anchors, onNavigate],
+  );
+  const navigateWithoutHaptic = useCallback(
+    (index: number) => {
+      if (anchors[index]) {
         onNavigate(index);
       }
     },
@@ -150,7 +163,7 @@ export function ModelPickerFastScroller({
     [isDragging],
   );
   const gesture = useMemo(() => {
-    const updatePreviewAt = (y: number) => {
+    const updatePreviewAt = (y: number, emitHaptic = false) => {
       'worklet';
       const offset = scrollOffset.get();
       const index = modelPickerFastScrollIndexAtPosition(
@@ -161,6 +174,10 @@ export function ModelPickerFastScroller({
       );
       if (index >= 0 && index !== previewAnchorIndex.get()) {
         previewAnchorIndex.set(index);
+        if (emitHaptic) {
+          didDragCrossAnchor.set(true);
+          scheduleOnRN(triggerSelectionHaptic);
+        }
         scheduleOnRN(setPressPreview, {
           index,
           centerY: RAIL_INSET + (index + 0.5) * NAVIGATION_ITEM_HEIGHT - offset,
@@ -198,7 +215,8 @@ export function ModelPickerFastScroller({
       });
 
     // Movement before the hold scrolls the rail. Once held, movement previews
-    // the provider under the finger while the rail stays still.
+    // the provider under the finger while the rail stays still, ticking haptics
+    // across provider boundaries and jumping to the previewed provider on release.
     const previewDrag = Gesture.Pan()
       .activateAfterLongPress(LONG_PRESS_DURATION_MS)
       .maxPointers(1)
@@ -212,12 +230,32 @@ export function ModelPickerFastScroller({
       .onStart(() => {
         'worklet';
         tapAnchorIndex.set(-1);
+        didDragCrossAnchor.set(false);
+        dragPreviewAnchorIndex.set(previewAnchorIndex.get());
       })
       .onUpdate(({ y }) => {
         'worklet';
         if (previewAnchorIndex.get() >= 0 && y >= 0 && y < measuredRailHeight) {
-          updatePreviewAt(y);
+          const index = updatePreviewAt(y, true);
+          if (index >= 0) {
+            dragPreviewAnchorIndex.set(index);
+          }
         }
+      })
+      .onEnd((_event, success) => {
+        'worklet';
+        const index = dragPreviewAnchorIndex.get();
+        const didCross = didDragCrossAnchor.get();
+        dragPreviewAnchorIndex.set(-1);
+        didDragCrossAnchor.set(false);
+        if (success && index >= 0) {
+          scheduleOnRN(didCross ? navigateWithoutHaptic : navigate, index);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        dragPreviewAnchorIndex.set(-1);
+        didDragCrossAnchor.set(false);
       });
 
     return Gesture.Simultaneous(hold, tap, previewDrag);
@@ -225,14 +263,18 @@ export function ModelPickerFastScroller({
     anchors.length,
     clearPreview,
     contentHeight,
+    didDragCrossAnchor,
+    dragPreviewAnchorIndex,
     isDragging,
     isMomentum,
     measuredRailHeight,
     navigate,
+    navigateWithoutHaptic,
     previewAnchorIndex,
     scrollGesture,
     scrollOffset,
     tapAnchorIndex,
+    triggerSelectionHaptic,
   ]);
   const handleScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -241,6 +283,8 @@ export function ModelPickerFastScroller({
     onBeginDrag: () => {
       isDragging.set(true);
       tapAnchorIndex.set(-1);
+      dragPreviewAnchorIndex.set(-1);
+      didDragCrossAnchor.set(false);
       clearPreview();
     },
     onEndDrag: () => {
