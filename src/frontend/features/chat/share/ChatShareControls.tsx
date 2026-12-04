@@ -4,10 +4,12 @@ import {
   Button,
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
-import { type PropsWithChildren, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -24,8 +26,13 @@ import {
   useIsChatShareSelecting,
 } from './chatShareSelection';
 
+const COMPOSER_VISIBLE_STYLE = { opacity: 1 } as const;
+const COMPOSER_HIDDEN_STYLE = { opacity: 0 } as const;
+
 /** Preserve the draft and dock measurement while selection owns the bottom controls. */
-export function ChatShareComposerGuard({ children }: PropsWithChildren) {
+export const ChatShareComposerGuard = memo(function ChatShareComposerGuard({
+  children,
+}: PropsWithChildren) {
   const isSelecting = useIsChatShareSelecting();
   return (
     <View
@@ -33,17 +40,18 @@ export function ChatShareComposerGuard({ children }: PropsWithChildren) {
       importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
       pointerEvents={isSelecting ? 'none' : 'box-none'}
       className="absolute inset-0"
-      style={{ opacity: isSelecting ? 0 : 1 }}
+      style={isSelecting ? COMPOSER_HIDDEN_STYLE : COMPOSER_VISIBLE_STYLE}
     >
       {children}
     </View>
   );
-}
+});
 
 export function ChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
   const background = useThemeColor('chat-background');
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
   const { isEditing, isSharing, isSelectingAll, allSelected } = useChatShareSelectionState();
   const { cancelSelection, confirmSelection, toggleAll } = useChatShareSelectionActions();
   const { onHeightChange } = useChatShareFooterHeight();
@@ -56,12 +64,11 @@ export function ChatShareSelectionControls() {
       onLayout={({ nativeEvent }) => onHeightChange(nativeEvent.layout.height)}
       style={{ paddingBottom: Math.max(bottom, 12) }}
     >
-      <View
+      <LinearGradient
+        colors={[clearBackground ?? 'transparent', background, background]}
+        locations={[0, 0.38, 1]}
         pointerEvents="none"
-        className="absolute inset-0"
-        style={{
-          experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${background} 38%)`,
-        }}
+        style={StyleSheet.absoluteFill}
       />
       <BackgroundPressExclusion>
         <View className="flex-row items-center gap-3">
@@ -182,7 +189,6 @@ function ActiveMessageSelection({
 }
 
 function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: boolean }>) {
-  const [background, selection] = useThemeColor(['chat-background', 'secondary']);
   const [isClipped, setIsClipped] = useState(false);
   const limit = 234;
   return (
@@ -190,23 +196,26 @@ function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: 
       <View onLayout={({ nativeEvent }) => setIsClipped(nativeEvent.layout.height > limit)}>
         {children}
       </View>
-      {isClipped ? (
-        <View
-          pointerEvents="none"
-          className="absolute right-0 bottom-0 left-0 h-14"
-          style={{
-            experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${background})`,
-          }}
-        >
-          {selected ? (
-            <View
-              className="absolute inset-0"
-              style={{
-                experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${selection})`,
-              }}
-            />
-          ) : null}
-        </View>
+      {isClipped ? <SelectionExcerptFade selected={selected} /> : null}
+    </View>
+  );
+}
+
+function SelectionExcerptFade({ selected }: { selected: boolean }) {
+  const [background, selection] = useThemeColor(['chat-background', 'secondary']);
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
+  const { backgroundColor: clearSelection } = useResolveClassNames('bg-secondary/0');
+  return (
+    <View pointerEvents="none" className="absolute right-0 bottom-0 left-0 h-14">
+      <LinearGradient
+        colors={[clearBackground ?? 'transparent', background]}
+        style={StyleSheet.absoluteFill}
+      />
+      {selected ? (
+        <LinearGradient
+          colors={[clearSelection ?? 'transparent', selection]}
+          style={StyleSheet.absoluteFill}
+        />
       ) : null}
     </View>
   );

@@ -30,20 +30,39 @@ export function localMessageTranslationPersistence(
 const CACHE_KEY = 'remote_agent.translations';
 const MAX_ENTRIES = 200;
 const MAX_CHARACTERS = 2_000_000;
+const EMPTY_ENTRIES: Record<string, MessageTranslations> = {};
 
 /** Recoverable phone-owned reading aids, never desktop transcript mutations. */
 export function remoteMessageTranslationPersistence(
   scope: string,
   cache: Pick<CacheService, 'getPersist' | 'setPersist'> = cacheService,
 ): MessageTranslationPersistence {
-  const key = (source: MessageTranslationSource) =>
-    sha256HexOfText(JSON.stringify([scope, source.messageId, source.revision, source.contentHash]));
+  const keys = new WeakMap<MessageTranslationSource, string>();
+  const key = (source: MessageTranslationSource) => {
+    let id = keys.get(source);
+    if (id === undefined) {
+      id = sha256HexOfText(
+        JSON.stringify([scope, source.messageId, source.revision, source.contentHash]),
+      );
+      keys.set(source, id);
+    }
+    return id;
+  };
   const entries = () => {
     const value = cache.getPersist(CACHE_KEY);
-    return value && typeof value === 'object' ? value : {};
+    return value && typeof value === 'object' ? value : EMPTY_ENTRIES;
   };
+  let lastEntries: Record<string, MessageTranslations> | undefined;
+  let hasEntries = false;
   return {
-    read: (source) => readMessageTranslations(entries()[key(source)]),
+    read(source) {
+      const saved = entries();
+      if (saved !== lastEntries) {
+        lastEntries = saved;
+        hasEntries = Object.keys(saved).length > 0;
+      }
+      return hasEntries ? readMessageTranslations(saved[key(source)]) : undefined;
+    },
     async save(source, language, content) {
       const id = key(source);
       const saved = readMessageTranslations(entries()[id]);

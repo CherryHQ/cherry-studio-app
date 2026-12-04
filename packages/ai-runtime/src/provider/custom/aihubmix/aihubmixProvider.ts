@@ -61,15 +61,14 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
 
   const chatUrl = gatewayEndpointUrl(chatBaseURL);
   const rootURL = (withoutTrailingSlash(baseURL) ?? baseURL).replace(/\/v1$/, '');
-  const geminiBaseURL =
-    options.endpointBaseURLs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT] ?? `${rootURL}/gemini/v1beta`;
+  const geminiBaseURL = options.endpointBaseURLs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT];
 
   const models = createGatewayModels({
     name: AIHUBMIX_PROVIDER_NAME,
     chatBaseURL,
     responsesBaseURL,
     anthropicBaseURL,
-    geminiBaseURL,
+    geminiBaseURL: geminiBaseURL ?? `${rootURL}/gemini/v1beta`,
     headers: authHeaders,
     resolveApiKey,
     fetch: customFetch,
@@ -105,6 +104,7 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
   provider.imageModel = (modelId: string) =>
     createAihubmixImageModel(modelId, {
       baseURL: chatBaseURL,
+      geminiBaseURL,
       resolveApiKey,
       headers: authHeaders,
       fetch: customFetch,

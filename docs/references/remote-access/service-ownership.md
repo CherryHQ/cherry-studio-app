@@ -17,7 +17,7 @@ flowchart TB
   subgraph Frontend[Mobile frontend]
     Local[Local ChatScreen]
     Share[Original chat-list selection: local and desktop]
-    UI[ChatWorkspace / ConversationApprovals: shared read model]
+    UI[ChatWorkspace / ConversationInteractionHost: shared read model]
     LocalRuntime[features/chat/runtime: client, local history, projection]
     Catalog[appShell/conversation: shared contract and catalog sources]
     RemoteAdapter[appShell/conversation/remote: sessions, windows, drafts]
@@ -71,7 +71,7 @@ MCP here means the mobile MCP capability; desktop tool execution belongs to the 
 | Remote adapter | Capabilities, freshness, bound actions, revisioned history windows and deferred resource reads | Wraps the credential-free remote module. Does not start another execution engine. |
 | `remote/useConversationHistory` and deferred `ResourceRead` values | Scoped Query keys, read cancellation, window lifetime and retirement eviction | Remote chat and its selected-ID sharing snapshot. Fixed history versions cannot silently mix; retired bindings cannot reuse old resources. |
 | `ChatWorkspace` / `ConversationPresenter` | History/live display reconciliation, stable message rows and presentation | Local and remote chat are connected. Presenter retains live rows through history installation; it does not persist or recover commands. |
-| `ConversationApprovals` / message action provider | UI for bound response/retry/fork/remove operations | Local and remote chat are connected. The adapter checks authoritative target/freshness again at invocation. |
+| `ConversationInteractionHost` / message action provider | UI for bound response/retry/fork/remove operations | Local and remote chat are connected. The adapter checks authoritative target/freshness again at invocation. |
 | `ChatProvider` / `ChatInput` | Local rich composer, pending first-send rows and navigation handoff | Transitional client extension remains for local admission/model/attachment behavior. They borrow the app-shell client. |
 | Chat sharing | Original-list circular selection, complete immutable transcript preparation and final-only document projection | Local and desktop chats share this path and open the common `/share` panel. Underlying local image bytes are not yet pinned. |
 | Remote chat/sidebar | Route, source selection and presentation; common catalogs, session/draft actions and operation views | The old Controller provider, queries, polling/resource loaders and gate are removed. |

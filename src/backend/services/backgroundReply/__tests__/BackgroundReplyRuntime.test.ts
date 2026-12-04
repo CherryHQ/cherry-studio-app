@@ -541,6 +541,62 @@ describe('BackgroundReplyRuntime', () => {
     await runtime._doStop();
   });
 
+  test.each([
+    ['input-streaming', 'file_read', 'using-tool'],
+    ['input-available', 'file_read', 'using-tool'],
+    ['running', 'file_read', 'using-tool'],
+    ['awaiting-approval', 'file_read', 'awaiting-approval'],
+    ['running', 'ask_user_question', 'awaiting-answer'],
+  ] as const)(
+    'defers reasoning but immediately publishes %s %s as %s',
+    async (state, capabilityId, phase) => {
+      const runtime = await createRuntime();
+      try {
+        const turn = runtime.startTurn({
+          agentId: 'agent-1',
+          agentName: 'Alpha',
+          sessionId: 'session-1',
+          sessionTitle: 'First session',
+        });
+        const { update } = mockSessions[0]!;
+        const reasoning = {
+          id: 'reasoning',
+          type: 'reasoning',
+          text: 'First thought',
+          state: 'streaming',
+        } as const;
+        turn.update({ parts: [reasoning] });
+        expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'thinking' }), {
+          keepAlive: false,
+          urgent: true,
+        });
+        update.mockClear();
+
+        const latestReasoning = { ...reasoning, text: 'More reasoning' };
+        turn.update({ parts: [latestReasoning] }, { deferPreview: true });
+        expect(update).not.toHaveBeenCalled();
+
+        const tool: AgentMessagePart = {
+          id: 'tool',
+          type: 'dynamic-tool',
+          toolCallId: 'call',
+          toolName: capabilityId,
+          toolRef: { source: 'builtin', capabilityId },
+          title: capabilityId,
+          state,
+        };
+        turn.update({ parts: [latestReasoning, tool] }, { deferPreview: true });
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ phase }), {
+          keepAlive: false,
+          urgent: true,
+        });
+      } finally {
+        await runtime._doStop();
+      }
+    },
+  );
+
   test('coalesces high-frequency reply preview updates and publishes the latest text', async () => {
     const runtime = await createRuntime();
     const turn = runtime.startTurn({
@@ -851,6 +907,40 @@ describe('BackgroundReplyRuntime', () => {
     turn.retire();
     expect(dismissAttention).toHaveBeenCalled();
     await runtime._doStop();
+  });
+
+  test('defers background action subscription until a turn starts', async () => {
+    const unsubscribe = jest.fn();
+    const subscribeActions = jest.fn(() => unsubscribe);
+    const runtime = new BackgroundReplyRuntime(
+      { dismissTask: mockDismissTask, startSession: mockStartSession },
+      {
+        assistantPresenter: undefined as never,
+        subscribeActions,
+        translate: (key) => key,
+      },
+      { acquire },
+    );
+
+    await runtime._doInit();
+    expect(subscribeActions).not.toHaveBeenCalled();
+
+    const cancel = runtime.prepareSession('session-lazy-actions');
+    expect(subscribeActions).toHaveBeenCalledTimes(1);
+
+    const turn = runtime.startTurn({
+      agentId: 'agent-1',
+      agentName: 'Alpha',
+      sessionId: 'session-lazy-actions',
+      sessionTitle: 'Lazy actions',
+    });
+    cancel();
+    expect(subscribeActions).toHaveBeenCalledTimes(1);
+
+    turn.finish('completed');
+    await flushOperations();
+    await runtime._doStop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   async function createRuntime(

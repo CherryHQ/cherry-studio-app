@@ -1,5 +1,5 @@
 import { BottomSheet, type BottomSheetSize, SearchField } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
 
@@ -8,7 +8,7 @@ const sizes = ['medium', 'full'] as const;
 export function ModelPickerSheet({
   open,
   title,
-  onClose,
+  onClose: requestClose,
   onReset,
   headerAction,
   footer,
@@ -20,21 +20,42 @@ export function ModelPickerSheet({
   onReset(): void;
   headerAction?: ReactNode;
   footer?: ReactNode;
-  children(actions: { expand(): void; close(): void }): ReactNode;
+  children(actions: { expand(): void; close(): void; closeForNavigation(): void }): ReactNode;
 }) {
   const [mounted, setMounted] = useState(open);
   const [size, setSize] = useState<BottomSheetSize>('medium');
+  const [previousOpen, setPreviousOpen] = useState(open);
+  const [pendingReset, setPendingReset] = useState(false);
+  const [reopenResetCount, setReopenResetCount] = useState(0);
   if (open && !mounted) setMounted(true);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
+    if (open) {
+      if (pendingReset) {
+        setPendingReset(false);
+        setSize('medium');
+        setReopenResetCount((count) => count + 1);
+      }
+    } else if (mounted) {
+      setPendingReset(true);
+    }
+  }
+  useLayoutEffect(() => {
+    if (reopenResetCount > 0) onReset();
+  }, [onReset, reopenResetCount]);
   const expand = useCallback(() => setSize('full'), []);
   const reset = useCallback(() => {
     setSize('medium');
     onReset();
   }, [onReset]);
-  const close = useCallback(() => {
+  const handleImmediateClose = useCallback(() => {
+    // Interactive dismissal has already settled; navigation closes unmount before pushing a route.
+    setPendingReset(false);
+    Keyboard.dismiss();
     reset();
     setMounted(false);
-    onClose();
-  }, [reset, onClose]);
+    requestClose();
+  }, [requestClose, reset]);
   if (!mounted) return null;
   return (
     <BottomSheet
@@ -42,10 +63,13 @@ export function ModelPickerSheet({
       bodyInset="none"
       footer={footer}
       headerAction={headerAction}
-      onClose={close}
+      onClose={handleImmediateClose}
       onClosed={() => {
-        reset();
-        if (!open) setMounted(false);
+        if (!open) {
+          setPendingReset(false);
+          reset();
+          setMounted(false);
+        }
       }}
       onSizeChange={setSize}
       open={open}
@@ -55,7 +79,7 @@ export function ModelPickerSheet({
       testID="model-picker"
       title={title}
     >
-      {children({ expand, close })}
+      {children({ expand, close: requestClose, closeForNavigation: handleImmediateClose })}
     </BottomSheet>
   );
 }

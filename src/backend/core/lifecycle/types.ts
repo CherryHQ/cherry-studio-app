@@ -132,6 +132,24 @@ export type ServiceMetadata = {
 
 export type ServiceConstructor<T = unknown> = new (...args: never[]) => T;
 
+/**
+ * Deferred service registration so `PostReady` modules stay unevaluated during
+ * `Phase.Gate` startup until first resolution or `Phase.PostReady` starts.
+ */
+export type LazyServiceRegistration<T = unknown> = {
+  readonly name: string;
+  readonly phase: Phase;
+  readonly load: () => ServiceConstructor<T>;
+};
+
+export type ServiceRegistration<T = unknown> = ServiceConstructor<T> | LazyServiceRegistration<T>;
+
+export function isLazyServiceRegistration<T = unknown>(
+  target: ServiceRegistration<T>,
+): target is LazyServiceRegistration<T> {
+  return typeof target === 'object' && target !== null && typeof target.load === 'function';
+}
+
 /** A service is addressed by its registered name or by its constructor. */
 export type ServiceToken<T = unknown> = string | ServiceConstructor<T>;
 

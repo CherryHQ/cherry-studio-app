@@ -25,11 +25,13 @@ export function UnifiedAgentPicker({
   currentAgentSource,
   open,
   onClose,
+  onClosed,
 }: {
   currentAgentId?: string;
   currentAgentSource: 'local' | 'team';
   open: boolean;
   onClose(): void;
+  onClosed?(): void;
 }) {
   return (
     <ConversationSourceBoundary source={{ kind: 'local' }} fallback={() => null}>
@@ -39,6 +41,7 @@ export function UnifiedAgentPicker({
           currentAgentSource={currentAgentSource}
           open={open}
           onClose={onClose}
+          onClosed={onClosed}
         />
       </TeamCatalogOverlayProvider>
     </ConversationSourceBoundary>
@@ -50,13 +53,15 @@ function UnifiedAgentPickerContent({
   currentAgentSource,
   open,
   onClose,
+  onClosed,
 }: {
   currentAgentId?: string;
   currentAgentSource: 'local' | 'team';
   open: boolean;
   onClose(): void;
+  onClosed?(): void;
 }) {
-  const localCatalog = useConversationAgents();
+  const localCatalog = useConversationAgents(open);
   const teamOverlay = useOptionalTeamCatalogOverlay();
   const chatSource = useOptionalChatSource();
   const router = useRouter();
@@ -96,6 +101,7 @@ function UnifiedAgentPickerContent({
       searchable={items.length > 5 || Boolean(teamOverlay?.agents.length)}
       open={open}
       onClose={onClose}
+      onClosed={onClosed}
       onEdit={(agentId) => router.push({ params: { agentId }, pathname: '/agents/[agentId]/edit' })}
       onCreate={() => router.push({ params: { startChat: 'true' }, pathname: '/agents/new' })}
       onSelect={(agentId, agent) => {

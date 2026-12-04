@@ -1,20 +1,21 @@
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
-import { BottomSheet, Button } from '@cherrystudio/ui/components';
-import { BlurTargetView, BlurView } from 'expo-blur';
+import { BottomSheet, Button, ProgressiveBlur } from '@cherrystudio/ui/components';
+import { BlurTargetView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import { useUniwind } from 'uniwind';
+import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 const MIN_PREVIEW_BOTTOM_INSET = 96;
-const BLUR_BANDS = [
+const SHARE_SHEET_IOS_BLUR_BANDS = [
   { ratio: 1, intensity: 1 },
   { ratio: 0.72, intensity: 3 },
   { ratio: 0.46, intensity: 6 },
   { ratio: 0.22, intensity: 9 },
-];
+] as const;
 
 export function ShareSheet({
   children,
@@ -40,6 +41,9 @@ export function ShareSheet({
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const surface = useThemeColor(theme === 'dark' ? 'popover' : 'background');
+  const { backgroundColor: clearSurface } = useResolveClassNames(
+    theme === 'dark' ? 'bg-popover/0' : 'bg-background/0',
+  );
   const blurTarget = useRef<ViewInstance>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
   const bottomInset = formatControls ? Math.max(MIN_PREVIEW_BOTTOM_INSET, controlsHeight + 24) : 0;
@@ -77,7 +81,10 @@ export function ShareSheet({
     >
       <View className="min-h-0 flex-1">
         <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
-          {children(bottomInset)}
+          <View className="min-h-0 flex-1 bg-background dark:bg-popover">
+            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            {children(bottomInset)}
+          </View>
         </BlurTargetView>
         {formatControls ? (
           <>
@@ -85,34 +92,15 @@ export function ShareSheet({
               pointerEvents="none"
               style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: bottomInset }}
             >
-              {BLUR_BANDS.map(({ ratio, intensity }) => (
-                <BlurView
-                  key={ratio}
-                  blurTarget={blurTarget}
-                  blurMethod="dimezisBlurViewSdk31Plus"
-                  intensity={intensity}
-                  tint={
-                    theme === 'dark'
-                      ? 'systemUltraThinMaterialDark'
-                      : 'systemUltraThinMaterialLight'
-                  }
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: bottomInset * ratio,
-                  }}
-                />
-              ))}
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  {
-                    opacity: 0.35,
-                    experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${surface} 72%)`,
-                  },
-                ]}
+              <ProgressiveBlur
+                blurTarget={blurTarget}
+                edge="bottom"
+                iosBands={SHARE_SHEET_IOS_BLUR_BANDS}
+              />
+              <LinearGradient
+                colors={[clearSurface ?? 'transparent', surface, surface]}
+                locations={[0, 0.72, 1]}
+                style={[StyleSheet.absoluteFill, { opacity: 0.35 }]}
               />
             </View>
             <View

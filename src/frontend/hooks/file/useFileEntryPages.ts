@@ -57,6 +57,7 @@ export function useFileEntryPages({
       pages.map((page) =>
         queryOptions({
           enabled,
+          meta: { fileEntryIds: page.items.map((entry) => entry.id) },
           // Page membership changes after deletion. Keep surviving files visible
           // while the new page resolves, using their existing per-file previews.
           placeholderData: () => {
@@ -126,7 +127,8 @@ export function useFileEntryPages({
     return (item: ResolvedFileEntry, libraryFile: LibraryFile | undefined) => {
       const previous = cache.get(item);
       if (previous && previous.libraryFile === libraryFile) return previous;
-      const resolved = { ...item, libraryFile };
+      // The URI cache can outlive metadata changes that share the same timestamp.
+      const resolved = { ...item, entry: libraryFile?.entry ?? item.entry, libraryFile };
       cache.set(item, resolved);
       return resolved;
     };

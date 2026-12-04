@@ -1,7 +1,7 @@
 {
   "name": "cherry-studio-app",
   "main": "index.ts",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "engines": {
     "node": "24.x"
   },
@@ -130,11 +130,11 @@
     "@cherrystudio/mcp-app-webview": "workspace:*",
     "@cherrystudio/mermaid-webview": "workspace:*",
     "@cherrystudio/provider-registry": "0.9.0",
-    "@cherrystudio/remote-protocol": "0.10.0",
-    "@cherrystudio/remote-transport": "0.2.8",
+    "@cherrystudio/remote-protocol": "0.12.0",
+    "@cherrystudio/remote-transport": "0.2.9",
     "@cherrystudio/ui": "workspace:*",
     "@cherrystudio/universal": "workspace:*",
-    "@cherrystudio/web-search": "0.9.0",
+    "@cherrystudio/web-search": "0.9.1",
     "@e965/xlsx": "0.20.3",
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",

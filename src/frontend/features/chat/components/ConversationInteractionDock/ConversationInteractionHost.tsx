@@ -1,0 +1,645 @@
+import { ContentState, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import {
+  type ComponentProps,
+  memo,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
+
+import {
+  type ConversationInteraction,
+  type ConversationInteractionResponse,
+  type ConversationSnapshot,
+  type ResourceValue,
+  useConversationResourceValue,
+} from '@/frontend/appShell/conversation';
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
+import { useQuery } from '@/frontend/data';
+import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
+import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+
+import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
+import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type {
+  QuestionFormAnswer,
+  QuestionFormQuestion,
+  UserQuestionFormProps,
+} from '../UserQuestionSheet/useUserQuestionForm';
+import { isQuestionInteractionForm } from './dockPresentation';
+import { CollapsedInteractionBar, DockCardSurface, DockHeader } from './InteractionDockPrimitives';
+import { LocalApprovalDock } from './LocalApprovalDock';
+import { LocalQuestionDock } from './LocalQuestionDock';
+import { RemoteInteractionDock } from './RemoteInteractionDock';
+
+type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'>;
+
+type ConversationInteractionHostProps = {
+  children: ReactNode;
+  composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  isSheet?: boolean;
+  sessionId?: string;
+  snapshot: ConversationInteractionSnapshot;
+};
+
+type RemoteFormRequest = {
+  form: InteractionForm;
+  key: string;
+  onRespond(response: FormSubmission): Promise<'applied' | 'pending' | 'rejected'>;
+};
+
+type LocalQuestionRequest = UserQuestionFormProps & { key: string };
+
+type QuestionAdapter = {
+  allowSkip: boolean;
+  questions: readonly QuestionFormQuestion[];
+  response(answers: QuestionFormAnswer[]): ConversationInteractionResponse;
+};
+
+function desktopQuestion(question: InteractionQuestion): QuestionFormQuestion {
+  return {
+    id: question.question,
+    header: question.header,
+    question: question.question,
+    selection: question.multiple ? 'multiple' : 'single',
+    options: question.options.map((option) => ({
+      id: option.label,
+      label: option.label,
+      description: option.description,
+    })),
+  };
+}
+
+function adaptQuestionValue(value: ResourceValue): QuestionAdapter | undefined {
+  if (value.kind === 'user-question') {
+    return {
+      allowSkip: true,
+      questions: value.question.questions,
+      response: (answers) => ({ kind: 'user-answer', answer: { answers } }),
+    };
+  }
+  if (value.kind === 'question') {
+    return {
+      allowSkip: false,
+      questions: value.questions.map(desktopQuestion),
+      response: (answers) => ({
+        kind: 'answer',
+        answers: Object.fromEntries(
+          answers.map((answer) => [
+            answer.questionId,
+            [...answer.selectedOptionIds, ...(answer.text ? [answer.text] : [])].join(', '),
+          ]),
+        ),
+      }),
+    };
+  }
+  return undefined;
+}
+
+function interactionKeyOf(interaction: ConversationInteraction | undefined): string | undefined {
+  if (!interaction) return undefined;
+  return `${interaction.execution ?? ''}:${interaction.id}:${
+    interaction.input.kind === 'deferred' ? interaction.input.key : ''
+  }`;
+}
+
+type DockOverlayState = {
+  collapsedTitle?: string;
+  expanded: boolean;
+  onExpand?: () => void;
+};
+
+const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
+const VISIBLE_SLOT_STYLE = { opacity: 1 } as const;
+const HIDDEN_SLOT_STYLE = { opacity: 0 } as const;
+
+/**
+ * Replaces blocking full-screen modal sheets with a floating bottom dock card layered over
+ * ComposerDock. Keeps ComposerDock mounted and syncs expanded dock height to transcript clearance.
+ */
+export const ConversationInteractionHost = memo(function ConversationInteractionHost({
+  children,
+  composerDockProps,
+  isSheet = false,
+  sessionId,
+  snapshot,
+}: ConversationInteractionHostProps) {
+  const retired = snapshot.freshness.state === 'retired';
+  const hasPending = Boolean(
+    sessionId && !retired && snapshot.interactions.some((item) => item.state === 'pending'),
+  );
+  const [activatedSessionId, setActivatedSessionId] = useState<string | undefined>(
+    hasPending ? sessionId : undefined,
+  );
+  if (hasPending && activatedSessionId !== sessionId) setActivatedSessionId(sessionId);
+
+  const isActive = Boolean(sessionId && activatedSessionId === sessionId);
+  const [overlay, setOverlay] = useState<DockOverlayState>(INACTIVE_OVERLAY);
+  const activeOverlay = isActive ? overlay : INACTIVE_OVERLAY;
+  const showExpandedDock = activeOverlay.expanded;
+  const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
+
+  useHideFloatingDock(!isSheet && showExpandedDock);
+
+  const expansion = useComposerExpansion();
+  const composerHeightRef = useRef(0);
+  const expandedDockHeightRef = useRef(0);
+  const { onHeightChange: onComposerHeightChange } = composerDockProps;
+
+  const handleComposerHeightChange = useCallback(
+    (height: number) => {
+      composerHeightRef.current = Math.ceil(height);
+      if (showExpandedDock) {
+        if (expandedDockHeightRef.current > 0) {
+          expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        }
+        return;
+      }
+      onComposerHeightChange?.(height);
+    },
+    [expansion, onComposerHeightChange, showExpandedDock],
+  );
+
+  const handleExpandedDockHeightChange = useCallback(
+    (height: number) => {
+      expandedDockHeightRef.current = Math.ceil(height);
+      if (!showExpandedDock) return;
+      expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+      onComposerHeightChange?.(height);
+    },
+    [expansion, onComposerHeightChange, showExpandedDock],
+  );
+
+  useLayoutEffect(() => {
+    if (showExpandedDock) {
+      if (expansion?.state.isExpanded) expansion.actions.collapse();
+      if (expandedDockHeightRef.current > 0) {
+        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        onComposerHeightChange?.(expandedDockHeightRef.current);
+      }
+      return;
+    }
+    expandedDockHeightRef.current = 0;
+    if (composerHeightRef.current > 0) {
+      expansion?.meta.compactDockHeight.set(composerHeightRef.current);
+      onComposerHeightChange?.(composerHeightRef.current);
+    }
+  }, [expansion, onComposerHeightChange, showExpandedDock]);
+
+  const handleOverlayChange = useCallback((next: DockOverlayState) => {
+    setOverlay((current) =>
+      current.expanded === next.expanded &&
+      current.collapsedTitle === next.collapsedTitle &&
+      current.onExpand === next.onExpand
+        ? current
+        : next,
+    );
+  }, []);
+
+  return (
+    <>
+      <View
+        accessibilityElementsHidden={showExpandedDock}
+        className="absolute inset-0"
+        importantForAccessibility={showExpandedDock ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={showExpandedDock ? 'none' : 'box-none'}
+        style={showExpandedDock ? HIDDEN_SLOT_STYLE : VISIBLE_SLOT_STYLE}
+        testID="interaction-dock-composer-slot"
+      >
+        <ComposerDock
+          {...composerDockProps}
+          backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+          onHeightChange={handleComposerHeightChange}
+        >
+          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
+            {showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
+              <CollapsedInteractionBar
+                onExpand={activeOverlay.onExpand}
+                title={activeOverlay.collapsedTitle}
+              />
+            ) : null}
+            {children}
+          </View>
+        </ComposerDock>
+      </View>
+      {isActive ? (
+        <ActiveConversationInteractionOverlay
+          key={sessionId}
+          isSheet={isSheet}
+          onHeightChange={handleExpandedDockHeightChange}
+          onOverlayChange={handleOverlayChange}
+          snapshot={snapshot}
+        />
+      ) : null}
+    </>
+  );
+});
+
+function ActiveConversationInteractionOverlay({
+  isSheet,
+  onHeightChange,
+  onOverlayChange,
+  snapshot,
+}: {
+  isSheet: boolean;
+  onHeightChange: (height: number) => void;
+  onOverlayChange: (state: DockOverlayState) => void;
+  snapshot: ConversationInteractionSnapshot;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const retired = snapshot.freshness.state === 'retired';
+  const isCurrentFresh = snapshot.freshness.state === 'current';
+
+  const firstPending = retired
+    ? undefined
+    : snapshot.interactions.find((item) => item.state === 'pending');
+  const leadingQuestion = retired
+    ? undefined
+    : snapshot.interactions.find((item) => item.state === 'pending' && item.kind === 'question');
+
+  const approvalInteraction = firstPending?.kind === 'question' ? undefined : firstPending;
+  const questionInteraction =
+    leadingQuestion && (!leadingQuestion.hasForm || leadingQuestion === firstPending)
+      ? leadingQuestion
+      : undefined;
+
+  const approvalInput = useConversationResourceValue(approvalInteraction?.input, retired);
+  const questionInput = useConversationResourceValue(questionInteraction?.input, retired);
+
+  const healthDataSharing = approvalInteraction?.healthDataSharing;
+  const recipient = useQuery('/providers/:id', {
+    enabled: Boolean(healthDataSharing?.providerId) && !retired,
+    params: { id: healthDataSharing?.providerId ?? '' },
+  });
+
+  const isApprovalForm = Boolean(
+    approvalInteraction &&
+    (approvalInteraction.hasForm || approvalInput.data?.kind === 'interaction-form'),
+  );
+  const isQuestionForm = Boolean(
+    questionInteraction &&
+    questionInteraction === firstPending &&
+    (questionInteraction.hasForm || questionInput.data?.kind === 'interaction-form'),
+  );
+
+  // Resolve the active desktop declarative form (approval priority, then question).
+  const activeFormInteraction = isApprovalForm
+    ? approvalInteraction
+    : isQuestionForm
+      ? questionInteraction
+      : undefined;
+  const activeFormInput = isApprovalForm
+    ? approvalInput
+    : isQuestionForm
+      ? questionInput
+      : undefined;
+  const activeFormOpen = isCurrentFresh && Boolean(activeFormInteraction);
+
+  const activeFormKey = interactionKeyOf(activeFormInteraction) ?? activeFormInteraction?.id;
+  const nextRemoteRequest: RemoteFormRequest | undefined =
+    activeFormInteraction && activeFormKey && activeFormInput?.data?.kind === 'interaction-form'
+      ? {
+          form: activeFormInput.data.form,
+          key: activeFormKey,
+          onRespond: async (response) => {
+            if (!activeFormOpen || activeFormInteraction.respond?.availability.state !== 'enabled')
+              return 'rejected';
+            const result = await activeFormInteraction.respond.execute(response);
+            return result.state === 'applied' || result.state === 'pending'
+              ? result.state
+              : 'rejected';
+          },
+        }
+      : undefined;
+
+  const [lastRemoteRequest, setLastRemoteRequest] = useState<RemoteFormRequest | undefined>(
+    nextRemoteRequest,
+  );
+  if (
+    nextRemoteRequest &&
+    (nextRemoteRequest.key !== lastRemoteRequest?.key ||
+      nextRemoteRequest.form !== lastRemoteRequest.form)
+  ) {
+    setLastRemoteRequest(nextRemoteRequest);
+  }
+  const shownRemoteRequest = retired ? undefined : (nextRemoteRequest ?? lastRemoteRequest);
+
+  // Resolve active local / legacy question while preserving drafts behind priority approvals or offline recovery.
+  const localQuestionOpen =
+    isCurrentFresh &&
+    Boolean(questionInteraction) &&
+    firstPending === questionInteraction &&
+    !isQuestionForm;
+  const canRespondLocalQuestion =
+    localQuestionOpen && questionInteraction?.respond?.availability.state === 'enabled';
+  const localQuestionAdapter =
+    !isQuestionForm && questionInteraction && questionInput.data
+      ? adaptQuestionValue(questionInput.data)
+      : undefined;
+
+  const nextQuestionRequest: LocalQuestionRequest | undefined =
+    questionInteraction && localQuestionAdapter
+      ? {
+          allowSkip: localQuestionAdapter.allowSkip,
+          disabled: !canRespondLocalQuestion,
+          key: interactionKeyOf(questionInteraction) ?? questionInteraction.id,
+          onRespond: async (answers) => {
+            if (!canRespondLocalQuestion) throw new Error('Question is no longer available');
+            const result = await questionInteraction.respond!.execute(
+              localQuestionAdapter.response(answers),
+            );
+            if (result.state === 'rejected' || result.state === 'interrupted') {
+              throw new Error('Question response failed');
+            }
+            return result.state === 'applied' ? 'applied' : 'pending';
+          },
+          questions: localQuestionAdapter.questions,
+        }
+      : undefined;
+
+  const [lastQuestionRequest, setLastQuestionRequest] = useState<LocalQuestionRequest | undefined>(
+    nextQuestionRequest,
+  );
+  if (nextQuestionRequest && nextQuestionRequest.key !== lastQuestionRequest?.key) {
+    setLastQuestionRequest(nextQuestionRequest);
+  }
+  const shownQuestionRequest = retired ? undefined : (nextQuestionRequest ?? lastQuestionRequest);
+
+  const [remoteDismissedKey, setRemoteDismissedKey] = useState<string | undefined>();
+  const shownRemoteKey = shownRemoteRequest?.key;
+  const isRemoteDismissed = Boolean(shownRemoteKey && remoteDismissedKey === shownRemoteKey);
+  const handleRemoteDismissedChange = useCallback(
+    (next: boolean) => {
+      setRemoteDismissedKey((current) =>
+        next ? shownRemoteKey : current === shownRemoteKey ? undefined : current,
+      );
+    },
+    [shownRemoteKey],
+  );
+
+  const pendingKeys = new Set(
+    retired
+      ? []
+      : snapshot.interactions
+          .filter((item) => item.state === 'pending')
+          .map((item) => interactionKeyOf(item) ?? item.id),
+  );
+  if (lastRemoteRequest && !pendingKeys.has(lastRemoteRequest.key)) {
+    setLastRemoteRequest(undefined);
+  }
+  if (lastQuestionRequest && !pendingKeys.has(lastQuestionRequest.key)) {
+    setLastQuestionRequest(undefined);
+  }
+  if (remoteDismissedKey && !pendingKeys.has(remoteDismissedKey)) {
+    setRemoteDismissedKey(undefined);
+  }
+
+  const activeHeadKey = firstPending
+    ? (interactionKeyOf(firstPending) ?? firstPending.id)
+    : undefined;
+  const [collapseState, setCollapseState] = useState<{ collapsed: boolean; key?: string }>({
+    collapsed: false,
+    key: activeHeadKey,
+  });
+  const collapsed = collapseState.key === activeHeadKey ? collapseState.collapsed : false;
+  const setCollapsed = (next: boolean) => setCollapseState({ collapsed: next, key: activeHeadKey });
+
+  const showLocalApproval = Boolean(approvalInteraction && !isApprovalForm && isCurrentFresh);
+  const canRespondApproval =
+    showLocalApproval &&
+    approvalInteraction?.respond?.availability.state === 'enabled' &&
+    approvalInput.isSuccess;
+  const canApproveLocal = !healthDataSharing || Boolean(recipient.data);
+
+  const handleLocalApprovalRespond = async ({ approvalId, approved }: ToolApprovalRespondInput) => {
+    if (!canRespondApproval || approvalInteraction?.id !== approvalId) return;
+    const result = await approvalInteraction.respond!.execute({
+      kind: approved ? 'approve' : 'deny',
+    });
+    if (result.state === 'rejected' || result.state === 'interrupted') {
+      toast.show({ label: t('chat.tool.approval.failed'), variant: 'danger' });
+    }
+  };
+
+  const showRemoteFallback = Boolean(
+    isCurrentFresh &&
+    activeFormInteraction &&
+    activeFormInput &&
+    !shownRemoteRequest &&
+    (activeFormInput.isPending || activeFormInput.isError),
+  );
+  const showQuestionFallback = Boolean(
+    isCurrentFresh &&
+    questionInteraction &&
+    firstPending === questionInteraction &&
+    !isQuestionForm &&
+    !localQuestionAdapter &&
+    (questionInput.isPending || questionInput.isError),
+  );
+
+  const hasVisibleInteraction = Boolean(
+    (shownRemoteRequest &&
+      activeFormOpen &&
+      shownRemoteRequest === nextRemoteRequest &&
+      !isRemoteDismissed) ||
+    showLocalApproval ||
+    (shownQuestionRequest && localQuestionOpen && shownQuestionRequest === nextQuestionRequest) ||
+    showRemoteFallback ||
+    showQuestionFallback,
+  );
+  const showExpandedDock = hasVisibleInteraction && !collapsed;
+
+  useComposerKeyboardInterruption(showExpandedDock);
+
+  const fallbackInteraction = showRemoteFallback ? activeFormInteraction : questionInteraction;
+  const fallbackInput = showRemoteFallback ? activeFormInput : questionInput;
+  const showFallbackLoadingOrError =
+    (showRemoteFallback || showQuestionFallback) &&
+    fallbackInteraction &&
+    fallbackInput &&
+    (fallbackInput.isPending || fallbackInput.isError);
+
+  const remoteForm =
+    shownRemoteRequest &&
+    activeFormOpen &&
+    shownRemoteRequest === nextRemoteRequest &&
+    !isRemoteDismissed
+      ? shownRemoteRequest.form
+      : undefined;
+  const remoteSelectField =
+    remoteForm &&
+    isQuestionInteractionForm(remoteForm) &&
+    remoteForm.fields?.length === 1 &&
+    remoteForm.fields[0].kind === 'select'
+      ? remoteForm.fields[0]
+      : undefined;
+  const localApprovalTitleKey = approvalInteraction
+    ? getBuiltInToolTitleKey(approvalInteraction.toolName ?? '')
+    : undefined;
+  const localApprovalTitle = approvalInteraction
+    ? localApprovalTitleKey
+      ? t(localApprovalTitleKey)
+      : approvalInteraction.title
+    : undefined;
+  const localQuestionTitle =
+    shownQuestionRequest && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
+      ? shownQuestionRequest.questions[0]?.question
+      : undefined;
+  const collapsedTitle = remoteForm
+    ? (remoteSelectField?.label ?? remoteForm.title)
+    : showLocalApproval
+      ? localApprovalTitle
+      : localQuestionTitle
+        ? localQuestionTitle
+        : showFallbackLoadingOrError
+          ? fallbackInteraction.title
+          : undefined;
+
+  const healthConsentText =
+    showLocalApproval && healthDataSharing && recipient.data
+      ? t('health.sharingConsent', { provider: recipient.data.name })
+      : undefined;
+
+  const healthStatusChildren =
+    showLocalApproval && healthDataSharing && !recipient.data ? (
+      recipient.isPending && healthDataSharing.providerId ? (
+        <ContentState.Loading title={t('remoteAgent.loading')} />
+      ) : (
+        <ContentState.Error
+          primaryAction={
+            healthDataSharing.providerId
+              ? { children: t('common.retry'), onPress: () => void recipient.refetch() }
+              : undefined
+          }
+          title={t('health.recipientUnavailable')}
+        />
+      )
+    ) : undefined;
+
+  const activeDockNode = (
+    <>
+      {shownRemoteRequest ? (
+        <RemoteInteractionDock
+          key={shownRemoteRequest.key}
+          avoidKeyboard={!isSheet}
+          collapsed={collapsed}
+          disabled={
+            !activeFormOpen ||
+            shownRemoteRequest !== nextRemoteRequest ||
+            activeFormInteraction?.respond?.availability.state !== 'enabled'
+          }
+          form={shownRemoteRequest.form}
+          onCollapse={() => setCollapsed(true)}
+          onDismissedChange={handleRemoteDismissedChange}
+          onHeightChange={onHeightChange}
+          onRespond={shownRemoteRequest.onRespond}
+          open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
+        />
+      ) : null}
+      {showLocalApproval && approvalInteraction ? (
+        <LocalApprovalDock
+          approval={{
+            approvalId: approvalInteraction.id,
+            displayName: approvalInteraction.title,
+            input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
+            toolName: approvalInteraction.toolName,
+          }}
+          avoidKeyboard={!isSheet}
+          canApprove={canApproveLocal}
+          canRespond={canRespondApproval}
+          collapsed={collapsed}
+          consentText={healthConsentText}
+          isError={approvalInput.isError}
+          isLoading={approvalInput.isPending}
+          isOpen={showLocalApproval}
+          onCollapse={() => setCollapsed(true)}
+          onHeightChange={onHeightChange}
+          onRespond={handleLocalApprovalRespond}
+          onRetry={approvalInput.refetch}
+          pendingCount={
+            snapshot.interactions.filter(
+              (item) => item.state === 'pending' && item.kind === 'decision',
+            ).length
+          }
+        >
+          {healthStatusChildren}
+        </LocalApprovalDock>
+      ) : null}
+      {shownQuestionRequest ? (
+        <LocalQuestionDock
+          key={shownQuestionRequest.key}
+          allowSkip={shownQuestionRequest.allowSkip}
+          avoidKeyboard={!isSheet}
+          collapsed={collapsed}
+          disabled={!canRespondLocalQuestion || shownQuestionRequest !== nextQuestionRequest}
+          onCollapse={() => setCollapsed(true)}
+          onHeightChange={onHeightChange}
+          onRespond={shownQuestionRequest.onRespond}
+          open={
+            !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
+          }
+          questions={shownQuestionRequest.questions}
+        />
+      ) : null}
+      {showFallbackLoadingOrError && !collapsed ? (
+        <DockCardSurface
+          avoidKeyboard={!isSheet}
+          header={<DockHeader collapsible={false} title={fallbackInteraction.title} />}
+          onHeightChange={onHeightChange}
+          testID="interaction-dock-loading"
+        >
+          <View className="px-5 pb-2">
+            {fallbackInput.isPending ? (
+              <ContentState.Loading title={t('remoteAgent.loading')} />
+            ) : (
+              <ContentState.Error
+                primaryAction={
+                  fallbackInput.isError
+                    ? { children: t('common.retry'), onPress: fallbackInput.refetch }
+                    : undefined
+                }
+                title={t('remoteAgent.interactionUnavailable')}
+              />
+            )}
+          </View>
+        </DockCardSurface>
+      ) : null}
+    </>
+  );
+
+  const showCollapsedBanner = hasVisibleInteraction && collapsed && Boolean(collapsedTitle);
+  const activeHeadKeyRef = useRef(activeHeadKey);
+  const handleExpand = useCallback(() => {
+    setCollapseState({ collapsed: false, key: activeHeadKeyRef.current });
+  }, [setCollapseState]);
+
+  useLayoutEffect(() => {
+    activeHeadKeyRef.current = activeHeadKey;
+    onOverlayChange({
+      collapsedTitle: showCollapsedBanner ? collapsedTitle : undefined,
+      expanded: showExpandedDock,
+      onExpand: handleExpand,
+    });
+  }, [
+    activeHeadKey,
+    collapsedTitle,
+    handleExpand,
+    onOverlayChange,
+    showCollapsedBanner,
+    showExpandedDock,
+  ]);
+
+  useLayoutEffect(() => () => onOverlayChange(INACTIVE_OVERLAY), [onOverlayChange]);
+
+  return (
+    <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
+      {activeDockNode}
+    </View>
+  );
+}

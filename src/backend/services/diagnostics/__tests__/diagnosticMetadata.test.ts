@@ -1,6 +1,7 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
@@ -25,6 +26,45 @@ const trace: TraceSpanRecord = {
   endedAt: 200,
   durationMs: 100,
 };
+
+test('preserves signed provider codes through trace sanitization and export', () => {
+  // Synthetic trace attributes with provider and runtime codes.
+  const attributes = {
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+    'error.code': '-10003',
+    'error.source.code': '-10003',
+  };
+  const sanitized = sanitizeTraceAttributes(attributes);
+  expect(sanitized).toEqual({
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: sanitized })?.attributes).toEqual(
+    sanitized,
+  );
+  const privateCode = { 'error.provider.code': '-private' };
+  expect(sanitizeTraceAttributes(privateCode)).toEqual({});
+  expect(projectDiagnosticTrace({ ...trace, attributes: privateCode })?.attributes).toEqual({});
+});
+
+test('admits signed provider codes in projected diagnostic log summaries', () => {
+  // Synthetic provider failure as captured by the logger.
+  const error = {
+    origin: 'provider',
+    code: 'provider_error',
+    context: { statusCode: 503, responseBody: '{"error":{"err_code":-10003}}' },
+  };
+  const raw = {
+    ...createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, []),
+    error,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(DiagnosticLogsSchema.element.shape.facts.parse(projected?.facts)).toMatchObject({
+    'error.provider.code': '-10003',
+    'error.code': 'provider_error',
+  });
+});
 
 test('exports captured context without attributing legacy records to the submitting account', () => {
   installDiagnosticContextReader(() => ({ accountSubjectId: 'submitter', jsVersion: '0.6.0' }));

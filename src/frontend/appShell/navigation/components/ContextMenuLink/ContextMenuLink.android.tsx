@@ -10,10 +10,10 @@ type AccessibilityChildProps = {
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 };
 
-export function ContextMenuLink({ children, href, items, replace }: ContextMenuLinkProps) {
+export function ContextMenuLink({ children, href, items, onPress, replace }: ContextMenuLinkProps) {
   return (
     <ContextMenu items={items}>
-      <Link asChild href={href} replace={replace}>
+      <Link asChild href={href} onPress={onPress} replace={replace}>
         {withContextMenuAccessibility(children, items)}
       </Link>
     </ContextMenu>

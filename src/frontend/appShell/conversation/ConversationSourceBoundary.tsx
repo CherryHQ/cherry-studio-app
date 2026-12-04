@@ -25,10 +25,11 @@ export function ConversationSourceBoundary({
   const sources = useConversationSources();
   const key = JSON.stringify(ref);
   const [resolved, setResolved] = useState<{
+    owner: typeof sources;
     key: string;
     source?: ConversationSource;
     failed?: boolean;
-  }>();
+  }>(() => ({ owner: sources, key, source: sources.peek?.(ref) }));
   useEffect(() => {
     const lifetime = new AbortController();
     let release: (() => void) | undefined;
@@ -39,7 +40,15 @@ export function ConversationSourceBoundary({
       opening = true;
       unsubscribe?.();
       release?.();
-      setResolved({ key });
+      const source = sources.peek?.(ref);
+      setResolved((current) =>
+        current.owner === sources &&
+        current.key === key &&
+        current.source === source &&
+        !current.failed
+          ? current
+          : { owner: sources, key, source },
+      );
       void sources
         .open(ref, lifetime.signal)
         .then((retained) => {
@@ -52,10 +61,14 @@ export function ConversationSourceBoundary({
             const { availability } = retained.source.state.getSnapshot();
             if (availability.state === 'disabled' && availability.reason === 'retired') open();
           });
-          setResolved({ key, source: retained.source });
+          setResolved((current) =>
+            current.owner === sources && current.key === key && current.source === retained.source
+              ? current
+              : { owner: sources, key, source: retained.source },
+          );
         })
         .catch(() => {
-          if (!lifetime.signal.aborted) setResolved({ key, failed: true });
+          if (!lifetime.signal.aborted) setResolved({ owner: sources, key, failed: true });
         })
         .finally(() => {
           opening = false;
@@ -70,7 +83,10 @@ export function ConversationSourceBoundary({
     // Equivalent source addresses retain the same observation owner.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources, key]);
-  const current = resolved?.key === key ? resolved : undefined;
+  const current =
+    resolved.owner === sources && resolved.key === key
+      ? resolved
+      : { source: sources.peek?.(ref), failed: false };
   return (
     <SourceContext value={current?.source ?? null}>
       {current?.source ? children : fallback(current?.failed ? 'error' : 'loading')}

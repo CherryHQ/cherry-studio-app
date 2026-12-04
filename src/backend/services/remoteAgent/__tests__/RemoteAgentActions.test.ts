@@ -652,6 +652,55 @@ it('restores the exact answer payload and target after process restart', async (
   expect(restored.get()[0].status).toBe('applied');
 });
 
+it('validates form values before admission and journals the exact retried submit', async () => {
+  const { port, storage } = journal();
+  const target = {
+    sessionId: 's',
+    interactionId: 'approval',
+    expectedRevision: '2',
+    expectedExecutionId: 'execution',
+    inputDigest: 'a'.repeat(64),
+  };
+  const request = jest.fn().mockRejectedValue(new RemoteAgentError('CONNECTION_LOST', true));
+  const original = new RemoteAgentActions('binding', port, request, () => {});
+  expect(() =>
+    original.respond(target, {
+      kind: 'submit',
+      actionId: 'confirm',
+      values: { invalid: { selected: ['a'], extra: true } as never },
+    }),
+  ).toThrow();
+  expect(storage.write).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+
+  const response = {
+    kind: 'submit' as const,
+    actionId: 'confirm',
+    values: {
+      reason: 'Reviewed',
+      count: 2,
+      note: { selected: ['a'], text: 'Keep' },
+      enabled: false,
+    },
+  };
+  const action = await original.respond(target, response);
+  const method = 'agent.interactions.respond';
+  const command = { ...target, commandId: action.id, response };
+  expect(request).toHaveBeenCalledWith(method, command);
+  original.stop();
+
+  const retry = jest
+    .fn()
+    .mockRejectedValueOnce(new RemoteAgentError('NOT_FOUND'))
+    .mockResolvedValueOnce(receipt(action.id, 'applied', { method }));
+  const restored = new RemoteAgentActions('binding', port, retry, () => {});
+  await restored.recover();
+  expect(retry.mock.calls).toEqual([
+    ['agent.commands.get', { commandId: action.id }],
+    [method, command],
+  ]);
+});
+
 it('retains the workspace, model and create command identity through a lost create response', async () => {
   const { port } = journal();
   const request = jest.fn().mockRejectedValue(new RemoteAgentError('CONNECTION_LOST', true));

@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatSourceProvider, useChatSource } from '../ChatSourceProvider';
+import { ChatSourceProvider, useChatSource, useLocalChat } from '../ChatSourceProvider';
 
 let mockPathname = '/';
 let mockParams: Record<string, string | undefined> = {};
@@ -14,12 +14,15 @@ const mockSetParams = jest.fn((params: Record<string, string | undefined>) => {
 const mockSetLocalViewMode = jest.fn(async (mode: 'sessions' | 'agents') => {
   mockLocalViewMode = mode;
 });
+const mockRouter = { replace: mockReplace, setParams: mockSetParams };
+const localTargets: ReturnType<typeof useLocalChat>[] = [];
+const sourceRenders = jest.fn();
 let snapshot: ReturnType<typeof useChatSource>;
 
 jest.mock('expo-router', () => ({
   useGlobalSearchParams: () => mockParams,
   usePathname: () => mockPathname,
-  useRouter: () => ({ replace: mockReplace, setParams: mockSetParams }),
+  useRouter: () => mockRouter,
 }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockLocalViewMode, mockSetLocalViewMode] as const,
@@ -28,13 +31,19 @@ jest.mock('@/frontend/hooks/useDesktopConnections', () => ({
   useDesktopConnections: () => ({ connections: mockConnections }),
 }));
 
-function Probe() {
+const Probe = memo(function Probe() {
+  sourceRenders();
   const current = useChatSource();
   useEffect(() => {
     snapshot = current;
   }, [current]);
   return null;
-}
+});
+
+const LocalChatProbe = memo(function LocalChatProbe() {
+  localTargets.push(useLocalChat());
+  return null;
+});
 
 function navigate(pathname: string, params: Record<string, string>) {
   mockPathname = pathname;
@@ -50,6 +59,10 @@ describe('ChatSourceProvider', () => {
     mockParams = {};
     mockLocalViewMode = 'sessions';
     mockConnections = [];
+    localTargets.length = 0;
+    sourceRenders.mockClear();
+    mockReplace.mockClear();
+    mockSetParams.mockClear();
   });
 
   afterEach(() => act(() => renderer.unmount()));
@@ -59,6 +72,7 @@ describe('ChatSourceProvider', () => {
       renderer = create(
         <ChatSourceProvider>
           <Probe />
+          <LocalChatProbe />
         </ChatSourceProvider>,
       );
     });
@@ -69,6 +83,7 @@ describe('ChatSourceProvider', () => {
       renderer.update(
         <ChatSourceProvider>
           <Probe />
+          <LocalChatProbe />
         </ChatSourceProvider>,
       ),
     );
@@ -79,17 +94,43 @@ describe('ChatSourceProvider', () => {
     render();
     expect(snapshot).toMatchObject({
       isChatFocused: true,
-      localChat: { kind: 'session', sessionId: 's1' },
       source: 'local',
     });
+
+    expect(localTargets.at(-1)).toEqual({ kind: 'session', sessionId: 's1' });
 
     // Plugins carries the same parameter names; they must not replace the chat identity.
     navigate('/plugins', { sessionId: 'other' });
     rerender();
     expect(snapshot).toMatchObject({
       isChatFocused: false,
-      localChat: { kind: 'session', sessionId: 's1' },
       source: 'local',
+    });
+    expect(localTargets.at(-1)).toEqual({ kind: 'session', sessionId: 's1' });
+  });
+
+  test('updates only local chat consumers when switching local sessions', () => {
+    navigate('/', { sessionId: 's1' });
+    render();
+    const initial = snapshot;
+
+    navigate('/', { sessionId: 's2' });
+    rerender();
+
+    expect(sourceRenders).toHaveBeenCalledTimes(1);
+    expect(snapshot).toBe(initial);
+    expect(localTargets).toEqual([
+      { kind: 'session', sessionId: 's1' },
+      { kind: 'session', sessionId: 's2' },
+    ]);
+
+    act(() => initial.selectDevice('pc'));
+    navigate('/remote', { connectionId: 'pc' });
+    rerender();
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/',
+      params: expect.objectContaining({ sessionId: 's2' }),
     });
   });
 
@@ -101,7 +142,7 @@ describe('ChatSourceProvider', () => {
 
     expect(snapshot.source).toBe('remote');
     expect(snapshot.remoteTarget).toMatchObject({ connectionId: 'pc', sessionId: 'r1' });
-    expect(snapshot.localChat).toBeUndefined();
+    expect(localTargets.at(-1)).toBeUndefined();
   });
 
   test('keeps a team source while settings fill the content region', () => {
@@ -116,7 +157,7 @@ describe('ChatSourceProvider', () => {
       agentId: 'a1',
       sessionId: 't1',
     });
-    expect(snapshot.localChat).toBeUndefined();
+    expect(localTargets.at(-1)).toBeUndefined();
   });
 
   test('clears the prior session when opening an agent draft on the team route', () => {

@@ -25,6 +25,14 @@ import {
 } from './ChatQuoteContext';
 import { createQuoteMentionLabel, readQuoteMentions } from './quoteMentions';
 
+function ChatQuoteStateProvider({
+  children,
+  store,
+}: PropsWithChildren<{ store: ReturnType<typeof createComposerValue<QuoteState>> }>) {
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return <State value={state}>{children}</State>;
+}
+
 /** Quotes text selected in an answer into this composer session's next message. */
 export function ChatQuoteProvider({
   children,
@@ -47,8 +55,8 @@ export function ChatQuoteProvider({
   const [quoteState] = useState(
     () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
   );
-  const state = useSyncExternalStore(quoteState.subscribe, quoteState.get, quoteState.get);
   const update = quoteState.set;
+  const getFields = useCallback(() => quoteState.get().fields, [quoteState]);
   const [preview, setPreview] = useState<{
     anchor: InfoPopoverAnchor;
     text: string;
@@ -129,8 +137,8 @@ export function ChatQuoteProvider({
     [quoteState, t],
   );
   const actions = useMemo(
-    () => ({ clearQuote, restoreQuote, capture, openQuote, previewQuote }),
-    [clearQuote, restoreQuote, capture, openQuote, previewQuote],
+    () => ({ clearQuote, getFields, restoreQuote, capture, openQuote, previewQuote }),
+    [clearQuote, getFields, restoreQuote, capture, openQuote, previewQuote],
   );
   const selectionAction = useMemo(
     () =>
@@ -139,7 +147,7 @@ export function ChatQuoteProvider({
   );
   return (
     <Actions value={actions}>
-      <State value={state}>
+      <ChatQuoteStateProvider store={quoteState}>
         <Highlight value={highlight}>
           <MessageSelectionActionProvider action={selectionAction}>
             {children}
@@ -152,7 +160,7 @@ export function ChatQuoteProvider({
             />
           </MessageSelectionActionProvider>
         </Highlight>
-      </State>
+      </ChatQuoteStateProvider>
     </Actions>
   );
 }

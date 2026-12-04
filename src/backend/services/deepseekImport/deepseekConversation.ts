@@ -12,19 +12,6 @@ export function deepseekFileKey(conversationId: string, file: DeepseekFile): str
   return JSON.stringify([conversationId, file.id, file.export_path]);
 }
 
-function findTurnId(
-  messageId: number,
-  turns: ReadonlyMap<number, string>,
-  parents: ReadonlyMap<number, number | null>,
-): string | undefined {
-  // Repaired parent links always point to lower IDs, so following them terminates.
-  for (let id: number | null = messageId; id !== null; id = parents.get(id) ?? null) {
-    const turnId = turns.get(id);
-    if (turnId !== undefined) return turnId;
-  }
-  return undefined;
-}
-
 /**
  * Keep all branches of the repaired tree; remap conversation-local numeric IDs into Cherry-owned
  * identities. A missing time falls back to the index, then to the surrounding messages, then `now`.
@@ -55,12 +42,16 @@ export function convertDeepseekConversation(
   const createdAt = conversation.inserted_at ?? input.insertedAt ?? earliest ?? input.now;
   const lastActivityAt = Math.max(createdAt, latest ?? createdAt);
   const ids = new Map(ordered.map((message) => [message.id, createId()]));
-  const parents = new Map(ordered.map((message) => [message.id, message.parent_id]));
   const turns = new Map(
     ordered.filter((message) => message.role === 'USER').map((message) => [message.id, createId()]),
   );
+  const nearestUsers = new Map<number, number>();
   let missingAttachments = 0;
-  const rows: InsertAgentSessionMessageRow[] = [];
+  const rows: (InsertAgentSessionMessageRow & {
+    id: string;
+    createdAt: number;
+    parts: AgentMessagePart[];
+  })[] = [];
   for (const message of ordered) {
     const parts: AgentMessagePart[] = [];
     const isUser = message.role === 'USER';
@@ -142,19 +133,28 @@ export function convertDeepseekConversation(
       }
     }
     const messageId = ids.get(message.id)!;
+    const nearestUserId = isUser
+      ? message.id
+      : message.parent_id === null
+        ? undefined
+        : nearestUsers.get(message.parent_id);
+    if (nearestUserId !== undefined) nearestUsers.set(message.id, nearestUserId);
     rows.push({
       id: messageId,
       sessionId,
       parentId: message.parent_id === null ? null : (ids.get(message.parent_id) ?? null),
       siblingsGroupId: 0,
-      turnId: findTurnId(message.id, turns, parents) ?? messageId,
+      pos: rows.length + 1,
+      replyId: !isUser && nearestUserId !== undefined ? ids.get(nearestUserId)! : null,
+      turnId: nearestUserId === undefined ? messageId : turns.get(nearestUserId)!,
       role: isUser ? 'user' : 'assistant',
       status: excludedReply
         ? 'error'
         : !isUser && message.status === 'INCOMPLETE'
           ? 'interrupted'
           : 'success',
-      data: { parts },
+      data: {},
+      parts,
       modelId: null,
       searchableText: toSearchableText(parts),
       // Imported creation times are historical facts, not new local mutation versions.
@@ -169,6 +169,7 @@ export function convertDeepseekConversation(
     isNameManuallyEdited: true,
     activeNodeId: selectedId === undefined ? null : (ids.get(selectedId) ?? null),
     lastActivityAt,
+    lastPos: rows.length,
     createdAt,
     updatedAt: input.updatedAt ?? lastActivityAt,
   };

@@ -34,7 +34,7 @@ const mockAlertShow = jest.fn();
 // Stable like the real providers, so handler identity reflects only the surface's own inputs.
 const mockToast = { show: mockToastShow };
 const mockAlert = { show: mockAlertShow };
-const mockTranslate = (key: string) => key;
+const mockTranslate = jest.fn((key: string) => key);
 const mockLoggerDebug = jest.fn();
 const mockLoggerError = jest.fn();
 const mockLoggerWarn = jest.fn();
@@ -101,6 +101,22 @@ describe('ComposerSurface', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('updates Composer.value without rendering the surface for every non-empty draft edit', async () => {
+    const onSend = jest.fn(async () => {});
+    render(<ComposerSurface onSend={onSend} onStop={jest.fn()} streaming={false} />, 'First');
+    const { onChangeText, onSend: send } = mockComposerProps!;
+    mockTranslate.mockClear();
+
+    act(() => onChangeText('Latest'));
+    expect(mockComposerProps?.value).toBe('Latest');
+    expect(mockComposerProps?.onSend).toBe(send);
+    expect(mockTranslate).not.toHaveBeenCalled();
+    await act(async () => send());
+    expect(onSend).toHaveBeenCalledWith({ attachments: [], text: 'Latest' });
+    expect(mockComposerProps?.value).toBe('');
+    expect(mockComposerProps?.canSend).toBe(false);
   });
 
   it('hands the draft back before field edits, including clearing or unchanged text', () => {

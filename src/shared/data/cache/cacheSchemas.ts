@@ -70,6 +70,11 @@ export const DefaultUseCache: UseCacheSchema = {
   'internal.memory_probe.${instanceId}': '',
 };
 
+/** Entry limits for disposable frontend memory cache state. */
+export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
+  'chat.scroll_anchor.': 100,
+} as const;
+
 /**
  * Backend memory cache schema. Unlike {@link UseCacheSchema}, misses remain
  * observable as `undefined`; entries are not initialized from defaults.

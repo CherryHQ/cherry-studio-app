@@ -9,7 +9,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, type Ref, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type LayoutChangeEvent,
@@ -58,6 +58,9 @@ type Answers = Readonly<{
   siblings: NonNullable<MessageListItem['branch']>['siblings'];
 }>;
 
+const EMPTY_SIBLINGS: Answers['siblings'] = [];
+const snapshotModels = new WeakMap<AnswerModel['model'], AnswerModel>();
+
 /**
  * One question's answers in order, named by model. A removed model still names an answer from
  * that answer's own snapshot, once it has been read.
@@ -68,25 +71,36 @@ export function useAnswerGroup(
 ): Answers {
   const { t } = useTranslation();
   const { getModelItem } = useModelPickerData({ modelType: 'all' });
-  const siblings = message.branch?.siblings ?? [];
-  const models = siblings.map((sibling): AnswerModel | undefined => {
-    const item = getModelItem(sibling.modelId);
-    if (item) return item;
-    const own = (sibling.id === message.id ? message : answers?.get(sibling.id))?.model;
-    return own ? { model: own } : undefined;
-  });
-  const bare = siblings.map(
-    (_, index) => models[index]?.model.name ?? t('chat.branch.unknownModel'),
+  const { id, model } = message;
+  const siblings = message.branch?.siblings ?? EMPTY_SIBLINGS;
+  const catalogModels = useMemo(
+    () => siblings.map((sibling) => getModelItem(sibling.modelId)),
+    [getModelItem, siblings],
   );
-  const names = bare.map((name, index) =>
-    bare.filter((other) => other === name).length > 1
-      ? t('chat.branch.repeatedModel', {
-          index: bare.filter((other, before) => other === name && before <= index).length,
-          model: name,
-        })
-      : name,
-  );
-  return { models, names, siblings };
+  return useMemo(() => {
+    const models = siblings.map((sibling, index) => {
+      const item = catalogModels[index];
+      if (item) return item;
+      const own = sibling.id === id ? model : answers?.get(sibling.id)?.model;
+      if (!own) return undefined;
+      let snapshot = snapshotModels.get(own);
+      if (!snapshot) {
+        snapshot = { model: own };
+        snapshotModels.set(own, snapshot);
+      }
+      return snapshot;
+    });
+    const bare = models.map((item) => item?.model.name ?? t('chat.branch.unknownModel'));
+    const names = bare.map((name, index) =>
+      bare.filter((other) => other === name).length > 1
+        ? t('chat.branch.repeatedModel', {
+            index: bare.filter((other, before) => other === name && before <= index).length,
+            model: name,
+          })
+        : name,
+    );
+    return { models, names, siblings };
+  }, [answers, catalogModels, id, model, siblings, t]);
 }
 
 /**
@@ -132,34 +146,59 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
   const interval = cardWidth + CARD_GAP;
   // The first card starts at the content edge, the last ends there, and the rest are centred.
   const maxOffset = Math.max(0, siblings.length * interval - CARD_GAP - width);
-  const offsets = siblings.map((_, index) =>
-    Math.min(maxOffset, Math.max(0, index * interval - (CARD_PEEK + CARD_GAP) / 2)),
+  const offsets = useMemo(
+    () =>
+      Array.from({ length: siblings.length }, (_, index) =>
+        Math.min(maxOffset, Math.max(0, index * interval - (CARD_PEEK + CARD_GAP) / 2)),
+      ),
+    [interval, maxOffset, siblings.length],
   );
 
-  const place = (index: number, animated: boolean) =>
-    scrollRef.current?.scrollTo({ animated: animated && !reduceMotion, x: offsets[index] ?? 0 });
-  const show = (index: number): Promise<boolean> => {
+  const place = useCallback(
+    (index: number) =>
+      scrollRef.current?.scrollTo({ animated: !reduceMotion, x: offsets[index] ?? 0 }),
+    [offsets, reduceMotion],
+  );
+  const show = useCallback(
+    (targetId: string, index: number): Promise<boolean> => {
+      if (!selectBranch) return Promise.resolve(false);
+      if (selection.current?.id === targetId) return selection.current.result;
+      if (targetId === message.id && !selection.current) return Promise.resolve(true);
+      const from = message.id;
+      placement.current = { id: targetId, offset: offsets[index] ?? 0 };
+      setChoice({ from, to: targetId });
+      const result: Promise<boolean> = selectBranch({ messageId: from, targetId }).then(
+        (applied) => {
+          if (selection.current?.result !== result) return false;
+          selection.current = undefined;
+          if (!applied) {
+            placement.current = undefined;
+            setChoice(undefined);
+          }
+          return applied;
+        },
+      );
+      selection.current = { id: targetId, result };
+      return result;
+    },
+    [message.id, offsets, selectBranch],
+  );
+  const showAtIndex = (index: number) => {
     const target = siblings[index];
-    if (!target || !selectBranch) return Promise.resolve(false);
-    if (selection.current?.id === target.id) return selection.current.result;
-    if (target.id === message.id && !selection.current) return Promise.resolve(true);
-    const from = message.id;
-    placement.current = { id: target.id, offset: offsets[index] ?? 0 };
-    setChoice({ from, to: target.id });
-    const result: Promise<boolean> = selectBranch({ messageId: from, targetId: target.id }).then(
-      (applied) => {
-        if (selection.current?.result !== result) return false;
-        selection.current = undefined;
-        if (!applied) {
-          placement.current = undefined;
-          setChoice(undefined);
-        }
-        return applied;
-      },
-    );
-    selection.current = { id: target.id, result };
-    return result;
+    if (target) void show(target.id, index);
   };
+  const onPressCard = useCallback(
+    (id: string, index: number) => {
+      place(index);
+      const selection = show(id, index);
+      expand?.({ id, measure, selection });
+    },
+    [expand, measure, place, show],
+  );
+  const onCardRef = useCallback((id: string, card: ViewInstance | null) => {
+    if (card) cardRefs.current.set(id, card);
+    else cardRefs.current.delete(id);
+  }, []);
   const shownOffset = offsets[shownIndex] ?? 0;
   // A remounted row starts at the first card, and an added answer lands at the end.
   useLayoutEffect(() => {
@@ -182,7 +221,7 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
     offsets.forEach((offset, index) => {
       if (Math.abs(offset - x) < Math.abs(offsets[nearest]! - x)) nearest = index;
     });
-    void show(nearest);
+    showAtIndex(nearest);
   };
 
   return (
@@ -219,19 +258,14 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
                 <AnswerCard
                   answer={sibling.id === message.id ? message : answers.get(sibling.id)}
                   bodyHeight={Math.round(windowHeight * FOLDED_BODY_SHARE)}
+                  index={index}
                   isShown={index === shownIndex}
                   key={sibling.id}
                   model={group.models[index]}
                   name={group.names[index]!}
-                  onPress={() => {
-                    place(index, true);
-                    const selection = show(index);
-                    expand?.({ id: sibling.id, measure, selection });
-                  }}
-                  ref={(card) => {
-                    if (card) cardRefs.current.set(sibling.id, card);
-                    else cardRefs.current.delete(sibling.id);
-                  }}
+                  onCardRef={onCardRef}
+                  onPressCard={onPressCard}
+                  siblingId={sibling.id}
                   status={sibling.status}
                   testID={`message-answer-${sibling.id}`}
                   width={cardWidth}
@@ -245,8 +279,8 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
           index={shownIndex}
           names={group.names}
           onSelect={(index) => {
-            place(index, true);
-            void show(index);
+            place(index);
+            showAtIndex(index);
           }}
         />
       </View>
@@ -257,22 +291,26 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
 const AnswerCard = memo(function AnswerCard({
   answer,
   bodyHeight,
+  index,
   isShown,
   model,
   name,
-  onPress,
-  ref,
+  onCardRef,
+  onPressCard,
+  siblingId,
   status,
   testID,
   width,
 }: {
   answer: MessageListItem | undefined;
   bodyHeight: number;
+  index: number;
   isShown: boolean;
   model: Answers['models'][number];
   name: string;
-  onPress: () => void;
-  ref: Ref<ViewInstance>;
+  onCardRef: (siblingId: string, card: ViewInstance | null) => void;
+  onPressCard: (siblingId: string, index: number) => void;
+  siblingId: string;
   status: MessageListItem['status'];
   testID: string;
   width: number;
@@ -282,6 +320,14 @@ const AnswerCard = memo(function AnswerCard({
   const { backgroundColor: transparentCardColor } = useResolveClassNames('bg-card/0');
   const preview = useMemo(() => answerPreview(answer?.data.parts), [answer?.data.parts]);
   const [contentHeight, setContentHeight] = useState(0);
+  const measuredHeight = useRef(0);
+  useLayoutEffect(() => {
+    setContentHeight(measuredHeight.current);
+  }, [bodyHeight]);
+  const ref = useCallback(
+    (card: ViewInstance | null) => onCardRef(siblingId, card),
+    [onCardRef, siblingId],
+  );
   const isFolded = preview.isTruncated || contentHeight > bodyHeight;
   const isRunning = status === 'pending';
 
@@ -292,7 +338,7 @@ const AnswerCard = memo(function AnswerCard({
       accessibilityRole="button"
       accessibilityState={{ selected: isShown }}
       className="gap-2 rounded-2xl border border-border-subtle bg-card px-3.5 pt-3 pb-3.5 active:opacity-80"
-      onPress={onPress}
+      onPress={() => onPressCard(siblingId, index)}
       ref={ref}
       style={{ width }}
       testID={testID}
@@ -326,7 +372,13 @@ const AnswerCard = memo(function AnswerCard({
             the fold takes its height up to the cap. */}
         <View
           className="absolute top-0 right-0 left-0"
-          onLayout={(event) => setContentHeight(event.nativeEvent.layout.height)}
+          onLayout={(event) => {
+            const nextHeight = event.nativeEvent.layout.height;
+            measuredHeight.current = nextHeight;
+            setContentHeight((previous) =>
+              previous > bodyHeight && nextHeight > bodyHeight ? previous : nextHeight,
+            );
+          }}
         >
           {!answer ? (
             <AnswerSkeleton />

@@ -15,7 +15,12 @@ export {
   takeChatSelectionHandoff,
   type ChatComposerHandoff,
 } from './chatComposerHandoff';
-export { ChatSourceProvider, useChatSource, useOptionalChatSource } from './ChatSourceProvider';
+export {
+  ChatSourceProvider,
+  useChatSource,
+  useLocalChat,
+  useOptionalChatSource,
+} from './ChatSourceProvider';
 export {
   remoteChatHref,
   parseRemoteChatRoute,

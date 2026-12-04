@@ -13,7 +13,40 @@ export const WATCHDOG_GRACE_MS = 30_000;
 export const TOOL_TIMEOUT_MS = 60_000;
 export const PACKAGING_TIMEOUT_MS = 120_000;
 export const UPLOAD_TIMEOUT_MS = 180_000;
+export const MIN_UPLOAD_TIMEOUT_MS = 30_000;
+export const MAX_UPLOAD_TIMEOUT_MS = 900_000;
 export const VERIFICATION_TIMEOUT_MS = 120_000;
+
+export function resolveUploadTimeoutMs(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS?.trim();
+  if (!raw) return UPLOAD_TIMEOUT_MS;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || String(parsed) !== raw) {
+    throw new GateError(
+      'PREFLIGHT',
+      `Invalid CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: expected integer milliseconds between ${MIN_UPLOAD_TIMEOUT_MS} and ${MAX_UPLOAD_TIMEOUT_MS}.`,
+    );
+  }
+  if (parsed < MIN_UPLOAD_TIMEOUT_MS || parsed > MAX_UPLOAD_TIMEOUT_MS) {
+    throw new GateError(
+      'PREFLIGHT',
+      `CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS (${parsed}) must be between ${MIN_UPLOAD_TIMEOUT_MS} and ${MAX_UPLOAD_TIMEOUT_MS}.`,
+    );
+  }
+  return parsed;
+}
+
+export function resolveHookDeadlineMs(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const uploadTimeoutMs = resolveUploadTimeoutMs(env);
+  return Math.max(
+    HOOK_DEADLINE_MS,
+    uploadTimeoutMs + PACKAGING_TIMEOUT_MS + VERIFICATION_TIMEOUT_MS + 60_000,
+  );
+}
 export const MAX_POLL_ROUNDS = 24;
 export const UUID_CONCURRENCY = 3;
 export const HTTP_TIMEOUT_MS = 10_000;

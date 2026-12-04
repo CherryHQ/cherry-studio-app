@@ -586,6 +586,27 @@ describe('AccountRuntime', () => {
     });
   });
 
+  it('waits for the legacy registration before using a restored enterprise login', async () => {
+    const { options } = setup(signedIn('enterprise'), enterpriseProfile);
+    const registration = Promise.withResolvers<typeof options.portal | null>();
+    const runtime = new AccountRuntime({
+      ...options,
+      pendingPortal: registration.promise,
+      portal: null,
+    });
+    const token = runtime.getProductToken();
+    expect(runtime.getState()).toMatchObject({ isRestoringSession: true, needsSignIn: false });
+    expect(options.portal.getProductToken).not.toHaveBeenCalled();
+
+    registration.resolve(options.portal);
+    await expect(token).resolves.toBe('product-token');
+    expect(runtime.getState()).toMatchObject({
+      isRestoringSession: false,
+      isSignedIn: true,
+      needsSignIn: false,
+    });
+  });
+
   it.each(['signed-in', 'signed-out', 'read-error'] as const)(
     'tracks community session restoration until stored credentials settle: %s',
     async (outcome) => {

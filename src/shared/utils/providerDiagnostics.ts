@@ -92,10 +92,14 @@ export function diagnosticMessageRoles(value: unknown): string | undefined {
 }
 
 export function diagnosticProviderCode(value: unknown): string | undefined {
-  const code = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value;
-  return typeof code === 'string' && /^[\w.-]{1,80}$/.test(code)
-    ? diagnosticIdentifier(code)
-    : undefined;
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) ? String(value) : undefined;
+  }
+  if (typeof value !== 'string' || !/^[\w.-]{1,80}$/.test(value)) return undefined;
+  if (/^-?[1-9]\d*$/.test(value)) {
+    return Number.isSafeInteger(Number(value)) ? value : undefined;
+  }
+  return diagnosticIdentifier(value);
 }
 
 export function diagnosticRequestParameter(value: unknown): string | undefined {
@@ -200,7 +204,10 @@ export function readProviderErrorDiagnostics(
   const detail = record(root?.detail);
   const nestedError = record(root?.error) ?? record(detail?.error);
   const error = nestedError ?? detail ?? root;
-  const providerCode = diagnosticProviderCode(error?.code);
+  const providerCode =
+    diagnosticProviderCode(error?.code) ??
+    diagnosticProviderCode(error?.err_code) ??
+    diagnosticProviderCode(root?.err_code);
   const providerType = diagnosticProviderCode(
     error?.type ??
       (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),

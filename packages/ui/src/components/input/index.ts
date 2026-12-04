@@ -1,4 +1,4 @@
-export * from './input';
+export { Input } from './input';
 export type {
   InputAutoCapitalize,
   InputKeyboardType,

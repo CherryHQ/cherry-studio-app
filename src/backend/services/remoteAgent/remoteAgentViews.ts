@@ -251,6 +251,8 @@ export function projectSnapshot(
       executionId: interaction.executionId,
       title: interaction.summary,
       kind: interaction.kind,
+      toolName: interaction.toolName,
+      hasForm: interaction.hasForm,
       state: interaction.status,
       input: issueResource(sessionId, {
         kind: 'interaction',

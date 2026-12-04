@@ -1,4 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/shell';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DeviceEventEmitter, Platform } from 'react-native';

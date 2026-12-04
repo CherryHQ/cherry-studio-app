@@ -1,5 +1,7 @@
+import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated';
 import {
   createContext,
+  type ReactNode,
   type RefObject,
   use,
   useCallback,
@@ -8,7 +10,13 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import type { ScrollViewInstance, ScrollViewProps, ViewInstance } from 'react-native';
+import type {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  ScrollViewInstance,
+  ScrollViewProps,
+  ViewInstance,
+} from 'react-native';
 import Animated, {
   type SharedValue,
   useAnimatedReaction,
@@ -31,22 +39,49 @@ const BranchViewportContext = createContext<{
   setDisclosureAnimating(animating: boolean): void;
 } | null>(null);
 
+type SidebarBranchList<T> = Pick<
+  AnimatedLegendListProps<T>,
+  'data' | 'renderItem' | 'extraData' | 'keyExtractor' | 'ListFooterComponent' | 'alwaysRender'
+>;
+
+export type RenderSidebarViewport = <T>(
+  header: ReactNode,
+  list?: SidebarBranchList<T>,
+) => ReactNode;
+
 /** One vertical scroll owner; horizontal movement is a derived transform, never a pan gesture. */
-export function SidebarBranchScrollView({
+export function SidebarBranchScrollView<T>({
   topInset,
   onEndReached,
   children,
+  list,
   ...props
-}: Omit<ScrollViewProps, 'onScroll' | 'onContentSizeChange' | 'scrollEventThrottle'> & {
+}: Pick<
+  ScrollViewProps,
+  | 'contentContainerStyle'
+  | 'contentInsetAdjustmentBehavior'
+  | 'showsVerticalScrollIndicator'
+  | 'onScrollBeginDrag'
+  | 'onScrollEndDrag'
+  | 'onMomentumScrollBegin'
+  | 'onMomentumScrollEnd'
+  | 'onTouchStart'
+  | 'onTouchEnd'
+  | 'onTouchCancel'
+> & {
   topInset: number;
+  children: ReactNode;
+  list?: SidebarBranchList<T>;
   onEndReached(): void;
 }) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const registrations = useRef(new Map<string, RowRegistration>());
+  const branchedRowCount = useRef(0);
   const generation = useRef(0);
   const active = useRef(true);
   const activeTransitions = useRef(0);
   const measureTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hasMeasurements = useRef(false);
   const rows = useSharedValue<SidebarBranchRowLayout[]>([]);
   const scrollY = useSharedValue(0);
   const nearEnd = useSharedValue(false);
@@ -55,10 +90,17 @@ export function SidebarBranchScrollView({
   );
 
   const refresh = useCallback(() => {
-    if (!active.current || activeTransitions.current > 0) return;
+    if (!active.current) return;
     generation.current++;
     clearTimeout(measureTimer.current);
-    if (!registrations.current.size) return;
+    if (!branchedRowCount.current) {
+      if (hasMeasurements.current) {
+        hasMeasurements.current = false;
+        rows.set([]);
+      }
+      return;
+    }
+    if (activeTransitions.current > 0) return;
     // During a reveal, sibling positions change every frame. Measure once the layout settles.
     measureTimer.current = setTimeout(() => {
       measureTimer.current = undefined;
@@ -70,8 +112,10 @@ export function SidebarBranchScrollView({
       let remaining = entries.length;
       const finish = () => {
         remaining--;
-        if (!remaining && active.current && generation.current === currentGeneration)
+        if (!remaining && active.current && generation.current === currentGeneration) {
+          hasMeasurements.current = measured.length > 0;
           rows.set(measured.sort((left, right) => left.top - right.top));
+        }
       };
       for (const [id, entry] of entries) {
         const view = entry.ref.current;
@@ -111,15 +155,16 @@ export function SidebarBranchScrollView({
     (id: string, ref: RefObject<ViewInstance | null>, depth: number) => {
       const entry = { ref, depth };
       registrations.current.set(id, entry);
+      if (depth > 0) branchedRowCount.current++;
       refresh();
       return () => {
         if (registrations.current.get(id) !== entry) return;
         registrations.current.delete(id);
-        if (!registrations.current.size) rows.set([]);
+        if (depth > 0) branchedRowCount.current--;
         refresh();
       };
     },
-    [refresh, rows],
+    [refresh],
   );
   useLayoutEffect(() => {
     const registeredRows = registrations.current;
@@ -131,6 +176,7 @@ export function SidebarBranchScrollView({
       clearTimeout(measureTimer.current);
       measureTimer.current = undefined;
       registeredRows.clear();
+      branchedRowCount.current = 0;
     };
   }, [refresh]);
   const handleScroll = useAnimatedScrollHandler((event) => {
@@ -145,6 +191,17 @@ export function SidebarBranchScrollView({
       if (current && !previous) scheduleOnRN(onEndReached);
     },
   );
+  const listScrollValues = useMemo(() => ({ scrollOffset: scrollY }), [scrollY]);
+  const listNearEnd = useRef(false);
+  const handleListScroll = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
+      const wasNearEnd = listNearEnd.current;
+      listNearEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 24;
+      if (listNearEnd.current && !wasNearEnd) onEndReached();
+    },
+    [onEndReached],
+  );
   const viewport = useMemo(
     () => ({ offset, register, refresh, setDisclosureAnimating }),
     [offset, register, refresh, setDisclosureAnimating],
@@ -152,15 +209,31 @@ export function SidebarBranchScrollView({
 
   return (
     <BranchViewportContext value={viewport}>
-      <Animated.ScrollView
-        {...props}
-        ref={scrollRef}
-        onContentSizeChange={refresh}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-      >
-        {children}
-      </Animated.ScrollView>
+      {list ? (
+        <AnimatedLegendList
+          {...props}
+          {...list}
+          refScrollView={scrollRef}
+          estimatedItemSize={44}
+          ListHeaderComponent={<>{children}</>}
+          maintainVisibleContentPosition={false}
+          onContentSizeChange={refresh}
+          onScroll={handleListScroll}
+          sharedValues={listScrollValues}
+          recycleItems={false}
+          scrollEventThrottle={16}
+        />
+      ) : (
+        <Animated.ScrollView
+          {...props}
+          ref={scrollRef}
+          onContentSizeChange={refresh}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+        >
+          {children}
+        </Animated.ScrollView>
+      )}
     </BranchViewportContext>
   );
 }
@@ -175,11 +248,14 @@ export function useSidebarBranchTransition() {
   return use(BranchViewportContext)?.setDisclosureAnimating;
 }
 
-export function useSidebarBranchRow(depth: number) {
+export function useSidebarBranchRow(depth: number | undefined) {
   const viewport = use(BranchViewportContext);
   const ref = useRef<ViewInstance>(null);
   const id = useId();
   const register = viewport?.register;
-  useLayoutEffect(() => register?.(id, ref, depth), [depth, id, register]);
+  useLayoutEffect(
+    () => (depth === undefined ? undefined : register?.(id, ref, depth)),
+    [depth, id, register],
+  );
   return { ref, viewport };
 }

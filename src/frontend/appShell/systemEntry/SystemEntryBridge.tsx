@@ -1,4 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/shell';
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import {
   createContext,

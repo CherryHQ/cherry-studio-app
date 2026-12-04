@@ -1,0 +1,568 @@
+name: Release Dry-Run
+run-name: Release Dry-Run (${{ inputs.mode }} @ ${{ inputs.ref }})
+
+# Reusable non-releasing verification workflow for runner onboarding, periodic health checks,
+# proxy/network verification, and pre-release build drills. Only executes commits already merged
+# into the default branch, never submits to stores, never stages or publishes GitHub/GitCode
+# releases, and skips Sentry symbol upload by default.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Trusted commit, tag, or branch already merged into main (default main)
+        required: true
+        default: main
+        type: string
+      mode:
+        description: Verification depth (preflight has zero build/version side effects)
+        required: true
+        default: preflight
+        type: choice
+        options:
+          - preflight
+          - android-public
+          - ios-production
+          - full
+      run_network_probe:
+        description: Run read-only connectivity and 25 MiB HTTP/2 upload probe on Mac runner
+        required: false
+        default: true
+        type: boolean
+      test_sentry_upload:
+        description: Allow real Sentry symbol upload during dry-run build (keep false unless testing Sentry speed)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-dry-run-${{ inputs.mode }}
+  cancel-in-progress: false
+
+jobs:
+  # Validate target ref trust and dry-run capability on a secret-free GitHub-hosted runner
+  # before any job touches the self-hosted Mac Studio runner or local-release credentials.
+  validate:
+    name: Validate trusted target ref
+    if: github.repository == 'CherryHQ/cherry-studio-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit_sha: ${{ steps.resolve.outputs.commit_sha }}
+      app_version: ${{ steps.resolve.outputs.app_version }}
+      dry_run_tag: ${{ steps.resolve.outputs.dry_run_tag }}
+    steps:
+      - name: Checkout default branch history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify ref is an ancestor of default branch and supports requested dry-run mode
+        id: resolve
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+          MODE: ${{ inputs.mode }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          target_sha=""
+          for candidate in "$TARGET_REF" "refs/tags/$TARGET_REF" "refs/remotes/origin/$TARGET_REF"; do
+            if resolved="$(git rev-parse --verify "${candidate}^{commit}" 2>/dev/null)"; then
+              target_sha="$resolved"
+              break
+            fi
+          done
+          if [[ ! "$target_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Ref '${TARGET_REF}' could not be resolved to a commit in ${DEFAULT_BRANCH} history." >&2
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$target_sha" HEAD; then
+            echo "::error::Ref '${TARGET_REF}' (${target_sha}) is not merged into ${DEFAULT_BRANCH}. Refusing to run unreviewed code with local-release credentials." >&2
+            exit 1
+          fi
+
+          if ! release_script="$(git show "${target_sha}:scripts/releaseLocalBuild.ts" 2>/dev/null)" || \
+             [[ "$release_script" != *"'await-submit'"* ]]; then
+            echo "::error::Target commit ${target_sha} does not include releaseLocalBuild.ts await-submit support required by Release Dry-Run." >&2
+            exit 1
+          fi
+          if ! ios_symbol_shared="$(git show "${target_sha}:scripts/release/iosSymbolShared.ts" 2>/dev/null)" || \
+             [[ "$ios_symbol_shared" != *"resolveSentryCli"* ]]; then
+            echo "::error::Target commit ${target_sha} does not include resolveSentryCli support required by Release Dry-Run." >&2
+            exit 1
+          fi
+          if [[ "$MODE" != "preflight" ]]; then
+            if [[ "$release_script" != *"'dry-run'"* || "$release_script" != *"'with-sentry-upload'"* ]]; then
+              echo "::error::Target commit ${target_sha} predates releaseLocalBuild.ts --dry-run support. Select '${DEFAULT_BRANCH}' or a newer tag/commit for mode '${MODE}'." >&2
+              exit 1
+            fi
+          fi
+
+          app_version="$(git show "${target_sha}:app.json" | jq -r '.expo.version')"
+          test -n "$app_version" && test "$app_version" != "null"
+          dry_run_tag="v${app_version}-dryrun.${GITHUB_RUN_ID}"
+
+          {
+            echo "commit_sha=$target_sha"
+            echo "app_version=$app_version"
+            echo "dry_run_tag=$dry_run_tag"
+          } >> "$GITHUB_OUTPUT"
+
+  preflight-mac:
+    name: Mac runner preflight (${{ inputs.mode }})
+    needs: [validate]
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-release
+    timeout-minutes: 20
+    outputs:
+      sample_submission_id: ${{ steps.credentials.outputs.sample_submission_id }}
+      sample_submission_platform: ${{ steps.credentials.outputs.sample_submission_platform }}
+
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v5
+        env:
+          # Dependency installs can leave local development hooks in a reused checkout.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Verify toolchain, host load, and disk baseline
+        env:
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          APP_VERSION: ${{ needs.validate.outputs.app_version }}
+          DRY_RUN_TAG: ${{ needs.validate.outputs.dry_run_tag }}
+        run: |
+          set -euo pipefail
+          node -p 'process.version' | grep -Eq '^v24\.'
+          test "$(pnpm -v)" = "12.2.1"
+          for tool in jq gh apksigner aapt2 bundletool jarsigner plutil xcodebuild pod fastlane curl shasum unzip; do
+            command -v "$tool" > /dev/null
+          done
+
+          macos_version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          cpu_cores="$(sysctl -n hw.ncpu 2>/dev/null || echo unknown)"
+          mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+          mem_gb="$(( mem_bytes / 1024 / 1024 / 1024 ))"
+          load_avg="$(uptime | sed -E 's/.*load averages?: //')"
+          load_1m="$(awk '{gsub(/,/, "", $1); print $1}' <<< "$load_avg")"
+          xcode_version="$(xcodebuild -version | tr '\n' ' ' | sed -E 's/[[:space:]]+$//')"
+          pod_version="$(pod --version)"
+          fastlane_version="$(fastlane --version | tail -n 1)"
+          java_version="$(java -version 2>&1 | head -n 1 || echo unavailable)"
+          ccache_version="$(command -v ccache > /dev/null && ccache --version | head -n 1 || echo 'not installed')"
+
+          release_root="${RUNNER_RELEASE_ROOT:-${CHERRY_RELEASE_ROOT:-$HOME/releases}}"
+          mkdir -p "$release_root"
+          disk_avail_kb="$(df -k "$release_root" | awk 'NR==2 {print $4}')"
+          disk_avail_gb="$(( disk_avail_kb / 1024 / 1024 ))"
+          disk_line="$(df -h "$release_root" | awk 'NR==2 {printf "%s free / %s total (%s used)", $4, $2, $5}')"
+
+          if awk -v l="$load_1m" 'BEGIN { exit !(l > 12) }'; then
+            echo "::warning::Mac runner 1m load average is high (${load_1m}); concurrent background tasks may slow native builds."
+          fi
+          if (( disk_avail_gb < 80 )); then
+            echo "::warning::Mac runner free disk under ${release_root} is low (${disk_avail_gb} GiB; recommend >= 80 GiB for parallel Android + iOS builds)."
+          fi
+
+          {
+            echo "## Mac Runner Preflight"
+            echo ""
+            echo "| Metric | Observed |"
+            echo "| --- | --- |"
+            echo "| Target commit | \`${COMMIT_SHA}\` (app \`${APP_VERSION}\`, dry-run tag \`${DRY_RUN_TAG}\`) |"
+            echo "| Host / OS | macOS \`${macos_version}\` (\`${arch}\`), ${cpu_cores} cores, ${mem_gb} GiB RAM |"
+            echo "| Load average | \`${load_avg}\` |"
+            echo "| Disk (\`${release_root}\`) | ${disk_line} |"
+            echo "| Node / pnpm | \`$(node -v)\` / \`$(pnpm -v)\` |"
+            echo "| Xcode / CocoaPods / Fastlane | \`${xcode_version}\` / \`${pod_version}\` / \`${fastlane_version}\` |"
+            echo "| Java / ccache | \`${java_version}\` / \`${ccache_version}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify lightweight dependency install
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Verify read-only credentials and API access
+        id: credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_API_URL: ${{ vars.GITCODE_API_URL }}
+          GITCODE_OWNER: ${{ vars.GITCODE_OWNER }}
+          GITCODE_REPO: ${{ vars.GITCODE_REPO }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
+        run: |
+          set -euo pipefail
+
+          # 1. Expo token + discover latest FINISHED submission for read-only cloud await check.
+          # Do not swallow CLI or JSON failures: distinguish API/permission errors from an empty list.
+          eas_actor="$(node ./node_modules/eas-cli/bin/run whoami | head -n 1)"
+          sample_id=""
+          sample_platform=""
+          for platform in ios android; do
+            list_json="$(node ./node_modules/eas-cli/bin/run submit:list --platform "$platform" --status finished --limit 1 --json --non-interactive)"
+            if ! jq -e 'type == "array"' <<< "$list_json" > /dev/null; then
+              echo "::error::eas submit:list --platform ${platform} did not return a valid JSON array." >&2
+              exit 1
+            fi
+            candidate="$(jq -r 'if length > 0 then .[0].id // empty else empty end' <<< "$list_json")"
+            if [[ -n "$candidate" ]]; then
+              if [[ ! "$candidate" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+                echo "::error::eas submit:list --platform ${platform} returned an unexpected submission id: ${candidate}" >&2
+                exit 1
+              fi
+              sample_id="$candidate"
+              sample_platform="$platform"
+              break
+            fi
+          done
+
+          # 2. GitHub Releases read-only check + verify server SHA-256 digest support.
+          latest_gh_tag="$(gh release list --repo "$GH_REPO" --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          gh_digest_status="no releases yet"
+          if [[ -n "$latest_gh_tag" ]]; then
+            gh_digest="$(gh release view "$latest_gh_tag" --repo "$GH_REPO" --json assets --jq '.assets[0].digest // empty')"
+            if [[ "$gh_digest" == sha256:* ]]; then
+              gh_digest_status="ok (\`${latest_gh_tag}\` exposes server \`sha256:\` digest)"
+            else
+              gh_digest_status="fallback (\`${latest_gh_tag}\` returned no server digest)"
+            fi
+          fi
+
+          # 3. GitCode read-only API check (verifies token and China direct latency).
+          gitcode_api_url="${GITCODE_API_URL:-https://api.gitcode.com/api/v5}"
+          gitcode_owner="${GITCODE_OWNER:-CherryHQ}"
+          gitcode_repo="${GITCODE_REPO:-cherry-studio-app}"
+          gitcode_status="skipped (GITCODE_TOKEN not set)"
+          if [[ -n "${GITCODE_TOKEN:-}" ]]; then
+            gc_probe="$(curl -fsS -o /dev/null --max-time 20 \
+              -H "Authorization: Bearer $GITCODE_TOKEN" \
+              -H "Accept: application/json" \
+              -w 'code=%{http_code} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s' \
+              "${gitcode_api_url%/}/repos/${gitcode_owner}/${gitcode_repo}/releases/latest?type=latest")"
+            gitcode_status="ok (${gc_probe})"
+          fi
+
+          # 4. Sentry native binary resolution under --ignore-scripts + read-only auth check.
+          sentry_cli_bin="$(node --import tsx -e "import { resolveSentryCli } from './scripts/release/iosSymbolShared'; console.log(resolveSentryCli());")"
+          test -x "$sentry_cli_bin"
+          sentry_cli_version="$("$sentry_cli_bin" --version)"
+          "$sentry_cli_bin" info --no-defaults > /dev/null
+          sentry_status="ok (\`${sentry_cli_version}\`)"
+
+          {
+            echo ""
+            echo "### Read-Only Credential & API Checks"
+            echo ""
+            echo "| Service | Status |"
+            echo "| --- | --- |"
+            echo "| Expo (\`EXPO_TOKEN\`) | ok (\`${eas_actor}\`; sample finished submission: \`${sample_id:-none}\`) |"
+            echo "| GitHub Releases | ${gh_digest_status} |"
+            echo "| GitCode API | ${gitcode_status} |"
+            echo "| Sentry CLI (\`--ignore-scripts\`) | ${sentry_status} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "sample_submission_id=$sample_id"
+            echo "sample_submission_platform=$sample_platform"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run read-only outbound network & HTTP/2 upload probe
+        if: ${{ inputs.run_network_probe }}
+        run: |
+          set -euo pipefail
+          probe_file="$(mktemp "$RUNNER_TEMP/network-probe-25m.XXXXXX")"
+          trap 'rm -f "$probe_file"' EXIT
+
+          {
+            echo ""
+            echo "### Outbound Network Probe"
+            echo ""
+            echo "| Endpoint | Result |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for endpoint in \
+            "https://uploads.github.com" \
+            "https://storage.googleapis.com" \
+            "https://sentry.io" \
+            "https://api.gitcode.com"; do
+            metrics="$(curl -sS -o /dev/null --max-time 15 \
+              -w 'HTTP %{http_code} (h%{http_version}), IP %{remote_ip}, DNS %{time_namelookup}s, TLS %{time_appconnect}s, TTFB %{time_starttransfer}s' \
+              "$endpoint" || echo 'probe failed')"
+            echo "| \`${endpoint}\` | ${metrics} |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          expected_bytes="$(( 25 * 1024 * 1024 ))"
+          dd if=/dev/urandom of="$probe_file" bs=1m count=25 status=none
+          # http2.golang.org/crc32 accepts full 25 MiB PUT over HTTP/2 and responds 302 (or 2xx).
+          # Require curl exit 0, HTTP/2 negotiation, non-error status, and full 25 MiB size_upload
+          # before accepting the reported throughput as valid.
+          up_exit=0
+          upload_raw="$(curl -sS -o /dev/null --max-time 45 -X PUT --http2 -H 'Expect:' \
+            --data-binary "@$probe_file" \
+            -w '%{http_code} %{http_version} %{size_upload} %{time_appconnect} %{time_total} %{speed_upload}' \
+            https://http2.golang.org/crc32)" || up_exit=$?
+          read -r up_code up_ver up_size up_tls up_total up_bps <<< "${upload_raw:-000 0 0 0 0 0}"
+          up_mbps="$(awk -v b="${up_bps:-0}" 'BEGIN { printf "%.2f", (b * 8) / 1000000 }')"
+          up_mbs="$(awk -v b="${up_bps:-0}" 'BEGIN { printf "%.2f", b / 1048576 }')"
+
+          probe_valid=true
+          invalid_reasons=()
+          if (( up_exit != 0 )); then
+            probe_valid=false
+            invalid_reasons+=("curl exit ${up_exit}")
+          fi
+          if [[ "$up_ver" != "2" ]]; then
+            probe_valid=false
+            invalid_reasons+=("negotiated HTTP/${up_ver:-unknown} instead of HTTP/2")
+          fi
+          if [[ ! "$up_code" =~ ^(2[0-9]{2}|302)$ ]]; then
+            probe_valid=false
+            invalid_reasons+=("unexpected HTTP ${up_code:-000}")
+          fi
+          if [[ ! "${up_size:-0}" =~ ^[0-9]+$ ]] || (( ${up_size:-0} != expected_bytes )); then
+            probe_valid=false
+            invalid_reasons+=("uploaded ${up_size:-0}/${expected_bytes} bytes")
+          fi
+
+          if [[ "$probe_valid" == "true" ]]; then
+            echo "| \`https://http2.golang.org/crc32\` (25 MiB PUT h2) | HTTP ${up_code} (h${up_ver}), ${up_size} B, TLS ${up_tls}s, total ${up_total}s, **${up_mbs} MB/s (${up_mbps} Mbps)** |" >> "$GITHUB_STEP_SUMMARY"
+            if awk -v s="${up_mbs:-0}" 'BEGIN { exit !(s < 5.0) }'; then
+              echo "::warning::25 MiB HTTP/2 upload probe was below 5.0 MB/s (${up_mbs} MB/s / ${up_mbps} Mbps). Check Surge/proxy routing before running a release."
+            fi
+          else
+            reason_text="$(IFS='; '; echo "${invalid_reasons[*]}")"
+            echo "| \`https://http2.golang.org/crc32\` (25 MiB PUT h2) | **INVALID probe** (${reason_text}; HTTP ${up_code:-000}, h${up_ver:-0}, ${up_size:-0} B, total ${up_total:-0}s) |" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::25 MiB HTTP/2 upload probe was invalid (${reason_text}). Do not treat throughput as healthy; inspect Surge/proxy routing."
+          fi
+
+  dry-run-build-mac:
+    name: Mac dry-run build (${{ inputs.mode }})
+    needs: [validate, preflight-mac]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.preflight-mac.result == 'success' && inputs.mode != 'preflight' }}
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-release
+    # Use a dedicated concurrency group (separate from release.yml's cherry-studio-app-native-local-build)
+    # so a dry-run can never evict a queued production Release job while still serializing dry-runs.
+    concurrency:
+      group: cherry-studio-app-release-dry-run-build
+      cancel-in-progress: false
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v5
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run isolated dry-run native build
+        id: build
+        env:
+          MODE: ${{ inputs.mode }}
+          TEST_SENTRY_UPLOAD: ${{ inputs.test_sentry_upload }}
+          DRY_RUN_TAG: ${{ needs.validate.outputs.dry_run_tag }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          CHERRY_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
+          CHERRYAI_CLIENT_SECRET: ${{ secrets.CHERRYAI_CLIENT_SECRET }}
+          CONFIG_SERVICE_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
+          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID }}
+          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET }}
+          CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '300000'
+        run: |
+          set -euo pipefail
+          ulimit -n 10240 2>/dev/null || true
+
+          dry_run_root="$RUNNER_TEMP/release-dry-run"
+          rm -rf "$dry_run_root"
+          mkdir -p "$dry_run_root"
+
+          extra_flags=(--dry-run --root "$dry_run_root")
+          if [[ "$TEST_SENTRY_UPLOAD" == "true" ]]; then
+            extra_flags+=(--with-sentry-upload)
+          fi
+
+          out_file="$RUNNER_TEMP/dry-run-build.out"
+          archive_list="$RUNNER_TEMP/dry-run-archive-dirs.txt"
+          : > "$out_file"
+          : > "$archive_list"
+
+          case "$MODE" in
+            android-public|ios-production)
+              node --import tsx scripts/releaseLocalBuild.ts build \
+                --target "$MODE" \
+                --tag "$DRY_RUN_TAG" \
+                --commit "$COMMIT_SHA" \
+                --run-id "$GITHUB_RUN_ID" \
+                --attempt "$GITHUB_RUN_ATTEMPT" \
+                "${extra_flags[@]}" \
+                --github-output "$out_file" \
+                --summary "$GITHUB_STEP_SUMMARY"
+              archive_dir="$(awk -F= '$1 == "archive_dir" { sub(/^[^=]*=/, ""); print; exit }' "$out_file")"
+              if [[ -n "$archive_dir" ]]; then
+                printf '%s\n' "$archive_dir" >> "$archive_list"
+              fi
+              ;;
+            full)
+              node --import tsx scripts/releaseLocalBuild.ts build-all \
+                --tag "$DRY_RUN_TAG" \
+                --commit "$COMMIT_SHA" \
+                --run-id "$GITHUB_RUN_ID" \
+                --attempt "$GITHUB_RUN_ATTEMPT" \
+                --google-play true \
+                --no-reuse \
+                "${extra_flags[@]}" \
+                --github-output "$out_file" \
+                --summary "$GITHUB_STEP_SUMMARY"
+              for key in android_public_archive_dir android_google_play_archive_dir ios_production_archive_dir; do
+                val="$(awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$out_file")"
+                if [[ -n "$val" ]]; then
+                  printf '%s\n' "$val" >> "$archive_list"
+                fi
+              done
+              ;;
+            *)
+              echo "::error::Unsupported dry-run mode: $MODE" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Verify embedded JS bundle extraction (dry-run, no Expo upload)
+        run: |
+          set -euo pipefail
+          archive_list="$RUNNER_TEMP/dry-run-archive-dirs.txt"
+          {
+            echo ""
+            echo "### Embedded Bundle Verification (Dry-Run)"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          verified_any=false
+          while IFS= read -r archive_dir; do
+            if [[ -n "$archive_dir" && -d "$archive_dir" ]]; then
+              verified_any=true
+              node --import tsx scripts/releaseLocalBuild.ts upload-embedded \
+                --archive-dir "$archive_dir" \
+                --dry-run \
+                --summary "$GITHUB_STEP_SUMMARY"
+            fi
+          done < "$archive_list"
+          if [[ "$verified_any" != "true" ]]; then
+            echo "::error::Expected at least one dry-run archive directory for embedded bundle verification." >&2
+            exit 1
+          fi
+
+      - name: Collect dry-run diagnostics (metadata and Gradle profiles only)
+        if: always()
+        run: |
+          set -euo pipefail
+          dry_run_root="$RUNNER_TEMP/release-dry-run"
+          diag_dir="$RUNNER_TEMP/dry-run-diagnostics"
+          rm -rf "$diag_dir"
+          mkdir -p "$diag_dir"
+
+          if [[ -d "$dry_run_root" ]]; then
+            while IFS= read -r -d '' file; do
+              rel="${file#"$dry_run_root"/}"
+              mkdir -p "$diag_dir/$(dirname "$rel")"
+              cp "$file" "$diag_dir/$rel"
+            done < <(
+              find "$dry_run_root" -type f \( \
+                -name 'build-manifest.json' -o \
+                -name 'SHA256SUMS' -o \
+                -name 'timings.json' -o \
+                -name 'gradle-profile.html' -o \
+                -name 'gradle-profile-summary.json' -o \
+                -name 'ios-symbol-verification.json' \
+              \) -print0
+            )
+          fi
+
+      - name: Upload dry-run diagnostics artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run-diagnostics-${{ inputs.mode }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dry-run-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean isolated dry-run root
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/release-dry-run" "$RUNNER_TEMP/dry-run-diagnostics" "$RUNNER_TEMP/dry-run-archive-dirs.txt" "$RUNNER_TEMP/dry-run-build.out"
+
+  dry-run-cloud-await:
+    name: Cloud await-submit check (ubuntu-latest)
+    needs: [validate, preflight-mac]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.preflight-mac.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.2.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+
+      - name: Install dependencies (lightweight)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verify cloud EXPO_TOKEN and read-only await-submit
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SUBMISSION_ID: ${{ needs.preflight-mac.outputs.sample_submission_id }}
+          SUBMISSION_PLATFORM: ${{ needs.preflight-mac.outputs.sample_submission_platform }}
+        run: |
+          set -euo pipefail
+          eas_actor="$(node ./node_modules/eas-cli/bin/run whoami | head -n 1)"
+          {
+            echo "## Cloud Await Verification (\`ubuntu-latest\`)"
+            echo ""
+            echo "- \`pnpm install --frozen-lockfile --ignore-scripts\`: passed"
+            echo "- Repository \`EXPO_TOKEN\`: ok (\`${eas_actor}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -n "$SUBMISSION_ID" ]]; then
+            node --import tsx scripts/releaseLocalBuild.ts await-submit \
+              --submission-id "$SUBMISSION_ID" \
+              --platform "$SUBMISSION_PLATFORM" \
+              --timeout-minutes 5 \
+              --summary "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- No historical finished EAS submission found to poll; verified \`eas whoami\` only." >> "$GITHUB_STEP_SUMMARY"
+          fi

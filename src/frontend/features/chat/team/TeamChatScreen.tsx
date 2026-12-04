@@ -47,7 +47,6 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
-  ComposerDock,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
 } from '@/frontend/components/Composer';
@@ -66,6 +65,7 @@ import {
   ChatWorkspace,
   RemoteAssistantMessageUsage,
 } from '../components/ChatWorkspace';
+import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
 import { TeamComposer } from './TeamComposer';
 
@@ -186,7 +186,7 @@ function TeamChatContent({
     context.key,
     agent ? session : undefined,
   );
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [details, setDetails] = useState(false);
   const portrait = useTeamAgentPortrait(module, agent?.id, agent?.portraitKey, agent?.avatarUri);
   const avatarUri = agent?.avatarUri ?? portrait;
@@ -195,6 +195,10 @@ function TeamChatContent({
   const navDockClearance = useNavigationDockClearance();
   const extraBottomOffset = getComposerExtraBottomOffset(bottom, navDockClearance);
   const composerHeight = useSharedValue(0);
+  const setComposerHeight = useCallback(
+    (height: number) => composerHeight.set(height),
+    [composerHeight],
+  );
   const project = useMemo(
     () =>
       createTeamConversationProjector(key, ({ kind, name }) => {
@@ -244,7 +248,7 @@ function TeamChatContent({
       agent: agent ? { name: agent.name, avatarUri, isCloud: true } : undefined,
       newChat: () => {
         if (agent) openTeam({ bindingId: context.bindingId, agentId: agent.id });
-        else setPicker(true);
+        else setPicker('open');
       },
       detail: () => {
         if (agent) {
@@ -254,7 +258,7 @@ function TeamChatContent({
       },
       pick: () => {
         Keyboard.dismiss();
-        setPicker(true);
+        setPicker('open');
       },
     }),
     [agent, avatarUri, context.bindingId, openTeam],
@@ -364,10 +368,14 @@ function TeamChatContent({
               ) : null}
             </ComposerDismissArea>
             {hasComposer && agent ? (
-              <ComposerDock
-                onHeightChange={(height) => composerHeight.set(height)}
-                backgroundClassName="bg-chat-background"
-                layoutMode="expandable-overlay"
+              <ConversationInteractionHost
+                composerDockProps={{
+                  backgroundClassName: 'bg-chat-background',
+                  layoutMode: 'expandable-overlay',
+                  onHeightChange: setComposerHeight,
+                }}
+                sessionId={session && !invalid ? key : undefined}
+                snapshot={snapshot}
               >
                 <TeamComposer
                   module={module}
@@ -379,16 +387,19 @@ function TeamChatContent({
                   agent={agent}
                   onSessionCreated={onSessionCreated}
                 />
-              </ComposerDock>
+              </ConversationInteractionHost>
             ) : null}
           </ComposerSessionProvider>
         </ChatShareSelectionProvider>
-        <UnifiedAgentPicker
-          currentAgentId={agentId}
-          currentAgentSource="team"
-          open={picker}
-          onClose={() => setPicker(false)}
-        />
+        {picker !== 'closed' ? (
+          <UnifiedAgentPicker
+            currentAgentId={agentId}
+            currentAgentSource="team"
+            open={picker === 'open'}
+            onClose={() => setPicker('closing')}
+            onClosed={() => setPicker((current) => (current === 'closing' ? 'closed' : current))}
+          />
+        ) : null}
         {details && agent ? (
           <TeamAgentDetailSheet module={module} agent={agent} onClose={() => setDetails(false)} />
         ) : null}

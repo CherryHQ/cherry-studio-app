@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import { BottomSheet, Button, ContentState, SearchField } from '@cherrystudio/ui/components';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -36,6 +36,7 @@ export type AgentPickerSheetProps = {
   onEdit?(agentId: string): void;
   onCreate?(): void;
   onClose: () => void;
+  onClosed?: () => void;
   open: boolean;
   testID?: string;
   title?: string;
@@ -53,6 +54,7 @@ export function AgentPickerSheet({
   onEdit,
   onCreate,
   onClose,
+  onClosed,
   open,
   testID = 'agent-picker',
   title,
@@ -60,22 +62,53 @@ export function AgentPickerSheet({
   const { t } = useTranslation();
   const { items: agents, isError, isLoading, refetch } = catalog;
   const [query, setQuery] = useState('');
-  const handleClose = () => {
-    setQuery('');
-    onClose();
-  };
+  const [previousOpen, setPreviousOpen] = useState(open);
+  const [pinnedAgent, setPinnedAgent] = useState({
+    id: currentAgentId,
+    source: currentAgentSource,
+  });
+  const pendingCloseAction = useRef<() => void>(undefined);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
+    if (open) {
+      setPinnedAgent({ id: currentAgentId, source: currentAgentSource });
+      setQuery('');
+    }
+  }
+  useLayoutEffect(() => {
+    if (open) pendingCloseAction.current = undefined;
+  }, [open]);
+  const previousAgentKey = `${currentAgentSource ?? ''}:${currentAgentId ?? ''}`;
+  const previousAgentKeyRef = useRef(previousAgentKey);
+  useLayoutEffect(() => {
+    if (previousAgentKeyRef.current !== previousAgentKey) {
+      previousAgentKeyRef.current = previousAgentKey;
+      pendingCloseAction.current = undefined;
+    }
+  }, [previousAgentKey]);
+  useLayoutEffect(
+    () => () => {
+      pendingCloseAction.current = undefined;
+    },
+    [],
+  );
+
   const isSelected = (agent: AgentPickerItem) =>
-    agent.id === currentAgentId &&
-    (!currentAgentSource || (agent.source?.kind ?? 'local') === currentAgentSource);
+    isAgentMatch(agent, currentAgentId, currentAgentSource);
+  const isPinned = (agent: AgentPickerItem) =>
+    isAgentMatch(agent, pinnedAgent.id, pinnedAgent.source);
   const selectAgent = (agent: AgentPickerItem) => {
-    handleClose();
+    if (!open || pendingCloseAction.current) return;
+    onClose();
     if (!isSelected(agent)) onSelect(agent.id, agent);
   };
+  const closeWithAction = (action: () => void) => {
+    if (!open || pendingCloseAction.current) return;
+    pendingCloseAction.current = action;
+    onClose();
+  };
   const editAgent = onEdit
-    ? (agentId: string) => {
-        handleClose();
-        onEdit(agentId);
-      }
+    ? (agentId: string) => closeWithAction(() => onEdit(agentId))
     : undefined;
   const normalizedQuery = searchable ? query.trim().toLowerCase() : '';
   const filteredAgents = useMemo(() => {
@@ -86,6 +119,13 @@ export function AgentPickerSheet({
       ),
     );
   }, [agents, normalizedQuery]);
+  const handleClosed = () => {
+    const action = pendingCloseAction.current;
+    pendingCloseAction.current = undefined;
+    setQuery('');
+    action?.();
+    onClosed?.();
+  };
 
   return (
     <BottomSheet
@@ -93,17 +133,15 @@ export function AgentPickerSheet({
         onCreate ? (
           <Button
             icon={<PlusIcon className="size-5 text-foreground" />}
-            onPress={() => {
-              handleClose();
-              onCreate();
-            }}
+            onPress={() => closeWithAction(onCreate)}
             variant="secondary"
           >
             <Button.Label>{t('agent.actions.create')}</Button.Label>
           </Button>
         ) : undefined
       }
-      onClose={handleClose}
+      onClose={onClose}
+      onClosed={handleClosed}
       open={open}
       size="medium"
       testID={testID}
@@ -152,8 +190,8 @@ export function AgentPickerSheet({
         ) : (
           <View className="gap-1">
             {[
-              ...filteredAgents.filter((agent) => isSelected(agent)),
-              ...filteredAgents.filter((agent) => !isSelected(agent)),
+              ...filteredAgents.filter((agent) => isPinned(agent)),
+              ...filteredAgents.filter((agent) => !isPinned(agent)),
             ].map((agent) => (
               <AgentPickerRow
                 agent={agent}
@@ -212,7 +250,7 @@ function AgentPickerRowView({
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="radio"
         accessibilityState={{ checked: selected }}
-        className="min-w-0 flex-1 flex-row items-center gap-3 rounded-xl py-1 active:opacity-60"
+        className="min-w-0 flex-1 flex-row items-center gap-3 rounded-xl py-1 active:bg-secondary-active"
         onPress={() => onSelect(agent)}
       >
         <AgentAvatar
@@ -254,6 +292,14 @@ function AgentPickerRowView({
       ) : null}
     </View>
   );
+}
+
+function isAgentMatch(
+  agent: AgentPickerItem,
+  agentId: string | undefined,
+  agentSource: ConversationSourceRef['kind'] | undefined,
+) {
+  return agent.id === agentId && (!agentSource || (agent.source?.kind ?? 'local') === agentSource);
 }
 
 /** Each row follows its own Agent's policy. */

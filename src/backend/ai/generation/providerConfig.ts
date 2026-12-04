@@ -39,6 +39,7 @@ import {
   type ResolvedProviderConnection,
 } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
+import { findMobileProvider } from '@/backend/data/services/mobileProviderCatalog';
 import type {
   ProviderService,
   ResolvedProviderApiKey,
@@ -71,6 +72,7 @@ interface BuilderContext {
   model: Model;
   connection: ResolvedProviderConnection;
   baseConfig: BaseConfig;
+  modality?: 'image' | 'text';
   endpoint?: string;
   endpointType?: EndpointType;
   aiSdkProviderId: StringKeys<AppProviderSettingsMap>;
@@ -85,6 +87,7 @@ type ApiKeyBuilderContext = BuilderContext & {
 
 interface ResolveProviderAiSdkConfigOptions {
   apiKeyOverride?: string;
+  modality?: BuilderContext['modality'];
   resolvedConnection?: ResolvedProviderConnection;
   resolvedEndpoint?: ResolvedEndpoint;
   sessionId?: string;
@@ -100,6 +103,7 @@ export interface ResolveAiSdkServingInput {
   model: Model;
   providerService: Pick<ProviderService, 'getAuthConfig' | 'resolveApiKey'>;
   apiKeyOverride?: string;
+  modality?: BuilderContext['modality'];
   /** Pass the connection when the caller already resolved it to validate the request. */
   connection?: ResolvedProviderConnection;
 }
@@ -182,6 +186,7 @@ export async function resolveAiSdkServing({
   model,
   providerService,
   apiKeyOverride,
+  modality,
   connection = resolveProviderConnection(provider, model),
 }: ResolveAiSdkServingInput): Promise<ResolvedAiSdkServing> {
   const requestId = Crypto.randomUUID();
@@ -192,7 +197,7 @@ export async function resolveAiSdkServing({
       getAuthConfig: (providerId) => providerService.getAuthConfig(providerId),
       resolveApiKey: (providerId, override) => providerService.resolveApiKey(providerId, override),
     },
-    { apiKeyOverride, resolvedConnection: connection, sessionId: requestId },
+    { apiKeyOverride, modality, resolvedConnection: connection, sessionId: requestId },
   );
   return {
     connection,
@@ -247,6 +252,7 @@ export async function resolveProviderAiSdkConfig(
     model,
     connection,
     baseConfig: { baseURL, apiKey: '' },
+    modality: options?.modality,
     apiKeyOverride: options?.apiKeyOverride,
     endpoint,
     endpointType,
@@ -647,12 +653,30 @@ function buildEndpointBaseURLs(provider: Provider): Partial<Record<EndpointType,
 }
 
 function buildAiHubMixConfig(ctx: BuilderContext): ProviderConfig<'aihubmix'> {
+  const primary = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+  const gemini = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+  const endpointBaseURLs = buildEndpointBaseURLs(ctx.actualProvider);
+  const presetEndpoints = findMobileProvider('aihubmix')?.endpointConfigs;
+  const chatBaseURL = endpointBaseURLs[primary];
+  let { baseURL } = ctx.baseConfig;
+  // The primary URL editor leaves the bundled Gemini URL in saved endpoint configs.
+  if (
+    chatBaseURL &&
+    chatBaseURL !== presetEndpoints?.[primary]?.baseUrl &&
+    endpointBaseURLs[gemini] &&
+    endpointBaseURLs[gemini] === presetEndpoints?.[gemini]?.baseUrl
+  ) {
+    delete endpointBaseURLs[gemini];
+    if (ctx.endpointType === gemini) baseURL = chatBaseURL;
+  }
+
   return {
     providerId: 'aihubmix',
     endpoint: ctx.endpoint,
     providerSettings: {
       ...ctx.baseConfig,
-      endpointBaseURLs: buildEndpointBaseURLs(ctx.actualProvider),
+      baseURL,
+      endpointBaseURLs,
       headers: { ...ctx.connection.headers },
     },
   };
@@ -691,6 +715,18 @@ function buildDashScopeConfig(ctx: BuilderContext): ProviderConfig<'dashscope'> 
 }
 
 function buildCherryInConfig(ctx: BuilderContext): ProviderConfig {
+  // The published CherryIN SDK guesses the image protocol from the model id.
+  if (
+    ctx.modality === 'image' &&
+    ctx.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT &&
+    isImageGenerationModel(ctx.model)
+  ) {
+    return {
+      providerId: 'google',
+      endpoint: ctx.endpoint,
+      providerSettings: { ...ctx.baseConfig, headers: { ...ctx.connection.headers } },
+    };
+  }
   const anthropicBaseURL = formatApiHost(
     getBaseUrl(ctx.actualProvider, ENDPOINT_TYPE.ANTHROPIC_MESSAGES),
   );

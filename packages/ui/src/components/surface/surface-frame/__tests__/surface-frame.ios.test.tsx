@@ -15,12 +15,19 @@ jest.mock('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => true,
 }));
 
+let mockTheme = 'light';
+
+jest.mock('uniwind', () => ({
+  useUniwind: () => ({ theme: mockTheme }),
+}));
+
 describe('SurfaceFrame.ios', () => {
   let renderer: ReactTestRenderer | undefined;
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockTheme = 'light';
   });
 
   it('renders interactive tinted glass with shared geometry', () => {
@@ -51,5 +58,31 @@ describe('SurfaceFrame.ios', () => {
       overflow: 'hidden',
     });
     expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
+  });
+
+  test.each([
+    ['dark', 'dark'],
+    ['light', 'light'],
+    ['custom', 'auto'],
+  ])('renders untinted interactive glass for the %s theme', (theme, colorScheme) => {
+    mockTheme = theme;
+
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-card/95 border border-border rounded-full"
+          cornerRadius={9999}
+          interactive
+          tintColor={undefined}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'glass-view' }).props).toMatchObject({
+      colorScheme,
+      glassEffectStyle: 'regular',
+      isInteractive: true,
+      tintColor: undefined,
+    });
   });
 });

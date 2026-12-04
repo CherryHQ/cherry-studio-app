@@ -1,5 +1,10 @@
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
+export {
+  mainModuleStackRouterOverride,
+  mainTabsRouterOverride,
+  withCrossTabStackOptions,
+} from './mainTabsRouter';
 export { NavCardBadge } from './NavCardBadge';
 export { NavigationShellProvider } from './NavigationShellProvider';
 export { NavIcon } from './NavIcon';
@@ -39,8 +44,10 @@ export {
   type NavigationShellActions,
   type NavigationShellContextValue,
   type NavigationShellInteraction,
+  type NavigationShellLayoutState,
   type NavigationShellMode,
   type NavigationShellState,
+  type NavigationShellVisibilityState,
   type NavPinPopoverState,
   type NavRouteSpec,
   type NavTabId,
@@ -63,8 +70,12 @@ export {
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellInteraction,
+  useNavigationShellLayout,
+  useNavigationShellVisibility,
   useOptionalNavigationShell,
   useOptionalNavigationShellActions,
+  useOptionalNavigationShellLayout,
+  useOptionalNavigationShellVisibility,
   useReportMiddleColumnWidth,
   useRootNavigationDockClearance,
   VERTICAL_RAIL_WIDTH,
@@ -73,9 +84,10 @@ export {
 } from './state';
 export { usePinDragGesture } from './usePinDragGesture';
 export {
+  type MainDispatchStep,
+  type MainNavigationPlan,
   type MainStackNavigationLike,
-  type MainStackNavigationPlan,
-  planMainStackNavigation,
+  planMainNavigation,
   useRegisterMainNavigator,
 } from './useRegisterMainNavigator';
 export { VerticalNavRail } from './VerticalNavRail';

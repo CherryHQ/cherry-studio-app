@@ -7,10 +7,13 @@ import {
 import type { SaveAgentMessageTranslation } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
+import * as translationText from '@/shared/utils/messageTranslation';
+import * as sha256 from '@/shared/utils/sha256';
 
 import { localMessageTranslationPersistence } from '../messageTranslationPersistence';
+import * as translationSource from '../messageTranslationSource';
 import { messageTranslationSource } from '../messageTranslationSource';
-import { MessageTranslationStore } from '../MessageTranslationStore';
+import { EMPTY_TRANSLATION, MessageTranslationStore } from '../MessageTranslationStore';
 
 function message(text = 'Original answer'): ConversationMessage {
   return {
@@ -76,6 +79,36 @@ function setup() {
   );
   return { ...data, translate, translation, store };
 }
+
+test('untranslated rows leave no state or work for the next streamed snapshot', () => {
+  const { store } = setup();
+  const row = message();
+  const extract = jest.spyOn(translationText, 'messageTranslationText');
+  const hash = jest.spyOn(sha256, 'sha256HexOfText');
+  const readSource = jest.spyOn(translationSource, 'messageTranslationSource');
+  try {
+    const untranslated = messageTranslationSource(row.display)!;
+    expect(store.get(untranslated)).toBe(EMPTY_TRANSLATION);
+    expect(store['states'].size).toBe(0);
+    readSource.mockClear();
+    store.reconcile([row]);
+    expect(extract).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+    expect(readSource).not.toHaveBeenCalled();
+  } finally {
+    extract.mockRestore();
+    hash.mockRestore();
+    readSource.mockRestore();
+  }
+});
+
+test('drops stale state when a row is edited and has no matching saved translation', async () => {
+  const { store } = setup();
+  await store.start(source, 'zh-CN');
+  expect(store.get(messageTranslationSource(message('Edited').display)!)).toBe(EMPTY_TRANSLATION);
+  expect(store['states'].size).toBe(0);
+  expect(store.getExpandedTranslations()).toEqual({});
+});
 
 test('does not translate until invoked, deduplicates clicks and notifies only its row', async () => {
   const { store, translate } = setup();

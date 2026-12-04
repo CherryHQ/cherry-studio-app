@@ -28,7 +28,7 @@ export function MainHeader({
   const { agent, openNewSession } = useMainHeaderAgent();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const editorReturnTo = route.status === 'ready' ? chatReturnToHref(route.target) : undefined;
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [editingAgentId, setEditingAgentId] = useState<string>();
   return (
     <>
@@ -45,15 +45,18 @@ export function MainHeader({
         }}
         onAgentSwitch={() => {
           Keyboard.dismiss();
-          setPickerOpen(true);
+          setPicker('open');
         }}
       />
-      <UnifiedAgentPicker
-        currentAgentId={agent?.id}
-        currentAgentSource="local"
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-      />
+      {picker !== 'closed' ? (
+        <UnifiedAgentPicker
+          currentAgentId={agent?.id}
+          currentAgentSource="local"
+          open={picker === 'open'}
+          onClose={() => setPicker('closing')}
+          onClosed={() => setPicker((current) => (current === 'closing' ? 'closed' : current))}
+        />
+      ) : null}
       {editingAgentId ? (
         <AgentEditor
           agentId={editingAgentId}

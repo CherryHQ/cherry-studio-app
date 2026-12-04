@@ -1,4 +1,5 @@
 import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,6 +37,7 @@ export function PaintingImageSelection({
     [],
   );
   useFocusedBackPress(onClose);
+  usePreventRemove(true, onClose);
   return (
     <View className="absolute inset-0 z-50 bg-background">
       <RouteHeader

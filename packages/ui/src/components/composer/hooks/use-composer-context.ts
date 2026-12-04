@@ -6,7 +6,6 @@ export type ComposerStateContextValue = {
   canSend: boolean;
   labels: ComposerLabels;
   streaming: boolean;
-  value: string;
 };
 
 export type ComposerActionsContextValue = {
@@ -15,12 +14,22 @@ export type ComposerActionsContextValue = {
   stop?: () => void;
 };
 
-// Two contexts rather than one `{ state, actions }` object: `value` changes on
-// every keystroke, and a single context would re-render every tool injected
-// into the toolbar along with it. Tools that only act — open a menu, toggle a
-// setting — subscribe to the actions half and stay put while the user types.
+// Three contexts rather than one object: `value` changes on every keystroke, so
+// only the input subscribes to it; send-button chrome reads `canSend`/`streaming`
+// without re-rendering per character; and toolbar tools read only the actions half.
+export const ComposerValueContext = createContext<string | null>(null);
 export const ComposerStateContext = createContext<ComposerStateContextValue | null>(null);
 export const ComposerActionsContext = createContext<ComposerActionsContextValue | null>(null);
+
+export function useComposerValue(part: string): string {
+  const value = use(ComposerValueContext);
+
+  if (value === null) {
+    throw new Error(`${part} must be rendered inside a Composer`);
+  }
+
+  return value;
+}
 
 export function useComposerState(part: string): ComposerStateContextValue {
   const context = use(ComposerStateContext);

@@ -25,7 +25,6 @@ import {
   PendingSymbolUpload,
   REQUIRED_IDENTIFIERS,
   TOOL_TIMEOUT_MS,
-  UPLOAD_TIMEOUT_MS,
   VERIFICATION_TIMEOUT_MS,
   WATCHDOG_GRACE_MS,
   checked,
@@ -37,7 +36,9 @@ import {
   queryDebugFiles,
   requireValue,
   requiredIosBundles,
+  resolveHookDeadlineMs,
   resolveSentryCli,
+  resolveUploadTimeoutMs,
   retryPreflight,
   runCommand,
   sentryTargetFingerprint,
@@ -77,7 +78,9 @@ export {
   parseDsnProjectId,
   queryDebugFiles,
   requiredIosBundles,
+  resolveHookDeadlineMs,
   resolveSentryCli,
+  resolveUploadTimeoutMs,
   retryPreflight,
   runCommand,
   sentryTargetFingerprint,
@@ -896,13 +899,14 @@ export async function runUploadIosSymbols({
           join(staged.stagedDsymsDir, relative(join(ctx.archivePath, 'dSYMs'), dsym.exePath)),
         );
     const uploadDiagnostics = { ...process.env, SENTRY_AUTH_TOKEN: ctx.token };
+    const uploadTimeoutMs = resolveUploadTimeoutMs(ctx.env ?? process.env);
     const result = await uploadSymbolFiles(
       boundedRun,
       cli,
       ctx,
       localFiles(requiredPairs, true),
       true,
-      UPLOAD_TIMEOUT_MS,
+      uploadTimeoutMs,
     );
     const uploadFailure = commandFailure(result, 'sentry-cli', uploadDiagnostics);
     receipt.cliExitStatus = result.exitCode;
@@ -987,9 +991,9 @@ export async function runUploadIosSymbols({
 }
 export async function main() {
   let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const deadlineMs = Date.now() + HOOK_DEADLINE_MS;
   let ctx: BuildContext | undefined;
   try {
+    const deadlineMs = Date.now() + resolveHookDeadlineMs(process.env);
     watchdog = setTimeout(
       () => {
         try {

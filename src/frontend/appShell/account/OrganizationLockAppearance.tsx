@@ -1,5 +1,5 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
-import { LockedAppearanceProvider } from '@cherrystudio/ui/components';
+import { LockedAppearanceProvider } from '@cherrystudio/ui/shell';
 import { type PropsWithChildren, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 

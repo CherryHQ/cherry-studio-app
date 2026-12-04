@@ -32,7 +32,10 @@ test('shared catalog readers release connection demand only after the last consu
     onSessionChanged() {},
   });
   const ref = { kind: 'desktop' as const, connectionId: 'pc' };
+  const local = { kind: 'local' as const };
   const signal = new AbortController().signal;
+  expect(owner.peek(ref)).toBeUndefined();
+  expect(owner.peek(local)).toBe((await owner.open(local, signal)).source);
   const [first, second] = await Promise.all([owner.open(ref, signal), owner.open(ref, signal)]);
   expect(first.source).toBe(second.source);
   expect(handles[1].dispose).toHaveBeenCalledTimes(1);
@@ -50,4 +53,5 @@ test('shared catalog readers release connection demand only after the last consu
   expect(reopened.source.catalog.cacheScope).toBe(first.source.catalog.cacheScope);
   reopened.release();
   owner.dispose();
+  expect(owner.peek(local)).toBeUndefined();
 });
