@@ -393,6 +393,20 @@ test.each([
       { type: 'reasoning.text', index: 1, text: 'Second.' },
     ],
   },
+  {
+    label: 'separate text chunks followed by per-index signature-only deltas',
+    details: [
+      { type: 'reasoning.text', index: 0, text: 'First ' },
+      { type: 'reasoning.text', index: 0, text: 'thought.' },
+      { type: 'reasoning.text', index: 0, signature: 'sig-0' },
+      { type: 'reasoning.text', index: 1, text: 'Second thought.' },
+      { type: 'reasoning.text', index: 1, signature: 'sig-1' },
+    ],
+    expected: [
+      { type: 'reasoning.text', index: 0, text: 'First thought.', signature: 'sig-0' },
+      { type: 'reasoning.text', index: 1, text: 'Second thought.', signature: 'sig-1' },
+    ],
+  },
 ])(
   'preserves OpenRouter reasoning_details with $label on replay',
   async ({ details, expected }) => {

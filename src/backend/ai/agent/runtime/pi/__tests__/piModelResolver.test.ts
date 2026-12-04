@@ -1313,14 +1313,35 @@ describe('Pi model resolver', () => {
   );
 
   test.each([ENDPOINT_TYPE.OPENAI_RESPONSES, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS])(
-    'keeps system updates inline only for deepseek-flash on the official DeepSeek %s endpoint',
+    'keeps system updates inline only for flash wire models on the official DeepSeek %s endpoint',
     async (endpoint) => {
-      for (const { baseUrl, modelId, inline } of [
-        { baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-flash', inline: true },
-        { baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-v4-pro', inline: false },
-        { baseUrl: 'https://relay.example.test/v1', modelId: 'deepseek-flash', inline: false },
+      for (const { baseUrl, apiModelId, modelId, inline } of [
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-flash',
+          modelId: 'custom-flash',
+          inline: true,
+        },
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-v4-flash',
+          modelId: 'deepseek-v4-flash',
+          inline: true,
+        },
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-v4-pro',
+          modelId: 'deepseek-flash',
+          inline: false,
+        },
+        {
+          baseUrl: 'https://relay.example.test/v1',
+          apiModelId: 'deepseek-flash',
+          modelId: 'deepseek-flash',
+          inline: false,
+        },
       ]) {
-        mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: modelId, modelId }));
+        mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId, modelId }));
         mockGetProviderById.mockResolvedValue(makeProvider(endpoint, baseUrl, 'openai-compatible'));
         const resolution = await resolve(resolver);
         if (inline) {

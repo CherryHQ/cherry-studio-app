@@ -20,9 +20,8 @@ the transitive `pi-schema` and `pi-telemetry` are pinned to `1.8.0`. Durable add
   IDs use `isWellFormed()`, while document keys use `toWellFormed()` to replace lone surrogates.
   Empty or NUL-containing keys and request IDs are rejected. The empty `key_value` for singleton
   documents is an internal sentinel. Both ordinary scans and Mobile's byte-budgeted record reads
-  use Chord's `BOUND_LIMIT` (`LIMIT +?`) for prepared-statement reuse. Pi `1.7.0` cannot open a v3
-  database. Clear the conversation runtime cache before a planned downgrade. Cherry owns the
-  saved conversation history used to rebuild working copies. See the
+  use Chord's `BOUND_LIMIT` (`LIMIT +?`) for prepared-statement reuse. Schema v3 is a one-way
+  upgrade: Pi `1.7.0` cannot open a v3 database, and downgrades are not supported. See the
   [Durable changelog](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/CHANGELOG.md).
 - **Code Mode execution and replay.** The prelude calls a zero-argument script, so `const tools`
   and `const console` can shadow the bindings installed on `globalThis`. Mobile's QuickJS bridge
@@ -36,8 +35,9 @@ the transitive `pi-schema` and `pi-telemetry` are pinned to `1.8.0`. Durable add
 - **Native image processing.** Mobile uses its Expo-backed image processor and Durable's
   `images/fit` helpers. The runtime's Metro module graph guard rejects `@earendil-works/pi-images`
   and `.wasm` references so the transitive WebAssembly package stays outside the native bundle.
-- **Model compatibility and reasoning replay.** The official DeepSeek `deepseek-flash` keeps
-  mid-conversation system updates in place. `deepseek-v4-pro` gets a single leading system message.
+- **Model compatibility and reasoning replay.** Official DeepSeek `deepseek-flash` and
+  `deepseek-v4-flash` keep mid-conversation system updates in place, while `deepseek-v4-pro` gets a
+  single leading system message.
   Pi retains signature-only `reasoning.text` deltas and keeps entries with distinct indexes separate
   when replaying OpenRouter and Bifrost responses. Gemini replay accepts URL-safe base64 thought signatures.
   [#12658](https://github.com/earendil-works/pi/issues/12658),
@@ -471,10 +471,10 @@ Existing live runs and task-owned conversations retain their normal recovery pat
 The fixed application prompt is the leading `cherry-runtime` system section. The local calendar
 date is a separate `current-date` section, rendered when Pi prepares a model request rather than
 frozen at input admission. Pi records a system update only when the date changes. On official
-DeepSeek Responses and Chat Completions endpoints, `deepseek-flash` retains these updates in place,
-preserving the earlier request prefix across midnight, queued inputs and process restarts.
-`deepseek-v4-pro` and other models without mid-conversation system message support fold the updates
-into the leading system message.
+DeepSeek Responses and Chat Completions endpoints, `deepseek-flash` and `deepseek-v4-flash` retain
+these updates in place, preserving the earlier request prefix across midnight, queued inputs and
+process restarts. `deepseek-v4-pro` and other models without mid-conversation system message support
+fold the updates into the leading system message.
 Compaction and history import restore the current date through Pi's normal system baseline;
 no separate date state is stored.
 
@@ -899,7 +899,7 @@ four `@earendil-works/*@1.8.0.patch` files (`4 / 4`, verifying `reapplicable: []
 `node_modules`), and the targeted Jest sweep across
 `src/backend/ai/agent/runtime/pi/__tests__`, `src/backend/data/db/__tests__/AgentSqlDatabase.test.ts`,
 `scripts/__tests__/metroResolution.test.ts`, and `scripts/__tests__/architectureBoundaries.test.ts`
-passed **47 / 47 suites (1,666 / 1,666 tests)**, including the new Code Mode `tools`/`console`
+passed **47 / 47 suites (1,667 / 1,667 tests)**, including the new Code Mode `tools`/`console`
 shadowing, DeepSeek `supportsMidConvoSystemMessages`, `@earendil-works/pi-images`/`.wasm` Metro graph
 guard, OpenRouter `reasoning_details`, and SQLite schema v2-to-v3 migration and rollback
 regressions. Lockfile inspection confirmed single `expo@58.0.22`, `@cherrystudio/ai-sdk-provider`,
