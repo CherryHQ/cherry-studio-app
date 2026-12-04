@@ -19,18 +19,37 @@ import type { AccountRuntime } from '../account/AccountRuntime';
 import { createEnterpriseRequest } from '../enterpriseApi';
 import {
   chatViewSchema,
+  decodePartContentRef,
   detailSchema,
   employeeAgentId,
   employeesSchema,
   employeeTarget,
   employeeView,
   isReady,
+  partChunkSchema,
   runSchema,
   sessionSchema,
   type Employee,
   type EmployeeSession,
 } from './employeeProtocol';
-import { createEmployeeSnapshotParser } from './employeeSnapshots';
+import { createEmployeeStreamParser } from './employeeSnapshots';
+import {
+  type EmployeeTranscript,
+  prependHistoryPage,
+  reduceEmployeeChatEvent,
+} from './employeeTranscript';
+
+function withQuery(basePath: string, query: Record<string, string | number | undefined>) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const encoded = params.toString();
+  return encoded ? `${basePath}?${encoded}` : basePath;
+}
+
+const sessionMapKey = (target: TeamSessionRef) =>
+  JSON.stringify([target.agentId, target.sessionId]);
 
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const inputSchema = z
@@ -85,6 +104,7 @@ export function createEnterpriseTeamAdapter(
       });
       const employees = new Map<string, Employee>();
       const sessions = new Map<string, EmployeeSession[]>();
+      const transcripts = new Map<string, EmployeeTranscript>();
       const portraits = new Map<string, { key: string; uri: string | undefined }>();
       const portraitInFlight = new Map<
         string,
@@ -157,12 +177,20 @@ export function createEnterpriseTeamAdapter(
         if (!session) throw new TeamAgentError('not-visible');
         return { ...employeeFor(target.agentId), session };
       };
-      const loadView = (target: TeamSessionRef, signal: AbortSignal) =>
+      const loadView = (
+        target: TeamSessionRef,
+        signal: AbortSignal,
+        query?: { before?: string; limit?: number },
+      ) =>
         read(async () => {
           const meta = await metadata(target, signal);
           const response = await request<unknown>({
             method: 'GET',
-            path: path(target),
+            path: withQuery(path(target), {
+              protocol: 'v2',
+              before: query?.before,
+              limit: query?.limit,
+            }),
             signal,
             maxResponseBytes: MAX_RESPONSE_BYTES,
           });
@@ -219,7 +247,15 @@ export function createEnterpriseTeamAdapter(
               }
             }
             const portraitKeys = new Map(result.map((agent) => [agent.id, agent.portraitKey]));
-            for (const id of sessions.keys()) if (!portraitKeys.has(id)) sessions.delete(id);
+            for (const id of sessions.keys()) {
+              if (!portraitKeys.has(id)) {
+                sessions.delete(id);
+                for (const key of transcripts.keys()) {
+                  const [agentId] = JSON.parse(key) as [string, string];
+                  if (agentId === id) transcripts.delete(key);
+                }
+              }
+            }
             for (const [id, { key }] of portraits)
               if (portraitKeys.get(id) !== key) portraits.delete(id);
             for (const [id, { key }] of portraitInFlight)
@@ -250,6 +286,7 @@ export function createEnterpriseTeamAdapter(
               maxResponseBytes: MAX_RESPONSE_BYTES,
             });
             sessions.delete(target.agentId);
+            transcripts.delete(sessionMapKey(target));
           }),
         readDetail: (id, signal) =>
           read(async () => {
@@ -317,11 +354,64 @@ export function createEnterpriseTeamAdapter(
         },
         readView: async (target, signal) => {
           const { view, meta } = await loadView(target, signal);
-          return employeeView(view, meta.employee, meta.agentId, meta.session);
+          const key = sessionMapKey(target);
+          const next = reduceEmployeeChatEvent(transcripts.get(key), { type: 'reset', view })!;
+          transcripts.set(key, next);
+          return employeeView(next, meta.employee, meta.agentId, meta.session);
         },
+        loadOlder: async (target, signal) => {
+          const key = sessionMapKey(target);
+          const current = transcripts.get(key);
+          const before = current?.before;
+          if (!current || !before) return null;
+          const { view, meta } = await loadView(target, signal, { before });
+          const latest = transcripts.get(key);
+          if (!latest || latest.before !== before || latest.generation !== current.generation)
+            return null;
+          const merged = prependHistoryPage(latest, view);
+          transcripts.set(key, merged);
+          return employeeView(merged, meta.employee, meta.agentId, meta.session);
+        },
+        readPartContent: (target, ref, signal) =>
+          read(async () => {
+            const { entryId, partIndex } = decodePartContentRef(ref);
+            const encoder = new TextEncoder();
+            const chunks: string[] = [];
+            let bytes = 0;
+            let cursor: string | undefined;
+            let content: { totalBytes: number; encoding: string } | undefined;
+            do {
+              const response = await request<unknown>({
+                method: 'GET',
+                path: withQuery(`${path(target)}/entries/${entryId}/parts/${partIndex}`, {
+                  cursor,
+                }),
+                signal,
+                maxResponseBytes: MAX_RESPONSE_BYTES,
+              });
+              const page = partChunkSchema.parse(response.data);
+              bytes += encoder.encode(page.chunk).length;
+              content ??= page;
+              if (
+                page.entryId !== entryId ||
+                page.partIndex !== partIndex ||
+                page.totalBytes !== content.totalBytes ||
+                page.encoding !== content.encoding ||
+                page.totalBytes > MAX_RESPONSE_BYTES ||
+                bytes > page.totalBytes ||
+                page.done !== (bytes === page.totalBytes) ||
+                (!page.done && (!page.chunk || page.nextCursor !== String(bytes)))
+              )
+                throw new TeamAgentError('unsupported');
+              chunks.push(page.chunk);
+              cursor = page.done ? undefined : page.nextCursor;
+            } while (cursor !== undefined);
+            return chunks.join('');
+          }),
         watch: (target, signal, snapshot) =>
           read(async () => {
             const meta = await metadata(target, signal);
+            const key = sessionMapKey(target);
             let idle = new AbortController();
             let timer: ReturnType<typeof setTimeout> | undefined;
             const heartbeat = () => {
@@ -334,12 +424,16 @@ export function createEnterpriseTeamAdapter(
                 const token = await session.getProductToken();
                 assertCurrent();
                 heartbeat();
-                const response = await expoFetch(`${context.address}${path(target)}/events`, {
-                  headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-                  signal: AbortSignal.any([signal, idle.signal]),
-                  redirect: 'error',
-                  credentials: 'omit',
-                });
+                const after = transcripts.get(key)?.cursor;
+                const response = await expoFetch(
+                  `${context.address}${withQuery(`${path(target)}/events`, { protocol: 'v2', after })}`,
+                  {
+                    headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+                    signal: AbortSignal.any([signal, idle.signal]),
+                    redirect: 'error',
+                    credentials: 'omit',
+                  },
+                );
                 if (response.status !== 401) return response;
                 await response.body?.cancel().catch(() => {});
                 clearTimeout(timer);
@@ -377,15 +471,21 @@ export function createEnterpriseTeamAdapter(
                 throw new TeamAgentError('unsupported');
               }
               let terminal = false;
-              const parse = createEmployeeSnapshotParser((value) => {
+              const parse = createEmployeeStreamParser((event) => {
                 assertCurrent();
                 signal.throwIfAborted();
-                const view = chatViewSchema.parse(value);
-                const currentMeta = employeeFor(target.agentId);
-                snapshot(
-                  employeeView(view, currentMeta.employee, currentMeta.agentId, meta.session),
-                );
-                terminal = view.run?.state !== 'running';
+                if (terminal) return;
+                const current = transcripts.get(key);
+                const next = reduceEmployeeChatEvent(current, event);
+                if (next && next !== current) {
+                  transcripts.set(key, next);
+                  const currentMeta = employeeFor(target.agentId);
+                  snapshot(
+                    employeeView(next, currentMeta.employee, currentMeta.agentId, meta.session),
+                  );
+                }
+                terminal =
+                  event.streamDone === true || (next ? next.run?.state !== 'running' : false);
               });
               reader = response.body.getReader();
               const decoder = new TextDecoder();

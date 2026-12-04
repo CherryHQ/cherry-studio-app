@@ -49,6 +49,11 @@ export type TeamRun = {
   id: string;
   state: 'missing' | 'unknown' | 'running' | 'done' | 'cancelled' | 'busy' | 'failed';
 };
+export type TeamToolContentRef = {
+  key: string;
+  totalBytes: number;
+  encoding: 'text' | 'json';
+};
 export type TeamMessage = Pick<AgentMessageView, 'id' | 'role' | 'status'> & {
   parts: readonly (
     | Extract<AgentMessageView['parts'][number], { type: 'text' | 'reasoning' }>
@@ -69,6 +74,8 @@ export type TeamMessage = Pick<AgentMessageView, 'id' | 'role' | 'status'> & {
     state: 'input-ready' | 'completed' | 'failed';
     input: JsonValue;
     output?: JsonValue;
+    inputRef?: TeamToolContentRef;
+    outputRef?: TeamToolContentRef;
   }[];
 };
 export type TeamChatView = {
@@ -78,6 +85,7 @@ export type TeamChatView = {
   canSend: boolean;
   canStop: boolean;
   canRespond: boolean;
+  hasOlderMessages?: boolean;
   readOnlyReason?: 'channel' | 'agent-not-ready' | 'awaiting-response';
 };
 export type TeamAgentDetail = {
@@ -98,6 +106,7 @@ export type TeamConversationState = {
   phase: 'loading' | 'current' | 'error' | 'retired';
   view: TeamChatView | null;
   submitting: boolean;
+  loadingOlder?: boolean;
   unknown?: TeamSubmission;
   accepted?: TeamSubmission;
   failure?: TeamAgentFailure;
@@ -106,6 +115,8 @@ export interface TeamConversation {
   getState(): TeamConversationState;
   subscribe(listener: () => void): () => void;
   refresh(): Promise<void>;
+  loadOlder(): Promise<void>;
+  readPartContent(ref: TeamToolContentRef, signal: AbortSignal): Promise<string>;
   setActive(active: boolean): void;
   send(input: string, confirmDuplicate?: boolean): Promise<TeamSubmitResult>;
   stop(): Promise<void>;

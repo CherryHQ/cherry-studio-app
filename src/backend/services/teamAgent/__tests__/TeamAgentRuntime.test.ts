@@ -483,3 +483,80 @@ it('rejects an expired pending request before calling the service', async () => 
   expect(connection.respond).not.toHaveBeenCalled();
   runtime.dispose();
 });
+
+it('deduplicates loadOlder calls, retains view on failure, and settles cleanly when retired', async () => {
+  const { runtime, connection, replace } = fixture({ ...idle, hasOlderMessages: true });
+  const olderView: TeamChatView = {
+    ...idle,
+    hasOlderMessages: false,
+    messages: [{ id: 'old', role: 'user', status: 'success', parts: [], tools: [] }],
+  };
+  const page = Promise.withResolvers<TeamChatView | null>();
+  const loadOlder = jest.fn((_target: TeamSessionRef, _signal: AbortSignal) => page.promise);
+  connection.readView.mockResolvedValue({ ...idle, hasOlderMessages: true });
+  (connection as TeamAgentConnection).loadOlder = loadOlder;
+
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+  const first = conversation.loadOlder();
+  const second = conversation.loadOlder();
+  expect(loadOlder).toHaveBeenCalledTimes(1);
+  expect(conversation.getState().loadingOlder).toBe(true);
+
+  page.resolve(olderView);
+  await Promise.all([first, second]);
+  expect(conversation.getState()).toMatchObject({ loadingOlder: false, view: olderView });
+  await expect(conversation.loadOlder()).resolves.toBeUndefined();
+  expect(loadOlder).toHaveBeenCalledTimes(1);
+
+  connection.readView.mockResolvedValueOnce({ ...idle, hasOlderMessages: true });
+  await conversation.refresh();
+  loadOlder.mockRejectedValueOnce(new TeamAgentError('offline'));
+  await expect(conversation.loadOlder()).rejects.toMatchObject({ code: 'offline' });
+  expect(conversation.getState()).toMatchObject({
+    phase: 'current',
+    loadingOlder: false,
+    view: { hasOlderMessages: true },
+  });
+
+  const pending = Promise.withResolvers<TeamChatView | null>();
+  loadOlder.mockImplementationOnce((_target, signal) => {
+    signal.addEventListener('abort', () => pending.reject(new TeamAgentError('retired')), {
+      once: true,
+    });
+    return pending.promise;
+  });
+  const retiredAttempt = conversation.loadOlder();
+  replace(null);
+  await expect(retiredAttempt).rejects.toMatchObject({ code: 'retired' });
+  expect(conversation.getState()).toMatchObject({ phase: 'retired', loadingOlder: false });
+  runtime.dispose();
+});
+
+it('reads deferred tool part content and aborts cleanly on unsupported or disposal', async () => {
+  const { runtime, connection } = fixture();
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+  const ref = { key: '["10",0]', totalBytes: 12, encoding: 'text' as const };
+  await expect(
+    conversation.readPartContent(ref, new AbortController().signal),
+  ).rejects.toMatchObject({ code: 'unsupported' });
+
+  let observedSignal!: AbortSignal;
+  (connection as TeamAgentConnection).readPartContent = jest.fn(async () => 'part body');
+  await expect(conversation.readPartContent(ref, new AbortController().signal)).resolves.toBe(
+    'part body',
+  );
+
+  (connection as TeamAgentConnection).readPartContent = jest.fn((_target, _ref, signal) => {
+    observedSignal = signal;
+    return new Promise<string>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const pending = conversation.readPartContent(ref, new AbortController().signal);
+  expect(observedSignal.aborted).toBe(false);
+  runtime.dispose();
+  expect(observedSignal.aborted).toBe(true);
+  await expect(pending).rejects.toBeDefined();
+});

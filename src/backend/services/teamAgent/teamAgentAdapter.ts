@@ -8,6 +8,7 @@ import type {
   TeamSessionRef,
   TeamSubmission,
   TeamSubmitResult,
+  TeamToolContentRef,
 } from '@/shared/contracts/teamAgent';
 
 /** One immutable authenticated service context; adapters own protocol and recovery semantics. */
@@ -20,6 +21,12 @@ export interface TeamAgentConnection {
   readDetail(agentId: string, signal: AbortSignal): Promise<TeamAgentDetail>;
   readPortrait(agentId: string, signal: AbortSignal): Promise<string | undefined>;
   readView(target: TeamSessionRef, signal: AbortSignal): Promise<TeamChatView>;
+  loadOlder?(target: TeamSessionRef, signal: AbortSignal): Promise<TeamChatView | null>;
+  readPartContent?(
+    target: TeamSessionRef,
+    ref: TeamToolContentRef,
+    signal: AbortSignal,
+  ): Promise<string>;
   watch(
     target: TeamSessionRef,
     signal: AbortSignal,

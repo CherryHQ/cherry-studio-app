@@ -153,3 +153,69 @@ it.each([
     );
   },
 );
+
+it('projects inputRef and outputRef as deferred reads isolated per conversation instance', async () => {
+  const inputRef = { key: '["12","0"]', totalBytes: 64, encoding: 'json' as const };
+  const outputRef = { key: '["12","1"]', totalBytes: 128, encoding: 'text' as const };
+  const message: TeamMessage = {
+    id: 'm-deferred',
+    role: 'assistant',
+    status: 'success',
+    parts: [{ type: 'tool', id: 'call-1' }],
+    tools: [
+      {
+        id: 'call-1',
+        name: 'bash',
+        state: 'completed',
+        input: '',
+        inputRef,
+        output: '',
+        outputRef,
+      },
+    ],
+  };
+  const state: TeamConversationState = {
+    phase: 'current',
+    submitting: false,
+    view: {
+      messages: [message],
+      run: null,
+      pending: [],
+      canSend: true,
+      canStop: false,
+      canRespond: false,
+    },
+  };
+  const readA = jest.fn(async () => '{"cmd":"ls"}');
+  const readB = jest.fn(async () => '{"cmd":"pwd"}');
+  const convA = { readPartContent: readA } as unknown as TeamConversation;
+  const convB = { readPartContent: readB } as unknown as TeamConversation;
+  const project = createTeamConversationProjector('session');
+
+  const snapA = project(state, convA, 'agent', '');
+  const snapB = project(state, convB, 'agent', '');
+  const toolA = snapA.liveMessages[0].tools?.[0];
+  const toolB = snapB.liveMessages[0].tools?.[0];
+  expect(toolA).not.toBe(toolB);
+  const inputA = toolA?.input;
+  const inputB = toolB?.input;
+  expect(inputA?.kind).toBe('deferred');
+  expect(toolA?.output?.kind).toBe('deferred');
+  if (inputA?.kind !== 'deferred' || inputB?.kind !== 'deferred') {
+    throw new Error('expected deferred');
+  }
+
+  const controller = new AbortController();
+  await expect(inputA.read(controller.signal)).resolves.toEqual({
+    kind: 'text',
+    text: '{"cmd":"ls"}',
+    complete: true,
+  });
+  await expect(inputB.read(controller.signal)).resolves.toEqual({
+    kind: 'text',
+    text: '{"cmd":"pwd"}',
+    complete: true,
+  });
+  expect(readA).toHaveBeenCalledWith(inputRef, controller.signal);
+  expect(readB).toHaveBeenCalledWith(inputRef, controller.signal);
+});

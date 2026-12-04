@@ -33,6 +33,7 @@ type Entry = {
   lifetime: AbortController;
   stream?: AbortController;
   reading?: Promise<void>;
+  loadingOlder?: Promise<void>;
 };
 
 function sessionStatus(view?: TeamChatView | null): TeamSessionStatus | undefined {
@@ -356,8 +357,8 @@ export class TeamAgentRuntime implements TeamAgentModule {
     entry.lifetime.abort();
     const previous = sessionStatus(entry.state.view);
     entry.state = failure
-      ? { phase: 'error', failure, view: null, submitting: false }
-      : { phase: 'retired', view: null, submitting: false };
+      ? { phase: 'error', failure, view: null, submitting: false, loadingOlder: false }
+      : { phase: 'retired', view: null, submitting: false, loadingOlder: false };
     entry.changes.fire();
     if (previous) this.notifySessionStatus(key);
   }
@@ -393,6 +394,40 @@ export class TeamAgentRuntime implements TeamAgentModule {
       entry.reading = attempt;
     }
     return entry.reading;
+  }
+  private loadOlder(entry: Entry): Promise<void> {
+    this.assertEntry(entry);
+    if (!entry.connection.loadOlder || !entry.state.view?.hasOlderMessages)
+      return Promise.resolve();
+    if (!entry.loadingOlder) {
+      this.publish(entry, { loadingOlder: true });
+      const attempt = entry.connection
+        .loadOlder(entry.target, entry.lifetime.signal)
+        .then(
+          (view) => {
+            this.assertEntry(entry);
+            if (view) this.installView(entry, view);
+          },
+          (error: unknown) => {
+            const code = failure(error);
+            if (!entry.lifetime.signal.aborted && code === 'not-visible') {
+              this.publish(entry, { phase: 'error', failure: code, view: null });
+            }
+            throw error;
+          },
+        )
+        .finally(() => {
+          if (entry.loadingOlder === attempt) entry.loadingOlder = undefined;
+          if (
+            !this.disposed &&
+            !entry.lifetime.signal.aborted &&
+            this.entries.get(sessionKey(entry.target)) === entry
+          )
+            this.publish(entry, { loadingOlder: false });
+        });
+      entry.loadingOlder = attempt;
+    }
+    return entry.loadingOlder;
   }
   private watch(entry: Entry) {
     if (
@@ -456,7 +491,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
       entry = {
         target,
         connection,
-        state: { phase: 'loading', view: null, submitting: false },
+        state: { phase: 'loading', view: null, submitting: false, loadingOlder: false },
         changes: new Emitter(),
         users: 0,
         active: 0,
@@ -482,6 +517,19 @@ export class TeamAgentRuntime implements TeamAgentModule {
       refresh: () => {
         assertCurrent();
         return this.read(own);
+      },
+      loadOlder: () => {
+        assertCurrent();
+        return this.loadOlder(own);
+      },
+      readPartContent: async (ref, signal) => {
+        assertCurrent();
+        if (!own.connection.readPartContent) throw new TeamAgentError('unsupported');
+        const linked = AbortSignal.any([signal, own.lifetime.signal]);
+        const content = await own.connection.readPartContent(target, ref, linked);
+        assertCurrent();
+        linked.throwIfAborted();
+        return content;
       },
       setActive: (next) => {
         if (disposed || own.lifetime.signal.aborted || next === active) return;

@@ -8,7 +8,12 @@ import type {
   TeamSessionRef,
 } from '@/shared/contracts/teamAgent';
 
-const EMPTY: TeamConversationState = { phase: 'loading', view: null, submitting: false };
+const EMPTY: TeamConversationState = {
+  phase: 'loading',
+  view: null,
+  submitting: false,
+  loadingOlder: false,
+};
 const emptySubscribe = () => () => {};
 const emptyState = () => EMPTY;
 

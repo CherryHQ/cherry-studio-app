@@ -138,7 +138,7 @@ it.each(['preflight', 'post', 'recovery'] as const)(
       const { method, path, signal } = request;
       const abort =
         phase === 'preflight'
-          ? path.endsWith(sessionId)
+          ? path.startsWith(`/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}?`)
           : phase === 'post'
             ? method === 'POST'
             : path.endsWith(`/inputs/${submission.requestId}`);
@@ -171,7 +171,7 @@ it('refreshes cached session metadata once for a newly visible session', async (
   });
   expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
     `/ai-employees/${employeeId}/agents/${agentId}/sessions`,
-    `/ai-employees/${employeeId}/agents/${agentId}/sessions/${nextId}`,
+    `/ai-employees/${employeeId}/agents/${agentId}/sessions/${nextId}?protocol=v2`,
   ]);
 });
 
@@ -421,4 +421,287 @@ it('skips null portraits, deduplicates reads, and reloads only when portraitId c
   await connection.listAgents(signal);
   await expect(connection.readPortrait(id, signal)).resolves.toBeUndefined();
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('streams protocol=v2 deltas, patches, deduplicates queued messages, and closes on streamDone', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  const inputRef = {
+    entryId: '11',
+    partIndex: 0,
+    truncated: true as const,
+    totalBytes: 120,
+    encoding: 'json' as const,
+  };
+  const outputRef = {
+    entryId: '12',
+    partIndex: 0,
+    truncated: true as const,
+    totalBytes: 240,
+    encoding: 'text' as const,
+  };
+  mockRequest.mockImplementation(async (request) => {
+    if (request.path.includes(`/sessions/${sessionId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [{ id: 'u0', role: 'user', parts: [{ type: 'text', text: 'first' }] }],
+          queued: [
+            {
+              id: `queued-${submission.requestId}`,
+              requestId: submission.requestId,
+              role: 'user',
+              parts: [{ type: 'text', text: 'queued question' }],
+            },
+          ],
+          pending: [],
+          run: { requestId: submission.requestId, state: 'running' },
+          canApprove: true,
+          idempotentSubmit: false,
+          before: '5',
+          cursor: '10',
+          live: null,
+        },
+      };
+    }
+    return original(request);
+  });
+
+  const initial = await connection.readView(target, new AbortController().signal);
+  expect(initial.hasOlderMessages).toBe(true);
+  expect(initial.messages.map(({ id }) => id)).toEqual(['u0', `queued-${submission.requestId}`]);
+
+  const frames = [
+    {
+      type: 'live',
+      live: {
+        messageId: 'a1',
+        turnId: 't1',
+        stepId: 's1',
+        parts: [{ partId: 'p1', type: 'text', text: 'Hel' }],
+      },
+    },
+    {
+      type: 'live-delta',
+      stepId: 's1',
+      deltas: [{ partIndex: 0, type: 'text', textDelta: 'lo' }],
+    },
+    {
+      type: 'message',
+      entryId: '11',
+      messages: [
+        {
+          id: 'u1',
+          requestId: submission.requestId,
+          role: 'user',
+          parts: [{ type: 'text', text: 'queued question' }],
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          parts: [
+            { partId: 'p1', type: 'text', text: 'Hello' },
+            {
+              partId: 't1',
+              type: 'dynamic-tool',
+              toolCallId: 'call-1',
+              toolName: 'read_file',
+              state: 'input-available',
+              input: '',
+              inputRef,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'patch',
+      entryId: '12',
+      messageId: 'a1',
+      patches: [{ toolCallId: 'call-1', state: 'output-available', output: '', outputRef }],
+    },
+    {
+      type: 'finalize',
+      streamDone: true,
+      run: { requestId: submission.requestId, state: 'done' },
+      replies: [{ messageId: 'a1', meta: { model: 'claude' } }],
+    },
+  ];
+  const encoder = new TextEncoder();
+  let chunkIndex = 0;
+  const cancel = jest.fn(async () => {});
+  jest.mocked(expoFetch).mockResolvedValueOnce({
+    ok: true,
+    headers: { get: () => 'text/event-stream' },
+    body: {
+      getReader: () => ({
+        read: async () =>
+          chunkIndex < frames.length
+            ? {
+                done: false,
+                value: encoder.encode(`data: ${JSON.stringify(frames[chunkIndex++])}\n\n`),
+              }
+            : { done: true, value: undefined },
+        cancel,
+      }),
+    },
+  } as unknown as Awaited<ReturnType<typeof expoFetch>>);
+
+  const snapshots: TeamChatView[] = [];
+  await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
+
+  expect(jest.mocked(expoFetch).mock.calls[0][0]).toBe(
+    `https://example.com/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/events?protocol=v2&after=10`,
+  );
+  expect(snapshots[1].messages.map(({ id }) => id)).toEqual([
+    'u0',
+    'a1',
+    `queued-${submission.requestId}`,
+  ]);
+  expect(snapshots[1].messages[1]).toMatchObject({
+    id: 'a1',
+    status: 'streaming',
+    parts: [{ type: 'text', text: 'Hello' }],
+  });
+  expect(snapshots[2].messages.map(({ id }) => id)).toEqual(['u0', 'u1', 'a1']);
+  expect(snapshots.at(-1)?.messages.at(-1)).toMatchObject({
+    id: 'a1',
+    status: 'success',
+    modelName: 'claude',
+    tools: [
+      {
+        id: 'call-1',
+        state: 'completed',
+        inputRef: { key: '["11",0]', totalBytes: 120, encoding: 'json' },
+        outputRef: { key: '["12",0]', totalBytes: 240, encoding: 'text' },
+      },
+    ],
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it('loads older history pages once per cursor and aborts cleanly on generation reset', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  let resetBefore = false;
+  mockRequest.mockImplementation(async (request) => {
+    if (request.path.endsWith(`?protocol=v2`)) {
+      return {
+        data: {
+          messages: [{ id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'newer' }] }],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: false,
+          before: '100',
+          cursor: '200',
+        },
+      };
+    }
+    if (request.path.endsWith(`?protocol=v2&before=100`)) {
+      if (resetBefore) {
+        await connection.readView(target, new AbortController().signal);
+      }
+      return {
+        data: {
+          messages: [
+            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'older' }] },
+            { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'newer' }] },
+          ],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: false,
+        },
+      };
+    }
+    return original(request);
+  });
+
+  await connection.readView(target, new AbortController().signal);
+  const older = await connection.loadOlder!(target, new AbortController().signal);
+  expect(older?.messages.map(({ id }) => id)).toEqual(['m1', 'm2']);
+  expect(older?.hasOlderMessages).toBe(false);
+  expect(await connection.loadOlder!(target, new AbortController().signal)).toBeNull();
+
+  await connection.readView(target, new AbortController().signal);
+  resetBefore = true;
+  expect(await connection.loadOlder!(target, new AbortController().signal)).toBeNull();
+});
+
+it('reads multi-chunk UTF-8 deferred tool part content and rejects corrupted chunks or refs', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  const chunkA = '你好';
+  const chunkB = '世界';
+  const totalBytes = new TextEncoder().encode(chunkA + chunkB).length;
+  mockRequest.mockImplementation(async (request) => {
+    if (
+      request.path ===
+      `/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/entries/42/parts/1`
+    ) {
+      return {
+        data: {
+          entryId: '42',
+          partIndex: 1,
+          chunk: chunkA,
+          nextCursor: String(new TextEncoder().encode(chunkA).length),
+          done: false,
+          totalBytes,
+          encoding: 'text',
+        },
+      };
+    }
+    if (
+      request.path.endsWith(`/entries/42/parts/1?cursor=${new TextEncoder().encode(chunkA).length}`)
+    ) {
+      return {
+        data: {
+          entryId: '42',
+          partIndex: 1,
+          chunk: chunkB,
+          done: true,
+          totalBytes,
+          encoding: 'text',
+        },
+      };
+    }
+    if (request.path.endsWith('/entries/43/parts/0')) {
+      return {
+        data: {
+          entryId: '43',
+          partIndex: 0,
+          chunk: 'bad',
+          nextCursor: '999',
+          done: false,
+          totalBytes: 10,
+          encoding: 'text',
+        },
+      };
+    }
+    return original(request);
+  });
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: '["42",1]', totalBytes, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).resolves.toBe('你好世界');
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: 'not-valid-ref', totalBytes: 1, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-input' });
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: '["43",0]', totalBytes: 10, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'unsupported' });
 });

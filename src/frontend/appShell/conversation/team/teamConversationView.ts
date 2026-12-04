@@ -2,6 +2,7 @@ import type {
   TeamConversation,
   TeamConversationState,
   TeamMessage,
+  TeamToolContentRef,
 } from '@/shared/contracts/teamAgent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
@@ -11,6 +12,7 @@ import type {
   ConversationInteractionResponse,
   ConversationMessage,
   ConversationSnapshot,
+  ResourceRead,
 } from '../contracts';
 
 type AttachmentPlaceholder = Extract<
@@ -31,28 +33,51 @@ export function createTeamConversationProjector(
     part: AttachmentPlaceholder,
   ) => string = defaultAttachmentPlaceholder,
 ) {
-  const cache = new WeakMap<TeamMessage, ConversationMessage>();
+  const cacheByConversation = new WeakMap<
+    TeamConversation,
+    WeakMap<TeamMessage, ConversationMessage>
+  >();
   const id = (value: string) => JSON.stringify([scope, value]);
-  const message = (value: TeamMessage): ConversationMessage => {
+  const projectMessage = (
+    cache: WeakMap<TeamMessage, ConversationMessage>,
+    conversation: TeamConversation,
+    value: TeamMessage,
+  ): ConversationMessage => {
     const old = cache.get(value);
     if (old) return old;
-    const tools = value.tools.map((tool) => ({
-      key: id(tool.id),
-      title: tool.name,
-      state: tool.state,
-      input: {
-        kind: 'inline' as const,
-        value: { kind: 'json' as const, value: tool.input, complete: true as const },
-      },
-      ...(tool.output !== undefined
-        ? {
-            output: {
-              kind: 'inline' as const,
-              value: { kind: 'json' as const, value: tool.output, complete: true as const },
-            },
-          }
-        : {}),
-    }));
+    const resource = (
+      toolId: string,
+      suffix: 'input' | 'output',
+      inlineValue: TeamMessage['tools'][number]['input'] | undefined,
+      ref: TeamToolContentRef | undefined,
+    ): ResourceRead | undefined => {
+      if (ref) {
+        return {
+          kind: 'deferred',
+          key: id(`${toolId}:${suffix}:${ref.key}`),
+          read: async (signal) => ({
+            kind: 'text',
+            text: await conversation.readPartContent(ref, signal),
+            complete: true,
+          }),
+        };
+      }
+      if (inlineValue === undefined) return undefined;
+      return {
+        kind: 'inline',
+        value: { kind: 'json', value: inlineValue, complete: true },
+      };
+    };
+    const tools = value.tools.map((tool) => {
+      const output = resource(tool.id, 'output', tool.output, tool.outputRef);
+      return {
+        key: id(tool.id),
+        title: tool.name,
+        state: tool.state,
+        input: resource(tool.id, 'input', tool.input, tool.inputRef)!,
+        ...(output !== undefined ? { output } : {}),
+      };
+    });
     const parts = value.parts.flatMap((part): CherryMessagePart[] => {
       if (part.type === 'attachment-placeholder')
         return [{ type: 'text', text: formatAttachmentPlaceholder(part), state: 'done' }];
@@ -102,6 +127,11 @@ export function createTeamConversationProjector(
     agentId: string,
     title: string,
   ): ConversationSnapshot => {
+    let cache = cacheByConversation.get(conversation);
+    if (!cache) {
+      cache = new WeakMap<TeamMessage, ConversationMessage>();
+      cacheByConversation.set(conversation, cache);
+    }
     const view = state.view;
     const availability: Availability =
       state.phase === 'current'
@@ -133,7 +163,7 @@ export function createTeamConversationProjector(
             : state.phase === 'error'
               ? { state: 'cached', reason: 'offline' }
               : { state: 'current' },
-      liveMessages: view?.messages.map(message) ?? [],
+      liveMessages: view?.messages.map((item) => projectMessage(cache, conversation, item)) ?? [],
       executions:
         view?.run && !['missing', 'unknown', 'busy'].includes(view.run.state)
           ? [

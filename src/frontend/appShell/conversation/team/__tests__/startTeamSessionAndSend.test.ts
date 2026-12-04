@@ -35,6 +35,8 @@ function createFakeModule({
     getState: () => ({ phase: 'current', view: null, submitting: false }),
     subscribe: () => () => {},
     refresh: jest.fn(refresh),
+    loadOlder: jest.fn(async () => {}),
+    readPartContent: jest.fn(async () => ''),
     setActive: jest.fn(),
     send: jest.fn(async (input) => {
       const result = await send(input);

@@ -1,7 +1,15 @@
 import { TeamAgentError } from '@/shared/contracts/teamAgent';
 
-/** Bounded SSE frames. Heartbeats are ignored; only complete validated snapshot events escape. */
-export function createEmployeeSnapshotParser(snapshot: (data: unknown) => void) {
+import {
+  chatViewSchema,
+  type EmployeeChatStreamEvent,
+  streamEventSchema,
+} from './employeeProtocol';
+
+const STREAM_EVENT_TYPES = new Set(['reset', 'message', 'patch', 'finalize', 'live', 'live-delta']);
+
+/** Bounded SSE frames. Heartbeats and unknown events are ignored; v1 snapshots normalize to reset. */
+export function createEmployeeStreamParser(onEvent: (event: EmployeeChatStreamEvent) => void) {
   let line = '';
   let data: string[] = [];
   let size = 0;
@@ -19,10 +27,19 @@ export function createEmployeeSnapshotParser(snapshot: (data: unknown) => void) 
           event &&
           typeof event === 'object' &&
           'type' in event &&
-          event.type === 'snapshot' &&
-          'snapshot' in event
-        )
-          snapshot(event.snapshot);
+          typeof event.type === 'string'
+        ) {
+          if (event.type === 'snapshot' && 'snapshot' in event) {
+            const view = chatViewSchema.parse(event.snapshot);
+            onEvent({
+              type: 'reset',
+              view,
+              ...(view.run?.state !== 'running' ? { streamDone: true } : {}),
+            });
+          } else if (STREAM_EVENT_TYPES.has(event.type)) {
+            onEvent(streamEventSchema.parse(event));
+          }
+        }
       }
       data = [];
       size = 0;

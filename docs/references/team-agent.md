@@ -29,11 +29,12 @@ Team conversations or grant access to Team execution.
 
 | Feature | Current behavior |
 | --- | --- |
-| Entry | Team Agents appear in the phone drawer and unified chat-header switcher with a cloud mark. The Team Agents tab on `/agents` requires an enterprise context and at least one visible Agent. A transient failure can keep an already-selected tab open for retry. |
+| Entry | Team Agents appear in the phone drawer and unified chat-header switcher with a cloud mark (`Team` / 团队 tab label aligned with desktop `agent.remote_team`). The `Team` tab on `/agents` requires an enterprise context and at least one visible Agent. A transient failure can keep an already-selected tab open for retry. |
 | Directory | The catalog refreshes Agent metadata on each list query. Opening an Agent's sessions reuses a ready directory. The Team Agents tab labels Agents that are preparing, stopped, or failed. |
 | Personal sessions | List and create on the user's first send (or header new-chat draft); selecting an Agent never creates a session automatically |
-| Chat | Text, reasoning, tool progress and results, cancellation, failed runs, and web-view placeholders for images, files and artifacts |
-| Live updates | Full snapshots over SSE while the selected session runs; foreground/reentry reads the server again |
+| Chat | Text, reasoning, tool progress and results (inline or deferred chunked reads for truncated tool inputs/outputs), `live` and `queued` entries, cancellation, failed runs, and web-view placeholders for images, files and artifacts |
+| Live updates | Incremental SSE events (`protocol=v2` with `after` cursor, plus v1 `snapshot` fallback) while the selected session runs; foreground/reentry reads the server again while preserving earlier pages when contiguous |
+| History pagination | Requests `?protocol=v2&before=...` pages on `loadOlder` when `before` cursor is returned |
 | Send | Text only, enterprise limit 16,000 UTF-16 code units; one submission per session at a time |
 | Uncertain send | Keep draft and request identity in memory; another submission requires an explicit duplicate warning |
 | Stop | Send a cancellation signal; only a subsequent server snapshot establishes terminal state |
@@ -44,8 +45,10 @@ Team conversations or grant access to Team execution.
 | Community Team | Adapter boundary available; no speculative endpoints or credentials |
 
 There are no Team attachments, local workspace/tool actions, Agent editing, transcript export,
-translation, durable input recovery, push notifications or paginated history in this integration.
-The server currently supplies whole snapshots, without the desktop history revision/cursor protocol.
+translation, durable input recovery, or push notifications in this integration. Session views and
+SSE subscribe use `?protocol=v2` (and `after` cursor on stream reconnect) with legacy v1
+`snapshot` fallback, support `before` cursor history pagination (`loadOlder`), and fetch truncated
+tool inputs/outputs on demand through `/entries/:entryId/parts/:partIndex` (8 MiB response limit).
 The wire protocol projects image, file and artifact parts into localized placeholders with optional
 names and a prompt to view on the web. Unknown future part types are ignored. Their positions
 remain reserved in the server message so the surrounding text and tool identities stay stable.
