@@ -118,6 +118,9 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: { show: mockToast } }),
 }));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  useToast: () => ({ toast: { show: mockToast } }),
+}));
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 1, fast: 1 },
   easing: { settle: undefined },

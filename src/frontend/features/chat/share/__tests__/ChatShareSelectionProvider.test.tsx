@@ -40,6 +40,7 @@ jest.mock('../useShareChat', () => ({
   }),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({ useToast: () => ({ toast: mockToast }) }));
+jest.mock('@cherrystudio/ui/shell', () => ({ useToast: () => ({ toast: mockToast }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => () => void) => {
