@@ -84,7 +84,11 @@ describe('agent session message handlers', () => {
     const handlers = createAgentSessionMessageHandlers({
       readToolOutput,
     } as unknown as AgentSessionMessageService);
-    const api = new DataApiService(handlers as ApiImplementation);
+    const api = new DataApiService({
+      lazyGroups: [
+        { prefixes: ['agent-sessions'], load: () => handlers as Partial<ApiImplementation> },
+      ],
+    });
     const query = { partId: 'part-1' };
     const endpoint = '/agent-sessions/session-1/messages/message-1/tool-outputs';
     for (const [segment, toolCallId] of [

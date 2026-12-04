@@ -1,6 +1,10 @@
+import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
+
 import { LifecycleState } from '@/backend/core/lifecycle';
 
 import { DbService } from '../DbService';
+import { migrations } from '../migrations';
+import { hashObject } from '../seeding/hashObject';
 
 const mockOpenDatabaseSync = jest.fn();
 const mockCloseSync = jest.fn();
@@ -9,6 +13,7 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseSync: (...args: unknown[]) => mockOpenDatabaseSync(...args),
 }));
 jest.mock('drizzle-orm/expo-sqlite/migrator', () => ({ migrate: jest.fn() }));
+jest.mock('../seeding/hashObject', () => ({ hashObject: jest.fn(() => 'ddl-hash') }));
 jest.mock('../seeding', () => ({ seedDatabase: jest.fn() }));
 jest.mock('../customSql', () => ({ backfillSearchableText: jest.fn(), customSqlStatements: [] }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
@@ -18,6 +23,7 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 
 describe('DbService connection lifecycle', () => {
   beforeEach(() => {
+    jest.mocked(migrate).mockClear();
     mockOpenDatabaseSync.mockReset().mockReturnValue({
       closeSync: mockCloseSync,
       execSync: jest.fn(),
@@ -26,6 +32,39 @@ describe('DbService connection lifecycle', () => {
     });
     mockCloseSync.mockReset();
   });
+
+  test('memoizes the custom DDL hash across service generations', async () => {
+    await new DbService()._doInit();
+    await new DbService()._doInit();
+
+    expect(hashObject).toHaveBeenCalledTimes(1);
+  });
+
+  test('skips the Drizzle migrator when the on-disk journal covers the bundled migrations', async () => {
+    const getFirstSync = jest.fn().mockReturnValueOnce({
+      created_at: migrations.journal.entries.at(-1)!.when,
+    });
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstSync });
+
+    await new DbService()._doInit();
+
+    expect(migrate).not.toHaveBeenCalled();
+  });
+
+  test.each(['stale', 'missing', 'unreadable'] as const)(
+    'runs the Drizzle migrator when the on-disk journal is %s',
+    async (journal) => {
+      const getFirstSync = jest.fn().mockImplementationOnce(() => {
+        if (journal === 'unreadable') throw new Error('no such table: __drizzle_migrations');
+        return journal === 'missing' ? null : { created_at: 1 };
+      });
+      mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstSync });
+
+      await new DbService()._doInit();
+
+      expect(migrate).toHaveBeenCalledWith(expect.anything(), migrations);
+    },
+  );
 
   test('opens without the pre-close finalize walk that double-frees FTS5 statements', async () => {
     const service = new DbService();

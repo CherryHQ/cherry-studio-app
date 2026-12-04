@@ -17,9 +17,6 @@ const MOCK_PINNED = ['agents'];
 const MOCK_SET_PREFERENCE = jest.fn().mockResolvedValue(undefined);
 let mockPathname = '/';
 
-jest.mock('@cherrystudio/ui/components', () => ({
-  useToast: () => ({ show: jest.fn() }),
-}));
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
     error: jest.fn(),
@@ -30,6 +27,9 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     trigger: jest.fn(),
     warning: jest.fn(),
   },
+}));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  useToast: () => ({ toast: { show: jest.fn() } }),
 }));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');

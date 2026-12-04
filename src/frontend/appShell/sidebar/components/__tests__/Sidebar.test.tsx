@@ -31,6 +31,7 @@ const mockScheduleOnRN = jest.fn<void, [() => void]>();
 let mockConnectionId: string | undefined;
 let mockSource: 'local' | 'remote' = 'local';
 let mockCanDock = false;
+let mockColumnKind: 'permanent' | 'overlay' | undefined;
 let mockColumnContent: SidebarColumnContent = 'sidebar';
 let mockReducedMotion = false;
 let mockPage = ['(chat)'];
@@ -112,9 +113,10 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({
-    column: mockCanDock
-      ? { kind: 'permanent', content: mockColumnContent, foldGap: 0 }
-      : { kind: 'overlay' },
+    column:
+      (mockColumnKind ?? (mockCanDock ? 'permanent' : 'overlay')) === 'permanent'
+        ? { kind: 'permanent', content: mockColumnContent, foldGap: 0 }
+        : { kind: 'overlay' },
     setContent: mockSetContent,
   }),
 }));
@@ -175,6 +177,7 @@ describe('Sidebar', () => {
     mockContentStack = { index: 0, key: 'main' };
     mockDrawerStatus = 'open';
     mockCoverVisible = false;
+    mockColumnKind = undefined;
     mockBodyMountCount = 0;
   });
 
@@ -650,5 +653,16 @@ describe('Sidebar', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('does not mount collapsed DockedSidebar content until the column becomes permanent', () => {
+    mockCanDock = true;
+    mockColumnKind = 'overlay';
+    render();
+    expect(mockBodyMountCount).toBe(0);
+
+    mockColumnKind = 'permanent';
+    act(() => renderer.update(sidebar()));
+    expect(mockBodyMountCount).toBe(1);
   });
 });

@@ -909,6 +909,40 @@ describe('BackgroundReplyRuntime', () => {
     await runtime._doStop();
   });
 
+  test('defers background action subscription until a turn starts', async () => {
+    const unsubscribe = jest.fn();
+    const subscribeActions = jest.fn(() => unsubscribe);
+    const runtime = new BackgroundReplyRuntime(
+      { dismissTask: mockDismissTask, startSession: mockStartSession },
+      {
+        assistantPresenter: undefined as never,
+        subscribeActions,
+        translate: (key) => key,
+      },
+      { acquire },
+    );
+
+    await runtime._doInit();
+    expect(subscribeActions).not.toHaveBeenCalled();
+
+    const cancel = runtime.prepareSession('session-lazy-actions');
+    expect(subscribeActions).toHaveBeenCalledTimes(1);
+
+    const turn = runtime.startTurn({
+      agentId: 'agent-1',
+      agentName: 'Alpha',
+      sessionId: 'session-lazy-actions',
+      sessionTitle: 'Lazy actions',
+    });
+    cancel();
+    expect(subscribeActions).toHaveBeenCalledTimes(1);
+
+    turn.finish('completed');
+    await flushOperations();
+    await runtime._doStop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   async function createRuntime(
     translate: (key: string) => string = (key) =>
       key === 'chat.backgroundReply.assistant'

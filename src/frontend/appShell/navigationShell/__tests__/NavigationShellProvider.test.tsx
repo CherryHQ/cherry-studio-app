@@ -25,7 +25,7 @@ let mockWindowClass: 'compact' | 'wide' = 'compact';
 let mockFold: { height: number; width: number; x: number; y: number } | null = null;
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('@cherrystudio/ui/haptics', () => ({

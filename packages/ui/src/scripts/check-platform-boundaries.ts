@@ -145,6 +145,25 @@ function getReexportReferences(file: string, source: string): ModuleReference[] 
   return references;
 }
 
+function getWildcardReexportLines(file: string, source: string): number[] {
+  const sourceFile = createSourceFile(file, source);
+  const lines: number[] = [];
+
+  sourceFile.forEachChild((node) => {
+    if (
+      ts.isExportDeclaration(node) &&
+      !node.exportClause &&
+      !node.isTypeOnly &&
+      node.moduleSpecifier
+    ) {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+      lines.push(line + 1);
+    }
+  });
+
+  return lines;
+}
+
 async function readPublicUiImports(): Promise<Set<string>> {
   const packageJson = JSON.parse(
     await readFile(path.join(repoRoot, 'packages/ui/package.json'), 'utf8'),
@@ -229,6 +248,23 @@ async function checkPrivateAdapters() {
   const fileSet = new Set(productionFiles);
   const adapterFamilies = new Map<string, string[]>();
   const violations: string[] = [];
+
+  for (const file of productionFiles) {
+    const relativePath = path.relative(repoRoot, file);
+    const source = await readFile(file, 'utf8');
+    for (const { line, specifier } of getModuleReferences(file, source)) {
+      if (specifier === 'heroui-native') {
+        violations.push(
+          `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+        );
+      }
+    }
+    for (const line of getWildcardReexportLines(file, source)) {
+      violations.push(
+        `${relativePath}:${line} uses export *; list explicit named re-exports so Metro inlineRequires stays lazy`,
+      );
+    }
+  }
 
   for (const file of productionFiles) {
     const match = file.match(/^(.*-(?:control|frame))\.(?:ios|android)\.(?:ts|tsx)$/);

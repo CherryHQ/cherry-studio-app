@@ -98,6 +98,7 @@ export function AppBootstrapProvider({
     setAttempt({ createRuntime, runtime });
   }
   const [state, setState] = useState<AppBootstrapState>({ status: 'loading' });
+  const [postReadyRuntime, setPostReadyRuntime] = useState<AppBootstrapRuntime | null>(null);
   const activeRuntimeRef = useRef<AppBootstrapRuntime | null>(null);
   const readyRuntimeRef = useRef<AppBootstrapRuntime | null>(null);
   const startedPostReadyRef = useRef(new WeakSet<AppBootstrapRuntime>());
@@ -110,16 +111,22 @@ export function AppBootstrapProvider({
       readyRuntimeRef.current &&
       readyRuntimeRef.current === activeRuntimeRef.current
     ) {
-      startPostReadyOnce(readyRuntimeRef.current, startedPostReadyRef.current);
+      setPostReadyRuntime(readyRuntimeRef.current);
     }
   }, [deferPostReady]);
 
   const startPostReady = useCallback(() => {
     const current = readyRuntimeRef.current;
     if (current && current === activeRuntimeRef.current) {
-      startPostReadyOnce(current, startedPostReadyRef.current);
+      setPostReadyRuntime(current);
     }
   }, []);
+
+  useEffect(() => {
+    if (postReadyRuntime && postReadyRuntime === activeRuntimeRef.current) {
+      startPostReadyOnce(postReadyRuntime, startedPostReadyRef.current);
+    }
+  }, [postReadyRuntime]);
 
   useEffect(() => {
     let disposed = false;
@@ -131,7 +138,7 @@ export function AppBootstrapProvider({
       onReady: () => {
         readyRuntimeRef.current = runtime;
         if (!deferPostReadyRef.current) {
-          startPostReadyOnce(runtime, startedPostReadyRef.current);
+          setPostReadyRuntime(runtime);
         }
       },
       queryClient,
@@ -157,8 +164,12 @@ export function AppBootstrapProvider({
   return (
     <BackendProvider backend={runtime.backend}>
       <DataApiProvider dataApi={runtime.dataApi}>
-        <SkillQueryBridge />
-        <ProviderRegistryQueryBridge />
+        {postReadyRuntime === runtime && (
+          <>
+            <SkillQueryBridge />
+            <ProviderRegistryQueryBridge />
+          </>
+        )}
         <PreferenceProvider preference={runtime.preference}>
           <AppBootstrapContext value={state}>
             <AppBootstrapPostReadyContext value={startPostReady}>
@@ -181,7 +192,7 @@ export function AppBootstrapPostReady({ ready }: { ready: boolean }) {
       return;
     }
 
-    const frame = requestAnimationFrame(() => startPostReady());
+    const frame = requestAnimationFrame(startPostReady);
     return () => cancelAnimationFrame(frame);
   }, [ready, startPostReady, state.status]);
 
@@ -207,11 +218,16 @@ async function initializeApp({
   const finish = startStartupStage('startup.bootstrap');
   try {
     recordSentryBreadcrumb('startup.bootstrap');
-    await runtime.initialize();
+    let prefetch: Promise<void> | undefined;
+    await runtime.initialize({
+      onGateReady: () => {
+        if (!isDisposed()) prefetch ??= prefetchLastChatAgent(queryClient, runtime.dataApi);
+      },
+    });
     finish(isDisposed() ? 'cancelled' : 'completed');
 
     if (isDisposed()) return;
-    await prefetchLastChatAgent(queryClient, runtime.dataApi);
+    await (prefetch ?? prefetchLastChatAgent(queryClient, runtime.dataApi));
     if (isDisposed()) return;
     recordSentryBreadcrumb('startup.ready');
     setState({ status: 'ready' });

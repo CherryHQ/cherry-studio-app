@@ -19,6 +19,7 @@ import { hashObject } from './seeding/hashObject';
 const databaseName = 'cherry.db';
 // app_state journal key for the custom (FTS) DDL; mirrors SeedRunner's `seed:` journal.
 const customSqlJournalKey = 'custom-sql:agent-session-message-fts';
+let customSqlVersion: string | undefined;
 
 /**
  * Before closing, expo-sqlite by default walks `sqlite3_next_stmt` and
@@ -72,7 +73,7 @@ export class DbService extends BaseService {
       await this.configurePragmas();
       finish();
       finish = startStartupStage('startup.database.migrate');
-      await migrate(this.db, migrations);
+      if (!this.hasCurrentMigrations()) await migrate(this.db, migrations);
       finish();
       finish = startStartupStage('startup.database.custom_migrate');
       this.runCustomMigrations();
@@ -83,6 +84,20 @@ export class DbService extends BaseService {
     } catch (error) {
       finish('failed');
       throw error;
+    }
+  }
+
+  private hasCurrentMigrations(): boolean {
+    const latest = migrations.journal.entries.at(-1);
+    if (!latest) return false;
+    try {
+      const row = this.sqlite.getFirstSync<{ created_at: number }>(
+        'SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1',
+      );
+      return row !== null && Number.isFinite(row?.created_at) && row.created_at >= latest.when;
+    } catch {
+      // A new database has no migration journal yet.
+      return false;
     }
   }
 
@@ -224,7 +239,7 @@ export class DbService extends BaseService {
     // The statements DROP + CREATE triggers, i.e. they write sqlite_master on the
     // startup critical path. Journal a content hash so unchanged DDL is skipped;
     // an unreadable journal falls through to running them (today's behavior).
-    const version = hashObject(customSqlStatements);
+    const version = (customSqlVersion ??= hashObject(customSqlStatements));
     if (this.readCustomSqlJournalVersion() === version) {
       return;
     }

@@ -170,6 +170,8 @@ function protocolWithObservation(
       Parameters<AgentProtocol['cancelQueuedInput']>
     >(async () => 'withdrawn'),
     clearWorkingStorage: jest.fn(),
+    isAccepting: jest.fn(() => true),
+    subscribeAccepting: jest.fn((_listener: () => void) => () => {}),
     deleteSession: jest.fn(),
     deleteTurn: jest.fn(),
     editUserMessage: jest.fn(),

@@ -109,7 +109,9 @@ function DeferredOverlaySidebar({
 
   useEffect(() => {
     if (mounted || coverVisible) return;
-    const timer = setTimeout(() => setMounted(true), SIDEBAR_WARMUP_DELAY_MS);
+    const timer = setTimeout(() => {
+      startTransition(() => setMounted(true));
+    }, SIDEBAR_WARMUP_DELAY_MS);
     return () => clearTimeout(timer);
   }, [coverVisible, mounted]);
 
@@ -134,6 +136,10 @@ const readyForNavigation = (signal: AbortSignal) => Promise.resolve(!signal.abor
 export function DockedSidebar({ searchPanel }: SidebarProps) {
   const { column } = useSidebarColumn();
   const isVisible = column.kind === 'permanent';
+  const [mounted, setMounted] = useState(isVisible);
+  if (isVisible && !mounted) {
+    setMounted(true);
+  }
   const { theme } = useUniwind();
   const [backgroundColor, borderColor] = useThemeColor([
     theme === 'dark' ? 'sidebar' : 'background',
@@ -150,11 +156,13 @@ export function DockedSidebar({ searchPanel }: SidebarProps) {
         width: isVisible ? column.width : 0,
       }}
     >
-      <SidebarContent
-        cancelPending={cancelNothing}
-        waitForClose={readyForNavigation}
-        searchPanel={searchPanel}
-      />
+      {mounted ? (
+        <SidebarContent
+          cancelPending={cancelNothing}
+          waitForClose={readyForNavigation}
+          searchPanel={searchPanel}
+        />
+      ) : null}
     </View>
   );
 }

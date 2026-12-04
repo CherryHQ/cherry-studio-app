@@ -1,4 +1,4 @@
-import '../src/frontend/styles/global.css';
+import './storybook.css';
 import { Toast } from '@cherrystudio/ui/components';
 import type { Preview } from '@storybook/react-native';
 import { BottomSheetProvider } from '@swmansion/react-native-bottom-sheet';

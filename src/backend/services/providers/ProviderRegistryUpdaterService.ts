@@ -53,24 +53,24 @@ const FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_REGISTRY_FILE_BYTES = 5 * 1024 * 1024;
 
-const REGISTRY_HTTP_CLIENTS = {
-  gitcode: createHttpClient({
-    serviceName: 'ProviderRegistryUpdaterService',
-    operation: 'registry.update',
-    baseUrl: REGISTRY_SOURCES.gitcode,
-    headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-    timeoutMs: REQUEST_TIMEOUT_MS,
-  }),
-  github: createHttpClient({
-    serviceName: 'ProviderRegistryUpdaterService',
-    operation: 'registry.update',
-    baseUrl: REGISTRY_SOURCES.github,
-    headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-    timeoutMs: REQUEST_TIMEOUT_MS,
-  }),
-} as const;
-
 type RegistryNetworkSource = Exclude<keyof typeof REGISTRY_SOURCES, 'cache'>;
+
+const registryHttpClients = new Map<RegistryNetworkSource, ReturnType<typeof createHttpClient>>();
+
+function getRegistryHttpClient(source: RegistryNetworkSource) {
+  let client = registryHttpClients.get(source);
+  if (!client) {
+    client = createHttpClient({
+      serviceName: 'ProviderRegistryUpdaterService',
+      operation: 'registry.update',
+      baseUrl: REGISTRY_SOURCES[source],
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      timeoutMs: REQUEST_TIMEOUT_MS,
+    });
+    registryHttpClients.set(source, client);
+  }
+  return client;
+}
 
 type StagedSnapshot = {
   files: Record<RemoteRegistryFileName, string>;
@@ -486,7 +486,7 @@ export class ProviderRegistryUpdaterService extends BaseService {
     this.requestControllers.add(controller);
 
     try {
-      const response = await REGISTRY_HTTP_CLIENTS[source].request<string>({
+      const response = await getRegistryHttpClient(source).request<string>({
         errorDecoder: ({ status }) => ({
           message: `${name} returned HTTP ${status}`,
         }),

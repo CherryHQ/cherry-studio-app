@@ -6,13 +6,13 @@ import {
   SERVICE_TEARDOWN_TIMEOUT_MS,
 } from '../lifecycle/LifecycleManager';
 import { ServiceContainer } from '../lifecycle/ServiceContainer';
-import { Phase, type ServiceConstructor, type TeardownSummary } from '../lifecycle/types';
+import { Phase, type ServiceRegistration, type TeardownSummary } from '../lifecycle/types';
 
 const logger = loggerService.withContext('Lifecycle');
 
 export type HostProfile = {
-  /** Service constructors to register. Usually `serviceList`. */
-  readonly services: readonly ServiceConstructor[];
+  /** Service constructors or lazy registrations. Usually `serviceList`. */
+  readonly services: readonly ServiceRegistration[];
   /**
    * Pre-built instances that win over construction and receive no lifecycle
    * callbacks. The test seam: an in-memory `DbService` fake goes here and does

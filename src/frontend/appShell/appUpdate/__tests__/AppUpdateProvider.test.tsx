@@ -36,23 +36,46 @@ const mockUpdate = {
   openStore: jest.fn(async () => {}),
   releaseNotes: jest.fn(async () => null),
 } satisfies AppUpdateModule;
+const mockReadUpdateProperty = jest.fn<void, [PropertyKey]>();
+const mockUpdatePort = new Proxy(mockUpdate, {
+  get(target, property, receiver) {
+    mockReadUpdateProperty(property);
+    return Reflect.get(target, property, receiver);
+  },
+});
 
 jest.mock('@cherrystudio/ui/shell', () => ({
   useAlert: () => ({ alert: mockAlert }),
   useToast: () => ({ toast: mockToast }),
 }));
 jest.mock('@/frontend/data/BackendProvider', () => ({
-  useBackendModule: () => mockUpdate,
+  useBackendModule: () => mockUpdatePort,
 }));
 let mockDialog: AppUpdateDialogProps;
+const mockDialogRendered = jest.fn();
 jest.mock('../AppUpdateDialog', () => ({
   AppUpdateDialog: (props: AppUpdateDialogProps) => {
     mockDialog = props;
+    mockDialogRendered();
     return null;
   },
 }));
-jest.mock('@/frontend/appShell/privacy', () => ({ usePrivacyConsentPending: () => false }));
-jest.mock('@/frontend/appShell/startup', () => ({ useStartupCoverVisible: () => false }));
+let mockPrivacyPending = false;
+jest.mock('@/frontend/appShell/privacy', () => ({
+  usePrivacyConsentPending: () => mockPrivacyPending,
+}));
+let mockCoverVisible = false;
+const mockCoverListeners = new Set<() => void>();
+jest.mock('@/frontend/appShell/startup', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  const subscribe = (listener: () => void) => {
+    mockCoverListeners.add(listener);
+    return () => {
+      mockCoverListeners.delete(listener);
+    };
+  };
+  return { useStartupCoverVisible: () => useSyncExternalStore(subscribe, () => mockCoverVisible) };
+});
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const oldRelease: ApkUpdateRelease = {
@@ -101,6 +124,8 @@ const recordAvailable = (release: AppUpdateRelease) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPrivacyPending = false;
+  mockCoverVisible = false;
   mockUpdate.channel = 'apk';
   mockUpdate.checkRequiredVersion.mockReset().mockResolvedValue(null);
   mockUpdate.check.mockReset().mockResolvedValue({ status: 'available', ...latestRelease });
@@ -118,6 +143,34 @@ async function launch() {
 afterEach(() => {
   act(() => renderer.unmount());
   queryClient.clear();
+});
+
+test('starts the required-version query after the cover exits without rerendering the provider for no requirement', async () => {
+  mockCoverVisible = true;
+  await launch();
+  expect(mockReadUpdateProperty).not.toHaveBeenCalledWith('isEnabled');
+  expect(mockReadUpdateProperty).not.toHaveBeenCalledWith('checkRequiredVersion');
+  const renders = mockDialogRendered.mock.calls.length;
+
+  await act(async () => {
+    mockCoverVisible = false;
+    for (const listener of mockCoverListeners) listener();
+  });
+  expect(mockUpdate.checkRequiredVersion).toHaveBeenCalledTimes(1);
+  expect(mockDialogRendered).toHaveBeenCalledTimes(renders);
+});
+
+test('starts the required-version query only after privacy consent is resolved', async () => {
+  mockPrivacyPending = true;
+  await launch();
+  expect(mockReadUpdateProperty).not.toHaveBeenCalledWith('isEnabled');
+  expect(mockReadUpdateProperty).not.toHaveBeenCalledWith('checkRequiredVersion');
+
+  await act(async () => {
+    mockPrivacyPending = false;
+    renderer.update(tree());
+  });
+  expect(mockUpdate.checkRequiredVersion).toHaveBeenCalledTimes(1);
 });
 
 test('a recorded release opens the dialog without another request', async () => {
