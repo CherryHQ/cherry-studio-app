@@ -101,6 +101,7 @@ describe('ModelService', () => {
     const writes = jest.fn();
     const service = await createService({
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
     const install = (contextWindow: number, maxOutputTokens: number) => {
@@ -184,6 +185,7 @@ describe('ModelService', () => {
     };
     const dbService = {
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
 
@@ -542,6 +544,7 @@ describe('ModelService', () => {
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: jest.fn(),
     } as unknown as DbService);
     providerRegistryService.clearRemoteSnapshot();
@@ -614,7 +617,11 @@ describe('ModelService', () => {
       installProviderRegistryTestSnapshot();
     });
     await installTestHost({
-      DbService: { getDb: () => db, withWriteTx: jest.fn() } as unknown as DbService,
+      DbService: {
+        getDb: () => db,
+        withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+        withWriteTx: jest.fn(),
+      } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
       ProviderRegistryUpdaterService: { ensureReady } as never,
     });
