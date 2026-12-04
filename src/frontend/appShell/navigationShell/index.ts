@@ -1,5 +1,6 @@
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
+export { MainTabsNavigator } from './MainTabsNavigator';
 export {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,
@@ -14,6 +15,7 @@ export {
   canPinTab,
   canUnpinTab,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   DEFAULT_PINNED_TABS,
   type DockDragPreviewInput,
   type DockDragPreviewState,
@@ -78,6 +80,7 @@ export {
   useOptionalNavigationShellVisibility,
   useReportMiddleColumnWidth,
   useRootNavigationDockClearance,
+  usesNativeCompactTabBar,
   VERTICAL_RAIL_WIDTH,
   WIDE_RAIL_DESTINATIONS,
   WIDE_RAIL_WIDTH,

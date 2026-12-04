@@ -1,4 +1,4 @@
-import { pressMotion, spring } from '@cherrystudio/ui/motion';
+import { pressMotion } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
@@ -49,7 +49,7 @@ let mockShellState = {
 const mockHapticsSelection = jest.fn();
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockLiquidGlass = false;
-let mockPlatformOS: 'ios' | 'android' = 'ios';
+let mockPlatformOS: 'ios' | 'android' | 'web' = 'android';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -60,7 +60,7 @@ jest.mock('react-native', () => {
         OS: { enumerable: true, get: () => mockPlatformOS },
         select: {
           enumerable: true,
-          value: <T,>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
+          value: <T,>(spec: Partial<Record<'ios' | 'android' | 'web' | 'default', T>>) =>
             spec[mockPlatformOS] ?? spec.default,
         },
       }),
@@ -212,7 +212,7 @@ describe('FloatingNavDock', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLiquidGlass = false;
-    mockPlatformOS = 'ios';
+    mockPlatformOS = 'android';
     mockShellState = {
       activeDestination: 'more',
       activeDockTab: 'more',
@@ -287,85 +287,17 @@ describe('FloatingNavDock', () => {
     ).toEqual({ opacity: 1 });
   });
 
-  test('springs a translucent inset selection pill to measured glass slots', () => {
-    mockLiquidGlass = true;
-    mockShellState.activeDestination = 'chat';
-    mockShellState.activeDockTab = 'chat';
+  test('animates slot layouts only while dragging', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
 
     const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
-    const fallbackPill = row.findByProps({ testID: 'floating-nav-active-pill-chat' });
-    expect(fallbackPill.props.className).toContain('bg-foreground/10 dark:bg-foreground/15');
-    expect(fallbackPill.props.style).toEqual({ opacity: 1 });
+    const slots = () =>
+      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-[100px]'));
+    expect(slots().length).toBeGreaterThan(0);
+    expect(slots().every((slot) => slot.props.layout === undefined)).toBe(true);
 
-    const slots = row
-      .findAllByType(View)
-      .filter((view) => view.props.onLayout && view.props.className?.includes('max-w-[100px]'));
-    expect(slots.every((slot) => slot.props.layout === undefined)).toBe(true);
-
-    act(() => {
-      slots[0].props.onLayout({ nativeEvent: { layout: { x: 4, width: 96 } } });
-      slots[2].props.onLayout({ nativeEvent: { layout: { x: 208, width: 100 } } });
-    });
-
-    const track = row.findByProps({ className: 'absolute inset-x-0 top-1 bottom-1' });
-    expect(track.props.pointerEvents).toBe('none');
-    expect(track.props.style).toEqual({ direction: 'ltr' });
-    const pill = track.findByProps({ testID: 'floating-nav-selection-pill' });
-    expect(pill.props.className).toBe('bg-foreground/10 dark:bg-foreground/15 h-full rounded-full');
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 4 }],
-      width: 96,
-    });
-    expect(withSpring).not.toHaveBeenCalled();
-    expect(fallbackPill.props.style).toEqual({ opacity: 0 });
-
-    // Tapping immediately starts the SharedValue glide before route commit, without springing width.
-    act(() => {
-      row.findByProps({ testID: 'floating-nav-tab-more' }).props.onPress();
-    });
-    expect(mockShellState.navigateToDestination).toHaveBeenCalledWith('more');
-    expect(withSpring).toHaveBeenCalledTimes(1);
-    expect(withSpring).toHaveBeenCalledWith(208, {
-      ...spring.tactile,
-      reduceMotion: ReduceMotion.System,
-    });
-    expect(withSpring).not.toHaveBeenCalledWith(100, expect.anything());
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 208 }],
-      width: 96,
-    });
-
-    // Route commit updates static width without re-triggering the spring or resetting velocity.
-    jest.clearAllMocks();
-    mockShellState.activeDestination = 'more';
-    mockShellState.activeDockTab = 'more';
-    act(() => renderer!.update(<FloatingNavDock />));
-    expect(track.findByProps({ testID: 'floating-nav-selection-pill' })).toBe(pill);
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 208 }],
-      width: 100,
-    });
-    expect(withSpring).not.toHaveBeenCalled();
-
-    // Programmatic switches (drawer/back) still glide translateX cleanly with spring.tactile.
-    mockShellState.activeDestination = 'chat';
-    mockShellState.activeDockTab = 'chat';
-    act(() => renderer!.update(<FloatingNavDock />));
-    expect(withSpring).toHaveBeenCalledTimes(1);
-    expect(withSpring).toHaveBeenCalledWith(4, {
-      ...spring.tactile,
-      reduceMotion: ReduceMotion.System,
-    });
-    expect(withSpring).not.toHaveBeenCalledWith(96, expect.anything());
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 4 }],
-      width: 96,
-    });
-
-    // Dragging enables layout transitions on the row slots.
     mockShellState.dragState = {
       draggingOut: false,
       id: 'drawings',
@@ -374,14 +306,11 @@ describe('FloatingNavDock', () => {
       source: 'more',
     };
     act(() => renderer!.update(<FloatingNavDock />));
-    const dragSlots = row
-      .findAllByType(View)
-      .filter((view) => view.props.onLayout && view.props.className?.includes('max-w-[100px]'));
-    expect(dragSlots.length).toBeGreaterThan(0);
-    expect(dragSlots.every((slot) => slot.props.layout !== undefined)).toBe(true);
+    expect(slots().every((slot) => slot.props.layout !== undefined)).toBe(true);
   });
 
   test('scales glass tab content on press and releases on press-out, commit, or drag', () => {
+    mockPlatformOS = 'web';
     mockLiquidGlass = true;
     act(() => {
       renderer = create(<FloatingNavDock />);
@@ -394,8 +323,6 @@ describe('FloatingNavDock', () => {
         (view) =>
           readAnimatedStyle(view.props.style).transform && view.findAllByType(NavIcon).length,
       );
-    const wash = tab.findByProps({ testID: 'floating-nav-press-wash-agents' });
-    expect(wash.props.className).toContain('bg-foreground/8 dark:bg-foreground/12');
 
     act(() => tab.props.onPressIn());
     expect(readAnimatedStyle(content!.props.style)).toEqual({ transform: [{ scale: 0.94 }] });
@@ -403,7 +330,6 @@ describe('FloatingNavDock', () => {
       ...pressMotion.pressIn,
       reduceMotion: ReduceMotion.System,
     });
-    expect(readAnimatedStyle(wash.props.style)).toEqual({ opacity: 0.75 });
 
     act(() => tab.props.onPressOut());
     expect(readAnimatedStyle(content!.props.style)).toEqual({ transform: [{ scale: 1 }] });
@@ -411,7 +337,6 @@ describe('FloatingNavDock', () => {
       ...pressMotion.pressOut,
       reduceMotion: ReduceMotion.System,
     });
-    expect(readAnimatedStyle(wash.props.style)).toEqual({ opacity: 0 });
 
     act(() => {
       tab.props.onPressIn();
@@ -430,7 +355,6 @@ describe('FloatingNavDock', () => {
     };
     act(() => renderer!.update(<FloatingNavDock />));
     expect(readAnimatedStyle(content!.props.style)).toEqual({ transform: [{ scale: 1 }] });
-    expect(readAnimatedStyle(wash.props.style)).toEqual({ opacity: 0 });
   });
 
   test.each([
@@ -711,63 +635,16 @@ describe('FloatingNavDock', () => {
     expect(reselectedChatPill.props.style).toEqual({ opacity: 1 });
   });
 
-  test('moves a single iOS selection pill between measured tabs while icons switch immediately', () => {
+  test('leaves the compact bottom bar to the native navigator on iOS', () => {
     mockPlatformOS = 'ios';
-    mockShellState.activeDestination = 'chat';
-    mockShellState.activeDockTab = 'chat';
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
-
-    const slots = renderer!.root
-      .findAllByType(View)
-      .filter((view) => view.props.className?.split(' ').includes('max-w-[100px]'));
-    act(() => {
-      slots[0].props.onLayout({ nativeEvent: { layout: { x: 43, width: 100 } } });
-      slots[2].props.onLayout({ nativeEvent: { layout: { x: 259, width: 100 } } });
-    });
-
-    const pill = renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' });
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 43 }],
-      width: 100,
-    });
-
-    mockShellState.activeDestination = 'more';
-    mockShellState.activeDockTab = 'more';
-    act(() => {
-      renderer!.update(<FloatingNavDock />);
-    });
-
-    expect(renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' })).toBe(pill);
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 259 }],
-      width: 100,
-    });
-    expect(
-      renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
-    ).toEqual({ opacity: 0 });
-    expect(
-      renderer!.root.findByProps({ testID: 'floating-nav-tab-more' }).findByType(NavIcon).props,
-    ).toMatchObject({ filled: true, size: 24 });
-
-    mockShellState.dragState = {
-      draggingOut: false,
-      id: 'agents',
-      insertIndex: 0,
-      overDock: true,
-      source: 'dock',
-    };
-    act(() => renderer!.update(<FloatingNavDock />));
-    expect(renderer!.root.findAllByProps({ testID: 'floating-nav-selection-pill' })).toHaveLength(
-      0,
-    );
-    expect(
-      renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
-    ).toEqual({ opacity: 1 });
+    expect(renderer!.toJSON()).toBeNull();
   });
 
-  test('uses non-scaling press wash on iOS, selection haptics on inactive switches, and bounded ripple on Android', () => {
+  test('uses Web press wash, selection haptics on inactive switches, and bounded ripple on Android', () => {
+    mockPlatformOS = 'web';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
 

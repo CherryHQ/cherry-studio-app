@@ -16,7 +16,7 @@ import {
   NavTabStrip,
   useMeasureNavBounds,
 } from './NavTabStrip';
-import { resolveFloatingDockBottomPadding } from './shellMode';
+import { resolveFloatingDockBottomPadding, usesNativeCompactTabBar } from './shellMode';
 import { useNavigationShell, useNavigationShellInteraction } from './state';
 
 const DOCK_FADE_START = { x: 0.5, y: 0 } as const;
@@ -125,7 +125,11 @@ export function FloatingNavDock() {
     [measureDockBounds, reportDockHeight],
   );
 
-  if (isOnboardingBlocking || shellMode !== 'compact-dock') {
+  if (
+    usesNativeCompactTabBar(Platform?.OS ?? 'ios') ||
+    isOnboardingBlocking ||
+    shellMode !== 'compact-dock'
+  ) {
     return null;
   }
 

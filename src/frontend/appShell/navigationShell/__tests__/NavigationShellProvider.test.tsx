@@ -6,6 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationShellProvider } from '../NavigationShellProvider';
+import { DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT } from '../shellMode';
 import {
   useHideFloatingDock,
   useNavigationShell,
@@ -260,7 +261,8 @@ describe('NavigationShellProvider', () => {
     expect(latest.shellMode).toBe('compact-dock');
     expect(latest.isDockVisible).toBe(true);
     expect(latest.isVerticalRailVisible).toBe(false);
-    expect(latest.dockClearance).toBe(42);
+    expect(latest.restingDockHeight).toBe(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT);
+    expect(latest.dockClearance).toBe(68);
 
     mockInsets = { bottom: 0, left: 0, right: 0, top: 20 };
     act(() => {
@@ -272,7 +274,7 @@ describe('NavigationShellProvider', () => {
     });
     expect(latest.shellMode).toBe('compact-dock');
     expect(latest.isVerticalRailVisible).toBe(false);
-    expect(latest.dockClearance).toBe(70);
+    expect(latest.dockClearance).toBe(68);
 
     mockWindowClass = 'wide';
     mockDimensions = { height: 834, width: 1194 };
@@ -344,7 +346,7 @@ describe('NavigationShellProvider', () => {
       });
       expect(latest.isDockVisible).toBe(false);
       expect(latest.dockClearance).toBe(0);
-      expect(latest.restingDockClearance).toBe(42);
+      expect(latest.restingDockClearance).toBe(68);
     } finally {
       addListenerSpy.mockRestore();
     }

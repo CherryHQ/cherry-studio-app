@@ -39,8 +39,10 @@ import {
 import { sameDragMetrics } from './dragMetrics';
 import {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
+  usesNativeCompactTabBar,
 } from './shellMode';
 import {
   type DockRect,
@@ -98,7 +100,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   );
 
   const [hideDockCount, setHideDockCount] = useState(0);
-  const [restingDockHeight, setRestingDockHeight] = useState(DEFAULT_FLOATING_DOCK_ROW_HEIGHT);
+  const platform = Platform?.OS ?? 'ios';
+  const [restingDockHeight, setRestingDockHeight] = useState(
+    usesNativeCompactTabBar(platform)
+      ? DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT
+      : DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  );
   const [columnWidths, setColumnWidths] = useState<{ files: number; sidebar: number }>({
     files: 0,
     sidebar: 0,
@@ -152,7 +159,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   });
 
   const isOnboardingBlocking = useFirstUseAdmission() !== 'admitted';
-  const platform = Platform?.OS ?? 'ios';
   const isDockVisible =
     !isOnboardingBlocking && shellMode === 'compact-dock' && isAtRoot && hideDockCount === 0;
   const isVerticalRailVisible =

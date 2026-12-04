@@ -42,6 +42,7 @@ export {
 } from './dockTabs';
 export {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   FILES_MASTER_WIDTH,
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
@@ -50,6 +51,7 @@ export {
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
+  usesNativeCompactTabBar,
   VERTICAL_RAIL_WIDTH,
   WIDE_RAIL_WIDTH,
   type NavigationShellMode,

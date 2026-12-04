@@ -37,6 +37,7 @@
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/pdf-text-extractor",
           "@cherrystudio/system-integration",
+          "@cherrystudio/tab-bar-menu",
           "@cherrystudio/ui",
           "@cherrystudio/universal",
           "@cherrystudio/voice-input",
