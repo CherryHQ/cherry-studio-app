@@ -54,7 +54,6 @@ export function StartupMigrationScreen({
 
   return (
     <View
-      accessibilityLiveRegion="polite"
       className="flex-1 bg-background px-8"
       onLayout={reportReady}
       style={{ paddingBottom: Math.max(insets.bottom, 16), paddingTop: insets.top }}
@@ -145,6 +144,7 @@ function IndeterminateProgressBar({ label }: { label: string }) {
 
   return (
     <View
+      accessible
       accessibilityLabel={label}
       accessibilityRole="progressbar"
       className="w-full items-center"
@@ -180,6 +180,7 @@ function DeterminateProgressBar({ percent, title }: { percent: number; title: st
 
   return (
     <View
+      accessible
       accessibilityLabel={title}
       accessibilityLiveRegion="polite"
       accessibilityRole="progressbar"

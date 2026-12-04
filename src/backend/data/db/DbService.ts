@@ -93,9 +93,13 @@ export class DbService extends BaseService {
       finish();
       finish = startStartupStage('startup.database.migrate');
       if (!this.hasCurrentMigrations()) {
-        await applyDatabaseMigrations(this.sqlite, migrations, {
-          onProgress: (progress) => this.emitMigrationProgress(progress),
-        });
+        try {
+          await applyDatabaseMigrations(this.sqlite, migrations, {
+            onProgress: (progress) => this.emitMigrationProgress(progress),
+          });
+        } finally {
+          this.emitMigrationProgress({ completed: 1, total: 1, done: true });
+        }
       }
       finish();
       finish = startStartupStage('startup.database.custom_migrate');
@@ -114,10 +118,11 @@ export class DbService extends BaseService {
     const latest = migrations.journal.entries.at(-1);
     if (!latest) return false;
     try {
-      const row = this.sqlite.getFirstSync<{ created_at: number }>(
+      const row = this.sqlite.getFirstSync<{ created_at: number | string }>(
         'SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1',
       );
-      return row !== null && Number.isFinite(row?.created_at) && row.created_at >= latest.when;
+      const createdAt = row !== null ? Number(row.created_at) : Number.NaN;
+      return Number.isFinite(createdAt) && createdAt >= latest.when;
     } catch {
       // A new database has no migration journal yet.
       return false;

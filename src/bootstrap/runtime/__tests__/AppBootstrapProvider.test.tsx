@@ -331,6 +331,57 @@ describe('AppBootstrapProvider startup gate', () => {
       expect(hasText(renderer!, 'gate-open')).toBe(true);
       expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
       await act(async () => renderer?.unmount());
+
+      // Fast SQL migration (< 300ms) followed by a slow post-migration step never flashes the migration screen.
+      mockActivateKeepAwakeAsync.mockClear();
+      mockDeactivateKeepAwake.mockClear();
+      const postMigrateHold = Promise.withResolvers<void>();
+      const afterFastMigrate = makeRuntime(async (options) => {
+        options?.onMigrationProgress?.({ completed: 0, total: 0 });
+        options?.onMigrationProgress?.({ completed: 1, total: 1, done: true });
+        await postMigrateHold.promise;
+        options?.onGateReady?.();
+      });
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => afterFastMigrate.runtime}>
+              <StatusProbe />
+              <AppBootstrapGate>
+                <Text>gate-open</Text>
+              </AppBootstrapGate>
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => jest.advanceTimersByTimeAsync(500));
+      expect(hasText(renderer!, 'status:migrating')).toBe(false);
+      expect(hasText(renderer!, 'status:loading')).toBe(true);
+      await act(async () => postMigrateHold.resolve());
+      expect(hasText(renderer!, 'status:ready')).toBe(true);
+      await act(async () => renderer?.unmount());
+
+      // Unmounting during pending migration cancels the timer and handles deactivateKeepAwake rejections.
+      mockActivateKeepAwakeAsync.mockClear();
+      mockDeactivateKeepAwake.mockClear();
+      mockDeactivateKeepAwake.mockRejectedValueOnce(new Error('Missing current activity'));
+      const pendingMigration = makeRuntime(async (options) => {
+        options?.onMigrationProgress?.({ completed: 0, total: 0 });
+        await new Promise<void>(() => {});
+      });
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => pendingMigration.runtime}>
+              <StatusProbe />
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      await act(async () => renderer?.unmount());
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => jest.advanceTimersByTimeAsync(500));
     } finally {
       jest.useRealTimers();
     }

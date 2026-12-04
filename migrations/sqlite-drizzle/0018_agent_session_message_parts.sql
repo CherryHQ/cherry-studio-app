@@ -52,7 +52,8 @@ CROSS JOIN json_each(
         THEN '[]' ELSE '[null]' END
     END
   ELSE '[null]' END
-) AS part;
+) AS part
+WHERE EXISTS (SELECT 1 FROM agent_session AS session WHERE session.id = message.session_id);
 --> statement-breakpoint
 INSERT INTO agent_session_tool_output (message_id, tool_call_id, part_id, session_id, output, created_at, updated_at)
 SELECT message_id, coalesce(payload ->> '$.toolCallId', ''), id, session_id,
@@ -169,9 +170,10 @@ UPDATE agent_session_message
 SET data = CASE WHEN json_valid(data) THEN
   CASE WHEN json_type(data) = 'object' THEN json_remove(data, '$.parts') ELSE '{}' END
   ELSE '{}' END
-WHERE CASE WHEN json_valid(data)
+WHERE (CASE WHEN json_valid(data)
   THEN json_type(data) <> 'object' OR json_type(data, '$.parts') IS NOT NULL
-  ELSE 1 END;
+  ELSE 1 END)
+  AND EXISTS (SELECT 1 FROM agent_session AS session WHERE session.id = agent_session_message.session_id);
 --> statement-breakpoint
 CREATE UNIQUE INDEX `agent_session_message_part_message_seq_uniq` ON `agent_session_message_part` (`message_id`,`seq`);--> statement-breakpoint
 CREATE INDEX `agent_session_message_part_session_idx` ON `agent_session_message_part` (`session_id`);--> statement-breakpoint

@@ -5,6 +5,7 @@ import { CUSTOM_SQL_JOURNAL_KEY, runSqliteTransaction } from './customSql';
 export type DatabaseMigrationProgress = {
   completed: number;
   total: number;
+  done?: boolean;
 };
 
 export type MigrationSqliteClient = Pick<
@@ -54,6 +55,7 @@ type Migration0019Progress = {
 
 const MIGRATION_0018_TAG = '0018_agent_session_message_parts';
 const MIGRATION_0019_TAG = '0019_agent_session_timeline_pos';
+const HEAVY_MIGRATION_TAGS = new Set([MIGRATION_0018_TAG, MIGRATION_0019_TAG]);
 const PROGRESS_KEY_PREFIX = 'migration-progress:';
 const PROGRESS_SCALE = 1_000;
 
@@ -135,7 +137,8 @@ CROSS JOIN json_each(
     END
   ELSE '[null]' END
 ) AS part
-WHERE message.rowid > ? AND message.rowid <= ?`;
+WHERE message.rowid > ? AND message.rowid <= ?
+  AND EXISTS (SELECT 1 FROM agent_session AS session WHERE session.id = message.session_id)`;
 
 const INSERT_0018_TOOL_OUTPUT_BATCH_SQL = `
 INSERT INTO agent_session_tool_output (message_id, tool_call_id, part_id, session_id, output, created_at, updated_at)
@@ -257,9 +260,10 @@ SET data = CASE WHEN json_valid(data) THEN
   CASE WHEN json_type(data) = 'object' THEN json_remove(data, '$.parts') ELSE '{}' END
   ELSE '{}' END
 WHERE rowid > ? AND rowid <= ?
-  AND CASE WHEN json_valid(data)
+  AND (CASE WHEN json_valid(data)
     THEN json_type(data) <> 'object' OR json_type(data, '$.parts') IS NOT NULL
-    ELSE 1 END`;
+    ELSE 1 END)
+  AND EXISTS (SELECT 1 FROM agent_session AS session WHERE session.id = agent_session_message.session_id)`;
 
 const CREATE_0019_INDEX_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS `agent_session_message_session_pos_idx` ON `agent_session_message` (`session_id`,`pos`)',
@@ -279,7 +283,7 @@ UPDATE agent_session SET last_pos = coalesce((
   SELECT max(pos) FROM agent_session_message WHERE session_id = agent_session.id
 ), 0)`;
 
-function build0019TimelineUpdateSql(placeholders: string): string {
+function build0019TimelineCteSql(placeholders: string): string {
   return `
 WITH RECURSIVE rooted(id, session_id, depth, user_id) AS (
   SELECT root.id, root.session_id, 0, CASE WHEN root.role = 'user' THEN root.id END
@@ -316,11 +320,30 @@ timeline AS (
   LEFT JOIN rooted ON rooted.id = message.id
   LEFT JOIN unrooted_ancestors AS ancestor ON ancestor.id = message.id AND ancestor.user_id IS NOT NULL
   WHERE message.session_id IN (${placeholders})
-)
+)`;
+}
+
+function build0019TimelineUpdateSql(placeholders: string): string {
+  return `${build0019TimelineCteSql(placeholders)}
 UPDATE agent_session_message SET pos = timeline.pos, reply_id = timeline.reply_id
 FROM timeline
 WHERE agent_session_message.session_id IN (${placeholders})
   AND agent_session_message.id = timeline.id`;
+}
+
+function build0019TimelineSelectSql(): string {
+  return `${build0019TimelineCteSql('?')}
+SELECT id, pos, reply_id FROM timeline ORDER BY pos`;
+}
+
+/**
+ * Returns true when pending migrations include a heavy data backfill (`0018` or `0019`)
+ * that temporarily requires extra free disk space during upgrade or restore.
+ */
+export function hasHeavyPendingMigrations(bundle: MigrationBundle, appliedCount: number): boolean {
+  return bundle.journal.entries
+    .slice(Math.max(0, appliedCount))
+    .some((entry) => HEAVY_MIGRATION_TAGS.has(entry.tag));
 }
 
 /**
@@ -515,11 +538,16 @@ async function applyMigration0018Resumable(
 
   await checkpointWal(db);
 
-  await runSqliteTransaction(db, async () => {
-    for (const statement of CREATE_0018_INDEX_STATEMENTS) {
-      // react-doctor-disable-next-line async-await-in-loop -- sequential index creation inside one transaction
+  for (const statement of CREATE_0018_INDEX_STATEMENTS) {
+    // react-doctor-disable-next-line async-await-in-loop -- create and checkpoint each index separately to bound WAL size
+    await runSqliteTransaction(db, async () => {
       await db.execAsync(statement);
-    }
+    });
+    // react-doctor-disable-next-line async-await-in-loop -- truncate WAL after each index creation
+    await checkpointWal(db);
+  }
+
+  await runSqliteTransaction(db, async () => {
     await clearProgressState(db, MIGRATION_0018_TAG);
     await recordAppliedMigration(db, when);
   });
@@ -562,6 +590,7 @@ async function applyMigration0019Resumable(
     1,
     options.sessionBatchMessages ?? DEFAULT_SESSION_BATCH_MESSAGES,
   );
+  const messageBatchRows = Math.max(1, options.messageBatchRows ?? DEFAULT_MESSAGE_BATCH_ROWS);
 
   if (total > 0) {
     onFraction(processed / total);
@@ -595,24 +624,38 @@ async function applyMigration0019Resumable(
     }
 
     const nextProcessed = Math.min(total, processed + sessionIds.length);
-    // react-doctor-disable-next-line async-await-in-loop -- each session batch commits atomically for crash-resume
-    await runSqliteTransaction(db, async () => {
-      if (batchMsgs > 0) {
-        await update0019TimelineBatch(db, sessionIds);
-      }
-      await writeProgressState(db, MIGRATION_0019_TAG, {
+    const writeProgress = () =>
+      writeProgressState(db, MIGRATION_0019_TAG, {
         lastSessionRowid: nextSessionRowid,
         processed: nextProcessed,
         total,
       });
-    });
+
+    if (sessionIds.length === 1 && batchMsgs > sessionBatchMessages) {
+      // react-doctor-disable-next-line async-await-in-loop -- giant single-session timeline updates commit chunk-by-chunk
+      await update0019LargeSessionChunked(db, sessionIds[0]!, messageBatchRows, writeProgress);
+      // react-doctor-disable-next-line async-await-in-loop -- ensure WAL is truncated after a giant session
+      await checkpointWal(db);
+      batchesSinceCheckpoint = 0;
+    } else {
+      // react-doctor-disable-next-line async-await-in-loop -- each session batch commits atomically for crash-resume
+      await runSqliteTransaction(db, async () => {
+        if (batchMsgs > 0) {
+          await update0019TimelineBatch(db, sessionIds);
+        }
+        await writeProgress();
+      });
+      batchesSinceCheckpoint += 1;
+    }
 
     lastSessionRowid = nextSessionRowid;
     processed = nextProcessed;
-    batchesSinceCheckpoint += 1;
     onFraction(total > 0 ? processed / total : 1);
 
-    if (batchesSinceCheckpoint >= 4 || batchMsgs >= sessionBatchMessages) {
+    if (
+      batchesSinceCheckpoint >= 4 ||
+      (sessionIds.length > 1 && batchMsgs >= sessionBatchMessages)
+    ) {
       // react-doctor-disable-next-line async-await-in-loop -- bound WAL size across large session batches
       await checkpointWal(db);
       batchesSinceCheckpoint = 0;
@@ -621,22 +664,56 @@ async function applyMigration0019Resumable(
 
   // Fallback for legacy databases created with foreign_keys = OFF that may have messages
   // referencing a missing session row.
-  const orphanSessions = await db.getAllAsync<{ id: string }>(
-    'SELECT DISTINCT session_id AS id FROM agent_session_message EXCEPT SELECT id FROM agent_session',
+  const orphanSessions = await db.getAllAsync<{ id: string; msgCount: number }>(
+    `SELECT session_id AS id, count(*) AS msgCount
+     FROM agent_session_message
+     WHERE session_id NOT IN (SELECT id FROM agent_session)
+     GROUP BY session_id`,
   );
-  for (let offset = 0; offset < orphanSessions.length; offset += sessionBatchSize) {
-    const chunk = orphanSessions.slice(offset, offset + sessionBatchSize).map((row) => row.id);
-    // react-doctor-disable-next-line async-await-in-loop -- sequential transaction for orphan message batches
+  const smallOrphanIds: string[] = [];
+  let smallOrphanMsgs = 0;
+  const flushSmallOrphans = async () => {
+    if (smallOrphanIds.length === 0) return;
+    const ids = smallOrphanIds.splice(0);
+    smallOrphanMsgs = 0;
     await runSqliteTransaction(db, async () => {
-      await update0019TimelineBatch(db, chunk);
+      await update0019TimelineBatch(db, ids);
     });
+    await checkpointWal(db);
+  };
+  for (const orphan of orphanSessions) {
+    const count = Number.isFinite(orphan.msgCount) && orphan.msgCount > 0 ? orphan.msgCount : 0;
+    if (count > sessionBatchMessages) {
+      // react-doctor-disable-next-line async-await-in-loop -- orphan batches run sequentially to bound WAL
+      await flushSmallOrphans();
+      // react-doctor-disable-next-line async-await-in-loop -- giant orphan sessions commit chunk-by-chunk
+      await update0019LargeSessionChunked(db, orphan.id, messageBatchRows);
+      // react-doctor-disable-next-line async-await-in-loop -- truncate WAL after giant orphan session
+      await checkpointWal(db);
+      continue;
+    }
+    if (
+      smallOrphanIds.length >= sessionBatchSize ||
+      (smallOrphanIds.length > 0 && smallOrphanMsgs + count > sessionBatchMessages)
+    ) {
+      // react-doctor-disable-next-line async-await-in-loop -- orphan batches run sequentially to bound WAL
+      await flushSmallOrphans();
+    }
+    smallOrphanIds.push(orphan.id);
+    smallOrphanMsgs += count;
+  }
+  await flushSmallOrphans();
+
+  for (const statement of CREATE_0019_INDEX_STATEMENTS) {
+    // react-doctor-disable-next-line async-await-in-loop -- create and checkpoint each index separately to bound WAL size
+    await runSqliteTransaction(db, async () => {
+      await db.execAsync(statement);
+    });
+    // react-doctor-disable-next-line async-await-in-loop -- truncate WAL after each index creation
+    await checkpointWal(db);
   }
 
   await runSqliteTransaction(db, async () => {
-    for (const statement of CREATE_0019_INDEX_STATEMENTS) {
-      // react-doctor-disable-next-line async-await-in-loop -- sequential index creation inside one transaction
-      await db.execAsync(statement);
-    }
     await db.execAsync(UPDATE_0019_LAST_POS_SQL);
     await clearProgressState(db, MIGRATION_0019_TAG);
     await recordAppliedMigration(db, when);
@@ -684,6 +761,56 @@ async function update0019TimelineBatch(
   const sql = build0019TimelineUpdateSql(placeholders);
   const params: SQLiteBindValue[] = [...sessionIds, ...sessionIds, ...sessionIds, ...sessionIds];
   await db.runAsync(sql, ...params);
+}
+
+async function update0019LargeSessionChunked(
+  db: MigrationSqliteClient,
+  sessionId: string,
+  chunkSize: number,
+  onFinalChunk?: () => Promise<void>,
+): Promise<void> {
+  const rows = await db.getAllAsync<{ id: string; pos: number; reply_id: string | null }>(
+    build0019TimelineSelectSql(),
+    sessionId,
+    sessionId,
+    sessionId,
+  );
+  if (rows.length === 0) {
+    if (onFinalChunk) {
+      await runSqliteTransaction(db, onFinalChunk);
+    }
+    return;
+  }
+
+  const size = Math.max(1, chunkSize);
+  let chunksSinceCheckpoint = 0;
+  for (let offset = 0; offset < rows.length; offset += size) {
+    const chunk = rows.slice(offset, offset + size);
+    const isFinal = offset + size >= rows.length;
+    // react-doctor-disable-next-line async-await-in-loop -- commit each chunk atomically so oversized sessions fit in bounded WAL
+    await runSqliteTransaction(db, async () => {
+      for (const row of chunk) {
+        // react-doctor-disable-next-line async-await-in-loop -- apply deterministic (pos, reply_id) updates sequentially inside transaction
+        await db.runAsync(
+          'UPDATE agent_session_message SET pos = ?, reply_id = ? WHERE id = ? AND (pos != ? OR reply_id IS NOT ?)',
+          row.pos,
+          row.reply_id,
+          row.id,
+          row.pos,
+          row.reply_id,
+        );
+      }
+      if (isFinal && onFinalChunk) {
+        await onFinalChunk();
+      }
+    });
+    chunksSinceCheckpoint += 1;
+    if (chunksSinceCheckpoint >= 4 && !isFinal) {
+      // react-doctor-disable-next-line async-await-in-loop -- truncate WAL every few chunks
+      await checkpointWal(db);
+      chunksSinceCheckpoint = 0;
+    }
+  }
 }
 
 async function clearLegacyFtsTriggerIfPresent(db: MigrationSqliteClient): Promise<void> {

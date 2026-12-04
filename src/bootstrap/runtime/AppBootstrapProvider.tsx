@@ -138,6 +138,7 @@ export function AppBootstrapProvider({
 
   useEffect(() => {
     let disposed = false;
+    let stopMigrationTracking: (() => void) | undefined;
     activeRuntimeRef.current = runtime;
     readyRuntimeRef.current = null;
 
@@ -150,10 +151,14 @@ export function AppBootstrapProvider({
         }
       },
       queryClient,
+      registerMigrationCleanup: (fn) => {
+        stopMigrationTracking = fn;
+      },
       retry: () => {
         // Ignore repeated taps before the next attempt commits.
         if (disposed) return;
         disposed = true;
+        stopMigrationTracking?.();
         setState({ status: 'loading' });
         setAttempt({ createRuntime, runtime: (createRuntime ?? createAppBootstrapRuntime)() });
       },
@@ -163,6 +168,7 @@ export function AppBootstrapProvider({
 
     return () => {
       disposed = true;
+      stopMigrationTracking?.();
       if (activeRuntimeRef.current === runtime) activeRuntimeRef.current = null;
       if (readyRuntimeRef.current === runtime) readyRuntimeRef.current = null;
       void runtime.dispose();
@@ -212,6 +218,7 @@ async function initializeApp({
   isDisposed,
   onReady,
   queryClient,
+  registerMigrationCleanup,
   retry,
   runtime,
   setState,
@@ -219,6 +226,7 @@ async function initializeApp({
   isDisposed: () => boolean;
   onReady: () => void;
   queryClient: QueryClient;
+  registerMigrationCleanup: (fn: () => void) => void;
   retry: () => void;
   runtime: AppBootstrapRuntime;
   setState: (state: AppBootstrapState) => void;
@@ -255,15 +263,20 @@ async function initializeApp({
         const { deactivateKeepAwake } =
           // eslint-disable-next-line @typescript-eslint/no-require-imports -- deactivate only if migration activated keep-awake
           require('expo-keep-awake') as typeof import('expo-keep-awake');
-        void deactivateKeepAwake(MIGRATION_KEEP_AWAKE_TAG);
+        void deactivateKeepAwake(MIGRATION_KEEP_AWAKE_TAG).catch(() => undefined);
       } catch {
         // Ignore teardown failures in non-native environments.
       }
     }
   };
+  registerMigrationCleanup(endMigrationTracking);
 
   const onMigrationProgress = (progress: DatabaseMigrationProgress) => {
     if (isDisposed() || migrationEnded) return;
+    if (progress.done) {
+      endMigrationTracking();
+      return;
+    }
     latestProgress = progress;
 
     if (!keepAwakeActivated) {

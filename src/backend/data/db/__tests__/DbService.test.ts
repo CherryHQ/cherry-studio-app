@@ -83,6 +83,37 @@ describe('DbService connection lifecycle', () => {
     },
   );
 
+  test('emits a done migration progress signal when migrations finish or throw', async () => {
+    const getFirstSync = jest.fn().mockReturnValueOnce({ created_at: 1 });
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstSync });
+
+    const service = new DbService();
+    const events: { completed: number; total: number; done?: boolean }[] = [];
+    service.subscribeMigrationProgress((progress) => events.push(progress));
+    jest.mocked(applyDatabaseMigrations).mockImplementationOnce(async (_db, _bundle, options) => {
+      options?.onProgress?.({ completed: 0, total: 0 });
+    });
+
+    await service._doInit();
+    expect(events).toEqual([
+      { completed: 0, total: 0 },
+      { completed: 1, total: 1, done: true },
+    ]);
+
+    const getFirstSyncFail = jest.fn().mockReturnValueOnce({ created_at: 1 });
+    mockOpenDatabaseSync.mockReturnValue({
+      ...mockOpenDatabaseSync(),
+      getFirstSync: getFirstSyncFail,
+    });
+    const failingService = new DbService();
+    const failEvents: { completed: number; total: number; done?: boolean }[] = [];
+    failingService.subscribeMigrationProgress((progress) => failEvents.push(progress));
+    jest.mocked(applyDatabaseMigrations).mockRejectedValueOnce(new Error('SQLITE_FULL'));
+
+    await expect(failingService._doInit()).rejects.toThrow('SQLITE_FULL');
+    expect(failEvents).toEqual([{ completed: 1, total: 1, done: true }]);
+  });
+
   test('opens without the pre-close finalize walk that double-frees FTS5 statements', async () => {
     const service = new DbService();
 

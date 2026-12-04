@@ -12,7 +12,7 @@ import {
 import { EnterpriseIdentitySchema } from '../profile';
 import { customSqlStatements } from './customSql';
 import { validateFileLibraryDatabase } from './fileLibraryValidation';
-import { applyDatabaseMigrations } from './migrationRunner';
+import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { BACKUP_PROFILE_KEY, ENTERPRISE_SYNC_STATE_KEY } from './schemas/appState';
 
@@ -143,11 +143,15 @@ export function assertNoSidecars(file: File): void {
   }
 }
 
-async function applyMigrations(db: SQLiteDatabase, count: number): Promise<void> {
+async function applyMigrations(
+  db: SQLiteDatabase,
+  count: number,
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
+): Promise<void> {
   for (const entry of migrations.journal.entries.slice(0, count)) {
     migrationSql(entry.idx);
   }
-  await applyDatabaseMigrations(db, migrations, { targetCount: count });
+  await applyDatabaseMigrations(db, migrations, { onProgress, targetCount: count });
 }
 
 async function validateBackupVersion(version: BackupDatabaseVersion): Promise<void> {
@@ -346,9 +350,10 @@ export function readDevicePreferences(db: SQLiteDatabase): Promise<DevicePrefere
 export async function prepareRestoredDatabase(
   file: File,
   preferences: DevicePreferenceRow[],
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
 ): Promise<void> {
   await withBackupDatabase(file, async (db) => {
-    await applyMigrations(db, migrations.journal.entries.length);
+    await applyMigrations(db, migrations.journal.entries.length, onProgress);
     for (const sql of customSqlStatements) await db.execAsync(sql);
     await restoreDeviceState(db, preferences);
     await sealDatabase(db);

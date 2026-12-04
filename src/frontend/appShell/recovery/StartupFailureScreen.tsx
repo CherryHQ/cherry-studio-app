@@ -59,16 +59,16 @@ export function StartupFailureScreen({
 }) {
   // The startup cover waits for content to lay out; this screen is that content.
   const reportReady = useStartupReadyAfterFrames();
-  const diskFull = !onSignOut && isDiskFullError(error);
-  const titleKey = onSignOut
-    ? 'enterprise.startupFailed.title'
-    : diskFull
-      ? 'recovery.storageFull.title'
+  const diskFull = isDiskFullError(error);
+  const titleKey = diskFull
+    ? 'recovery.storageFull.title'
+    : onSignOut
+      ? 'enterprise.startupFailed.title'
       : 'recovery.startupFailed.title';
-  const descriptionKey = onSignOut
-    ? 'enterprise.startupFailed.description'
-    : diskFull
-      ? 'recovery.storageFull.description'
+  const descriptionKey = diskFull
+    ? 'recovery.storageFull.description'
+    : onSignOut
+      ? 'enterprise.startupFailed.description'
       : 'recovery.startupFailed.description';
 
   return (

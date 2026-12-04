@@ -7,6 +7,7 @@ import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } f
 import {
   applyDatabaseMigrations,
   type DatabaseMigrationProgress,
+  hasHeavyPendingMigrations,
   type MigrationSqliteClient,
 } from '../migrationRunner';
 import { migrations } from '../migrations';
@@ -456,5 +457,186 @@ describe('resumable async migrationRunner', () => {
     } finally {
       modern.close();
     }
+  });
+
+  test('upgrades a database containing legacy orphan messages when foreign_keys are enabled', async () => {
+    const raw = new DatabaseSync(':memory:');
+    try {
+      await create0017Database(raw);
+      raw.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+          VALUES ('agent', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at)
+          VALUES ('valid', 'agent', 10, 1, 10);
+        INSERT INTO agent_session_message
+          (id, session_id, parent_id, turn_id, siblings_group_id, role, data, status, created_at, updated_at)
+        VALUES ('m-valid', 'valid', NULL, 't-1', 0, 'user', '{"parts":[{"id":"p1","type":"text","text":"ok","state":"done"}]}', 'success', 1, 1);
+        PRAGMA foreign_keys = OFF;
+        INSERT INTO agent_session_message
+          (id, session_id, parent_id, turn_id, siblings_group_id, role, data, status, created_at, updated_at)
+        VALUES ('m-orphan', 'deleted-session', NULL, 't-2', 0, 'user', '{"parts":[{"id":"p2","type":"text","text":"orphan","state":"done"}]}', 'success', 2, 2);
+        PRAGMA foreign_keys = ON;
+      `);
+
+      await applyDatabaseMigrations(createAsyncAdapter(raw), migrations, {
+        messageBatchRows: 1,
+      });
+
+      expect(raw.prepare('SELECT count(*) AS count FROM __drizzle_migrations').get()).toEqual({
+        count: migrations.journal.entries.length,
+      });
+      expect(raw.prepare('SELECT message_id FROM agent_session_message_part').all()).toEqual([
+        { message_id: 'm-valid' },
+      ]);
+      expect(
+        JSON.parse(
+          (
+            raw.prepare("SELECT data FROM agent_session_message WHERE id = 'm-orphan'").get() as {
+              data: string;
+            }
+          ).data,
+        ),
+      ).toEqual({ parts: [{ id: 'p2', type: 'text', text: 'orphan', state: 'done' }] });
+      expect(
+        raw.prepare("SELECT pos FROM agent_session_message WHERE id = 'm-orphan'").get(),
+      ).toEqual({ pos: 1 });
+    } finally {
+      raw.close();
+    }
+  });
+
+  test('chunks a single giant session in 0019 and survives mid-session interruption and 0018 index crashes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cherry-giant-'));
+    const dbPath = join(dir, 'cherry.db');
+    try {
+      const raw = new DatabaseSync(dbPath);
+      raw.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+      await create0017Database(raw);
+      raw.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+          VALUES ('agent', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at)
+          VALUES ('giant', 'agent', 100, 1, 100);
+      `);
+      const ins = raw.prepare(`
+        INSERT INTO agent_session_message
+          (id, session_id, parent_id, turn_id, siblings_group_id, role, data, status, created_at, updated_at)
+        VALUES (?, 'giant', ?, ?, 0, ?, ?, 'success', ?, ?)
+      `);
+      let prev: string | null = null;
+      for (let i = 0; i < 12; i += 1) {
+        const id = `gm-${i}`;
+        ins.run(
+          id,
+          prev,
+          `t-${Math.floor(i / 2)}`,
+          i % 2 === 0 ? 'user' : 'assistant',
+          JSON.stringify({ parts: [{ id: `p-${id}`, type: 'text', text: id, state: 'done' }] }),
+          i + 1,
+          i + 1,
+        );
+        prev = id;
+      }
+
+      const adapter = createAsyncAdapter(raw);
+      const originalExec = adapter.execAsync as (sql: string) => Promise<void>;
+      let failedIndex = false;
+      const failOnFourthIndex: MigrationSqliteClient = {
+        ...adapter,
+        execAsync: async (sql: string) => {
+          if (!failedIndex && sql.includes('agent_session_message_part_session_type_msg_idx')) {
+            failedIndex = true;
+            throw new Error('Simulated crash during 0018 index #4');
+          }
+          return originalExec(sql);
+        },
+      };
+
+      await expect(
+        applyDatabaseMigrations(failOnFourthIndex, migrations, { messageBatchRows: 4 }),
+      ).rejects.toThrow('Simulated crash during 0018 index #4');
+      expect(raw.prepare('SELECT count(*) AS count FROM __drizzle_migrations').get()).toEqual({
+        count: 18,
+      });
+
+      // Resume past 0018 indexes into 0019 chunked giant session and crash mid-chunk.
+      let chunkWrites = 0;
+      const failOnSecondChunk = wrapRunAsync(adapter, (sql) => {
+        if (sql.startsWith('UPDATE agent_session_message SET pos = ?, reply_id = ? WHERE id = ?')) {
+          chunkWrites += 1;
+          if (chunkWrites === 5) {
+            throw new Error('Simulated crash mid giant-session chunk');
+          }
+        }
+      });
+
+      await expect(
+        applyDatabaseMigrations(failOnSecondChunk, migrations, {
+          messageBatchRows: 3,
+          sessionBatchSize: 1,
+          sessionBatchMessages: 4,
+        }),
+      ).rejects.toThrow('Simulated crash mid giant-session chunk');
+
+      // 0018 completed (19), first 3 messages committed in chunk 1, 0019 still pending.
+      expect(raw.prepare('SELECT count(*) AS count FROM __drizzle_migrations').get()).toEqual({
+        count: 19,
+      });
+      expect(
+        raw.prepare('SELECT count(*) AS count FROM agent_session_message WHERE pos > 0').get(),
+      ).toEqual({ count: 3 });
+
+      await applyDatabaseMigrations(adapter, migrations, {
+        messageBatchRows: 3,
+        sessionBatchSize: 1,
+        sessionBatchMessages: 4,
+      });
+
+      expect(raw.prepare('SELECT count(*) AS count FROM __drizzle_migrations').get()).toEqual({
+        count: migrations.journal.entries.length,
+      });
+      expect(
+        raw
+          .prepare('SELECT id, pos, reply_id FROM agent_session_message ORDER BY pos')
+          .all()
+          .slice(0, 4),
+      ).toEqual([
+        { id: 'gm-0', pos: 1, reply_id: null },
+        { id: 'gm-1', pos: 2, reply_id: 'gm-0' },
+        { id: 'gm-2', pos: 3, reply_id: null },
+        { id: 'gm-3', pos: 4, reply_id: 'gm-2' },
+      ]);
+      expect(raw.prepare('SELECT last_pos FROM agent_session WHERE id = ?').get('giant')).toEqual({
+        last_pos: 12,
+      });
+      expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(raw.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('identifies heavy data migrations accurately across bundle versions', () => {
+    expect(hasHeavyPendingMigrations(migrations, 18)).toBe(true);
+    expect(hasHeavyPendingMigrations(migrations, 19)).toBe(true);
+    expect(hasHeavyPendingMigrations(migrations, migrations.journal.entries.length)).toBe(false);
+
+    const extendedBundle = {
+      journal: {
+        entries: [
+          ...migrations.journal.entries,
+          { idx: 21, when: 1796380000000, tag: '0021_desktop_connection_relay' },
+        ],
+      },
+      migrations: {
+        ...migrations.migrations,
+        m0021: 'ALTER TABLE `desktop_connection` ADD `relay_url` text;',
+      },
+    };
+    expect(hasHeavyPendingMigrations(extendedBundle, migrations.journal.entries.length)).toBe(
+      false,
+    );
+    expect(hasHeavyPendingMigrations(extendedBundle, 18)).toBe(true);
   });
 });
