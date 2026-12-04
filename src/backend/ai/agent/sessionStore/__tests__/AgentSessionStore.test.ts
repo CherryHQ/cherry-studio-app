@@ -1066,6 +1066,98 @@ describe('SqliteAgentSessionStore conformance', () => {
     expect(transcript[0]?.turnId).not.toBe(transcript[2]?.turnId);
   });
 
+  test.each([
+    ['pending', 'success'],
+    ['pending', 'error'],
+    ['streaming', 'interrupted'],
+    ['streaming', 'cancelled'],
+  ] as const)(
+    'reads incrementally saved skill and workflow receipts after %s becomes %s',
+    async (unsettled, status) => {
+      const session = await harness.createEmptySession({ agentId });
+      const activation = {
+        skillId: '00000000-0000-4000-8000-000000000123',
+        name: 'notes',
+        contentHash: 'accepted',
+        origin: 'automatic' as const,
+      };
+      const selection = { ...activation, origin: 'explicit' as const };
+      const workflowId = 'plugin:github';
+      const { turnId, userMessage, assistantMessage } = await store.reserveSubmission({
+        ...messageIds(),
+        ...RESERVATION_FACTS,
+        sessionId: session.id,
+        userParts: [
+          {
+            id: 'input-0',
+            type: 'text',
+            text: 'Continue.',
+            state: 'done',
+            skillSelections: [selection],
+          },
+        ],
+      });
+      const parts: AgentMessagePart[] = [
+        {
+          id: 'skill',
+          type: 'dynamic-tool',
+          toolCallId: 'skill',
+          toolRef: { source: 'builtin', capabilityId: 'load_skill' },
+          toolName: 'load_skill',
+          title: 'Load skill',
+          state: 'output-available',
+          input: { skill_id: activation.skillId },
+          output: { value: { status: 'ok', activation }, artifacts: [] },
+        },
+        {
+          id: 'workflow',
+          type: 'dynamic-tool',
+          toolCallId: 'workflow',
+          toolRef: { source: 'builtin', capabilityId: 'load_workflow' },
+          toolName: 'load_workflow',
+          title: 'Load workflow',
+          state: 'output-available',
+          input: { workflow_id: workflowId },
+          output: { value: { status: 'ok', workflow_id: workflowId }, artifacts: [] },
+        },
+      ];
+      if (unsettled === 'streaming')
+        harness.raw
+          .prepare("UPDATE agent_session_message SET status = 'streaming' WHERE id = ?")
+          .run(assistantMessage.id);
+      await store.saveCompletedMessageParts({
+        sessionId: session.id,
+        messageId: assistantMessage.id,
+        turnId,
+        entries: parts.map((part, seq) => ({ seq, part })),
+        updatedAt: Date.now(),
+      });
+      const userReceipt = { messageId: userMessage.id, activation: selection };
+      await expect(store.getMessage(session.id, assistantMessage.id)).resolves.toMatchObject({
+        status: unsettled,
+        parts,
+      });
+      await expect(store.loadSkillActivations(session.id)).resolves.toEqual([userReceipt]);
+      await expect(store.loadWorkflowLoads(session.id)).resolves.toEqual([]);
+
+      await store.finalizeAssistantMessage({
+        assistantMessageId: assistantMessage.id,
+        turnId,
+        status,
+        parts,
+        usage: null,
+        error: status === 'interrupted' ? INTERRUPTED : null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: terminalTiming() },
+      });
+      await expect(store.loadSkillActivations(session.id)).resolves.toEqual([
+        userReceipt,
+        { messageId: assistantMessage.id, activation },
+      ]);
+      await expect(store.loadWorkflowLoads(session.id)).resolves.toEqual([workflowId]);
+    },
+  );
+
   test('loads successful workflow receipts across settled turns in order', async () => {
     const session = await harness.createEmptySession({ agentId });
     const receipt = (id: string, workflowId: string, status = 'ok') => ({

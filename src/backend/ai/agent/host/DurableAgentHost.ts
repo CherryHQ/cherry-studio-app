@@ -161,6 +161,8 @@ type LiveSession = {
   assistant: AgentMessageView | null;
   active: RuntimeDurableTurn | null;
   queue: readonly RuntimeDurableTurn[];
+  /** In-flight submissions and whether the observer has seen a non-queued status. */
+  admittingNonQueued: Map<string, boolean>;
   contextStatus: 'compacting' | 'compaction-failed' | null;
   contextUsage: RuntimeContextUsage | null;
   unsubscribe: () => Promise<void>;
@@ -1725,45 +1727,58 @@ export class DurableAgentHost implements AgentProtocol {
           title: selected?.name || plan.agent.name,
           completedUnitCount: 1,
         });
-        await this.conversations.submit(target.lane, {
-          requestId,
-          turnId,
-          userMessageId: input.userMessageId,
-          assistantMessageId: assistant.id,
-          createdAt: Date.parse(assistant.updatedAt),
-          input: plan.imageGeneration
-            ? plan.inputParts.map((part) => ({
-                type: 'text' as const,
-                text:
-                  part.type === 'text'
-                    ? runtimeUserText(part)
-                    : `[Image input: ${part.filename ?? part.fileEntryId}]`,
-              }))
-            : toRuntimeInputParts(plan.inputParts, plan.resources, attachments[index]!),
-          ...(plan.retry?.resumeParts.length
-            ? {
-                resume: toRuntimeHistory([{ ...assistant, parts: plan.retry.resumeParts }]).flatMap(
-                  (turn) => turn.messages.flatMap((message) => message.parts),
-                ),
-                hasRetainedOutput: true,
-              }
-            : {}),
-          metadata: {
+        state.admittingNonQueued.set(requestId, false);
+        try {
+          const submitted = await this.conversations.submit(target.lane, {
+            requestId,
+            turnId,
+            userMessageId: input.userMessageId,
+            assistantMessageId: assistant.id,
+            createdAt: Date.parse(assistant.updatedAt),
+            input: plan.imageGeneration
+              ? plan.inputParts.map((part) => ({
+                  type: 'text' as const,
+                  text:
+                    part.type === 'text'
+                      ? runtimeUserText(part)
+                      : `[Image input: ${part.filename ?? part.fileEntryId}]`,
+                }))
+              : toRuntimeInputParts(plan.inputParts, plan.resources, attachments[index]!),
             ...(plan.retry?.resumeParts.length
-              ? { retainedParts: assistant.parts as unknown as RuntimeJsonValue[] }
+              ? {
+                  resume: toRuntimeHistory([
+                    { ...assistant, parts: plan.retry.resumeParts },
+                  ]).flatMap((turn) => turn.messages.flatMap((message) => message.parts)),
+                  hasRetainedOutput: true,
+                }
               : {}),
-            // Schema-validated parts are plain JSON; their interface types lack index signatures.
-            userParts: plan.userParts as unknown as RuntimeJsonValue[],
-            inferenceSnapshot: plan.inferenceSnapshot,
-            workspaceFolderId: plan.workspaceFolderId ?? null,
-            referencedFileEntryIds: [...plan.resources.inputFiles.keys()],
-            hasHistoryBeforeActiveTurn: plan.hasMessages,
-            parentMessageId: reserved.userMessage.parentId ?? null,
-            userCreatedAt: reserved.userMessage.createdAt,
-            ...(targets.length > 1 ? { readOnlyTools: true } : {}),
-          },
-        });
-        state.lastAnswerId = assistant.id;
+            metadata: {
+              ...(plan.retry?.resumeParts.length
+                ? { retainedParts: assistant.parts as unknown as RuntimeJsonValue[] }
+                : {}),
+              // Schema-validated parts are plain JSON; their interface types lack index signatures.
+              userParts: plan.userParts as unknown as RuntimeJsonValue[],
+              inferenceSnapshot: plan.inferenceSnapshot,
+              workspaceFolderId: plan.workspaceFolderId ?? null,
+              referencedFileEntryIds: [...plan.resources.inputFiles.keys()],
+              hasHistoryBeforeActiveTurn: plan.hasMessages,
+              parentMessageId: reserved.userMessage.parentId ?? null,
+              userCreatedAt: reserved.userMessage.createdAt,
+              ...(targets.length > 1 ? { readOnlyTools: true } : {}),
+            },
+          });
+          state.lastAnswerId = assistant.id;
+          if (
+            this.live.get(laneKey(target.lane)) === state &&
+            submitted?.status === 'queued' &&
+            !state.admittingNonQueued.get(requestId) &&
+            state.active?.identity.requestId !== submitted.identity.requestId &&
+            !state.queue.some((item) => item.identity.requestId === submitted.identity.requestId)
+          )
+            this.updateQueue(state, [...state.queue, this.timed(submitted)]);
+        } finally {
+          state.admittingNonQueued.delete(requestId);
+        }
       }
     } catch (error) {
       // Admission can fail after its native commit. Re-read before marking a reservation interrupted.
@@ -1870,8 +1885,15 @@ export class DurableAgentHost implements AgentProtocol {
     } else {
       if (this.isBusy(target.lane)) {
         const current = await this.conversations.configuration(target.lane);
-        if (!sameConversationConfiguration(current, configuration))
+        const mismatch = conversationConfigurationDiff(current, configuration);
+        if (mismatch !== null) {
+          logger.warn('Refused busy-turn submission due to configuration change', {
+            sessionId,
+            slot: target.lane.slot,
+            field: mismatch,
+          });
           fail('SESSION_BUSY', 'Wait for the current turn before changing its configuration.');
+        }
       } else await this.conversations.configure(target.lane, configuration);
     }
   }
@@ -3336,6 +3358,17 @@ export class DurableAgentHost implements AgentProtocol {
         });
         signal?.throwIfAborted();
         this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);
+        if (hasTurnStateMutationTool(assistant.parts)) {
+          const laneState = this.live.get(laneKey(turn.identity));
+          if (laneState) {
+            if (laneState.active && laneState.active.identity.requestId !== turn.identity.requestId)
+              this.prepared.delete(
+                executionKey(laneState.lane, laneState.active.identity.requestId),
+              );
+            for (const queued of laneState.queue)
+              this.clearPrepared(executionKey(laneState.lane, queued.identity.requestId));
+          }
+        }
       },
       signal,
     );
@@ -3422,6 +3455,7 @@ export class DurableAgentHost implements AgentProtocol {
           assistant: null,
           active: null,
           queue: [],
+          admittingNonQueued: new Map(),
           contextStatus: null,
           contextUsage: null,
           unsubscribe: async () => {},
@@ -3577,6 +3611,8 @@ export class DurableAgentHost implements AgentProtocol {
       this.updateDurableInteractions(state, undefined, event.question);
     } else {
       const turn = this.timed(event.turn);
+      if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
+        state.admittingNonQueued.set(turn.identity.requestId, true);
       if (
         turn.status !== 'queued' &&
         state.queue.some((item) => item.identity.turnId === turn.identity.turnId)
@@ -4481,6 +4517,18 @@ function isRedactedReasoningPart(part: AgentMessagePart): boolean {
   return part.type === 'reasoning' && part.text === '' && part.hasText === true;
 }
 
+function hasTurnStateMutationTool(parts: readonly AgentMessagePart[]): boolean {
+  return parts.some(
+    (part) =>
+      part.type === 'dynamic-tool' &&
+      part.state === 'output-available' &&
+      part.toolRef.source === 'builtin' &&
+      (part.toolRef.capabilityId === 'load_skill' ||
+        part.toolRef.capabilityId === 'load_workflow' ||
+        part.toolRef.capabilityId === 'desktop_dispatch_task'),
+  );
+}
+
 function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
   // Uncommitted Pi partials use temporary `pi:live:...` IDs that switch to `pi:<entryId>:...`
   // on entry commit; wait for the durable entry ID to avoid same-seq write conflicts.
@@ -4594,7 +4642,6 @@ const TOOL_BLUEPRINT_COMPARATORS: Record<
   autoApprovalEligible: (left, right) => left.autoApprovalEligible === right.autoApprovalEligible,
   deferred: (left, right) => left.deferred === right.deferred,
 };
-const TOOL_BLUEPRINT_CHECKS = Object.values(TOOL_BLUEPRINT_COMPARATORS);
 
 /** Detach a validated JSON-shaped value before handing it to listeners. */
 function cloneJsonValue<T>(value: T): T {
@@ -4638,31 +4685,31 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
   return leftKeys === rightKeys;
 }
 
-function sameToolBlueprint(left: RuntimeDurableToolBlueprint, right: RuntimeDurableToolBlueprint) {
-  return TOOL_BLUEPRINT_CHECKS.every((check) => check(left, right));
-}
-
-function sameConversationConfiguration(
+function conversationConfigurationDiff(
   current: RuntimeConversationSeed['configuration'],
   next: RuntimeConversationSeed['configuration'],
-) {
-  if ((current.kind ?? 'language') !== (next.kind ?? 'language')) return false;
-  if (current.instructions !== next.instructions) return false;
-  if (current.tools.length !== next.tools.length) return false;
+): string | null {
+  if ((current.kind ?? 'language') !== (next.kind ?? 'language')) return 'kind';
+  if (current.instructions !== next.instructions) return 'instructions';
+  if (current.tools.length !== next.tools.length) return 'tools.length';
   if (!sameJsonValue(current.initialInstructions ?? [], next.initialInstructions ?? []))
-    return false;
-  if (!sameJsonValue(current.model, next.model)) return false;
-  if (!sameJsonValue(current.options, next.options)) return false;
-  if (!sameJsonValue(current.webTools, next.webTools)) return false;
-  if (!sameJsonValue(current.compaction, next.compaction)) return false;
+    return 'initialInstructions';
+  if (!sameJsonValue(current.model, next.model)) return 'model';
+  if (!sameJsonValue(current.options, next.options)) return 'options';
+  if (!sameJsonValue(current.webTools, next.webTools)) return 'webTools';
+  if (!sameJsonValue(current.compaction, next.compaction)) return 'compaction';
   // Pre-1.6 snapshots omitted mcpNamespaces even when MCP servers (including zero-tool ones)
   // were active; 1.6 always persists mcpNamespaces ([] or populated) on new configurations.
   if (
     current.mcpNamespaces !== undefined &&
     !sameJsonValue(current.mcpNamespaces, next.mcpNamespaces ?? [])
   )
-    return false;
-  return current.tools.every((tool, index) => sameToolBlueprint(tool, next.tools[index]!));
+    return 'mcpNamespaces';
+  const comparators = Object.entries(TOOL_BLUEPRINT_COMPARATORS);
+  for (const [index, tool] of current.tools.entries())
+    for (const [field, compare] of comparators)
+      if (!compare(tool, next.tools[index]!)) return `tools:${tool.providerName}:${field}`;
+  return null;
 }
 function sameRef(left: RuntimeToolRef, right: RuntimeToolRef) {
   return (
