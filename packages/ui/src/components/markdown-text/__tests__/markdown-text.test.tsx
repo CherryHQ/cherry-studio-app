@@ -286,26 +286,41 @@ describe('MarkdownText', () => {
     const tree = (markdown: string) => (
       <MarkdownStyleProvider>
         <MemoRow markdown={markdown} />
+        <MemoRow markdown="Sibling message" />
       </MarkdownStyleProvider>
     );
 
     mockTheme = 'dark';
     const renderer = render(tree('Hello `code`'));
-    const darkInstance = renderer.root.findByType('EnrichedMarkdownText');
+    const [darkInstance, darkSibling] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkInstance.props.markdownStyle).toBe(darkSibling.props.markdownStyle);
     expect(darkInstance.props.markdownStyle.paragraph.color).toBe('#ededed');
+    expect(darkInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
     expect(darkInstance.props.markdownStyle.code.color).toBe('#00c753');
 
-    // Same-theme content updates keep the same native view instance.
+    // Same-theme content updates keep the same native view instance and cached style object.
     act(() => renderer.update(tree('Hello `code` updated')));
-    expect(renderer.root.findByType('EnrichedMarkdownText')).toBe(darkInstance);
+    const [darkUpdated] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkUpdated).toBe(darkInstance);
+    expect(darkUpdated.props.markdownStyle).toBe(darkInstance.props.markdownStyle);
 
-    // Theme switch remounts the native view with fresh light-mode colors even across memo rows.
+    // Dark -> Light switch remounts native views with fresh light-mode colors across memo rows.
     mockTheme = 'light';
     act(() => renderer.update(tree('Hello `code` updated')));
-    const lightInstance = renderer.root.findByType('EnrichedMarkdownText');
+    const [lightInstance, lightSibling] = renderer.root.findAllByType('EnrichedMarkdownText');
     expect(lightInstance).not.toBe(darkInstance);
+    expect(lightInstance.props.markdownStyle).toBe(lightSibling.props.markdownStyle);
     expect(lightInstance.props.markdownStyle.paragraph.color).toBe('#171717');
+    expect(lightInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(0,0,0,0.05)');
     expect(lightInstance.props.markdownStyle.code.color).toBe('#008a3c');
+
+    // Light -> Dark switch round-trips cleanly back to dark-mode colors.
+    mockTheme = 'dark';
+    act(() => renderer.update(tree('Hello `code` updated')));
+    const [darkAgain] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkAgain).not.toBe(lightInstance);
+    expect(darkAgain.props.markdownStyle.paragraph.color).toBe('#ededed');
+    expect(darkAgain.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
 
     act(() => renderer.unmount());
   });
