@@ -2,6 +2,7 @@ import { createRef, type Ref, useImperativeHandle } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { HtmlCaptureInput } from '@/frontend/components/HtmlCapture';
+import { readFileText } from '@/frontend/utils/readFileText';
 import type {
   HtmlConversionArtifact,
   HtmlConversionContext,
@@ -38,7 +39,7 @@ jest.mock('@/frontend/utils/capturePng', () => ({
   readPngDimensions: (uri: string) => mockReadDimensions(uri),
 }));
 jest.mock('@/frontend/utils/readFileText', () => ({
-  readFileText: () => ({ text: '<main>Content</main>', isTruncated: false }),
+  readFileText: jest.fn(),
 }));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ convertHtml: mockConvertHtml }),
@@ -98,6 +99,7 @@ function Probe({ ref }: { ref: Ref<Actions> }) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(readFileText).mockResolvedValue({ text: '<main>Content</main>', isTruncated: false });
   mockCleanups.length = 0;
   mockPrepareImage.mockResolvedValue(signed);
   mockReadDimensions.mockReturnValue({ width: 1280, height: 920 });
@@ -207,6 +209,22 @@ test('the same source, format and watermark reuse the temporary artifact', async
   ).resolves.toBe(artifact);
   expect(mockConvertHtml).toHaveBeenCalledTimes(1);
   expect(mockCapture).toHaveBeenCalledTimes(1);
+});
+
+test('cancellation during the file read prevents HTML conversion', async () => {
+  const reading = Promise.withResolvers<Awaited<ReturnType<typeof readFileText>>>();
+  jest.mocked(readFileText).mockReturnValueOnce(reading.promise);
+  mockConvertHtml.mockResolvedValue(artifact);
+  const controller = new AbortController();
+  const operation = ref.current!.convert(source, 'image', watermark, controller.signal);
+  const rejected = expect(operation).rejects.toMatchObject({ name: 'AbortError' });
+
+  await act(async () => {});
+  expect(readFileText).toHaveBeenCalledWith(source.uri);
+  controller.abort();
+  reading.resolve({ text: '<main>Content</main>', isTruncated: false });
+  await rejected;
+  expect(mockConvertHtml).not.toHaveBeenCalled();
 });
 
 test('cancellation during signing releases late pixels and never publishes the page', async () => {

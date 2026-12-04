@@ -9,6 +9,7 @@ import {
   GenerationTask,
   hook,
   LiveDoc,
+  StorageRequestError,
   section,
   type AgentChange,
   type EntryId,
@@ -34,6 +35,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   LANES_PER_SESSION,
   RuntimeCorruptLaneError,
+  isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,
   runtimeLane,
@@ -269,21 +271,29 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           if (end.kind !== 'failed' || this.runtime !== opened) return;
           this.runtimeFailed = true;
           logger.error('Pi storage session closed after a failure', { error: end.error });
-          ports.onFailure?.({
-            code: 'runtime_storage_failed',
-            message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: true,
-            origin: 'runtime',
-          });
+          ports.onFailure?.(
+            {
+              code: 'runtime_storage_failed',
+              message: 'Agent storage failed. Reopen the session to resume unfinished work.',
+              retryable: true,
+              origin: 'runtime',
+            },
+            end.error,
+          );
         })
         .catch((error) => logger.warn('Could not report runtime closure', { error }));
       // Stored history needs no registry code. Rebuild only unfinished owners before any resume.
       for (const lane of await this.unfinishedLanes()) {
+        if (ports.shouldRestoreLane?.(lane) === false) continue;
         try {
           await this.restoreLane(lane, signal);
         } catch (error) {
           signal?.throwIfAborted();
-          if (!(error instanceof RuntimeCorruptLaneError) || !ports.onRecoveryFailure) throw error;
+          if (
+            !ports.onRecoveryFailure ||
+            (!(error instanceof RuntimeCorruptLaneError) && !isStorageOutOfMemoryError(error))
+          )
+            throw error;
           await ports.onRecoveryFailure(lane, error);
         }
       }
@@ -598,14 +608,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             'Continue the interrupted answer to the preceding user question. Use the completed tool results already in the conversation; do not repeat completed actions.',
         }
       : assembled.prompt;
+    const metadata = piSubmissionMetadata(input, tools);
     const submission = await runtime.submit(
       key,
       { type: 'input', requestId: input.requestId, content: prompt.content, whenBusy: 'followUp' },
-      piSubmissionMetadata(input, tools),
+      metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
     const record = await submission.status(BACKGROUND_CONTEXT);
-    return this.project(lane, record, await runtime.submissionMetadata(record));
+    return this.project(lane, record, metadata);
   }
 
   async observe(lane: RuntimeLane, listener: (event: RuntimeConversationEvent) => void) {
@@ -671,7 +682,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async message(lane: RuntimeLane, messageId: string, options?: { fullReasoning?: boolean }) {
+  async message(
+    lane: RuntimeLane,
+    messageId: string,
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
+  ) {
     const runtime = this.requireRuntime();
     try {
       if (options?.fullReasoning) {
@@ -857,7 +872,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return;
     await runtime.stop(key);
-    await this.drainUsage();
+    // Try to attribute usage before retiring the copy's input metadata. The outbox spans all lanes.
+    await this.drainUsage().catch((error) => {
+      logger.warn('Pi usage drain failed before working-copy retirement', {
+        error,
+        operation: 'pi.usage_delivery',
+      });
+    });
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
@@ -893,8 +914,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     lane: RuntimeLane,
     record: SubmissionRecord,
     metadata: JsonObject | undefined,
-    options?: { fullReasoning?: boolean },
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
   ) {
+    if (record.status === 'queued') {
+      return projectPiTurn({
+        lane,
+        record,
+        metadata,
+        entries: [],
+        active: false,
+        continued: false,
+        fullReasoning: options?.fullReasoning,
+        inherited: false,
+      });
+    }
     const runtime = this.requireRuntime();
     const conversation = await runtime.conversation(laneKey(lane));
     if (!conversation) throw new Error('The Pi conversation is missing.');
@@ -911,7 +944,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       lane,
       record,
       metadata,
-      entries: await runtime.turnEntries(laneKey(lane), record),
+      entries:
+        options?.summaryWhenUnsettled && active && !continued
+          ? []
+          : await runtime.turnEntries(laneKey(lane), record),
       active,
       continued,
       fullReasoning: options?.fullReasoning,
@@ -1320,14 +1356,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           value.report,
         );
       } catch (error) {
-        // A malformed historical owner must not block startup or later valid receipts.
-        // Leave this receipt pending so repairing its owner can deliver it on a later pass.
-        if (!(error instanceof RuntimeCorruptLaneError) && !(error instanceof ZodError))
+        // Keep a receipt with an unreadable owner pending and continue delivering the others.
+        const outOfMemory =
+          error instanceof StorageRequestError && isStorageOutOfMemoryError(error);
+        if (
+          !outOfMemory &&
+          !(error instanceof RuntimeCorruptLaneError) &&
+          !(error instanceof ZodError)
+        )
           throw error;
         logger.warn('Pi durable usage delivery failed', {
           error,
           operation: 'pi.usage_delivery',
-          reasonCode: 'invalid_receipt',
+          reasonCode: outOfMemory ? 'storage_out_of_memory' : 'invalid_receipt',
           sessionId: value.owner.sessionId,
           requestId: delivery.id,
         });

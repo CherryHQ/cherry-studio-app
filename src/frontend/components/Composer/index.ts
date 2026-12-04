@@ -25,6 +25,10 @@ export { useComposerDocumentPicker } from './hooks/useComposerDocumentPicker';
 export {
   type ComposerAttachmentStore,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerHasSendableContent,
+  useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
   useComposerPresentationState,

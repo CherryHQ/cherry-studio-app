@@ -11,6 +11,7 @@ import type {
   AgentForkSessionInput,
   AgentRetryMessageInput,
   AgentReadReasoningInput,
+  AgentReadToolOutputInput,
   AgentSelectMessageInput,
   AgentStartSessionInput,
   AgentSubmitMessageInput,
@@ -22,6 +23,7 @@ import type {
   AgentReasoningDetail,
   AgentSessionStatus,
   AgentSessionView,
+  AgentToolOutputDetail,
 } from './views';
 
 /**
@@ -36,8 +38,13 @@ export class AgentProtocolError extends Error {
 }
 
 export interface AgentProtocol {
+  /** Whether the host can admit a submission, including by reopening a suspended generation. */
+  isAccepting(): boolean;
+  subscribeAccepting(listener: () => void): () => void;
+
   /** Read one full reasoning phase on demand, from the active runtime or saved transcript. */
   readReasoning(input: AgentReadReasoningInput): Promise<AgentReasoningDetail>;
+  readToolOutput(input: AgentReadToolOutputInput): Promise<AgentToolOutputDetail>;
   /** Edits a successful answer while idle, including its future model context. */
   editMessage(input: AgentEditMessageInput): Promise<AgentMessageView>;
   /** Stable, immutable snapshot; null until this generation runs a turn in the Session. */

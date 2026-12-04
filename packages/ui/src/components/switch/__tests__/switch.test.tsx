@@ -1,7 +1,29 @@
-import { View } from 'react-native';
+import { I18nManager, View } from 'react-native';
+import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { spring } from '../../../motion';
 import { Switch } from '../switch';
+
+let mockReducedMotion = false;
+
+jest.mock('react-native-reanimated', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View },
+    Easing: { bezier: () => 'bezier' },
+    cancelAnimation: jest.fn(),
+    useAnimatedStyle: (read: () => object) => read(),
+    useReducedMotion: () => mockReducedMotion,
+    useSharedValue: (initial: number) => {
+      const value = React.useRef(initial);
+      return { get: () => value.current, set: (next: number) => (value.current = next) };
+    },
+    withSpring: jest.fn((target: number) => target),
+  };
+});
 
 jest.mock('heroui-native/utils', () => {
   const { twMerge } = jest.requireActual('tailwind-merge');
@@ -33,6 +55,9 @@ describe('Switch', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockReducedMotion = false;
+    jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   test('exposes controlled switch state and requests the opposite value on press', () => {
@@ -81,6 +106,58 @@ describe('Switch', () => {
       onPress: undefined,
       pointerEvents: 'none',
     });
+  });
+
+  test.each([
+    ['sm', 16],
+    ['default', 20],
+    ['lg', 20],
+  ] as const)('starts the %s thumb settled and slides on controlled changes', (size, distance) => {
+    const render = (value: boolean) => <FallbackSwitchControl size={size} value={value} />;
+    const thumbStyle = () =>
+      renderer!.root.find((node) => node.type === View && node.props.style?.transform).props.style;
+
+    act(() => {
+      renderer = create(render(true));
+    });
+    expect(thumbStyle()).toEqual({ transform: [{ translateX: distance }] });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(render(false)));
+    expect(
+      renderer!.root.findByProps({ accessibilityRole: 'switch' }).props.accessibilityState,
+    ).toEqual({ checked: false, disabled: false });
+    expect(withSpring).toHaveBeenLastCalledWith(0, spring.tactile);
+
+    act(() => renderer!.update(render(true)));
+    expect(withSpring).toHaveBeenLastCalledWith(distance, spring.tactile);
+  });
+
+  test('snaps to the logical track end with reduced motion in RTL', () => {
+    mockReducedMotion = true;
+    jest.replaceProperty(I18nManager, 'isRTL', true);
+    act(() => {
+      renderer = create(<FallbackSwitchControl value={false} />);
+    });
+    act(() => renderer!.update(<FallbackSwitchControl value />));
+    // Sample the shared value after the effect writes the new position.
+    act(() => renderer!.update(<FallbackSwitchControl value />));
+    const thumb = renderer!.root.find((node) => node.type === View && node.props.style?.transform);
+    expect(thumb.props.style.transform).toEqual([{ translateX: -20 }]);
+    expect(withSpring).not.toHaveBeenCalled();
+  });
+
+  test('snaps without springing when recyclingKey changes in a recycled list', () => {
+    act(() => {
+      renderer = create(<FallbackSwitchControl recyclingKey="provider-a" value />);
+    });
+    expect(withSpring).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(<FallbackSwitchControl recyclingKey="provider-b" value={false} />));
+    act(() => renderer!.update(<FallbackSwitchControl recyclingKey="provider-b" value={false} />));
+    const thumb = renderer!.root.find((node) => node.type === View && node.props.style?.transform);
+    expect(thumb.props.style.transform).toEqual([{ translateX: 0 }]);
+    expect(withSpring).not.toHaveBeenCalled();
   });
 
   test('owns the press and keeps the control presentational', () => {

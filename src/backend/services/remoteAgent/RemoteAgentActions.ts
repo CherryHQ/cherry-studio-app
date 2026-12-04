@@ -1,6 +1,7 @@
 import {
   agentMethods,
   commandReceiptSchema,
+  interactionResponseSchema,
   workspaceSelectionSchema,
   modelSelectionSchema,
   uploadReferencesSchema,
@@ -12,6 +13,7 @@ import * as z from 'zod';
 
 import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
 import { JsonValueSchema } from '@/shared/contracts/agent';
+import type { InteractionResponse } from '@/shared/contracts/interaction';
 import type {
   RemoteAttachment,
   RemoteCommand,
@@ -267,6 +269,16 @@ export class RemoteAgentActions {
     this.snapshot = records.map(projectAction);
     for (const listener of this.listeners) listener(settledDispatch);
   }
+  respond(target: Record<string, string>, input: InteractionResponse) {
+    const response = interactionResponseSchema.parse(input);
+    return this.create('respond', 'agent.interactions.respond', {
+      ...target,
+      ...(response.kind === 'approve' || (response.kind === 'deny' && !response.reason)
+        ? { decision: response.kind }
+        : { response }),
+    });
+  }
+
   async create(
     kind: RemoteCommand['kind'],
     method: string,

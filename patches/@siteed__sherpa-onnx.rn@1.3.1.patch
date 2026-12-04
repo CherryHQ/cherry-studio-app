@@ -146,3 +146,55 @@ diff --git a/install.js b/install.js
    }
  }
  
+diff --git a/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxPackage.kt b/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxPackage.kt
+--- a/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxPackage.kt
++++ b/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxPackage.kt
+@@ -1,16 +1,27 @@
+ package net.siteed.sherpaonnx
+ 
+-import com.facebook.react.ReactPackage
++import com.facebook.react.BaseReactPackage
+ import com.facebook.react.bridge.NativeModule
+ import com.facebook.react.bridge.ReactApplicationContext
+-import com.facebook.react.uimanager.ViewManager
++import com.facebook.react.module.model.ReactModuleInfo
++import com.facebook.react.module.model.ReactModuleInfoProvider
+ 
+-class SherpaOnnxPackage : ReactPackage {
+-    override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
+-        return listOf(SherpaOnnxModule(reactContext))
+-    }
++class SherpaOnnxPackage : BaseReactPackage() {
++    override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
++        if (name == SherpaOnnxModule.NAME) SherpaOnnxModule(reactContext) else null
+ 
+-    override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
+-        return emptyList()
++    override fun getReactModuleInfoProvider(): ReactModuleInfoProvider = ReactModuleInfoProvider {
++        val name = SherpaOnnxModule.NAME
++        mapOf(
++            name to ReactModuleInfo(
++                name = name,
++                className = SherpaOnnxModule::class.java.name,
++                canOverrideExistingModule = false,
++                needsEagerInit = false,
++                isCxxModule = false,
++                // TurboModuleRegistry resolves this bridge module through legacy interop.
++                isTurboModule = false,
++            ),
++        )
+     }
+ }
+diff --git a/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxModule.kt b/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxModule.kt
+--- a/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxModule.kt
++++ b/android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxModule.kt
+@@ -14,7 +14,8 @@
+         const val NAME = "SherpaOnnx"
+     }
+ 
+-    private val implementation = SherpaOnnxImpl(reactContext)
++    // A registry lookup may check availability without using the native libraries.
++    private val implementation by lazy { SherpaOnnxImpl(reactContext) }
+ 
+     override fun getName(): String = NAME
+ 

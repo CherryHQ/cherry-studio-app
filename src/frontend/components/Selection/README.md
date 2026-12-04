@@ -26,6 +26,8 @@ domains.
   hides the navigation shell's compact floating dock and trailing vertical rail while the hosting
   screen is focused, releasing the hide registration if another route covers it in the stack so
   bottom action buttons remain visible on the editing screen without hiding chrome elsewhere.
+  `SelectionProvider` also intercepts Android hardware back while the hosting screen is focused to
+  exit selection mode instead of navigating away.
 - Management pages pass `selection: { selectedCount, onExit }` to the app shell's `RouteHeader`.
   The header shows `common.selection.count` and one leading exit action, replacing normal page
   actions and custom titles. Do not add a second Done/Cancel action.

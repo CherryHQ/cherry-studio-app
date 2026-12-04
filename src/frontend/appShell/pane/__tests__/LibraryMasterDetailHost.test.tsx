@@ -84,11 +84,11 @@ jest.mock('@/frontend/appShell/header', () => {
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   FILES_MASTER_WIDTH: 288,
   WIDE_RAIL_WIDTH: 60,
-  useNavigationShell: () => ({
+  useNavigationShellLayout: () => ({
     isFileListCollapsed: mockCollapsed,
     shellMode: mockShellMode,
-    toggleFileListCollapsed: mockToggleCollapsed,
   }),
+  useNavigationShellActions: () => ({ toggleFileListCollapsed: mockToggleCollapsed }),
   useReportMiddleColumnWidth: (_source: string, width: number) => mockReportWidth(width),
 }));
 jest.mock('react-i18next', () => ({

@@ -137,6 +137,9 @@ export default function NotificationSettingsScreen() {
               onPress={openBackgroundSettings}
             />
           </Section>
+          {Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26 ? (
+            <ContinuedProcessingSetting />
+          ) : null}
           <Section footer={t('settings.notifications.liveActivity.description')}>
             <Section.SwitchItem
               label={t('settings.notifications.liveActivity.title')}
@@ -180,5 +183,29 @@ export default function NotificationSettingsScreen() {
         </Section>
       ) : null}
     </SettingsScrollPage>
+  );
+}
+
+function ContinuedProcessingSetting() {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [enabled, setEnabled] = usePreference('app.ios_continued_processing.enabled');
+  const label = t('settings.notifications.continuedProcessing.title');
+  const description = t('settings.notifications.continuedProcessing.description');
+
+  return (
+    <Section footer={description}>
+      <Section.SwitchItem
+        accessibilityLabel={label}
+        accessibilityHint={description}
+        label={label}
+        onValueChange={(value) => {
+          void setEnabled(value, { optimistic: false }).catch(() => {
+            toast.show({ label: t('backgroundRun.ios.saveFailed'), variant: 'danger' });
+          });
+        }}
+        value={enabled}
+      />
+    </Section>
   );
 }

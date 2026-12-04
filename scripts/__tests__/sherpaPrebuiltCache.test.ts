@@ -69,7 +69,13 @@ describe('Sherpa prebuilt archive cache patch', () => {
     expect(readFileSync('pnpm-lock.yaml', 'utf8')).toContain(`  '${dependency}': ${hash}\n`);
 
     const files = patchedFiles(patch);
-    expect([...files.keys()]).toEqual(['package.json', 'install.js']);
+    expect([...files.keys()]).toEqual([
+      'package.json',
+      'install.js',
+      // Lazy Android module registration keeps the native libraries off the launch path.
+      'android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxPackage.kt',
+      'android/src/main/kotlin/net/siteed/sherpaonnx/SherpaOnnxModule.kt',
+    ]);
     const reapplicable = [...files]
       .filter(([file, hunks]) => {
         if (!hunks.some((hunk) => hunk.adds)) return false;

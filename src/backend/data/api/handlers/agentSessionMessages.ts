@@ -2,27 +2,49 @@ import type { AgentSessionMessageService } from '@/backend/data/services/AgentSe
 import {
   type AgentSessionMessageSchemas,
   AgentTranscriptSelectionSchema,
+  AgentToolOutputParamsSchema,
+  AgentToolOutputQuerySchema,
   ListAgentSessionMessagesQuerySchema,
   SaveAgentMessageTranslationSchema,
 } from '@/shared/data/api/schemas/agentSessionMessages';
-import type { HandlersFor } from '@/shared/data/api/types';
+import type { ApiHandler, HandlersFor } from '@/shared/data/api/types';
 
 export function createAgentSessionMessageHandlers(
   service: Pick<
     AgentSessionMessageService,
     | 'listByCursor'
     | 'readResources'
+    | 'readToolOutput'
     | 'readSelection'
     | 'readTranscript'
     | 'readTurns'
     | 'saveTranslation'
   >,
 ): HandlersFor<AgentSessionMessageSchemas> {
+  const readToolOutput: ApiHandler<
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId',
+    'GET'
+  > = async ({ params, query, signal }) => {
+    signal?.throwIfAborted();
+    const lookup = {
+      ...AgentToolOutputParamsSchema.parse(params),
+      ...AgentToolOutputQuerySchema.parse(query ?? {}),
+    };
+    const result = await service.readToolOutput(lookup, ...(signal ? [signal] : []));
+    signal?.throwIfAborted();
+    return result;
+  };
   return {
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId': {
+      GET: readToolOutput,
+    },
+    '/agent-sessions/:sessionId/messages/:messageId/tool-outputs': {
+      GET: (input) => readToolOutput({ ...input, params: { ...input.params, toolCallId: '' } }),
+    },
     '/agent-sessions/:sessionId/messages/resources': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readResources(params.sessionId);
+        const result = await service.readResources(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -30,7 +52,7 @@ export function createAgentSessionMessageHandlers(
     '/agent-sessions/:sessionId/messages/transcript': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readTranscript(params.sessionId);
+        const result = await service.readTranscript(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -38,7 +60,7 @@ export function createAgentSessionMessageHandlers(
     '/agent-sessions/:sessionId/messages/turns': {
       GET: async ({ params, signal }) => {
         signal?.throwIfAborted();
-        const result = await service.readTurns(params.sessionId);
+        const result = await service.readTurns(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
         return result;
       },
@@ -57,17 +79,23 @@ export function createAgentSessionMessageHandlers(
         const result = await service.readSelection(
           params.sessionId,
           AgentTranscriptSelectionSchema.parse(query).ids,
+          ...(signal ? [signal] : []),
         );
         signal?.throwIfAborted();
         return result;
       },
     },
     '/agent-sessions/:sessionId/messages': {
-      GET: async ({ params, query }) =>
-        service.listByCursor(
+      GET: async ({ params, query, signal }) => {
+        signal?.throwIfAborted();
+        const result = await service.listByCursor(
           params.sessionId,
           ListAgentSessionMessagesQuerySchema.parse(query ?? {}),
-        ),
+          ...(signal ? [signal] : []),
+        );
+        signal?.throwIfAborted();
+        return result;
+      },
     },
   };
 }

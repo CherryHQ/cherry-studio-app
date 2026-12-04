@@ -131,8 +131,29 @@
     {
       "idx": 18,
       "version": "6",
-      "when": 1796139392621,
-      "tag": "0018_creations",
+      "when": 1796283654311,
+      "tag": "0018_agent_session_message_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796285265242,
+      "tag": "0019_agent_session_timeline_pos",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796289613061,
+      "tag": "0020_agent_session_family_and_file_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796372182467,
+      "tag": "0021_creations",
       "breakpoints": true
     }
   ]

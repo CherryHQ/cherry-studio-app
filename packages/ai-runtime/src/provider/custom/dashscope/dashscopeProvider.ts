@@ -8,6 +8,7 @@ import type {
 import type { FetchFunction } from '@ai-sdk/provider-utils';
 import { withoutTrailingSlash } from '@ai-sdk/provider-utils';
 import { OpenAICompatibleRerankingModel } from '@cherrystudio/ai-sdk-provider';
+import { normalizeModelId } from '@cherrystudio/provider-registry';
 
 import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
@@ -21,19 +22,23 @@ const DASHSCOPE_RERANK_BASE_PATH = '/compatible-api/v1';
 // Only admitted models whose native request supports `parameters.n` may batch.
 const DASHSCOPE_IMAGE_BATCH_LIMITS: Readonly<Record<string, number>> = {
   'qwen-image': 4,
-  'qwen-image-2.0': 6,
-  'qwen-image-2.0-pro': 6,
-  'qwen-image-3.0': 6,
-  'qwen-image-3.0-pro': 6,
-  'wan2.5-i2i-preview': 4,
-  'wan2.6-image': 4,
-  'wan2.7-image': 4,
-  'wan2.7-image-pro': 4,
+  'qwen-image-2-0': 6,
+  'qwen-image-2-0-pro': 6,
+  'qwen-image-2-1-pro': 6,
+  'qwen-image-2-1-turbo': 6,
+  'qwen-image-3-0': 6,
+  'qwen-image-3-0-pro': 6,
+  'qwen-image-edit-max': 6,
+  'qwen-image-edit-plus': 6,
+  'wan2-5-i2i-preview': 4,
+  'wan2-6-image': 4,
+  'wan2-7-image': 4,
+  'wan2-7-image-pro': 4,
   'wanx-v1': 4,
-  'wanx2.0-t2i-turbo': 4,
-  'wanx2.1-imageedit': 4,
-  'wanx2.1-t2i-plus': 4,
-  'wanx2.1-t2i-turbo': 4,
+  'wanx2-0-t2i-turbo': 4,
+  'wanx2-1-imageedit': 4,
+  'wanx2-1-t2i-plus': 4,
+  'wanx2-1-t2i-turbo': 4,
 };
 
 export interface DashScopeProviderSettings {
@@ -126,7 +131,7 @@ export function createDashScopeProvider(
   provider.embeddingModel = models.embedding;
   provider.imageModel = (modelId: string) =>
     createImageGenerationModel(modelId, {
-      maxImagesPerCall: DASHSCOPE_IMAGE_BATCH_LIMITS[modelId] ?? 1,
+      maxImagesPerCall: DASHSCOPE_IMAGE_BATCH_LIMITS[normalizeModelId(modelId)] ?? 1,
       provider: DASHSCOPE_PROVIDER_NAME,
       transport,
     });

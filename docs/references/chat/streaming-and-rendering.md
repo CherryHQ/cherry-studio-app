@@ -111,7 +111,7 @@ presenter under `frontend/appShell/conversation/remote` and `features/chat/remot
 Pending approvals come from the client's live Session snapshot/events. The local projection
 exposes each one as an interaction with an inline input and a bound response action; that action
 revalidates the approval, turn and input identity before calling the local protocol.
-`ConversationApprovals` renders the same interaction shape for both sources. A terminal turn clears
+`ConversationInteractionHost` renders the same interaction shape for both sources. A terminal turn clears
 pending approvals. Explicit stop reaches the Session's cancellation action; the local composer
 calls the client directly for the same operation.
 

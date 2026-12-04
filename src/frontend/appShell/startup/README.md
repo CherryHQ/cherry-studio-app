@@ -9,5 +9,8 @@ startup lifecycle. Screens and providers read `useStartupCoverVisible` to defer 
 entrances or checks until the native splash has been dismissed; outside `StartupCoordinator` the
 hook reports the splash as hidden.
 
+The root layout uses `useAfterStartupIdle` for optional work that should also wait for an idle
+callback or its timeout after splash dismissal.
+
 Application update discovery and reminders live in the sibling
-[appUpdate](../appUpdate/README.md) module. Startup only provides the splash-visibility signal.
+[appUpdate](../appUpdate/README.md) module and use the splash-visibility signal directly.

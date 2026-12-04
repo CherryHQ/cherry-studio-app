@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { deleteAsync, getInfoAsync, readDirectoryAsync } from 'expo-file-system/legacy';
 import * as z from 'zod';
 
 import type { FileEntry } from '@/shared/data/types/file';
@@ -11,6 +12,8 @@ const CACHE_VERSION = 4;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES = 256;
+const PRUNE_COOLDOWN_MS = 5 * 60 * 1000;
+let lastPruneAt = 0;
 const resultSchema = (maxPages: number) =>
   z.object({
     text: z.string().max(1_000_000),
@@ -52,31 +55,48 @@ export async function readFileTextCache(
   }
 }
 
-export function writeFileTextCache(
+export async function writeFileTextCache(
   file: File,
   result: ExtractResult,
   maxPages = MAX_PDF_ATTACHMENT_PAGES,
-): void {
+): Promise<void> {
   if (result.extractionError || result.ocrError) return;
   try {
+    const data = JSON.stringify(resultSchema(maxPages).parse(result));
+    if (
+      data.length * 3 > MAX_ENTRY_BYTES &&
+      new TextEncoder().encode(data).byteLength > MAX_ENTRY_BYTES
+    )
+      return;
     const folder = directory();
     folder.create({ intermediates: true, idempotent: true });
-    const data = JSON.stringify(resultSchema(maxPages).parse(result));
-    if (new TextEncoder().encode(data).byteLength > MAX_ENTRY_BYTES) return;
-    file.writeSync(data);
-    // Bound disk retention. No OCR results or bitmaps accumulate in a JS memory cache.
-    const entries = folder
-      .list()
-      .filter((entry): entry is File => entry instanceof File)
-      .map((entry) => ({ entry, size: entry.size, time: entry.modificationTime ?? 0 }))
-      .sort((a, b) => b.time - a.time);
-    let bytes = 0;
-    for (const [index, { entry, size }] of entries.entries()) {
-      bytes += size;
-      if (bytes > MAX_CACHE_BYTES || index >= MAX_CACHE_ENTRIES) entry.delete();
+    await file.write(data);
+    const now = Date.now();
+    if (lastPruneAt === 0 || now - lastPruneAt >= PRUNE_COOLDOWN_MS) {
+      lastPruneAt = now;
+      void pruneFileTextCache(folder).catch(() => {});
     }
   } catch {
     // Cache storage failure must not discard successfully extracted document text.
+  }
+}
+
+async function pruneFileTextCache(folder: Directory): Promise<void> {
+  const names = await readDirectoryAsync(folder.uri);
+  const folderUri = folder.uri.replace(/\/$/, '');
+  const files = await Promise.all(
+    names.map((name) => getInfoAsync(`${folderUri}/${encodeURIComponent(name)}`)),
+  );
+  const entries = files
+    .filter((info) => info.exists)
+    .filter((info) => !info.isDirectory)
+    .sort((a, b) => b.modificationTime - a.modificationTime);
+  let bytes = 0;
+  for (const [index, { uri, size }] of entries.entries()) {
+    bytes += size;
+    if (bytes > MAX_CACHE_BYTES || index >= MAX_CACHE_ENTRIES) {
+      await deleteAsync(uri, { idempotent: true });
+    }
   }
 }
 
@@ -90,6 +110,7 @@ export function deleteFileTextCache(entry: Pick<FileEntry, 'id'>): void {
 
 /** Called at the cold-start restore gate, before file readers exist. */
 export function resetFileTextCacheForRestore(): void {
+  lastPruneAt = 0;
   const folder = directory();
   if (folder.exists) folder.delete();
 }

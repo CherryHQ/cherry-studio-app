@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { useComposerActions, useComposerState } from '../context/ComposerProvider';
+import { useComposerActions } from '../context/ComposerProvider';
 import type { ComposerAttachmentDraft } from '../utils/composerAttachments';
 
 /** Applies route handoffs inside the mounted provider, preserving its live draft. */
@@ -9,8 +9,7 @@ export function useComposerHandoffAppend(
   handoff: { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined,
   onApplied: (token: string) => void,
 ) {
-  const { draft } = useComposerState();
-  const { editDraft, addAttachments } = useComposerActions();
+  const { editDraft, addAttachments, getState } = useComposerActions();
   const appliedToken = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -18,9 +17,10 @@ export function useComposerHandoffAppend(
     // Guard before dispatching: effects may replay before the parent's acknowledgement commits.
     appliedToken.current = token;
     if (handoff) {
+      const { draft } = getState();
       editDraft([draft, handoff.draft].filter(Boolean).join('\n'));
       addAttachments([...handoff.attachments]);
     }
     onApplied(token);
-  }, [addAttachments, draft, editDraft, handoff, onApplied, token]);
+  }, [addAttachments, editDraft, getState, handoff, onApplied, token]);
 }

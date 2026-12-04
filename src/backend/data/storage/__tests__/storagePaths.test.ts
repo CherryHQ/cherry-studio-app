@@ -4,6 +4,7 @@ import { cleanupStorageAfterBoot, databaseDirectory } from '../storagePaths';
 
 const mockDocumentUri = 'file:///data/user/0/app/files';
 const mockExisting = new Set<string>();
+const mockWriteControl = jest.fn();
 
 jest.mock('expo-file-system', () => {
   const join = (...parts: (string | { uri: string })[]) => {
@@ -45,11 +46,14 @@ jest.mock('../../../../../modules/backup-storage', () => ({
     processId: () => '10000000-0000-4000-8000-000000000002',
     readControl: () =>
       JSON.stringify({ version: 1, current: '20000000-0000-4000-8000-000000000001' }),
-    writeControl: () => {},
+    writeControl: (...args: unknown[]) => mockWriteControl(...args),
   }),
 }));
 
-beforeEach(() => mockExisting.clear());
+beforeEach(() => {
+  mockExisting.clear();
+  mockWriteControl.mockClear();
+});
 
 test.each([
   ['legacy', `${mockDocumentUri}/SQLite`],
@@ -72,4 +76,14 @@ test('cleanup after a restore removes the legacy database through file URIs', ()
   expect(() => cleanupStorageAfterBoot()).not.toThrow();
   expect(mockExisting.has(legacyDatabase)).toBe(false);
   expect(mockExisting.has(legacySsh)).toBe(false);
+  expect(mockWriteControl).toHaveBeenCalledTimes(1);
+});
+
+test('clean boot without stale files skips persisting cleanupProcessId', () => {
+  jest.isolateModules(() => {
+    const { cleanupStorageAfterBoot: freshCleanup } =
+      jest.requireActual<typeof import('../storagePaths')>('../storagePaths');
+    expect(() => freshCleanup()).not.toThrow();
+  });
+  expect(mockWriteControl).not.toHaveBeenCalled();
 });

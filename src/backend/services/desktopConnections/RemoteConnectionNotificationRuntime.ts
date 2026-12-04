@@ -39,6 +39,8 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
   private lease?: KeepAliveLease;
   private disposed = false;
   private signature?: string;
+  private hasPublishedNotices = false;
+  private actionSubscribed = false;
   private notices?: RemoteConnectionNotices;
 
   constructor(
@@ -54,6 +56,12 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
     if (!this.notices) return;
     this.connections.enablePersistentConnections();
     this.registerDisposable(this.connections.subscribeConnections(() => this.reconcile()));
+    this.reconcile();
+  }
+
+  private ensureActionSubscription(): void {
+    if (this.actionSubscribed || this.disposed) return;
+    this.actionSubscribed = true;
     this.registerDisposable(
       this.environment.subscribeActions((response) => {
         if (this.disposed || response.actionId !== 'disconnect') return;
@@ -63,12 +71,12 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
         if (connection) this.connections.disconnect(connection.id);
       }),
     );
-    this.reconcile();
   }
 
   private reconcile(): void {
     if (this.disposed) return;
     const connections = this.connections.getPersistentConnections();
+    if (connections.length > 0) this.ensureActionSubscription();
     const notifications = connections.map((connection) => ({
       connectionId: connection.id,
       key: `remote-connection:${connection.id}`,
@@ -84,11 +92,15 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
     }));
     const signature = JSON.stringify(notifications);
     if (signature !== this.signature) {
+      const isInitialEmpty = !this.hasPublishedNotices && notifications.length === 0;
       this.signature = signature;
-      void this.notices?.setRemoteConnections(notifications).catch((error: unknown) => {
-        this.signature = undefined;
-        logger.warn('Could not update connection notification', { error });
-      });
+      if (!isInitialEmpty) {
+        this.hasPublishedNotices = true;
+        void this.notices?.setRemoteConnections(notifications).catch((error: unknown) => {
+          this.signature = undefined;
+          logger.warn('Could not update connection notification', { error });
+        });
+      }
     }
     if (connections.length && !this.lease) {
       this.lease = this.keepAlive.acquire('remote.connection', () => {
@@ -107,6 +119,8 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
     this.disposed = true;
     this.lease?.release();
     this.lease = undefined;
-    await this.notices?.setRemoteConnections([]);
+    if (this.hasPublishedNotices) {
+      await this.notices?.setRemoteConnections([]);
+    }
   }
 }

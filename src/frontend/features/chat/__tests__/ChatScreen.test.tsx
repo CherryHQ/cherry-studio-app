@@ -40,8 +40,23 @@ let mockRouteParams: { agentId?: string; sessionId?: string };
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
 let mockSessionIsLoading: boolean;
+let mockDockClearance = 0;
+let mockLiquidGlass = false;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
+
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+jest.mock('@/frontend/appShell/navigationShell/state', () => ({
+  ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
+  useNavigationDockClearance: () => mockDockClearance,
+}));
+jest.mock('@/frontend/utils/constants', () => ({
+  get isLiquidGlassAvailable() {
+    return mockLiquidGlass;
+  },
+}));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
@@ -247,6 +262,8 @@ describe('ChatScreen composer dock wiring', () => {
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
     mockSessionError = undefined;
     mockSessionIsLoading = false;
+    mockDockClearance = 0;
+    mockLiquidGlass = false;
   });
 
   afterEach(() => {
@@ -403,4 +420,22 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockRouteResolverRendered).toBe(true);
     expect(mockUseRestoreChatRoute).not.toHaveBeenCalled();
   });
+
+  test.each([
+    { dockClearance: 32, glass: true, expectedBackground: undefined },
+    { dockClearance: 0, glass: true, expectedBackground: 'bg-chat-background' },
+    { dockClearance: 32, glass: false, expectedBackground: 'bg-chat-background' },
+  ] as const)(
+    'passes $expectedBackground to ComposerDock when glass=$glass and dockClearance=$dockClearance',
+    ({ dockClearance, glass, expectedBackground }) => {
+      mockDockClearance = dockClearance;
+      mockLiquidGlass = glass;
+
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+
+      expect(dockProps?.backgroundClassName).toBe(expectedBackground);
+    },
+  );
 });

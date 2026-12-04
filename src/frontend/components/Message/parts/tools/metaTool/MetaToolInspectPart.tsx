@@ -3,20 +3,30 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
-import { isRecord, type ToolMessagePart } from '../toolPartState';
+import { isRecord, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
 
-type MetaToolInspectPartProps = {
-  part: ToolMessagePart;
+type MetaToolInspectPartProps = ToolPartDetailProps & {
   toolName: 'tool_describe' | 'tool_inspect';
 };
 
-export function MetaToolInspectPart({ part, toolName }: MetaToolInspectPartProps) {
+export function MetaToolInspectPart({ toolName, ...detailProps }: MetaToolInspectPartProps) {
+  return (
+    <MetaToolFrame {...detailProps} toolName={toolName}>
+      {(resolvedPart) => <MetaToolInspectPartContent part={resolvedPart} toolName={toolName} />}
+    </MetaToolFrame>
+  );
+}
+
+function MetaToolInspectPartContent({
+  part,
+  toolName,
+}: Pick<MetaToolInspectPartProps, 'part' | 'toolName'>) {
   const { t } = useTranslation();
   const input = isRecord(part.input) ? part.input : undefined;
 
   return (
-    <MetaToolFrame part={part} toolName={toolName}>
+    <>
       {toolName === 'tool_inspect' && part.state === 'output-available' ? (
         <MessageDetailText
           title={t('chat.tool.jsdoc')}
@@ -27,6 +37,6 @@ export function MetaToolInspectPart({ part, toolName }: MetaToolInspectPartProps
         <MessageDetailText tone="danger" title={t('chat.tool.error')} value={part.errorText} />
       ) : null}
       <MessageDetailValue title={t('chat.tool.arguments')} value={input} />
-    </MetaToolFrame>
+    </>
   );
 }

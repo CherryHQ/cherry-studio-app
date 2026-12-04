@@ -1,8 +1,13 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
+import {
+  createSqliteRowDecoder,
+  readSqliteRows,
+  sqliteSelection,
+} from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
@@ -90,6 +95,15 @@ type ModelProviderConfig = {
   defaultChatEndpoint?: EndpointType | null;
   presetProviderId?: string | null;
 };
+
+const modelSelection = sqliteSelection(getTableColumns(userModelTable));
+const decodeModelRow = createSqliteRowDecoder(userModelTable);
+const providerConfigColumns = {
+  providerId: userProviderTable.providerId,
+  presetProviderId: userProviderTable.presetProviderId,
+  defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
+};
+const providerConfigSelection = sqliteSelection(providerConfigColumns);
 
 export const UPDATE_MODEL_FIELD_MAP: (UpdateField | [UpdateField, keyof InsertUserModelRow])[] = [
   'name',
@@ -435,15 +449,16 @@ export class ModelService {
     );
     const configs = new Map<string, ModelProviderConfig>();
     for (const ids of chunks(customIds, sqliteBatchSize)) {
+      const where = inArray(userProviderTable.providerId, ids);
       // react-doctor-disable-next-line async-await-in-loop -- chunks respect SQLite's variable limit
-      const rows = await (db ?? this.db)
-        .select({
-          providerId: userProviderTable.providerId,
-          presetProviderId: userProviderTable.presetProviderId,
-          defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
-        })
-        .from(userProviderTable)
-        .where(inArray(userProviderTable.providerId, ids));
+      const rows = await (db
+        ? db.select(providerConfigColumns).from(userProviderTable).where(where)
+        : this.dbService.withRead((sqlite) =>
+            readSqliteRows<ModelProviderConfig & { providerId: string }>(
+              sqlite,
+              sql`SELECT ${providerConfigSelection} FROM ${userProviderTable} WHERE ${where}`,
+            ),
+          ));
       for (const row of rows) configs.set(row.providerId, row);
     }
     return configs;
@@ -490,12 +505,15 @@ export class ModelService {
       conditions.push(eq(userModelTable.isEnabled, query.enabled));
     }
 
-    const rows = await this.db
-      .select()
-      .from(userModelTable)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(asc(userModelTable.providerId), asc(userModelTable.orderKey));
-    const models = await this.enrichModels(rows, { allowStoredFallback: true });
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${modelSelection} FROM ${userModelTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${asc(userModelTable.providerId)}, ${asc(userModelTable.orderKey)}`,
+      ),
+    );
+    const models = await this.enrichModels(rows.map(decodeModelRow), { allowStoredFallback: true });
     return query.capability
       ? models.filter((model) => model.capabilities.includes(query.capability as never))
       : models;

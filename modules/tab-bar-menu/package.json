@@ -1,0 +1,13 @@
+{
+  "name": "@cherrystudio/tab-bar-menu",
+  "version": "1.0.0",
+  "description": "Native iOS UITabBar long-press context menu bridge (Expo Module)",
+  "main": "index.ts",
+  "license": "UNLICENSED",
+  "private": true,
+  "expo-module": {
+    "ios": {
+      "podspecPath": "ios/TabBarMenu.podspec"
+    }
+  }
+}

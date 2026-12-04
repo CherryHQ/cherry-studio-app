@@ -28,6 +28,9 @@ import {
 import { localImageResult } from './localImageResult';
 
 export const LOCAL_CONVERSATION_SOURCE = { kind: 'local' } as const;
+const EMPTY_INTERACTIONS: readonly ConversationInteraction[] = Object.freeze([]);
+const CURRENT_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'current' });
+const LOADING_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'loading' });
 
 /** Rows shown without a Session client, such as the share selector; they carry no actions. */
 export function projectLocalTranscriptMessage(
@@ -85,6 +88,22 @@ export function createLocalConversationProjector(input: {
         messages: ConversationMessage[];
       }
     | undefined;
+  let cachedFreshness:
+    | {
+        status: AgentSessionChatState['status'];
+        error: unknown;
+        value: ConversationSnapshot['freshness'];
+      }
+    | undefined;
+  let cachedInteractions:
+    | {
+        pendingApprovals: AgentSessionChatState['pendingApprovals'];
+        pendingQuestion: AgentSessionChatState['pendingQuestion'];
+        isError: boolean;
+        healthProviders: string;
+        value: readonly ConversationInteraction[];
+      }
+    | undefined;
   const isBusy = (state: AgentSessionChatState) =>
     isAgentSessionBusy(state) || state.status === 'error';
   const outcome = async <T>(run: () => Promise<T>): Promise<OperationOutcome<T>> => {
@@ -127,6 +146,7 @@ export function createLocalConversationProjector(input: {
       const cached = messages.get(message);
       if (cached && cached.busy === busy && cached.retrying === retrying) return cached.message;
       const canModify = isSettled && !retrying && message.role !== 'system';
+      const { turnId } = message;
       const projected: ConversationMessage = {
         ...projectLocalTranscriptMessage(
           retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
@@ -146,10 +166,10 @@ export function createLocalConversationProjector(input: {
                 }),
               }
             : {}),
-          ...(canModify && message.turnId
+          ...(canModify && message.role === 'assistant' && turnId
             ? {
                 remove: action<void, void>(state, true, () =>
-                  client.deleteTurn(sessionId, message.turnId!, message.id),
+                  client.deleteTurn(sessionId, turnId, message.id),
                 ),
               }
             : {}),
@@ -216,80 +236,142 @@ export function createLocalConversationProjector(input: {
     },
     snapshot(state: AgentSessionChatState, title: string | undefined): ConversationSnapshot {
       const turn = state.activeTurn;
-      const interactions: ConversationInteraction[] = state.pendingApprovals.map((approval) => {
-        const inputKey = JSON.stringify(approval.input);
-        const isHealth = isHealthToolRef(approval.toolRef);
-        const inference = isHealth
-          ? state.liveMessages.find(
+      const freshness =
+        cachedFreshness &&
+        cachedFreshness.status === state.status &&
+        cachedFreshness.error === state.error
+          ? cachedFreshness.value
+          : (() => {
+              const value: ConversationSnapshot['freshness'] =
+                state.status === 'error'
+                  ? { state: 'unavailable', failure: localConversationFailure(state.error) }
+                  : state.status === 'ready'
+                    ? CURRENT_FRESHNESS
+                    : LOADING_FRESHNESS;
+              cachedFreshness = { status: state.status, error: state.error, value };
+              return value;
+            })();
+      const isError = state.status === 'error';
+      let interactions: readonly ConversationInteraction[];
+      if (state.pendingApprovals.length === 0 && !state.pendingQuestion) {
+        interactions = EMPTY_INTERACTIONS;
+        cachedInteractions = undefined;
+      } else {
+        const healthProviders = state.pendingApprovals
+          .map((approval) => {
+            if (!isHealthToolRef(approval.toolRef)) return '';
+            const inference = state.liveMessages.find(
               (message) => message.role === 'assistant' && message.turnId === approval.turnId,
-            )?.inferenceSnapshot
-          : undefined;
-        return {
-          id: approval.id,
-          execution: approval.turnId,
-          kind: 'decision',
-          title: approval.displayName,
-          toolName:
-            approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
-          state: 'pending',
-          ...(isHealth
-            ? {
-                healthDataSharing: {
-                  providerId:
-                    inference?.status === 'supported' ? inference.snapshot.model.providerId : null,
+            )?.inferenceSnapshot;
+            return inference?.status === 'supported' ? inference.snapshot.model.providerId : '';
+          })
+          .join('\0');
+        if (
+          cachedInteractions &&
+          cachedInteractions.pendingApprovals === state.pendingApprovals &&
+          cachedInteractions.pendingQuestion === state.pendingQuestion &&
+          cachedInteractions.isError === isError &&
+          cachedInteractions.healthProviders === healthProviders
+        ) {
+          interactions = cachedInteractions.value;
+        } else {
+          const nextInteractions: ConversationInteraction[] = state.pendingApprovals.map(
+            (approval) => {
+              const inputKey = JSON.stringify(approval.input);
+              const isHealth = isHealthToolRef(approval.toolRef);
+              const inference = isHealth
+                ? state.liveMessages.find(
+                    (message) => message.role === 'assistant' && message.turnId === approval.turnId,
+                  )?.inferenceSnapshot
+                : undefined;
+              return {
+                id: approval.id,
+                execution: approval.turnId,
+                kind: 'decision',
+                title: approval.displayName,
+                toolName:
+                  approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
+                state: 'pending',
+                ...(isHealth
+                  ? {
+                      healthDataSharing: {
+                        providerId:
+                          inference?.status === 'supported'
+                            ? inference.snapshot.model.providerId
+                            : null,
+                      },
+                    }
+                  : {}),
+                input: {
+                  kind: 'inline',
+                  value: { kind: 'json', value: approval.input, complete: true },
                 },
-              }
-            : {}),
-          input: { kind: 'inline', value: { kind: 'json', value: approval.input, complete: true } },
-          respond: action<ConversationInteractionResponse, void>(state, false, async (decision) => {
-            if (
-              (decision.kind !== 'approve' && decision.kind !== 'deny') ||
-              (decision.kind === 'deny' && decision.reason)
-            )
-              throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
-            // A replaced payload under the same id is a different decision.
-            const current = client
-              .getState(sessionId)
-              .pendingApprovals.find((candidate) => candidate.id === approval.id);
-            if (
-              !current ||
-              current.turnId !== approval.turnId ||
-              JSON.stringify(current.input) !== inputKey
-            )
-              throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-            await client.respondApproval(sessionId, approval.id, decision.kind);
-          }),
-        };
-      });
-      const question = state.pendingQuestion;
-      if (question) {
-        const key = JSON.stringify(question);
-        interactions.push({
-          id: question.toolCallId,
-          execution: question.turnId,
-          kind: 'question',
-          title: question.question.questions.map((item) => item.question).join(' · '),
-          state: 'pending',
-          input: { kind: 'inline', value: { kind: 'user-question', question: question.question } },
-          respond: action<ConversationInteractionResponse, void>(state, false, async (response) => {
-            if (response.kind !== 'user-answer')
-              throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
-            if (JSON.stringify(client.getState(sessionId).pendingQuestion) !== key)
-              throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-            await client.respondQuestion(sessionId, question.toolCallId, response.answer);
-          }),
-        });
+                respond: action<ConversationInteractionResponse, void>(
+                  state,
+                  false,
+                  async (decision) => {
+                    if (
+                      (decision.kind !== 'approve' && decision.kind !== 'deny') ||
+                      (decision.kind === 'deny' && decision.reason)
+                    )
+                      throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+                    // A replaced payload under the same id is a different decision.
+                    const current = client
+                      .getState(sessionId)
+                      .pendingApprovals.find((candidate) => candidate.id === approval.id);
+                    if (
+                      !current ||
+                      current.turnId !== approval.turnId ||
+                      JSON.stringify(current.input) !== inputKey
+                    )
+                      throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+                    await client.respondApproval(sessionId, approval.id, decision.kind);
+                  },
+                ),
+              };
+            },
+          );
+          const question = state.pendingQuestion;
+          if (question) {
+            const key = JSON.stringify(question);
+            nextInteractions.push({
+              id: question.toolCallId,
+              execution: question.turnId,
+              kind: 'question',
+              title: question.question.questions.map((item) => item.question).join(' · '),
+              state: 'pending',
+              input: {
+                kind: 'inline',
+                value: { kind: 'user-question', question: question.question },
+              },
+              respond: action<ConversationInteractionResponse, void>(
+                state,
+                false,
+                async (response) => {
+                  if (response.kind !== 'user-answer')
+                    throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+                  if (JSON.stringify(client.getState(sessionId).pendingQuestion) !== key)
+                    throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+                  await client.respondQuestion(sessionId, question.toolCallId, response.answer);
+                },
+              ),
+            });
+          }
+          cachedInteractions = {
+            pendingApprovals: state.pendingApprovals,
+            pendingQuestion: state.pendingQuestion,
+            isError,
+            healthProviders,
+            value: nextInteractions,
+          };
+          interactions = nextInteractions;
+        }
       }
       return {
         isSubmitting: state.isSubmitting,
         agentId: state.snapshot?.agent.id,
         title: state.snapshot?.session.name ?? title ?? '',
-        freshness:
-          state.status === 'error'
-            ? { state: 'unavailable', failure: localConversationFailure(state.error) }
-            : state.status === 'ready'
-              ? { state: 'current' }
-              : { state: 'loading' },
+        freshness,
         liveMessages: state.liveMessages.map((message) => this.message(message, state)),
         interactions,
         executions: turn

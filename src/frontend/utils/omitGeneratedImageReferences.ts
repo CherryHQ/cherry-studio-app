@@ -1,6 +1,13 @@
-import MarkdownIt from 'markdown-it';
+import type MarkdownIt from 'markdown-it';
 
-const parser = new MarkdownIt({ html: false, linkify: false });
+let parser: InstanceType<typeof MarkdownIt> | undefined;
+
+// Most messages return before parsing, so the Markdown parser loads on first real use.
+function getParser() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep markdown-it off the startup path
+  parser ??= new (require('markdown-it') as typeof MarkdownIt)({ html: false, linkify: false });
+  return parser;
+}
 
 /** Omit only standalone duplicates of managed images already present in this message. */
 export function omitGeneratedImageReferencesFromMarkdown(
@@ -9,7 +16,7 @@ export function omitGeneratedImageReferencesFromMarkdown(
 ): string {
   if (!imageIds.size || !source.includes('![') || ![...imageIds].some((id) => source.includes(id)))
     return source;
-  const tokens = parser.parse(source, {});
+  const tokens = getParser().parse(source, {});
   const lines = source.split('\n');
   const omittedLines = new Set<number>();
   for (const [index, token] of tokens.entries()) {

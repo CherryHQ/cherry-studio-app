@@ -34,11 +34,18 @@ export function AlertProvider({ children, labels }: AlertProviderProps) {
   }, []);
 
   const confirm = useCallback(
-    ({ confirmLabel, description, onConfirm, role = 'default', title }: AlertConfirmOptions) => {
+    ({
+      cancelLabel,
+      confirmLabel,
+      description,
+      onConfirm,
+      role = 'default',
+      title,
+    }: AlertConfirmOptions) => {
       Keyboard.dismiss();
       enqueue({
         actions: [
-          { label: labels.cancel, role: 'cancel' },
+          { label: cancelLabel ?? labels.cancel, role: 'cancel' },
           {
             label: confirmLabel,
             onPress: () => {

@@ -8,6 +8,20 @@ import { createLiveActivityPresenter } from '../liveActivityPresenter';
 type TestProps = BackgroundActivityBaseProps & { detail: string };
 
 describe('createLiveActivityPresenter', () => {
+  it('loads one factory for orphan cleanup and subsequent presentations', async () => {
+    const orphan = { end: jest.fn(async () => {}) };
+    const factory = { getInstances: () => [orphan], start: jest.fn(() => ({})) };
+    const loadFactory = jest.fn(() => factory as never);
+    const presenter = createLiveActivityPresenter<TestProps>(loadFactory);
+
+    expect(loadFactory).not.toHaveBeenCalled();
+    await expect(presenter.clearOrphans()).resolves.toBe(1);
+    expect(orphan.end).toHaveBeenCalledWith('immediate');
+    presenter.start({ detail: 'running', startedAtEpochMs: 100 });
+    expect(factory.start).toHaveBeenCalledTimes(1);
+    expect(loadFactory).toHaveBeenCalledTimes(1);
+  });
+
   it('recognizes a removed activity by native identity without confusing another task', () => {
     const activity = { getId: () => 'first', end: jest.fn(), update: jest.fn() };
     const other = { getId: () => 'second' };
@@ -15,7 +29,7 @@ describe('createLiveActivityPresenter', () => {
       getInstances: jest.fn(() => [activity, other]),
       start: jest.fn(() => activity),
     };
-    const presenter = createLiveActivityPresenter<TestProps>(factory as never);
+    const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
     const handle = presenter.start({ detail: 'running', startedAtEpochMs: 100 });
 
     expect(handle.isActive?.()).toBe(true);
@@ -30,7 +44,7 @@ describe('createLiveActivityPresenter', () => {
       update: jest.fn(async (_props: TestProps) => {}),
     };
     const factory = { getInstances: () => [], start: jest.fn((_props: TestProps) => activity) };
-    const presenter = createLiveActivityPresenter<TestProps>(factory as never);
+    const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
     const props = { detail: '🌸"\\/'.repeat(4_000), startedAtEpochMs: 100 };
     const handle = presenter.start(props);
     await handle.update(props);
@@ -89,7 +103,7 @@ describe('createLiveActivityPresenter', () => {
         return activity;
       },
     };
-    const presenter = createLiveActivityPresenter<TestProps>(factory as never);
+    const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
     const props = { detail: 'running', startedAtEpochMs: 100 };
     presenter.start(props);
     const active = [...retained][0];
@@ -152,7 +166,7 @@ describe('createLiveActivityPresenter', () => {
       getInstances: jest.fn(() => []),
       start: jest.fn(() => ({ end, update: jest.fn(async () => undefined) })),
     };
-    const presenter = createLiveActivityPresenter<TestProps>(factory as never);
+    const presenter = createLiveActivityPresenter<TestProps>(() => factory as never);
     return { end, handle: presenter.start({ detail: 'running', startedAtEpochMs: 100 }) };
   }
 });

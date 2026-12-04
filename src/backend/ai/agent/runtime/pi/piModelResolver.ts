@@ -10,6 +10,7 @@ import {
 import {
   MODEL_CAPABILITY,
   normalizeModelId,
+  type ReasoningWireProfile,
   supportsServerToolFunctionMixing,
 } from '@cherrystudio/provider-registry';
 import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/utils/model';
@@ -71,6 +72,20 @@ class PiModelResolutionError extends Error {
     super(message);
     this.name = 'PiModelResolutionError';
   }
+}
+
+function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
+  if (profile.disabled) return false;
+  let hasAdaptiveThinking = false;
+  for (const mode of [profile.default, profile.auto, profile.effort]) {
+    for (const { target, value } of mode?.operations ?? []) {
+      if (target === 'thinking.budgetTokens') return false;
+      if (target !== 'thinking.type' || value.source !== 'literal') continue;
+      if (value.value === 'enabled') return false;
+      if (value.value === 'adaptive') hasAdaptiveThinking = true;
+    }
+  }
+  return hasAdaptiveThinking;
 }
 
 export function createPiModelResolver(
@@ -260,6 +275,13 @@ export function createPiModelResolver(
             reasoning: projectRuntimeReasoning(reasoningProfile.support, reasoningProfile.wire),
           }
         : model;
+      const forceAdaptiveThinking =
+        !vertex &&
+        !oauth &&
+        (provider.id === '302ai' || provider.presetProviderId === '302ai') &&
+        modelId === 'claude-fable-5-2' &&
+        adapter.api === 'anthropic-messages' &&
+        usesAdaptiveAnthropicWire(reasoningProfile.wire);
       const configuredPiModel: PiModel<SupportedPiApi> = {
         api: adapter.api,
         baseUrl: adapter.formatBaseUrl(
@@ -303,6 +325,7 @@ export function createPiModelResolver(
               },
             }
           : {}),
+        ...(forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
         contextWindow: preflight.contextWindow,
         cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
         headers,

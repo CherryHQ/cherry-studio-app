@@ -39,19 +39,23 @@ export type SshProfile = SshProfileFields &
   SshReference & {
     fingerprint: string | null;
   };
-export const SshCredentialSchema = z.discriminatedUnion('authMethod', [
-  z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
-  z.object({
-    authMethod: z.literal('privateKey'),
-    privateKey: text(65536).min(1),
-    passphrase: text(65536).optional(),
-  }),
-]);
-export type SshCredential = z.infer<typeof SshCredentialSchema>;
+const createSshCredentialSchema = () =>
+  z.discriminatedUnion('authMethod', [
+    z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
+    z.object({
+      authMethod: z.literal('privateKey'),
+      privateKey: text(65536).min(1),
+      passphrase: text(65536).optional(),
+    }),
+  ]);
+let sshCredentialSchema: ReturnType<typeof createSshCredentialSchema> | undefined;
+export const getSshCredentialSchema = () => (sshCredentialSchema ??= createSshCredentialSchema());
+export type SshCredential = z.infer<ReturnType<typeof getSshCredentialSchema>>;
+
 export const SaveSshProfileSchema = z.object({
   profile: SshProfileFieldsSchema.extend({ aiPermissions: SshAiPermissionsSchema.optional() }),
   previous: SshReferenceSchema.optional(),
-  credential: SshCredentialSchema.optional(),
+  credential: z.lazy(getSshCredentialSchema).optional(),
 });
 export type SaveSshProfile = z.input<typeof SaveSshProfileSchema>;
 export const SshCommandSchema = text(32768).min(1);

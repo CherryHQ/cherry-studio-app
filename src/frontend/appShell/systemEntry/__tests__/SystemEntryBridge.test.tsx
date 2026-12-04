@@ -25,7 +25,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
 }));
 
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: jest.fn() } }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

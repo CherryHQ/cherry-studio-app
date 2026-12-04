@@ -6,6 +6,7 @@ import {
   fileAttachmentIssueDescription,
   getFileAttachmentIssue,
 } from '@/frontend/utils/fileAttachmentFeedback';
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 const logger = loggerService.withContext('ComposerSurface');
@@ -30,9 +31,12 @@ export function useComposerSendError({
         return;
       }
       const issue = getFileAttachmentIssue(error);
+      const isMissingMessage =
+        error instanceof AgentProtocolError && error.view.code === 'MESSAGE_NOT_FOUND';
       const explainedLabel = issue
         ? fileAttachmentIssueDescription(issue, t)
-        : getSendErrorLabel?.(error);
+        : (getSendErrorLabel?.(error) ??
+          (isMissingMessage ? t('chat.history.messageUnavailable') : undefined));
       // The toast is deliberately vague, so without this the failure leaves no
       // trace at all and there is nothing to go on when a send breaks on device.
       // An explained rejection is an expected outcome, so it stays below the

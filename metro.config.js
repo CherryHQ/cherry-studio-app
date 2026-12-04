@@ -97,7 +97,10 @@ config = withStorybook(config, {
 });
 
 config = withUniwindConfig(config, {
-  cssEntryFile: './src/frontend/styles/global.css',
+  cssEntryFile:
+    process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === 'true'
+      ? './.rnstorybook/storybook.css'
+      : './src/frontend/styles/global.css',
   dtsFile: './src/types/uniwind-types.d.ts',
 });
 

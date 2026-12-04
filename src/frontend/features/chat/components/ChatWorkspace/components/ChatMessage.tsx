@@ -1,9 +1,11 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { BackgroundPressExclusion, Button, InfoPopover } from '@cherrystudio/ui/components';
+import { duration, easing } from '@cherrystudio/ui/motion';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -47,6 +49,9 @@ type ChatMessageProps = {
 
 // Keeps the model icon on the line of the name's last character.
 const WORD_JOINER = '\u2060';
+const settledEntrance = FadeIn.duration(duration.fast)
+  .easing(easing.settle)
+  .reduceMotion(ReduceMotion.System);
 
 /**
  * The agent's name always shows in full and wraps rather than truncating. The
@@ -153,7 +158,6 @@ function AssistantChatMessage({
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   shouldShowDisclaimer?: boolean;
 }) {
-  const { t } = useTranslation();
   const { selectBranch } = useAssistantMessageActions();
   const isSelecting = useIsChatShareSelecting();
   const isGrouped = Boolean(message.branch && selectBranch && !isSelecting);
@@ -162,20 +166,12 @@ function AssistantChatMessage({
     <>
       {attachments ? <View className="w-full gap-2">{attachments}</View> : null}
       {accessories}
-      {message.status !== 'pending' && !isSelecting ? (
-        <BackgroundPressExclusion>
-          <View className="w-full flex-row flex-wrap items-center gap-x-3 gap-y-1">
-            <AssistantMessageToolbar message={message} />
-            <View className="min-w-0 max-w-full flex-1 items-end">{renderUsage?.(message)}</View>
-          </View>
-        </BackgroundPressExclusion>
-      ) : null}
-      <MessageTranslationContent message={message} />
-      {shouldShowDisclaimer && message.status !== 'pending' && !isSelecting ? (
-        <Text className="text-xs text-foreground-tertiary" testID="assistant-message-disclaimer">
-          {t('chat.input.disclaimer')}
-        </Text>
-      ) : null}
+      <AssistantMessageFooter
+        isSelecting={isSelecting}
+        message={message}
+        renderUsage={renderUsage}
+        shouldShowDisclaimer={shouldShowDisclaimer}
+      />
     </>
   );
 
@@ -190,6 +186,62 @@ function AssistantChatMessage({
         <AssistantMessage message={message}>{extras}</AssistantMessage>
       )}
     </View>
+  );
+}
+
+function AssistantMessageFooter({
+  isSelecting,
+  message,
+  renderUsage,
+  shouldShowDisclaimer,
+}: {
+  isSelecting: boolean;
+  message: MessageListItem;
+  renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
+  shouldShowDisclaimer: boolean;
+}) {
+  const { t } = useTranslation();
+  const { id, status } = message;
+  const phase = status === 'pending' ? 'pending' : isSelecting ? 'hidden' : 'settled';
+  const showDisclaimer = shouldShowDisclaimer && phase === 'settled';
+  const [footer, setFooter] = useState({ id, phase, showDisclaimer, entering: false });
+  // The guarded update is applied before the new footer mounts. Reset it whenever a
+  // visibility change can cause another mount, including share selection or a recycled row.
+  if (footer.id !== id || footer.phase !== phase || footer.showDisclaimer !== showDisclaimer) {
+    setFooter({
+      id,
+      phase,
+      showDisclaimer,
+      entering: footer.id === id && footer.phase === 'pending' && phase === 'settled',
+    });
+  }
+  const entering = footer.entering ? settledEntrance : undefined;
+
+  return (
+    <>
+      {phase === 'settled' ? (
+        <BackgroundPressExclusion>
+          <Animated.View
+            className="w-full flex-row flex-wrap items-center gap-x-3 gap-y-1"
+            collapsable={false}
+            entering={entering}
+          >
+            <AssistantMessageToolbar message={message} />
+            <View className="min-w-0 max-w-full flex-1 items-end">{renderUsage?.(message)}</View>
+          </Animated.View>
+        </BackgroundPressExclusion>
+      ) : null}
+      <MessageTranslationContent message={message} />
+      {showDisclaimer ? (
+        <Animated.Text
+          className="text-xs text-foreground-tertiary"
+          entering={entering}
+          testID="assistant-message-disclaimer"
+        >
+          {t('chat.input.disclaimer')}
+        </Animated.Text>
+      ) : null}
+    </>
   );
 }
 

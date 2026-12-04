@@ -92,26 +92,29 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               />
             </ContextMenuExclusion>
           ) : null}
-          {body.map((item) =>
-            item.part.type === 'file' ? (
+          {body.map((item) => {
+            const key = getMessagePartKey(message, item.part, item.index);
+            return item.part.type === 'file' ? (
               <GeneratedFileStrip
                 initialImageAspectRatio={initialImageAspectRatio}
-                key={getMessagePartKey(message, item.part, item.index)}
+                key={key}
                 parts={[item.part]}
-                partKeys={[getMessagePartKey(message, item.part, item.index)]}
+                partKeys={[key]}
               />
             ) : (
               <MessagePartRenderer
                 isStreaming={isStreaming}
-                key={getMessagePartKey(message, item.part, item.index)}
+                key={key}
                 messageId={message.id}
                 messageParts={parts}
                 part={item.part}
+                partId={key}
+                sessionId={message.agentSessionId}
                 renderMode={renderMode}
                 resolvedText={citations.textByPartIndex.get(item.index)}
               />
-            ),
-          )}
+            );
+          })}
           {showSources ? (
             <SourceGroup
               citationNumberBySourceId={citations.sourceNumberById}

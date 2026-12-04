@@ -5,6 +5,23 @@ jest.mock('expo-localization', () => ({
 }));
 
 describe('app translation runtime', () => {
+  test('uses native plural selection without loading the polyfill', async () => {
+    const loadPolyfill = jest.fn();
+    const nativePluralRules = Intl.PluralRules;
+    jest.doMock('intl-pluralrules', loadPolyfill);
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const runtime = jest.requireActual<typeof import('../i18n')>('../i18n');
+        await runtime.initI18n('ru-RU');
+        expect(runtime.default.t('chat.sources.count', { count: 2 })).toBe('2 источника');
+        expect(Intl.PluralRules).toBe(nativePluralRules);
+        expect(loadPolyfill).not.toHaveBeenCalled();
+      });
+    } finally {
+      jest.dontMock('intl-pluralrules');
+    }
+  });
+
   test('initializes plural translations when the runtime has no native PluralRules', async () => {
     const original = Object.getOwnPropertyDescriptor(Intl, 'PluralRules');
     Object.defineProperty(Intl, 'PluralRules', {

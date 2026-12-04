@@ -1,4 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/shell';
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';

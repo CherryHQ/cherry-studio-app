@@ -271,13 +271,17 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
         if (
           columns.some((column) => {
             if (sourceColumns.has(column.name)) return false;
-            // These defaults cannot replace the data backfill in 0012_message_tree.
-            // Older restore targets do not include these columns yet; their upgrade does.
-            const isMessageTreeColumn =
-              (name === 'agent_session' && column.name === 'active_node_id') ||
+            // These values are backfilled only when restoring a database from before their
+            // migrations. A backup claiming the newer schema must carry the persisted values.
+            const isTranscriptColumn =
+              (name === 'agent_session' &&
+                (column.name === 'active_node_id' || column.name === 'last_pos')) ||
               (name === 'agent_session_message' &&
-                (column.name === 'parent_id' || column.name === 'siblings_group_id'));
-            return (column.notnull && column.dflt_value === null) || isMessageTreeColumn;
+                (column.name === 'parent_id' ||
+                  column.name === 'siblings_group_id' ||
+                  column.name === 'pos' ||
+                  column.name === 'reply_id'));
+            return (column.notnull && column.dflt_value === null) || isTranscriptColumn;
           })
         )
           throw new BackupError('invalid', `Missing required backup column in ${name}.`);
@@ -285,6 +289,10 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
           .filter(
             (column) =>
               sourceColumns.has(column.name) &&
+              !(
+                name === 'agent_session' &&
+                (column.name === 'root_session_id' || column.name === 'family_last_activity_at')
+              ) &&
               !(name === 'agent_session_message' && column.name === 'fts_rowid'),
           )
           .map((column) => quoteIdentifier(column.name))
@@ -322,6 +330,9 @@ export async function normalizeBackupDatabase(
     await withBackupDatabase(file, async (source) => {
       if (purpose === 'restore') await validateMigrationJournal(source, version);
       await withBackupDatabase(new File(directory, 'cherry.db'), async (db) => {
+        // Match the source schema here, including part/output tables in 0018+.
+        // Older backups still hold inline parts. Their restore applies the remaining migrations
+        // after these records have been copied into the matching historical schema.
         await applyMigrations(db, version.migrations.length);
         await copyBackupRows(db, file);
         // Search row IDs and FTS tables are derived state, not portable records.

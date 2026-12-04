@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
@@ -16,22 +16,42 @@ export function useOpenLibraryFile() {
   const api = useApiClient();
   const router = useRouter();
   const { openFileEntry } = useOpenFileEntry();
+  const requestTokenRef = useRef(0);
+  const inFlightRef = useRef<{ entryId: string; token: number } | null>(null);
+
+  useLayoutEffect(
+    () => () => {
+      requestTokenRef.current += 1;
+      inFlightRef.current = null;
+    },
+    [],
+  );
 
   return useCallback(
     async (file: ResolvedFile) => {
       const { entry } = file;
-      if (entry.provenance === 'generated' && isComposerImageMediaType(entry.mediaType)) {
-        const painting = await api.get(`/paintings/by-output/${entry.id}`).catch(() => null);
-        if (painting) {
-          router.push({
-            pathname: '/paintings',
-            params: { fileEntryId: entry.id, paintingId: painting.id },
-          });
-          return;
+      if (inFlightRef.current?.entryId === entry.id) return;
+      const token = ++requestTokenRef.current;
+      inFlightRef.current = { entryId: entry.id, token };
+      try {
+        if (entry.provenance === 'generated' && isComposerImageMediaType(entry.mediaType)) {
+          const painting = await api.get(`/paintings/by-output/${entry.id}`).catch(() => null);
+          if (requestTokenRef.current !== token) return;
+          if (painting) {
+            router.push({
+              pathname: '/paintings',
+              params: { fileEntryId: entry.id, paintingId: painting.id },
+            });
+            return;
+          }
+        }
+        // Each edit is already a new library entry; accepting it only advances the viewer.
+        openFileEntry(file, () => true);
+      } finally {
+        if (inFlightRef.current?.token === token) {
+          inFlightRef.current = null;
         }
       }
-      // Each edit is already a new library entry; accepting it only advances the viewer.
-      openFileEntry(file, () => true);
     },
     [api, openFileEntry, router],
   );

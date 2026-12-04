@@ -56,7 +56,7 @@ test('exact scoped lookup/read then successful restore starts cancellable 1200ms
   });
   const { pending } = await open();
   expect(mockGet.mock.calls.map((call) => call[1].query)).toEqual([
-    { ids: ['source'] },
+    { ids: ['source'], deferToolOutputs: false },
     { aroundMessageId: 'source', aroundMode: 'exact', limit: 50 },
   ]);
   expect(nav.highlight).toBeUndefined();

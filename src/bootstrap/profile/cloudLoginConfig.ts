@@ -6,7 +6,7 @@ import {
   ConfigServiceHttpsEndpointSchema,
   NetworkRegionSchema,
   requestConfigServiceResolve,
-} from '@/backend/services/region';
+} from '@/backend/services/region/configServiceResolve';
 import { AccountError } from '@/shared/contracts/account';
 
 export { configOrigin };

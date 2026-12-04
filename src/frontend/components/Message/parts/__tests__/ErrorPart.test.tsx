@@ -1,4 +1,5 @@
-import type { ReactElement } from 'react';
+import * as Clipboard from 'expo-clipboard';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -17,12 +18,10 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
-jest.mock('@/frontend/components/MessageDetail', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    MessageDetailText: (props: object) => createElement('MessagePartTextSection', props),
-  };
-});
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
+jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
+jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue(true) }));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -30,11 +29,37 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: Object.assign((props: object) => createElement('Button', props), {
       Label: (props: object) => createElement('ButtonLabel', props),
     }),
+    CodeBlock: ({
+      code,
+      copyLabel,
+      onCopy,
+      title,
+    }: ComponentProps<typeof import('@cherrystudio/ui/components').CodeBlock>) =>
+      createElement(
+        'MessagePartTextSection',
+        { title },
+        createElement('MessagePartTextBody', { value: code }),
+        createElement('Button', {
+          accessibilityHint: title,
+          accessibilityLabel: copyLabel,
+          onPress: () => onCopy(code),
+        }),
+      ),
     ContextMenuExclusion: (props: object) => createElement('View', props),
+    useToast: () => ({ toast: { show: jest.fn() } }),
     MessagePart: {
       Detail: (props: object) => createElement('MessagePartDetail', props),
       Error: (props: object) => createElement('MessagePartError', props),
-      TextSection: (props: object) => createElement('MessagePartTextSection', props),
+      Section: ({
+        action,
+        children,
+        ...props
+      }: {
+        action?: ReactNode;
+        children?: ReactNode;
+        title?: string;
+      }) => createElement('MessagePartTextSection', props, children, action),
+      TextBody: (props: object) => createElement('MessagePartTextBody', props),
       ValueSection: (props: object) => createElement('MessagePartValueSection', props),
     },
   };
@@ -215,7 +240,12 @@ describe('ErrorPart', () => {
     const detail = renderer.root.findByType('MessagePartDetail');
     expect(detail.props.title).toBe('chat.errorPart.detail.title');
     const textSections = detail.findAllByType('MessagePartTextSection');
-    expect(textSections.map((section) => [section.props.title, section.props.value])).toEqual([
+    expect(
+      textSections.map((section) => [
+        section.props.title,
+        section.findByType('MessagePartTextBody').props.value,
+      ]),
+    ).toEqual([
       [
         'chat.errorPart.detail.message',
         '{"error":{"message":"Insufficient credits","request_id":"req-1"}}',
@@ -233,6 +263,38 @@ describe('ErrorPart', () => {
 
     act(() => detail.props.onClose());
     expect(renderer.root.findAllByType('MessagePartDetail')).toHaveLength(0);
+  });
+
+  test('displays the upstream code alongside the source type and copies the response', async () => {
+    // Synthetic 503 response fixture with a structured parameter path.
+    const responseBody =
+      '{"error":{"type":"api_error","err_code":-10003,"param":"thinking.display","message":"Parameter error."}}';
+    const renderer = render(
+      <ErrorPart
+        part={errorPart({
+          code: 'EXECUTION_FAILED',
+          message: 'Parameter error.',
+          reasonCode: 'provider_unavailable',
+          retryable: true,
+          source: { layer: 'provider', code: 'api_error' },
+          context: { statusCode: 503, responseBody },
+        })}
+      />,
+    );
+
+    act(() => renderer.root.findByType('MessagePartError').props.onPress());
+    const detail = renderer.root.findByType('MessagePartDetail');
+    expect(detail.findByType('MessagePartValueSection').props.value).toMatchObject({
+      'chat.errorPart.detail.source': 'provider · api_error',
+      'chat.errorPart.detail.providerCode': '-10003',
+      'chat.errorPart.detail.status': 503,
+    });
+    const copy = detail.findByProps({
+      accessibilityHint: 'chat.errorPart.detail.responseBody',
+      accessibilityLabel: 'chat.tool.copyFullText',
+    });
+    await act(async () => copy.props.onPress());
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(responseBody);
   });
 
   test('opens feedback or diagnosis for the failed message only when the host supports it', () => {

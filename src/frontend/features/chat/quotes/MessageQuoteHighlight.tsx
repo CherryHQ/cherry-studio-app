@@ -1,6 +1,9 @@
-import Animated, { Easing, FadeOut } from 'react-native-reanimated';
+import { easing } from '@cherrystudio/ui/motion';
+import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import { useChatQuoteHighlight } from './ChatQuoteContext';
+
+const highlightExit = FadeOut.duration(400).easing(easing.settle).reduceMotion(ReduceMotion.System);
 
 /**
  * Marks the message a quote opened. It appears with the scroll that lands on it and fades out,
@@ -12,7 +15,7 @@ export function MessageQuoteHighlight({ messageId }: { messageId: string }) {
   return (
     <Animated.View
       className="absolute -inset-2 rounded-2xl bg-secondary"
-      exiting={FadeOut.duration(400).easing(Easing.out(Easing.cubic))}
+      exiting={highlightExit}
       pointerEvents="none"
     />
   );

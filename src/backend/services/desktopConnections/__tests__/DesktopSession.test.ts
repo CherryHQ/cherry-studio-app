@@ -151,17 +151,20 @@ describe('DesktopSession', () => {
     }
   });
 
-  it('keeps message-summary negotiation local to each connection', async () => {
+  it('keeps optional Agent capabilities local to each connection', async () => {
     for (const version of [1, undefined]) {
       const channel = fakeChannel({
         'connection.hello': () => ({
           ...hello['connection.hello'](),
-          ...(version === undefined ? {} : { agentMessageSummariesVersion: version }),
+          ...(version === undefined
+            ? {}
+            : { agentMessageSummariesVersion: version, agentInteractionFormsVersion: version }),
         }),
       });
       const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
       try {
         expect(session.agentMessageSummariesVersion).toBe(version);
+        expect(session.agentInteractionFormsVersion).toBe(version);
       } finally {
         session.close();
       }

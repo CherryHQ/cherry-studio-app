@@ -71,6 +71,7 @@ interface AihubmixImageOptions {
 
 export interface CreateAihubmixImageModelOptions {
   baseURL: string;
+  geminiBaseURL?: string;
   resolveApiKey: () => string;
   headers: () => Record<string, string | undefined>;
   fetch?: FetchFunction;
@@ -308,6 +309,28 @@ function parseOpenAIImageResults(data: any): string[] {
   return urls;
 }
 
+const ideogramV3ImageEntry = z.object({
+  url: z
+    .string()
+    .trim()
+    .pipe(z.url({ protocol: /^https?$/ })),
+});
+
+function parseIdeogramV3ImageUrls(response: unknown): string[] {
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('data' in response) ||
+    !Array.isArray(response.data)
+  ) {
+    return [];
+  }
+  return response.data.flatMap((item: unknown) => {
+    const parsed = ideogramV3ImageEntry.safeParse(item);
+    return parsed.success ? [parsed.data.url] : [];
+  });
+}
+
 export function createAihubmixImageModel(
   modelId: string,
   opts: CreateAihubmixImageModelOptions,
@@ -326,7 +349,7 @@ export function createAihubmixImageModel(
   if (isGoogleImageModel(modelId)) {
     const googleProvider = createGoogleGenerativeAI({
       apiKey: resolveApiKey(),
-      baseURL: `${apiRoot}/gemini/v1beta`,
+      baseURL: opts.geminiBaseURL ?? `${apiRoot}/gemini/v1beta`,
       headers: headers(),
       fetch: fetchImpl,
       name: AIHUBMIX_GOOGLE_PROVIDER,
@@ -433,11 +456,7 @@ export function createAihubmixImageModel(
           throw createPaintingGenerateError('REMOTE_ERROR', { message });
         }
 
-        const data = await response.json();
-        const items = Array.isArray(data?.data) ? data.data : [];
-        const urls = items.filter((item: any) => item.url).map((item: any) => item.url);
-
-        return wrap(urls);
+        return wrap(parseIdeogramV3ImageUrls(await response.json()));
       }
 
       if (mode === 'remix') {
@@ -484,11 +503,7 @@ export function createAihubmixImageModel(
           throw createPaintingGenerateError('REMOTE_ERROR', { message });
         }
 
-        const data = await response.json();
-        const items = Array.isArray(data?.data) ? data.data : [];
-        const urls = items.filter((item: any) => item.url).map((item: any) => item.url);
-
-        return wrap(urls);
+        return wrap(parseIdeogramV3ImageUrls(await response.json()));
       }
 
       // V_3 upscale falls through to the bespoke Ideogram upscale FormData path below.

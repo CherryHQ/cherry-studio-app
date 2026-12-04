@@ -30,7 +30,6 @@ import {
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
-import { CloudAmdReturnBridge } from '@/frontend/appShell/cloud';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { headerScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
@@ -44,12 +43,13 @@ import {
   StartupChatInputMeasurement,
   StartupCoordinator,
   StartupRouteReadyReporter,
+  useAfterStartupIdle,
   useStartupCoverVisible,
 } from '@/frontend/appShell/startup';
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
-import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram';
-import { QueryProvider } from '@/frontend/data';
+import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
+import { QueryProvider } from '@/frontend/data/QueryProvider';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { LanguagePreferenceObserver } from '@/frontend/i18n';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
@@ -87,7 +87,6 @@ function RootLayout() {
                                     <RouteHeaderProvider rootAction="back">
                                       <AppUpdateProvider>
                                         <BackgroundActivityBridge />
-                                        <CloudAmdReturnBridge />
                                         <LanguagePreferenceObserver />
                                         <MarkdownClipboardFeedback />
                                         <UuRemoteCallbackBridge />
@@ -156,12 +155,14 @@ function BootstrapStartupCoordinator({ children }: PropsWithChildren) {
 }
 
 function DeferredPostReadyTrigger() {
+  // PostReady initializes the Agent Host, which must accept the first send right after launch.
   const coverVisible = useStartupCoverVisible();
   return <AppBootstrapPostReady ready={!coverVisible} />;
 }
 
 type PostSplashOverlayComponents = {
   BackupDialog: typeof import('@/frontend/appShell/backup').BackupDialog;
+  CloudAmdReturnBridge: typeof import('@/frontend/appShell/cloud').CloudAmdReturnBridge;
   McpInteractionDialog: typeof import('@/frontend/appShell/mcp').McpInteractionDialog;
   RestoreOutcomeNotice: typeof import('@/frontend/appShell/backup').RestoreOutcomeNotice;
   SshAuthenticationDialog: typeof import('@/frontend/appShell/ssh').SshAuthenticationDialog;
@@ -174,11 +175,14 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
     /* eslint-disable @typescript-eslint/no-require-imports -- defer non-startup overlays past splash exit */
     const backup =
       require('@/frontend/appShell/backup') as typeof import('@/frontend/appShell/backup');
+    const cloud =
+      require('@/frontend/appShell/cloud') as typeof import('@/frontend/appShell/cloud');
     const mcp = require('@/frontend/appShell/mcp') as typeof import('@/frontend/appShell/mcp');
     const ssh = require('@/frontend/appShell/ssh') as typeof import('@/frontend/appShell/ssh');
     /* eslint-enable @typescript-eslint/no-require-imports */
     cachedPostSplashOverlays = {
       BackupDialog: backup.BackupDialog,
+      CloudAmdReturnBridge: cloud.CloudAmdReturnBridge,
       McpInteractionDialog: mcp.McpInteractionDialog,
       RestoreOutcomeNotice: backup.RestoreOutcomeNotice,
       SshAuthenticationDialog: ssh.SshAuthenticationDialog,
@@ -188,12 +192,18 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
 }
 
 function PostSplashOverlays() {
-  const coverVisible = useStartupCoverVisible();
-  if (coverVisible) return null;
-  const { BackupDialog, McpInteractionDialog, RestoreOutcomeNotice, SshAuthenticationDialog } =
-    getPostSplashOverlayComponents();
+  const isReady = useAfterStartupIdle(300);
+  if (!isReady) return null;
+  const {
+    BackupDialog,
+    CloudAmdReturnBridge,
+    McpInteractionDialog,
+    RestoreOutcomeNotice,
+    SshAuthenticationDialog,
+  } = getPostSplashOverlayComponents();
   return (
     <>
+      <CloudAmdReturnBridge />
       <RestoreOutcomeNotice />
       <BackupDialog />
       <McpInteractionDialog />

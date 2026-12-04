@@ -27,7 +27,7 @@ export async function readChatQuoteSource(
   signal?: AbortSignal,
 ): Promise<AgentMessageView | undefined> {
   const page = await api.get(`/agent-sessions/${sessionId}/messages`, {
-    query: { ids: [messageId] },
+    query: { ids: [messageId], deferToolOutputs: false },
     signal,
   });
   return completeChatQuoteSource(

@@ -182,6 +182,49 @@ describe('LifecycleManager.startPhase', () => {
 
     expect(journal).toEqual(['LateDependency:init', 'GateConsumer:init']);
   });
+
+  it('keeps unreferenced lazy PostReady modules unloaded during Gate and hoists referenced ones', async () => {
+    @Injectable('LazyHoisted')
+    @ServicePhase(Phase.PostReady)
+    class LazyHoisted extends BaseService {
+      protected override onInit(): void {
+        journal.push('LazyHoisted:init');
+      }
+    }
+
+    @Injectable('GateNeedingLazy')
+    @DependsOn(['LazyHoisted'])
+    class GateNeedingLazy extends BaseService {
+      constructor(readonly hoisted: LazyHoisted) {
+        super();
+      }
+
+      protected override onInit(): void {
+        journal.push('GateNeedingLazy:init');
+      }
+    }
+
+    const loadHoisted = jest.fn(() => LazyHoisted);
+    const loadUnused = jest.fn(() => Reporter);
+    const container = new ServiceContainer();
+    container.registerAll([
+      GateNeedingLazy,
+      { name: 'LazyHoisted', phase: Phase.PostReady, load: loadHoisted },
+      { name: 'Reporter', phase: Phase.PostReady, load: loadUnused },
+    ]);
+    const manager = new LifecycleManager(container);
+
+    await manager.startPhase(Phase.Gate);
+
+    expect(loadHoisted).toHaveBeenCalledTimes(1);
+    expect(loadUnused).not.toHaveBeenCalled();
+    expect(journal).toEqual(['LazyHoisted:init', 'GateNeedingLazy:init']);
+
+    await manager.startPhase(Phase.PostReady);
+
+    expect(loadUnused).toHaveBeenCalledTimes(1);
+    expect(journal).toEqual(['LazyHoisted:init', 'GateNeedingLazy:init', 'Reporter:init']);
+  });
 });
 
 describe('LifecycleManager.runAllReady', () => {
