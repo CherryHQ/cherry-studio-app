@@ -142,10 +142,10 @@ export const REQUIRED_RELEASE_ENV_VARS = [
 export const DEFAULT_ANDROID_GRADLE_OPTS = [
   '-Dorg.gradle.parallel=true',
   '-Dorg.gradle.daemon=false',
-  '-Dorg.gradle.workers.max=4',
+  '-Dorg.gradle.workers.max=8',
   '-Dorg.gradle.project.android.experimental.runLintInProcess=false',
   '-Dorg.gradle.project.android.experimental.lint.heapSize=2g',
-  '-Dorg.gradle.project.android.r8.threadPoolSize=8',
+  '-Dorg.gradle.project.android.r8.threadPoolSize=12',
 ].join(' ');
 export const DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH = '40';
 

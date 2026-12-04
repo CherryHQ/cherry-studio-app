@@ -334,7 +334,7 @@ and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail
 production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release
 builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
 (`DEFAULT_ANDROID_GRADLE_OPTS`) to
-`-Dorg.gradle.parallel=true -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4 -Dorg.gradle.project.android.experimental.runLintInProcess=false -Dorg.gradle.project.android.experimental.lint.heapSize=2g -Dorg.gradle.project.android.r8.threadPoolSize=8`.
+`-Dorg.gradle.parallel=true -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=8 -Dorg.gradle.project.android.experimental.runLintInProcess=false -Dorg.gradle.project.android.experimental.lint.heapSize=2g -Dorg.gradle.project.android.r8.threadPoolSize=12`.
 This keeps parallel subproject compilation fast while isolating Android Lint workers out of the
 Gradle daemon heap and capping R8's thread pool on high-core-count runners so `:app:minifyReleaseWithR8`
 does not stall under heap/GC contention (observed at 7–12 min with `workers.max=12` and in-process

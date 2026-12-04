@@ -2327,10 +2327,10 @@ it('isolates Lint out-of-process and bounds R8/worker concurrency for Android pr
     expect.arrayContaining([
       '-Dorg.gradle.parallel=true',
       '-Dorg.gradle.daemon=false',
-      '-Dorg.gradle.workers.max=4',
+      '-Dorg.gradle.workers.max=8',
       '-Dorg.gradle.project.android.experimental.runLintInProcess=false',
       '-Dorg.gradle.project.android.experimental.lint.heapSize=2g',
-      '-Dorg.gradle.project.android.r8.threadPoolSize=8',
+      '-Dorg.gradle.project.android.r8.threadPoolSize=12',
     ]),
   );
 
