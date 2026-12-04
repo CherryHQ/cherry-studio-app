@@ -21,6 +21,7 @@ import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
+import { ChatTranscriptEdgeScrims } from './components/ChatTranscriptEdgeScrims';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
 
@@ -42,7 +43,9 @@ type ChatTranscriptProps = Omit<
   turnNavigator?: ChatTurnNavigator;
 };
 
-const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 };
+const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 } as const;
+// Reserve trailing gutter beyond the 17pt turn-directory rail so right-aligned status labels never collide.
+const TURN_DIRECTORY_ROW_INSETS = { right: 26 } as const;
 
 export function ChatTranscript({
   artifactsMessages,
@@ -136,7 +139,13 @@ export function ChatTranscript({
           visualBottomAccessoryHeight={
             composer && !isSelecting ? visualBottomAccessoryHeight : undefined
           }
-          rowInsets={isSelecting ? SELECTION_ROW_INSETS : undefined}
+          rowInsets={
+            isSelecting
+              ? SELECTION_ROW_INSETS
+              : showTurnDirectory
+                ? TURN_DIRECTORY_ROW_INSETS
+                : undefined
+          }
           scrollProgress={scrollProgress}
           onReady={() => {
             markListLoaded();
@@ -144,6 +153,13 @@ export function ChatTranscript({
           }}
         />
       </ChatShareDragSelection>
+      {surface === 'default' && !composer?.state.isPresented ? (
+        <ChatTranscriptEdgeScrims
+          bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
+          contentTopInset={contentTopInset}
+          statusBarInset={top}
+        />
+      ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (
         <ChatArtifactsDrawer
           key={artifactsSessionId}

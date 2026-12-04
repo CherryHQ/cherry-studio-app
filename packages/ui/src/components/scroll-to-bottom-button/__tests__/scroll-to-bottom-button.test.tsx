@@ -182,6 +182,33 @@ describe('ScrollToBottomButton', () => {
     }
   });
 
+  it('supports trailing alignment with horizontal clearance above the accessory', () => {
+    act(() => {
+      renderer = create(
+        <ScrollToBottomButton
+          accessibilityLabel="Scroll to bottom"
+          alignment="end"
+          bottomAccessoryHeight={sharedValue(72)}
+          gap={14}
+          isAtBottom={false}
+          onPress={jest.fn()}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findAllByType('AnimatedView')[0].props.style).toEqual([
+      {
+        alignItems: 'flex-end',
+        bottom: 0,
+        left: 0,
+        paddingHorizontal: 16,
+        position: 'absolute',
+        right: 0,
+      },
+      { transform: [{ translateY: -86 }] },
+    ]);
+  });
+
   it('uses the list edge when there is no floating accessory', () => {
     act(() => {
       renderer = create(

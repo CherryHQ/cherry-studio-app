@@ -31,7 +31,7 @@ import { MessageListRow } from './list/MessageListRow';
 import { useMessageListScrollController } from './list/useMessageListScrollController';
 import type { MessageListItem, MessageListProps } from './types';
 
-const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 12;
+const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 14;
 const FULL_WIDTH = { width: '100%' } as const;
 
 export function MessageList({
@@ -346,6 +346,7 @@ export function MessageList({
           {messages.length > 0 ? (
             <ScrollToBottomButton
               accessibilityLabel={t('chat.message.scrollToBottom')}
+              alignment="end"
               bottomAccessoryHeight={scrollButtonBottom}
               gap={SCROLL_BUTTON_GAP_ABOVE_ACCESSORY}
               isAtBottom={
