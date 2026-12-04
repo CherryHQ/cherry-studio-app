@@ -104,5 +104,5 @@ export function useImageZoom({
     ],
   }));
 
-  return { animatedStyle, doubleTap, panBy, pinch, scale, settlePan };
+  return { animatedStyle, doubleTap, panBy, pinch, scale, settlePan, translateX, translateY };
 }

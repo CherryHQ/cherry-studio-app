@@ -20,6 +20,21 @@ type AnnotationState = {
 
 const noAnnotations: readonly PaintingAnnotation[] = [];
 
+function withSelectedText(
+  annotations: readonly PaintingAnnotation[],
+  selectedId: number | null,
+  text: string,
+): readonly PaintingAnnotation[] {
+  if (selectedId === null) return annotations;
+  let changed = false;
+  const next = annotations.map((annotation) => {
+    if (annotation.id !== selectedId || annotation.text === text) return annotation;
+    changed = true;
+    return { ...annotation, text };
+  });
+  return changed ? next : annotations;
+}
+
 /**
  * Positional notes on the focused image. The composer has one text field, so
  * selecting an annotation swaps the field to that note's text and selecting
@@ -42,14 +57,12 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
     if (current.selectedId === null || current.imageKey === null) {
       return { ...current, generalDraft: draft };
     }
-    const annotations = current.byImage[current.imageKey] ?? noAnnotations;
+    const currentAnnotations = current.byImage[current.imageKey] ?? noAnnotations;
     return {
       ...current,
       byImage: {
         ...current.byImage,
-        [current.imageKey]: annotations.map((annotation) =>
-          annotation.id === current.selectedId ? { ...annotation, text: draft } : annotation,
-        ),
+        [current.imageKey]: withSelectedText(currentAnnotations, current.selectedId, draft),
       },
     };
   }
@@ -61,7 +74,11 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
     setState({ ...saved, imageKey, selectedId: null });
   }
 
-  const annotations = (imageKey && state.byImage[imageKey]) || noAnnotations;
+  const storedAnnotations = (imageKey && state.byImage[imageKey]) || noAnnotations;
+  const annotations =
+    state.imageKey === imageKey
+      ? withSelectedText(storedAnnotations, state.selectedId, draft)
+      : storedAnnotations;
 
   function update(next: readonly PaintingAnnotation[], current: AnnotationState) {
     if (!current.imageKey) return current;
@@ -92,7 +109,8 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
     removeAnnotation(id: number) {
       if (isSubmitting) return;
       const saved = savedSelection(state);
-      const remaining = annotations.filter((annotation) => annotation.id !== id);
+      const existing = (saved.imageKey && saved.byImage[saved.imageKey]) || noAnnotations;
+      const remaining = existing.filter((annotation) => annotation.id !== id);
       const wasSelected = state.selectedId === id;
       setState({
         ...update(remaining, saved),
@@ -105,12 +123,7 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
      * instructions, the board shows the human brief.
      */
     preparePrompt(text: string) {
-      const notes =
-        state.selectedId === null
-          ? annotations
-          : annotations.map((annotation) =>
-              annotation.id === state.selectedId ? { ...annotation, text } : annotation,
-            );
+      const notes = withSelectedText(storedAnnotations, state.selectedId, text);
       return preparePaintingAnnotationPrompts(
         t,
         state.selectedId === null ? text : state.generalDraft,
@@ -119,12 +132,7 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
     },
     /** Captures unsent positional annotations alongside the whole-image prompt before submission. */
     getSnapshot(text: string): CreationAnnotationSnapshot | undefined {
-      const notes =
-        state.selectedId === null
-          ? annotations
-          : annotations.map((annotation) =>
-              annotation.id === state.selectedId ? { ...annotation, text } : annotation,
-            );
+      const notes = withSelectedText(storedAnnotations, state.selectedId, text);
       if (!notes.some((annotation) => annotation.text.trim().length > 0)) {
         return undefined;
       }

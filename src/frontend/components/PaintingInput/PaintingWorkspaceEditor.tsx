@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import {
   ComposerAttachmentStrip,
+  type ComposerAttachmentStore,
   ComposerEditor,
   ComposerEditorAccessories,
   useComposerMeta,
@@ -18,6 +19,7 @@ export function PaintingWorkspaceEditor({
   children,
   headerBanner,
   onAttachmentRemove,
+  onAttachmentReplace,
   placeholder,
   secondaryAction,
   trailingAction,
@@ -25,6 +27,7 @@ export function PaintingWorkspaceEditor({
   attachments: readonly ComposerAttachmentDraft[];
   headerBanner?: ReactNode;
   onAttachmentRemove: (id: string) => void;
+  onAttachmentReplace?: ComposerAttachmentStore['replaceAttachment'];
   placeholder: string;
   secondaryAction?: ReactNode;
   trailingAction?: ReactNode;
@@ -48,6 +51,7 @@ export function PaintingWorkspaceEditor({
             <ComposerAttachmentStrip
               attachments={attachments}
               onAttachmentRemove={onAttachmentRemove}
+              onAttachmentReplace={onAttachmentReplace}
             />
           </Composer.Collapsible>
         ) : null}

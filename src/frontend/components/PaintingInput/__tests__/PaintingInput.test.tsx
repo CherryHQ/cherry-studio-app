@@ -18,6 +18,7 @@ let mockComposerState: {
 };
 let mockModel: Model;
 const mockGenerate = jest.fn(async (_input: unknown) => undefined);
+const mockReplaceComposerAttachment = jest.fn(() => true);
 const mockPrepareAttachments = jest.fn(
   async ({ fileEntryIds }: { fileEntryIds: readonly string[] }) => fileEntryIds.map(mockFile),
 );
@@ -83,7 +84,11 @@ jest.mock('@/frontend/components/Composer', () => ({
     mockSurfaceProps = props;
     return props.children;
   },
-  useComposerActions: () => ({ removeAttachment: jest.fn(), clearAttachments: jest.fn() }),
+  useComposerActions: () => ({
+    clearAttachments: jest.fn(),
+    removeAttachment: jest.fn(),
+    replaceAttachment: mockReplaceComposerAttachment,
+  }),
   useComposerPresentationActions: () => ({ runInputReplacement: jest.fn() }),
   useComposerState: () => ({ isSubmitting: false, ...mockComposerState }),
 }));
@@ -371,6 +376,33 @@ describe('capability-aware painting input', () => {
     act(() => mockSession.reference.select(image('first')));
     expect(mockSession.parameterDrafts[editKey].values).toEqual({ numImages: 2 });
     expect(mockSession.lastParameterDraft?.values).toEqual({ numImages: 2 });
+  });
+
+  it('updates focus reference or delegates composer replacement when onAttachmentReplace runs', () => {
+    const focusStrip = renderer.root.findByProps({ testID: 'painting-input-attachments' });
+    act(() => {
+      expect(
+        focusStrip.props.onAttachmentReplace(
+          'reference:first',
+          'first',
+          attachment('cropped-first'),
+        ),
+      ).toBe(true);
+    });
+    expect(referenceIds()).toEqual(['cropped-first']);
+    expect(mockReplaceComposerAttachment).not.toHaveBeenCalled();
+
+    mockComposerState = { draft: 'Make it blue', attachments: [attachment('manual')] };
+    update();
+    const manualStrip = renderer.root.findByProps({ testID: 'painting-input-attachments' });
+    act(() => {
+      manualStrip.props.onAttachmentReplace('manual', 'manual', attachment('cropped-manual'));
+    });
+    expect(mockReplaceComposerAttachment).toHaveBeenCalledWith(
+      'manual',
+      'manual',
+      expect.objectContaining({ fileEntryId: 'cropped-manual' }),
+    );
   });
 
   it('keeps a caller menu while hiding the default menu when attachments are disabled', () => {

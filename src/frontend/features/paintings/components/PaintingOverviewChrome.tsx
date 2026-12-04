@@ -1,4 +1,5 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -14,6 +15,8 @@ export function PaintingOverviewChrome({
   nodeCount,
   onBack,
   onDelete,
+  onImportPhoto,
+  onNewImage,
   onRename,
   onShare,
   isSharing,
@@ -23,6 +26,8 @@ export function PaintingOverviewChrome({
   nodeCount: number;
   onBack: () => void;
   onDelete: () => void;
+  onImportPhoto?: () => void;
+  onNewImage?: () => void;
   onRename: () => void;
   onShare?: () => void;
   isSharing?: boolean;
@@ -34,6 +39,37 @@ export function PaintingOverviewChrome({
   const leftActions = useMemo(() => (leadingAction ? [leadingAction] : []), [leadingAction]);
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
+      ...(onNewImage || onImportPhoto
+        ? [
+            {
+              accessibilityLabel: t('painting.board.addNode'),
+              icon: PlusIcon,
+              items: [
+                ...(onNewImage
+                  ? [
+                      {
+                        id: 'new-image',
+                        label: t('painting.board.newImage'),
+                        onPress: onNewImage,
+                      },
+                    ]
+                  : []),
+                ...(onImportPhoto
+                  ? [
+                      {
+                        id: 'import-photo',
+                        label: t('painting.board.importPhoto'),
+                        onPress: onImportPhoto,
+                      },
+                    ]
+                  : []),
+              ],
+              key: 'add-node',
+              nativeIcon: require('@/assets/header-toolbar/plus.png'),
+              type: 'menu' as const,
+            },
+          ]
+        : []),
       {
         accessibilityLabel: t('painting.board.more'),
         icon: EllipsisIcon,
@@ -67,7 +103,7 @@ export function PaintingOverviewChrome({
         type: 'menu',
       },
     ],
-    [isSharing, onDelete, onRename, onShare, onSelectImages, t],
+    [isSharing, onDelete, onImportPhoto, onNewImage, onRename, onShare, onSelectImages, t],
   );
 
   return (
