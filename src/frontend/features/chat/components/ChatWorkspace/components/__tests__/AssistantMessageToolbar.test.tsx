@@ -207,6 +207,7 @@ describe('AssistantMessageToolbar', () => {
 
   test('copies projected text and exposes copied feedback for only this message', async () => {
     renderToolbar(createMessage('success', ' Answer '));
+    expect(mockCopyAssistantMessageText).not.toHaveBeenCalled();
     const copyButton = renderer?.root.findByProps({ testID: 'assistant-message-copy' });
 
     expect(copyButton?.props.size).toBe('xs');
@@ -218,6 +219,7 @@ describe('AssistantMessageToolbar', () => {
     });
 
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
+    expect(mockCopyAssistantMessageText).toHaveBeenCalledTimes(1);
     expect(
       renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.accessibilityLabel,
     ).toBe('chat.messageActions.copied');
@@ -473,7 +475,9 @@ describe('AssistantMessageToolbar', () => {
     expect(mockShare).toHaveBeenCalledWith('assistant-1', undefined);
     act(() => menuItem('readAloud')!.onPress());
     expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
+    expect(mockCopyAssistantMessageText).not.toHaveBeenCalled();
     await act(async () => menuItem('copy')!.onPress());
+    expect(mockCopyAssistantMessageText).toHaveBeenCalledTimes(1);
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
     expect(mockToastShow).toHaveBeenCalledTimes(1);
     expect(mockToastShow).toHaveBeenCalledWith({
