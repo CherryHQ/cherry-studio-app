@@ -127,12 +127,49 @@ describe('AgentSessionMessageService persistence', () => {
     expect(first.nextCursor).toBeDefined();
 
     sqlite.exec("UPDATE agent_session SET active_node_id = 'alt-reply' WHERE id = 'session-1'");
-    const next = await agentSessionMessageService.listByCursor('session-1', {
-      cursor: first.nextCursor,
-      limit: 2,
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const next = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: first.nextCursor,
+        limit: 2,
+      });
+      expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
+      expect(next.nextCursor).toBeDefined();
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.join('\n')).toContain('cursor_boundary');
+      expect(statements.join('\n')).not.toContain('tree_depth');
+    } finally {
+      prepare.mockRestore();
+    }
+
+    const newer = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: '2:answer',
+      direction: 'newer',
     });
-    expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
-    expect(next.nextCursor).toBeDefined();
+    expect(newer.items.map(({ id }) => id)).toEqual(['alt-reply']);
+  });
+
+  test('pages behind the active cursor without decoding its body', async () => {
+    for (const [createdAt, id] of ['root', 'parent', 'active'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    const active = await agentSessionMessageService.listByCursor('session-1', {
+      aroundMessageId: 'active',
+      limit: 1,
+    });
+    expect(active.nextCursor).toBeDefined();
+    sqlite.exec("UPDATE agent_session_message SET data = '{not json' WHERE id = 'active'");
+
+    const page = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: active.nextCursor,
+      limit: 1,
+    });
+    expect(page.items.map(({ id }) => id)).toEqual(['parent']);
+
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'root' WHERE id = 'session-1'");
+    await expect(
+      agentSessionMessageService.listByCursor('session-1', { cursor: '0:root' }),
+    ).resolves.toEqual({ items: [] });
   });
 
   test('fills an older page past filtered messages after its cursor', async () => {
@@ -161,7 +198,7 @@ describe('AgentSessionMessageService persistence', () => {
     expect(next.nextCursor).toBeUndefined();
   });
 
-  test('skips depth fallback when an on-branch cursor has no eligible older rows', async () => {
+  test('resolves an empty on-branch older page in one message query without reading the cursor body', async () => {
     for (const [createdAt, id] of ['pending-oldest', 'settled-first', 'latest'].entries()) {
       insertMessage(sqlite, {
         createdAt,
@@ -187,9 +224,12 @@ describe('AgentSessionMessageService persistence', () => {
         settledOnly: true,
       });
       expect(settledBoundary).toEqual({ items: [] });
-      expect(
-        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
-      ).toBe(false);
+      const messageStatements = prepare.mock.calls
+        .map(([statement]) => statement)
+        .filter((statement) => /\b(?:FROM|JOIN) agent_session_message\b/.test(statement));
+      expect(messageStatements).toHaveLength(1);
+      expect(messageStatements[0]).toMatch(/WITH RECURSIVE\s+path\(/);
+      expect(messageStatements[0]).toContain('ON older_page.included = 1');
 
       // Clear parent_id before deleting pending-oldest because parent_id cascades deletes.
       sqlite.exec(`
@@ -204,8 +244,10 @@ describe('AgentSessionMessageService persistence', () => {
       });
       expect(rootBoundary).toEqual({ items: [] });
       expect(
-        prepare.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('tree_depth')),
-      ).toBe(false);
+        prepare.mock.calls.filter(([statement]) =>
+          /\b(?:FROM|JOIN) agent_session_message\b/.test(statement),
+        ),
+      ).toHaveLength(1);
     } finally {
       prepare.mockRestore();
     }
@@ -1074,6 +1116,41 @@ describe('AgentSessionMessageService persistence', () => {
     expect(newest.items.map((message) => message.id)).toEqual(['newest']);
     expect(newest.nextCursor).toBeDefined();
     expect(newest.previousCursor).toBeUndefined();
+  });
+
+  test('newer pages, around windows, and full transcripts use only the selected path', async () => {
+    for (const [createdAt, id] of ['root', 'middle', 'leaf', 'other'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'root' WHERE id = 'other';
+      UPDATE agent_session SET active_node_id = 'leaf' WHERE id = 'session-1';
+    `);
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const around = await agentSessionMessageService.listByCursor('session-1', {
+        aroundMessageId: 'middle',
+        limit: 1,
+      });
+      expect(around.items.map(({ id }) => id)).toEqual(['middle']);
+      expect(around.previousCursor).toBeDefined();
+      const newer = await agentSessionMessageService.listByCursor('session-1', {
+        direction: 'newer',
+        cursor: around.previousCursor,
+      });
+      expect(newer.items.map(({ id }) => id)).toEqual(['leaf']);
+      const transcript = await agentSessionMessageService.readTranscript('session-1');
+      expect(transcript.messages.map(({ id }) => id)).toEqual(['root', 'middle', 'leaf']);
+
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.filter((statement) => statement.includes('WITH RECURSIVE'))).toHaveLength(
+        3,
+      );
+      expect(statements.join('\n')).not.toContain('tree_depth');
+      expect(statements.some((statement) => statement.includes('WHERE path.id <> ?'))).toBe(true);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   test('rejects missing targets and targets from another session', async () => {

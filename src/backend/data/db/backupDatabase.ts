@@ -289,6 +289,10 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
           .filter(
             (column) =>
               sourceColumns.has(column.name) &&
+              !(
+                name === 'agent_session' &&
+                (column.name === 'root_session_id' || column.name === 'family_last_activity_at')
+              ) &&
               !(name === 'agent_session_message' && column.name === 'fts_rowid'),
           )
           .map((column) => quoteIdentifier(column.name))

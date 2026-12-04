@@ -691,6 +691,61 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
   }
 });
 
+test.each(['corrupted', 'missing'])(
+  'upgrades a 0019 fork family and rebuilds %s family data on an out-of-order backup copy',
+  async (derivedColumns) => {
+    const path = join(workDirectory, 'session-family.db');
+    const oldBundle = {
+      ...currentBundle,
+      journal: { ...currentBundle.journal, entries: currentBundle.journal.entries.slice(0, 20) },
+    };
+    const legacy = createAppDatabase(path, oldBundle);
+    legacy.exec(`
+    PRAGMA foreign_keys = OFF;
+    INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Agent', 'a0', 1, 1);
+    INSERT INTO agent_session (id, agent_id, forked_from_session_id, last_activity_at, created_at, updated_at)
+    VALUES ('leaf', 'agent', 'fork', 30, 1, 1),
+      ('fork', 'agent', 'root', 20, 1, 1), ('root', 'agent', NULL, 10, 1, 1);
+  `);
+    legacy.close();
+
+    const file = new File(path);
+    const familySql = `SELECT id, root_session_id, family_last_activity_at FROM agent_session ORDER BY id`;
+    const family = [
+      { id: 'fork', root_session_id: 'root', family_last_activity_at: 0 },
+      { id: 'leaf', root_session_id: 'root', family_last_activity_at: 0 },
+      { id: 'root', root_session_id: 'root', family_last_activity_at: 30 },
+    ];
+    await normalizeBackupDatabase(file, await captureVersion(oldBundle));
+    await prepareRestoredDatabase(file, []);
+    const upgraded = new DatabaseSync(path);
+    try {
+      expect(upgraded.prepare(familySql).all()).toEqual(family);
+      if (derivedColumns === 'missing') {
+        upgraded.exec(`
+        ALTER TABLE agent_session RENAME COLUMN root_session_id TO legacy_root_session_id;
+        ALTER TABLE agent_session RENAME COLUMN family_last_activity_at TO legacy_family_last_activity_at;
+      `);
+      } else {
+        upgraded.exec(
+          'UPDATE agent_session SET root_session_id = id, family_last_activity_at = 999',
+        );
+      }
+    } finally {
+      upgraded.close();
+    }
+
+    await normalizeBackupDatabase(file, await captureVersion(currentBundle));
+    const restored = new DatabaseSync(path);
+    try {
+      expect(restored.prepare(familySql).all()).toEqual(family);
+      expect(restored.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      restored.close();
+    }
+  },
+);
+
 test('rejects a different migration lineage before opening the database', async () => {
   const version = await captureVersion(currentBundle);
   version.migrations[0].sha256 = '0'.repeat(64);

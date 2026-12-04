@@ -254,14 +254,22 @@ export class AgentSessionMessageService {
     if (isNewer && !cursor) {
       throw DataApiErrorFactory.validation({ cursor: ['Invalid message cursor'] });
     }
-    const rows = await this.readRows(
-      sessionId,
-      limit + 1,
-      isNewer ? 'asc' : 'desc',
-      cursor,
-      query.settledOnly,
-      signal,
-    );
+    const settledOnly = query.settledOnly ?? false;
+    const older = isNewer
+      ? null
+      : await this.readOlderRows(sessionId, limit + 1, cursor?.id ?? null, settledOnly, signal);
+    const rows =
+      older ??
+      (cursor
+        ? await this.readCursorRows(
+            sessionId,
+            limit + 1,
+            isNewer ? 'asc' : 'desc',
+            cursor,
+            settledOnly,
+            signal,
+          )
+        : []);
     const selectedRows = rows.slice(0, limit);
     const pageRows = isNewer ? selectedRows.toReversed() : selectedRows;
     const head = pageRows[0];
@@ -323,7 +331,7 @@ export class AgentSessionMessageService {
 
   /** Read the selected path without the sharing selection limit. */
   async readTranscript(sessionId: string, signal?: AbortSignal): Promise<AgentTranscriptSelection> {
-    const rows = await this.readTranscriptRows(sessionId, this.onSelectedPath(sessionId), signal);
+    const rows = await this.readTranscriptRows(sessionId, undefined, signal);
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
       assistantName: rows[0].assistantName ?? undefined,
@@ -449,13 +457,17 @@ export class AgentSessionMessageService {
     };
   }
 
-  private async readTranscriptRows(sessionId: string, selection: SQL, signal?: AbortSignal) {
+  private async readTranscriptRows(
+    sessionId: string,
+    selection: SQL | undefined,
+    signal?: AbortSignal,
+  ) {
     // Capture this generation before awaiting; never resolve a replacement host.
     const sqlite = this.sqlite;
     const rows = await readSqliteRows<TranscriptSqlRow>(
       sqlite,
       sql`
-        WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
+        ${selection ? sql`WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})` : sql``}
         SELECT session.id AS "rowSessionId",
           session.agent_id AS "rowAgentId",
           session.model AS "rowModel",
@@ -473,11 +485,17 @@ export class AgentSessionMessageService {
           ${agentMessageViewSqlColumns}
         FROM agent_session AS session
         LEFT JOIN agent ON agent.id = session.agent_id
-        LEFT JOIN agent_session_message AS message
-          ON message.session_id = session.id AND (${selection})
-        LEFT JOIN message_order ON message_order.id = message.id
+        ${
+          selection
+            ? sql`LEFT JOIN agent_session_message AS message
+                ON message.session_id = session.id AND (${selection})
+              LEFT JOIN message_order ON message_order.id = message.id`
+            : sql`LEFT JOIN (${messagePathRowsSql(sessionId)}) AS selected_path ON 1 = 1
+              LEFT JOIN agent_session_message AS message
+                ON message.id = selected_path.id AND message.session_id = session.id`
+        }
         WHERE session.id = ${sessionId}
-        ORDER BY message_order.depth ASC, message.id ASC
+        ORDER BY ${selection ? sql`message_order.depth ASC, message.id ASC` : sql`selected_path.distance DESC`}
       `,
       signal,
     );
@@ -507,51 +525,54 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ) {
     const sqlite = this.sqlite;
-    const settledFilter = this.settledTurnFilterSql(settledOnly);
-    const readTarget = async (candidates: SQL) => {
-      const rows = await readSqliteRows<AgentMessageViewSqlRow>(
-        sqlite,
-        sql`
-          WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
-          SELECT ${agentMessageViewSqlColumns}
-          FROM agent_session_message AS message
-          JOIN message_order ON message_order.id = message.id
-          WHERE message.session_id = ${sessionId}
-            AND (${candidates})
-            AND ${this.onSelectedPath(sessionId)}
-            ${settledFilter ? sql`AND (${settledFilter})` : sql``}
-          ORDER BY message_order.depth DESC, message.id DESC
-          LIMIT 1
-        `,
-        signal,
-      );
-      return rows.map(fromAgentMessageViewSqlRow);
-    };
-    let [target] = await readTarget(sql`message.id = ${messageId}`);
-    // Selecting another answer above it takes the message out of the transcript; read around its
-    // nearest ancestor still shown, where the branches part.
-    if (
-      !target &&
-      aroundMode !== 'exact' &&
-      !(await this.isOnSelectedPath(sessionId, messageId, signal))
-    )
-      [target] = await readTarget(sql`message.id IN (${messagePathIdsSql(sessionId, messageId)})`);
-    if (!target) {
-      throw DataApiErrorFactory.notFound('AgentSessionMessage', messageId);
-    }
-
-    const boundary = { key: target.createdAt, id: target.id };
+    const settled = this.settledTurnFilterSql(settledOnly);
+    const eligible = sql`message.session_id = ${sessionId} ${settled ? sql`AND (${settled})` : sql``}`;
     const olderCount = Math.floor((limit - 1) / 2);
     const newerCount = limit - 1 - olderCount;
-    const [older, newer] = await Promise.all([
-      this.readRows(sessionId, olderCount + 1, 'desc', boundary, settledOnly, signal),
-      this.readRows(sessionId, newerCount + 1, 'asc', boundary, settledOnly, signal),
-    ]);
-    const rows = [
-      ...newer.slice(0, newerCount).toReversed(),
-      target,
-      ...older.slice(0, olderCount),
-    ];
+    // Only a branch switch can substitute the nearest visible ancestor. An on-path
+    // target filtered out by settledOnly remains unavailable.
+    const candidates =
+      aroundMode === 'exact'
+        ? sql`path.id = ${messageId}`
+        : sql`CASE WHEN EXISTS (SELECT 1 FROM selected_path WHERE id = ${messageId})
+            THEN path.id = ${messageId}
+            ELSE path.id IN (${messagePathIdsSql(sessionId, messageId)})
+          END`;
+    const window = await readSqliteRows<AgentMessageViewSqlRow & { isTarget: number }>(
+      sqlite,
+      sql`
+        WITH selected_path AS MATERIALIZED (${messagePathRowsSql(sessionId)}),
+        target AS MATERIALIZED (
+          SELECT path.id, path.distance FROM selected_path AS path
+          CROSS JOIN agent_session_message AS message ON message.id = path.id
+          WHERE (${candidates}) AND ${eligible}
+          ORDER BY path.distance ASC LIMIT 1
+        ),
+        older AS (
+          SELECT path.id, path.distance FROM selected_path AS path
+          CROSS JOIN agent_session_message AS message ON message.id = path.id
+          WHERE path.distance > (SELECT distance FROM target) AND ${eligible}
+          ORDER BY path.distance ASC LIMIT ${olderCount + 1}
+        ),
+        newer AS (
+          SELECT path.id, path.distance FROM selected_path AS path
+          CROSS JOIN agent_session_message AS message ON message.id = path.id
+          WHERE path.distance < (SELECT distance FROM target) AND ${eligible}
+          ORDER BY path.distance DESC LIMIT ${newerCount + 1}
+        ),
+        page AS (SELECT * FROM target UNION ALL SELECT * FROM older UNION ALL SELECT * FROM newer)
+        SELECT ${agentMessageViewSqlColumns}, page.id = (SELECT id FROM target) AS "isTarget"
+        FROM page CROSS JOIN agent_session_message AS message ON message.id = page.id
+        ORDER BY page.distance ASC
+      `,
+      signal,
+    );
+    const targetIndex = window.findIndex((row) => row.isTarget === 1);
+    if (targetIndex === -1) throw DataApiErrorFactory.notFound('AgentSessionMessage', messageId);
+
+    const rows = window
+      .slice(Math.max(0, targetIndex - newerCount), targetIndex + olderCount + 1)
+      .map(fromAgentMessageViewSqlRow);
     const head = rows[0];
     const tail = rows[rows.length - 1];
     return {
@@ -562,56 +583,54 @@ export class AgentSessionMessageService {
         ),
         signal,
       ),
-      ...(older.length > olderCount ? { nextCursor: encodeCursor(tail.createdAt, tail.id) } : {}),
-      ...(newer.length > newerCount
+      ...(window.length - targetIndex - 1 > olderCount
+        ? { nextCursor: encodeCursor(tail.createdAt, tail.id) }
+        : {}),
+      ...(targetIndex > newerCount
         ? { previousCursor: encodeCursor(head.createdAt, head.id) }
         : {}),
     };
   }
 
-  private async readRows(
+  private async readCursorRows(
     sessionId: string,
     limit: number,
     direction: 'asc' | 'desc',
-    cursor: { key: number; id: string } | null,
-    settledOnly = false,
+    cursor: { key: number; id: string },
+    settledOnly: boolean,
     signal?: AbortSignal,
   ): Promise<StoredAgentMessageViewRow[]> {
-    if (direction === 'desc') {
-      const older = await this.readOlderRows(
-        sessionId,
-        limit,
-        cursor?.id ?? null,
-        settledOnly,
-        signal,
-      );
-      if (older) return older;
-      // An older cursor from a previous branch still resolves by its depth.
-    }
     // Cursor IDs anchor tree position; reservation timestamps do not encode execution order.
     const settledFilter = this.settledTurnFilterSql(settledOnly);
+    const stop = direction === 'asc' ? sql`WHERE path.id <> ${cursor.id}` : sql``;
+    // When the cursor is off-branch, the walk reached the root. Subtract the
+    // cursor's depth from that distance to put its boundary on the selected path.
     const rows = await readSqliteRows<AgentMessageViewSqlRow>(
       this.sqlite,
       sql`
-        WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
+        WITH RECURSIVE selected_path(id, parent_id, distance) AS MATERIALIZED (
+          SELECT id, parent_id, 0 FROM agent_session_message
+          WHERE id = ${activeNodeIdSql(sessionId)} AND session_id = ${sessionId}
+          UNION ALL
+          SELECT message.id, message.parent_id, path.distance + 1
+          FROM selected_path AS path JOIN agent_session_message AS message ON message.id = path.parent_id
+          ${stop}
+        ), cursor_boundary AS MATERIALIZED (
+          SELECT coalesce(
+            (SELECT distance FROM selected_path WHERE id = ${cursor.id}),
+            (SELECT max(distance) FROM selected_path) - (
+              SELECT CASE WHEN count(*) > 0 THEN count(*) - 1 END
+              FROM (${messagePathRowsSql(sessionId, cursor.id)})
+            )
+          ) AS distance
+        )
         SELECT ${agentMessageViewSqlColumns}
-        FROM agent_session_message AS message
-        JOIN message_order ON message_order.id = message.id
+        FROM selected_path AS path
+        CROSS JOIN agent_session_message AS message ON message.id = path.id
         WHERE message.session_id = ${sessionId}
-          AND ${this.onSelectedPath(sessionId)}
-          ${
-            cursor
-              ? direction === 'asc'
-                ? sql`AND message_order.depth > (SELECT depth FROM message_order WHERE id = ${cursor.id})`
-                : sql`AND message_order.depth < (SELECT depth FROM message_order WHERE id = ${cursor.id})`
-              : sql``
-          }
+          AND path.distance ${direction === 'asc' ? sql`<` : sql`>`} (SELECT distance FROM cursor_boundary)
           ${settledFilter ? sql`AND (${settledFilter})` : sql``}
-        ORDER BY ${
-          direction === 'asc'
-            ? sql`message_order.depth ASC, message.id ASC`
-            : sql`message_order.depth DESC, message.id DESC`
-        }
+        ORDER BY path.distance ${direction === 'asc' ? sql`DESC` : sql`ASC`}
         LIMIT ${limit}
       `,
       signal,
@@ -669,31 +688,6 @@ export class AgentSessionMessageService {
         ? [fromAgentMessageViewSqlRow(row as unknown as AgentMessageViewSqlRow)]
         : [],
     );
-  }
-
-  private async isOnSelectedPath(
-    sessionId: string,
-    messageId: string,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    const [row] = await readSqliteRows<{ id: string }>(
-      this.sqlite,
-      sql`
-        SELECT message.id AS "id"
-        FROM agent_session_message AS message
-        WHERE message.id = ${messageId}
-          AND message.session_id = ${sessionId}
-          AND ${this.onSelectedPath(sessionId)}
-        LIMIT 1
-      `,
-      signal,
-    );
-    return Boolean(row);
-  }
-
-  /** The transcript is the selected leaf's ancestor chain (docs/references/agent/agent-persistence.md). */
-  private onSelectedPath(sessionId: string) {
-    return sql`message.id IN (${messagePathIdsSql(sessionId)})`;
   }
 
   /** Attach every alternative at each branch point the page passes through. */

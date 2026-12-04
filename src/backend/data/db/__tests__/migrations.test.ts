@@ -996,6 +996,8 @@ describe('bundled SQLite migrations', () => {
         'active_node_id',
         'model',
         'last_pos',
+        'root_session_id',
+        'family_last_activity_at',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',
@@ -1049,7 +1051,7 @@ describe('bundled SQLite migrations', () => {
       expect(indexNames(database, 'file_entry').sort()).toEqual([
         'fe_created_at_idx',
         'fe_deleted_at_idx',
-        'fe_library_file_idx',
+        'fe_library_file_deleted_at_idx',
       ]);
       expect(indexNames(database, 'painting')).toContain('painting_order_key_idx');
       expect(indexNames(database, 'agent_tool_binding')).toEqual(
