@@ -1,7 +1,8 @@
 # Enterprise Edition
 
 Cloud users sign in with Accounts Portal; private deployments use their own username and password
-through `/auth/login`. A community account keeps the installation's local data. An enterprise
+through `/auth/login`, or single sign-on through `/auth/casdoor` when the deployment offers it. A
+community account keeps the installation's local data. An enterprise
 account, on the cloud service or a private deployment, opens its own data and receives
 model providers, models, default models, Agents, Skills and MCP servers from its organization's
 enterprise server.
@@ -34,7 +35,9 @@ Each enterprise identity owns a separate data profile; local data is the `local`
 community accounts and use without an account. An identity is the enterprise server id
 (`serverUniqueId`), the IdP issuer and subject, and the Accounts Portal organization profile id.
 A private password identity consists of the server id, user id and password authentication kind,
-so it never shares a profile with a cloud identity. Existing cloud identities keep their shape.
+so it never shares a profile with a cloud identity. Single sign-on to a private deployment uses the
+same identity, so a user reaches the same profile with either method. Existing cloud identities keep
+their shape.
 Tokens, roles and display names are not part of it. The registry also records the address each
 enterprise profile was last reached at, so a moved server keeps its data.
 
@@ -82,7 +85,7 @@ restore replaces authorization references before the imported database opens.
 installation's cloud session. On a fresh official-cloud login the app calls Config Service before
 opening the system browser. The selected registration supplies the issuer, Portal, native client ID,
 callback, scopes and enterprise API. The Accounts Portal SDK owns PKCE, identity tokens, refresh
-and candidate admission. Private password sign-in uses the server address entered by the user.
+and candidate admission. Private sign-in uses the server address entered by the user.
 
 The app stores the selected registration before opening the browser. Cold callbacks, token refresh
 and workspace switches use that registration even when the network changes. Credentials and pending
@@ -121,10 +124,20 @@ profile, only a community session counts as signed in.
 
 - **Sign-in page:** `LoginScreen` (`src/frontend/appShell/account`) serves sign-in and switching from settings, and an
   expired session. Onboarding consumes the shared account form and owns first-use continuation. Cloud sign-in opens the portal in the external
-  browser, where the user picks the community account or an organization. A private deployment
-  enters its server address, username and password on the same page and signs in directly; an
-  expired private session keeps its server and the server-returned username when known. A missing
-  username remains editable; display names and user IDs never become login names.
+  browser, where the user picks the community account or an organization. Private sign-in first
+  reaches the entered server address, then shows that server with its sign-in methods: single
+  sign-on first when the server offers it, then username and password. Changing the server returns
+  to address entry. An expired private session keeps its server and the server-returned username
+  when known. A missing username remains editable; display names and user IDs never become login
+  names.
+- **Private single sign-on:** the app reads whether a server offers single sign-on from
+  `GET /auth/casdoor`: a redirect to Casdoor's `/login/oauth/authorize` means it does. Sign-in opens
+  `/auth/casdoor?client=web&redirect_uri=<scheme>://auth/private-callback/<state>` in the auth
+  browser; the server returns its access token to that address. A callback must carry the state of
+  the open attempt and is redeemed once; after an app restart the attempt is gone and the user
+  signs in again. The token is verified through `/users/me` and `/configurations` like a password
+  sign-in. Single sign-on returns no refresh token, so its session ends when the access token
+  expires.
 - **Organization name:** cloud enterprise sign-in reads the organization's display name from the
   portal's profile list and records it in the registry; failing to read it never blocks sign-in.
 - **New installation:** `FirstUseGate` sends an eligible local installation to `/onboarding` and
@@ -151,7 +164,8 @@ profile, only a community session counts as signed in.
   `maskedIdentifier` supplies a phone/email fallback; `username` is never displayed as a substitute
   for a missing name. The SDK supplements ID-token claims with issuer-bound, subject-checked
   userinfo. The profile's local nickname and avatar remain independent.
-- **Callback recovery:** the account App Shell owns `/login` and `/auth/callback`. Sign-in records
+- **Callback recovery:** the account App Shell owns `/login`, `/auth/callback` and
+  `/auth/private-callback/<state>`. Sign-in records
   its non-secret `returnTo` in the active profile's persistent UI cache before opening the browser;
   settings and onboarding supply their own targets. Both completion paths dismiss the whole login
   flow to that target, preserving an already mounted source page, with an explicit cold-entry
@@ -174,7 +188,8 @@ profile, only a community session counts as signed in.
   same login boundary.
 - **Private refresh:** on a 401 the interceptor rotates credentials through `/auth/refresh` and the
   client replays the request once. Concurrent rejections share one rotation. Refresh cannot change
-  the user or server identity. Sign-out waits for pending rotation and deletes that profile's
+  the user or server identity. A single sign-on session has no refresh token, so its 401 asks the
+  user to sign in again. Sign-out waits for pending rotation and deletes that profile's
   credentials; cloud sessions remain independent.
 - **Expiry:** a refused session, an Accounts Portal `signed_out`, or a session that no longer
   matches hides the restricted content and opens `/login` for reauthentication (`AccountSessionGate`).
