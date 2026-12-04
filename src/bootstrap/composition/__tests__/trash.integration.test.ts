@@ -337,3 +337,16 @@ test('sweeps at startup and on foreground entry, and releases its app-state subs
   await runtime._doStop();
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+test('routes TrashService reads through DbService.withRead', async () => {
+  const getSqlite = jest.spyOn(db.dbService, 'getSqlite');
+  const withRead = jest.spyOn(db.dbService, 'withRead');
+
+  await runtime.entries.list();
+  await runtime.entries.summary();
+  await runtime.entries.candidates();
+  await expect(runtime.entries.get('file', 'missing')).rejects.toThrow();
+
+  expect(withRead).toHaveBeenCalledTimes(4);
+  expect(getSqlite).toHaveBeenCalledTimes(4);
+});

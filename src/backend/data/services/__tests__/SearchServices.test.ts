@@ -112,13 +112,18 @@ describe('ContentSearchService', () => {
         },
       ])
       .mockResolvedValueOnce([]);
+    const withRead = jest.fn(
+      async (fn: (reader: { getAllAsync: typeof all }) => Promise<unknown>) =>
+        fn({ getAllAsync: all }),
+    );
     await installTestHost({
-      DbService: { getSqlite: () => ({ getAllAsync: all }) } as unknown as DbService,
+      DbService: { withRead } as unknown as DbService,
     });
     const service = new ContentSearchService();
 
     const result = await service.search({ limit: 2, q: 'needle' });
 
+    expect(withRead).toHaveBeenCalledTimes(1);
     expect(result.items[0]).toMatchObject({
       messageId: 'message-1',
       sessionId: 'session-1',
@@ -128,7 +133,11 @@ describe('ContentSearchService', () => {
 
   test('rejects a malformed cursor as a field validation error', async () => {
     await installTestHost({
-      DbService: { getSqlite: () => ({ getAllAsync: jest.fn() }) } as unknown as DbService,
+      DbService: {
+        withRead: jest.fn(async (fn: (reader: { getAllAsync: jest.Mock }) => Promise<unknown>) =>
+          fn({ getAllAsync: jest.fn() }),
+        ),
+      } as unknown as DbService,
     });
     const service = new ContentSearchService();
 

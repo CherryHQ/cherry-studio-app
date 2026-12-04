@@ -2131,6 +2131,53 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     }
   });
 
+  test('gates all async store reads through a single non-nested DbService.withRead boundary', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      const { dbService } = createTestDb(sqlite);
+      sqlite.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent-1', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (
+          id, agent_id, name, is_name_manually_edited, last_activity_at, created_at, updated_at
+        ) VALUES ('session', 'agent-1', '', 0, 1, 1, 1);
+      `);
+      const originalWithRead = dbService.withRead;
+      let depth = 0;
+      const withRead = jest.spyOn(dbService, 'withRead').mockImplementation(async (callback) => {
+        depth += 1;
+        if (depth > 1) throw new Error('Nested DbService.withRead call');
+        try {
+          return await originalWithRead(callback);
+        } finally {
+          depth -= 1;
+        }
+      });
+      const getSqlite = jest.spyOn(dbService, 'getSqlite');
+      const store = new SqliteAgentSessionStore(dbService);
+
+      await store.loadRuntimeTurnContext('session', null, undefined, {
+        includeReferencedFiles: true,
+      });
+      await store.listReferencedFileEntryIds('session');
+      await store.readToolOutput({
+        sessionId: 'session',
+        messageId: 'missing',
+        toolCallId: 'missing',
+      });
+      await store.readReasoningParts('session', 'missing');
+      await store.loadSkillActivations('session');
+      await store.loadWorkflowLoads('session');
+      await store.loadDispatchedDesktopSessions('session');
+      await store.getLatestContextCheckpoint('session');
+
+      expect(withRead).toHaveBeenCalledTimes(8);
+      expect(getSqlite).toHaveBeenCalledTimes(8);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   test('hydrates multipart tool results and only rewrites changed output rows', async () => {
     const { store, raw } = harness;
     const session = await harness.createEmptySession({ agentId: await harness.makeAgentId() });

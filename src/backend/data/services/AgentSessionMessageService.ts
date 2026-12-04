@@ -1,4 +1,5 @@
 import { and, eq, type SQL, sql } from 'drizzle-orm';
+import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
@@ -112,9 +113,9 @@ function toSessionRow(row: TranscriptSqlRow): AgentSessionViewRow {
 /** Durable transcript reads and message-owned reading aids. */
 export class AgentSessionMessageService {
   // Drizzle's expo-sqlite driver runs reads synchronously on the JS thread; all
-  // transcript read paths execute bound SQL through Expo's async reader instead.
-  private get sqlite() {
-    return application.get('DbService').getSqlite();
+  // transcript read paths execute bound SQL inside DbService.withRead() instead.
+  private get dbService() {
+    return application.get('DbService');
   }
 
   /** Merge one completed language without replacing message parts or other languages. */
@@ -124,7 +125,7 @@ export class AgentSessionMessageService {
     input: SaveAgentMessageTranslation,
   ): Promise<MessageTranslations> {
     SaveAgentMessageTranslationSchema.parse(input);
-    const translations = await application.get('DbService').withWriteTx(async (tx) => {
+    const translations = await this.dbService.withWriteTx(async (tx) => {
       const [message] = await tx
         .select({
           data: agentSessionMessageTable.data,
@@ -194,108 +195,122 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ): Promise<AgentSessionMessagePage> {
     const query = ListAgentSessionMessagesQuerySchema.parse(params);
-    const sqlite = this.sqlite;
-    const [session] = await readSqliteRows<{ id: string }>(
-      sqlite,
-      sql`SELECT id FROM agent_session WHERE id = ${sessionId} LIMIT 1`,
-      signal,
-    );
-    if (!session) {
-      throw DataApiErrorFactory.notFound('AgentSession', sessionId);
-    }
-
-    const partOptions = {
-      deferToolOutputs: query.deferToolOutputs ?? true,
-      omitReasoningText: true,
-    };
-    if (query.ids) {
-      const rows = await readSqliteRows<AgentMessageViewSqlRow>(
+    return this.dbService.withRead(async (sqlite) => {
+      const [session] = await readSqliteRows<{ id: string }>(
         sqlite,
-        sql`
-          SELECT ${agentMessageViewSqlColumns}
-          FROM agent_session_message AS message
-          WHERE message.session_id = ${sessionId}
-            AND message.id IN (${sqlList(query.ids)})
-          ORDER BY message.created_at DESC, message.id DESC
-        `,
+        sql`SELECT id FROM agent_session WHERE id = ${sessionId} LIMIT 1`,
         signal,
       );
+      if (!session) {
+        throw DataApiErrorFactory.notFound('AgentSession', sessionId);
+      }
+
+      const partOptions = {
+        deferToolOutputs: query.deferToolOutputs ?? true,
+        omitReasoningText: true,
+      };
+      if (query.ids) {
+        const rows = await readSqliteRows<AgentMessageViewSqlRow>(
+          sqlite,
+          sql`
+            SELECT ${agentMessageViewSqlColumns}
+            FROM agent_session_message AS message
+            WHERE message.session_id = ${sessionId}
+              AND message.id IN (${sqlList(query.ids)})
+            ORDER BY message.created_at DESC, message.id DESC
+          `,
+          signal,
+        );
+        return {
+          items: await this.withSiblings(
+            sqlite,
+            sessionId,
+            toReadableAgentMessageViews(
+              await attachAgentSessionMessagePartsAsync(
+                sqlite,
+                rows.map(fromAgentMessageViewSqlRow),
+                partOptions,
+                signal,
+              ),
+            ),
+            signal,
+          ),
+        };
+      }
+
+      const limit = query.limit ?? AGENT_SESSION_MESSAGES_DEFAULT_LIMIT;
+      if (query.aroundMessageId) {
+        return this.readAround(
+          sqlite,
+          sessionId,
+          query.aroundMessageId,
+          limit,
+          query.settledOnly ?? false,
+          query.aroundMode,
+          partOptions,
+          signal,
+        );
+      }
+
+      const cursor = decodeListCursor(query.cursor, asNumericKey, 'agent-session-messages');
+      const isNewer = query.direction === 'newer';
+      if (isNewer && !cursor) {
+        throw DataApiErrorFactory.validation({ cursor: ['Invalid message cursor'] });
+      }
+      const settledOnly = query.settledOnly ?? false;
+      const older = isNewer
+        ? null
+        : await this.readOlderRows(
+            sqlite,
+            sessionId,
+            limit + 1,
+            cursor?.id ?? null,
+            settledOnly,
+            signal,
+          );
+      const rows =
+        older ??
+        (cursor
+          ? await this.readCursorRows(
+              sqlite,
+              sessionId,
+              limit + 1,
+              isNewer ? 'asc' : 'desc',
+              cursor,
+              settledOnly,
+              signal,
+            )
+          : []);
+      const selectedRows = rows.slice(0, limit);
+      const pageRows = isNewer ? selectedRows.toReversed() : selectedRows;
+      const head = pageRows[0];
+      const tail = pageRows.at(-1);
       return {
         items: await this.withSiblings(
+          sqlite,
           sessionId,
           toReadableAgentMessageViews(
-            await attachAgentSessionMessagePartsAsync(
-              sqlite,
-              rows.map(fromAgentMessageViewSqlRow),
-              partOptions,
-              signal,
-            ),
+            await attachAgentSessionMessagePartsAsync(sqlite, pageRows, partOptions, signal),
           ),
           signal,
         ),
+        ...(tail && (isNewer ? cursor : rows.length > limit)
+          ? { nextCursor: encodeCursor(tail.createdAt, tail.id) }
+          : {}),
+        ...(head && (isNewer ? rows.length > limit : cursor)
+          ? { previousCursor: encodeCursor(head.createdAt, head.id) }
+          : {}),
       };
-    }
-
-    const limit = query.limit ?? AGENT_SESSION_MESSAGES_DEFAULT_LIMIT;
-    if (query.aroundMessageId) {
-      return this.readAround(
-        sessionId,
-        query.aroundMessageId,
-        limit,
-        query.settledOnly ?? false,
-        query.aroundMode,
-        partOptions,
-        signal,
-      );
-    }
-
-    const cursor = decodeListCursor(query.cursor, asNumericKey, 'agent-session-messages');
-    const isNewer = query.direction === 'newer';
-    if (isNewer && !cursor) {
-      throw DataApiErrorFactory.validation({ cursor: ['Invalid message cursor'] });
-    }
-    const settledOnly = query.settledOnly ?? false;
-    const older = isNewer
-      ? null
-      : await this.readOlderRows(sessionId, limit + 1, cursor?.id ?? null, settledOnly, signal);
-    const rows =
-      older ??
-      (cursor
-        ? await this.readCursorRows(
-            sessionId,
-            limit + 1,
-            isNewer ? 'asc' : 'desc',
-            cursor,
-            settledOnly,
-            signal,
-          )
-        : []);
-    const selectedRows = rows.slice(0, limit);
-    const pageRows = isNewer ? selectedRows.toReversed() : selectedRows;
-    const head = pageRows[0];
-    const tail = pageRows.at(-1);
-    return {
-      items: await this.withSiblings(
-        sessionId,
-        toReadableAgentMessageViews(
-          await attachAgentSessionMessagePartsAsync(sqlite, pageRows, partOptions, signal),
-        ),
-        signal,
-      ),
-      ...(tail && (isNewer ? cursor : rows.length > limit)
-        ? { nextCursor: encodeCursor(tail.createdAt, tail.id) }
-        : {}),
-      ...(head && (isNewer ? rows.length > limit : cursor)
-        ? { previousCursor: encodeCursor(head.createdAt, head.id) }
-        : {}),
-    };
+    });
   }
 
   async readToolOutput(
     lookup: AgentReadToolOutputInput,
     signal?: AbortSignal,
   ): Promise<AgentToolOutputDetail> {
-    const output = await readAgentSessionToolOutputAsync(this.sqlite, lookup, signal);
+    const output = await this.dbService.withRead((sqlite) =>
+      readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+    );
     if (output === undefined) {
       throw DataApiErrorFactory.notFound('AgentToolOutput', lookup.toolCallId);
     }
@@ -309,10 +324,13 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ): Promise<AgentTranscriptSelection> {
     const input = AgentTranscriptSelectionSchema.parse({ ids });
-    const rows = await this.readTranscriptRows(
-      sessionId,
-      sql`message.id IN (${sqlList(input.ids)})`,
-      signal,
+    const rows = await this.dbService.withRead((sqlite) =>
+      this.readTranscriptRows(
+        sqlite,
+        sessionId,
+        sql`message.id IN (${sqlList(input.ids)})`,
+        signal,
+      ),
     );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     const messages = rows.flatMap(({ message }) => (message ? [message] : []));
@@ -331,7 +349,9 @@ export class AgentSessionMessageService {
 
   /** Read the selected path without the sharing selection limit. */
   async readTranscript(sessionId: string, signal?: AbortSignal): Promise<AgentTranscriptSelection> {
-    const rows = await this.readTranscriptRows(sessionId, undefined, signal);
+    const rows = await this.dbService.withRead((sqlite) =>
+      this.readTranscriptRows(sqlite, sessionId, undefined, signal),
+    );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
       assistantName: rows[0].assistantName ?? undefined,
@@ -344,15 +364,16 @@ export class AgentSessionMessageService {
 
   /** Read the selected path and all its resources in one SQLite snapshot. */
   async readResources(sessionId: string, signal?: AbortSignal): Promise<AgentSessionResources> {
-    const rows = await readSqliteRows<{
-      messageId: string | null;
-      toolCallId: string | null;
-      input: string | null;
-      output: string | null;
-      fileEntryId: string | null;
-    }>(
-      this.sqlite,
-      sql`
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{
+        messageId: string | null;
+        toolCallId: string | null;
+        input: string | null;
+        output: string | null;
+        fileEntryId: string | null;
+      }>(
+        sqlite,
+        sql`
         WITH assistant_parts AS MATERIALIZED (
           SELECT message.id AS message_id, path.distance, part.seq AS part_index,
             ${validMessagePartPayload} AS body
@@ -389,7 +410,8 @@ export class AgentSessionMessageService {
         WHERE session.id = ${sessionId}
         ORDER BY resource.distance ASC, resource.part_index DESC, resource.message_id DESC
       `,
-      signal,
+        signal,
+      ),
     );
     if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
 
@@ -421,13 +443,14 @@ export class AgentSessionMessageService {
   async readTurns(sessionId: string, signal?: AbortSignal): Promise<AgentSessionTurns> {
     // The leaf and all previews come from the same database snapshot. Return only the first
     // readable text part's bounded prefix, without materializing message bodies in JavaScript.
-    const rows = await readSqliteRows<{
-      activeNodeId: string | null;
-      id: string | null;
-      preview: string | null;
-    }>(
-      this.sqlite,
-      sql`
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{
+        activeNodeId: string | null;
+        id: string | null;
+        preview: string | null;
+      }>(
+        sqlite,
+        sql`
         SELECT session.active_node_id AS "activeNodeId", turn.id AS "id", turn.preview AS "preview"
         FROM agent_session AS session
         LEFT JOIN (
@@ -446,7 +469,8 @@ export class AgentSessionMessageService {
         WHERE session.id = ${sessionId}
         ORDER BY turn.distance
       `,
-      signal,
+        signal,
+      ),
     );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
@@ -458,12 +482,11 @@ export class AgentSessionMessageService {
   }
 
   private async readTranscriptRows(
+    sqlite: SQLiteDatabase,
     sessionId: string,
     selection: SQL | undefined,
     signal?: AbortSignal,
   ) {
-    // Capture this generation before awaiting; never resolve a replacement host.
-    const sqlite = this.sqlite;
     const rows = await readSqliteRows<TranscriptSqlRow>(
       sqlite,
       sql`
@@ -516,6 +539,7 @@ export class AgentSessionMessageService {
   }
 
   private async readAround(
+    sqlite: SQLiteDatabase,
     sessionId: string,
     messageId: string,
     limit: number,
@@ -524,7 +548,6 @@ export class AgentSessionMessageService {
     partOptions: Parameters<typeof attachAgentSessionMessagePartsAsync>[2],
     signal?: AbortSignal,
   ) {
-    const sqlite = this.sqlite;
     const settled = this.settledTurnFilterSql(settledOnly);
     const eligible = sql`message.session_id = ${sessionId} ${settled ? sql`AND (${settled})` : sql``}`;
     const olderCount = Math.floor((limit - 1) / 2);
@@ -577,6 +600,7 @@ export class AgentSessionMessageService {
     const tail = rows[rows.length - 1];
     return {
       items: await this.withSiblings(
+        sqlite,
         sessionId,
         toReadableAgentMessageViews(
           await attachAgentSessionMessagePartsAsync(sqlite, rows, partOptions, signal),
@@ -593,6 +617,7 @@ export class AgentSessionMessageService {
   }
 
   private async readCursorRows(
+    sqlite: SQLiteDatabase,
     sessionId: string,
     limit: number,
     direction: 'asc' | 'desc',
@@ -606,7 +631,7 @@ export class AgentSessionMessageService {
     // When the cursor is off-branch, the walk reached the root. Subtract the
     // cursor's depth from that distance to put its boundary on the selected path.
     const rows = await readSqliteRows<AgentMessageViewSqlRow>(
-      this.sqlite,
+      sqlite,
       sql`
         WITH RECURSIVE selected_path(id, parent_id, distance) AS MATERIALIZED (
           SELECT id, parent_id, 0 FROM agent_session_message
@@ -639,6 +664,7 @@ export class AgentSessionMessageService {
   }
 
   private async readOlderRows(
+    sqlite: SQLiteDatabase,
     sessionId: string,
     limit: number,
     cursorId: string | null,
@@ -652,7 +678,7 @@ export class AgentSessionMessageService {
     // included_before is NULL until the cursor is reached; keep the cursor row as an
     // included = 0 marker so an on-branch empty boundary does not fall back to depth order.
     const rows = await readSqliteRows<OlderPageSqlRow>(
-      this.sqlite,
+      sqlite,
       sql`
         WITH RECURSIVE path(id, parent_id, distance, included_before, included) AS (
           SELECT message.id, message.parent_id, 0,
@@ -692,6 +718,7 @@ export class AgentSessionMessageService {
 
   /** Attach every alternative at each branch point the page passes through. */
   private async withSiblings(
+    sqlite: SQLiteDatabase,
     sessionId: string,
     items: AgentMessageView[],
     signal?: AbortSignal,
@@ -712,7 +739,7 @@ export class AgentSessionMessageService {
       status: AgentMessageSibling['status'];
       siblingsGroupId: number;
     }>(
-      this.sqlite,
+      sqlite,
       sql`
         SELECT id, parent_id AS "parentId", model_id AS "modelId", status,
                siblings_group_id AS "siblingsGroupId"

@@ -58,6 +58,8 @@ export function createSqliteStoreHarness(): SqliteStoreHarness {
       getAllAsync: async (query: string, params: SQLInputValue[]) =>
         sqlite.prepare(query).all(...params),
     }),
+    withRead: async <T>(callback: (reader: unknown) => Promise<T>) =>
+      callback(dbService.getSqlite()),
     withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
       const previous = writeTail;
       let release: () => void = () => undefined;

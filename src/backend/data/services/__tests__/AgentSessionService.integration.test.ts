@@ -294,6 +294,29 @@ describe('AgentSessionService persistence', () => {
     expect(second.items.map((session) => session.id)).toEqual(['计划 100%_a']);
     expect(second.nextCursor).toBeUndefined();
   });
+
+  test('routes async catalog and path reads through DbService.withRead', async () => {
+    insertSession(sqlite, { agentId: 'agent-1', id: 'root', lastActivityAt: 100 });
+    insertSession(sqlite, {
+      agentId: 'agent-1',
+      id: 'child',
+      lastActivityAt: 200,
+      forkedFromSessionId: 'root',
+    });
+
+    const getSqlite = jest.spyOn(testDb.dbService, 'getSqlite');
+    const withRead = jest.spyOn(testDb.dbService, 'withRead');
+    try {
+      await agentSessionService.listByCursor({ limit: 10 });
+      await agentSessionService.getPath('child');
+
+      expect(withRead).toHaveBeenCalledTimes(2);
+      expect(getSqlite).toHaveBeenCalledTimes(2);
+    } finally {
+      withRead.mockRestore();
+      getSqlite.mockRestore();
+    }
+  });
 });
 
 function insertAgent(database: DatabaseSync, id: string): void {
