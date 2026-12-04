@@ -43,6 +43,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
     setDraft: mockSetDraft,
     subscribeDraftEdits: mockSubscribeDraftEdits,
   }),

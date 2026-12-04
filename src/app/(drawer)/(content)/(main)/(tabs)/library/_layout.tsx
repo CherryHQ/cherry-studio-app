@@ -5,13 +5,13 @@ import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
 } from '@/frontend/appShell/navigationShell';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 export default function LibraryStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
-  const shell = useOptionalNavigationShell();
+  const shell = useOptionalNavigationShellLayout();
   const isWideRail = shell?.shellMode === 'wide-rail';
 
   return (

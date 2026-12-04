@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 import {
   type CatalogManifest,
   type MobileRemoteRegistrySnapshot,
@@ -46,7 +48,10 @@ jest.mock('expo-file-system', () => {
     delete() {
       files.delete(this.uri);
     }
-    writeSync(body: string) {
+    writeSync() {
+      throw new Error('Unexpected synchronous registry write');
+    }
+    async write(body: string) {
       files.set(this.uri, body);
     }
     async text() {
@@ -93,6 +98,7 @@ beforeEach(() => {
   testState.failMove = false;
   testState.failMoveNames.clear();
 });
+afterEach(() => jest.restoreAllMocks());
 
 it('keeps the previous complete snapshot when an overwrite is interrupted', async () => {
   const first = await writeProviderRegistrySnapshot(files, manifest(1));
@@ -117,6 +123,8 @@ it('reads the previous slot when the newer slot is truncated', async () => {
 });
 
 it('persists active slot pointer and parsed cache alongside the durable snapshot', async () => {
+  const write = jest.spyOn(File.prototype, 'write');
+  const writeSync = jest.spyOn(File.prototype, 'writeSync');
   const parsedSnapshot = {
     models: { models: [], version: 'models' },
     providerModels: { overrides: [], version: 'providers' },
@@ -125,6 +133,8 @@ it('persists active slot pointer and parsed cache alongside the durable snapshot
   const slot = await writeProviderRegistrySnapshot(files, manifest(3), undefined, parsedSnapshot);
 
   expect(slot).toBe('a');
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(writeSync).not.toHaveBeenCalled();
   expect(await readActiveProviderRegistrySlot()).toEqual({
     revision: 3,
     schemaVersion: 1,

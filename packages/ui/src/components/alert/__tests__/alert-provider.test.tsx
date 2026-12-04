@@ -187,6 +187,25 @@ describe('AlertProvider', () => {
 
     expect(Keyboard.dismiss).toHaveBeenCalledTimes(2);
   });
+
+  it('uses an explicit cancelLabel override on confirm alerts', async () => {
+    act(() => {
+      alertController?.confirm({
+        cancelLabel: 'Keep draft',
+        confirmLabel: 'Replace',
+        onConfirm: jest.fn(),
+        role: 'destructive',
+        title: 'Replace draft?',
+      });
+    });
+    await flushEffects();
+
+    const alert = renderer!.root.findByProps({ mockComponent: 'alert' });
+    expect(alert.props.actions.map((action: { label: string }) => action.label)).toEqual([
+      'Keep draft',
+      'Replace',
+    ]);
+  });
 });
 
 function deferred<T>() {

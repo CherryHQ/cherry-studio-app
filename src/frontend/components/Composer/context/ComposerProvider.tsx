@@ -6,6 +6,7 @@ import {
   type SetStateAction,
   use,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
@@ -35,6 +36,8 @@ type ComposerStateContextValue = {
 type ComposerActionsContextValue = {
   beginSendAttempt: () => number | null;
   endSendAttempt: () => void;
+  /** Non-subscribing snapshot read for handlers and layout effects. */
+  getState: () => ComposerStateContextValue;
   /** User edits relinquish any caller-owned draft operation before changing the text. */
   editDraft: (draft: string) => void;
   /** Announces user edits and accepted send attempts, including changes to an empty draft. */
@@ -73,6 +76,8 @@ export type ComposerAttachmentStore = Pick<
   | 'subscribeAttachmentChanges'
 > & {
   attachments: readonly ComposerAttachmentDraft[];
+  /** Optional synchronous reader so handlers/effects see committed attachments immediately. */
+  getAttachments?: () => readonly ComposerAttachmentDraft[];
 };
 
 type ComposerMetaContextValue = {
@@ -92,12 +97,35 @@ type ComposerPresentationActionsContextValue = ReturnType<
 >['actions'];
 
 const ComposerStateContext = createContext<ComposerStateContextValue | null>(null);
+const ComposerAttachmentsContext = createContext<readonly ComposerAttachmentDraft[] | null>(null);
+const ComposerDraftStoreContext = createContext<ComposerDraft | null>(null);
 const ComposerActionsContext = createContext<ComposerActionsContextValue | null>(null);
 const ComposerMetaContext = createContext<ComposerMetaContextValue | null>(null);
 const ComposerPresentationStateContext =
   createContext<ComposerPresentationStateContextValue | null>(null);
 const ComposerPresentationActionsContext =
   createContext<ComposerPresentationActionsContextValue | null>(null);
+
+function ComposerStateProvider({
+  attachments,
+  buffer,
+  children,
+}: PropsWithChildren<{
+  attachments: readonly ComposerAttachmentDraft[];
+  buffer: ComposerDraft;
+}>) {
+  const draft = useSyncExternalStore(buffer.text.subscribe, buffer.text.get, buffer.text.get);
+  const isSubmitting = useSyncExternalStore(
+    buffer.submitting.subscribe,
+    buffer.submitting.get,
+    buffer.submitting.get,
+  );
+  const stateValue = useMemo(
+    () => ({ attachments, draft, isSubmitting }),
+    [attachments, draft, isSubmitting],
+  );
+  return <ComposerStateContext value={stateValue}>{children}</ComposerStateContext>;
+}
 
 type ComposerProviderProps = PropsWithChildren<{
   attachmentStore: ComposerAttachmentStore;
@@ -122,12 +150,6 @@ export function ComposerProvider({
   isFocused = true,
 }: ComposerProviderProps) {
   const inputRef = useRef<ComposerInputHandle | null>(null);
-  const draft = useSyncExternalStore(buffer.text.subscribe, buffer.text.get, buffer.text.get);
-  const isSubmitting = useSyncExternalStore(
-    buffer.submitting.subscribe,
-    buffer.submitting.get,
-    buffer.submitting.get,
-  );
   const setDraft = buffer.setText;
   const draftEditListeners = useRef(new Set<() => void>());
   const subscribeDraftEdits = useCallback((listener: () => void) => {
@@ -154,22 +176,31 @@ export function ComposerProvider({
     addAttachments,
     attachments,
     clearAttachments,
+    getAttachments,
     removeAttachment,
     replaceAttachment,
     restoreAttachments,
     setAttachments,
     subscribeAttachmentChanges,
   } = attachmentStore;
-
-  const stateValue = useMemo(
-    () => ({ attachments, draft, isSubmitting }),
-    [attachments, draft, isSubmitting],
+  const attachmentsRef = useRef(attachments);
+  useLayoutEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
+  const getState = useCallback<() => ComposerStateContextValue>(
+    () => ({
+      attachments: getAttachments ? getAttachments() : attachmentsRef.current,
+      draft: buffer.text.get(),
+      isSubmitting: buffer.submitting.get(),
+    }),
+    [buffer, getAttachments],
   );
 
   const actionsValue = useMemo(
     () => ({
       beginSendAttempt,
       endSendAttempt,
+      getState,
       editDraft,
       subscribeDraftEdits,
       addAttachments,
@@ -184,6 +215,7 @@ export function ComposerProvider({
     [
       beginSendAttempt,
       endSendAttempt,
+      getState,
       editDraft,
       subscribeDraftEdits,
       addAttachments,
@@ -200,17 +232,21 @@ export function ComposerProvider({
   const metaValue = useMemo(() => ({ inputRef, failedSend, isFocused }), [failedSend, isFocused]);
 
   return (
-    <ComposerStateContext value={stateValue}>
-      <ComposerActionsContext value={actionsValue}>
-        <ComposerMetaContext value={metaValue}>
-          <ComposerPresentationStateContext value={presentation.state}>
-            <ComposerPresentationActionsContext value={presentation.actions}>
-              {children}
-            </ComposerPresentationActionsContext>
-          </ComposerPresentationStateContext>
-        </ComposerMetaContext>
-      </ComposerActionsContext>
-    </ComposerStateContext>
+    <ComposerDraftStoreContext value={buffer}>
+      <ComposerAttachmentsContext value={attachments}>
+        <ComposerActionsContext value={actionsValue}>
+          <ComposerMetaContext value={metaValue}>
+            <ComposerPresentationStateContext value={presentation.state}>
+              <ComposerPresentationActionsContext value={presentation.actions}>
+                <ComposerStateProvider attachments={attachments} buffer={buffer}>
+                  {children}
+                </ComposerStateProvider>
+              </ComposerPresentationActionsContext>
+            </ComposerPresentationStateContext>
+          </ComposerMetaContext>
+        </ComposerActionsContext>
+      </ComposerAttachmentsContext>
+    </ComposerDraftStoreContext>
   );
 }
 
@@ -222,6 +258,55 @@ export function useComposerState() {
   }
 
   return context;
+}
+
+/** Subscribes only to a derived slice of the draft text so unchanged values skip re-renders. */
+export function useComposerDraftSelector<T>(selector: (draft: string) => T): T {
+  const buffer = use(ComposerDraftStoreContext);
+
+  if (!buffer) {
+    throw new Error('useComposerDraftSelector must be used within ComposerSessionProvider');
+  }
+
+  const getSnapshot = () => selector(buffer.text.get());
+  return useSyncExternalStore(buffer.text.subscribe, getSnapshot, getSnapshot);
+}
+
+/** Subscribes only to staged attachments; typing in the draft never re-renders callers. */
+export function useComposerAttachments(): readonly ComposerAttachmentDraft[] {
+  const attachments = use(ComposerAttachmentsContext);
+
+  if (!attachments) {
+    throw new Error('useComposerAttachments must be used within ComposerSessionProvider');
+  }
+
+  return attachments;
+}
+
+/** Subscribes only to whether a send attempt is currently in flight. */
+export function useComposerIsSubmitting(): boolean {
+  const buffer = use(ComposerDraftStoreContext);
+
+  if (!buffer) {
+    throw new Error('useComposerIsSubmitting must be used within ComposerSessionProvider');
+  }
+
+  return useSyncExternalStore(
+    buffer.submitting.subscribe,
+    buffer.submitting.get,
+    buffer.submitting.get,
+  );
+}
+
+function selectHasNonEmptyDraft(draft: string) {
+  return draft.trim().length > 0;
+}
+
+/** Flips only when the composer crosses between empty and sendable content. */
+export function useComposerHasSendableContent(): boolean {
+  const hasText = useComposerDraftSelector(selectHasNonEmptyDraft);
+  const attachments = useComposerAttachments();
+  return hasText || attachments.length > 0;
 }
 
 export function useComposerActions() {

@@ -46,6 +46,7 @@ import {
   type BackgroundReplyTranslate,
   deriveBackgroundReplyContent,
   getTerminalBackgroundReplyContent,
+  hasActiveToolOrAttentionPart,
 } from './deriveBackgroundReplyContent';
 import type { ReplyCompletionNotifier } from './replyCompletionNotifications';
 
@@ -329,7 +330,11 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
     if (!this.isReady) return;
 
     if (options?.deferPreview) {
-      if (record.content.phase === 'thinking' && !hasReplyText(message)) {
+      if (
+        record.content.phase === 'thinking' &&
+        !hasReplyText(message) &&
+        !hasActiveToolOrAttentionPart(message.parts)
+      ) {
         return;
       }
       if (record.content.phase === 'responding' || record.content.phase === 'using-tool') {

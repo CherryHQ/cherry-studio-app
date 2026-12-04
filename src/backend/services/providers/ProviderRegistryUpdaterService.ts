@@ -102,6 +102,8 @@ export class ProviderRegistryUpdaterService extends BaseService {
   private readonly controller = new AbortController();
   private stopped = false;
   private cacheInFlight: Promise<void> | undefined;
+  private cancelParsedCacheBackfill: (() => void) | undefined;
+  private parsedCacheBackfillInFlight: Promise<void> | undefined;
 
   protected override async onReady(signal?: AbortSignal): Promise<void> {
     this.stopped = false;
@@ -164,7 +166,11 @@ export class ProviderRegistryUpdaterService extends BaseService {
 
   protected override async onStop(): Promise<void> {
     this.stopRequests();
-    await Promise.allSettled([this.cacheInFlight, this.applyInFlight]);
+    await Promise.allSettled([
+      this.cacheInFlight,
+      this.applyInFlight,
+      this.parsedCacheBackfillInFlight,
+    ]);
     this.cacheInFlight = undefined;
     this.activeManifest = undefined;
     this.activeSlot = undefined;
@@ -173,6 +179,8 @@ export class ProviderRegistryUpdaterService extends BaseService {
   private stopRequests(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.cancelParsedCacheBackfill?.();
+    this.cancelParsedCacheBackfill = undefined;
     this.controller.abort();
     for (const controller of this.requestControllers) {
       controller.abort();
@@ -205,7 +213,7 @@ export class ProviderRegistryUpdaterService extends BaseService {
       if (this.stopped) return false;
       this.activateParsedSnapshot(parsed, snapshot.manifest, snapshot.slot);
       if (options.backfillParsedCache && !this.stopped) {
-        void writeParsedProviderRegistryCache(snapshot.slot, snapshot.manifest, parsed);
+        this.scheduleParsedCacheBackfill(snapshot, parsed);
       }
       return true;
     } catch (error) {
@@ -214,6 +222,30 @@ export class ProviderRegistryUpdaterService extends BaseService {
         toError(error),
       );
       return false;
+    }
+  }
+
+  private scheduleParsedCacheBackfill(
+    { slot, manifest }: ProviderRegistrySnapshot,
+    parsed: MobileRemoteRegistrySnapshot,
+  ): void {
+    const backfill = () => {
+      this.cancelParsedCacheBackfill = undefined;
+      if (this.stopped) return;
+      this.parsedCacheBackfillInFlight = writeParsedProviderRegistryCache(slot, manifest, parsed)
+        .catch((error: unknown) => {
+          logger.warn('Could not backfill parsed registry cache', toError(error), { slot });
+        })
+        .finally(() => {
+          this.parsedCacheBackfillInFlight = undefined;
+        });
+    };
+    if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+      const handle = requestIdleCallback(backfill);
+      this.cancelParsedCacheBackfill = () => cancelIdleCallback(handle);
+    } else {
+      const handle = setTimeout(backfill, 0);
+      this.cancelParsedCacheBackfill = () => clearTimeout(handle);
     }
   }
 
@@ -336,6 +368,11 @@ export class ProviderRegistryUpdaterService extends BaseService {
     source: RegistryNetworkSource,
   ): Promise<void> {
     if (Platform.OS !== 'web') {
+      // Backfill also writes the active slot pointer. Retire it before publishing a newer slot.
+      this.cancelParsedCacheBackfill?.();
+      this.cancelParsedCacheBackfill = undefined;
+      if (this.parsedCacheBackfillInFlight) await this.parsedCacheBackfillInFlight;
+      if (this.stopped) return;
       this.activeSlot = await writeProviderRegistrySnapshot(
         staged.files,
         staged.manifest,

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SearchField } from '../search-field';
@@ -102,6 +103,7 @@ describe('SearchField', () => {
     )[0]!;
     act(() => surface.props.onPress());
     expect(focus).toHaveBeenCalledTimes(1);
+    focus.mockRestore();
 
     act(() => {
       renderer!.update(
@@ -141,5 +143,51 @@ describe('SearchField', () => {
 
     act(() => clearButton.props.onPress());
     expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  test('defers Android autoFocus off native window attach and focuses on the next frame', () => {
+    const originalPlatformOS = Platform.OS;
+    let frameCallback: FrameRequestCallback | undefined;
+    const rafSpy = jest
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        frameCallback = callback;
+        return 1;
+      });
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      act(() => {
+        renderer = create(
+          <SearchField
+            accessibilityLabel="Search conversations"
+            autoFocus
+            clearAccessibilityLabel="Clear"
+            onChangeText={jest.fn()}
+            value=""
+          />,
+        );
+      });
+
+      const input = renderer!.root.findByProps({ mockComponent: 'hero-search-input' });
+      expect(input.props.autoFocus).toBe(false);
+
+      const focus = jest.spyOn(input.props.ref.current, 'focus');
+      expect(frameCallback).toBeUndefined();
+      act(() => {
+        input.props.onLayout({ nativeEvent: { layout: { height: 44, width: 320, x: 0, y: 0 } } });
+      });
+      expect(frameCallback).toBeDefined();
+      act(() => frameCallback?.(16));
+      expect(focus).toHaveBeenCalledTimes(1);
+      focus.mockRestore();
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 });

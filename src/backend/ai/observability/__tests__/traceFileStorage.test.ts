@@ -1,4 +1,5 @@
 import { Directory, File } from 'expo-file-system';
+import { readDirectoryAsync } from 'expo-file-system/legacy';
 
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
@@ -14,6 +15,8 @@ jest.mock('expo-crypto', () => {
 jest.mock('expo-file-system', () => {
   const directories = new Set<string>();
   const files = new Map<string, string>();
+  const readBytes = jest.fn();
+  const writeBytes = jest.fn();
   const join = (parts: (string | { uri: string })[]) =>
     parts.map((part) => (typeof part === 'string' ? part : part.uri).replace(/\/+$/, '')).join('/');
   class MockDirectory {
@@ -62,7 +65,10 @@ jest.mock('expo-file-system', () => {
     create() {
       files.set(this.uri, '');
     }
-    writeSync(content: string | Uint8Array) {
+    writeSync() {
+      throw new Error('Unexpected synchronous trace write');
+    }
+    async write(content: string | Uint8Array) {
       files.set(
         this.uri,
         typeof content === 'string' ? content : new TextDecoder().decode(content),
@@ -70,19 +76,28 @@ jest.mock('expo-file-system', () => {
     }
     open() {
       const uri = this.uri;
+      if (!files.has(uri)) throw new Error(`Missing trace file: ${uri}`);
       return {
         offset: 0,
         get size() {
           return new TextEncoder().encode(files.get(uri) ?? '').byteLength;
         },
-        readBytesSync(length: number) {
+        readBytesSync() {
+          throw new Error('Unexpected synchronous trace read');
+        },
+        async readBytes(length: number) {
+          readBytes(length);
           const bytes = new TextEncoder()
             .encode(files.get(uri) ?? '')
             .slice(this.offset, this.offset + length);
           this.offset += bytes.length;
           return bytes;
         },
-        writeBytesSync(bytes: Uint8Array) {
+        writeBytesSync() {
+          throw new Error('Unexpected synchronous trace append');
+        },
+        async writeBytes(bytes: Uint8Array) {
+          writeBytes(bytes);
           const previous = new TextEncoder().encode(files.get(uri) ?? '');
           const next = new Uint8Array(Math.max(previous.length, this.offset + bytes.length));
           next.set(previous);
@@ -111,7 +126,7 @@ jest.mock('expo-file-system', () => {
     Directory: MockDirectory,
     File: MockFile,
     Paths: { document: 'file:///documents', cache: 'file:///cache' },
-    testState: { directories, files },
+    testState: { directories, files, readBytes, writeBytes },
   };
 });
 
@@ -120,12 +135,12 @@ jest.mock('expo-file-system/legacy', () => {
     testState: { directories: Set<string>; files: Map<string, string> };
   }>('expo-file-system');
   return {
-    async readDirectoryAsync(uri: string) {
-      return [...testState.files.keys(), ...testState.directories]
+    readDirectoryAsync: jest.fn(async (uri: string) =>
+      [...testState.files.keys(), ...testState.directories]
         .filter((path) => path.startsWith(uri) && path !== uri)
         .map((path) => path.slice(uri.length).replace(/\/$/, ''))
-        .filter((name) => !name.includes('/'));
-    },
+        .filter((name) => !name.includes('/')),
+    ),
     async getInfoAsync(uri: string) {
       if (testState.directories.has(uri) || testState.directories.has(`${uri}/`))
         return { exists: true, isDirectory: true };
@@ -141,10 +156,16 @@ jest.mock('expo-file-system/legacy', () => {
 });
 
 const { testState } = jest.requireMock<{
-  testState: { directories: Set<string>; files: Map<string, string> };
+  testState: {
+    directories: Set<string>;
+    files: Map<string, string>;
+    readBytes: jest.Mock;
+    writeBytes: jest.Mock;
+  };
 }>('expo-file-system');
 const directory = 'file:///documents/Runtime/trace/v1/';
-const now = 2_000_000_000_000;
+const dayMs = 24 * 60 * 60 * 1000;
+let now = 2_000_000_000_000;
 const diagnostics = { droppedRecords: 0, writeFailures: 0 };
 const name = (timestamp: number, index = 1) =>
   `${timestamp}-00000000-0000-4000-8000-${index.toString().padStart(12, '0')}.jsonl`;
@@ -158,10 +179,13 @@ function addProfile(index: number): string {
 }
 
 beforeEach(() => {
+  jest.clearAllMocks();
+  now += dayMs * 2;
   setActiveProfile(LOCAL_PROFILE);
   testState.directories.clear();
   testState.files.clear();
 });
+afterEach(() => jest.restoreAllMocks());
 
 describe('traceFileStorage', () => {
   it('appends and prunes retained history without synchronous directory scans or file stats', async () => {
@@ -189,9 +213,26 @@ describe('traceFileStorage', () => {
   });
 
   it('keeps the committed JSONL batch after the native move mutates the source URI', async () => {
-    await traceFileStorage.writeBatch(['{"revision":1}', '{"revision":2}'], now);
+    const write = jest.spyOn(File.prototype, 'write');
+    const writeSync = jest.spyOn(File.prototype, 'writeSync');
+    await expect(
+      traceFileStorage.writeBatch(['{"revision":1}', '{"revision":2}'], now),
+    ).resolves.toEqual({ rotated: true });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(writeSync).not.toHaveBeenCalled();
     expect([...testState.files.values()]).toEqual(['{"revision":1}\n{"revision":2}\n']);
     expect([...testState.files.keys()][0]).toMatch(/\.jsonl$/);
+  });
+
+  it('reuses a verified active file without rescanning or rereading its tail', async () => {
+    await traceFileStorage.writeBatch(['first'], now);
+    await traceFileStorage.writeBatch(['second'], now + 1);
+    await traceFileStorage.writeBatch(['third'], now + 2);
+
+    expect(readDirectoryAsync).toHaveBeenCalledTimes(1);
+    expect(testState.readBytes).not.toHaveBeenCalled();
+    expect(testState.writeBytes).toHaveBeenCalledTimes(2);
+    expect([...testState.files.values()]).toEqual(['first\nsecond\nthird\n']);
   });
 
   it('retains more than 512 small flushes without creating one file per batch', async () => {
@@ -207,14 +248,20 @@ describe('traceFileStorage', () => {
   });
 
   it('rolls at the byte limit and UTC day boundary without changing the previous file', async () => {
-    testState.directories.add(directory);
-    const full = `${'x'.repeat(1024 * 1024 - 2)}\n`;
-    const previous = `${directory}${name(now)}`;
-    testState.files.set(previous, full);
-    await traceFileStorage.writeBatch(['{"revision":2}'], now + 1);
+    const initial = 'x'.repeat(1024 * 1024 - 20);
+    await traceFileStorage.writeBatch([initial], now);
+    const [previous] = testState.files.keys();
+    const line = '{"revision":2}';
+    await traceFileStorage.writeBatch([line], now + 1);
+    expect(readDirectoryAsync).toHaveBeenCalledTimes(1);
+    await expect(traceFileStorage.writeBatch([line], now + 2)).resolves.toEqual({ rotated: true });
+    expect(readDirectoryAsync).toHaveBeenCalledTimes(2);
     expect(testState.files.size).toBe(2);
-    expect(testState.files.get(previous)).toBe(full);
-    await traceFileStorage.writeBatch(['{"revision":3}'], now + 86400000);
+    expect(testState.files.get(previous!)).toBe(`${initial}\n${line}\n`);
+    await expect(traceFileStorage.writeBatch(['{"revision":3}'], now + dayMs)).resolves.toEqual({
+      rotated: true,
+    });
+    expect(readDirectoryAsync).toHaveBeenCalledTimes(3);
     expect(testState.files.size).toBe(3);
   });
 
@@ -224,6 +271,28 @@ describe('traceFileStorage', () => {
     testState.files.set(path, '{"revision":1}\n{"interrupted":');
     await traceFileStorage.writeBatch(['{"revision":2}'], now + 1);
     expect(testState.files.get(path)).toBe('{"revision":1}\n{"interrupted":\n{"revision":2}\n');
+    await traceFileStorage.writeBatch(['{"revision":3}'], now + 2);
+    expect(testState.readBytes.mock.calls).toEqual([[1]]);
+  });
+
+  it('rescans and verifies the tail after an append fails', async () => {
+    await traceFileStorage.writeBatch(['first'], now);
+    testState.writeBytes.mockImplementationOnce(() => {
+      throw new Error('append failed');
+    });
+    await expect(traceFileStorage.writeBatch(['failed'], now + 1)).rejects.toThrow('append failed');
+    await traceFileStorage.writeBatch(['third'], now + 2);
+    expect(readDirectoryAsync).toHaveBeenCalledTimes(2);
+    expect(testState.readBytes.mock.calls).toEqual([[1]]);
+    expect([...testState.files.values()]).toEqual(['first\nthird\n']);
+  });
+
+  it('invalidates cached metadata when pruning removes the active file', async () => {
+    await traceFileStorage.writeBatch(['old'], now);
+    await traceFileStorage.prune(now + TRACE_RETENTION.maxAgeMs + 1);
+    expect(testState.files.size).toBe(0);
+    await expect(traceFileStorage.writeBatch(['new'], now + 1)).resolves.toEqual({ rotated: true });
+    expect([...testState.files.values()]).toEqual(['new\n']);
   });
 
   it('prunes owned temporary and expired batches across inactive profiles and limits total files', async () => {
@@ -299,6 +368,7 @@ describe('traceFileStorage', () => {
 
   it('returns independent copies plus a manifest that remain stable after source retention', async () => {
     await traceFileStorage.writeBatch(['{"revision":1}'], now);
+    const write = jest.spyOn(File.prototype, 'write');
     const snapshot = await traceFileStorage.snapshot(now, diagnostics);
     const batch = snapshot.files.find((file) => file.name.endsWith('.jsonl'))!;
     const manifest = snapshot.files.find((file) => file.name === 'manifest.json')!;
@@ -308,6 +378,7 @@ describe('traceFileStorage', () => {
       diagnostics,
       files: [{ name: batch.name, size: batch.size }],
     });
+    expect(write).toHaveBeenCalledTimes(1);
     await traceFileStorage.writeBatch(['{"revision":2}'], now + 1);
     expect(testState.files.get(batch.uri)).toBe('{"revision":1}\n');
     await traceFileStorage.prune(now + TRACE_RETENTION.maxAgeMs + 1);

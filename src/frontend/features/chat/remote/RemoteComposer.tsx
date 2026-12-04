@@ -26,9 +26,11 @@ import {
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
   useComposerEvents,
+  useComposerHasSendableContent,
   useComposerPresentationActions,
-  useComposerState,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
@@ -71,7 +73,8 @@ export function RemoteComposer({
   const { t } = useTranslation();
   const { toast } = useToast();
   const existing = draftId === undefined;
-  const { draft: text, attachments } = useComposerState();
+  const attachments = useComposerAttachments();
+  const hasContent = useComposerHasSendableContent();
   const files = useBackendModule('file');
   const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
@@ -189,7 +192,6 @@ export function RemoteComposer({
   const canStop = cancellations.some(
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
-  useRemoteDraftPersistence(draftKey, text);
   const stop = async (index: number) => {
     setChoosingExecution(false);
     const result = await cancellations[index]?.cancel?.execute(undefined);
@@ -198,6 +200,7 @@ export function RemoteComposer({
   };
   return (
     <>
+      <RemoteDraftPersistence draftKey={draftKey} />
       <UndeliveredMessageRow
         message={undelivered}
         onEdit={async (input) => {
@@ -233,7 +236,7 @@ export function RemoteComposer({
           action?.availability.state === 'enabled' &&
           !upload &&
           uploadsReady &&
-          Boolean(text.trim() || attachments.length) &&
+          hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
@@ -428,4 +431,14 @@ export function RemoteComposer({
       ) : null}
     </>
   );
+}
+
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function RemoteDraftPersistence({ draftKey }: { draftKey: string }) {
+  const text = useComposerDraftSelector(selectDraft);
+  useRemoteDraftPersistence(draftKey, text);
+  return null;
 }
