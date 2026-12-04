@@ -4,7 +4,6 @@ import { reloadAppAsync } from 'expo';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
@@ -13,6 +12,7 @@ import { createPrivateAccountApi } from '@/backend/services/enterprise/account/p
 import { createEnterpriseApi } from '@/backend/services/enterprise/enterpriseApi';
 import { createFetchBridge } from '@/backend/services/http';
 import { nativeCallbackUrl } from '@/backend/utils/oauth';
+import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -185,7 +185,7 @@ function createAccount(): AccountRuntime {
       delete: (id) => SecureStore.deleteItemAsync(`profile.${id}.private-account`, STORAGE_OPTIONS),
     },
     openBrowser: async (url, callbackUrl) => {
-      const result = await WebBrowser.openAuthSessionAsync(url, callbackUrl);
+      const result = await openAuthBrowserSession(url, callbackUrl);
       return result.type === 'success' ? result.url : null;
     },
     reload: () => reloadAppAsync('Switch data profile'),
