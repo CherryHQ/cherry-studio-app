@@ -223,6 +223,79 @@ function fixture() {
   return { storage, requests, providerSessions, ports, database, create, dependencies };
 }
 
+function durableHostFixture(
+  state: ReturnType<typeof fixture>,
+  runtimeTools: MobileAgentHostPorts['runtimeTools'],
+) {
+  const harness = createSqliteStoreHarness();
+  harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
+  const agentId = harness.seedAgent(uuid());
+  const sessionId = uuid();
+  const ports: MobileAgentHostPorts = {
+    agents: {
+      getAgent: async (id) =>
+        id === agentId
+          ? {
+              id,
+              name: 'Agent',
+              instructions: '',
+              mode: 'standard',
+              model: reference,
+              options: {},
+              toolApprovalMode: 'default',
+            }
+          : null,
+    },
+    appLanguage: () => 'zh-CN',
+    documentParserMode: () => 'builtin',
+    files: {
+      resolveAvailable: async () => new Map(),
+      readAsBytes: async () => undefined,
+      readDocumentText: async () => undefined,
+      readImageText: async () => undefined,
+      readAsDataUrl: async () => undefined,
+    },
+    inferenceModel: async (model) => ({
+      ...model,
+      apiModelId: model.modelId,
+      name: 'Model',
+      uniqueModelId: createUniqueModelId(model.providerId, model.modelId),
+    }),
+    runtimeTools,
+    tools: { getTools: async () => [] },
+    usage: { record: jest.fn(), drain: async () => {} },
+    naming: () => ({
+      drain: async () => {},
+      maybeRenameFromFirstUserMessage: async () => null,
+      maybeRenameFromConversationSummary: async () => null,
+    }),
+    durableStorage: {
+      open: async () => state.database,
+      size: () => 0,
+      discard: () => {},
+      notifyTranscript: () => {},
+    },
+    recordDurableUsage: async () => {},
+  };
+  const background = {
+    prepareSession: () => () => {},
+    clearSession() {},
+    updateSessionTitle() {},
+    startTurn: jest.fn((_input: BackgroundReplyTurnInput) => ({
+      setInteraction: jest.fn(),
+      updateContent: jest.fn(),
+      awaitApproval: jest.fn(),
+      finish: jest.fn(),
+      retire: jest.fn(),
+      update: jest.fn(),
+    })),
+  };
+
+  const runtime = state.create();
+  const host = new DurableAgentHost(harness.store, ports, background, runtime);
+  return { host, runtime, harness, sessionId, agentId };
+}
+
 async function submitAndWait(
   runtime: PiDurableAgentRuntime,
   submission: RuntimeDurableSubmission,
@@ -3068,7 +3141,6 @@ describe('Persistent Agent facade', () => {
   });
 
   test('queues and steers follow-up input behind an active turn when tools declare effect', async () => {
-    const harness = createSqliteStoreHarness();
     const state = fixture();
     const firstStream = new AssistantMessageEventStream();
     const finishFirstStream = () => {
@@ -3131,71 +3203,9 @@ describe('Persistent Agent facade', () => {
       execute: async () => ({ value: null, artifacts: [] }),
     };
 
-    harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
-    const agentId = harness.seedAgent(uuid());
-    const sessionId = uuid();
-    const ports: MobileAgentHostPorts = {
-      agents: {
-        getAgent: async (id) =>
-          id === agentId
-            ? {
-                id,
-                name: 'Agent',
-                instructions: '',
-                mode: 'standard',
-                model: reference,
-                options: {},
-                toolApprovalMode: 'default',
-              }
-            : null,
-      },
-      appLanguage: () => 'zh-CN',
-      documentParserMode: () => 'builtin',
-      files: {
-        resolveAvailable: async () => new Map(),
-        readAsBytes: async () => undefined,
-        readDocumentText: async () => undefined,
-        readImageText: async () => undefined,
-        readAsDataUrl: async () => undefined,
-      },
-      inferenceModel: async (model) => ({
-        ...model,
-        apiModelId: model.modelId,
-        name: 'Model',
-        uniqueModelId: createUniqueModelId(model.providerId, model.modelId),
-      }),
-      runtimeTools: { resolve: async () => ({ tools: [readTool, writeTool], pluginGuides: [] }) },
-      tools: { getTools: async () => [] },
-      usage: { record: jest.fn(), drain: async () => {} },
-      naming: () => ({
-        drain: async () => {},
-        maybeRenameFromFirstUserMessage: async () => null,
-        maybeRenameFromConversationSummary: async () => null,
-      }),
-      durableStorage: {
-        open: async () => state.database,
-        size: () => 0,
-        discard: () => {},
-        notifyTranscript: () => {},
-      },
-      recordDurableUsage: async () => {},
-    };
-    const background = {
-      prepareSession: () => () => {},
-      clearSession() {},
-      updateSessionTitle() {},
-      startTurn: jest.fn((_input: BackgroundReplyTurnInput) => ({
-        setInteraction: jest.fn(),
-        updateContent: jest.fn(),
-        awaitApproval: jest.fn(),
-        finish: jest.fn(),
-        retire: jest.fn(),
-        update: jest.fn(),
-      })),
-    };
-
-    const runtime = state.create();
-    const host = new DurableAgentHost(harness.store, ports, background, runtime);
+    const { host, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [readTool, writeTool], pluginGuides: [] }),
+    });
     let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
     try {
       await host.initialize();
@@ -3230,6 +3240,148 @@ describe('Persistent Agent facade', () => {
       );
     } finally {
       finishFirstStream();
+      await observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('queues two follow-ups behind a streaming workflow load before the observer catches up', async () => {
+    const state = fixture();
+    const guide = {
+      pluginId: 'github',
+      serverId: 'github',
+      revision: 1,
+      content: 'Read the issue before making changes.',
+    };
+    const workflowId = 'plugin:github';
+    const releaseFirst = deferred<void>();
+    const firstContinuing = deferred<void>();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, context) => {
+        state.requests.push(context);
+        const call = state.requests.length;
+        const reason = call === 1 ? 'toolUse' : 'stop';
+        const stream = new AssistantMessageEventStream();
+        const finish = () => {
+          stream.push({
+            type: 'done',
+            reason,
+            message: {
+              ...emptyAssistantMessage(wire),
+              stopReason: reason,
+              content:
+                call === 1
+                  ? [
+                      {
+                        type: 'toolCall',
+                        id: 'load',
+                        name: 'load_workflow',
+                        arguments: { workflow_id: workflowId },
+                      },
+                    ]
+                  : [{ type: 'text', text: `Answer ${call - 1}` }],
+            },
+          });
+          stream.end();
+        };
+        if (call === 2) {
+          firstContinuing.resolve();
+          void releaseFirst.promise.then(finish);
+        } else finish();
+        return stream;
+      },
+    });
+
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [guide] }),
+    });
+    const messages = ['Load the workflow', 'First follow-up', 'Second follow-up'].map((text) => ({
+      sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text' as const, text }],
+    }));
+    const [first, second, third] = messages;
+    const receiptSaved = deferred<void>();
+    const save = harness.store.saveCompletedMessageParts.bind(harness.store);
+    jest.spyOn(harness.store, 'saveCompletedMessageParts').mockImplementation(async (input) => {
+      await save(input);
+      if (
+        input.messageId === first.assistantMessageId &&
+        input.entries.some(
+          ({ part }) =>
+            part.type === 'dynamic-tool' &&
+            part.toolName === 'load_workflow' &&
+            part.state === 'output-available',
+        )
+      )
+        receiptSaved.resolve();
+    });
+    const bothObserved = deferred<() => void>();
+    const observe = runtime.observe.bind(runtime);
+    let delayQueueEvents = true;
+    jest.spyOn(runtime, 'observe').mockImplementation((lane, listener) =>
+      observe(lane, (event) => {
+        if (delayQueueEvents && event.type === 'queue.updated') {
+          if (event.queue.length === 2) bothObserved.resolve(() => listener(event));
+          return;
+        }
+        listener(event);
+      }),
+    );
+
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      await host.startSession({ ...first, agentId });
+      await Promise.all([firstContinuing.promise, receiptSaved.promise]);
+      await expect(
+        harness.store.getMessage(sessionId, first.assistantMessageId),
+      ).resolves.toMatchObject({
+        status: 'pending',
+        parts: [
+          {
+            type: 'dynamic-tool',
+            state: 'output-available',
+            output: { value: { status: 'ok', workflow_id: workflowId } },
+          },
+        ],
+      });
+      const completed = deferred<void>();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized' && event.message.id === third.assistantMessageId)
+          completed.resolve();
+      });
+
+      await host.submitMessage(second);
+      await host.submitMessage(third);
+      expect(host.pendingTurns(sessionId).map((turn) => turn.assistantMessageId)).toEqual([
+        second.assistantMessageId,
+        third.assistantMessageId,
+      ]);
+      expect(state.requests).toHaveLength(2);
+      const catchUp = await bothObserved.promise;
+      delayQueueEvents = false;
+      catchUp();
+      releaseFirst.resolve();
+      await completed.promise;
+
+      const transcript = await harness.store.listMessages(sessionId);
+      expect(transcript.map(({ id, status }) => [id, status])).toEqual(
+        messages.flatMap(({ userMessageId, assistantMessageId }) => [
+          [userMessageId, 'success'],
+          [assistantMessageId, 'success'],
+        ]),
+      );
+      await expect(harness.store.loadWorkflowLoads(sessionId)).resolves.toEqual([workflowId]);
+      expect(state.requests).toHaveLength(4);
+      for (const request of state.requests.slice(2))
+        expect(getCurrentSystemPrompt(request.messages)).toContain(guide.content);
+    } finally {
+      releaseFirst.resolve();
       await observation?.unsubscribe();
       await host.close();
       harness.cleanup();

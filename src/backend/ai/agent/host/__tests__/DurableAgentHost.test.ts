@@ -12,6 +12,7 @@ import {
   type AgentMessagePart,
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -369,6 +370,28 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
 /** Lets settlement and background presentation finish their store round trips. */
 async function settle() {
   for (let round = 0; round < 20; round++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+function queueWithoutObserver(state: ReturnType<typeof fixture>) {
+  return jest.spyOn(state.conversations, 'submit').mockImplementation(async (lane, input) => {
+    const turn: RuntimeDurableTurn = {
+      identity: { ...lane, turnId: input.turnId, requestId: input.requestId },
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+      inputBoundary: null,
+      answerBoundary: null,
+      metadata: input.metadata,
+      status: 'queued',
+      parts: [],
+      usage: null,
+      error: null,
+      hasAssistant: true,
+      createdAt: input.createdAt,
+      updatedAt: input.createdAt,
+    };
+    state.copies.get(laneKey(lane))!.turns.push(turn);
+    return turn;
+  });
 }
 
 describe.each([true, false])('screen-awake generation demand (port provided: %s)', (provided) => {
@@ -1832,6 +1855,249 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
+  test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
+    const skill = {
+      id: uuidv4(),
+      name: 'outline',
+      description: 'Outline a document.',
+      invocation: { modelInvocable: true, userInvocable: true },
+      contentHash: 'directory-sha256:abc',
+      folderName: 'outline',
+      files: ['SKILL.md', 'reference.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const scope: SkillTurnScope = {
+      entries: [skill],
+      readInstructions: async () => 'Use a concise outline.',
+      readFile: async () => new TextEncoder().encode('Heading template'),
+    };
+    const f = fixture({ skills: { resolve: async () => scope } });
+    const ensure = jest.spyOn(f.conversations, 'ensureConversation');
+    await f.host.initialize();
+    try {
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Load the outline skill.' }],
+      });
+      const [running] = f.copies.get(f.sessionId)!.turns;
+      jest
+        .spyOn(f.conversations, 'configuration')
+        .mockResolvedValue(ensure.mock.lastCall![0].configuration);
+      const signal = new AbortController().signal;
+      const toolRef = { source: 'builtin', capabilityId: 'load_skill' } as const;
+      const loadSkill = await f.execution()!.resolveTool(running.identity, toolRef, signal);
+      const input = { skill_id: skill.id };
+      const output = await loadSkill.execute({
+        input,
+        signal,
+        toolCallId: 'load',
+        turnId: running.identity.turnId,
+      });
+      const withSkill: RuntimeDurableTurn = {
+        ...running,
+        parts: [
+          {
+            id: 'load',
+            type: 'tool',
+            toolCallId: 'load',
+            toolRef,
+            providerName: 'load_skill',
+            displayName: 'Read Skill',
+            state: 'output-available',
+            input,
+            output,
+          },
+        ],
+      };
+      f.emit(withSkill);
+      await settle();
+      await expect(
+        f.store.getMessage(f.sessionId, running.assistantMessageId),
+      ).resolves.toMatchObject({
+        status: 'pending',
+        parts: [{ type: 'dynamic-tool', toolRef, state: 'output-available' }],
+      });
+
+      queueWithoutObserver(f);
+      const followUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Read the skill reference.' }],
+      });
+      const secondFollowUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Read the skill reference again.' }],
+      });
+      const queued = f.copies.get(f.sessionId)!.turns[1];
+      const secondQueued = f.copies.get(f.sessionId)!.turns[2];
+      expect(queued).toMatchObject({ status: 'queued', identity: { turnId: followUp.turnId } });
+      expect(secondQueued).toMatchObject({
+        status: 'queued',
+        identity: { turnId: secondFollowUp.turnId },
+      });
+      f.listeners.get(f.sessionId)!({ type: 'queue.updated', queue: [queued, secondQueued] });
+
+      f.emit({ ...withSkill, status: 'completed', answerBoundary: 'pi:2' });
+      f.emit({ ...queued, status: 'running', inputBoundary: 'pi:3' });
+      await settle();
+      await expect(f.store.loadSkillActivations(f.sessionId)).resolves.toEqual([
+        {
+          messageId: running.assistantMessageId,
+          activation: expect.objectContaining({ skillId: skill.id }),
+        },
+      ]);
+      const readFile = await f
+        .execution()!
+        .resolveTool(
+          queued.identity,
+          { source: 'builtin', capabilityId: 'read_skill_file' },
+          signal,
+        );
+      await expect(
+        readFile.execute({
+          input: { skill_id: skill.id, path: 'reference.md' },
+          signal,
+          toolCallId: 'read',
+          turnId: followUp.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'ok', text: 'Heading template' } });
+
+      f.emit({ ...queued, status: 'completed', inputBoundary: 'pi:3', answerBoundary: 'pi:4' });
+      f.emit({ ...secondQueued, status: 'running', inputBoundary: 'pi:5' });
+      await settle();
+      const readFileSecond = await f
+        .execution()!
+        .resolveTool(
+          secondQueued.identity,
+          { source: 'builtin', capabilityId: 'read_skill_file' },
+          signal,
+        );
+      await expect(
+        readFileSecond.execute({
+          input: { skill_id: skill.id, path: 'reference.md' },
+          signal,
+          toolCallId: 'read-second',
+          turnId: secondFollowUp.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'ok', text: 'Heading template' } });
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('registers consecutive queued submissions before the observer publishes them', async () => {
+    const { traces, records } = createTraceRecorder();
+    const f = fixture({ traces });
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    const submit = queueWithoutObserver(f);
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const assistantIds: string[] = [];
+      for (const text of ['First follow-up', 'Second follow-up']) {
+        const assistantMessageId = uuid();
+        await f.host.submitMessage({
+          sessionId: f.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId,
+          parts: [{ type: 'text', text }],
+        });
+        assistantIds.push(assistantMessageId);
+        expect(f.host.pendingTurns(f.sessionId).map((turn) => turn.assistantMessageId)).toEqual(
+          assistantIds,
+        );
+      }
+      const queue = f.copies.get(f.sessionId)!.turns.filter((turn) => turn.status === 'queued');
+      expect(submit.mock.calls.map(([lane]) => lane)).toEqual([
+        runtimeLane(f.sessionId),
+        runtimeLane(f.sessionId),
+      ]);
+      expect(queue.map((turn) => turn.metadata.parentMessageId)).toEqual([
+        running.assistantMessageId,
+        assistantIds[0],
+      ]);
+      f.listeners.get(f.sessionId)!({
+        type: 'queue.updated',
+        queue: queue.map((turn) => ({ ...turn, metadata: { ...turn.metadata } })),
+      });
+      expect(
+        events
+          .filter((event) => event.type === 'queue.updated')
+          .map((event) => event.inputs.map((input) => input.assistantMessageId)),
+      ).toEqual([[assistantIds[0]], assistantIds]);
+      expect(
+        records.filter((record) => record.name === 'ai.queue' && record.status === 'ok'),
+      ).toHaveLength(2);
+    } finally {
+      await observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('does not register a queued response when the turn already completed during submission', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    const submit = queueWithoutObserver(f);
+    const queue = submit.getMockImplementation()!;
+    submit.mockImplementationOnce(async (lane, input) => {
+      const queued = await queue(lane, input);
+      f.emit({ ...running, status: 'completed' });
+      f.emit({ ...queued, status: 'running', inputBoundary: 'pi:3' });
+      f.emit({
+        ...queued,
+        status: 'completed',
+        inputBoundary: 'pi:3',
+        answerBoundary: 'pi:4',
+        parts: [{ id: 'quick', type: 'text', text: 'Quick answer', state: 'done' }],
+      });
+      return queued;
+    });
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const assistantMessageId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text', text: 'Quick follow-up' }],
+      });
+      expect(f.host.pendingTurns(f.sessionId)).toEqual([]);
+      expect(events.filter((event) => event.type === 'queue.updated')).toEqual([]);
+      await settle();
+      await expect(f.store.getMessage(f.sessionId, assistantMessageId)).resolves.toMatchObject({
+        status: 'success',
+      });
+    } finally {
+      await observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
   test('refuses queueing with a changed tool return contract during an active turn', async () => {
     const tool: RuntimeTool = {
       ref: { source: 'builtin', capabilityId: 'create_document' },
@@ -1857,6 +2123,7 @@ describe('durable tool diagnostics', () => {
       tools: [{ ...tool, outputSchema: undefined }],
     });
     await f.host.initialize();
+    const warn = jest.spyOn(loggerService, 'warn').mockImplementation(() => {});
     try {
       await expect(
         f.host.submitMessage({
@@ -1867,7 +2134,14 @@ describe('durable tool diagnostics', () => {
         }),
       ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
       expect(f.conversations.submit).not.toHaveBeenCalled();
+      expect(warn.mock.calls).toEqual([
+        [
+          'Refused busy-turn submission due to configuration change',
+          { sessionId: f.sessionId, slot: 0, field: 'tools:create_document:outputSchema' },
+        ],
+      ]);
     } finally {
+      warn.mockRestore();
       await f.host.close();
     }
   });
