@@ -23,6 +23,7 @@ describe('chat input reasoning', () => {
       'high',
       'xhigh',
       'max',
+      'ultra',
       'auto',
     ]);
   });
@@ -106,11 +107,14 @@ function createModel(patch: Partial<Model> = {}): Model {
   };
 }
 
-test('does not admit an unsupported effort from newer registry or saved data', () => {
+test('exposes ultra in cycle order and accepts it as a saved selection', () => {
   expect(
     getChatInputReasoningEffortsForModel(
-      createModel({ reasoning: { selectableEfforts: ['high', 'ultra'] } }),
+      createModel({ reasoning: { selectableEfforts: ['auto', 'ultra', 'max', 'high'] } }),
     ),
-  ).toEqual(['default', 'high']);
-  expect(ReasoningEffortOptionSchema.safeParse('ultra').success).toBe(false);
+  ).toEqual(['default', 'high', 'max', 'ultra', 'auto']);
+  expect(getChatInputReasoningEffortOption('ultra')?.labelKey).toBe('chat.reasoning.ultra');
+  expect(getChatInputReasoningEffortSnapshot('ultra', true)).toBe('ultra');
+  expect(ReasoningEffortOptionSchema.parse('ultra')).toBe('ultra');
+  expect(ReasoningEffortOptionSchema.safeParse('future-effort').success).toBe(false);
 });
