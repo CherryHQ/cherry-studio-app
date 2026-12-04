@@ -3075,6 +3075,7 @@
   "uuRemote.install.title": "UU Remote をインストール",
   "uuRemote.open": "リモートデスクトップ",
   "voice.dictation.cancel": "音声入力をキャンセル",
+  "voice.dictation.interruptedKeptDraft": "音声入力が中断されました。認識されたテキストは下書きに残っています。",
   "voice.dictation.listening": "聞き取り中",
   "voice.dictation.start": "音声入力",
   "voice.dictation.stop": "音声入力を終了",

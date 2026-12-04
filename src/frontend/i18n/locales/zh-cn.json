@@ -3075,6 +3075,7 @@
   "uuRemote.install.title": "安装 UU 远程",
   "uuRemote.open": "远程桌面",
   "voice.dictation.cancel": "取消语音输入",
+  "voice.dictation.interruptedKeptDraft": "语音输入已中断，已识别内容已保留在输入框中。",
   "voice.dictation.listening": "正在聆听",
   "voice.dictation.start": "语音输入",
   "voice.dictation.stop": "结束语音输入",

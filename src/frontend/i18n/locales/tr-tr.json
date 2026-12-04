@@ -3100,6 +3100,7 @@
   "uuRemote.install.title": "UU Remote yükle",
   "uuRemote.open": "Uzak masaüstü",
   "voice.dictation.cancel": "Sesli girişi iptal et",
+  "voice.dictation.interruptedKeptDraft": "Sesli giriş durdu. Tanınan metin taslakta korundu.",
   "voice.dictation.listening": "Dinleniyor",
   "voice.dictation.start": "Sesle yazma",
   "voice.dictation.stop": "Sesle yazmayı bitir",

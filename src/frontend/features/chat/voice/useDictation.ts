@@ -18,11 +18,14 @@ type ActiveDictation = {
   session?: DictationSession;
   /** User edits and sending hand the draft back even when its text matches an earlier result. */
   ownsDraft: boolean;
+  /** Only explicit user cancellation reverts appended dictation text back to the pre-dictation draft. */
+  revertDraftOnAbort: boolean;
 };
 
 /**
  * Dictates into the composer draft: recognized text follows what was already typed and is
- * updated live. Cancelling or failing restores the draft as it was; nothing is sent automatically.
+ * updated live. Explicit cancellation restores the draft as it was; unexpected interruptions keep
+ * already-transcribed text in the draft so speech is not lost; nothing is sent automatically.
  *
  * Dictation owns only the text it appended. Typing or sending meanwhile hands the draft back to
  * the user and cancels the session, so nothing more is captured or written.
@@ -58,10 +61,7 @@ export function useDictation() {
   const report = useCallback(
     (error: unknown) => {
       if (error instanceof VoiceError && error.code === 'service-not-configured') {
-        router.push({
-          pathname: '/settings/provider/[providerId]',
-          params: { providerId: 'deepseek', providerName: 'DeepSeek' },
-        });
+        router.push('/settings/voice');
         return;
       }
       if (error instanceof VoiceError && error.code === 'recognition-not-configured') {
@@ -89,7 +89,7 @@ export function useDictation() {
     if (active.current) return;
     const controller = new AbortController();
     const base = getState().draft;
-    const owner: ActiveDictation = { controller, ownsDraft: true };
+    const owner: ActiveDictation = { controller, ownsDraft: true, revertDraftOnAbort: false };
     active.current = owner;
     let written = base;
     const write = (next: string) => {
@@ -118,9 +118,15 @@ export function useDictation() {
       controller.signal.throwIfAborted();
       write(appendUtterance(base, text));
     } catch (error) {
-      // Any end other than stopping, including backgrounding, returns the draft to where it was.
-      write(base);
-      if (!controller.signal.aborted) report(error);
+      if (owner.revertDraftOnAbort) {
+        write(base);
+      } else if (!controller.signal.aborted) {
+        if (written !== base) {
+          toast.show({ label: t('voice.dictation.interruptedKeptDraft') });
+        } else {
+          report(error);
+        }
+      }
     } finally {
       if (active.current === owner) {
         active.current = null;
@@ -128,7 +134,7 @@ export function useDictation() {
         setLevel(0);
       }
     }
-  }, [getState, report, setDraft, voice]);
+  }, [getState, report, setDraft, t, toast, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;
@@ -137,7 +143,12 @@ export function useDictation() {
     session.stop();
   }, []);
 
-  const cancel = useCallback(() => active.current?.controller.abort(), []);
+  const cancel = useCallback(() => {
+    const owner = active.current;
+    if (!owner) return;
+    owner.revertDraftOnAbort = true;
+    owner.controller.abort();
+  }, []);
 
   return useMemo(
     () => ({ state, level, start, stop, cancel }),

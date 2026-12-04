@@ -3125,6 +3125,7 @@
   "uuRemote.install.title": "Instalează UU Remote",
   "uuRemote.open": "Desktop la distanță",
   "voice.dictation.cancel": "Anulați introducerea vocală",
+  "voice.dictation.interruptedKeptDraft": "Introducerea vocală s-a oprit. Transcrierea a fost păstrată în ciornă.",
   "voice.dictation.listening": "Se ascultă",
   "voice.dictation.start": "Introducere vocală",
   "voice.dictation.stop": "Încheie introducerea vocală",
