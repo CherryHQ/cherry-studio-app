@@ -18,9 +18,33 @@ type HistoryRow = {
   searchable_text: string;
   siblings_group_id: number;
 };
-const version = (row: HistoryRow) =>
-  sha256HexOfText(JSON.stringify([row.id, row.parent_id, row.data, row.status, row.updated_at]));
-function body(row: HistoryRow): string {
+const version = (row: HistoryRow, text: string) =>
+  sha256HexOfText(
+    JSON.stringify([row.id, row.parent_id, row.data, text, row.status, row.updated_at]),
+  );
+function body(
+  sqlite: Pick<ReturnType<DbService['getSqlite']>, 'getAllSync'>,
+  row: HistoryRow,
+): string {
+  const partRows = sqlite.getAllSync<{ payload: string }>(
+    "SELECT payload FROM agent_session_message_part WHERE message_id = ? AND type = 'text' ORDER BY seq",
+    row.id,
+  );
+  if (partRows.length > 0) {
+    return partRows
+      .flatMap(({ payload }) => {
+        const part: unknown = JSON.parse(payload);
+        return part &&
+          typeof part === 'object' &&
+          'type' in part &&
+          part.type === 'text' &&
+          'text' in part &&
+          typeof part.text === 'string'
+          ? [part.text]
+          : [];
+      })
+      .join('\n');
+  }
   const data: unknown = JSON.parse(row.data);
   if (!data || typeof data !== 'object' || !('parts' in data) || !Array.isArray(data.parts))
     return '';
@@ -70,10 +94,12 @@ export class MemoryHistory {
       return;
     const rows: HistoryRow[] = [reply, question];
     let parent = question.parent_id;
-    let bytes = new TextEncoder().encode(body(reply) + body(question)).length;
+    const replyText = body(sqlite, reply);
+    const questionText = body(sqlite, question);
+    let bytes = new TextEncoder().encode(replyText + questionText).length;
     if (
       bytes > 32_000 ||
-      [reply, question].some((row) => new TextEncoder().encode(body(row)).length > 8_000)
+      [replyText, questionText].some((text) => new TextEncoder().encode(text).length > 8_000)
     )
       return;
     const seen = new Set(rows.map((row) => row.id));
@@ -92,7 +118,7 @@ export class MemoryHistory {
         !['user', 'assistant'].includes(row.role)
       )
         break;
-      const size = new TextEncoder().encode(body(row)).length;
+      const size = new TextEncoder().encode(body(sqlite, row)).length;
       if (size > 8_000 || bytes + size > 32_000) break;
       rows.push(row);
       seen.add(row.id);
@@ -101,13 +127,16 @@ export class MemoryHistory {
     }
     rows.reverse();
     while (rows[0]?.role !== 'user') rows.shift();
-    const messages: MemorySourceMessage[] = rows.map((row) => ({
-      id: row.id,
-      role: row.role as 'user' | 'assistant',
-      text: body(row),
-      createdAt: row.created_at,
-      version: version(row),
-    }));
+    const messages: MemorySourceMessage[] = rows.map((row) => {
+      const text = body(sqlite, row);
+      return {
+        id: row.id,
+        role: row.role as 'user' | 'assistant',
+        text,
+        createdAt: row.created_at,
+        version: version(row, text),
+      };
+    });
     return {
       messages,
       hash: sha256HexOfText(JSON.stringify(messages)),
@@ -193,14 +222,26 @@ export class MemoryHistory {
       }
     }
     for (const row of hits) excerpts.set(row.id, row);
-    const format = (row: HistoryRow) => ({
-      messageId: row.id,
-      conversationId: row.session_id,
-      role: row.role,
-      createdAt: row.created_at,
-      text: body(row).slice(0, 2000),
-      truncated: body(row).length > 2000,
-    });
+    const texts = new Map<string, string>();
+    const textFor = (row: HistoryRow) => {
+      let text = texts.get(row.id);
+      if (text === undefined) {
+        text = body(sqlite, row);
+        texts.set(row.id, text);
+      }
+      return text;
+    };
+    const format = (row: HistoryRow) => {
+      const text = textFor(row);
+      return {
+        messageId: row.id,
+        conversationId: row.session_id,
+        role: row.role,
+        createdAt: row.created_at,
+        text: text.slice(0, 2000),
+        truncated: text.length > 2000,
+      };
+    };
     for (const row of excerpts.values()) {
       const current = sqlite.getFirstSync<HistoryRow>(
         'SELECT * FROM agent_session_message WHERE id = ?',
@@ -208,7 +249,7 @@ export class MemoryHistory {
       );
       if (
         !current ||
-        version(current) !== version(row) ||
+        version(current, body(sqlite, current)) !== version(row, textFor(row)) ||
         !this.onBranch(row.session_id, row.id) ||
         !(await allowConversation(row.session_id))
       )

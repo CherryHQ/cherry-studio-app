@@ -1,4 +1,4 @@
-import { Composer } from '@cherrystudio/ui/components';
+import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, ComposerSessionProvider } from '@/frontend/components/Composer';
 import {
   PaintingInputProvider,
@@ -13,7 +14,11 @@ import {
   PaintingWorkspaceInput,
 } from '@/frontend/components/PaintingInput';
 import { paintingGenerationInput } from '@/frontend/components/PaintingInput/paintingGenerationInput';
-import { SelectionProvider, useSelectionState } from '@/frontend/components/Selection';
+import {
+  SelectionProvider,
+  useSelectionActions,
+  useSelectionState,
+} from '@/frontend/components/Selection';
 import { useStartPaintingGeneration } from '@/frontend/data/paintings/usePaintings';
 
 import { PaintingBoardList } from './components/PaintingBoardList';
@@ -42,7 +47,11 @@ function DrawingsScreenBody() {
   const { left, right } = useSafeAreaInsets();
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
+  const { exitEditing } = useSelectionActions();
   const { isEditing } = useSelectionState();
+  const expansion = useComposerExpansion();
+  const isExpanded = Boolean(expansion?.state.isPresented);
+  useHideFloatingDock(isExpanded);
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
@@ -53,7 +62,7 @@ function DrawingsScreenBody() {
 
   return (
     <>
-      <RouteHeader title={t('navigation.paintings')} />
+      <RouteHeader onBack={isEditing ? exitEditing : undefined} title={t('navigation.paintings')} />
       {/* Margins, not padding: the dock is absolutely placed and would otherwise reach under a
           side safe area, such as the status bar down an iPhone Duo's trailing edge. */}
       <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>
@@ -66,13 +75,15 @@ function DrawingsScreenBody() {
           style={{ opacity: isEditing ? 0 : 1 }}
         >
           <ComposerDock layoutMode="expandable" onHeightChange={setDockHeight}>
-            <PaintingWorkspaceInput
-              onCancel={noop}
-              onGenerate={handleGenerate}
-              onRatioChange={noop}
-              placeholder={t('painting.home.placeholder')}
-              status="idle"
-            />
+            <View className={isExpanded ? 'w-full' : 'mx-auto w-full max-w-[720px]'}>
+              <PaintingWorkspaceInput
+                onCancel={noop}
+                onGenerate={handleGenerate}
+                onRatioChange={noop}
+                placeholder={t('painting.home.placeholder')}
+                status="idle"
+              />
+            </View>
           </ComposerDock>
         </View>
       </View>

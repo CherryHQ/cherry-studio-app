@@ -1,16 +1,12 @@
 import { Button, ContentState, useAlert } from '@cherrystudio/ui/components';
 import { formatApiHost, getBaseUrl } from '@cherrystudio/universal/utils/url';
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
 
 import { ProviderRequestUrl } from '../../../components/ProviderRequestUrl';
-import {
-  useProviderModelPull,
-  type ProviderModelPullLoadResult,
-} from '../../../models/hooks/useProviderModelPull';
 import { useProviderModelPullSelection } from '../../../models/hooks/useProviderModelPullSelection';
 import type { ProviderModelPullPreview } from '../../../models/utils/providerModelPullPreview';
 import { useProviderModelTask } from '../hooks/useProviderModelTask';
@@ -36,9 +32,14 @@ export function ProviderModelSyncTask({
       provider.defaultChatEndpoint === 'openai-responses')
       ? `${formatApiHost(getBaseUrl(provider))}/models`
       : null;
-  const [syncLoadResult, setSyncLoadResult] = useState<ProviderModelPullLoadResult>();
-  const { applyModelChange, cancelPull, isPreviewLoading, loadPullPreview, preview } =
-    useProviderModelPull({ providerId: provider.id });
+  const {
+    applyModelChange,
+    cancelPull,
+    isPreviewLoading,
+    loadSyncPreview,
+    preview,
+    syncLoadResult,
+  } = useProviderModelPull({ providerId: provider.id, preload: true });
   const {
     applySelection,
     isApplying,
@@ -69,12 +70,6 @@ export function ProviderModelSyncTask({
     syncLoadResult === 'missing-api-key' ||
     syncLoadResult === 'disabled-api-keys' ||
     syncLoadResult === 'invalid-endpoint';
-  const loadSyncPreview = useCallback(() => {
-    setSyncLoadResult(undefined);
-    void loadPullPreview().then((result) => {
-      if (result !== 'cancelled') setSyncLoadResult(result);
-    });
-  }, [loadPullPreview]);
   const selectedMissingCount =
     preview?.missing.filter((model) => selectedIds.has(model.id)).length ?? 0;
   const syncSubmitLabel = shouldEnableProvider
@@ -116,12 +111,7 @@ export function ProviderModelSyncTask({
             type: 'label',
           },
         ];
-  useEffect(() => {
-    void loadPullPreview().then((result) => {
-      if (result !== 'cancelled') setSyncLoadResult(result);
-    });
-    return cancelPull;
-  }, [cancelPull, loadPullPreview]);
+
   return (
     <>
       <RouteHeader

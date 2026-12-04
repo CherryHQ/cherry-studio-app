@@ -54,7 +54,7 @@ export const fileEntryTable = sqliteTable(
   (t) => [
     index('fe_created_at_idx').on(t.createdAt),
     index('fe_deleted_at_idx').on(t.deletedAt),
-    index('fe_library_file_idx').on(t.libraryFileId),
+    index('fe_library_file_deleted_at_idx').on(t.libraryFileId, t.deletedAt),
   ],
 );
 

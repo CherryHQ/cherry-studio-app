@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from 'react';
 import type { ScrollViewProps } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
+import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { FileAttachmentReport } from '@/shared/contracts/fileAttachment';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { CherryMessagePart, MessageStats, MessageStatus } from '@/shared/data/types/message';
@@ -12,6 +13,8 @@ import type { Model } from '@/shared/data/types/model';
 export type MessageListItem = Readonly<{
   /** Local Agent origin for on-demand reasoning reads; remote parts already own their text. */
   agentSessionId?: string;
+  /** Source-issued message revision; derived reading aids cannot cross revisions. */
+  revision?: string;
   /** Timeline position; synthetic rows inherit the adjacent persisted timestamp. */
   createdAt?: string;
   data: Readonly<{
@@ -19,6 +22,7 @@ export type MessageListItem = Readonly<{
     partKeys?: readonly string[];
     attachmentReports?: Readonly<Record<string, FileAttachmentReport>>;
     parts?: readonly CherryMessagePart[];
+    citationSources?: readonly CitationSource[];
     translations?: MessageTranslations;
   }>;
   id: string;
@@ -67,6 +71,8 @@ export type MessageListProps = {
   rowInsets?: { horizontal: number; user: number; assistant: number };
   /** Floating content reserved through the keyboard adapter without resizing the viewport. */
   bottomAccessoryHeight?: SharedValue<number>;
+  /** Live visual position for floating controls when it differs from the scroll inset. */
+  visualBottomAccessoryHeight?: SharedValue<number>;
   contentBottomInset: number;
   contentTopInset: number;
   dataKey?: string;
@@ -77,7 +83,8 @@ export type MessageListProps = {
   initialScrollTarget?: 'end' | { messageId: string };
   /** The loaded window ends before the current conversation's live edge. */
   hasNewerMessages?: boolean;
-  keyboardOffset: number;
+  /** Omit when the parent resizes the viewport to avoid the keyboard. */
+  keyboardOffset?: number;
   /** Use 'always' when an outer press target owns background dismissal. */
   keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
   messages: readonly MessageListItem[];
@@ -86,6 +93,8 @@ export type MessageListProps = {
   onReturnToLatest?: () => void;
   onReady?: () => void;
   onTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
+  /** UI-thread reading progress in [0, 1] updated without React re-renders. */
+  scrollProgress?: SharedValue<number>;
   renderMessage: MessageRenderer;
 };
 
@@ -94,6 +103,7 @@ export type MessageListHandle = {
   beginInteraction(): void;
   scrollBy(distance: number): void;
   endInteraction(): void;
+  scrollToMessage(messageId: string): Promise<boolean>;
 };
 
 export type MessageRenderer = (message: MessageListItem) => ReactNode;

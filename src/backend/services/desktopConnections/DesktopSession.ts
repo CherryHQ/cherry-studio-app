@@ -83,7 +83,9 @@ export class DesktopSession {
   agentUploadsVersion?: number;
   agentUploadChecksum?: 'sha256';
   agentAttachmentSelections?: boolean;
+  agentSessionModelSelection?: boolean;
   agentMessageSummariesVersion?: number;
+  agentInteractionFormsVersion?: number;
   connectionEndpointsVersion?: number;
   static async connect(options: DesktopSessionOptions): Promise<DesktopSession> {
     let session: DesktopSession | undefined;
@@ -105,10 +107,12 @@ export class DesktopSession {
         options.signal,
       );
       session.agentFailureVersion = hello.agentFailureVersion;
+      session.agentSessionModelSelection = hello.agentSessionModelSelection;
       session.agentUploadsVersion = hello.agentUploadsVersion;
       session.agentUploadChecksum = hello.agentUploadChecksum;
       session.agentAttachmentSelections = hello.agentAttachmentSelections;
       session.agentMessageSummariesVersion = hello.agentMessageSummariesVersion;
+      session.agentInteractionFormsVersion = hello.agentInteractionFormsVersion;
       session.connectionEndpointsVersion = hello.connectionEndpointsVersion;
       options.signal.throwIfAborted();
       return session;
@@ -219,6 +223,15 @@ export class DesktopSession {
       throw new RemoteFailureError({
         reason: 'UPGRADE_REQUIRED',
         message: 'Desktop does not support attachment drafts',
+      });
+    if (
+      (method === 'agent.models.list' ||
+        (method === 'agent.sessions.create' && 'model' in params)) &&
+      !this.agentSessionModelSelection
+    )
+      throw new RemoteFailureError({
+        reason: 'UPGRADE_REQUIRED',
+        message: 'Desktop does not support session model selection',
       });
     if (method.startsWith('agent.uploads.') && this.agentUploadsVersion !== 1)
       throw new RemoteFailureError({

@@ -20,9 +20,22 @@ edge-to-edge layout, and safe-area/inset strategy. Terms follow
   `src/frontend/appShell/navigation`, so they hold it only while their route is focused. A route
   pushed over the layer keeps the layer mounted underneath, and Android calls the latest listener
   first, so an unfocused listener would take back from the visible route.
-- Device pairing, desktop provider import, and first-use setup replace their entry page and each
-  subsequent step. Completion replaces the current step with its destination; cancellation and
-  retry use explicit replacement targets. Completed steps do not belong in back history.
+- Opening a detail page or a temporary workflow preserves its source page with push navigation.
+  Settings sign-in, device pairing and desktop provider import follow this rule. The sidebar's
+  first-level destination switching retains its separate no-history contract below.
+- A workflow owns its continuation, cancellation and completion targets. Scan → pairing and retry
+  replace the transient step, retaining the page that opened the flow. Cancellation pops to that
+  retained page, with an explicit target for cold entries. Completion dismisses to an existing
+  destination, or replaces the transient step when the destination is absent. A missing repair
+  connection returns to the device list instead of its removed detail.
+- First-use admission and its committed setup steps keep replacement navigation: completed setup
+  must not reappear in ordinary back history. Back within its preparation stages follows the
+  persisted onboarding progress rather than replaying completed native routes.
+- Login carries an internal `returnTo`. Its browser and callback paths close the same login flow;
+  callbacks never choose a universal homepage. Account expiry opens the same real login route,
+  while an opaque account gate hides restricted content without unmounting the root navigator or
+  its drafts. Same-profile reauthentication returns to the original page. Changing profiles still
+  reloads JavaScript and never restores another profile's navigation intent.
 - The target priority and cancellation rules between system gestures, scrolling, app-defined pan,
   long press, tap, and text selection are in
   [Interaction And Gesture Arbitration](./interaction-and-gesture-arbitration.md) (`Status: design`).
@@ -72,27 +85,33 @@ Before enabling it, verify:
 - `src/app/_layout.tsx` owns the app root wrappers: gesture handler root, keyboard provider, HeroUI
   provider, `QueryProvider`, `AppBootstrapProvider`, `AppBootstrapGate`, navigation theme, bottom
   sheet provider, and the root Stack.
-- The root Stack hosts the `(drawer)` group (header hidden) plus window-level `home`, `onboarding`,
-  `search`, `files/[fileEntryId]`, and the transparent `share` modal, which cover the whole
+- The root Stack hosts the `(drawer)` group (header hidden) plus window-level `login`,
+  `auth/callback`, `home`, `onboarding`, `search`, `files/[fileEntryId]`, and the transparent `share`
+  modal, which cover the whole
   window, sidebar included. Sharing uses the common BottomSheet above its source screen.
-- `src/app/(drawer)/_layout.tsx` owns the global drawer navigator (`expo-router/drawer`). Its only
-  scene, `(main)`, is the content region: a Stack whose initial route is `(chat)`, with `agents`,
-  `drawings`, `paintings`, `plugins`, `skills`, `library`, `settings`, and `trash` above it.
-  Directories with their own nested Stack hide the `(main)` header and draw the page header inside
-  that nested Stack. Only the chat header can open the overlay sidebar, and the full-width drawer
-  gesture is enabled only while the chat is focused.
-- The sidebar is the `frontend/appShell/sidebar` compound. In a compact window its destinations
-  close the drawer and push onto `(main)` above the chat; their root headers lead with back, and
-  popping returns to the chat that opened them. A cold-start deep link lands above the chat because
-  `(chat)` is the initial route. In a wide window the sidebar stays beside every page; see
-  [Window Sizes](#window-sizes).
-- Settings is a normal content-region card with its own nested Stack, not a modal or form sheet. Its
-  management and detail pages use back navigation. Its one-time pairing and import workflows use
-  replacement navigation, including opening desktop chat from device details.
-- The chat surface is the drawer's initial scene: `(drawer)/(chat)/index` (URL `/`) hosts its own
-  nested native Stack (for `Stack.Toolbar` APIs) and wraps `ChatScreen` in `ChatProvider`. The
-  provider observes the app-owned Mobile Agent Host through `Backend.agent`; route unmount removes
-  the frontend observation but does not cancel the Host's active turn.
+- [The drawer shell](../../src/app/%28drawer%29/_layout.tsx) owns a Stack with the
+  [content group](../../src/app/%28drawer%29/%28content%29/_layout.tsx) as its initial route and
+  [Settings](../../src/app/%28drawer%29/settings/_layout.tsx) above it. The content group owns the
+  Drawer navigator. Its single scene, [(main)](../../src/app/%28drawer%29/%28content%29/%28main%29/_layout.tsx),
+  is a Stack starting at the hidden-bar keep-alive [(tabs)](../../src/app/%28drawer%29/%28content%29/%28main%29/%28tabs%29/_layout.tsx)
+  group (`(chat)`, `agents`, `drawings`, `plugins`, `skills`, `library`, `devices`, and `more`),
+  with secondary overlays (`scheduled-tasks`, `trash`, and `paintings`) pushed above it. Route
+  groups are omitted from public URLs.
+- Opening an unpinned module from More (「更多」) switches keep-alive tabs. The module root returns
+  to More via the header Back action or Android system Back. Child screens inside each module and
+  overlays in `(main)` retain native Stack swipe-back where the platform supports it.
+- In a compact window, ordinary sidebar destinations close the drawer. Settings pushes a card
+  above the drawer, and Search pushes above the drawer shell. Back or a cancelled search reveals
+  the same open drawer. A changed destination after Settings, or selecting a search result,
+  closes the drawer and reveals the destination. Nested Settings pages draw their own headers and
+  return within the Settings Stack before back reaches the drawer.
+- In a wide window the rail and permanent sidebar column sit beside the shell Stack. The rail
+  prepares the destination in `(main)` before popping Settings, with animations disabled for
+  peer switches. Pairing and import keep their source pages. Opening desktop chat from device
+  details dismisses Settings to the existing content scene.
+- The chat surface is the drawer's initial scene. Its nested native Stack hosts the toolbar.
+  The main stack owns `ChatProvider` so local drafts and in-flight submissions survive replacing
+  a chat route. Each chat page subscribes to its Session while mounted.
 - Route files stay thin and re-export exact page boundaries from `src/frontend/features`.
 
 ## Window Sizes
@@ -103,21 +122,17 @@ size. Device identity never decides layout, so iPad Split View, Android tablets,
 displays follow the width they actually have. An iPad 11" or 13" is wide in both orientations; an
 iPad mini and an iPhone Duo's inner display are compact upright and wide on their side.
 
-Compact windows keep the overlay drawer. It leaves at least 64 points of chat visible and is capped
-at 400 points. A wide window has one structure: a left column beside one content region. The
-left column is the 280-point sidebar, or in its place the file pane or conversation search, at the
-file pane width. The content region holds the chat or one first-level destination. The chat and
-first-level destinations lead with the sidebar button (`RouteHeaderProvider rootAction="drawer"`),
-which hides or shows the column; the choice persists across launches, rotation, and resizing, and
-only a wide window reads it. While an iPhone Duo is partly folded the column fills the leading side
-of the fold and has no button, since hiding it would leave the chat across the fold. The chat header
-keeps New chat at every width. Swiping does not hide or show the column; the overlay
-gesture belongs to compact windows. The sidebar marks the open destination: a
-destination opened from the chat pushes above it without animation, and another destination takes
-its place, so moving between sidebar entries builds no back history. Pages beneath a destination
-still push and lead with back. Opening a conversation or a new chat, or Files, first pops the
-content region back to the chat. Switching classes during rotation or resizing keeps every page
-mounted: a destination in the content region becomes a pushed page with back, and back again.
+Compact windows keep the overlay drawer. It spans the full available window width inside any
+trailing safe area (with a 280-point minimum) and is dismissed via the header close button or swipe
+gesture. A wide window places the rail and a permanent column beside the content Stack. The
+column hosts the 280-point sidebar alongside Chat and Settings, or the file pane or conversation
+search at the file pane width. The chat header's sidebar button
+(`RouteHeaderProvider rootAction="drawer"`) shows or hides the column. Its setting persists across
+launches and changes in window size. While an iPhone Duo is partly folded, the column fills the
+leading side of the fold so the chat fits on the other side. The chat header keeps New chat at every
+width. The rail switches first-level destinations without animation or accumulating peer pages.
+Child pages still push and lead with back. Resizing preserves the mounted content Stack and any
+open destination.
 
 In wide windows, Files opens the [file pane](../../src/frontend/appShell/pane/README.md) beside the
 current chat instead of pushing `/library`. The pane takes the left column while the chat is
@@ -267,8 +282,8 @@ nothing else. Provider model pull keeps its own local search because its matchin
 management and multi-selection actions that neither shape models.
 
 Route-level sheets remain appropriate for page-like flows that need navigation history, deep
-linking, or system-back dismissal semantics. No current flow uses one: Settings is a normal
-root-stack card with a nested Stack, while local pickers use the shared component sheet.
+linking, or system-back dismissal semantics. Settings uses a normal card in the drawer shell
+with its own nested Stack. Local pickers use the shared component sheet.
 
 Reach for `presentation: 'modal'` rather than `'formSheet'` unless you actually need detents. On iOS both present as a page sheet, but with `formSheet` (`react-native-screens` 4.25) the sheet's content view comes up offset upward by the height of its own first child. A full-height first child — a `flex: 1` scroll view, say — is then entirely off screen, and the page looks empty apart from whatever is absolutely positioned. Fast Refresh re-lays-out the sheet and hides the bug, so verify this kind of screen from a cold start.
 
@@ -286,8 +301,10 @@ Recommended shape:
 />
 ```
 
-Do not present app search as a route-level `formSheet`; it is a normal root stack card so entry,
-selection dismissal, and platform back gestures share one transition contract.
+App search uses a full-window root stack route. On Android it uses `transparentModal` with an opaque
+background so opening search keeps its source fragment attached. This avoids removing and attaching
+the drawer shell during repeated search transitions. iOS uses a stack card. Both platforms keep
+the same entry, selection dismissal, and system back contract.
 
 ## Component Sheet Boundary
 
@@ -313,22 +330,21 @@ Android edge-to-edge should not be avoided by pinning a system navigation bar ba
 - iOS interactive pop and Android system back are not the same product contract; do not flatten them into one JavaScript gesture.
 
 Current horizontal gestures, such as Session-row swipe actions, start inside content areas. The
-overlay drawer accepts a full-width open swipe (`swipeEdgeWidth` spans the screen) only while the
-chat is focused; pages pushed above it lead with back and cannot expose it. The drawer pan commits only after
-the platform scroll threshold, so native horizontal scroll surfaces inside chat (markdown tables,
-code blocks, math) claim their own touches first and cancel the drawer. On Android, the chat
-gesture still coexists with system edge back and must be re-validated whenever predictive back is
-enabled.
+overlay drawer accepts a full-width open swipe (`swipeEdgeWidth` spans the screen) on compact
+roots that have a drawer button. A covering Settings or Search card uses native back gestures.
+The drawer pan commits after the platform scroll threshold, so native horizontal scroll surfaces
+inside chat (markdown tables, code blocks, math) claim their own touches first and cancel the
+drawer. On Android, the drawer gesture coexists with system edge back and must be re-validated
+whenever predictive back is enabled.
 
 ## Acceptance
 
 - Android system edge back works in normal screens, nested stacks, and modal/sheet flows.
 - Back targets, animations, and product confirmation states are predictable before and after enabling predictive back.
-- Only the chat route exposes the sidebar button and full-width drawer gesture; every other route
-  exposes back and returns to chat. In wide windows the sidebar column replaces the gesture, the chat
-  and first-level destinations lead with the button that hides or shows the column, and hiding,
-  showing, or resizing across the threshold keeps the chat, its draft, its scroll position, and any
-  open destination.
+- Compact drawer roots expose the sidebar button and full-width drawer gesture. Closing Settings
+  or cancelling Search from the drawer reveals it still open. Selecting a result or navigating
+  to a different conversation closes it. Resizing preserves the chat, its draft, scroll position,
+  and any open destination.
 - In wide windows, Files and file previews open beside the chat without changing its
   route, draft, or scroll position; closing and reopening the pane keeps the list's place.
   Expanding a preview and returning to chat keeps the same draft and scroll position, and Add to

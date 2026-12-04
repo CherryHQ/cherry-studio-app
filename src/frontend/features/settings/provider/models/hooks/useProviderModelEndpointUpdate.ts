@@ -4,13 +4,13 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMutation } from '@/frontend/data';
+import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import type { Model } from '@/shared/data/types/model';
 
 import {
   PROVIDER_DEFAULT_ENDPOINT_SELECTION,
   type ProviderModelEndpointSelection,
 } from '../utils/providerModelEndpoint';
-import { refreshProviderModelQueries } from '../utils/refreshProviderModelQueries';
 
 export function useProviderModelEndpointUpdate(providerId: string) {
   const { t } = useTranslation();

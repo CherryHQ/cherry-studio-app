@@ -54,15 +54,3 @@ export function createPaintingGenerateError(
 ): PaintingGenerateError {
   return new PaintingGenerateError(code, options);
 }
-
-export function normalizePaintingGenerateError(error: unknown): Error {
-  if (error instanceof PaintingGenerateError) {
-    return error;
-  }
-
-  if (error instanceof Error) {
-    return createPaintingGenerateError('REMOTE_ERROR', { message: error.message });
-  }
-
-  return createPaintingGenerateError('GENERATE_FAILED');
-}

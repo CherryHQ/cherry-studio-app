@@ -17,14 +17,15 @@ const profile = {
   fingerprint: 'SHA256:key',
   isEnabled: true,
   remoteDirectory: '/srv/project',
+  aiPermissions: { read: true, writeAndExecute: true },
 };
 const target: SshTarget = {
   profile,
   selectionId: 'selection',
-  grant: { id: 'grant', expiresAt: Date.now() + 3600000 },
 };
 const ssh: jest.Mocked<SshToolAccess> = {
   isAvailable: jest.fn(),
+  listAgentConnections: jest.fn(),
   resolveAgentTarget: jest.fn(),
   executeForAgent: jest.fn(),
   filesForAgent: jest.fn(),
@@ -57,9 +58,7 @@ beforeEach(() => {
   jest.resetAllMocks();
 });
 
-test('keeps file approval independent from the shell grant and binds every request to its target', async () => {
-  for (const item of createSshFileTools(ssh, 'conversation', target, access()))
-    expect(item).toMatchObject({ approval: 'ask', autoApprovalEligible: false });
+test('binds each file operation to the selected server', async () => {
   expect(
     (await tool('ssh_read_file').execute(call({ ...input, connection_revision: 'changed' }))).value,
   ).toMatchObject({ error: 'invalid-input' });
@@ -128,5 +127,27 @@ test.each(['not-started', 'unknown'] as const)(
     expect(result.value).toMatchObject({ state, error: 'connection' });
     expect(result.artifacts).toEqual([]);
     expect(ssh.downloadForAgent).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each(['ssh_read_file', 'ssh_list_files'])(
+  'accepts nested relative paths for %s and rejects paths outside the profile',
+  async (name) => {
+    const scoped = tool(name);
+    ssh.filesForAgent.mockResolvedValue({
+      state: 'completed',
+      path: '/srv/project/logs/app.log',
+      content: '',
+      entries: [],
+      bytes: 0,
+      truncated: false,
+    });
+    await scoped.execute(call({ path: 'logs/app.log' }));
+    for (const path of ['../app.log', 'logs/../../private', '/absolute/app.log']) {
+      expect((await scoped.execute(call({ path }))).value).toMatchObject({
+        error: 'invalid-input',
+      });
+    }
+    expect(ssh.filesForAgent).toHaveBeenCalledTimes(1);
   },
 );

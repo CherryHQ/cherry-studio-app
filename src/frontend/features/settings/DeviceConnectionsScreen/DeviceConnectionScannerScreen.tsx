@@ -5,14 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { canRequestDevicePermission } from '@/shared/contracts';
 
-import { useDesktopPairingInput } from './DesktopPairingProvider';
-import { pairingCancelDestination } from './pairingCancelDestination';
 import { usePairingInvitationInput } from './usePairingInvitationInput';
+import { usePairingNavigation } from './usePairingNavigation';
 import { useScannerPermissions } from './useScannerPermissions';
 
 export function DeviceConnectionScannerScreen() {
@@ -25,6 +25,7 @@ export function DeviceConnectionScannerScreen() {
   const { camera, isPreparing, isActive, canSubmit, prepare } = useScannerPermissions();
   const insets = useSafeAreaInsets();
   const { setInput } = useDesktopPairingInput();
+  const { baseRoute, cancel } = usePairingNavigation({ connectionId });
   const { submitted, scanInvalid, scan, paste, retryScan } = usePairingInvitationInput({
     canSubmit,
     onInvitation: (invitation) => {
@@ -33,7 +34,7 @@ export function DeviceConnectionScannerScreen() {
         capabilities: ['configuration', 'agent'],
         ...(connectionId ? { connectionId } : {}),
       });
-      router.replace('/settings/device-connections/pair');
+      router.replace(`${baseRoute}/pair`);
     },
     onInvalidPaste: () =>
       toast.show({
@@ -43,8 +44,6 @@ export function DeviceConnectionScannerScreen() {
   });
   const isReady = isActive && !isPreparing;
   const showCamera = !isPreparing && !scanInvalid && camera?.state === 'granted';
-
-  const cancel = () => router.replace(pairingCancelDestination(connectionId));
 
   const openSystemSettings = () => {
     void permissions.openSystemSettings().catch(() => {

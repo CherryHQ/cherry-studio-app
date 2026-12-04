@@ -1,4 +1,4 @@
-export * from './input';
+export { Input } from './input';
 export type {
   InputAutoCapitalize,
   InputKeyboardType,
@@ -6,3 +6,4 @@ export type {
   InputProps,
   InputReturnKeyType,
 } from './input.types';
+export { useFieldText } from './use-field-text';

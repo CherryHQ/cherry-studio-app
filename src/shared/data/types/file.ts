@@ -36,6 +36,9 @@ export type MediaType = z.infer<typeof MediaTypeSchema>;
 
 export const FALLBACK_MEDIA_TYPE = 'application/octet-stream';
 
+/** File-property author for application-produced documents, separate from AI service identity. */
+export const GENERATED_FILE_AUTHOR = 'Cherry Studio';
+
 /**
  * Stable provenance retained after a file leaves its originating message or
  * workflow. `unknown` is a real state, not a placeholder: rows imported before
@@ -62,6 +65,8 @@ export const FileEntrySchema = z
     /** User-visible name including extension, e.g. `report.pdf`. */
     filename: SafeNameSchema,
     id: FileEntryIdSchema,
+    /** Present (`true`) only for conversation-scoped entries not yet saved to the file library; omitted for library entries. */
+    isConversationOnly: z.literal(true).optional(),
     mediaType: MediaTypeSchema,
     /** How the bytes came to exist: imported, generated, exported, or unproven. */
     provenance: FileEntryProvenanceSchema,

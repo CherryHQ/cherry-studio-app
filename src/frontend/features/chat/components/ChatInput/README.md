@@ -28,8 +28,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   its text and attachments belong to the user, not to the Agent they were written under. An
   incoming system share opens a fresh Draft composer seeded with its text and library attachments,
   replacing whatever draft was there; nothing is sent until the user sends it.
-- Sending a message blurs the input, ends editing, and dismisses the keyboard immediately on
-  submission. The empty composer returns to one row; local-send scrolling does not dismiss again.
+- Sending a message keeps the keyboard open so follow-up sends do not race keyboard dismissal;
+  tapping outside the controls dismisses the input via `ComposerDismissArea`. The empty composer
+  returns to one row, and the message list does not dismiss the keyboard.
 - Image attachments are imported into managed storage before send. The Host revalidates their
   authoritative metadata, model capability, provider endpoint, and request limits before admission.
 - While a submission or the selected branch's answer is active, the send control becomes stop.
@@ -37,11 +38,11 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   composer; afterwards it stops the selected answer by its message and turn IDs. Switching to
   a completed answer restores the send control; it stays disabled until the other answers finish.
   A queued follow-up keeps its running ancestor as the stop target.
-- Local and remote chat rest in one row when empty and outside an editing interaction. Focusing
-  the field, draft text, or attachments expand the field above its action row. The model and
-  reasoning controls appear in that row where available. The field grows with its content up to
-  the shared composer cap.
-- Editing or a nonempty draft exposes a diagonal expand action. It opens a large opaque editing
+- In local and remote chat, hiding the software keyboard places the primary actions beside the
+  field. Empty and single-line drafts fit in one row. Longer drafts grow to fit the text at the
+  available width and scroll at the normal height cap. Opening the keyboard reveals the full-width
+  field and its model and reasoning toolbar. Staged attachments occupy their own row.
+- While the keyboard is open, the diagonal expand action is available. It opens a large opaque editing
   surface below the top safe area, with a collapse action and no heading. Its background fills
   both screen edges and extends through the footer and bottom safe area. Local and
   remote conversations share the same field and toolbar; large-editor layout never remounts the
@@ -62,29 +63,25 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   Native input,
   selection, keyboard continuity, both-theme appearance and performance still require device
   acceptance; source and unit coverage do not establish native conformance.
-- Editing belongs to the whole composer. Focusing the field starts it; opening or closing the ＋
-  menu, model picker, file picker, or effort slider preserves it, including with an empty draft.
-  Native field blur and keyboard-hide notifications do not end editing. A completed background
-  press outside the composer calls `dismiss`, blurring the field and ending editing. List scrolling
-  and handled child actions do not count as background presses. Draft text and attachments still keep
-  the surface expanded. Closing an overlay by its backdrop only closes that overlay. The original
-  editing state remains in place; see the [interaction contract](../../../../../../docs/references/chat/input-interaction.md).
-- Native media pickers and model/settings Sheets replace the live input context: the shared
-  composer retains editing, pins its dock, blurs the field, and settles keyboard dismissal before presenting them.
-  It reconnects keyboard tracking only when the field receives focus again. The local chat tools
-  sheet uses this replacement path; the effort overlay retains the existing keyboard context.
-- Picking a model updates the current Agent's `model`. Submission also snapshots the visible
-  model so an immediate send cannot race the Agent mutation or query refresh. Rapid picks are
-  persisted serially and coalesced to the latest visible selection.
+- A completed background press or send blurs the field. The keyboard transition drives the
+  layout even when the system initiates dismissal. The local tools sheet, model picker and
+  native media pickers wait for dismissal before opening. The effort overlay preserves the
+  current keyboard. See the [interaction contract](../../../../../../docs/references/chat/input-interaction.md).
+- Single-model picks save the current Session's model. A draft saves its choice with the first
+  submission. A later pick during that submission saves after the Session is created. A Session
+  without a choice follows the Agent's default model.
+- The Host reads the confirmed conversation model for ordinary submissions. A pending pick for an
+  existing Session, a parallel answer, and an image request each capture an explicit model. Session
+  model writes run in selection order across composer mounts.
 - The reasoning gauge derives its stops from the selected model's `selectableEfforts`, retaining
   `xhigh` and `max` as distinct values. The frontend's persistent `chat.reasoning_efforts` cache
-  remembers the last selection per Agent across new conversations and app restarts. It is
-  recoverable UI state: clearing the cache restores model defaults. Agent database configuration
-  is unchanged, and each submission snapshots the visible effort. Once model metadata is available,
-  switching models also caches the nearest supported stop, preferring the higher stop on a tie.
-  Models without selectable reasoning, including image models, reset it to `default`; loading model
-  metadata does not clear it. `auto` retains its existing provider-controlled meaning and shared
-  fallback ordering.
+  remembers the last user selection per Agent across new conversations and app restarts. Model
+  capabilities adjust the effort locally. A saved Session remembers its adjusted stop, while a
+  draft keeps the shared preference available for compatible models and other conversations.
+  Clearing the cache restores model defaults. Submissions associate the effort with the model
+  whose controls produced it. For the closest supported stop, a tie picks the higher stop. Models
+  without selectable reasoning display `default`. `auto` retains its provider-controlled meaning
+  and shared fallback ordering.
 - The plus action opens a content-height tools sheet with camera, photos, files, workspace,
   Plugins, Skills, SSH and available MCP prompts. Child sheets cover the menu, keeping its content
   mounted and inactive. Drag, scrim, Back and Escape dismiss only the top layer; the handle retains
@@ -111,9 +108,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
 - In standard mode, the plus menu also offers SSH when the native runtime is available. Its
   covering sheet uses the tools menu's input-replacement path and only selects saved servers, inserting an inline
   mention without sending a message or executing a command. Saved connections, trust, credentials
-  and the remote file browser belong to Plugins > SSH. There is no separate target pill or
-  management/grant control in the picker. The one-hour diagnostics grant is offered when approving
-  a command and remains scoped to the current conversation and connection.
+  and the remote file browser belong to Plugins > SSH. The picker identifies the target account and
+  directory and explains that the selected SSH profile controls which operations the model may
+  execute directly.
 - Sidebar → Skills → More → Add in Chat opens a fresh draft with a built-in `find-skills` inline
   reference, using the same rich editor presentation as plugin references. Deleting it cancels the
   installation intent. The shared chat composer handoff seeds the draft. The user supplies a task or
@@ -175,7 +172,8 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   queue item available to retry. Pending and accepted actions stay locked until observation removes
   the item, so repeated taps cannot send it twice. Preview/take-back retains the existing edit flow.
 
-The chat-owned context usage action stays on the right of the composer at rest and while editing.
+The chat-owned context usage action stays on the right of the composer toolbar while editing or when
+the composer holds content, keeping the resting capsule focused on input and dictation.
 Tapping it opens a keyboard-preserving anchored popover with one progress row: measured occupancy,
 percentage, and declared model capacity in `k token`. The action owns the popover and remounts when
 its Session or context answer changes, so an old measurement cannot reopen it. Usage comes from

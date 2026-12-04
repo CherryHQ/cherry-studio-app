@@ -8,7 +8,14 @@ import { type SidebarToggle, SidebarToggleContext } from '@/frontend/appShell/si
 import { RouteHeader } from './RouteHeader';
 import { RouteHeaderProvider } from './RouteHeaderProvider';
 
+type MockNavigationState = {
+  index: number;
+  routeNames?: string[];
+  routes?: { name: string }[];
+};
+
 let mockNavigationIndex = 0;
+let mockNavigationRoutes: Omit<MockNavigationState, 'index'> = {};
 
 jest.mock('expo-router', () => {
   const React = jest.requireActual('react');
@@ -25,8 +32,8 @@ jest.mock('expo-router', () => {
 
 jest.mock('expo-router/react-navigation', () => ({
   DrawerActions: { openDrawer: () => ({ type: 'OPEN_DRAWER' }) },
-  useNavigationState: (selector: (state: { index: number }) => unknown) =>
-    selector({ index: mockNavigationIndex }),
+  useNavigationState: (selector: (state: MockNavigationState) => unknown) =>
+    selector({ index: mockNavigationIndex, ...mockNavigationRoutes }),
 }));
 
 jest.mock('@cherrystudio/app-icons/icons/arrow-left', () => () => null);
@@ -59,6 +66,7 @@ describe('RouteHeader.android', () => {
     await act(async () => renderer?.unmount());
     renderer = undefined;
     mockNavigationIndex = 0;
+    mockNavigationRoutes = {};
   });
 
   it('uses the route root action and switches child screens to back', async () => {
@@ -75,6 +83,45 @@ describe('RouteHeader.android', () => {
 
     expect(getLeadingAction().accessibilityLabel).toBe('common.close');
   });
+
+  it('opens the sidebar when Remote Chat is the root screen', async () => {
+    mockNavigationRoutes = {
+      routeNames: ['index', 'remote'],
+      routes: [{ name: 'remote' }],
+    };
+    await renderRouteHeader(<RouteHeader title="Remote Chat" />, 'drawer', undefined, [
+      'index',
+      'remote',
+    ]);
+
+    expect(getLeadingActions().map((action) => action.testID)).toEqual([
+      'main-header-open-sidebar',
+    ]);
+  });
+
+  it.each([
+    { rootAction: 'drawer', sidebar: { action: 'open', setCollapsed: jest.fn() } },
+    { rootAction: 'drawer', sidebar: null },
+    { rootAction: 'none', sidebar: null },
+  ] as const)(
+    'shows back on a cold-entered child with $rootAction and sidebar $sidebar',
+    async ({ rootAction, sidebar }) => {
+      mockNavigationRoutes = {
+        routeNames: ['index', '[agentId]/edit', 'new'],
+        routes: [{ name: '[agentId]/edit' }],
+      };
+      await renderRouteHeader(<RouteHeader title="Edit Agent" />, rootAction, sidebar);
+
+      expect(getLeadingAction().testID).toBe('route-header-back');
+
+      mockNavigationRoutes.routes = [{ name: 'index' }];
+      await renderRouteHeader(<RouteHeader title="Agents" />, rootAction, sidebar);
+
+      expect(getLeadingActions().map((action) => action.testID)).toEqual(
+        rootAction === 'drawer' && sidebar ? ['main-header-open-sidebar'] : [],
+      );
+    },
+  );
 
   it('hides and shows a wide column from the same sidebar button', async () => {
     const setCollapsed = jest.fn();
@@ -243,6 +290,19 @@ describe('RouteHeader.android', () => {
     expect(getInlineActions()).toEqual([paneExit, expand, share]);
   });
 
+  it('hides the leading action when rootAction is none at route root and restores back for stack children', async () => {
+    mockNavigationIndex = 0;
+    await renderRouteHeader(<RouteHeader title="Devices" />, 'none');
+    expect(
+      (getOptions().headerLeft as () => ReactElement<{ actions: unknown[] }>)().props.actions,
+    ).toEqual([]);
+
+    mockNavigationIndex = 1;
+    await renderRouteHeader(<RouteHeader title="Device Details" />, 'none');
+    expect(getLeadingAction().accessibilityLabel).toBe('navigation.back');
+    mockNavigationIndex = 0;
+  });
+
   function getInlineActions() {
     return renderer!.root
       .findAllByType('HeaderAction' as never)
@@ -254,13 +314,16 @@ describe('RouteHeader.android', () => {
 
   async function renderRouteHeader(
     element: ReactElement,
-    rootAction: 'back' | 'close' | 'drawer' = 'back',
+    rootAction: 'back' | 'close' | 'drawer' | 'none' = 'back',
     sidebar: SidebarToggle | null = { action: 'open', setCollapsed: jest.fn() },
+    rootRouteNames?: readonly string[],
   ) {
     await act(async () => {
       const tree = (
         <SidebarToggleContext value={sidebar ?? undefined}>
-          <RouteHeaderProvider rootAction={rootAction}>{element}</RouteHeaderProvider>
+          <RouteHeaderProvider rootAction={rootAction} rootRouteNames={rootRouteNames}>
+            {element}
+          </RouteHeaderProvider>
         </SidebarToggleContext>
       );
 
@@ -272,11 +335,15 @@ describe('RouteHeader.android', () => {
     });
   }
 
-  function getLeadingAction() {
+  function getLeadingActions() {
     const headerLeft = getOptions().headerLeft as () => ReactElement<{
-      actions: readonly { accessibilityLabel?: string; onPress: () => void }[];
+      actions: readonly { accessibilityLabel?: string; onPress: () => void; testID?: string }[];
     }>;
-    const action = headerLeft().props.actions[0];
+    return headerLeft().props.actions;
+  }
+
+  function getLeadingAction() {
+    const action = getLeadingActions()[0];
 
     if (!action) {
       throw new Error('RouteHeader leading action was not rendered.');

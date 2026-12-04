@@ -16,7 +16,7 @@ export type AppUpdateRelease = {
       channel: 'domestic-stores';
       store: DomesticAppStore;
       latestVersion: string | null;
-      notesSource: 'gitcode' | 'store';
+      notesSource: 'gitcode' | 'github' | 'store';
     }
 );
 
@@ -27,7 +27,12 @@ export type AppUpdateResult =
   | { status: 'upToDate'; currentVersion: string }
   | {
       status: 'unavailable';
-      reason: 'unsupported' | 'unknownVersion' | 'noRelease' | 'nativeUnavailable';
+      reason:
+        | 'unsupported'
+        | 'unknownVersion'
+        | 'noRelease'
+        | 'nativeUnavailable'
+        | 'storefrontUnavailable';
     };
 
 export type AppUpdateDownload =
@@ -44,7 +49,9 @@ export type AppUpdateDownload =
 export interface AppUpdateModule {
   readonly channel: AppUpdateChannel | null;
   readonly isEnabled: boolean;
-  check(signal?: AbortSignal): Promise<AppUpdateResult>;
+  /** The configured minimum only when the installed native version is below it. */
+  checkRequiredVersion(): Promise<string | null>;
+  check(signal?: AbortSignal, options?: { force?: boolean }): Promise<AppUpdateResult>;
   openStore(release: AppUpdateRelease): Promise<void>;
   /** One app-owned transfer, shared by every screen. Completion never installs automatically. */
   download(release: ApkUpdateRelease): Promise<void>;

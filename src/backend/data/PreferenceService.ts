@@ -12,12 +12,14 @@ import {
   getDefaultValue,
   getPreferenceKeys,
   isPreferenceKey,
+  resolveModelWebToolsPreference,
   PreferenceDefaults,
   type PreferenceClient,
   type PreferenceSchema,
   type PreferenceKeyType,
   type PreferenceUpdateOptions,
 } from '@/shared/data/preference';
+import { normalizeAssistantMessageToolbarConfig } from '@/shared/data/types/assistantMessageToolbar';
 
 type PreferenceListener = () => void;
 type PreferenceValue = PreferenceSchema[PreferenceKeyType];
@@ -54,6 +56,10 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   private cache: PreferenceUpdateMap = { ...PreferenceDefaults };
   private listeners = new Map<PreferenceKeyType, Set<PreferenceListener>>();
   private updateTail: Promise<void> = Promise.resolve();
+  private inFlightOptimistic = new Map<
+    PreferenceKeyType,
+    { rollback: PreferenceValue | undefined }
+  >();
 
   constructor(private readonly dbService: DbService) {
     super();
@@ -68,8 +74,9 @@ export class PreferenceService extends BaseService implements PreferenceClient {
    * because first paint reads theme, font size, and language straight out of
    * that cache — see `initializeAppRuntime`.
    */
-  protected async onInit() {
+  protected override async onInit() {
     this.cache = { ...PreferenceDefaults };
+    this.inFlightOptimistic.clear();
 
     const rows = await this.db
       .select({
@@ -81,7 +88,10 @@ export class PreferenceService extends BaseService implements PreferenceClient {
 
     for (const row of rows) {
       if (isPreferenceKey(row.key)) {
-        this.cache[row.key] = row.value as PreferenceValue;
+        this.cache[row.key] =
+          row.key === 'ui.chat.assistant_toolbar_actions'
+            ? normalizeAssistantMessageToolbarConfig(row.value)
+            : (row.value as PreferenceValue);
       }
     }
   }
@@ -91,6 +101,14 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   }
 
   getCachedValue<K extends PreferenceKeyType>(key: K): PreferenceSchema[K] | undefined {
+    if (key === 'ui.chat.assistant_toolbar_actions') {
+      const value = normalizeAssistantMessageToolbarConfig(this.cache[key]);
+      this.cache['ui.chat.assistant_toolbar_actions'] = value;
+      return value as PreferenceSchema[K];
+    }
+    if (key === 'chat.web_search.model_tools') {
+      return resolveModelWebToolsPreference(this.cache[key]) as PreferenceSchema[K];
+    }
     return this.cache[key] as PreferenceSchema[K] | undefined;
   }
 
@@ -185,6 +203,42 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     return () => this.applyUpdates(defaults, this.getChangedKeys(defaults));
   }
 
+  /**
+   * Writes one preference inside the caller's write transaction.
+   * Invoke the returned cache publication only after that transaction commits.
+   */
+  async writeInTx<K extends PreferenceKeyType>(
+    tx: Database,
+    key: K,
+    value: PreferenceSchema[K],
+  ): Promise<() => void> {
+    if (
+      !editionCapabilities().modelSettings &&
+      ENTERPRISE_DEFAULT_MODEL_KEYS.some((entry) => entry === key)
+    ) {
+      throw DataApiErrorFactory.invalidOperation(
+        'preference.set',
+        'managed by the enterprise server',
+      );
+    }
+    await tx
+      .insert(preferenceTable)
+      .values({ key, scope: DEFAULT_PREFERENCE_SCOPE, value })
+      .onConflictDoUpdate({
+        target: [preferenceTable.scope, preferenceTable.key],
+        set: { value },
+      });
+    const updates = { [key]: value } as PreferenceUpdateMap;
+    return () => {
+      const inFlight = this.inFlightOptimistic.get(key);
+      if (inFlight) {
+        inFlight.rollback = value;
+        return;
+      }
+      this.applyUpdates(updates, this.getChangedKeys(updates));
+    };
+  }
+
   subscribeChange<K extends PreferenceKeyType>(key: K) {
     return (listener: PreferenceListener) => {
       const listeners = this.listeners.get(key) ?? new Set<PreferenceListener>();
@@ -218,18 +272,31 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     const previousValues = this.pickCachedValues(keys);
 
     if (options.optimistic) {
+      for (const key of keys) {
+        this.inFlightOptimistic.set(key, { rollback: previousValues[key] });
+      }
       this.applyUpdates(updates, keys);
     }
 
     try {
       await this.persistUpdates(updates, keys);
 
-      if (!options.optimistic) {
+      if (options.optimistic) {
+        for (const key of keys) {
+          this.inFlightOptimistic.delete(key);
+        }
+      } else {
         this.applyUpdates(updates, keys);
       }
     } catch (error) {
       if (options.optimistic) {
-        this.restoreValues(previousValues, keys);
+        const rollbackValues: PreferenceUpdateMap = {};
+        for (const key of keys) {
+          const inFlight = this.inFlightOptimistic.get(key);
+          rollbackValues[key] = inFlight ? inFlight.rollback : previousValues[key];
+          this.inFlightOptimistic.delete(key);
+        }
+        this.restoreValues(rollbackValues, keys);
       }
 
       throw error;

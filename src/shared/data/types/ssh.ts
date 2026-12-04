@@ -5,8 +5,12 @@ const text = (max: number) =>
     .string()
     .max(max)
     .refine((value) => !value.includes('\0'));
+export const DEFAULT_SSH_AI_PERMISSIONS = { read: true, writeAndExecute: false };
+const SshAiPermissionsSchema = z.strictObject({ read: z.boolean(), writeAndExecute: z.boolean() });
+
 export const SshProfileFieldsSchema = z.object({
   isEnabled: z.boolean().default(true),
+  aiPermissions: SshAiPermissionsSchema.default(DEFAULT_SSH_AI_PERMISSIONS),
   name: text(100).trim().min(1),
   host: text(253)
     .trim()
@@ -35,19 +39,23 @@ export type SshProfile = SshProfileFields &
   SshReference & {
     fingerprint: string | null;
   };
-export const SshCredentialSchema = z.discriminatedUnion('authMethod', [
-  z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
-  z.object({
-    authMethod: z.literal('privateKey'),
-    privateKey: text(65536).min(1),
-    passphrase: text(65536).optional(),
-  }),
-]);
-export type SshCredential = z.infer<typeof SshCredentialSchema>;
+const createSshCredentialSchema = () =>
+  z.discriminatedUnion('authMethod', [
+    z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
+    z.object({
+      authMethod: z.literal('privateKey'),
+      privateKey: text(65536).min(1),
+      passphrase: text(65536).optional(),
+    }),
+  ]);
+let sshCredentialSchema: ReturnType<typeof createSshCredentialSchema> | undefined;
+export const getSshCredentialSchema = () => (sshCredentialSchema ??= createSshCredentialSchema());
+export type SshCredential = z.infer<ReturnType<typeof getSshCredentialSchema>>;
+
 export const SaveSshProfileSchema = z.object({
-  profile: SshProfileFieldsSchema,
+  profile: SshProfileFieldsSchema.extend({ aiPermissions: SshAiPermissionsSchema.optional() }),
   previous: SshReferenceSchema.optional(),
-  credential: SshCredentialSchema.optional(),
+  credential: z.lazy(getSshCredentialSchema).optional(),
 });
 export type SaveSshProfile = z.input<typeof SaveSshProfileSchema>;
 export const SshCommandSchema = text(32768).min(1);
@@ -106,6 +114,7 @@ export type SshDiagnostics = {
 };
 
 export const SshErrorCodeSchema = z.enum([
+  'ai-permission',
   'disabled',
   'unavailable',
   'invalid-input',
@@ -165,11 +174,8 @@ export type SshCommandResult = {
 };
 export type SshOutput = { stream: 'stdout' | 'stderr'; text: string };
 
-/** Local, ephemeral conversation binding. It does not survive process restarts. */
+/** A user-selected conversation binding. Restarting the app requires a fresh selection. */
 export type SshTarget = {
-  /** A fresh identity for each selection or authorization revocation. */
   selectionId: string;
   profile: SshProfile;
-  /** null means every command requires approval. */
-  grant: { id: string; expiresAt: number } | null;
 };

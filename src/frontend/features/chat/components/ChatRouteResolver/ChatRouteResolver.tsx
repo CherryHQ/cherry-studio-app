@@ -1,57 +1,15 @@
 import { ContentState } from '@cherrystudio/ui/components';
-import { useNavigation } from 'expo-router';
-import { type ReactNode, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { chatRouteParams } from '@/frontend/appShell/navigation/chat';
-import { resolveChatRestoreState } from '@/frontend/appShell/navigation/chat/chatRestore';
-import { usePersistCache, useQuery } from '@/frontend/data';
+import { useRestoreChatRoute } from '@/frontend/appShell/navigation/chat';
 
 import { ChatEmptyState } from '../ChatWorkspace';
 
 export function ChatRouteResolver() {
   const { t } = useTranslation();
-  // Screen-scoped rather than `router.setParams`: the root router drops actions until the stack
-  // registers in an effect, which runs after this one when the agents are already cached, as
-  // when the account gate opens over a mounted app.
-  const navigation = useNavigation<{
-    setParams(params: ReturnType<typeof chatRouteParams>): void;
-  }>();
-  const [lastAgentId] = usePersistCache('chat.last_agent_id');
-  const lastAgent = useQuery('/agents', {
-    enabled: Boolean(lastAgentId),
-    query: { id: lastAgentId ?? undefined, limit: 1 },
-  });
-  const needsFallback =
-    !lastAgentId ||
-    (!lastAgent.isPending && !lastAgent.error && lastAgent.data?.items.length === 0);
-  const agents = useQuery('/agents', {
-    enabled: needsFallback,
-    query: { limit: 1 },
-  });
-  const restoreState = resolveChatRestoreState({
-    agents: {
-      error: agents.error,
-      isLoading: agents.isPending,
-      items: agents.data?.items ?? [],
-    },
-    lastAgent: lastAgentId
-      ? {
-          error: lastAgent.error,
-          isLoading: lastAgent.isPending,
-          items: lastAgent.data?.items ?? [],
-        }
-      : undefined,
-  });
-
-  useEffect(() => {
-    if (restoreState.status !== 'ready') {
-      return;
-    }
-
-    navigation.setParams(chatRouteParams(restoreState.target));
-  }, [restoreState, navigation]);
+  const { restoreState, retry } = useRestoreChatRoute();
 
   if (restoreState.status === 'loading' || restoreState.status === 'ready') {
     return (
@@ -68,7 +26,7 @@ export function ChatRouteResolver() {
           <ContentState.Error
             primaryAction={{
               children: t('agent.actions.retry'),
-              onPress: () => void (needsFallback ? agents : lastAgent).refetch(),
+              onPress: retry,
             }}
             title={t('navigation.chatsLoadFailed')}
           />

@@ -1,5 +1,7 @@
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 
+import { Emitter } from '@/backend/core/lifecycle';
+import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import {
   BACKGROUND_ACTIVITY_LINGER_MS,
   type BackgroundActivityBaseProps,
@@ -84,11 +86,28 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
     jest.restoreAllMocks();
   });
 
-  test('sweeps orphaned surfaces and prepares the environment logo at initialization', async () => {
+  test('defers orphan sweep and logo preparation from initialization to all-ready', async () => {
     const first = createMockPresenter();
     const second = createMockPresenter();
     first.presenter.clearOrphans.mockResolvedValueOnce(2);
-    const manager = await createManager([first.presenter, second.presenter]);
+    const manager = new BackgroundActivityManager(
+      { acquire: mockAcquire },
+      {
+        getColorScheme: () => 'dark',
+        isPresentationEnabled: () => isPresentationEnabled,
+        subscribePresentationEnabled,
+        prepareLogos: mockPrepareLogos,
+        presenters: [first.presenter, second.presenter],
+        subscribeVisibleTask,
+      },
+    );
+
+    await manager._doInit();
+    expect(first.presenter.clearOrphans).not.toHaveBeenCalled();
+    expect(second.presenter.clearOrphans).not.toHaveBeenCalled();
+    expect(mockPrepareLogos).not.toHaveBeenCalled();
+
+    await manager._doAllReady();
     await flushOperations();
 
     expect(first.presenter.clearOrphans).toHaveBeenCalledTimes(1);
@@ -97,8 +116,36 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
     await manager._doStop();
   });
 
+  test('starts lazy logo preparation when a session starts before all-ready and shares it with all-ready', async () => {
+    const { presenter } = createMockPresenter();
+    const manager = new BackgroundActivityManager(
+      { acquire: mockAcquire },
+      {
+        getColorScheme: () => 'dark',
+        isPresentationEnabled: () => isPresentationEnabled,
+        subscribePresentationEnabled,
+        prepareLogos: mockPrepareLogos,
+        presenters: [presenter],
+        subscribeVisibleTask,
+      },
+    );
+
+    await manager._doInit();
+    manager.startSession({
+      presenter,
+      props: makeProps('early'),
+      tag: 'chat.early',
+    });
+    expect(presenter.start).toHaveBeenCalledTimes(1);
+    expect(mockPrepareLogos).toHaveBeenCalledTimes(1);
+
+    await manager._doAllReady();
+    expect(mockPrepareLogos).toHaveBeenCalledTimes(1);
+    await manager._doStop();
+  });
+
   test.each(['orphans', 'logos'] as const)(
-    'retires a cancelled initialization while %s are pending without touching its replacement',
+    'retires a cancelled all-ready sweep while %s are pending without touching its replacement',
     async (stage) => {
       const first = createMockPresenter();
       const second = createMockPresenter();
@@ -152,11 +199,10 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
           presenters: [first.presenter, second.presenter],
         },
       );
-      const controller = new AbortController();
-      const initializing = manager._doInit(controller.signal);
+      await manager._doInit();
+      const allReady = manager._doAllReady();
       await started;
-      const reason = new Error('Initialization cancelled');
-      controller.abort(reason);
+      await manager._doStop();
 
       expect(removeAppState).toHaveBeenCalledTimes(1);
       expect(removePresentation).toHaveBeenCalledTimes(1);
@@ -174,8 +220,7 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
       const replacementPresentation = presentationEnabledListener;
       const replacementVisibleTask = visibleTaskListener;
       release();
-      await expect(initializing).rejects.toBe(reason);
-      await manager._doStop();
+      await allReady;
 
       if (stage === 'orphans') {
         expect(second.presenter.clearOrphans).not.toHaveBeenCalled();
@@ -446,6 +491,69 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
       );
     }
     await manager._doStop();
+  });
+
+  test('uses one progress card per destination while system admission and the preference change', async () => {
+    const chat = createMockPresenter({ requiresForegroundStart: true });
+    const painting = createMockPresenter({ requiresForegroundStart: true });
+    const chatUrl = 'cherry:///?sessionId=1';
+    const paintingUrl = 'cherry://paintings?paintingId=1';
+    const reserved = new Set([chatUrl]);
+    let admitted = false;
+    const changes = new Emitter<string | undefined>();
+    const manager = await createManager([chat.presenter, painting.presenter], {
+      has: (url) => reserved.has(url),
+      hasActive: () => admitted,
+      onChange: changes.event,
+    });
+    const session = manager.startSession({
+      deepLinkUrl: chatUrl,
+      presenter: chat.presenter,
+      props: makeProps('preparing'),
+      tag: 'chat',
+    });
+    session.update(makeProps('replying'));
+    manager.startSession({
+      deepLinkUrl: paintingUrl,
+      presenter: painting.presenter,
+      props: makeProps('image'),
+      tag: 'painting',
+    });
+    expect(chat.presenter.start).not.toHaveBeenCalled();
+    expect(painting.presenter.start).toHaveBeenCalledTimes(1);
+
+    expect(manager.hasProgressActivity()).toBe(true);
+    // System admission for chat retires the painting fallback too.
+    admitted = true;
+    changes.fire(chatUrl);
+    await flushOperations();
+    expect(painting.handles[0]!.end).toHaveBeenCalledWith(
+      'immediate',
+      expect.any(Object),
+      expect.any(Object),
+    );
+
+    isPresentationEnabled = false;
+    presentationEnabledListener?.();
+    reserved.delete(chatUrl);
+    changes.fire(chatUrl);
+    expect(manager.hasProgressActivity()).toBe(true);
+    admitted = false;
+    changes.fire(chatUrl);
+    expect(manager.hasProgressActivity()).toBe(false);
+    expect(chat.presenter.start).not.toHaveBeenCalled();
+    appStateListener?.('background');
+    isPresentationEnabled = true;
+    presentationEnabledListener?.();
+    expect(chat.presenter.start).not.toHaveBeenCalled();
+    appStateListener?.('active');
+    expect(chat.presenter.start).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: 'replying' }),
+      chatUrl,
+    );
+    expect(painting.presenter.start).toHaveBeenCalledTimes(2);
+    await manager._doStop();
+    expect(changes.listenerCount).toBe(0);
   });
 
   test('turning presentation off removes running and settled cards across presenters', async () => {
@@ -1042,9 +1150,12 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
     await manager._doStop();
   });
 
-  async function createManager(presenters: readonly { clearOrphans(): Promise<number> }[]) {
+  async function createManager(
+    presenters: readonly { clearOrphans(): Promise<number> }[],
+    systemActivities?: KeepAliveSource['systemActivities'],
+  ) {
     const manager = new BackgroundActivityManager(
-      { acquire: mockAcquire },
+      { acquire: mockAcquire, systemActivities },
       {
         getColorScheme: () => 'dark',
         isPresentationEnabled: () => isPresentationEnabled,
@@ -1055,6 +1166,7 @@ describe.each(['ios', 'android'])('BackgroundActivityManager on %s', (platform) 
       },
     );
     await manager._doInit();
+    await manager._doAllReady();
     return manager;
   }
 

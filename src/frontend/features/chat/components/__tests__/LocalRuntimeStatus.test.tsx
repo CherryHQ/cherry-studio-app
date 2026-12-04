@@ -7,8 +7,29 @@ import { LocalRuntimeStatus } from '../LocalRuntimeStatus';
 
 let mockState: AgentSessionChatState;
 let mockPrimaryAction: unknown;
+let mockStateVersion = 0;
+const mockStateListeners = new Set<() => void>();
 jest.mock('../../runtime', () => ({
   useAgentChatClient: () => ({ client: { refresh: jest.fn() } }),
+  useAgentRuntimeStatus: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(
+      (listener: () => void) => {
+        mockStateListeners.add(listener);
+        return () => mockStateListeners.delete(listener);
+      },
+      () => mockStateVersion,
+    );
+    return {
+      status: mockState.status,
+      error: mockState.error,
+      isRetrying:
+        mockState.activeTurn?.status === 'running' && mockState.activeTurn.isRetrying === true,
+      isPaused:
+        mockState.activeTurn?.status === 'running' && mockState.activeTurn.isPaused === true,
+      contextStatus: mockState.contextStatus,
+    };
+  },
   useAgentSessionState: () => mockState,
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -28,6 +49,8 @@ let renderer: ReactTestRenderer | undefined;
 
 async function render() {
   await act(async () => {
+    mockStateVersion += 1;
+    mockStateListeners.forEach((listener) => listener());
     const tree = <LocalRuntimeStatus sessionId="session" />;
     if (renderer) renderer.update(tree);
     else renderer = create(tree);
@@ -115,6 +138,20 @@ test('explains isolated session data without offering an ineffective refresh loo
 
   expect(text()).toContain('chat.runtime.sessionRecoveryFailed');
   expect(text()).not.toContain('private validation details');
+  expect(mockPrimaryAction).toBeUndefined();
+});
+
+test('shows existing inline status without a retry action after automatic recovery fails', async () => {
+  mockState.status = 'error';
+  mockState.error = new AgentProtocolError({
+    code: 'EXECUTION_UNAVAILABLE',
+    message: 'private storage details',
+    retryable: false,
+  });
+
+  await render();
+
+  expect(text()).toContain('chat.runtime.sessionUnavailable');
   expect(mockPrimaryAction).toBeUndefined();
 });
 

@@ -1,3 +1,4 @@
+import { createScheduledFlush, type ScheduledFlush } from '@/frontend/utils/scheduling';
 import type {
   AgentApprovalView,
   AgentEditUserMessageInput,
@@ -38,19 +39,25 @@ export type AgentSessionChatState = {
   snapshot?: AgentSessionSnapshot;
   contextStatus?: AgentSessionSnapshot['contextStatus'];
   contextUsages?: AgentSessionSnapshot['contextUsages'];
+  transcriptRevision?: number;
   status: AgentSessionChatStatus;
 };
 
 type AgentSessionChatClientOptions = {
   onSessionChanged?: (sessionId: string) => void;
   onTranscriptChanged?: (sessionId: string) => void;
+  onSnapshotInstalled?: (
+    sessionId: string,
+    snapshot: AgentSessionSnapshot,
+    context: { isRefresh: boolean },
+  ) => void;
 };
 
 type SessionEntry = {
   generation: number;
   listeners: Set<() => void>;
   liveMessages: Map<string, AgentMessageView>;
-  liveMessagesFlush?: ReturnType<typeof setTimeout>;
+  liveMessagesFlush: ScheduledFlush;
   observation?: AgentSessionObservation;
   observationPromise?: Promise<void>;
   pendingTextDeltas: Map<string, { chunks: string[]; messageId: string; partId: string }>;
@@ -63,7 +70,7 @@ type SessionEntry = {
 // content grows. Deltas remain lossless; terminal events still flush immediately.
 const MIN_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 100;
 const MAX_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 3000;
-const LIVE_MESSAGE_CHARS_PER_MS = 2000;
+const LIVE_MESSAGE_CHARS_PER_MS = 150;
 
 const TERMINAL_TURN_STATUSES = new Set<AgentTurnView['status']>([
   'completed',
@@ -101,6 +108,7 @@ function createSessionState(sessionId: string): AgentSessionChatState {
     pendingApprovals: [],
     pendingQuestion: null,
     sessionId,
+    transcriptRevision: 0,
     status: 'idle',
   };
 }
@@ -165,6 +173,11 @@ export class AgentSessionChatClient {
     private readonly options: AgentSessionChatClientOptions = {},
   ) {}
 
+  isHostAccepting = (): boolean => this.protocol.isAccepting?.() ?? true;
+
+  subscribeHostAccepting = (listener: () => void): (() => void) =>
+    this.protocol.subscribeAccepting?.(listener) ?? (() => {});
+
   getState(sessionId: string): AgentSessionChatState {
     return this.getEntry(sessionId).state;
   }
@@ -176,7 +189,9 @@ export class AgentSessionChatClient {
 
     return () => {
       entry.listeners.delete(listener);
-      if (entry.listeners.size === 0) {
+      // The pending operation still owns this entry and its cancellation token.
+      // Its finally block releases it if no screen has returned by then.
+      if (entry.listeners.size === 0 && !entry.submission) {
         this.stopObservation(entry);
         if (this.sessions.get(sessionId) === entry) {
           this.sessions.delete(sessionId);
@@ -197,6 +212,7 @@ export class AgentSessionChatClient {
       return;
     }
 
+    const isRefresh = force || entry.state.snapshot !== undefined;
     this.stopObservation(entry);
     const generation = entry.generation;
     this.updateState(entry, {
@@ -225,15 +241,12 @@ export class AgentSessionChatClient {
         }
 
         entry.observation = observation;
-        this.installSnapshot(entry, observation.snapshot);
-        // A fresh Host snapshot can reflect terminal events missed while this
-        // session had no observers. Refresh the durable transcript projection.
-        this.options.onTranscriptChanged?.(sessionId);
+        this.installSnapshot(entry, observation.snapshot, isRefresh);
         isSnapshotInstalled = true;
         for (const event of queuedEvents) {
           this.applyEvent(entry, event);
         }
-        if (entry.liveMessagesFlush !== undefined) {
+        if (entry.liveMessagesFlush.isScheduled()) {
           this.commitLiveMessages(entry);
         }
       })
@@ -318,7 +331,7 @@ export class AgentSessionChatClient {
   async selectMessage(sessionId: string, messageId: string): Promise<AgentSessionView> {
     const session = await this.protocol.selectMessage({ sessionId, messageId });
     this.options.onSessionChanged?.(sessionId);
-    this.options.onTranscriptChanged?.(sessionId);
+    this.invalidateTranscript(sessionId);
     return session;
   }
 
@@ -351,6 +364,10 @@ export class AgentSessionChatClient {
     }
   }
 
+  compactContext(input: Parameters<AgentProtocol['compactContext']>[0]) {
+    return this.runTranscriptSubmission(input.sessionId, () => this.protocol.compactContext(input));
+  }
+
   async retryMessage(input: AgentRetryMessageInput): Promise<AgentSessionView | void> {
     // A retry without a model replaces the displayed answer; explicit model selection adds
     // another answer and keeps its source visible. A returned Session also needs invalidation.
@@ -359,7 +376,7 @@ export class AgentSessionChatClient {
       applied: (session) => {
         if (session) {
           this.options.onSessionChanged?.(session.id);
-          this.options.onTranscriptChanged?.(session.id);
+          this.invalidateTranscript(session.id);
         }
       },
     });
@@ -387,7 +404,7 @@ export class AgentSessionChatClient {
       throwIfSubmissionCancelled(submission);
       const result = await submit();
       this.options.onSessionChanged?.(sessionId);
-      this.options.onTranscriptChanged?.(sessionId);
+      this.invalidateTranscript(sessionId);
       options.applied?.(result);
       return result;
     } finally {
@@ -574,6 +591,7 @@ export class AgentSessionChatClient {
       generation: 0,
       listeners: new Set(),
       liveMessages: new Map(),
+      liveMessagesFlush: createScheduledFlush(() => this.commitLiveMessages(entry)),
       pendingTextDeltas: new Map(),
       state: createSessionState(sessionId),
     };
@@ -592,7 +610,11 @@ export class AgentSessionChatClient {
       this.toolInputPreviews.clearMessage(messageId);
   }
 
-  private installSnapshot(entry: SessionEntry, snapshot: AgentSessionSnapshot): void {
+  private installSnapshot(
+    entry: SessionEntry,
+    snapshot: AgentSessionSnapshot,
+    isRefresh: boolean,
+  ): void {
     entry.liveMessages.clear();
     if (snapshot.activeUserMessage) {
       entry.liveMessages.set(snapshot.activeUserMessage.id, snapshot.activeUserMessage);
@@ -626,10 +648,20 @@ export class AgentSessionChatClient {
       pendingQuestion: snapshot.pendingQuestion,
       contextStatus: snapshot.contextStatus,
       contextUsages: snapshot.contextUsages,
+      // Re-observing after pause or recovery can see missed transcript mutations; an initial
+      // observation keeps the current revision so newly loaded citation lookups do not restart.
+      transcriptRevision: isRefresh
+        ? (entry.state.transcriptRevision ?? 0) + 1
+        : (entry.state.transcriptRevision ?? 0),
       sessionId: snapshot.session.id,
       snapshot,
       status: 'ready',
     });
+    if (this.options.onSnapshotInstalled) {
+      this.options.onSnapshotInstalled(snapshot.session.id, snapshot, { isRefresh });
+    } else {
+      this.options.onTranscriptChanged?.(snapshot.session.id);
+    }
   }
 
   private applyEvent(entry: SessionEntry, event: AgentEvent): void {
@@ -644,6 +676,8 @@ export class AgentSessionChatClient {
         this.updateState(entry, { ...entry.state, contextUsages: event.usages });
         return;
       case 'runtime.failed':
+        entry.observation?.unsubscribe();
+        entry.observation = undefined;
         this.updateState(entry, {
           ...entry.state,
           contextStatus: null,
@@ -654,10 +688,19 @@ export class AgentSessionChatClient {
           error: new AgentProtocolError({
             code: 'EXECUTION_UNAVAILABLE',
             message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: true,
+            retryable: event.retryable ?? true,
           }),
         });
         return;
+      case 'runtime.recovered': {
+        const generation = entry.generation;
+        void Promise.resolve(entry.observationPromise)
+          .then(() => {
+            if (entry.generation === generation) return this.refresh(entry.state.sessionId);
+          })
+          .catch(() => {});
+        return;
+      }
       case 'question.updated':
         this.updateState(entry, { ...entry.state, pendingQuestion: event.question });
         return;
@@ -697,6 +740,7 @@ export class AgentSessionChatClient {
         });
         if (terminal) {
           this.options.onSessionChanged?.(entry.state.sessionId);
+          this.reconcileTurnCompletion(entry);
         }
         return;
       }
@@ -756,26 +800,32 @@ export class AgentSessionChatClient {
         return;
       }
       case 'message.edited':
-      case 'message.finalized':
+      case 'message.finalized': {
         // Parallel answers keep streaming: drop only this message's unflushed text.
         for (const [key, pending] of entry.pendingTextDeltas)
           if (pending.messageId === event.message.id) entry.pendingTextDeltas.delete(key);
         entry.liveMessages.set(event.message.id, event.message);
         this.toolInputPreviews.clearMessage(event.message.id);
-        this.commitLiveMessages(entry);
         // Settled history omits a turn while any of its answers runs; only the last answer to
         // finish changes what it reads.
-        if (
+        const transcriptChanged =
           !event.message.turnId ||
           ![...entry.liveMessages.values()].some(
             (message) =>
               message.role === 'assistant' &&
               message.turnId === event.message.turnId &&
               !isTerminalMessage(message),
-          )
-        )
-          this.options.onTranscriptChanged?.(entry.state.sessionId);
+          );
+        this.commitLiveMessages(
+          entry,
+          transcriptChanged
+            ? { transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1 }
+            : undefined,
+        );
+        if (transcriptChanged) this.options.onTranscriptChanged?.(entry.state.sessionId);
+        if (event.type === 'message.finalized') this.reconcileTurnCompletion(entry);
         return;
+      }
       case 'turn.deleted':
       case 'messages.deleted': {
         for (const messageId of event.messageIds) {
@@ -791,6 +841,7 @@ export class AgentSessionChatClient {
             : event.messageIds.includes(entry.state.activeTurn.assistantMessageId)),
         );
         this.commitLiveMessages(entry, {
+          transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1,
           ...(isActiveTurnDeleted
             ? { activeTurn: null, pendingApprovals: [], pendingQuestion: null }
             : {}),
@@ -804,6 +855,14 @@ export class AgentSessionChatClient {
         return;
       }
       case 'approval.requested':
+        // Ignore a late approval request for an active turn that has already settled.
+        if (
+          entry.state.activeTurn &&
+          entry.state.activeTurn.id === event.approval.turnId &&
+          TERMINAL_TURN_STATUSES.has(entry.state.activeTurn.status)
+        ) {
+          return;
+        }
         this.updateState(entry, {
           ...entry.state,
           pendingApprovals: [
@@ -822,12 +881,34 @@ export class AgentSessionChatClient {
     }
   }
 
+  private reconcileTurnCompletion(entry: SessionEntry): void {
+    const turn = entry.state.activeTurn;
+    if (!turn) return;
+    const terminal = TERMINAL_TURN_STATUSES.has(turn.status);
+    const needsRefresh = () => {
+      if (terminal) return isAgentSessionExecuting(entry.state);
+      const answer = entry.liveMessages.get(turn.assistantMessageId);
+      return answer?.turnId === turn.id && isTerminalMessage(answer);
+    };
+    if (!needsRefresh()) return;
+
+    // The Host normally delivers both updates together. Reobserve if one still disagrees.
+    const generation = entry.generation;
+    void Promise.resolve(entry.observationPromise)
+      .then(() => {
+        if (
+          entry.generation === generation &&
+          entry.state.status === 'ready' &&
+          entry.state.activeTurn === turn &&
+          needsRefresh()
+        )
+          return this.refresh(entry.state.sessionId);
+      })
+      .catch(() => undefined);
+  }
+
   private cancelLiveMessagesFlush(entry: SessionEntry): void {
-    if (entry.liveMessagesFlush === undefined) {
-      return;
-    }
-    clearTimeout(entry.liveMessagesFlush);
-    entry.liveMessagesFlush = undefined;
+    entry.liveMessagesFlush.cancel();
   }
 
   private installToolInputPreviews(message: AgentMessageView): void {
@@ -852,7 +933,7 @@ export class AgentSessionChatClient {
   }
 
   private scheduleLiveMessagesFlush(entry: SessionEntry): void {
-    if (entry.liveMessagesFlush !== undefined) {
+    if (entry.liveMessagesFlush.isScheduled()) {
       return;
     }
     let chars = 0;
@@ -871,10 +952,7 @@ export class AgentSessionChatClient {
     );
     // Do not move an already scheduled deadline when more deltas arrive: a busy
     // stream must keep becoming visible instead of indefinitely debouncing.
-    entry.liveMessagesFlush = setTimeout(() => {
-      entry.liveMessagesFlush = undefined;
-      this.commitLiveMessages(entry);
-    }, interval);
+    entry.liveMessagesFlush.schedule(interval);
   }
 
   private queueTextDelta(
@@ -927,6 +1005,17 @@ export class AgentSessionChatClient {
     for (const listener of entry.listeners) {
       listener();
     }
+  }
+
+  private invalidateTranscript(sessionId: string): void {
+    const entry = this.sessions.get(sessionId);
+    if (entry) {
+      this.updateState(entry, {
+        ...entry.state,
+        transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1,
+      });
+    }
+    this.options.onTranscriptChanged?.(sessionId);
   }
 }
 

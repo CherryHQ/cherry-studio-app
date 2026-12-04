@@ -1,4 +1,5 @@
 import type { Nodes } from 'mdast';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import * as z from 'zod';
 
 import {
@@ -49,7 +50,6 @@ Deletion is allowed only if all active files are supplied, the entire source tex
 Do not output partial JSON, markdown fences, explanations, or tool calls.`;
 
 async function linkedTargets(source: string, content: string): Promise<string[]> {
-  const { fromMarkdown } = await import('mdast-util-from-markdown');
   const targets: string[] = [];
   const add = (url: string, fromRoot: boolean) => {
     const raw = url.split('#')[0];

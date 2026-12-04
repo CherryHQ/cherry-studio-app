@@ -1,23 +1,17 @@
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
+import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { REASONING_EFFORT } from '@/shared/data/types/model';
+import { MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
 
 import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
 import { providerRegistryService } from '../ProviderRegistryService';
 import { insertManyWithOrderKey } from '../utils/orderKey';
 
-jest.mock('@/backend/data/db/schemas/userModel', () => ({
-  userModelTable: {
-    id: 'id',
-    presetModelId: 'presetModelId',
-    providerId: 'providerId',
-  },
-}));
-
 jest.mock('../utils/orderKey', () => ({
+  applyScopedMoves: jest.fn(),
   insertManyWithOrderKey: jest.fn(async (_tx, _table, values) =>
     values.map((value: Record<string, unknown>, index: number) => ({
       ...value,
@@ -231,9 +225,9 @@ describe('ModelService', () => {
     });
 
     expect(dbService.withWriteTx).toHaveBeenCalledTimes(1);
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(tx.update.mock.calls).toEqual([[agentSessionTable], [agentTable]]);
     expect(tx.delete).toHaveBeenCalledWith(userModelTable);
-    expect(tx.update.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(tx.update.mock.invocationCallOrder[1]).toBeLessThan(
       tx.delete.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
     expect(deletedWhereClauses).toHaveLength(1);
@@ -299,7 +293,7 @@ describe('ModelService', () => {
     });
 
     expect(result.removedIds).toEqual(['openai::replace', 'openai::stale']);
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(tx.update.mock.calls).toEqual([[agentSessionTable], [agentTable]]);
     expect(tx.delete.mock.invocationCallOrder[0]).toBeLessThan(
       jest.mocked(insertManyWithOrderKey).mock.invocationCallOrder.at(-1) ??
         Number.POSITIVE_INFINITY,
@@ -341,7 +335,12 @@ describe('ModelService', () => {
     });
 
     expect(selectWhere).toHaveBeenCalledTimes(3);
-    expect(tx.update).toHaveBeenCalledTimes(3);
+    expect(tx.update.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [[agentSessionTable], [agentTable]]).flat(),
+    );
+    for (const [index, deleteOrder] of tx.delete.mock.invocationCallOrder.entries()) {
+      expect(tx.update.mock.invocationCallOrder[index * 2 + 1]).toBeLessThan(deleteOrder);
+    }
     expect(returning).toHaveBeenCalledTimes(3);
     const insertCalls = jest.mocked(insertManyWithOrderKey).mock.calls;
     expect(insertCalls.length).toBeGreaterThan(3);
@@ -452,7 +451,10 @@ describe('ModelService', () => {
     } as unknown as DbService);
 
     await expect(service.delete('openai::custom')).resolves.toBe(true);
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(tx.update.mock.calls).toEqual([[agentSessionTable], [agentTable]]);
+    expect(tx.update.mock.invocationCallOrder[1]).toBeLessThan(
+      tx.delete.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
   });
 
   test('refuses to delete the chat default and never opens a transaction for it', async () => {
@@ -478,6 +480,151 @@ describe('ModelService', () => {
 
     await expect(service.delete('openai::missing')).resolves.toBe(false);
   });
+
+  test('materializes stored model rows on read before the remote registry installs and supports id filtering', async () => {
+    const row: UserModelRow = {
+      createdAt: 0,
+      updatedAt: 0,
+      orderKey: 'a0',
+      inputModalitiesExplicit: true,
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      presetModelId: 'gpt-4o',
+      name: 'GPT-4o',
+      maxOutputTokens: 16384,
+      contextWindow: 128000,
+      maxInputTokens: null,
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      description: null,
+      endpointTypes: null,
+      group: null,
+      inputModalities: ['text', 'image'],
+      outputModalities: ['text'],
+      parameters: null,
+      pricing: null,
+      reasoning: null,
+      supportsStreaming: true,
+      notes: null,
+      isDeprecated: false,
+      isEnabled: true,
+      isHidden: false,
+    };
+    const whereCalls: unknown[] = [];
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: (condition: unknown) => {
+            whereCalls.push(condition);
+            return {
+              limit: async () => [row],
+            };
+          },
+        }),
+      }),
+    };
+    const getAllAsync = jest.fn(async () => [
+      {
+        ...row,
+        capabilities: JSON.stringify(row.capabilities),
+        inputModalities: JSON.stringify(row.inputModalities),
+        outputModalities: JSON.stringify(row.outputModalities),
+        inputModalitiesExplicit: 1,
+        supportsStreaming: 1,
+        isDeprecated: 0,
+        isEnabled: 1,
+        isHidden: 0,
+      },
+    ]);
+    const sqliteReader = { getAllAsync };
+    const service = await createService({
+      getDb: () => db,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
+      withWriteTx: jest.fn(),
+    } as unknown as DbService);
+    providerRegistryService.clearRemoteSnapshot();
+
+    await expect(service.list({ id: 'openai::gpt-4o', enabled: true })).resolves.toEqual([
+      expect.objectContaining({
+        id: 'openai::gpt-4o',
+        modelId: 'gpt-4o',
+        name: 'GPT-4o',
+        providerId: 'openai',
+        capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        contextWindow: 128000,
+        maxOutputTokens: 16384,
+        supportsStreaming: true,
+      }),
+    ]);
+    await expect(service.getById('openai::gpt-4o')).rejects.toThrow(
+      'Model registry has not been downloaded yet',
+    );
+    await expect(service.getByKey('openai', 'gpt-4o')).rejects.toThrow(
+      'Model registry has not been downloaded yet',
+    );
+    expect(whereCalls).toHaveLength(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('FROM "user_model"'), [
+      'openai::gpt-4o',
+      1,
+    ]);
+  });
+
+  test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
+    const row: UserModelRow = {
+      createdAt: 0,
+      updatedAt: 0,
+      orderKey: 'a0',
+      inputModalitiesExplicit: false,
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      presetModelId: 'gpt-4o',
+      name: null,
+      maxOutputTokens: null,
+      contextWindow: null,
+      maxInputTokens: null,
+      capabilities: null,
+      description: null,
+      endpointTypes: null,
+      group: null,
+      inputModalities: null,
+      outputModalities: null,
+      parameters: null,
+      pricing: null,
+      reasoning: null,
+      supportsStreaming: null,
+      notes: null,
+      isDeprecated: false,
+      isEnabled: true,
+      isHidden: false,
+    };
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [row],
+            orderBy: async () => [row],
+          }),
+        }),
+      }),
+    };
+    const ensureReady = jest.fn(async () => {
+      installProviderRegistryTestSnapshot();
+    });
+    await installTestHost({
+      DbService: { getDb: () => db, withWriteTx: jest.fn() } as unknown as DbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+      ProviderRegistryUpdaterService: { ensureReady } as never,
+    });
+    const service = new ModelService();
+    providerRegistryService.clearRemoteSnapshot();
+
+    const model = await service.getById('openai::gpt-4o');
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(model?.capabilities).toContain(MODEL_CAPABILITY.FUNCTION_CALL);
+  });
 });
 
 // `ModelService` resolves `DbService` and `PreferenceService` per call, so the
@@ -491,7 +638,7 @@ async function createService(
 }
 
 function createUpdateMock() {
-  return jest.fn(() => ({
+  return jest.fn((_table: typeof agentSessionTable | typeof agentTable) => ({
     set: jest.fn(() => ({ where: jest.fn(async () => undefined) })),
   }));
 }

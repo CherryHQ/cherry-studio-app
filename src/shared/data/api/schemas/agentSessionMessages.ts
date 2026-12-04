@@ -1,6 +1,11 @@
 import * as z from 'zod';
 
-import type { AgentMessageView, AgentSessionView } from '@/shared/contracts/agent';
+import {
+  AgentReadToolOutputInputSchema,
+  type AgentMessageView,
+  type AgentSessionView,
+  type AgentToolOutputDetail,
+} from '@/shared/contracts/agent';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import {
   MessageTranslationResultSchema,
@@ -25,6 +30,9 @@ export const ListAgentSessionMessagesQuerySchema = z
     aroundMode: z.literal('exact').optional(),
     aroundMessageId: z.string().min(1).optional(),
     cursor: z.string().min(1).optional(),
+    deferToolOutputs: z
+      .union([z.boolean(), z.enum(['true', 'false']).transform((value) => value === 'true')])
+      .optional(),
     direction: z.enum(['older', 'newer']).optional(),
     limit: z.coerce.number().int().positive().max(AGENT_SESSION_MESSAGES_MAX_LIMIT).optional(),
     settledOnly: z.boolean().optional(),
@@ -90,7 +98,62 @@ export type AgentTranscriptSelection = {
   messages: AgentMessageView[];
 };
 
+export type AgentSessionTurns = {
+  activeNodeId: string | null;
+  items: { id: string; preview: string }[];
+};
+
+export type AgentSessionResourceDispatch = {
+  messageId: string;
+  toolCallId: string;
+  input: unknown;
+  output: unknown;
+};
+
+export type AgentSessionResourceFile = { fileEntryId: string };
+
+export type AgentSessionResources = {
+  dispatches: AgentSessionResourceDispatch[];
+  files: AgentSessionResourceFile[];
+};
+
+export const AgentToolOutputParamsSchema = AgentReadToolOutputInputSchema.omit({ partId: true });
+export const AgentToolOutputQuerySchema = AgentReadToolOutputInputSchema.pick({ partId: true });
+
+type AgentToolOutputGet = {
+  params: z.input<typeof AgentToolOutputParamsSchema>;
+  query?: z.input<typeof AgentToolOutputQuerySchema>;
+  response: AgentToolOutputDetail;
+};
+
 export type AgentSessionMessageSchemas = {
+  '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId': {
+    GET: AgentToolOutputGet;
+  };
+  // Data API paths drop empty segments, including an empty legacy tool call ID.
+  '/agent-sessions/:sessionId/messages/:messageId/tool-outputs': {
+    GET: Omit<AgentToolOutputGet, 'params'> & {
+      params: Omit<AgentToolOutputGet['params'], 'toolCallId'>;
+    };
+  };
+  '/agent-sessions/:sessionId/messages/resources': {
+    GET: {
+      params: { sessionId: string };
+      response: AgentSessionResources;
+    };
+  };
+  '/agent-sessions/:sessionId/messages/transcript': {
+    GET: {
+      params: { sessionId: string };
+      response: AgentTranscriptSelection;
+    };
+  };
+  '/agent-sessions/:sessionId/messages/turns': {
+    GET: {
+      params: { sessionId: string };
+      response: AgentSessionTurns;
+    };
+  };
   '/agent-sessions/:sessionId/messages/:messageId/translations': {
     PATCH: {
       params: { sessionId: string; messageId: string };

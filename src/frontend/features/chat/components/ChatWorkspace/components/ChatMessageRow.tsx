@@ -12,7 +12,6 @@ import { type AssistantMessagePresentation, ChatMessage } from './ChatMessage';
 type ChatMessageRowProps = {
   assistantPresentation: AssistantMessagePresentation;
   isMessageActionsEnabled: boolean;
-  isScreenReaderEnabled: boolean;
   message: MessageListItem;
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
@@ -21,26 +20,29 @@ type ChatMessageRowProps = {
 export const ChatMessageRow = memo(function ChatMessageRow({
   assistantPresentation,
   isMessageActionsEnabled,
-  isScreenReaderEnabled,
   message,
   renderUsage,
 }: ChatMessageRowProps) {
   const row = useChatMessageRow(message.id);
   return (
-    <ConversationMessageContent messageState={row.messageState} tools={row.tools}>
+    <ConversationMessageContent
+      messageState={row.messageState}
+      tools={row.tools}
+      attachments={row.attachments}
+    >
       <ChatMessage
         assistantPresentation={assistantPresentation}
         editingContext={row.editingContext}
         startsEditingContinuation={row.startsEditingContinuation}
         attachments={
-          row.attachments?.length ? (
+          message.role === 'user' && row.attachments?.length ? (
             <ConversationAttachments attachments={row.attachments} />
           ) : undefined
         }
         isMessageActionsEnabled={isMessageActionsEnabled}
-        isScreenReaderEnabled={isScreenReaderEnabled}
         message={message}
         renderUsage={renderUsage}
+        shouldShowDisclaimer={row.showsDisclaimer}
         shouldShowTimestamp={row.showsTimestamp}
       />
     </ConversationMessageContent>

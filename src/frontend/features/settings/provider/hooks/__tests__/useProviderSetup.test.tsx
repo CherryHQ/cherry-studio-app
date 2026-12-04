@@ -131,4 +131,25 @@ describe('provider setup navigation', () => {
     expect(mockGetSetupStatus).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledTimes(1);
   });
+
+  it('suppresses failure feedback when unmounted before getSetupStatus rejects', async () => {
+    let rejectStatus!: (reason?: unknown) => void;
+    mockGetSetupStatus.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStatus = reject;
+        }),
+    );
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = setup.openSetup(provider.id, '/settings/provider');
+    });
+    await act(async () => renderer.unmount());
+    await act(async () => {
+      rejectStatus(new Error('network down'));
+      await pending;
+    });
+    expect(mockToastShow).not.toHaveBeenCalled();
+  });
 });

@@ -8,7 +8,7 @@ import {
   assertStorageDatabaseExists,
   databaseDirectory,
 } from '@/backend/data/storage/storagePaths';
-import { startBlockingStartupStage } from '@/shared/core/logger/startupDiagnostics';
+import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
 import { backfillSearchableText, customSqlStatements } from './customSql';
 import { migrations } from './migrations';
@@ -19,6 +19,7 @@ import { hashObject } from './seeding/hashObject';
 const databaseName = 'cherry.db';
 // app_state journal key for the custom (FTS) DDL; mirrors SeedRunner's `seed:` journal.
 const customSqlJournalKey = 'custom-sql:agent-session-message-fts';
+let customSqlVersion: string | undefined;
 
 /**
  * Before closing, expo-sqlite by default walks `sqlite3_next_stmt` and
@@ -40,6 +41,10 @@ export class DbService extends BaseService {
   private connection: { db: Database; sqlite: SQLite.SQLiteDatabase } | null = null;
   private disposed = false;
   private writeTail: Promise<void> = Promise.resolve();
+  private activeReads = 0;
+  private pendingWrites = 0;
+  private readIdleResolvers: (() => void)[] = [];
+  private readGateResolvers: (() => void)[] = [];
 
   /**
    * The connection is opened here, not in the constructor.
@@ -50,10 +55,10 @@ export class DbService extends BaseService {
    * briefly have two live handles on `cherry.db`. `application.install()`
    * serializes disposal ahead of `start()`, and this hook runs inside `start()`.
    */
-  protected async onInit(): Promise<void> {
+  protected override async onInit(): Promise<void> {
     this.assertOpen();
 
-    let finish = startBlockingStartupStage('startup.database.open');
+    let finish = startStartupStage('startup.database.open');
     try {
       assertStorageDatabaseExists();
       const sqlite = SQLite.openDatabaseSync(
@@ -64,16 +69,16 @@ export class DbService extends BaseService {
       this.connection = { db: createDrizzleDatabase(sqlite), sqlite };
       finish();
 
-      finish = startBlockingStartupStage('startup.database.configure');
+      finish = startStartupStage('startup.database.configure');
       await this.configurePragmas();
       finish();
-      finish = startBlockingStartupStage('startup.database.migrate');
-      await migrate(this.db, migrations);
+      finish = startStartupStage('startup.database.migrate');
+      if (!this.hasCurrentMigrations()) await migrate(this.db, migrations);
       finish();
-      finish = startBlockingStartupStage('startup.database.custom_migrate');
+      finish = startStartupStage('startup.database.custom_migrate');
       this.runCustomMigrations();
       finish();
-      finish = startBlockingStartupStage('startup.database.seed');
+      finish = startStartupStage('startup.database.seed');
       await seedDatabase(this);
       finish();
     } catch (error) {
@@ -82,7 +87,21 @@ export class DbService extends BaseService {
     }
   }
 
-  protected onStop(): void {
+  private hasCurrentMigrations(): boolean {
+    const latest = migrations.journal.entries.at(-1);
+    if (!latest) return false;
+    try {
+      const row = this.sqlite.getFirstSync<{ created_at: number }>(
+        'SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1',
+      );
+      return row !== null && Number.isFinite(row?.created_at) && row.created_at >= latest.when;
+    } catch {
+      // A new database has no migration journal yet.
+      return false;
+    }
+  }
+
+  protected override onStop(): void {
     if (this.disposed) {
       return;
     }
@@ -90,6 +109,8 @@ export class DbService extends BaseService {
     const connection = this.connection;
     this.connection = null;
     this.disposed = true;
+    this.flushResolvers(this.readGateResolvers);
+    this.flushResolvers(this.readIdleResolvers);
 
     try {
       connection?.sqlite.closeSync();
@@ -129,8 +150,29 @@ export class DbService extends BaseService {
     return this.connection;
   }
 
+  /**
+   * Run async read-only queries with reader-writer isolation from `withWriteTx`.
+   * Never call this from inside `withWriteTx` or another `withRead`; use `getSqlite()` directly there.
+   */
+  async withRead<TValue>(fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>): Promise<TValue> {
+    this.assertOpen();
+    while (this.pendingWrites > 0) {
+      // react-doctor-disable-next-line async-await-in-loop -- wait until queued write transactions drain
+      await new Promise<void>((resolve) => this.readGateResolvers.push(resolve));
+      this.assertOpen();
+    }
+    this.activeReads += 1;
+    try {
+      return await fn(this.sqlite);
+    } finally {
+      this.activeReads -= 1;
+      if (this.activeReads === 0) this.flushResolvers(this.readIdleResolvers);
+    }
+  }
+
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
     this.assertOpen();
+    this.pendingWrites += 1;
 
     const previous = this.writeTail;
     let release: () => void = () => {};
@@ -138,13 +180,25 @@ export class DbService extends BaseService {
       release = resolve;
     });
 
-    await previous;
-
     try {
+      await previous;
+      while (this.activeReads > 0) {
+        // react-doctor-disable-next-line async-await-in-loop -- wait until active async reads drain before BEGIN IMMEDIATE
+        await new Promise<void>((resolve) => this.readIdleResolvers.push(resolve));
+      }
+      this.assertOpen();
       return await this.runExclusiveWriteTx(fn);
     } finally {
+      this.pendingWrites -= 1;
+      if (this.pendingWrites === 0) this.flushResolvers(this.readGateResolvers);
       release();
     }
+  }
+
+  private flushResolvers(resolvers: (() => void)[]): void {
+    if (resolvers.length === 0) return;
+    const queued = resolvers.splice(0);
+    for (const resolve of queued) resolve();
   }
 
   private async runExclusiveWriteTx<TValue>(
@@ -185,7 +239,7 @@ export class DbService extends BaseService {
     // The statements DROP + CREATE triggers, i.e. they write sqlite_master on the
     // startup critical path. Journal a content hash so unchanged DDL is skipped;
     // an unreadable journal falls through to running them (today's behavior).
-    const version = hashObject(customSqlStatements);
+    const version = (customSqlVersion ??= hashObject(customSqlStatements));
     if (this.readCustomSqlJournalVersion() === version) {
       return;
     }

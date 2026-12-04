@@ -27,11 +27,12 @@ import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { SshHostProbe, SshModule } from '@/shared/contracts/ssh';
 import {
+  DEFAULT_SSH_AI_PERMISSIONS,
   SaveSshProfileSchema,
   SshCommandInputSchema,
   SshFileRequestSchema,
   SshFilePathSchema,
-  SshCredentialSchema,
+  getSshCredentialSchema,
   SshError,
   SshDownloadError,
   SshErrorCodeSchema,
@@ -60,43 +61,46 @@ import {
 
 const STORAGE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const secretKey = (id: string) => `ssh-secret.${id}`;
-const NativeResultSchema = z.object({
-  state: z.enum(['not-started', 'exited', 'unknown', 'probed', 'completed']),
-  stdout: z.string().max(350000),
-  stderr: z.string().max(350000),
-  stdoutBytes: z.number().int().nonnegative().nullable(),
-  stderrBytes: z.number().int().nonnegative().nullable(),
-  exitCode: z.number().int().nullable(),
-  truncated: z.boolean(),
-  fingerprint: z.string().max(100),
-  error: z.union([z.literal(''), SshErrorCodeSchema]),
-  path: z.string().max(6000).optional(),
-  entries: z
-    .array(
-      z.object({
-        name: z.string().max(6000),
-        type: z.enum(['directory', 'file', 'symlink', 'other']),
-        size: z.number().nonnegative().nullable(),
-        modifiedAt: z.number().nonnegative().nullable(),
-      }),
-    )
-    .max(500)
-    .optional(),
-  content: z.string().max(350000).optional(),
-  bytes: z.number().int().nonnegative().optional(),
-  diagnostics: z
-    .object({
-      phase: z.enum(['connect', 'handshake', 'authentication', 'command', 'sftp', 'transfer']),
-      code: z.number().int(),
-      hostKeyType: z.number().int(),
-      keyExchange: z.string().max(256),
-      cipher: z.string().max(256),
-      authenticationMethods: z.string().max(512),
-      reused: z.boolean(),
-    })
-    .optional(),
-});
-type NativeResult = z.infer<typeof NativeResultSchema>;
+const createNativeResultSchema = () =>
+  z.object({
+    state: z.enum(['not-started', 'exited', 'unknown', 'probed', 'completed']),
+    stdout: z.string().max(350000),
+    stderr: z.string().max(350000),
+    stdoutBytes: z.number().int().nonnegative().nullable(),
+    stderrBytes: z.number().int().nonnegative().nullable(),
+    exitCode: z.number().int().nullable(),
+    truncated: z.boolean(),
+    fingerprint: z.string().max(100),
+    error: z.union([z.literal(''), SshErrorCodeSchema]),
+    path: z.string().max(6000).optional(),
+    entries: z
+      .array(
+        z.object({
+          name: z.string().max(6000),
+          type: z.enum(['directory', 'file', 'symlink', 'other']),
+          size: z.number().nonnegative().nullable(),
+          modifiedAt: z.number().nonnegative().nullable(),
+        }),
+      )
+      .max(500)
+      .optional(),
+    content: z.string().max(350000).optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    diagnostics: z
+      .object({
+        phase: z.enum(['connect', 'handshake', 'authentication', 'command', 'sftp', 'transfer']),
+        code: z.number().int(),
+        hostKeyType: z.number().int(),
+        keyExchange: z.string().max(256),
+        cipher: z.string().max(256),
+        authenticationMethods: z.string().max(512),
+        reused: z.boolean(),
+      })
+      .optional(),
+  });
+let nativeResultSchema: ReturnType<typeof createNativeResultSchema> | undefined;
+const getNativeResultSchema = () => (nativeResultSchema ??= createNativeResultSchema());
+type NativeResult = z.infer<ReturnType<typeof createNativeResultSchema>>;
 type ActiveRun = {
   profileId: string;
   sessionId?: string;
@@ -104,18 +108,56 @@ type ActiveRun = {
   settled: Promise<unknown>;
 };
 type AgentAccess = { sessionId: string; target: SshTarget };
+type SshOperation = Partial<
+  Pick<
+    SshNativeOptions,
+    | 'operation'
+    | 'command'
+    | 'cwd'
+    | 'stdin'
+    | 'path'
+    | 'localPath'
+    | 'content'
+    | 'overwrite'
+    | 'timeoutMs'
+  >
+>;
+const SYSTEM_QUERY =
+  /^(?:pwd|whoami|id|uptime|uname(?: -[asnrvm]+)?|df(?: -[hkPT]+)?|free(?: -[hkmgt]+)?)$/;
+const SERVICE_QUERY =
+  /^systemctl (?:--no-pager )?(?:is-active|is-failed|is-enabled|status) [A-Za-z0-9][A-Za-z0-9_.@-]*(?: --no-pager)?$/;
+const DIRECTORY_QUERY = /^ls(?: -[alh]+)?$/;
+
+function requiredAiPermission(operation: SshOperation, remoteDirectory: string) {
+  if (operation.operation === 'list' || operation.operation === 'read') return 'read';
+  const { command, cwd = remoteDirectory, stdin } = operation;
+  if (
+    operation.operation === 'exec' &&
+    command &&
+    !stdin &&
+    cwd === remoteDirectory &&
+    (SYSTEM_QUERY.test(command) || SERVICE_QUERY.test(command) || DIRECTORY_QUERY.test(command))
+  )
+    return 'read';
+  return 'writeAndExecute';
+}
+
 const decode = (value: string) => new TextDecoder().decode(toByteArray(value));
 const poolKey = (reference: SshReference) => `${reference.id}:${reference.revision}`;
-const AuthenticationEventSchema = z.object({
-  challenge: z.string().min(1).max(20),
-  name: z.string().max(1400),
-  instruction: z.string().max(5500),
-  waitMs: z.number().int().min(1).max(120000),
-  prompts: z
-    .array(z.object({ text: z.string().max(1400), echo: z.boolean() }))
-    .min(1)
-    .max(8),
-});
+const createAuthenticationEventSchema = () =>
+  z.object({
+    challenge: z.string().min(1).max(20),
+    name: z.string().max(1400),
+    instruction: z.string().max(5500),
+    waitMs: z.number().int().min(1).max(120000),
+    prompts: z
+      .array(z.object({ text: z.string().max(1400), echo: z.boolean() }))
+      .min(1)
+      .max(8),
+  });
+let authenticationEventSchema: ReturnType<typeof createAuthenticationEventSchema> | undefined;
+const getAuthenticationEventSchema = () =>
+  (authenticationEventSchema ??= createAuthenticationEventSchema());
 const sameReference = (a: SshReference, b: SshReference) =>
   a.id === b.id && a.revision === b.revision;
 
@@ -133,7 +175,6 @@ export class SshRuntime extends BaseService implements SshModule {
     { reference: SshReference; fingerprint: string; expiresAt: number }
   >();
   private readonly targets = new Map<string, SshTarget>();
-  private readonly grantTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly listeners = new Set<() => void>();
   private readonly transfers = new Set<ActiveRun>();
   private authenticationRequests: readonly SshAuthenticationRequest[] = [];
@@ -226,31 +267,6 @@ export class SshRuntime extends BaseService implements SshModule {
       }
     }
   }
-  private clearGrantTimer(contextId: string) {
-    const timer = this.grantTimers.get(contextId);
-    if (timer) clearTimeout(timer);
-    this.grantTimers.delete(contextId);
-  }
-  private scheduleGrantExpiry(contextId: string, target: SshTarget) {
-    this.clearGrantTimer(contextId);
-    const grant = target.grant;
-    if (!grant) return;
-    this.grantTimers.set(
-      contextId,
-      setTimeout(
-        () => {
-          this.grantTimers.delete(contextId);
-          const current = this.targets.get(contextId);
-          if (current?.grant?.id !== grant.id) return;
-          for (const run of [...this.active, ...this.transfers])
-            if (run.sessionId === contextId) run.cancel();
-          this.targets.set(contextId, { ...current, selectionId: randomUUID(), grant: null });
-          this.notifyTargets();
-        },
-        Math.max(0, grant.expiresAt - Date.now()),
-      ),
-    );
-  }
   private changed() {
     publishDataApiChanges(['/ssh-profiles']);
   }
@@ -275,14 +291,14 @@ export class SshRuntime extends BaseService implements SshModule {
     void this.tail.catch(() => {});
     return result;
   }
-  private invalidate(profileId: string) {
+  private invalidate(profileId: string, replacement?: SshProfile) {
     for (const run of this.active) if (run.profileId === profileId) run.cancel();
     for (const run of this.transfers) if (run.profileId === profileId) run.cancel();
-    for (const [sessionId, target] of this.targets)
-      if (target.profile.id === profileId) {
-        this.targets.delete(sessionId);
-        this.clearGrantTimer(sessionId);
-      }
+    for (const [sessionId, target] of this.targets) {
+      if (target.profile.id !== profileId) continue;
+      if (replacement) this.targets.set(sessionId, this.newTarget(replacement));
+      else this.targets.delete(sessionId);
+    }
     for (const [token, probe] of this.probes)
       if (probe.reference.id === profileId) this.probes.delete(token);
     this.notifyTargets();
@@ -304,8 +320,22 @@ export class SshRuntime extends BaseService implements SshModule {
         (old && old.authMethod !== profile.authMethod && !credential)
       )
         throw new SshError('credential');
+      const aiPermissions =
+        profile.aiPermissions ?? old?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS;
+      const isPermissionsOnlyEdit =
+        old &&
+        !credential &&
+        old.name === profile.name &&
+        old.host === profile.host &&
+        old.port === profile.port &&
+        old.username === profile.username &&
+        old.authMethod === profile.authMethod &&
+        old.remoteDirectory === profile.remoteDirectory &&
+        old.isEnabled === profile.isEnabled &&
+        (old.aiPermissions.read !== aiPermissions.read ||
+          old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
       const reference = credential ? randomUUID() : old!.credentialReference;
-      if (previous) {
+      if (previous && !isPermissionsOnlyEdit) {
         this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
@@ -321,7 +351,10 @@ export class SshRuntime extends BaseService implements SshModule {
         result = await this.profiles.save(
           {
             ...profile,
-            revision: randomUUID(),
+            aiPermissions,
+            // Remembered selections identify the connection. Old tool calls are fenced
+            // separately by the selection identity, which changes after the save.
+            revision: isPermissionsOnlyEdit ? old.revision : randomUUID(),
             credentialReference: reference,
             fingerprint:
               old?.host === profile.host && old.port === profile.port ? old.fingerprint : null,
@@ -331,6 +364,10 @@ export class SshRuntime extends BaseService implements SshModule {
       } catch (error) {
         if (credential) await this.removeSecret(reference);
         throw error instanceof SshError ? error : new SshError('storage');
+      }
+      if (isPermissionsOnlyEdit) {
+        this.invalidate(result.id, result);
+        getSshNative()?.closePool(poolKey(result));
       }
       if (credential && old) await this.removeSecret(old.credentialReference);
       this.changed();
@@ -400,53 +437,83 @@ export class SshRuntime extends BaseService implements SshModule {
       return result;
     });
 
-  selectTarget = (sessionId: string, reference: SshReference | null) =>
-    this.serialize(async () => {
-      if (!sessionId || sessionId.length > 200) throw new SshError('invalid-input');
-      const row = reference
-        ? await this.profiles.getRow(SshReferenceSchema.parse(reference))
-        : null;
-      if (row && !row.fingerprint) throw new SshError('host-key');
-      if (row && !row.isEnabled) throw new SshError('disabled');
-      for (const run of [...this.active, ...this.transfers])
-        if (run.sessionId === sessionId) run.cancel();
-      this.targets.delete(sessionId);
-      this.clearGrantTimer(sessionId);
-      if (row) {
-        if (this.targets.size >= 64) throw new SshError('busy');
-        const target: SshTarget = {
-          selectionId: randomUUID(),
-          profile: toSshProfile(row),
-          grant: null,
-        };
-        this.targets.set(sessionId, target);
-        this.scheduleGrantExpiry(sessionId, target);
+  private clearActiveTargetState(sessionId: string): boolean {
+    for (const run of [...this.active, ...this.transfers])
+      if (run.sessionId === sessionId) run.cancel();
+    return this.targets.delete(sessionId);
+  }
+
+  selectTarget = async (sessionId: string, reference: SshReference | null) => {
+    if (!sessionId || sessionId.length > 200) throw new SshError('invalid-input');
+    if (!reference) return this.forgetSession(sessionId);
+    await this.serialize(async () => {
+      const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
+      if (!row.fingerprint) throw new SshError('host-key');
+      if (!row.isEnabled) throw new SshError('disabled');
+      this.assertTargetCapacity(sessionId);
+      const profile = toSshProfile(row);
+      if (!sessionId.startsWith('draft:')) this.profiles.rememberTarget(sessionId, profile);
+      this.clearActiveTargetState(sessionId);
+      this.targets.set(sessionId, this.newTarget(profile));
+      this.notifyTargets();
+    });
+  };
+
+  /** Clears a conversation's live target even if forgetting its saved selection fails. */
+  forgetSession = async (sessionId: string): Promise<void> => {
+    if (!sessionId || sessionId.length > 200) return;
+    await this.serialize(async () => {
+      try {
+        if (!sessionId.startsWith('draft:')) this.profiles.rememberTarget(sessionId, null);
+      } finally {
+        if (this.clearActiveTargetState(sessionId)) this.notifyTargets();
       }
+    });
+  };
+
+  getRememberedTarget = async (sessionId: string) => {
+    if (this.targets.has(sessionId)) return null;
+    const reference = this.profiles.getRememberedTarget(sessionId);
+    if (!reference) return null;
+    try {
+      const row = await this.profiles.getRow(reference);
+      return row.isEnabled && row.fingerprint ? toSshProfile(row) : null;
+    } catch (error) {
+      if (error instanceof SshError && error.code === 'changed') return null;
+      throw error;
+    }
+  };
+
+  decideRememberedTarget = (
+    sessionId: string,
+    reference: SshReference,
+    decision: 'restore' | 'forget',
+  ) =>
+    this.serialize(async () => {
+      const remembered = this.profiles.getRememberedTarget(sessionId);
+      if (this.targets.has(sessionId) || !remembered || !sameReference(remembered, reference))
+        throw new SshError('changed');
+      if (decision === 'forget') {
+        this.profiles.rememberTarget(sessionId, null);
+        return;
+      }
+      const row = await this.profiles.getRow(remembered);
+      if (!row.fingerprint) throw new SshError('host-key');
+      if (!row.isEnabled) throw new SshError('disabled');
+      this.assertTargetCapacity(sessionId);
+      const profile = toSshProfile(row);
+      this.profiles.rememberTarget(sessionId, profile);
+      this.targets.set(sessionId, this.newTarget(profile));
       this.notifyTargets();
     });
 
-  setCommandGrant = (sessionId: string, expected: SshTarget, allowCommands: boolean) =>
-    this.serialize(async () => {
-      this.assertAgentTarget(sessionId, expected);
-      // Revocation must remain possible even if profile storage is unavailable.
-      if (allowCommands) await this.profiles.getRow(expected.profile);
-      this.assertActive();
-      this.assertAgentTarget(sessionId, expected);
-      if (!allowCommands)
-        for (const run of [...this.active, ...this.transfers])
-          if (run.sessionId === sessionId) run.cancel();
-      const target: SshTarget = {
-        ...expected,
-        // Enabling future diagnostics must not invalidate the command being approved.
-        // Revocation still retires every captured authorization, including in-flight work.
-        selectionId: allowCommands ? expected.selectionId : randomUUID(),
-        grant: allowCommands ? { id: randomUUID(), expiresAt: Date.now() + 3600000 } : null,
-      };
-      this.targets.set(sessionId, target);
-      this.scheduleGrantExpiry(sessionId, target);
-      this.notifyTargets();
-      return target;
-    });
+  private assertTargetCapacity(sessionId: string) {
+    if (!this.targets.has(sessionId) && this.targets.size >= 64) throw new SshError('busy');
+  }
+
+  private newTarget(profile: SshProfile): SshTarget {
+    return { selectionId: randomUUID(), profile };
+  }
 
   attachDraftTarget = (draftId: string, sessionId: string) =>
     this.serialize(async () => {
@@ -455,20 +522,16 @@ export class SshRuntime extends BaseService implements SshModule {
       const target = this.targets.get(`draft:${draftId}`);
       if (!target) return;
       await this.profiles.getRow(target.profile);
-      if (this.targets.size >= 64) throw new SshError('busy');
-      const attached: SshTarget = {
-        ...target,
-        grant: target.grant && target.grant.expiresAt > Date.now() ? target.grant : null,
-      };
-      this.targets.set(sessionId, attached);
-      this.scheduleGrantExpiry(sessionId, attached);
+      this.assertTargetCapacity(sessionId);
+      this.profiles.rememberTarget(sessionId, target.profile);
+      this.targets.set(sessionId, target);
       this.notifyTargets();
     });
 
-  /** Captured by a single turn; target switches and grant expiry are checked at execution too. */
+  /** Captured by a single turn; target switches are checked again at execution. */
   resolveAgentTarget(sessionId: string): Promise<SshTarget | null> {
     return this.serialize(async () => {
-      let target = this.targets.get(sessionId);
+      const target = this.targets.get(sessionId);
       if (!target) return null;
       try {
         await this.profiles.getRow(target.profile);
@@ -476,13 +539,21 @@ export class SshRuntime extends BaseService implements SshModule {
         this.invalidate(target.profile.id);
         return null;
       }
-      if (target.grant && target.grant.expiresAt <= Date.now()) {
-        target = { ...target, selectionId: randomUUID(), grant: null };
-        this.targets.set(sessionId, target);
-        this.clearGrantTimer(sessionId);
-        this.notifyTargets();
-      }
       return target;
+    });
+  }
+
+  listAgentConnections(sessionId: string) {
+    return this.serialize(async () => {
+      const selected = this.targets.get(sessionId)?.profile;
+      const profiles = await this.profiles.list();
+      return profiles.map((profile) => ({
+        name: profile.name,
+        isEnabled: profile.isEnabled,
+        hostVerified: Boolean(profile.fingerprint),
+        aiPermissions: profile.aiPermissions,
+        selected: selected !== undefined && sameReference(selected, profile),
+      }));
     });
   }
 
@@ -516,9 +587,14 @@ export class SshRuntime extends BaseService implements SshModule {
   ): Promise<SshFileResult> {
     const parsed = SshFileRequestSchema.safeParse(input);
     if (!parsed.success) throw new SshError('invalid-input');
-    return this.fileResult(
+    const result = this.fileResult(
       await this.runOperation(reference, parsed.data, signal, undefined, agent),
     );
+    if (agent && parsed.data.operation !== 'write') {
+      this.assertAgentTarget(agent.sessionId, agent.target);
+      if (result.state !== 'completed' || result.error) throw new SshError(result.error ?? 'sftp');
+    }
+    return result;
   }
 
   private fileResult(result: NativeResult): SshFileResult {
@@ -731,9 +807,7 @@ export class SshRuntime extends BaseService implements SshModule {
     if (
       !current ||
       current.selectionId !== target.selectionId ||
-      !sameReference(current.profile, target.profile) ||
-      (target.grant && current.grant?.id !== target.grant.id) ||
-      (current.grant && current.grant.expiresAt <= Date.now())
+      !sameReference(current.profile, target.profile)
     )
       throw new SshError('changed');
   }
@@ -775,20 +849,7 @@ export class SshRuntime extends BaseService implements SshModule {
 
   private async runOperation(
     reference: SshReference,
-    operation: Partial<
-      Pick<
-        SshNativeOptions,
-        | 'operation'
-        | 'command'
-        | 'cwd'
-        | 'stdin'
-        | 'path'
-        | 'localPath'
-        | 'content'
-        | 'overwrite'
-        | 'timeoutMs'
-      >
-    >,
+    operation: SshOperation,
     signal: AbortSignal,
     onOutput?: (output: SshOutput) => void,
     agent?: AgentAccess,
@@ -804,7 +865,11 @@ export class SshRuntime extends BaseService implements SshModule {
       const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
       if (!row.isEnabled) throw new SshError('disabled');
       if (!row.fingerprint) throw new SshError('host-key');
-      if (agent) this.assertAgentTarget(agent.sessionId, agent.target);
+      if (agent) {
+        this.assertAgentTarget(agent.sessionId, agent.target);
+        if (!row.aiPermissions[requiredAiPermission(operation, row.remoteDirectory)])
+          throw new SshError('ai-permission');
+      }
       // Same-target serialization prevents concurrent AI/manual changes interleaving.
       if ([...this.active].some((run) => run.profileId === row.id)) throw new SshError('busy');
       let credential: SshCredential;
@@ -813,7 +878,7 @@ export class SshRuntime extends BaseService implements SshModule {
           secretKey(row.credentialReference),
           STORAGE_OPTIONS,
         );
-        credential = SshCredentialSchema.parse(JSON.parse(saved ?? 'null'));
+        credential = getSshCredentialSchema().parse(JSON.parse(saved ?? 'null'));
       } catch {
         throw new SshError('credential');
       }
@@ -931,7 +996,9 @@ export class SshRuntime extends BaseService implements SshModule {
           return;
         try {
           if (event.stream === 'authentication') {
-            const challenge = AuthenticationEventSchema.parse(JSON.parse(decode(event.base64)));
+            const challenge = getAuthenticationEventSchema().parse(
+              JSON.parse(decode(event.base64)),
+            );
             if (authenticationId) this.removeAuthentication(authenticationId);
             authenticationId = `${id}:${challenge.challenge}`;
             const request: SshAuthenticationRequest = {
@@ -988,7 +1055,7 @@ export class SshRuntime extends BaseService implements SshModule {
     const pending = Promise.resolve()
       .then(() => native.run(id, options))
       .then((value) => {
-        const result = NativeResultSchema.parse(JSON.parse(value));
+        const result = getNativeResultSchema().parse(JSON.parse(value));
         let content: string | undefined;
         if (result.content !== undefined) {
           try {
@@ -1036,7 +1103,7 @@ export class SshRuntime extends BaseService implements SshModule {
     return pending;
   }
 
-  protected async onStop() {
+  protected override async onStop() {
     this.lifetime.abort();
     this.targets.clear();
     this.probes.clear();
@@ -1055,12 +1122,10 @@ export class SshRuntime extends BaseService implements SshModule {
     this.authenticationResponders.clear();
     this.notifyAuthentication();
     this.authenticationListeners.clear();
-    for (const timer of this.grantTimers.values()) clearTimeout(timer);
-    this.grantTimers.clear();
     this.targets.clear();
     this.probes.clear();
   }
-  protected onDestroy() {
+  protected override onDestroy() {
     return this.onStop();
   }
 }

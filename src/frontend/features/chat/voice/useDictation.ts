@@ -1,9 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { haptics } from '@cherrystudio/ui/haptics';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
@@ -33,8 +34,8 @@ export function useDictation() {
   const voice = useBackendModule('voice');
   const permissions = useBackendModule('permissions');
   const showDictationSetup = useDictationSetup();
-  const { draft } = useComposerState();
-  const { setDraft, subscribeDraftEdits } = useComposerActions();
+  const router = useRouter();
+  const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
   const active = useRef<ActiveDictation | null>(null);
   const [state, setState] = useState<DictationState>('idle');
   const [level, setLevel] = useState(0);
@@ -56,6 +57,13 @@ export function useDictation() {
 
   const report = useCallback(
     (error: unknown) => {
+      if (error instanceof VoiceError && error.code === 'service-not-configured') {
+        router.push({
+          pathname: '/settings/provider/[providerId]',
+          params: { providerId: 'deepseek', providerName: 'DeepSeek' },
+        });
+        return;
+      }
       if (error instanceof VoiceError && error.code === 'recognition-not-configured') {
         showDictationSetup('needs-setup');
         return;
@@ -74,13 +82,13 @@ export function useDictation() {
       }
       toast.show({ label: t(voiceErrorLabelKey(error)), variant: 'danger' });
     },
-    [alert, permissions, showDictationSetup, t, toast],
+    [alert, permissions, router, showDictationSetup, t, toast],
   );
 
   const start = useCallback(async () => {
     if (active.current) return;
     const controller = new AbortController();
-    const base = draft;
+    const base = getState().draft;
     const owner: ActiveDictation = { controller, ownsDraft: true };
     active.current = owner;
     let written = base;
@@ -102,7 +110,10 @@ export function useDictation() {
           if (!controller.signal.aborted) setState('finishing');
         },
       });
-      setState('listening');
+      if (!controller.signal.aborted) {
+        setState('listening');
+        haptics.light();
+      }
       const text = await owner.session.result;
       controller.signal.throwIfAborted();
       write(appendUtterance(base, text));
@@ -117,7 +128,7 @@ export function useDictation() {
         setLevel(0);
       }
     }
-  }, [draft, report, setDraft, voice]);
+  }, [getState, report, setDraft, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;
@@ -128,5 +139,8 @@ export function useDictation() {
 
   const cancel = useCallback(() => active.current?.controller.abort(), []);
 
-  return { state, level, start, stop, cancel };
+  return useMemo(
+    () => ({ state, level, start, stop, cancel }),
+    [cancel, level, start, state, stop],
+  );
 }

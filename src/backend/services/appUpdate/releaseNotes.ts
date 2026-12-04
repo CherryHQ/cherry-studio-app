@@ -4,11 +4,15 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 
 const logger = loggerService.withContext('AppUpdateReleaseNotes');
 const github = createHttpClient({
+  serviceName: 'AppUpdate',
+  operation: 'release.notes',
   baseUrl: 'https://api.github.com',
   headers: { Accept: 'application/vnd.github+json' },
   timeoutMs: 10_000,
 });
 const gitcode = createHttpClient({
+  serviceName: 'AppUpdate',
+  operation: 'release.notes',
   baseUrl: 'https://api.gitcode.com/api/v5',
   headers: { Accept: 'application/json' },
   timeoutMs: 10_000,
@@ -38,13 +42,17 @@ export async function readReleaseNotes(
 ): Promise<string | null> {
   if (
     release.channel !== 'apk' &&
-    !(release.channel === 'domestic-stores' && release.notesSource === 'gitcode')
+    !(
+      release.channel === 'domestic-stores' &&
+      (release.notesSource === 'gitcode' || release.notesSource === 'github')
+    )
   )
     return release.notes;
   const wantsChinese = /^zh\b/i.test(language);
   const hasChinese =
-    release.channel === 'domestic-stores' ||
-    new URL(release.downloadUrl).hostname === 'gitcode.com';
+    release.channel === 'domestic-stores'
+      ? release.notesSource === 'gitcode'
+      : new URL(release.downloadUrl).hostname === 'gitcode.com';
   if (wantsChinese === hasChinese) return release.notes;
   try {
     const { data } = await (wantsChinese ? gitcode : github).request<{ body?: string | null }>({

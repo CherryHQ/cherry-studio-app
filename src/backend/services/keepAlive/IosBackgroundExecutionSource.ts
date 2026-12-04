@@ -5,6 +5,8 @@ import {
   AppStatePolicy,
   BaseService,
   DependsOn,
+  Emitter,
+  ErrorHandling,
   Injectable,
   Phase,
   ServicePhase,
@@ -23,15 +25,17 @@ import { KeepAliveInterruptionError } from './KeepAliveInterruptionError';
 type Holder = {
   onInterrupt?: (reason: Error) => void | Promise<void>;
   isInterrupted: boolean;
-  task?: KeepAliveTask;
+  task?: Omit<KeepAliveTask, 'deepLinkUrl'>;
 };
 
 type ContinuedTask = {
+  deepLinkUrl?: string;
   holder: Holder;
   state: 'starting' | 'active' | 'unavailable' | 'expired';
   submitted: boolean;
-  sent?: KeepAliveTask;
+  sent?: Holder['task'];
   success: boolean;
+  retirement?: Promise<void>;
 };
 
 const logger = loggerService.withContext('IosBackgroundExecution');
@@ -39,7 +43,8 @@ let nextTaskId = 0;
 
 /** Foreground user tasks prefer continued processing; consented audio is fallback only. */
 @Injectable('IosBackgroundExecutionSource')
-@ServicePhase(Phase.PostReady)
+@ServicePhase(Phase.Gate)
+@ErrorHandling('graceful')
 @DependsOn(['PreferenceService'])
 @AppStatePolicy('background-presentation')
 export class IosBackgroundExecutionSource extends BaseService implements KeepAliveSource {
@@ -48,6 +53,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
   private readonly holders = new Set<Holder>();
   private readonly continuedTasks = new Map<string, ContinuedTask>();
   private readonly listeners = new Set<() => void>();
+  private readonly activityChanges = new Emitter<string | undefined>();
   private native: SystemIntegrationNativeModule | null = null;
   private taskId?: string;
   private audioId?: string;
@@ -64,7 +70,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     super();
   }
 
-  protected onInit(): void {
+  protected override onInit(): void {
     if (Platform.OS !== 'ios') return;
     this.native = getSystemIntegration();
     if (this.native?.beginBackgroundExecution) {
@@ -97,22 +103,35 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
         if (
           this.disposed ||
           !continued ||
+          continued.retirement ||
           !this.holders.has(continued.holder) ||
           continued.state === 'unavailable' ||
           continued.state === 'expired'
         )
           return;
         continued.state = event.state;
-        if (event.state === 'expired')
+        this.activityChanges.fire(continued.deepLinkUrl);
+        if (event.state === 'expired') {
+          logger.info('Continued processing expired', {
+            operation: 'background.continued_processing',
+            reasonCode: 'continued-processing-expired',
+            appState: AppState.currentState,
+          });
           this.interruptHolder(
             continued.holder,
             new KeepAliveInterruptionError('continued-processing-expired'),
           );
+        }
         // A failed request can use fallback. A revoked running task cannot.
         this.publishStatus();
         this.enqueueReconcile();
       });
       this.registerDisposable(() => subscription.remove());
+      this.registerDisposable(
+        this.preference.subscribeChange('app.ios_continued_processing.enabled')(
+          this.handleContinuedProcessingPreferenceChange,
+        ),
+      );
     }
     this.registerDisposable(
       this.preference.subscribeChange('app.background_audio.consent')(() => {
@@ -137,11 +156,31 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     };
   };
 
+  readonly systemActivities = {
+    has: (deepLinkUrl: string) => {
+      for (const task of this.continuedTasks.values()) {
+        if (task.deepLinkUrl === deepLinkUrl && task.state !== 'unavailable') return true;
+      }
+      return false;
+    },
+    hasActive: () => {
+      for (const task of this.continuedTasks.values()) {
+        if (task.state === 'active' || task.state === 'expired') return true;
+      }
+      return false;
+    },
+    onChange: this.activityChanges.event,
+  };
+
   acquire(_tag: string, onInterrupt?: Holder['onInterrupt'], task?: KeepAliveTask): KeepAliveLease {
     if (this.disposed) return { release: () => {} };
-    const holder: Holder = { onInterrupt, isInterrupted: false, task };
+    const holder: Holder = { onInterrupt, isInterrupted: false };
     this.holders.add(holder);
-    this.requestContinuedTask(holder);
+    if (task) {
+      const { deepLinkUrl, ...progress } = task;
+      holder.task = progress;
+      this.requestContinuedTask(holder, deepLinkUrl);
+    }
     this.publishStatus();
     if (this.isUnprotected()) {
       // Let the caller install its cancellation ownership before notifying it.
@@ -175,13 +214,14 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     };
   }
 
-  protected async onStop(): Promise<void> {
+  protected override async onStop(): Promise<void> {
     this.disposed = true;
     this.holders.clear();
     this.publishStatus();
     this.enqueueReconcile();
     await this.operationTail;
     this.listeners.clear();
+    this.activityChanges.dispose();
   }
 
   private readonly handleAppStateChange = (state: AppStateStatus): void => {
@@ -195,6 +235,14 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
       this.interruptIfUnprotected();
     }
     this.publishStatus();
+    this.enqueueReconcile();
+  };
+
+  private readonly handleContinuedProcessingPreferenceChange = (): void => {
+    if (this.disposed || this.preference.readCached('app.ios_continued_processing.enabled')) return;
+    // Retire pending requests and active tasks even while other native work is in flight.
+    for (const [id, continued] of this.continuedTasks)
+      void this.retireContinuedTask(id, continued, false);
     this.enqueueReconcile();
   };
 
@@ -214,43 +262,49 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     return !this.disposed && this.hasActiveHolders();
   }
 
-  private requestContinuedTask(holder: Holder): void {
+  private requestContinuedTask(holder: Holder, deepLinkUrl: string | undefined): void {
     // Only user-started foreground work may request official processing.
+    const supported = Number.parseInt(String(Platform.Version), 10) >= 26;
     if (
-      !holder.task ||
+      !supported ||
       AppState.currentState !== 'active' ||
-      !this.native?.beginContinuedProcessingTask
+      !this.native?.beginContinuedProcessingTask ||
+      !this.preference.readCached('app.ios_continued_processing.enabled')
     )
       return;
     this.continuedTasks.set(`cherry-continued-${uuidv7()}`, {
+      deepLinkUrl,
       holder,
       state: 'starting',
       submitted: false,
       success: false,
     });
+    this.activityChanges.fire(deepLinkUrl);
   }
 
   private async reconcile(): Promise<void> {
     for (const [id, continued] of this.continuedTasks) {
       const task = continued.holder.task;
-      if (this.disposed || !this.holders.has(continued.holder)) {
-        this.continuedTasks.delete(id);
-        await this.native?.endContinuedProcessingTask?.(id, continued.success);
+      if (continued.retirement || this.disposed || !this.holders.has(continued.holder)) {
+        await this.retireContinuedTask(id, continued, continued.success);
       } else if (continued.holder.isInterrupted) {
-        if (continued.state !== 'expired') {
+        if (continued.state !== 'expired' && continued.state !== 'unavailable') {
           continued.state = 'expired';
           await this.native?.endContinuedProcessingTask?.(id, false);
         }
       } else if (!continued.submitted) {
         continued.submitted = true;
         continued.sent = task;
+        let submitted: boolean | undefined;
         try {
-          const submitted = task && (await this.native?.beginContinuedProcessingTask?.(id, task));
-          // A launch/expiry event may already describe the newer state.
-          if (!submitted && continued.state === 'starting') continued.state = 'unavailable';
+          submitted = task && (await this.native?.beginContinuedProcessingTask?.(id, task));
         } catch (error) {
-          if (continued.state === 'starting') continued.state = 'unavailable';
           logger.warn('Continued processing unavailable; using fallback', { error });
+        }
+        // A launch or expiry event may already describe a newer state.
+        if (!submitted && !continued.retirement && continued.state === 'starting') {
+          continued.state = 'unavailable';
+          this.activityChanges.fire(continued.deepLinkUrl);
         }
       } else if (task && continued.state === 'active' && continued.sent !== task) {
         continued.sent = task;
@@ -270,7 +324,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     const audioAllowed =
       this.preference.readCached('app.background_audio.consent') === true &&
       ![...this.continuedTasks.values()].some(
-        // Revoked work retains this fence until its owner has settled cancellation and released.
+        // Revoked work retains this fence until its owner has settled interruption and released.
         (continued) => continued.state !== 'unavailable',
       );
     if (!audioAllowed || this.audioBlocked) await this.endAudio();
@@ -315,6 +369,19 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
     }
   }
 
+  private retireContinuedTask(id: string, task: ContinuedTask, success: boolean): Promise<void> {
+    return (task.retirement ??= Promise.resolve().then(async () => {
+      try {
+        if (task.submitted) await this.native?.endContinuedProcessingTask?.(id, success);
+      } catch (error) {
+        logger.error('Continued processing cleanup failed', error as Error);
+      } finally {
+        this.continuedTasks.delete(id);
+        this.activityChanges.fire(task.deepLinkUrl);
+      }
+    }));
+  }
+
   private async endAudio(): Promise<void> {
     const id = this.audioId;
     const wasActive = this.audioActive;
@@ -326,7 +393,7 @@ export class IosBackgroundExecutionSource extends BaseService implements KeepAli
 
   private interruptIfUnprotected(): void {
     if (!this.hasActiveHolders() || !this.isUnprotected()) return;
-    // The revoked owner is already cancelling. Let it release before evaluating fallback demand.
+    // The revoked owner is already settling interruption. Let it release before fallback demand.
     if ([...this.continuedTasks.values()].some((continued) => continued.state === 'expired'))
       return;
     // An exhausted finite window and lost audio cannot restart work in this background stay.

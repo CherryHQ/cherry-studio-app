@@ -168,7 +168,7 @@ export function createMemoryTools(
           return { value: await memory.read(agentId, input.key, signal), artifacts: [] };
         const value = await session(input.scope).read(input.path);
         if (value.receipt) receipts.set(value.receipt, { scope: input.scope, path: input.path });
-        return { value, artifacts: [] };
+        return { value: { ...value }, artifacts: [] };
       },
       readInput,
     ),

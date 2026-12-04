@@ -1,9 +1,11 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
+import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
 
 import { projectDiagnosticLog, projectDiagnosticTrace } from '../diagnosticMetadata';
 import { projectDiagnosticLine } from '../sourceCollector';
@@ -24,6 +26,45 @@ const trace: TraceSpanRecord = {
   endedAt: 200,
   durationMs: 100,
 };
+
+test('preserves signed provider codes through trace sanitization and export', () => {
+  // Synthetic trace attributes with provider and runtime codes.
+  const attributes = {
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+    'error.code': '-10003',
+    'error.source.code': '-10003',
+  };
+  const sanitized = sanitizeTraceAttributes(attributes);
+  expect(sanitized).toEqual({
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: sanitized })?.attributes).toEqual(
+    sanitized,
+  );
+  const privateCode = { 'error.provider.code': '-private' };
+  expect(sanitizeTraceAttributes(privateCode)).toEqual({});
+  expect(projectDiagnosticTrace({ ...trace, attributes: privateCode })?.attributes).toEqual({});
+});
+
+test('admits signed provider codes in projected diagnostic log summaries', () => {
+  // Synthetic provider failure as captured by the logger.
+  const error = {
+    origin: 'provider',
+    code: 'provider_error',
+    context: { statusCode: 503, responseBody: '{"error":{"err_code":-10003}}' },
+  };
+  const raw = {
+    ...createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, []),
+    error,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(DiagnosticLogsSchema.element.shape.facts.parse(projected?.facts)).toMatchObject({
+    'error.provider.code': '-10003',
+    'error.code': 'provider_error',
+  });
+});
 
 test('exports captured context without attributing legacy records to the submitting account', () => {
   installDiagnosticContextReader(() => ({ accountSubjectId: 'submitter', jsVersion: '0.6.0' }));
@@ -151,6 +192,29 @@ test('retains useful error facts without free text, credentials, payloads or sta
   expect(projectDiagnosticLog({ ...raw, message: 'private arbitrary message' })?.message).toBe(
     'Application error',
   );
+});
+
+test.each([
+  ['DeepSeek import failed', { phase: 'link', code: 'share-link' }],
+  ['DeepSeek import failed', { phase: 'download', code: 'download', statusCode: 403 }],
+  [
+    'DeepSeek import failed',
+    { phase: 'archive', code: 'invalid', reasonCode: 'missing-directory' },
+  ],
+  ['DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries: 2 }],
+  [
+    'DeepSeek import completed with skips',
+    { importedConversations: 9, skippedConversations: 1, missingAttachments: 3 },
+  ],
+])('exports the fixed %s summary without the link, filename or chat content', (message, facts) => {
+  const raw = createLogRecord('warn', message, 'DeepseekImport', {}, [
+    { ...facts, url: 'private-signed-link', filename: 'private.zip', body: 'private chat' },
+  ]);
+  const persisted = projectDiagnosticLog(raw);
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toMatchObject({ module: 'DeepseekImport', message });
+  expect(exported?.facts).toMatchObject(facts);
+  expect(JSON.stringify(exported)).not.toContain('private');
 });
 
 test('retains startup timings through file export while rejecting other info logs and private fields', () => {
@@ -322,6 +386,10 @@ test('preserves request budgets and failure facts together through capture and a
   const attributes = sanitizeTraceAttributes({
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.type': 'invalid_request_error',
+    'error.provider.code': 'unsupported_parameter',
+    'error.provider.param': 'max_tokens',
     'gen_ai.provider.id': 'test-provider',
     'gen_ai.provider.api': 'openai-completions',
     'gen_ai.model.context_window': 128_000,
@@ -350,6 +418,8 @@ test('preserves request budgets and failure facts together through capture and a
   expect(exported?.attributes).toMatchObject({
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
   });
@@ -363,6 +433,10 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
     attributes: {
       'error.product_reason': 'context_length',
       'error.source.code': 'provider_error',
+      'error.provider.type': 'Bearer private',
+      'gen_ai.request.message_roles': 'user|private',
+      'error.provider.param': 'private_field',
+      'cherry.gateway.request_id': 'client-request-1',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -383,6 +457,40 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       },
     })?.attributes,
   ).toEqual({});
+});
+
+test('projects safe final Responses request facts through capture and archive export', () => {
+  const attributes = sanitizeTraceAttributes({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    ...summarizeResponsesRequestParameters({
+      reasoning: { effort: 'high', summary: 'concise' },
+      include: ['reasoning.encrypted_content', 'private-include'],
+      max_output_tokens: 1024,
+      text: { format: { type: 'json_schema', description: 'private schema description' } },
+    }),
+  });
+  const record = { ...trace, name: 'pi.generate_content', attributes };
+  expect(projectDiagnosticTrace(record)?.attributes).toEqual({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.reasoning.effort': 'high',
+    'gen_ai.request.reasoning.summary': 'concise',
+    'gen_ai.request.include': 'reasoning.encrypted_content',
+    'gen_ai.request.max_tokens': 1024,
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    'gen_ai.request.text.format.type': 'json_schema',
+  });
+
+  expect(
+    projectDiagnosticTrace({
+      ...record,
+      attributes: {
+        'gen_ai.request.include': 'reasoning.encrypted_content|private-value',
+        'gen_ai.request.reasoning.summary': 'private-value',
+        'gen_ai.request.text.format.type': 'private-value',
+      },
+    })?.attributes,
+  ).toEqual({ 'gen_ai.request.include': 'reasoning.encrypted_content' });
 });
 
 test('retains observed compaction lifecycle facts without its error or summary text', () => {
@@ -410,6 +518,36 @@ test('retains observed compaction lifecycle facts without its error or summary t
   });
   expect(JSON.stringify(exported)).not.toContain('private');
   expect(projectDiagnosticLog({ ...raw, module: 'OtherModule' })).toBeUndefined();
+});
+
+test('retains Agent cancellation source through info log projection without private fields', () => {
+  const raw = createLogRecord('info', 'Agent cancellation requested', 'DurableAgentHost', {}, [
+    {
+      operation: 'ai.cancel',
+      reasonCode: 'user',
+      sessionId: 'session-1',
+      turnId: 'turn-1',
+      requestId: 'request-1',
+      prompt: 'private chat',
+    },
+  ]);
+  const persisted = projectDiagnosticLog(raw);
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toMatchObject({
+    level: 'info',
+    module: 'DurableAgentHost',
+    message: 'Agent cancellation requested',
+    facts: {
+      operation: 'ai.cancel',
+      reasonCode: 'user',
+      sessionId: 'session-1',
+      turnId: 'turn-1',
+      requestId: 'request-1',
+    },
+  });
+  expect(JSON.stringify(exported)).not.toContain('private');
+  expect(projectDiagnosticLog({ ...raw, module: 'OtherModule' })).toBeUndefined();
+  expect(projectDiagnosticLog({ ...raw, message: 'arbitrary info' })).toBeUndefined();
 });
 
 test.each(['running', 'ok', 'error', 'cancelled'] as const)(
@@ -624,4 +762,32 @@ test('projects repetition counts and times without accepting payload fields or i
       repetition: { ...record.repetition, firstSeenAt: new Date(3000).toISOString() },
     })?.repetition,
   ).toBeUndefined();
+});
+
+test('retains static HTTP caller facts through persistence and export while dropping request data', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'HTTP request failed.', 'HttpTransport', {}, [
+      {
+        status: 429,
+        code: 'ERR_BAD_REQUEST',
+        serviceName: 'ProviderRegistryUpdaterService',
+        operation: 'registry.manifest',
+        method: 'GET',
+        url: 'https://example.com?token=secret',
+        message: 'private upstream response',
+        headers: { authorization: 'Bearer secret' },
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    status: 429,
+    code: 'ERR_BAD_REQUEST',
+    'error.code': 'ERR_BAD_REQUEST',
+    'http.status_code': 429,
+    serviceName: 'ProviderRegistryUpdaterService',
+    operation: 'registry.manifest',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(/secret|private|https|authorization|method/);
 });

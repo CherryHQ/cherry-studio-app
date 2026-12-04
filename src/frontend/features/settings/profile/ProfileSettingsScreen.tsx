@@ -1,12 +1,14 @@
 import { Button, Image, Section, useAlert, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, TextInput, View, type TextInputInstance } from 'react-native';
 
 import {
+  accountSignInHref,
   organizationLabel,
+  rememberAccountReturnTo,
   useAccount,
   useAccountErrorReporter,
 } from '@/frontend/appShell/account';
@@ -14,6 +16,7 @@ import { getAppLogo } from '@/frontend/appShell/branding';
 import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
+import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -41,7 +44,6 @@ export default function ProfileSettingsScreen() {
   const profile = useBackendModule('profile');
   const { account, state } = useAccount();
   const organization = organizationLabel(state);
-  const [nameDraft, setNameDraft] = useState(userName);
   const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
     (sourceUri: string) => profile.persistAvatar(sourceUri),
@@ -56,26 +58,31 @@ export default function ProfileSettingsScreen() {
   );
 
   // The nickname saves as soon as editing ends, including when the page closes mid-edit.
-  const saveName = () => {
-    if (nameDraft === userName) return;
-    void setUserName(nameDraft, { optimistic: true }).catch((error: unknown) => {
+  const saveName = (name: string) => {
+    void setUserName(name, { optimistic: true }).catch((error: unknown) => {
       logger.error('Failed to save user name', error as Error);
       toast.show({ label: t('settings.profile.userNameSaveError'), variant: 'danger' });
     });
   };
-  const saveNameOnLeave = useEffectEvent(saveName);
-  useEffect(() => () => saveNameOnLeave(), []);
+  const {
+    value: nameDraft,
+    change: setNameDraft,
+    commit: commitName,
+  } = useTextCommitDraft(userName, saveName, 'local');
   const blurInput = useCallback(() => {
     inputRef.current?.blur();
     Keyboard.dismiss();
   }, []);
 
   const reportAccountError = useAccountErrorReporter('ProfileSettingsScreen');
-  const openSignIn = () => router.push('/login');
+  const openSignIn = () => router.push(accountSignInHref('/settings/profile'));
   const isSignedIn = state.isSignedIn || state.isEnterprise;
   // A cloud account switches organization through the portal, reusing its browser sign-in.
   const canSwitchOrganization = isSignedIn && !state.privateAddress;
-  const switchOrganization = () => void account.switchSpace().catch(reportAccountError);
+  const switchOrganization = () => {
+    rememberAccountReturnTo('/settings/profile');
+    void account.switchSpace().catch(reportAccountError);
+  };
   /** Resolves whether the sign-out completed; a failure is reported here. */
   const signOut = () =>
     account.signOut().then(
@@ -148,7 +155,7 @@ export default function ProfileSettingsScreen() {
           autoCorrect={false}
           className="min-w-40 max-w-full border-b border-border-strong px-2 pb-1.5 text-center font-semibold text-xl text-foreground"
           cursorColor={mutedForegroundColor}
-          onBlur={saveName}
+          onBlur={() => commitName()}
           onChangeText={setNameDraft}
           onSubmitEditing={blurInput}
           placeholder={t('settings.profile.namePlaceholder')}

@@ -10,6 +10,8 @@ export type ContextUsageSource = Readonly<{
   providerModelId: string;
   tokens: number;
   estimated?: boolean;
+  canCompact?: boolean;
+  contextStatus?: AgentContextUsage['contextStatus'];
 }>;
 
 /** Use only the working context belonging to the newest answer on the selected branch. */
@@ -36,6 +38,8 @@ export function selectContextUsageSource(input: {
       providerModelId: model.modelId,
       tokens: usage.tokens,
       ...(usage.estimated ? { estimated: true } : {}),
+      ...(usage.canCompact ? { canCompact: true } : {}),
+      ...(usage.contextStatus ? { contextStatus: usage.contextStatus } : {}),
     };
   }
   return undefined;

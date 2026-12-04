@@ -1,3 +1,4 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { VoiceError, type DictationOptions } from '@/shared/contracts/voice';
@@ -11,6 +12,7 @@ const mockSetDraft = jest.fn((next: string | ((current: string) => string)) => {
   mockDraft = typeof next === 'function' ? next(mockDraft) : next;
 });
 const mockStartDictation = jest.fn();
+const mockRouterPush = jest.fn();
 const mockDraftEditListeners = new Set<() => void>();
 const mockSubscribeDraftEdits = (listener: () => void) => {
   mockDraftEditListeners.add(listener);
@@ -21,12 +23,17 @@ const mockSubscribeDraftEdits = (listener: () => void) => {
 let mockDraft = '';
 let mockFocused = true;
 
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  haptics: { light: jest.fn() },
+}));
+
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react');
     const focused = mockFocused;
     useEffect(() => (focused ? effect() : undefined), [effect, focused]);
   },
+  useRouter: () => ({ push: mockRouterPush }),
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -36,6 +43,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
     setDraft: mockSetDraft,
     subscribeDraftEdits: mockSubscribeDraftEdits,
   }),
@@ -97,6 +105,7 @@ describe('dictation into the composer draft', () => {
       void dictation.start();
     });
     expect(dictation.state).toBe('listening');
+    expect(haptics.light).toHaveBeenCalledTimes(1);
     act(() => options.onText?.('first draft'));
     expect(mockDraft).toBe('Meeting notes: first draft');
     await act(async () => result.resolve('final words'));
@@ -236,5 +245,16 @@ describe('dictation into the composer draft', () => {
     expect(mockToast).not.toHaveBeenCalled();
     expect(mockDraft).toBe('Meeting notes:');
     expect(dictation.state).toBe('idle');
+  });
+
+  test('a missing cloud credential opens the DeepSeek model provider without a toast', async () => {
+    mockStartDictation.mockRejectedValueOnce(new VoiceError('service-not-configured', 'missing'));
+    await act(async () => dictation.start());
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]',
+      params: { providerId: 'deepseek', providerName: 'DeepSeek' },
+    });
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockDraft).toBe('Meeting notes:');
   });
 });

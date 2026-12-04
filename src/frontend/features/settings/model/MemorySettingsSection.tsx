@@ -1,10 +1,11 @@
 import { Section, useAlert, useToast } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
+import { useMemoryPreview } from '@/frontend/hooks/useMemoryPreview';
 import type { MemoryMaintenanceStatus, MemoryOperationResult } from '@/shared/contracts/memory';
 
 const STATUS_KEYS = {
@@ -25,19 +26,13 @@ export function MemorySettingsSection() {
   const [generate, setGenerate] = usePreference('memory.generate.enabled');
   const [organize, setOrganize] = usePreference('memory.organize.enabled');
   const [busy, setBusy] = useState(false);
-  const pendingPreview = useRef<string | undefined>(undefined);
+  const preview = useMemoryPreview(memory);
   const status = useQuery({
     queryKey: ['memory', 'maintenance'],
     queryFn: async (): Promise<MemoryMaintenanceStatus> =>
       (await memory.status()) ?? { status: 'idle' },
     refetchInterval: 10_000,
   });
-  useEffect(
-    () => () => {
-      if (pendingPreview.current) memory.cancelPreview(pendingPreview.current);
-    },
-    [memory],
-  );
   const failed = () => toast.show({ label: t('settings.memory.failed'), variant: 'danger' });
   const change = async (kind: 'generate' | 'organize', value: boolean) => {
     if (busy) return;
@@ -73,8 +68,7 @@ export function MemorySettingsSection() {
     } catch {
       failed();
     } finally {
-      memory.cancelPreview(token);
-      if (pendingPreview.current === token) pendingPreview.current = undefined;
+      preview.release(token);
       setBusy(false);
     }
   };
@@ -82,23 +76,23 @@ export function MemorySettingsSection() {
     if (busy) return;
     setBusy(true);
     try {
-      const preview: { token: string; files?: { path: string; conflict: boolean }[] } | null =
+      const nextPreview: { token: string; files?: { path: string; conflict: boolean }[] } | null =
         kind === 'clear' ? await memory.previewClear() : await memory.previewRecovery();
-      if (!preview) {
+      if (!nextPreview) {
         toast.show({ label: t('settings.memory.nothingToRestore') });
         return;
       }
-      pendingPreview.current = preview.token;
+      preview.track(nextPreview.token);
       alert.confirm({
         title: t(kind === 'clear' ? 'settings.memory.clear' : 'settings.memory.restore'),
         confirmLabel: t(kind === 'clear' ? 'common.clear' : 'settings.memory.restore'),
         description: [
           t(kind === 'clear' ? 'settings.memory.clearConfirm' : 'settings.memory.restoreConfirm'),
-          ...(preview.files?.map((file) => file.path) ?? []),
+          ...(nextPreview.files?.map((file) => file.path) ?? []),
         ].join('\n'),
         role: kind === 'clear' ? 'destructive' : 'default',
         onConfirm: () => {
-          void apply(kind, preview.token);
+          void apply(kind, nextPreview.token);
         },
       });
     } catch {

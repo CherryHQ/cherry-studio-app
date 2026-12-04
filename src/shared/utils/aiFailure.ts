@@ -1,5 +1,7 @@
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 
+import { readProviderErrorDiagnostics } from './providerDiagnostics';
+
 export type AiFailureFacts = {
   code?: string;
   finishReason?: string;
@@ -58,9 +60,27 @@ export function readKnownAiFinishReason(value: unknown): string | undefined {
 
 const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   cloud_signed_out: 'auth',
+  cloud_subscription_required: 'permission',
+  entitlement_inactive: 'permission',
+  cloud_activation_required: 'permission',
+  cloud_account_disabled: 'permission',
+  account_disabled: 'permission',
+  cloud_reauth_required: 'auth',
+  concurrency_limited: 'rate_limit',
+  upstream_unavailable: 'provider_unavailable',
+  cloud_service_unavailable: 'provider_unavailable',
   cloud_unavailable: 'provider_unavailable',
   cloud_not_entitled: 'permission',
   cloud_quota_exhausted: 'quota',
+  cloud_amd_activation_required: 'permission',
+  amd_activation_required: 'permission',
+  amd_credential_invalid: 'permission',
+  amd_access_denied: 'permission',
+  auth_required: 'auth',
+  session_expired: 'auth',
+  reauth_required: 'auth',
+  model_unavailable: 'model_not_found',
+  rate_limited: 'rate_limit',
   quota_exhausted: 'quota',
   authentication_error: 'auth',
   content_filter: 'content_filter',
@@ -80,6 +100,7 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   input_too_long: 'context_length',
   invalid_api_key: 'auth',
   invalid_json: 'parse',
+  invalid_response: 'parse',
   image_too_large: 'payload_too_large',
   mcp_error: 'mcp',
   missing_terminal_event: 'internal',
@@ -98,6 +119,8 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   unsupported_input: 'invalid_input',
   unsupported_tool: 'invalid_input',
   unsupported_tools: 'invalid_input',
+  unsupported_parameter: 'invalid_input',
+  unsupported_value: 'invalid_input',
 };
 
 // These provider/transport codes fill an unknown cause without replacing the existing
@@ -118,19 +141,45 @@ const FALLBACK_CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> 
   usage_not_included: 'quota',
 };
 
+const REFINABLE_PROVIDER_CODES = new Set([
+  'permission_denied',
+  'rate_limit_error',
+  'rate_limit_exceeded',
+  'rate_limited',
+]);
+
 function includesAny(text: string, values: readonly string[]): boolean {
   return values.some((value) => text.includes(value));
 }
 
+function reasonForCode(reasons: typeof CODE_REASONS, code?: string) {
+  return code && Object.hasOwn(reasons, code) ? reasons[code] : undefined;
+}
+
+function providerCodeReason(
+  provider: ReturnType<typeof readProviderErrorDiagnostics>,
+  reasons: typeof CODE_REASONS,
+  skip?: ReadonlySet<string>,
+) {
+  for (const value of [provider.providerCode, provider.providerType]) {
+    const key = value?.toLowerCase();
+    if (!key || key === 'forbidden' || skip?.has(key)) continue;
+    const reason = reasonForCode(reasons, key);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
 /**
  * Stable product classification derived from allowlisted failure facts.
- * Specific source codes win; a generic `forbidden` code still yields to more
- * precise region, authentication, model, or quota evidence in the payload.
+ * Specific source codes win; generic `forbidden`, `permission_denied`, and
+ * rate-limit codes still yield to more precise region, authentication, model,
+ * or quota evidence in the payload.
  */
 export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason {
   const code = facts.code?.trim().toLowerCase();
-  const codeReason = code ? CODE_REASONS[code] : undefined;
-  if (codeReason && code !== 'forbidden') {
+  const codeReason = reasonForCode(CODE_REASONS, code);
+  if (code && codeReason && code !== 'forbidden' && !REFINABLE_PROVIDER_CODES.has(code)) {
     return codeReason;
   }
 
@@ -153,13 +202,17 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'content_filter';
   }
 
+  const provider = readProviderErrorDiagnostics(facts.responseBody, facts.message);
+  const providerReason = providerCodeReason(provider, CODE_REASONS, REFINABLE_PROVIDER_CODES);
+  if (providerReason) return providerReason;
   const text = [facts.name, facts.message, facts.responseBody]
     .filter((value): value is string => Boolean(value))
     .join('\n')
     .toLowerCase();
-  const cloudCode = /\bcloud_(?:signed_out|unavailable|not_entitled|quota_exhausted)\b/.exec(
-    text,
-  )?.[0];
+  const cloudCode =
+    /\b(?:cloud_(?:signed_out|unavailable|not_entitled|subscription_required|activation_required|account_disabled|reauth_required|quota_exhausted|amd_activation_required)|amd_(?:activation_required|credential_invalid|access_denied))\b/.exec(
+      text,
+    )?.[0];
   if (cloudCode && CODE_REASONS[cloudCode]) return CODE_REASONS[cloudCode];
   const embeddedStatus = text.match(
     /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/u,
@@ -343,5 +396,14 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'parse';
   }
-  return (code && FALLBACK_CODE_REASONS[code]) || 'unknown';
+  if (provider.parameter && (resolvedStatusCode === 400 || resolvedStatusCode === 422)) {
+    return 'invalid_input';
+  }
+  return (
+    reasonForCode(FALLBACK_CODE_REASONS, code) ??
+    (code && code !== 'forbidden' ? reasonForCode(CODE_REASONS, code) : undefined) ??
+    providerCodeReason(provider, CODE_REASONS) ??
+    providerCodeReason(provider, FALLBACK_CODE_REASONS) ??
+    'unknown'
+  );
 }

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5667b0eb-a237-4492-a41c-f0cab7606266",
+  "id": "6d37d1e2-2289-43d6-b50a-ffad6c271738",
   "prevId": "d821ba19-3334-410c-945f-5e9c12001ec5",
   "tables": {
     "app_state": {
@@ -231,21 +231,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
-        },
-        "bootstrap_completed": {
-          "name": "bootstrap_completed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "shared_memory_enabled": {
-          "name": "shared_memory_enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
         },
         "mode": {
           "name": "mode",
@@ -742,6 +727,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -841,6 +833,15 @@
           "columnsFrom": ["agent_id"],
           "columnsTo": ["id"],
           "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "agent_session_model_user_model_id_fk": {
+          "name": "agent_session_model_user_model_id_fk",
+          "tableFrom": "agent_session",
+          "tableTo": "user_model",
+          "columnsFrom": ["model"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "agent_session_workspace_folder_id_file_folder_id_fk": {

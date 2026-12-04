@@ -5,7 +5,6 @@ import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
-import NetworkIcon from '@cherrystudio/app-icons/icons/network';
 import PackageIcon from '@cherrystudio/app-icons/icons/package';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
@@ -16,8 +15,9 @@ import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { organizationLabel, useAccount } from '@/frontend/appShell/account';
+import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
 import { CapabilityLabel } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
 
@@ -39,11 +39,15 @@ export default function SettingsScreen() {
         ? { label: t('account.enterprise') }
         : undefined;
   const { openProviderList, prepareProviderList } = useProviderListNavigation();
+  const speechInset = useSpeechPlaybackInset();
 
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
   }, [router]);
-  const contentContainerStyle = useMemo(() => ({ paddingBottom: insets.bottom }), [insets.bottom]);
+  const contentContainerStyle = useMemo(
+    () => ({ paddingBottom: insets.bottom, paddingTop: speechInset }),
+    [insets.bottom, speechInset],
+  );
 
   return (
     <View className="flex-1">
@@ -58,7 +62,9 @@ export default function SettingsScreen() {
           detail={accountDetail}
           onPress={openProfileSettings}
           onSignIn={
-            account.isSignedIn || account.isEnterprise ? undefined : () => router.push('/login')
+            account.isSignedIn || account.isEnterprise
+              ? undefined
+              : () => router.push(accountSignInHref('/settings'))
           }
           userName={userName}
         />
@@ -118,11 +124,6 @@ export default function SettingsScreen() {
               label={t('settings.items.permissions')}
               leading={<LockIcon className="size-4 text-foreground" />}
               onPress={() => router.push('/settings/permissions')}
-            />
-            <Section.Item
-              label={t('settings.items.deviceConnections')}
-              leading={<NetworkIcon className="size-4 text-foreground" />}
-              onPress={() => router.push('/settings/device-connections')}
             />
           </Section>
           <Section>

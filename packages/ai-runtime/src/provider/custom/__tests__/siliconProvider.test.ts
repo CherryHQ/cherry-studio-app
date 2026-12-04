@@ -58,7 +58,7 @@ describe('createSiliconProvider', () => {
       'https://api.siliconflow.cn/v1/images/generations',
       expect.objectContaining({ method: 'POST' }),
     );
-    const sent = JSON.parse((fetch.mock.calls[0][1] as RequestInit).body as string);
+    const sent = JSON.parse((fetch.mock.calls[0]![1] as RequestInit).body as string);
     expect(sent).toMatchObject({
       model: 'Kwai-Kolors/Kolors',
       prompt: 'a fox',
@@ -98,11 +98,34 @@ describe('createSiliconProvider', () => {
       ],
     });
 
-    const sent = JSON.parse((fetch.mock.calls[0][1] as RequestInit).body as string);
+    const sent = JSON.parse((fetch.mock.calls[0]![1] as RequestInit).body as string);
     expect(sent.cfg).toBe(7.5);
     expect(sent.image).toBe(`data:image/png;base64,${btoa(String.fromCharCode(1, 2, 3))}`);
     expect(sent.image2).toBe('https://x/in2.png');
     expect(sent).not.toHaveProperty('image3');
     expect(sent).not.toHaveProperty('batch_size');
+  });
+
+  it.each([
+    ['OpenMOSS-Team/MOSS-Image', undefined, '1024x1024'],
+    ['OpenMOSS-Team/MOSS-Image', '1536x1024', '1536x1024'],
+    ['Kwai-Kolors/Kolors', undefined, undefined],
+  ] as const)('sends the correct size for %s with size %s', async (modelId, size, expected) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ images: [{ url: 'https://images.example.com/result.png' }] }),
+      );
+    await createSiliconProvider({ apiKey: 'sk-test', fetch }).imageModel(modelId).doGenerate({
+      prompt: 'A fox',
+      size,
+      n: 1,
+      aspectRatio: undefined,
+      seed: undefined,
+      files: undefined,
+      mask: undefined,
+      providerOptions: {},
+    });
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).image_size).toBe(expected);
   });
 });

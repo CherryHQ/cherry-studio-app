@@ -7,10 +7,20 @@ import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
 import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProjection';
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
+import { RuntimeJsonValueSchema } from '../../runtimeSchemas';
 import type { RuntimeError } from '../../types';
-import { PiConfigurationSchema, piToolBlueprint, projectPiTurn } from '../piDurableProjection';
+import {
+  PiConfigurationSchema,
+  piSubmissionMetadata,
+  piToolBlueprint,
+  projectPiTurn,
+  readPiSubmission,
+  serializePiConfiguration,
+} from '../piDurableProjection';
 import { piDurableSetupError } from '../piDurableStream';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
+import * as modelError from '../piModelError';
+import * as webResponse from '../PiWebResponse';
 
 const writeFile = {
   ref: { source: 'builtin' as const, capabilityId: 'write_file' },
@@ -114,7 +124,359 @@ test('stored tool blueprints keep deferred discovery across restarts', () => {
   expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('deferred');
 });
 
+test('stored tool blueprints keep declared effects across serialization while leaving legacy snapshots readable', () => {
+  expect(piToolBlueprint({ ...writeFile, effect: 'read' } as never)).toMatchObject({
+    effect: 'read',
+  });
+  expect(piToolBlueprint({ ...writeFile, effect: 'write' } as never)).toMatchObject({
+    effect: 'write',
+  });
+  expect(piToolBlueprint(writeFile as never)).not.toHaveProperty('effect');
+
+  const roundTripped = PiConfigurationSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        version: 2,
+        model: { providerId: 'p', modelId: 'm' },
+        instructions: 'App policy',
+        options: {},
+        tools: [
+          { ...writeFile, effect: 'read' },
+          { ...writeFile, providerName: 'write_only', effect: 'write' },
+          { ...writeFile, providerName: 'legacy_unknown' },
+        ],
+      }),
+    ),
+  );
+  expect(roundTripped.tools.map((tool) => tool.effect)).toEqual(['read', 'write', undefined]);
+  expect(roundTripped.tools[2]).not.toHaveProperty('effect');
+});
+
 describe('Pi turn projection', () => {
+  function projectTerminal(
+    message: AssistantMessage,
+    overrides: Partial<Parameters<typeof projectPiTurn>[0]> = {},
+  ) {
+    return projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 2 } as SubmissionRecord,
+      entries: [
+        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [message] },
+      ] as unknown as EntryRecord[],
+      ...overrides,
+    });
+  }
+
+  test.each<{ content: AssistantMessage['content'] }>([
+    { content: [] },
+    { content: [{ type: 'text', text: ' \n\t' }] },
+    { content: [{ type: 'thinking', thinking: ' \n\t', thinkingSignature: 'opaque-replay' }] },
+  ])('rejects an empty completed reply: %j', ({ content }) => {
+    const message: AssistantMessage = { ...call('', 2_000), content, stopReason: 'stop' };
+    for (const continued of [false, true]) {
+      const turn = projectTerminal(message, { continued });
+      expect(turn).toMatchObject({ status: 'failed', hasAssistant: true });
+      expect(toAgentErrorView(turn.error!)).toMatchObject({
+        code: 'EXECUTION_FAILED',
+        retryable: true,
+        failure: { reasonCode: 'parse', source: { code: 'invalid_response' } },
+      });
+      expect(message.stopReason).toBe('stop');
+    }
+  });
+
+  test('keeps coalesced input placeholders without an answer entry completed', () => {
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      continued: true,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [{ id: 1, conversationId: 1, kind: 'pi.user' }] as unknown as EntryRecord[],
+    });
+    expect(turn).toMatchObject({ status: 'completed', hasAssistant: true, parts: [], error: null });
+  });
+
+  test('keeps a resumed retry completed when the host retained prior output', () => {
+    const retained = piSubmissionMetadata(
+      {
+        requestId: 'request-1',
+        turnId: 'turn-1',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        hasRetainedOutput: true,
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+        },
+      },
+      [],
+    );
+    const turn = projectTerminal(
+      { ...call('', 2_000), content: [], stopReason: 'stop' },
+      { metadata: retained },
+    );
+    expect(turn).toMatchObject({ status: 'completed', parts: [], error: null });
+  });
+
+  test('keeps a legacy resumed retry completed when metadata.retainedParts is present', () => {
+    const legacy = piSubmissionMetadata(
+      {
+        requestId: 'request-1',
+        turnId: 'turn-1',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          retainedParts: [
+            {
+              id: 'tool-1',
+              type: 'dynamic-tool',
+              toolCallId: 'call-1',
+              toolRef: { source: 'builtin', capabilityId: 'load_workflow' },
+              toolName: 'load_workflow',
+              title: 'Load workflow',
+              state: 'output-available',
+              input: { workflow_id: 'plugin:feishu-1' },
+              output: { value: { status: 'ok' }, artifacts: [] },
+            },
+          ],
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+        },
+      },
+      [],
+    );
+    const turn = projectTerminal(
+      { ...call('', 2_000), content: [], stopReason: 'stop' },
+      { metadata: legacy },
+    );
+    expect(turn).toMatchObject({ status: 'completed', parts: [], error: null });
+  });
+
+  test('still fails legacy submissions when metadata.retainedParts only contains errors or blank text', () => {
+    const errorOnly = piSubmissionMetadata(
+      {
+        requestId: 'request-1',
+        turnId: 'turn-1',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          retainedParts: [
+            { id: 'err-1', type: 'data-error', errorText: 'Previous error' },
+            { id: 'blank-1', type: 'text', text: '   ', state: 'done' },
+          ],
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+        },
+      },
+      [],
+    );
+    const turn = projectTerminal(
+      { ...call('', 2_000), content: [], stopReason: 'stop' },
+      { metadata: errorOnly },
+    );
+    expect(turn).toMatchObject({
+      status: 'failed',
+      parts: [],
+      error: { code: 'invalid_response', retryable: true },
+    });
+  });
+
+  test.each<{ content: AssistantMessage['content'] }>([
+    { content: [{ type: 'text', text: 'Answer' }] },
+    { content: [{ type: 'thinking', thinking: 'Reasoning' }] },
+    { content: call('', 2_000).content },
+  ])('keeps meaningful terminal content: %j', ({ content }) => {
+    const turn = projectTerminal({ ...call('', 2_000), content, stopReason: 'stop' });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+  });
+
+  test.each(['source', 'suggestions'])('keeps a reply containing only web %s', (kind) => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [],
+      stopReason: 'stop',
+      diagnostics: [
+        {
+          type: 'cherry.web',
+          timestamp: 2_000,
+          details: {
+            version: 1,
+            sources: kind === 'source' ? [{ sourceId: 'source', url: 'https://example.com' }] : [],
+            ...(kind === 'suggestions' ? { suggestions: '<p>Search suggestions</p>' } : {}),
+            texts: [],
+            failed: false,
+          },
+        },
+      ],
+    });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+    expect(turn.parts).toHaveLength(1);
+  });
+
+  test.each(['image/png', 'text/plain'])(
+    'keeps a tool result and its %s artifact when the final model response is empty',
+    (mediaType) => {
+      const message: AssistantMessage = { ...call('', 2_000), content: [], stopReason: 'stop' };
+      const turn = projectTerminal(message, {
+        record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+        entries: [
+          { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('body', 2_000)] },
+          {
+            id: 3,
+            conversationId: 1,
+            kind: 'pi.tool-result',
+            data: { diagnostics: [] },
+            model: [
+              {
+                role: 'toolResult',
+                toolCallId: 'call',
+                toolName: 'write_file',
+                content: [],
+                isError: false,
+                timestamp: 3_000,
+                details: {
+                  kind: 'cherry.tool-result',
+                  ref: writeFile.ref,
+                  providerName: writeFile.providerName,
+                  displayName: writeFile.displayName,
+                  output: {
+                    value: 'saved',
+                    artifacts: [
+                      {
+                        ref: { kind: 'managed-file', fileEntryId: 'file' },
+                        mediaType,
+                        name: 'output',
+                        kind: 'created',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+          { id: 4, conversationId: 1, kind: 'pi.assistant', model: [message] },
+        ] as unknown as EntryRecord[],
+      });
+      expect(turn).toMatchObject({ status: 'completed', error: null });
+      expect(turn.parts).toEqual([
+        expect.objectContaining({ type: 'tool', state: 'output-available' }),
+        expect.objectContaining({ type: 'file', mediaType }),
+      ]);
+    },
+  );
+
+  test.each(['aborted', 'interrupted'])('preserves an empty %s stop', (reason) => {
+    const turn = projectTerminal(
+      { ...call('', 2_000), content: [], stopReason: 'aborted' },
+      {
+        record: {
+          id: 1,
+          type: 'input',
+          status: 'unanswered',
+          entry: 1,
+          reason,
+        } as SubmissionRecord,
+      },
+    );
+    expect(turn.status).toBe(reason === 'aborted' ? 'cancelled' : 'interrupted');
+    expect(turn.error?.code).not.toBe('invalid_response');
+  });
+
+  test('keeps empty live replies running until they settle', () => {
+    expect(projectTerminal({ ...call('', 2_000), content: [] }, { active: true }).status).toBe(
+      'running',
+    );
+  });
+
+  test('retains a terminal 429 even when Pi has an answer boundary', () => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [],
+      stopReason: 'error',
+      errorMessage: 'Too many requests',
+      diagnostics: [
+        {
+          type: 'provider_response_failure',
+          timestamp: 2_000,
+          error: { code: 'rate_limit_exceeded', message: 'Too many requests' },
+          details: { status: 429 },
+        },
+      ],
+    });
+    expect(turn.status).toBe('failed');
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      failure: { reasonCode: 'rate_limit', context: { statusCode: 429 } },
+    });
+  });
+
+  test('a successful retry clears the earlier model failure', () => {
+    const recovered: AssistantMessage = {
+      ...call('', 3_000),
+      content: [{ type: 'text', text: 'Recovered answer' }],
+      stopReason: 'stop',
+    };
+    const turn = projectTerminal(recovered, {
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...recovered,
+              content: [],
+              stopReason: 'error',
+              errorMessage: 'Too many requests',
+            },
+          ],
+        },
+        { id: 3, conversationId: 1, kind: 'pi.assistant', model: [recovered] },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+  });
+
   test.each([
     { raw: undefined, code: 'stream_disconnected', category: 'network' },
     { raw: undefined, code: 'no_response', category: 'network' },
@@ -578,7 +940,13 @@ describe('Pi turn projection', () => {
   });
 
   test('keeps an empty streaming reasoning phase after a completed tool result', () => {
-    const turn = projectPiTurn({
+    const readDetails = jest.fn(() => ({
+      kind: 'cherry.meta-tool-result',
+      providerName: 'write_file',
+      displayName: 'Write file',
+      output: { value: 'Saved', artifacts: [] },
+    }));
+    const options: Parameters<typeof projectPiTurn>[0] = {
       lane: { sessionId: 'session', slot: 0 },
       record: placed,
       metadata,
@@ -595,6 +963,9 @@ describe('Pi turn projection', () => {
               role: 'toolResult',
               toolCallId: 'call',
               toolName: 'write_file',
+              get details() {
+                return readDetails();
+              },
               content: [{ type: 'text', text: 'Saved' }],
               isError: false,
               timestamp: 2_100,
@@ -603,12 +974,23 @@ describe('Pi turn projection', () => {
         },
       ] as unknown as EntryRecord[],
       partial: { ...call('body', 2_200), content: [{ type: 'thinking', thinking: '' }] },
-    });
+    };
 
+    const turn = projectPiTurn(options);
     expect(turn.parts).toEqual([
       expect.objectContaining({ type: 'tool', state: 'output-available' }),
       expect.objectContaining({ type: 'reasoning', state: 'streaming', text: '' }),
     ]);
+    expect(turn.parts[0]).toHaveProperty('output.value', 'Saved');
+
+    expect(readDetails).toHaveBeenCalled();
+    readDetails.mockClear();
+    const next = projectPiTurn({
+      ...options,
+      partial: { ...call('', 2_300), content: [{ type: 'text', text: 'Continuing' }] },
+    });
+    expect(next.parts[0]).toEqual(turn.parts[0]);
+    expect(readDetails).not.toHaveBeenCalled();
   });
 
   test.each([true, false])(
@@ -1249,6 +1631,109 @@ describe('terminal provider reason parity', () => {
   });
 });
 
+test('reuses committed projection across partial frames without retaining merged reasoning or tool state', () => {
+  const committed: AssistantMessage = {
+    ...call('Saved content', 2_000),
+    content: [
+      ...call('Saved content', 2_000).content,
+      { type: 'thinking', thinking: 'Saved phase' },
+    ],
+    usage: { ...usage, input: 10 },
+  };
+  const options = {
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    stored: readPiSubmission(metadata),
+    record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+    entries: [{ id: 2, kind: 'pi.assistant', model: [committed] }] as unknown as EntryRecord[],
+    active: true,
+    fullReasoning: true,
+  };
+  const readWeb = jest.spyOn(webResponse, 'readPiWebResult');
+  const readError = jest.spyOn(modelError, 'readPiTerminalError');
+  const parseInput = jest.spyOn(RuntimeJsonValueSchema, 'parse');
+  try {
+    const settled = projectPiTurn({ ...options, active: false });
+    expect(settled.parts[0]).toMatchObject({ state: 'interrupted' });
+    for (const text of ['First partial', 'Second partial']) {
+      const partial: AssistantMessage = {
+        ...call('', 3_000),
+        content: [{ type: 'thinking', thinking: text }],
+      };
+      const turn = projectPiTurn({ ...options, entries: [...options.entries], partial });
+      expect(turn.parts[0]).toMatchObject({ state: 'input-available' });
+      expect(turn.parts[0]).not.toHaveProperty('output');
+      expect(turn.parts[1]).toMatchObject({ text: `Saved phase\n\n${text}`, state: 'streaming' });
+      expect(turn.usage?.inputTokens).toBe(10);
+    }
+    expect(parseInput).toHaveBeenCalledTimes(1);
+    expect(readWeb.mock.calls.filter(([message]) => message === committed)).toHaveLength(1);
+    expect(readError.mock.calls.filter(([message]) => message === committed)).toHaveLength(1);
+    expect(settled.parts[1]).toMatchObject({ text: 'Saved phase', state: 'done' });
+
+    const updated = {
+      ...committed,
+      content: [{ type: 'text', text: 'Replacement' }],
+    } satisfies AssistantMessage;
+    const replaced = projectPiTurn({
+      ...options,
+      entries: [{ ...options.entries[0]!, model: [updated] }],
+    });
+    expect(replaced.parts).toEqual([
+      { id: 'pi:2:block:0', type: 'text', text: 'Replacement', state: 'done' },
+    ]);
+    expect(readWeb).toHaveBeenCalledWith(updated);
+  } finally {
+    readWeb.mockRestore();
+    readError.mockRestore();
+    parseInput.mockRestore();
+  }
+});
+
+test('merges adjacent Anthropic text within each assistant message across partial frames', () => {
+  const committed: AssistantMessage = {
+    ...call('', 2_000),
+    api: 'anthropic-messages',
+    content: [
+      { type: 'text', text: 'Saved' },
+      { type: 'text', text: ' answer' },
+    ],
+  };
+  const partial: AssistantMessage = {
+    ...committed,
+    timestamp: 3_000,
+    content: [
+      { type: 'text', text: 'Live' },
+      { type: 'text', text: ' answer' },
+      { type: 'thinking', thinking: '' },
+      { type: 'text', text: 'Next phase' },
+    ],
+  };
+  const options = {
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+    entries: [{ id: 2, kind: 'pi.assistant', model: [committed] }] as unknown as EntryRecord[],
+    partial,
+    active: true,
+  };
+  const first = projectPiTurn(options);
+  expect(first.parts).toEqual([
+    { id: 'pi:2:block:0', type: 'text', text: 'Saved answer', state: 'done' },
+    { id: 'pi:live:1:block:0', type: 'text', text: 'Live answer', state: 'streaming' },
+    { id: 'pi:live:1:block:3', type: 'text', text: 'Next phase', state: 'streaming' },
+  ]);
+
+  partial.content.push({ type: 'text', text: ' continues' });
+  const latest = projectPiTurn(options);
+  expect(latest.parts.map((part) => (part.type === 'text' ? part.text : undefined))).toEqual([
+    'Saved answer',
+    'Live answer',
+    'Next phase continues',
+  ]);
+  expect(first.parts[2]).toHaveProperty('text', 'Next phase');
+});
+
 test('live reasoning carries no text while live and settled tool inputs remain complete', () => {
   const text = '思考'.repeat(20_000);
   const code = 'const data = [];'.repeat(10_000);
@@ -1275,4 +1760,114 @@ test('live reasoning carries no text while live and settled tool inputs remain c
   expect(settled.parts[1]).toHaveProperty('input.code', code);
   expect(message.content[0]).toHaveProperty('thinking', text);
   expect(message.content[1]).toHaveProperty('arguments.code', code);
+});
+
+describe('web policy persistence', () => {
+  const configuration = {
+    version: 2,
+    model: { providerId: 'p', modelId: 'm' },
+    instructions: '',
+    options: {},
+    tools: [],
+  };
+  const readiness = { clientSearchAvailable: true, clientFetchAvailable: false };
+  const webRoutes = { search: 'none', fetch: 'server' };
+
+  test.each([
+    [1, true],
+    [1, false],
+    [2, true],
+    [2, false],
+  ] as const)('normalizes legacy web policy in version %s (legacy %s)', (version, legacy) => {
+    const parsed = PiConfigurationSchema.parse({
+      ...configuration,
+      version,
+      webTools: { ...readiness, modelToolsPreferred: legacy },
+      webRoutes,
+    });
+    expect(parsed.version).toBe(2);
+    expect(parsed.webTools).toEqual({
+      ...readiness,
+      modelTools: legacy ? 'preferred' : 'fallback',
+    });
+    expect(parsed.webRoutes).toEqual(webRoutes);
+    const equivalent = PiConfigurationSchema.parse({
+      ...configuration,
+      webTools: { ...readiness, modelTools: legacy ? 'preferred' : 'fallback' },
+      webRoutes,
+    });
+    expect(parsed).toEqual(equivalent);
+  });
+
+  test.each(['preferred', 'fallback', 'disabled'])(
+    'round-trips each three-state policy and removes the legacy selector (%s)',
+    (modelTools) => {
+      const parsed = PiConfigurationSchema.parse({
+        ...configuration,
+        webTools: { ...readiness, modelTools, modelToolsPreferred: false },
+        webRoutes,
+      });
+      expect(parsed.webTools).toEqual({ ...readiness, modelTools });
+      expect(parsed.webRoutes).toEqual(webRoutes);
+      expect(PiConfigurationSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+    },
+  );
+
+  test.each(['preferred', 'fallback', 'disabled'] as const)(
+    'persists the v2 fields required by the embedded runtime for %s',
+    (modelTools) => {
+      const routes = modelTools === 'disabled' ? { search: 'none', fetch: 'client' } : webRoutes;
+      const parsed = PiConfigurationSchema.parse({
+        ...configuration,
+        webTools: { ...readiness, modelTools },
+        webRoutes: routes,
+      });
+      const saved = serializePiConfiguration(parsed);
+      expect(saved.webTools).toEqual({
+        ...readiness,
+        modelTools,
+        modelToolsPreferred: modelTools === 'preferred',
+      });
+      expect(saved.webRoutes).toEqual(routes);
+      expect(PiConfigurationSchema.parse(saved)).toEqual(parsed);
+    },
+  );
+
+  test('defaults a missing selector only inside a present policy', () => {
+    const absent = PiConfigurationSchema.parse(configuration);
+    expect(absent).not.toHaveProperty('webTools');
+    expect(PiConfigurationSchema.parse({ ...configuration, webRoutes })).toMatchObject({
+      webRoutes,
+    });
+    expect(PiConfigurationSchema.parse({ ...configuration, webRoutes })).not.toHaveProperty(
+      'webTools',
+    );
+    expect(absent.webRoutes).toBeUndefined();
+    const present = PiConfigurationSchema.parse({ ...configuration, webTools: readiness });
+    expect(present.webTools).toEqual({ ...readiness, modelTools: 'preferred' });
+    expect(present.webRoutes).toBeUndefined();
+  });
+
+  test('prefers a valid enum and rejects malformed enums despite legacy fallback', () => {
+    expect(
+      PiConfigurationSchema.parse({
+        ...configuration,
+        webTools: { ...readiness, modelTools: 'disabled', modelToolsPreferred: true },
+      }).webTools?.modelTools,
+    ).toBe('disabled');
+    for (const modelTools of [null, '', 'preferred ', ' fallback', true, false, 0, 1, [], {}]) {
+      expect(() =>
+        PiConfigurationSchema.parse({
+          ...configuration,
+          webTools: { ...readiness, modelTools, modelToolsPreferred: true },
+        }),
+      ).toThrow();
+    }
+    for (const webTools of [
+      { ...readiness, modelTools: 'disabled', modelToolsPreferred: null },
+      { modelTools: 'disabled', clientSearchAvailable: true },
+      { ...readiness, clientFetchAvailable: 1 },
+    ])
+      expect(() => PiConfigurationSchema.parse({ ...configuration, webTools })).toThrow();
+  });
 });

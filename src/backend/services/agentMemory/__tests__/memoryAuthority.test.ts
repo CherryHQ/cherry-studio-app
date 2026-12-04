@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import type { DbService } from '@/backend/data/db/DbService';
-import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
+import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { MemoryContextChangedError } from '@/shared/contracts/memory';
 
 import { createMemoryAuthority } from '../memoryAuthority';
@@ -49,16 +49,8 @@ function fixture() {
       .prepare(
         "INSERT INTO agent_session_message (id,session_id,parent_id,role,status,data,searchable_text,created_at,updated_at) VALUES (?,?,?,?,'success',?,?,?,?)",
       )
-      .run(
-        id,
-        session,
-        parent,
-        role,
-        JSON.stringify({ parts: [{ type: 'text', text }] }),
-        text,
-        time,
-        time,
-      );
+      .run(id, session, parent, role, '{}', text, time, time);
+    replaceMessageParts(sqlite, id, [{ type: 'text', text }]);
   }
   return { sqlite, db: service, message };
 }

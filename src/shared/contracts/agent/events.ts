@@ -17,7 +17,7 @@ import {
   AgentViewSchema,
 } from './views';
 
-export const AgentMessageDeltaSchema = z.union([
+export const AgentMessageDeltaSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('part.add'),
     index: z.number().int().nonnegative(),
@@ -48,6 +48,10 @@ export const AgentContextUsageSchema = z.strictObject({
   tokens: z.number().finite().nonnegative(),
   /** Recovery without a working copy cannot provide a fresh provider measurement. */
   estimated: z.boolean().optional(),
+  /** The selected answer has an execution copy that can be compacted. */
+  canCompact: z.boolean().optional(),
+  /** Compaction status of the working copy that owns this answer. */
+  contextStatus: AgentContextStatusSchema.optional(),
 });
 export type AgentContextUsage = z.infer<typeof AgentContextUsageSchema>;
 
@@ -58,14 +62,15 @@ export const AgentQueuedInputSchema = z.strictObject({
 });
 export type AgentQueuedInput = z.infer<typeof AgentQueuedInputSchema>;
 
-export const AgentEventSchema = z.union([
+export const AgentEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('queue.updated'), inputs: z.array(AgentQueuedInputSchema) }),
   z.strictObject({ type: z.literal('context.updated'), status: AgentContextStatusSchema }),
   z.strictObject({
     type: z.literal('context.usage.updated'),
     usages: z.array(AgentContextUsageSchema),
   }),
-  z.strictObject({ type: z.literal('runtime.failed') }),
+  z.strictObject({ type: z.literal('runtime.failed'), retryable: z.literal(false).optional() }),
+  z.strictObject({ type: z.literal('runtime.recovered') }),
   z.strictObject({
     type: z.literal('question.updated'),
     question: AgentPendingQuestionSchema.nullable(),

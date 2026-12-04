@@ -4,18 +4,20 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 
-import { readHttpText } from './readHttpText';
+import { readHttpBytes, readHttpText } from './readHttpBody';
 
 type AxiosFetch = NonNullable<NonNullable<CreateAxiosDefaults['env']>['fetch']>;
 const nativeFetch = expoFetch as unknown as AxiosFetch;
 
-export const HTTP_TEXT_RESPONSE_LIMIT = Symbol('httpTextResponseLimit');
+export const HTTP_CREDENTIALS = Symbol('httpCredentials');
+export const HTTP_RESPONSE_LIMIT = Symbol('httpResponseLimit');
 
 /** Axios deep-merges plain options; an instance preserves this request's result across that merge. */
-export class HttpTextResponseLimit {
-  truncated = false;
+export class HttpResponseLimit {
+  truncated?: boolean;
 
   constructor(
+    readonly mode: 'arraybuffer' | 'truncate-text',
     readonly maxBytes: number,
     readonly timeoutMs: number,
     readonly errorConfig: InternalAxiosRequestConfig,
@@ -23,12 +25,18 @@ export class HttpTextResponseLimit {
 }
 
 export type HttpFetchOptions = RequestInit & {
-  [HTTP_TEXT_RESPONSE_LIMIT]?: HttpTextResponseLimit;
+  [HTTP_CREDENTIALS]?: RequestCredentials;
+  [HTTP_RESPONSE_LIMIT]?: HttpResponseLimit;
 };
 
 /** The shared transport's fetch boundary, including native body consumption when it is bounded. */
 export const httpFetch: AxiosFetch = async (input, init) => {
-  const { [HTTP_TEXT_RESPONSE_LIMIT]: limit, ...options } = (init ?? {}) as HttpFetchOptions;
+  const {
+    [HTTP_CREDENTIALS]: credentials,
+    [HTTP_RESPONSE_LIMIT]: limit,
+    ...rest
+  } = (init ?? {}) as HttpFetchOptions;
+  const options: RequestInit = credentials === undefined ? rest : { ...rest, credentials };
   if (!limit) return nativeFetch(input, options);
 
   const controller = new AbortController();
@@ -49,22 +57,27 @@ export const httpFetch: AxiosFetch = async (input, init) => {
       nativeFetch(input, { ...options, signal: linked.signal }),
       linked.signal,
     );
-    const bounded = await readHttpText(response.body, limit.maxBytes, linked.signal);
-    limit.truncated = bounded.truncated;
     const headers = response.headers;
-    // RN's global Response can represent text but not streams. Consume Expo's actual native body
-    // before returning a finite text response to Axios, bypassing its global stream feature probe.
-    const textResponse = new Response(
-      [204, 205, 304].includes(response.status) ? null : bounded.text,
-      {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      },
-    );
-    // Constructing a text Response can add a default Content-Type that was absent on the wire.
-    if (!headers.has('content-type')) textResponse.headers.delete('content-type');
-    return textResponse;
+    let body: BodyInit;
+    if (limit.mode === 'arraybuffer') {
+      if (Number(headers.get('content-length')) > limit.maxBytes) throw oversizedResponse(limit);
+      const bounded = await readHttpBytes(response.body, limit.maxBytes, linked.signal);
+      if (bounded.truncated) throw oversizedResponse(limit);
+      body = bounded.bytes.buffer;
+    } else {
+      const bounded = await readHttpText(response.body, limit.maxBytes, linked.signal);
+      limit.truncated = bounded.truncated;
+      body = bounded.text;
+    }
+    // Consume Expo's native stream before returning a finite body to Axios. RN's global Response
+    // does not reliably expose a stream, so Axios may otherwise enforce its limit after buffering.
+    const boundedResponse = new Response([204, 205, 304].includes(response.status) ? null : body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+    if (!headers.has('content-type')) boundedResponse.headers.delete('content-type');
+    return boundedResponse;
   } finally {
     clearTimeout(timer);
     // Expo's reader.cancel() can stop JS events without cancelling the native URLSession task.
@@ -73,3 +86,11 @@ export const httpFetch: AxiosFetch = async (input, init) => {
     linked.dispose();
   }
 };
+
+function oversizedResponse(limit: HttpResponseLimit): AxiosError {
+  return new AxiosError(
+    `maxContentLength size of ${limit.maxBytes} exceeded`,
+    AxiosError.ERR_BAD_RESPONSE,
+    limit.errorConfig,
+  );
+}

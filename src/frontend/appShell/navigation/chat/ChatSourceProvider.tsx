@@ -7,10 +7,10 @@ import {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
 } from 'react';
 import { Keyboard } from 'react-native';
-import { v7 as uuidv7 } from 'uuid';
 
 import { usePreference } from '@/frontend/data/hooks';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
@@ -28,17 +28,15 @@ type ChatSourceNavigation = {
   source: ChatSource;
   /** Whether a chat, rather than another page beside the sidebar, fills the content region. */
   isChatFocused: boolean;
-  /** The local chat on screen, or the last one shown while another page covers it. */
-  localChat: ChatTarget | undefined;
   remoteTarget: RemoteChatTarget;
   viewMode: 'sessions' | 'agents';
+  remoteViewMode: 'sessions' | 'agents';
   setViewMode(mode: 'sessions' | 'agents'): Promise<void>;
   /** Opens the phone's own chats, or a paired desktop's when an id is given. */
   selectDevice(connectionId?: string): void;
-  openRemote(target: RemoteChatTarget): void;
-  startRemoteChat(agentId?: string): void;
 };
 const Context = createContext<ChatSourceNavigation | null>(null);
+const LocalChatContext = createContext<ChatTarget | undefined>(undefined);
 
 /**
  * The drawer owns source navigation; each source keeps its own last chat target. Pages opened beside
@@ -50,18 +48,32 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const params = useGlobalSearchParams<RemoteChatRouteParams>();
   const isChatFocused = pathname === '/' || pathname === '/remote';
-  const [coveredChat, setCoveredChat] = useState(() => ({
-    params: isChatFocused ? params : {},
-    pathname: isChatFocused ? pathname : '/',
-  }));
-  if (isChatFocused && (coveredChat.pathname !== pathname || coveredChat.params !== params))
-    setCoveredChat({ params, pathname });
-  const chat = isChatFocused ? { params, pathname } : coveredChat;
+  const coveredChat = useRef<{ params: RemoteChatRouteParams; pathname: string }>({
+    params: {},
+    pathname: '/',
+  });
+  useLayoutEffect(() => {
+    if (isChatFocused) coveredChat.current = { params, pathname };
+  }, [isChatFocused, params, pathname]);
+
+  // Updates to the snapshot are committed only while this render uses the live route.
+  // eslint-disable-next-line react-hooks/refs
+  const chat = isChatFocused ? { params, pathname } : coveredChat.current;
   const source: ChatSource = chat.pathname === '/remote' ? 'remote' : 'local';
-  const remoteTarget = useMemo(() => parseRemoteChatRoute(chat.params), [chat.params]);
+  const { agentId, connectionId, draftId, sessionId } = parseRemoteChatRoute(
+    source === 'remote' ? chat.params : {},
+  );
+  const remoteTarget = useMemo(
+    () => ({ agentId, connectionId, draftId, sessionId }),
+    [agentId, connectionId, draftId, sessionId],
+  );
   const localRoute = useMemo(() => parseChatRoute(chat.params), [chat.params]);
   const localChat =
     source === 'local' && localRoute.status === 'ready' ? localRoute.target : undefined;
+  const deviceSelection = useRef({ localRoute, remoteTarget, source });
+  useLayoutEffect(() => {
+    deviceSelection.current = { localRoute, remoteTarget, source };
+  }, [localRoute, remoteTarget, source]);
   const { connections } = useDesktopConnections();
   const lastLocal = useRef<ChatTarget | undefined>(undefined);
   const lastRemote = useRef<RemoteChatTarget | undefined>(undefined);
@@ -72,19 +84,13 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     (target: RemoteChatTarget) => {
       Keyboard.dismiss();
       lastRemote.current = target;
-      if (pathname === '/remote') {
-        router.setParams({
-          connectionId: target.connectionId,
-          agentId: target.agentId,
-          sessionId: target.sessionId,
-          draftId: target.draftId,
-        });
-      } else router.replace(remoteChatHref(target));
+      router.replace(remoteChatHref(target));
     },
-    [pathname, router],
+    [router],
   );
   const selectDevice = useCallback(
     (connectionId?: string) => {
+      const { localRoute, remoteTarget, source } = deviceSelection.current;
       if (!connectionId) {
         if (source === 'local') return;
         Keyboard.dismiss();
@@ -101,17 +107,7 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
         connectionId === previous?.connectionId ? { ...previous, connectionId } : { connectionId },
       );
     },
-    [localRoute, openRemote, remoteTarget, router, source],
-  );
-  const startRemoteChat = useCallback(
-    (agentId?: string) => {
-      openRemote({
-        connectionId: remoteTarget.connectionId,
-        agentId: agentId ?? remoteTarget.agentId,
-        draftId: uuidv7(),
-      });
-    },
-    [openRemote, remoteTarget],
+    [openRemote, router],
   );
 
   useEffect(() => {
@@ -130,32 +126,28 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     () => ({
       source,
       isChatFocused,
-      localChat,
       remoteTarget,
       selectDevice,
-      openRemote,
-      startRemoteChat,
       viewMode: source === 'local' ? localViewMode : remoteViewMode,
-      setViewMode,
-    }),
-    [
-      source,
-      isChatFocused,
-      localChat,
-      remoteTarget,
-      selectDevice,
-      openRemote,
-      startRemoteChat,
-      localViewMode,
       remoteViewMode,
       setViewMode,
-    ],
+    }),
+    [source, isChatFocused, remoteTarget, selectDevice, localViewMode, remoteViewMode, setViewMode],
   );
-  return <Context value={value}>{children}</Context>;
+  return (
+    <Context value={value}>
+      <LocalChatContext value={localChat}>{children}</LocalChatContext>
+    </Context>
+  );
 }
 
 export function useChatSource() {
   const value = use(Context);
   if (!value) throw new Error('Chat source navigation requires ChatSourceProvider');
   return value;
+}
+
+/** The local chat on screen, or the last one shown while another page covers it. */
+export function useLocalChat(): ChatTarget | undefined {
+  return use(LocalChatContext);
 }

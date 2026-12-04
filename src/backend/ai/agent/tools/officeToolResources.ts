@@ -33,6 +33,7 @@ export type OfficeFiles = Pick<ManagedFileResolver, 'resolveAvailable'> & {
       mediaType: string;
       name: string;
       provenance: FileEntryProvenance;
+      aiOperation?: 'generate' | 'edit';
     },
     signal: AbortSignal,
   ): Promise<FileEntry>;
@@ -182,5 +183,26 @@ export function officeFailure(message: string): RuntimeToolResult {
       scope: 'call',
       error: { code: 'office_failed', message, retryable: false, origin: 'tool' },
     },
+  };
+}
+
+export function createdOfficeFileResult(entry: FileEntry, logs?: string): RuntimeToolResult {
+  return {
+    value: {
+      status: 'created',
+      fileEntryId: entry.id,
+      filename: entry.filename,
+      mediaType: entry.mediaType,
+      size: entry.size,
+      ...(logs ? { logs } : {}),
+    },
+    artifacts: [
+      {
+        ref: { kind: 'managed-file', fileEntryId: entry.id },
+        mediaType: entry.mediaType,
+        name: entry.filename,
+        kind: 'created',
+      },
+    ],
   };
 }

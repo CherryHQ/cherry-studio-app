@@ -1,10 +1,19 @@
 import type { AgentSubmitMessageInput } from '@/shared/contracts/agent';
-import type { RemoteAttachment, RemoteAttachmentDraftView } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteAgentSource,
+  RemoteAttachment,
+  RemoteAttachmentDraftView,
+  RemoteModelOption,
+  RemoteModelSelection,
+} from '@/shared/contracts/remoteAgent';
 
 import type {
   AgentRef,
+  CatalogCursor,
+  CatalogPage,
   ConversationAction,
   ConversationCatalog,
+  ConversationCitationReader,
   ConversationExecution,
   ConversationFailure,
   ConversationMessage,
@@ -39,6 +48,8 @@ export type ConversationInput = Pick<
 export type AttachmentPreparation = {
   draft?: RemoteAttachmentDraftView;
   stage(attachments: RemoteAttachment[]): void;
+  /** A definitive rejection before Session creation leaves the attachments available for revision. */
+  reviseModel?(model?: RemoteModelSelection): void;
 };
 export type InputPolicy = {
   attachments: boolean;
@@ -62,6 +73,10 @@ export type UndeliveredMessage = {
   failure?: ConversationFailure;
   /** Submits the same input through the owner's current send or start, replacing this message. */
   resend: ConversationAction<void, Submission>;
+  resendWithModel?: ConversationAction<RemoteModelSelection | undefined, Submission> & {
+    agent: AgentRef;
+    defaultOnly: boolean;
+  };
   discard(): void;
 };
 export type RemoteConversationExecution = ConversationExecution & {
@@ -83,6 +98,16 @@ export type HistoryPage = {
   older?: HistoryCursor;
   newer?: HistoryCursor;
 };
+/** Page addresses are revision-scoped. The prefix keeps cursors only. */
+export type HistoryPosition = Readonly<{
+  revision: HistoryVersion;
+  cursor?: string;
+  newer?: HistoryPosition;
+}>;
+export type RemoteTurnPage = {
+  items: readonly { id: string; preview: string; position: HistoryPosition }[];
+  next?: HistoryPosition;
+};
 export interface HistoryWindow {
   readonly scope: QueryScope;
   readonly version: HistoryVersion;
@@ -98,13 +123,24 @@ export type HistoryPreview = {
   complete: boolean;
 };
 export interface ConversationHistory {
+  readCitations?: ConversationCitationReader;
   peekLatest?: () => HistoryPreview | undefined;
   subscribePreview?: (listener: () => void) => () => void;
   openLatest(signal: AbortSignal): Promise<HistoryWindow>;
-  openAround?: (message: MessageRef, signal: AbortSignal) => Promise<HistoryWindow>;
+  readTurns?: (
+    position: HistoryPosition | undefined,
+    signal: AbortSignal,
+  ) => Promise<RemoteTurnPage>;
+  openAround?: (
+    message: MessageRef,
+    signal: AbortSignal,
+    position?: HistoryPosition,
+  ) => Promise<HistoryWindow>;
   prepareSelection(messageIds: readonly string[], signal: AbortSignal): Promise<TranscriptSnapshot>;
 }
 export interface RemoteConversationSession {
+  /** Stable desktop binding + Session namespace for phone-owned derived reading aids. */
+  readonly readingAidScope: string;
   readonly ref: ConversationRef;
   readonly scope: QueryScope;
   readonly state: Readable<RemoteConversationSnapshot>;
@@ -113,13 +149,20 @@ export interface RemoteConversationSession {
   refresh(signal: AbortSignal): Promise<void>;
   dispose(): void;
 }
+export type RemoteDraftHandoff = {
+  conversation: ConversationRef;
+  inputDraftId?: string;
+  agentId: string;
+};
 export interface ConversationDraft {
   readonly id: DraftId;
   readonly state: Readable<{
     inputPolicy: InputPolicy;
+    /** Whether the desktop accepts a model chosen for the Session this draft creates. */
+    sessionModelSelection: boolean;
     start: ConversationAction<ConversationInput, Submission>;
     /** The Session this draft's start created; the route hands off to it, then releases the start. */
-    created?: { conversation: ConversationRef; release(): void };
+    created?: RemoteDraftHandoff & { release(): void };
     attachmentPreparation?: AttachmentPreparation;
     upload?: { sent: number; total: number; cancel(): void };
     undelivered?: UndeliveredMessage;
@@ -127,20 +170,35 @@ export interface ConversationDraft {
   dispose(): void;
 }
 export interface RemoteConversationCatalog extends ConversationCatalog {
+  /** Models the desktop lets this Agent's new Sessions select. */
+  listModels(
+    agent: AgentRef,
+    search: string,
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<CatalogPage<RemoteModelOption>>;
   prepareDraft(
-    input: { agent: AgentRef; workspace?: WorkspaceRef; draftId: DraftId },
+    input: {
+      agent: AgentRef;
+      workspace?: WorkspaceRef;
+      model?: RemoteModelSelection;
+      draftId: DraftId;
+    },
     signal: AbortSignal,
   ): Promise<ConversationDraft>;
 }
 export interface RemoteConversationSource extends ConversationSource {
+  readonly ref: Extract<ConversationSource['ref'], { kind: 'desktop' }>;
   /** Stable identity/grant binding for unsent drafts; independent of Query lifetime. */
   readonly draftScope: string;
   readonly catalog: RemoteConversationCatalog;
   readonly tasks: RemoteTaskCatalogQueries;
+  getDispatch: RemoteAgentSource['getDispatch'];
+  subscribeDispatches: RemoteAgentSource['subscribeOperations'];
   /** Whether the draft's input already belongs to a start; an undelivered one stays with the draft. */
   hasSubmission(draftId: DraftId): boolean;
   openSession(ref: ConversationRef, signal: AbortSignal): Promise<RemoteConversationSession>;
-  /** Task-scoped membership is verified before opening a capability-free reader. */
+  /** Verifies membership in the selected task before opening the existing conversation. */
   openTaskSession(
     taskId: string,
     ref: ConversationRef,

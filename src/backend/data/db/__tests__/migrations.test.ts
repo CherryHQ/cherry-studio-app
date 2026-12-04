@@ -11,7 +11,7 @@ describe('bundled SQLite migrations', () => {
     try {
       const files = readMigrationSqlFiles();
       const index = readMigrationJournal().entries.findIndex(
-        ({ tag }) => tag === '0016_agent_memory',
+        ({ tag }) => tag === '0021_agent_memory',
       );
       expect(index).toBeGreaterThan(0);
       for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
@@ -57,6 +57,56 @@ describe('bundled SQLite migrations', () => {
         });
         database.exec("UPDATE agent SET shared_memory_enabled = 1 WHERE id = 'legacy'");
       }
+    } finally {
+      database.close();
+    }
+  });
+
+  test('adds optional session model overrides without changing existing sessions and resets on model delete', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0016_agent_session_model',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('openai', 'OpenAI', 'a0', 1, 1);
+        INSERT INTO user_model (id, provider_id, model_id, name, preset_model_id, order_key, created_at, updated_at)
+        VALUES ('openai::gpt-4o', 'openai', 'gpt-4o', 'GPT-4o', 'gpt-4o', 'a0', 1, 1);
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent', 'Chat', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('session-1', 'agent', 'Before 0016', 100, 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(database.prepare('SELECT id, model FROM agent_session').get()).toEqual({
+        id: 'session-1',
+        model: null,
+      });
+      expect(() =>
+        database
+          .prepare('UPDATE agent_session SET model = ? WHERE id = ?')
+          .run('openai::missing', 'session-1'),
+      ).toThrow(/FOREIGN KEY/);
+      database
+        .prepare('UPDATE agent_session SET model = ? WHERE id = ?')
+        .run('openai::gpt-4o', 'session-1');
+      expect(
+        database.prepare('SELECT model FROM agent_session WHERE id = ?').get('session-1'),
+      ).toEqual({
+        model: 'openai::gpt-4o',
+      });
+      database.exec("DELETE FROM user_model WHERE id = 'openai::gpt-4o'");
+      expect(
+        database.prepare('SELECT model FROM agent_session WHERE id = ?').get('session-1'),
+      ).toEqual({
+        model: null,
+      });
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     } finally {
       database.close();
     }
@@ -226,7 +276,7 @@ describe('bundled SQLite migrations', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       const index = readMigrationJournal().entries.findIndex(
         ({ tag }) => tag === '0010_fearless_jubilee',
       );
@@ -416,7 +466,7 @@ describe('bundled SQLite migrations', () => {
   test('adds the runtime revision and drops interim replay without rewriting transcript data', () => {
     const database = new DatabaseSync(':memory:');
     try {
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       for (const sql of files.slice(0, 4)) database.exec(sql);
       database.exec(`
         INSERT INTO agent (id, name, order_key, created_at, updated_at)
@@ -534,7 +584,7 @@ describe('bundled SQLite migrations', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec('PRAGMA foreign_keys = ON');
-      const files = readMigrationSqlFiles();
+      const files = readMigrationSqlFiles().slice(0, 18); // Inline history through 0017.
       const alignmentIndex = readMigrationJournal().entries.findIndex(
         ({ tag }) => tag === '0003_align_agent_fields',
       );
@@ -864,6 +914,8 @@ describe('bundled SQLite migrations', () => {
         'agent_global_skill',
         'agent_session',
         'agent_session_message',
+        'agent_session_message_part',
+        'agent_session_tool_output',
         'agent_skill',
         'agent_tool_binding',
         'ai_usage_record',
@@ -1000,6 +1052,10 @@ describe('bundled SQLite migrations', () => {
         'runtime_revision',
         'workspace_folder_id',
         'active_node_id',
+        'model',
+        'last_pos',
+        'root_session_id',
+        'family_last_activity_at',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',
@@ -1019,6 +1075,8 @@ describe('bundled SQLite migrations', () => {
         'updated_at',
         'parent_id',
         'siblings_group_id',
+        'pos',
+        'reply_id',
       ]);
       expect(columnNames(database, 'agent_tool_binding')).toEqual([
         'id',
@@ -1056,7 +1114,7 @@ describe('bundled SQLite migrations', () => {
       expect(indexNames(database, 'file_entry').sort()).toEqual([
         'fe_created_at_idx',
         'fe_deleted_at_idx',
-        'fe_library_file_idx',
+        'fe_library_file_deleted_at_idx',
       ]);
       expect(indexNames(database, 'painting')).toContain('painting_order_key_idx');
       expect(indexNames(database, 'agent_tool_binding')).toEqual(
@@ -1098,11 +1156,18 @@ describe('bundled SQLite migrations', () => {
           }),
         ]),
       );
-      expect(getForeignKeys(database, 'agent_session')).toHaveLength(3);
+      expect(getForeignKeys(database, 'agent_session')).toHaveLength(4);
       expect(getForeignKeys(database, 'agent_session')).toContainEqual(
         expect.objectContaining({
           from: 'workspace_folder_id',
           table: 'file_folder',
+          on_delete: 'SET NULL',
+        }),
+      );
+      expect(getForeignKeys(database, 'agent_session')).toContainEqual(
+        expect.objectContaining({
+          from: 'model',
+          table: 'user_model',
           on_delete: 'SET NULL',
         }),
       );

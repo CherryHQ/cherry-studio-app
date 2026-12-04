@@ -1,15 +1,9 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import Animated, {
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 
-import { duration, easing } from '../../../motion';
 import { BottomSheet } from '../../bottom-sheet';
+import { DisclosureChevron } from '../../disclosure';
 import { Image } from '../../image';
 import { ShimmerText } from '../../shimmer-text';
 import type {
@@ -26,12 +20,6 @@ import { MessagePartStatus, MessagePartStatusDensityScope } from './message-part
 
 const SOURCE_LIST_DETAIL_SIZES = ['large'] as const;
 const TOOL_DETAIL_SIZES = ['compact', 'large'] as const;
-const disclosureIconMotion = {
-  duration: duration.fast,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
-} as const;
-
 const toneClassName = {
   danger: 'text-error',
   default: 'text-foreground-tertiary',
@@ -50,43 +38,49 @@ export function MessagePartProcess({
 }: MessagePartProcessProps) {
   const [isOpen, setIsOpen] = useState(defaultExpanded);
   const isRunning = state === 'running';
-  const colorClassName = toneClassName[statusTone];
+  const colorClassName =
+    statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];
   const toggle = () => {
     onDisclosureToggle?.();
     setIsOpen((open) => !open);
   };
 
   return (
-    <View className={`gap-3 border-border-subtle border-b ${isOpen ? 'pb-4' : ''}`}>
+    <View className="gap-1">
       <MessagePartStatus
-        accessibilityLabel={statusText ? `${title}, ${statusText}` : title}
-        expanded={isOpen}
-        onPress={toggle}
-        testID={`${testID}-trigger`}
+        accessibilityLabel={
+          isRunning ? undefined : typeof statusText === 'string' ? `${title}, ${statusText}` : title
+        }
+        expanded={isRunning ? undefined : isOpen}
+        onPress={isRunning ? undefined : toggle}
+        testID={isRunning ? testID : `${testID}-trigger`}
       >
-        <View className="min-w-0 shrink flex-row items-center gap-1">
-          <View className="min-w-0 shrink">
-            {isRunning ? (
-              <ShimmerText className="text-sm" numberOfLines={1}>
-                {title}
-              </ShimmerText>
-            ) : (
-              <Text className={`${colorClassName} text-sm`} numberOfLines={1}>
-                {title}
-              </Text>
-            )}
-          </View>
-          <MessagePartDisclosureIcon isOpen={isOpen} />
-        </View>
+        <Text className={`min-w-0 shrink text-sm ${colorClassName}`} numberOfLines={1}>
+          {title}
+        </Text>
         {statusText ? (
-          <Text className={`ml-auto max-w-[50%] shrink-0 text-xs ${colorClassName}`}>
-            {statusText}
-          </Text>
+          <>
+            <Text accessible={false} className={`text-xs ${colorClassName}`}>
+              ·
+            </Text>
+            <Text className={`shrink-0 text-xs tabular-nums ${colorClassName}`} numberOfLines={1}>
+              {statusText}
+            </Text>
+          </>
+        ) : null}
+        {!isRunning ? (
+          <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         ) : null}
       </MessagePartStatus>
-      <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
-        <MessagePartStatusDensityScope density="compact">{children}</MessagePartStatusDensityScope>
-      </MessagePartCollapsible>
+      {isRunning ? (
+        <View className="gap-1">{children}</View>
+      ) : (
+        <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
+          <MessagePartStatusDensityScope density="compact">
+            {children}
+          </MessagePartStatusDensityScope>
+        </MessagePartCollapsible>
+      )}
     </View>
   );
 }
@@ -124,6 +118,8 @@ export function MessagePartReasoning({
 export function MessagePartToolGroup({
   children,
   expanded,
+  icon: Icon,
+  imageSource,
   onDisclosureToggle,
   onExpandedChange,
   state,
@@ -135,7 +131,11 @@ export function MessagePartToolGroup({
   const [localOpen, setLocalOpen] = useState(false);
   const isRunning = state === 'running';
   const isOpen = expanded ?? localOpen;
-  const colorClassName = toneClassName[statusTone];
+  const colorClassName =
+    statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];
+  const statusAccessibilityText = typeof statusText === 'string' ? statusText : undefined;
+  const hasStatusText =
+    statusText !== undefined && statusText !== null && statusText !== false && statusText !== '';
   const toggle = () => {
     onDisclosureToggle?.();
     if (expanded === undefined) setLocalOpen(!isOpen);
@@ -145,11 +145,18 @@ export function MessagePartToolGroup({
   return (
     <View className="gap-1.5">
       <MessagePartStatus
-        accessibilityLabel={statusText ? `${title}, ${statusText}` : title}
+        accessibilityLabel={
+          statusAccessibilityText ? `${title}, ${statusAccessibilityText}` : title
+        }
         expanded={isOpen}
         onPress={toggle}
         testID={`${testID}-trigger`}
       >
+        {imageSource ? (
+          <Image className="size-3.5 shrink-0" contentFit="contain" source={imageSource} />
+        ) : Icon ? (
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : null}
         <View className="min-w-0 shrink">
           {isRunning ? (
             <ShimmerText className="text-sm" numberOfLines={1}>
@@ -161,34 +168,21 @@ export function MessagePartToolGroup({
             </Text>
           )}
         </View>
-        <MessagePartDisclosureIcon isOpen={isOpen} />
+        <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         <View className="flex-1" />
-        {statusText ? (
-          <Text className={`max-w-[50%] shrink-0 text-xs ${colorClassName}`}>{statusText}</Text>
+        {hasStatusText ? (
+          <Text
+            className={`max-w-[50%] shrink-0 text-xs tabular-nums ${colorClassName}`}
+            numberOfLines={1}
+          >
+            {statusText}
+          </Text>
         ) : null}
       </MessagePartStatus>
       <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-steps`}>
         {children}
       </MessagePartCollapsible>
     </View>
-  );
-}
-
-function MessagePartDisclosureIcon({ isOpen }: { isOpen: boolean }) {
-  const rotation = useSharedValue(isOpen ? 90 : 0);
-
-  useEffect(() => {
-    rotation.set(withTiming(isOpen ? 90 : 0, disclosureIconMotion));
-  }, [isOpen, rotation]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${rotation.get()}deg` }],
-  }));
-
-  return (
-    <Animated.View pointerEvents="none" style={animatedStyle}>
-      <ChevronRightIcon className="size-3 shrink-0 text-foreground-tertiary" />
-    </Animated.View>
   );
 }
 

@@ -22,6 +22,160 @@ function message(text: string): AssistantMessage {
   };
 }
 
+test('retains DeepSeek Chat link signatures and final-step reasoning across JSON history', () => {
+  const capture = new PiWebResponse('ds-chat', 'deepseek-chat');
+  const steps = [
+    {
+      index: 0,
+      reasoning_content: 'Earlier reasoning',
+      calls: [
+        {
+          index: 0,
+          id: 'link-1',
+          type: 'deepseek_read_url',
+          kind: 'read_link',
+          action: { type: 'read_link', url: 'https://example.com/a' },
+          status: 'completed',
+          page: { url: 'https://example.com/a', title: 'A' },
+          signature: 'encrypted-page',
+        },
+      ],
+    },
+  ];
+  capture.observe({ choices: [{ delta: { reasoning_content: 'Earlier reasoning' } }] });
+  capture.observe({
+    choices: [{ delta: {}, server_tool_event: { type: 'step_reasoning_done', step: 0 } }],
+  });
+  capture.observe({
+    choices: [
+      {
+        finish_reason: 'stop',
+        delta: {
+          reasoning_content: 'Final reasoning',
+          server_tool_calls: steps,
+          annotations: [
+            {
+              type: 'url_citation',
+              url_citation: {
+                url: 'https://example.com/a',
+                title: 'A',
+                start_index: 0,
+                end_index: 3,
+              },
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const settled = JSON.parse(
+    JSON.stringify(
+      capture.settle({
+        ...message('🍒中文 answer'),
+        api: 'openai-completions',
+        model: 'deepseek-flash',
+      }),
+    ),
+  ) as AssistantMessage;
+  const web = readPiWebResult(settled)!;
+  expect(web.texts).toEqual([{ contentIndex: 0, text: '🍒中文[cite:ds-chat-1] answer' }]);
+  const content = settled.content
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('');
+  const model = { api: settled.api, provider: settled.provider, id: settled.model } as Model<Api>;
+  const payload = {
+    messages: [
+      { role: 'assistant', content, reasoning_content: 'Earlier reasoningFinal reasoning' },
+    ],
+  };
+  expect(applyPiWebReplay(payload, model, [settled])).toEqual({
+    messages: [
+      {
+        role: 'assistant',
+        content,
+        reasoning_content: 'Final reasoning',
+        server_tool_calls: steps,
+      },
+    ],
+  });
+  expect(applyPiWebReplay(payload, { ...model, provider: 'other-account' }, [settled])).toEqual(
+    payload,
+  );
+});
+
+test('restores DeepSeek Responses calls beside their original output neighbors', () => {
+  const capture = new PiWebResponse('ds-response', 'deepseek-responses');
+  const thinking = { type: 'reasoning', id: 'rs-1', summary: [] };
+  const search = {
+    type: 'web_search_call',
+    id: 'search-1',
+    status: 'completed',
+    kind: 'search',
+    action: { type: 'search', queries: ['A'] },
+  };
+  const laterThinking = { type: 'reasoning', id: 'rs-2', summary: [] };
+  const link = {
+    type: 'web_search_call',
+    id: 'link-1',
+    status: 'completed',
+    kind: 'read_link',
+    action: { type: 'open_page', url: 'https://example.com/a' },
+    page: { url: 'https://example.com/a' },
+    signature: 'encrypted-page',
+  };
+  const answer = {
+    type: 'message',
+    id: 'msg-1',
+    role: 'assistant',
+    content: [{ type: 'output_text', text: 'Answer', annotations: [] }],
+  };
+  const output = [thinking, search, laterThinking, link, answer];
+  output.forEach((item, output_index) =>
+    capture.observe({ type: 'response.output_item.done', item, output_index }),
+  );
+  const settled = JSON.parse(
+    JSON.stringify(capture.settle({ ...message('Answer'), model: 'deepseek-flash' })),
+  ) as AssistantMessage;
+  const facts = {
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'output_text', text: (settled.content.at(-1) as { text: string }).text }],
+  };
+  const model = { api: settled.api, provider: settled.provider, id: settled.model } as Model<Api>;
+  const payload = { input: [thinking, laterThinking, answer, facts] };
+  expect(applyPiWebReplay(payload, model, [settled])).toEqual({ input: [...output, facts] });
+  expect(applyPiWebReplay(payload, { ...model, id: 'other-model' }, [settled])).toEqual(payload);
+});
+
+test.each([
+  ['deepseek-chat', { choices: [{ delta: {}, finish_reason: 'content_filter' }] }],
+  ['deepseek-messages', { type: 'message_delta', delta: { stop_reason: 'refusal' } }],
+  [
+    'deepseek-responses',
+    {
+      type: 'response.incomplete',
+      response: { incomplete_details: { reason: 'content_filter' }, output: [] },
+    },
+  ],
+] as const)('clears streamed text and reasoning on a late refusal in %s', (dialect, event) => {
+  const capture = new PiWebResponse('ds-refusal', dialect);
+  capture.observe(event);
+  const original = {
+    ...message('Already shown'),
+    content: [
+      { type: 'thinking' as const, thinking: 'Already shown reasoning' },
+      { type: 'text' as const, text: 'Already shown' },
+    ],
+  };
+  expect(capture.contentFiltered).toBe(true);
+  expect(capture.settle(original)).toMatchObject({
+    content: [],
+    stopReason: 'error',
+    rawStopReason: 'content_filter',
+  });
+  expect(original.content).toHaveLength(2);
+});
+
 test('projects OpenAI annotations once while preserving signed replay text', () => {
   const capture = new PiWebResponse('native-turn-1', 'openai-responses');
   const text = 'Answer [1]';
@@ -395,6 +549,114 @@ test('restores streamed Anthropic tool input and signed thinking only for its or
   });
   expect(applyPiWebReplay(payload, { ...wire, id: 'other-model' }, [settled])).toEqual(payload);
 });
+
+test.each([
+  { provider: 'anthropic', id: 'test', baseUrl: 'https://api.anthropic.com' },
+  {
+    provider: 'cherryin',
+    id: 'anthropic/claude-sonnet-5.5',
+    baseUrl: 'https://open.cherryin.net',
+  },
+  { provider: 'custom', id: 'claude-sonnet-5-5', baseUrl: 'https://relay.example/anthropic' },
+  {
+    provider: 'openrouter',
+    id: 'anthropic/claude-sonnet-5.5',
+    baseUrl: 'https://openrouter.ai/api',
+  },
+  { provider: 'aihubmix', id: 'claude-sonnet-5-5', baseUrl: 'https://aihubmix.com' },
+  { provider: 'new-api', id: 'claude-sonnet-5-5', baseUrl: 'https://newapi.example' },
+])(
+  '$provider omits completed-turn thinking after native web replay and preserves active tool calls',
+  ({ provider, id, baseUrl }) => {
+    const { settled, wire, payload } = deferredAnthropicFetch();
+    const oldThought = { type: 'redacted_thinking', data: 'old-ciphertext' };
+    const question = { role: 'user', content: [{ type: 'text', text: 'Next question' }] };
+    const activeCall = {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'active', signature: 'keep' },
+        { type: 'redacted_thinking', data: 'active-ciphertext' },
+        { type: 'tool_use', id: 'toolu_active', name: 'lookup', input: {} },
+      ],
+    };
+    const activeResult = {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'toolu_active', content: 'ok' }],
+    };
+    const messages = [
+      ...payload.messages,
+      { role: 'assistant', content: [oldThought] },
+      question,
+      activeCall,
+      activeResult,
+    ];
+    const original = structuredClone(messages);
+    const replayed = applyPiWebReplay({ messages }, { ...wire, provider, id, baseUrl }, [
+      { ...settled, provider, model: id },
+    ]);
+    expect(replayed).toEqual({
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'run_js', input: {} }],
+        },
+        payload.messages[1],
+        question,
+        activeCall,
+        activeResult,
+      ],
+    });
+    expect(messages).toEqual(original);
+  },
+);
+
+test.each([
+  {
+    provider: 'deepseek',
+    id: 'deepseek-flash',
+    baseUrl: 'https://api.deepseek.com/anthropic',
+  },
+  {
+    provider: 'dashscope',
+    id: 'qwen3.8-max',
+    baseUrl: 'https://maas.qianwenaiapi.com/apps/anthropic',
+  },
+  {
+    provider: 'qwencloud',
+    id: 'qwen3.8-max',
+    baseUrl: 'https://maas.qwencloudapi.com/apps/anthropic',
+  },
+])(
+  '$provider preserves completed-turn thinking on Messages-compatible endpoints',
+  ({ provider, id, baseUrl }) => {
+    const { settled, wire, payload } = deferredAnthropicFetch();
+    const oldThought = {
+      role: 'assistant',
+      content: [{ type: 'redacted_thinking', data: 'old-ciphertext' }],
+    };
+    const question = { role: 'user', content: [{ type: 'text', text: 'Next question' }] };
+    expect(
+      applyPiWebReplay(
+        { messages: [...payload.messages, oldThought, question] },
+        { ...wire, provider, id, baseUrl },
+        [{ ...settled, provider, model: id }],
+      ),
+    ).toEqual({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'Read the page.', signature: 'signed-thinking' },
+            { type: 'tool_use', id: 'toolu_1', name: 'run_js', input: {} },
+          ],
+        },
+        payload.messages[1],
+        oldThought,
+        question,
+      ],
+    });
+  },
+);
 
 test('omits a deferred Anthropic call that can no longer run and keeps one answered later', () => {
   const { settled, wire, payload } = deferredAnthropicFetch();

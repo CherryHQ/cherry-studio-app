@@ -1,5 +1,8 @@
+import { MarkdownText } from '@cherrystudio/ui/components';
+import { Dialog } from '@cherrystudio/ui/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { BackHandler, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -13,6 +16,7 @@ import { AppUpdateDialog } from '../AppUpdateDialog';
 const mockIdle = { status: 'idle' } as const;
 let mockDownload: AppUpdateDownload = mockIdle;
 const mockUpdate = {
+  channel: 'apk',
   getDownload: () => mockDownload,
   subscribeDownload: () => () => {},
   releaseNotes: jest.fn(async () => 'Release notes'),
@@ -24,11 +28,13 @@ jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-us' } }),
 }));
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
   Button: ({ children }: { children: ReactNode }) => children,
-  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
   Spinner: () => null,
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));
 const release: AppUpdateRelease = {
   channel: 'domestic-stores',
@@ -53,19 +59,20 @@ const actions = {
   cancel: jest.fn(),
   close: jest.fn(),
   install: jest.fn(),
-  retry: jest.fn(),
+  checkAndStart: jest.fn(),
   start: jest.fn(),
 };
 let client: QueryClient;
 let renderer: ReactTestRenderer;
-const tree = (current: AppUpdateRelease | null) => (
+const tree = (current: AppUpdateRelease | null, requiredVersion?: string) => (
   <QueryClientProvider client={client}>
-    <AppUpdateDialog actions={actions} release={current} />
+    <AppUpdateDialog actions={actions} release={current} requiredVersion={requiredVersion} />
   </QueryClientProvider>
 );
 const rendered = () => JSON.stringify(renderer.toJSON());
 beforeEach(() => {
   jest.clearAllMocks();
+  actions.cancel.mockResolvedValue(undefined);
   mockDownload = mockIdle;
   mockUpdate.releaseNotes.mockResolvedValue('Release notes');
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -73,6 +80,38 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer.unmount());
   client.clear();
+  jest.restoreAllMocks();
+});
+
+test.each(['android', 'ios'] as const)(
+  'mandatory update on %s cannot be dismissed into the app',
+  async (os) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    const exit = jest.spyOn(BackHandler, 'exitApp').mockImplementation(() => {});
+    const required = '2.0.0';
+    await act(async () => {
+      renderer = create(tree(null, required));
+    });
+    expect(rendered()).toContain('appUpdate.download');
+    expect(rendered()).not.toContain('appUpdate.later');
+    expect(rendered().includes('appUpdate.exit')).toBe(os === 'android');
+    await act(async () => renderer.root.findByType(Dialog).props.onOpenChange(false));
+    expect(exit).toHaveBeenCalledTimes(os === 'android' ? 1 : 0);
+    expect(actions.close).not.toHaveBeenCalled();
+
+    mockDownload = { status: 'downloading', release: apkRelease, receivedBytes: 5, totalBytes: 10 };
+    await act(async () => renderer.update(tree(apkRelease, required)));
+    expect(rendered()).not.toContain('appUpdate.downloadInBackground');
+  },
+);
+
+test('a previous APK transfer is not offered by the startup prompt', async () => {
+  mockDownload = { status: 'ready', release: apkRelease };
+  await act(async () => {
+    renderer = create(tree(null, '3.0.0'));
+  });
+  expect(rendered()).toContain('appUpdate.download');
+  expect(rendered()).not.toContain('appUpdate.install');
 });
 
 test('an open update dialog requests and displays release notes', async () => {
@@ -84,6 +123,26 @@ test('an open update dialog requests and displays release notes', async () => {
   expect(rendered()).toContain('Release notes');
   expect(rendered()).toContain('appUpdate.currentVersion');
   expect(rendered()).toContain('appUpdate.openStore');
+  expect(renderer.root.findAllByType(MarkdownText)).toHaveLength(0);
+});
+
+test('the OPPO update dialog renders GitHub release notes as Markdown', async () => {
+  const notes = '## Fixes\n\n- One';
+  mockUpdate.releaseNotes.mockResolvedValue(notes);
+  await act(async () => {
+    renderer = create(
+      tree({
+        ...release,
+        store: 'oppo',
+        id: 'domestic-stores:oppo:apk:2.0.0',
+        notes,
+        notesSource: 'github',
+      }),
+    );
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  expect(renderer.root.findByType(MarkdownText).props.markdown).toBe(notes);
 });
 
 test('reopening an update dialog shows cached notes without another request', async () => {

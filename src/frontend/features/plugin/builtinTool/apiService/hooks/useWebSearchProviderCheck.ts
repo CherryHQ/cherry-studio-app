@@ -1,8 +1,8 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type {
   WebSearchCapability,
   WebSearchProviderId,
@@ -18,32 +18,13 @@ export function useWebSearchProviderCheck(
   const { toast } = useToast();
   const { alert } = useAlert();
   const webSearch = useBackendModule('webSearch');
-  const [isChecking, setIsChecking] = useState(false);
-  const checkRunIdRef = useRef(0);
-
-  useEffect(
-    () => () => {
-      checkRunIdRef.current += 1;
-    },
-    [],
-  );
+  const { isRunning: isChecking, run } = useAsyncAction();
 
   const startCheck = async (override: WebSearchProviderOverride) => {
-    if (isChecking) {
-      return;
-    }
+    const outcome = await run(() => webSearch.checkProvider({ capability, override, providerId }));
 
-    setIsChecking(true);
-    const runId = checkRunIdRef.current + 1;
-    checkRunIdRef.current = runId;
-
-    try {
-      const result = await webSearch.checkProvider({ capability, override, providerId });
-
-      if (checkRunIdRef.current !== runId) {
-        return;
-      }
-
+    if (outcome.status === 'completed') {
+      const result = outcome.value;
       if (result.valid) {
         toast.show({ label: t('settings.websearch.provider.checkSuccess'), variant: 'success' });
       } else {
@@ -52,18 +33,13 @@ export function useWebSearchProviderCheck(
           title: t('settings.websearch.provider.checkFailed'),
         });
       }
-    } catch (error) {
-      if (checkRunIdRef.current === runId) {
-        alert.show({
-          description:
-            error instanceof Error ? error.message : t('settings.websearch.provider.checkFailed'),
-          title: t('settings.websearch.provider.checkFailed'),
-        });
-      }
-    } finally {
-      if (checkRunIdRef.current === runId) {
-        setIsChecking(false);
-      }
+    } else if (outcome.status === 'failed') {
+      const error = outcome.error;
+      alert.show({
+        description:
+          error instanceof Error ? error.message : t('settings.websearch.provider.checkFailed'),
+        title: t('settings.websearch.provider.checkFailed'),
+      });
     }
   };
 

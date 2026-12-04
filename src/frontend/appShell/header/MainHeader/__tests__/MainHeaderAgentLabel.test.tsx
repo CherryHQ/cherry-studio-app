@@ -1,6 +1,8 @@
+import { BottomSheet } from '@cherrystudio/ui/components';
 import { Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { NavigationShellContext } from '@/frontend/appShell/navigationShell/state';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -13,8 +15,13 @@ const mockStartNewChat = jest.fn();
 const mockCreateHandoff = jest.fn((_value: unknown) => 'blank-composer');
 let mockAgent: Agent | undefined;
 let mockAgentId: string | undefined;
+let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
+const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
+  items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
+  isLoading: false,
+}));
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({
@@ -36,6 +43,8 @@ jest.mock('@/frontend/components/Avatar', () => ({
 }));
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
+  chatReturnToHref: jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute')
+    .chatReturnToHref,
   chatRouteParams: (target: {
     agentId: string;
     kind: string;
@@ -61,10 +70,11 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 
 jest.mock('@/frontend/appShell/conversation', () => ({
   ConversationSourceBoundary: ({ children }: { children: React.ReactNode }) => children,
-  useConversationAgents: () => ({
-    items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
-    isLoading: false,
-  }),
+  useConversationAgents: (enabled?: boolean) => mockUseConversationAgents(enabled),
+}));
+
+jest.mock('@/frontend/data', () => ({
+  usePersistCache: () => [mockLastAgentId, jest.fn()] as const,
 }));
 
 jest.mock('@/frontend/hooks/agent', () => ({
@@ -92,7 +102,9 @@ jest.mock('../MainHeaderView/MainHeaderView', () => ({
     return agent ? (
       <>
         <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} />
-        <Pressable testID="main-header-agent-switch" onPress={onAgentSwitch} />
+        {onAgentSwitch ? (
+          <Pressable testID="main-header-agent-switch" onPress={onAgentSwitch} />
+        ) : null}
       </>
     ) : null;
   },
@@ -149,6 +161,7 @@ describe('MainHeaderAgentLabel', () => {
     jest.clearAllMocks();
     mockAgent = makeAgent();
     mockAgentId = 'agent-1';
+    mockLastAgentId = null;
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
   });
@@ -188,12 +201,29 @@ describe('MainHeaderAgentLabel', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it('preserves the current session for sign-in from the Agent editor', async () => {
+    mockSessionId = 'session / 1';
+    await act(async () => {
+      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+    });
+    await act(async () =>
+      renderer!.root.findByProps({ testID: 'current-agent-label' }).props.onPress(),
+    );
+    expect(renderer!.root.findByType('AgentEditor').props.loginReturnTo).toBe(
+      '/?sessionId=session%20%2F%201',
+    );
+  });
+
   it.each([
     ['agent-1', 'Peanut'],
     ['agent-2', 'Cherry'],
-  ])('selects %s through the separate switch button', async (agentId, name) => {
+  ])('selects %s through the separate switch button in wide-rail mode', async (agentId, name) => {
     await act(async () => {
-      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
     });
     await act(async () =>
       renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),
@@ -206,6 +236,60 @@ describe('MainHeaderAgentLabel', () => {
     if (agentId === 'agent-1') expect(mockSetParams).not.toHaveBeenCalled();
     else expect(mockSetParams).toHaveBeenCalledWith({ agentId, sessionId: undefined });
     expect(renderer!.root.findAllByProps({ accessibilityRole: 'radio' })).toHaveLength(0);
+  });
+
+  it('starts reading the picker catalog only on open and keeps the sheet through deferred create', async () => {
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    const root = renderer!.root;
+    expect(root.findAllByType(AgentPickerSheet)).toHaveLength(0);
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
+
+    await act(async () => root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress());
+    expect(mockUseConversationAgents).toHaveBeenLastCalledWith(true);
+    await act(async () => root.findByType('Button').props.onPress());
+    expect(root.findByType(AgentPickerSheet).props.open).toBe(false);
+    expect(mockUseConversationAgents).toHaveBeenLastCalledWith(false);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    await act(async () => root.findByType(BottomSheet).props.onClosed());
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/agents/new',
+      params: { startChat: 'true' },
+    });
+    expect(root.findAllByType(AgentPickerSheet)).toHaveLength(0);
+  });
+
+  it('omits the agent switch trigger outside wide-rail mode', async () => {
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'compact-dock' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    const switchNodes = renderer!.root.findAllByProps({ testID: 'main-header-agent-switch' });
+    expect(switchNodes).toHaveLength(0);
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
+  });
+
+  it('falls back to cached last_agent_id while route params are still empty on cold start', async () => {
+    mockAgentId = undefined;
+    mockSessionId = undefined;
+    mockSessionAgentId = undefined;
+    mockLastAgentId = 'agent-1';
+
+    await act(async () => {
+      renderer = create(<Harness />);
+    });
+
+    const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
+    expect(label?.props.accessibilityLabel).toBe('Peanut');
   });
 
   it('selects from a remote catalog without local edit/create actions or a false missing-model label', async () => {

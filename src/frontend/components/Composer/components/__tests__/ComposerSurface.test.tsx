@@ -4,12 +4,18 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 
-import { useComposerActions, useComposerState } from '../../context/ComposerProvider';
+import { ComposerDraft } from '../../ComposerDraft';
+import {
+  useComposerActions,
+  useComposerPresentationActions,
+  useComposerState,
+} from '../../context/ComposerProvider';
 import type {
   ComposerAttachmentDraft,
   ComposerAttachmentReady,
 } from '../../utils/composerAttachments';
 import { ComposerAttachments } from '../ComposerAttachments';
+import { ComposerSessionProvider } from '../ComposerSessionProvider';
 import { ComposerSurface } from '../ComposerSurface';
 import { ComposerTestProvider } from './_composerTestProvider';
 
@@ -28,13 +34,14 @@ const mockAlertShow = jest.fn();
 // Stable like the real providers, so handler identity reflects only the surface's own inputs.
 const mockToast = { show: mockToastShow };
 const mockAlert = { show: mockAlertShow };
-const mockTranslate = (key: string) => key;
+const mockTranslate = jest.fn((key: string) => key);
 const mockLoggerDebug = jest.fn();
 const mockLoggerError = jest.fn();
 const mockLoggerWarn = jest.fn();
 let mockComposerProps: MockComposerProps | undefined;
 let mockComposerActions: ReturnType<typeof useComposerActions> | undefined;
 let mockComposerState: ReturnType<typeof useComposerState> | undefined;
+let mockPresentationActions: ReturnType<typeof useComposerPresentationActions> | undefined;
 
 jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
@@ -62,6 +69,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
+jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
+
 jest.mock('@/frontend/components/FileEntryPreview', () => ({ FileEntryPreview: () => null }));
 
 jest.mock('react-i18next', () => ({
@@ -86,11 +95,28 @@ describe('ComposerSurface', () => {
     mockComposerProps = undefined;
     mockComposerActions = undefined;
     mockComposerState = undefined;
+    mockPresentationActions = undefined;
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('updates Composer.value without rendering the surface for every non-empty draft edit', async () => {
+    const onSend = jest.fn(async () => {});
+    render(<ComposerSurface onSend={onSend} onStop={jest.fn()} streaming={false} />, 'First');
+    const { onChangeText, onSend: send } = mockComposerProps!;
+    mockTranslate.mockClear();
+
+    act(() => onChangeText('Latest'));
+    expect(mockComposerProps?.value).toBe('Latest');
+    expect(mockComposerProps?.onSend).toBe(send);
+    expect(mockTranslate).not.toHaveBeenCalled();
+    await act(async () => send());
+    expect(onSend).toHaveBeenCalledWith({ attachments: [], text: 'Latest' });
+    expect(mockComposerProps?.value).toBe('');
+    expect(mockComposerProps?.canSend).toBe(false);
   });
 
   it('hands the draft back before field edits, including clearing or unchanged text', () => {
@@ -256,6 +282,43 @@ describe('ComposerSurface', () => {
 
     expect(onSend).toHaveBeenNthCalledWith(1, { attachments: [], text: 'first' });
     expect(onSend).toHaveBeenNthCalledWith(2, { attachments: [], text: 'second' });
+  });
+
+  it('restores a rejected send and its feedback only in the originating conversation', async () => {
+    const attachment = readyAttachment();
+    const a = new ComposerDraft('Read the PDF', [attachment]);
+    const b = new ComposerDraft('B only');
+    const admission = deferred<void>();
+    const onSend = jest.fn(() => admission.promise);
+    const tree = (id: string, buffer: ComposerDraft) => (
+      <ComposerSessionProvider key={id} workspaceSessionId={id} draftStore={buffer}>
+        <ComposerSurface onSend={onSend} onStop={jest.fn()} streaming={false}>
+          <StateProbe />
+        </ComposerSurface>
+      </ComposerSessionProvider>
+    );
+    act(() => {
+      renderer = create(tree('A', a));
+    });
+    let sending!: Promise<void>;
+    act(() => {
+      sending = Promise.resolve(mockComposerProps!.onSend());
+    });
+    act(() => mockComposerActions!.setDraft('Later note'));
+    act(() => renderer!.update(tree('B', b)));
+    await act(async () => {
+      admission.reject(new Error('PDF preparation failed'));
+      await sending;
+    });
+    expect(mockComposerState?.draft).toBe('B only');
+    expect(mockComposerState?.attachments).toEqual([]);
+    expect(mockToastShow).not.toHaveBeenCalled();
+    act(() => renderer!.update(tree('A', a)));
+    expect(mockComposerState?.draft).toBe('Read the PDF\nLater note');
+    expect(mockComposerState?.attachments).toEqual([attachment]);
+    expect(mockToastShow).toHaveBeenCalledTimes(1);
+    expect(mockComposerProps!.canSend).toBe(true);
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 
   it('restores the exact draft and attachments once when sending fails', async () => {
@@ -439,6 +502,45 @@ describe('ComposerSurface', () => {
     });
   });
 
+  it('dismisses the focused input on send by default and leaves it open when disabled', async () => {
+    const blur = jest.fn();
+
+    const defaultOnSend = jest.fn(async () => undefined);
+    render(
+      <ComposerSurface onSend={defaultOnSend} onStop={jest.fn()} streaming={false}>
+        <StateProbe />
+      </ComposerSurface>,
+      'hello',
+    );
+    act(() => mockPresentationActions?.setFocusedInput({ blur }));
+    await act(async () => mockComposerProps?.onSend());
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(defaultOnSend).toHaveBeenCalledWith({ attachments: [], text: 'hello' });
+    expect(mockComposerState?.draft).toBe('');
+
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    blur.mockClear();
+
+    const retainedOnSend = jest.fn(async () => undefined);
+    render(
+      <ComposerSurface
+        dismissKeyboardOnSend={false}
+        onSend={retainedOnSend}
+        onStop={jest.fn()}
+        streaming={false}
+      >
+        <StateProbe />
+      </ComposerSurface>,
+      'follow-up',
+    );
+    act(() => mockPresentationActions?.setFocusedInput({ blur }));
+    await act(async () => mockComposerProps?.onSend());
+    expect(blur).not.toHaveBeenCalled();
+    expect(retainedOnSend).toHaveBeenCalledWith({ attachments: [], text: 'follow-up' });
+    expect(mockComposerState?.draft).toBe('');
+  });
+
   function render(
     children: ReactNode,
     initialDraft = '',
@@ -457,11 +559,13 @@ describe('ComposerSurface', () => {
 function StateProbe() {
   const composerActions = useComposerActions();
   const composerState = useComposerState();
+  const presentationActions = useComposerPresentationActions();
 
   useEffect(() => {
     mockComposerActions = composerActions;
     mockComposerState = composerState;
-  }, [composerActions, composerState]);
+    mockPresentationActions = presentationActions;
+  }, [composerActions, composerState, presentationActions]);
 
   return null;
 }

@@ -1,4 +1,3 @@
-import { Section } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
@@ -8,6 +7,7 @@ import { useBackendModule, usePreference } from '@/frontend/data';
 import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
+import { BackgroundReadingSetting } from './components/BackgroundReadingSetting';
 import { OfflineModelSetting } from './components/OfflineModelSetting';
 import { RecognitionLanguageSetting } from './components/RecognitionLanguageSetting';
 import { SpeechVoiceSetting } from './components/SpeechVoiceSetting';
@@ -24,7 +24,7 @@ function useEffectiveEngine(capability: VoiceCapability) {
   }).data;
 }
 
-/** Keep the system voice controls beside their corresponding capability. */
+/** Keep each engine's controls beside its corresponding capability. */
 export default function VoiceSettingsScreen() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -37,6 +37,7 @@ export default function VoiceSettingsScreen() {
   const dictationEngine = useEffectiveEngine('dictation');
   const transcriptionEngine = useEffectiveEngine('transcription');
   const speechEngine = useEffectiveEngine('speech');
+
   return (
     <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
       <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
@@ -53,18 +54,10 @@ export default function VoiceSettingsScreen() {
           <OfflineModelSetting />
         ) : null}
       </VoiceEngineSection>
-      <Section title={t('settings.voice.speech.title')}>
-        {speechEngine ? (
-          <SpeechVoiceSetting engine={speechEngine} key={speechEngine} />
-        ) : (
-          <Section.Item
-            label={t('settings.voice.voice')}
-            description={
-              speechEngine === null ? t('settings.voice.speech.systemUnavailable') : undefined
-            }
-          />
-        )}
-      </Section>
+      <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
+        {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
+        <BackgroundReadingSetting />
+      </VoiceEngineSection>
     </SettingsScrollPage>
   );
 }

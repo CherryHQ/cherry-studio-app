@@ -23,7 +23,7 @@ import {
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { parseUniqueModelId } from '@/shared/data/types/model';
+import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
@@ -41,6 +41,7 @@ import { raceAbort } from '../runtime';
 import type {
   AgentRuntime,
   RuntimeContextCheckpoint,
+  RuntimeMcpNamespace,
   RuntimeModelPreflight,
   RuntimeTool,
   RuntimeWebTools,
@@ -120,7 +121,8 @@ export type TurnPreparationDependencies = {
     | 'loadRuntimeTurnContext'
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
-  >;
+  > &
+    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions'>>;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
 };
@@ -150,6 +152,7 @@ export type TurnPlan = {
   runtimeContentAttachments: RuntimeAttachmentContents;
   sessionTitle: string;
   tools: readonly RuntimeTool[];
+  mcpNamespaces: readonly RuntimeMcpNamespace[];
   webTools?: RuntimeWebTools;
   pluginGuides: readonly PluginGuideSnapshot[];
   /** Plugin guides loaded earlier in the Session whose connection is still in this turn. */
@@ -157,6 +160,12 @@ export type TurnPlan = {
   memoryInstructions?: { key: string; text: string };
   /** The Skills usable in this turn, with their pinned revisions. */
   skills: TurnSkillPlan;
+  /** Sources whose transient discovery failure removed tools from `tools`. */
+  toolDiscoveryFailures?: {
+    mcpCapabilitiesAll?: boolean;
+    mcpServerIds: ReadonlySet<string>;
+    systemCapabilitiesAll: boolean;
+  };
   toolDiscoveryWarnings: readonly string[];
   /** The user message parts to reserve, projected from the canonical input. */
   userParts: AgentMessagePart[];
@@ -212,7 +221,11 @@ function createTurnUsageAttribution(
  * message the new question follows (null for a first question); omitted, the
  * Session's selected leaf. A multi-model answer limits its tools to reads.
  */
-export type TurnScope = { through?: string | null; readOnlyTools?: boolean };
+export type TurnScope = {
+  through?: string | null;
+  readOnlyTools?: boolean;
+  recovering?: boolean;
+};
 
 export async function prepareTurn(
   dependencies: TurnPreparationDependencies,
@@ -227,7 +240,10 @@ export async function prepareTurn(
   if (!session) {
     fail('SESSION_NOT_FOUND', `Session does not exist: ${sessionId}`);
   }
-  const configuredAgent = await raceAbort(dependencies.agents.getAgent(session.agentId), signal);
+  const configuredAgent = await raceAbort(
+    dependencies.agents.getAgent(session.agentId, parsed.modelId ?? session.model),
+    signal,
+  );
   if (!configuredAgent) {
     fail('AGENT_NOT_FOUND', `Agent does not exist: ${session.agentId}`);
   }
@@ -266,12 +282,24 @@ export async function loadTurnContext(
   /** A retry skips the answer it replaces: that summary describes discarded content. */
   excludeCheckpointMessageId?: string,
   through?: string | null,
+  options?: { includeReferencedFiles?: boolean },
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
 }> {
   const storedContextCandidate = await raceAbort(
-    dependencies.store.getLatestContextCheckpoint(sessionId, excludeCheckpointMessageId, through),
+    options
+      ? dependencies.store.getLatestContextCheckpoint(
+          sessionId,
+          excludeCheckpointMessageId,
+          through,
+          signal,
+        )
+      : dependencies.store.getLatestContextCheckpoint(
+          sessionId,
+          excludeCheckpointMessageId,
+          through,
+        ),
     signal,
   );
   const checkpointValidation = storedContextCandidate
@@ -279,11 +307,18 @@ export async function loadTurnContext(
     : null;
   const requestedCheckpoint = checkpointValidation?.checkpoint ?? null;
   const storedTurnContext = await raceAbort(
-    dependencies.store.loadRuntimeTurnContext(
-      sessionId,
-      requestedCheckpoint?.anchorTurnId ?? null,
-      through,
-    ),
+    options
+      ? dependencies.store.loadRuntimeTurnContext(
+          sessionId,
+          requestedCheckpoint?.anchorTurnId ?? null,
+          through,
+          { ...options, signal },
+        )
+      : dependencies.store.loadRuntimeTurnContext(
+          sessionId,
+          requestedCheckpoint?.anchorTurnId ?? null,
+          through,
+        ),
     signal,
   );
   const runtimeContextIssue =
@@ -312,12 +347,26 @@ export async function prepareInitialTurn(
   scope: Pick<TurnScope, 'readOnlyTools'> = {},
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
-  const configuredAgent = await raceAbort(dependencies.agents.getAgent(parsed.agentId), signal);
+  const configuredAgent = await raceAbort(
+    dependencies.agents.getAgent(parsed.agentId, parsed.modelId ?? parsed.sessionModelId),
+    signal,
+  );
   if (!configuredAgent) {
     fail('AGENT_NOT_FOUND', `Agent does not exist: ${parsed.agentId}`);
   }
+  if (
+    parsed.sessionModelId &&
+    configuredAgent.allowedModelIds &&
+    !configuredAgent.allowedModelIds.includes(parsed.sessionModelId)
+  ) {
+    fail(
+      'CAPABILITY_UNSUPPORTED',
+      `Model is not in the Agent's allowed pool: ${parsed.sessionModelId}`,
+    );
+  }
   const session = {
     agentId: parsed.agentId,
+    model: parsed.sessionModelId,
     name: '',
     workspaceFolderId: parsed.workspaceFolderId ?? null,
   };
@@ -350,10 +399,17 @@ export async function prepareDurableTurn(
   scope: TurnScope = {},
   /** Recovery supplies the admitted identity; null must not inherit the current binding. */
   workspaceFolderId?: string | null,
+  options?: {
+    hasMessages?: boolean;
+    recovering?: boolean;
+  },
 ): Promise<TurnPlan> {
   const session = await raceAbort(dependencies.store.getSession(parsed.sessionId), signal);
   if (!session) fail('SESSION_NOT_FOUND', `Session does not exist: ${parsed.sessionId}`);
-  const agent = await raceAbort(dependencies.agents.getAgent(session.agentId), signal);
+  const agent = await raceAbort(
+    dependencies.agents.getAgent(session.agentId, parsed.modelId ?? session.model),
+    signal,
+  );
   if (!agent) fail('AGENT_NOT_FOUND', `Agent does not exist: ${session.agentId}`);
   return prepareResolvedTurn(
     dependencies,
@@ -362,21 +418,24 @@ export async function prepareDurableTurn(
     agent,
     {
       anchorFound: true,
-      hasMessages: true,
+      hasMessages: options?.hasMessages ?? true,
       history: [],
       referencedFileEntryIds: [...referencedFileEntryIds],
     },
     null,
     dependencies.documentParserMode(),
     signal,
-    scope,
+    {
+      ...scope,
+      ...(options?.recovering ? { recovering: true } : {}),
+    },
   );
 }
 
 export async function prepareResolvedTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput | AgentStartSessionInput,
-  session: Pick<AgentSessionView, 'agentId' | 'name' | 'workspaceFolderId'>,
+  session: Pick<AgentSessionView, 'agentId' | 'model' | 'name' | 'workspaceFolderId'>,
   configuredAgent: AgentDefinition,
   storedTurnContext: StoredRuntimeTurnContext,
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null,
@@ -384,7 +443,24 @@ export async function prepareResolvedTurn(
   signal: AbortSignal,
   scope: TurnScope = {},
 ): Promise<TurnPlan> {
-  const agent = applyTurnOverrides(configuredAgent, parsed);
+  const { allowedModelIds } = configuredAgent;
+  // Sync may have cleared the Session's override between reading it and the Agent row.
+  const sessionModel =
+    session.model && (allowedModelIds?.includes(session.model) ?? true) ? session.model : undefined;
+  const overrideModelId = parsed.modelId ?? sessionModel;
+  const resolvedModelId =
+    overrideModelId ??
+    createUniqueModelId(configuredAgent.model.providerId, configuredAgent.model.modelId);
+  if (allowedModelIds && !allowedModelIds.includes(resolvedModelId)) {
+    fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolvedModelId}`);
+  }
+  const agent = applyTurnOverrides(configuredAgent, {
+    modelId: overrideModelId,
+    reasoningEffort:
+      !parsed.reasoningEffortModelId || parsed.reasoningEffortModelId === resolvedModelId
+        ? parsed.reasoningEffort
+        : undefined,
+  });
   if (
     scope.readOnlyTools &&
     (parsed.imageGeneration || parsed.skillIds?.length || parsed.skillAction)
@@ -484,6 +560,7 @@ export async function prepareResolvedTurn(
       runtimeContentAttachments: new Map(),
       sessionTitle: session.name,
       tools: [],
+      mcpNamespaces: [],
       pluginGuides: [],
       workflowInstructions: [],
       skills: EMPTY_TURN_SKILL_PLAN,
@@ -537,9 +614,13 @@ export async function prepareResolvedTurn(
   // resolution remains optional; configured MCP binding resolution fails closed.
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
+  let mcpNamespaces: readonly RuntimeMcpNamespace[] = [];
   let skillTools: readonly RuntimeTool[] = [];
   let pluginGuides: TurnPlan['pluginGuides'] = [];
   let skills: TurnSkillPlan = EMPTY_TURN_SKILL_PLAN;
+  let systemCapabilitiesAll = false;
+  let mcpCapabilitiesAll = false;
+  const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
   // A multi-model answer runs beside others, so it never loads Skills or plugin workflows.
   const canUseSkills = canUseTools && !scope.readOnlyTools;
@@ -554,6 +635,14 @@ export async function prepareResolvedTurn(
         ),
       );
     try {
+      const dispatchedDesktopSessions = await raceAbort(
+        dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ?? [],
+        signal,
+      ).catch((error: unknown) => {
+        signal.throwIfAborted();
+        logger.warn('Failed to restore dispatched desktop sessions', error as Error);
+        return [];
+      });
       systemTools = await raceAbort(
         dependencies.systemCapabilities.getTools({
           sessionId: parsed.sessionId,
@@ -563,6 +652,7 @@ export async function prepareResolvedTurn(
           model: agent.model,
           acceptsImages: modelPreflight.inputModalities.includes('image'),
           resources,
+          dispatchedDesktopSessions,
           documentParserMode,
           resolveUsageAttribution: usageAttribution.resolve,
         }),
@@ -570,6 +660,7 @@ export async function prepareResolvedTurn(
       );
     } catch (error) {
       signal.throwIfAborted();
+      systemCapabilitiesAll = true;
       logger.warn('Failed to resolve system capabilities; continuing without them', error as Error);
     }
     try {
@@ -587,10 +678,21 @@ export async function prepareResolvedTurn(
         signal,
       );
       configuredTools = configured.tools;
+      mcpNamespaces = configured.mcpNamespaces ?? [];
+      for (const serverId of configured.unavailableServerIds ?? []) {
+        failedMcpServerIds.add(serverId);
+      }
       if (canUseSkills) pluginGuides = configured.pluginGuides;
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
-      fail('EXECUTION_UNAVAILABLE', 'The configured Agent tools are unavailable.');
+      if (!scope.recovering) {
+        fail('EXECUTION_UNAVAILABLE', 'The configured Agent tools are unavailable.');
+      }
+      mcpCapabilitiesAll = true;
+      logger.warn(
+        'Failed to resolve configured Agent tools during recovery; continuing without them',
+        error as Error,
+      );
     }
   }
   if (canUseSkills) {
@@ -657,11 +759,13 @@ export async function prepareResolvedTurn(
   );
   // Parallel answers run side by side, so they only use tools declared read-only. Connected
   // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
-  // such as location or health data, and stays out.
+  // such as location or health data, and stays out. SSH is scoped to a single-model chat.
   if (scope.readOnlyTools)
     tools = tools.filter(
       (tool) =>
-        tool.effect === 'read' && (tool.ref.source !== 'builtin' || tool.approval === 'auto'),
+        tool.effect === 'read' &&
+        (tool.ref.source !== 'builtin' ||
+          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
     );
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
   if (pluginGuides.length > 0) {
@@ -700,6 +804,7 @@ export async function prepareResolvedTurn(
     signal,
     modelPreflight,
     documentParserMode,
+    agent.model,
   );
 
   const userParts: AgentMessagePart[] = parts.map((part, index) => {
@@ -770,12 +875,18 @@ export async function prepareResolvedTurn(
     runtimeContentAttachments,
     sessionTitle: session.name,
     tools,
+    mcpNamespaces,
     webTools,
     toolDiscoveryWarnings,
     userParts,
     pluginGuides,
     workflowInstructions,
     skills,
+    toolDiscoveryFailures: {
+      mcpCapabilitiesAll,
+      mcpServerIds: failedMcpServerIds,
+      systemCapabilitiesAll,
+    },
     usageAttribution,
   };
 }

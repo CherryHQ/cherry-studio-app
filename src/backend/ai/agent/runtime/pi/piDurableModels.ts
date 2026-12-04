@@ -18,6 +18,8 @@ import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 
 import type { TraceSpan } from '../../../observability';
 import type { RuntimeModel, RuntimeOptions, RuntimeUsageReport } from '../types';
+import { projectPiReasoningHistory } from './modelMessages';
+import { resolvePiCompactionPolicy } from './piCompaction';
 import { imageModelStream } from './piDurableImageModel';
 import { piDurableUsage, withPiContinuationUsage } from './piDurableProjection';
 import { piDurableSetupError, protectPiDurableStream } from './piDurableStream';
@@ -28,7 +30,7 @@ import {
   type PiModelFailureStage,
 } from './piModelDiagnostics';
 import type { PiRuntimeDependencies } from './piModelTypes';
-import { resolvePiOutputReservation } from './piOutputReservation';
+import { resolvePiConversationOutputBudget } from './piOutputReservation';
 import { providerErrorEvent } from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
 import { applyPiWebTools, type PiWebToolRoutes } from './piWebTools';
@@ -101,18 +103,8 @@ export function createPiDurableModels(
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     });
     providers.set(reference.providerId, registered);
-    // Preserve Pi's defaults for large contexts; smaller models need room for both summary and reply.
     compactionOverrides[`${reference.providerId}/${piDurableModelKey(reference, kind)}`] =
-      kind === 'image'
-        ? { enabled: false }
-        : {
-            reserveTokens: Math.max(
-              1,
-              Math.min(16_384, preflight.maxOutputTokens, Math.floor(contextWindow / 8)),
-            ),
-            keepRecentTokens: Math.min(20_000, Math.floor(contextWindow / 4)),
-            backgroundTokens: Math.min(32_768, Math.floor(contextWindow / 4)),
-          };
+      kind === 'image' ? { enabled: false } : resolvePiCompactionPolicy(preflight);
 
     const streamSimple = (
       model: Model<Api>,
@@ -144,6 +136,7 @@ export function createPiDurableModels(
             undefined,
             options?.signal,
           );
+          const requestContext = projectPiReasoningHistory(context, resolved.model, model.id);
           trace?.setAttributes({
             'gen_ai.request.model': resolved.model.id,
             'gen_ai.provider.id': resolved.model.provider,
@@ -166,11 +159,22 @@ export function createPiDurableModels(
             search: configured?.search === 'server' && native?.search ? 'server' : 'none',
             fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
           };
+          const safetyDialect = resolved.deepseekSafetyCheck
+            ? resolved.model.api === 'anthropic-messages'
+              ? 'deepseek-messages'
+              : resolved.model.api === 'openai-responses'
+                ? 'deepseek-responses'
+                : resolved.model.api === 'openai-completions'
+                  ? 'deepseek-chat'
+                  : undefined
+            : undefined;
+          const observationDialect = safetyDialect ?? native?.dialect;
           const web =
-            native?.dialect && (routes.search === 'server' || routes.fetch === 'server')
+            observationDialect &&
+            (routes.search === 'server' || routes.fetch === 'server' || safetyDialect)
               ? new PiWebResponse(
                   newCitePrefix(() => globalThis.crypto.randomUUID()),
-                  native.dialect,
+                  observationDialect,
                 )
               : undefined;
           const createStream = async (continuedContent?: JsonObject[]) => {
@@ -181,23 +185,37 @@ export function createPiDurableModels(
               options?.maxTokens === undefined && selected.maxOutputTokens === undefined
                 ? undefined
                 : Math.min(options?.maxTokens ?? ceiling, selected.maxOutputTokens ?? ceiling);
-            const maxTokens = Math.min(
+            const maxTokens = resolvePiConversationOutputBudget(
               ceiling,
-              resolvePiOutputReservation(ceiling, resolved.model.contextWindow, explicitMaxTokens),
+              resolved.model.contextWindow,
+              explicitMaxTokens,
             );
-            trace?.setAttributes(piModelRequestAttributes(resolved, context, maxTokens));
-            const stream = await resolved.streamFn(resolved.model, context, {
+            trace?.setAttributes(piModelRequestAttributes(resolved, requestContext, maxTokens));
+            const stream = await resolved.streamFn(resolved.model, requestContext, {
               ...options,
               trace,
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();
-                const sent = (await onPayload?.(payload, wire)) ?? payload;
+                let sent = (await onPayload?.(payload, wire)) ?? payload;
+                if (resolved.deepseekSafetyCheck) {
+                  const body = sent as Record<string, unknown>;
+                  const tools = body.tools;
+                  if (
+                    !Array.isArray(tools) ||
+                    tools.every(
+                      (tool) =>
+                        tool?.type === 'deepseek_web_search' || tool?.type === 'deepseek_read_url',
+                    )
+                  ) {
+                    sent = { ...body, safety_check: { level: 'high' } };
+                  }
+                }
                 // Replay follows routing: a deferred server tool returns only beside its definition.
                 const prepared = applyPiWebReplay(
                   applyPiWebTools(sent, native?.dialect, routes),
                   wire,
-                  context.messages,
+                  requestContext.messages,
                 );
                 if (!continuedContent) return prepared;
                 const body = prepared as { messages: unknown[] };
@@ -249,6 +267,7 @@ export function createPiDurableModels(
                 );
               }
             },
+            resolved.shouldStream !== false,
             options?.signal,
           );
           return tracedStream(protectedStream, trace, options?.signal);
@@ -294,6 +313,7 @@ async function* webStream(
   source: AsyncIterable<AssistantMessageEvent>,
   web: PiWebResponse | undefined,
   continueStream: (content: JsonObject[]) => Promise<AsyncIterable<AssistantMessageEvent>>,
+  shouldStream: boolean,
   signal?: AbortSignal,
 ): AsyncIterable<AssistantMessageEvent> {
   let previous: AssistantMessage | undefined;
@@ -315,18 +335,22 @@ async function* webStream(
           break;
         }
         const complete = previous ? withPiContinuationUsage(message, event.message.usage) : message;
-        yield { ...event, message: web?.settle(complete) ?? complete };
+        const settled = web?.settle(complete) ?? complete;
+        if (web?.contentFiltered) yield { type: 'error', reason: 'error', error: settled };
+        else yield { ...event, message: settled };
         return;
       }
       if (event.type === 'error') {
         const combined = joinResponses(previous, event.error);
+        const checked = web?.contentFiltered ? web.settle(combined) : combined;
         yield {
           ...event,
-          error: previous ? withPiContinuationUsage(combined, event.error.usage) : combined,
+          error: previous ? withPiContinuationUsage(checked, event.error.usage) : checked,
         };
         return;
       }
-      if (event.type === 'start' && previous) continue;
+      // Finite responses can span several parser events. Publish their settled snapshot once.
+      if (!shouldStream || (event.type === 'start' && previous)) continue;
       yield {
         ...event,
         ...('contentIndex' in event ? { contentIndex: event.contentIndex + offset } : {}),

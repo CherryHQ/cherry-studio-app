@@ -13,6 +13,8 @@
 import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk';
 
 import type { DiagnosticFeedbackRecord } from '@/shared/contracts/diagnostics';
+import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
+import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 
 // ============================================================================
 // Template Key Type Utilities
@@ -68,13 +70,18 @@ export const DefaultUseCache: UseCacheSchema = {
   'internal.memory_probe.${instanceId}': '',
 };
 
+/** Entry limits for disposable frontend memory cache state. */
+export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
+  'chat.scroll_anchor.': 100,
+} as const;
+
 /**
  * Backend memory cache schema. Unlike {@link UseCacheSchema}, misses remain
  * observable as `undefined`; entries are not initialized from defaults.
  */
 export type BackendCacheSchema = {
-  // Successfully detected egress country; expires after ten minutes.
-  'region.egress_country': string;
+  // Successfully detected egress region; expires after ten minutes.
+  'region.egress_region': 'CN' | 'GLOBAL';
   // Round-robin cursor for enabled provider API keys.
   'settings.provider.${providerId}.last_used_key_id': string;
 };
@@ -83,17 +90,25 @@ export type BackendCacheSchema = {
 // Persist Cache Schemas
 // ============================================================================
 
+export type ChatArtifactsHandleDock = Readonly<{ side: 'left' | 'right'; yRatio: number }> | null;
+
 /**
  * Persist cache schema (fixed keys only, no TTL). Values MUST be
  * JSON-serializable (no Date/Map/Set/undefined) and defaults must not be
  * `undefined` — the backing store round-trips every value through JSON.
  */
 export type PersistCacheSchema = {
-  'app_update.last_reminder': { releaseId: string; remindedAt: number } | null;
+  'chat.artifacts_handle_dock': ChatArtifactsHandleDock;
+  /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
+  'account.sign_in.return_to': string | null;
+  'cloud.model_login_return': string | null;
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
   'remote_agent.drafts': Record<string, string>;
+  'remote_agent.draft_models': Record<string, { agentId: string; model: RemoteModelOption }>;
+  /** Bounded phone-owned remote reading aids, keyed by source/message/revision/content hash. */
+  'remote_agent.translations': Record<string, MessageTranslations>;
   // Last local chat Agent; cold starts open its greeting rather than a Session.
   'chat.last_agent_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
@@ -104,10 +119,14 @@ export type PersistCacheSchema = {
 };
 
 export const DefaultPersistCache: PersistCacheSchema = {
-  'app_update.last_reminder': null,
+  'chat.artifacts_handle_dock': null,
+  'account.sign_in.return_to': null,
+  'cloud.model_login_return': null,
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
+  'remote_agent.draft_models': {},
+  'remote_agent.translations': {},
   'chat.last_agent_id': null,
   'chat.reasoning_efforts': {},
   'internal.persist_probe': 0,

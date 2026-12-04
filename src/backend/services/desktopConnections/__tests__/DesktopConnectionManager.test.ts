@@ -11,6 +11,7 @@ import { WebSocketOpeningError } from '../remoteErrors';
 import { openWebSocketStream } from '../remoteSocket';
 
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
+const mockDiscoverySetActive = jest.fn();
 
 jest.mock('@cherrystudio/remote-transport', () => ({}));
 jest.mock('../remoteSocket', () => ({ openWebSocketStream: jest.fn() }));
@@ -19,7 +20,9 @@ jest.mock('../DesktopDiscovery', () => ({
     constructor(receive: (event: DiscoveryEvent) => void) {
       mockDiscoveryReceive = receive;
     }
-    setActive() {}
+    setActive(active: boolean) {
+      mockDiscoverySetActive(active);
+    }
     browse() {
       return () => {};
     }
@@ -127,6 +130,31 @@ describe('DesktopConnectionManager ownership', () => {
     await manager._doStop();
     await manager._doDestroy();
     jest.useRealTimers();
+  });
+
+  it('keeps discovery idle until a retained desktop or temporary dial needs it', async () => {
+    expect(mockDiscoverySetActive).not.toHaveBeenCalledWith(true);
+
+    const first = session();
+    connect.mockResolvedValueOnce(first as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    await lease.ready(signal());
+    lease.release();
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+
+    const pairing = session();
+    const dial = deferred<typeof pairing>();
+    connect.mockReturnValueOnce(dial.promise as never);
+    const temporary = manager.connectTemporary(
+      { endpoints: row.configuredEndpoints, desktopIdentity: row.desktopIdentity },
+      signal(),
+    );
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    dial.resolve(pairing);
+    const connected = await temporary;
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+    connected.close();
   });
 
   it('reconnects over a synced VPN address after network changes clear QR hints', async () => {
@@ -943,6 +971,39 @@ describe('DesktopConnectionManager ownership', () => {
     expect(lease.getSnapshot()).toEqual({ status: 'suspended', reason: 'disconnected' });
     expect(manager.getPersistentConnections()).toEqual([]);
     expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['before', 'during'] as const)(
+    'shares a speculative dial when notifications are enabled %s prewarm',
+    async (when) => {
+      const channel = session();
+      const opening = deferred<typeof channel>();
+      connect.mockReturnValueOnce(opening.promise as never);
+      const drawer = new AbortController();
+      if (when === 'before') manager.enablePersistentConnections();
+      const warm = await manager.prewarmAgent(row.id, drawer.signal);
+      if (when === 'during') manager.enablePersistentConnections();
+      expect(manager.getPersistentConnections()).toEqual([]);
+      const selected = await manager.retain(row.id, 'agent', signal());
+      drawer.abort();
+      opening.resolve(channel);
+      expect(await selected.ready(signal())).toBe(channel);
+      expect(warm?.signal.aborted).toBe(true);
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(manager.getPersistentConnections()).toHaveLength(1);
+      selected.release();
+    },
+  );
+
+  it('does not resume a manually disconnected desktop when the drawer opens', async () => {
+    const channel = session();
+    connect.mockResolvedValueOnce(channel as never);
+    const active = await manager.retain(row.id, 'agent', signal());
+    await active.ready(signal());
+    manager.disconnect(row.id);
+    await expect(manager.prewarmAgent(row.id, signal())).resolves.toBeUndefined();
+    expect(connect).toHaveBeenCalledTimes(1);
+    active.release();
   });
 
   it('never holds a persistent connection for configuration-only requests', async () => {

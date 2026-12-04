@@ -1,6 +1,6 @@
 import { extensionRegistry } from '@cherrystudio/ai-core/provider';
 import { isImageTransportDescriptorSupported } from '@cherrystudio/ai-runtime/image';
-import { getAiSdkProviderId } from '@cherrystudio/ai-runtime/provider';
+import { getAiSdkProviderId, registerProviderExtensions } from '@cherrystudio/ai-runtime/provider';
 
 import type { ProviderAccountAdapter } from '@/backend/services/providers/account/providerAccountAdapter';
 import type { Model } from '@/shared/data/types/model';
@@ -61,9 +61,13 @@ export function createSystemModelSupport(language: LanguageServingSupport): Syst
 
 function isImageGenerationSupported(provider: Provider, model: Model): boolean {
   const providerId = provider.presetProviderId ?? provider.id;
-  const extension = extensionRegistry.get(
-    providerId === 'qwencloud' ? 'dashscope' : getAiSdkProviderId(provider, model),
-  );
+  const extensionId =
+    providerId === 'qwencloud' ? 'dashscope' : getAiSdkProviderId(provider, model);
+  let extension = extensionRegistry.get(extensionId);
+  if (!extension) {
+    registerProviderExtensions();
+    extension = extensionRegistry.get(extensionId);
+  }
   if (extension?.config.supportsImageGeneration !== true) return false;
   const modes = Object.values(model.imageGeneration?.modes ?? {});
   if (modes.length === 0) return isImageTransportDescriptorSupported(providerId, undefined);

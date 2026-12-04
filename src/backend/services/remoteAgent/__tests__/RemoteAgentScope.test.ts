@@ -1,4 +1,5 @@
-import type { AgentProjection } from '@cherrystudio/remote-protocol/agent';
+import type { AgentProjection, InteractionForm } from '@cherrystudio/remote-protocol/agent';
+import { fromByteArray } from 'base64-js';
 
 import { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
 import type { DesktopDomainLease, DesktopLeaseState } from '@/backend/services/desktopConnections';
@@ -8,10 +9,14 @@ import {
   RemoteFailureError,
   RemoteTransportError,
 } from '@/backend/services/desktopConnections/remoteErrors';
-import type { RemoteSessionSnapshot } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteSessionLivePreview,
+  RemoteSessionSnapshot,
+} from '@/shared/contracts/remoteAgent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentActions } from '../RemoteAgentActions';
+import { RemoteAgentRuntime } from '../RemoteAgentRuntime';
 import { RemoteAgentScope, type RemoteBackgroundExecution } from '../RemoteAgentScope';
 import { integrity } from '../remoteContent';
 import { RemoteSessionReadCache } from '../RemoteSessionReadCache';
@@ -23,6 +28,10 @@ function fixture(
   cache = new RemoteSessionReadCache(),
   background?: RemoteBackgroundExecution,
   files?: remoteUploads.RemoteUploadFiles,
+  onLivePreviewReleased?: (
+    sessionId: string,
+    preview: RemoteSessionLivePreview | undefined,
+  ) => void,
 ) {
   let state: DesktopLeaseState = { status: 'ready' };
   const controller = new AbortController();
@@ -96,6 +105,7 @@ function fixture(
     agentUploadsVersion: 1,
     agentUploadChecksum: 'sha256',
     request,
+    close: jest.fn(),
     onNotification: (listener: (notification: DesktopNotification) => void) => {
       notifications.add(listener);
       return () => notifications.delete(listener);
@@ -126,17 +136,25 @@ function fixture(
     getAllKeys: () => [...values.keys()],
     remove: (key) => values.delete(key),
   });
+  const connections = {
+    retain: jest.fn(async () => lease),
+    prewarmAgent: jest.fn(),
+    revoke: jest.fn(),
+    subscribeInvalidation: () => () => undefined,
+  };
   const source = new RemoteAgentScope(
     lease,
-    { retain: jest.fn(), revoke: jest.fn(), subscribeInvalidation: () => () => undefined },
+    connections,
     journal,
     cache,
     background,
     files,
+    onLivePreviewReleased,
   );
   return {
     source,
     connection,
+    connections,
     request,
     projection,
     lease,
@@ -270,7 +288,12 @@ it('observes through its lease, suppresses stale command targets, and never owns
   expect(test.lease.release).toHaveBeenCalledTimes(1);
 });
 
-function backgroundFixture() {
+function backgroundFixture(
+  onLivePreviewReleased?: (
+    sessionId: string,
+    preview: RemoteSessionLivePreview | undefined,
+  ) => void,
+) {
   const turn = {
     setInteraction: jest.fn(),
     updateContent: jest.fn(),
@@ -292,12 +315,124 @@ function backgroundFixture() {
     keepAlive: { acquire: jest.fn(() => ({ release: jest.fn() })) },
     translate: (key) => key,
   };
-  const test = fixture(new RemoteSessionReadCache(), background);
+  const test = fixture(new RemoteSessionReadCache(), background, undefined, onLivePreviewReleased);
   return { ...test, turn, startTurn, background };
 }
 
+it('keeps live preview reads and subscriptions passive while projecting known observations', async () => {
+  const test = fixture();
+  const previews = jest.fn(() => test.source.getLiveSessionPreview('s'));
+  const unsubscribe = test.source.subscribeLiveSession('s', previews);
+  expect(test.source.getLiveSessionPreview('s')).toBeUndefined();
+  expect(test.lease.ready).not.toHaveBeenCalled();
+  expect(test.request).not.toHaveBeenCalled();
+  test.setState({ status: 'offline' });
+  expect(previews).toHaveBeenCalled();
+  expect(test.source.getLiveSessionPreview('s')).toBeUndefined();
+  test.setState({ status: 'ready' });
+  expect(test.lease.ready).not.toHaveBeenCalled();
+
+  test.projection.messages.m = {
+    messageId: 'm',
+    revision: '1',
+    role: 'assistant',
+    status: 'pending',
+    partIds: ['tool3'],
+  };
+  test.projection.parts.tool3 = {
+    partId: 'tool3',
+    revision: '1',
+    kind: 'tool-input',
+    state: 'completed',
+    toolName: 'tool3',
+    toolCallId: 'tool3',
+    content: { text: '{}' },
+  };
+  test.projection.executions.e = { executionId: 'e', status: 'awaiting-approval', durable: false };
+  test.projection.interactions.i = {
+    interactionId: 'i',
+    executionId: 'e',
+    toolCallId: 'tool3',
+    revision: '1',
+    status: 'pending',
+    summary: 'Approve access',
+    inputDigest: '0'.repeat(64),
+  };
+  const stop = test.source.observe('s', () => undefined);
+  await settle();
+  const first = test.source.getLiveSessionPreview('s');
+  const second = test.source.getLiveSessionPreview('s');
+  expect(first).toBe(second);
+  expect(previews).toHaveLastReturnedWith({
+    connectionStatus: 'ready',
+    current: true,
+    sessionTitle: 'Session',
+    executionState: 'awaiting-approval',
+    pendingInteraction: { id: 'i', title: 'Approve access', kind: 'decision' },
+  });
+  test.setState({ status: 'suspended' });
+  const suspended = test.source.getLiveSessionPreview('s');
+  expect(suspended).not.toBe(first);
+  expect(test.source.getLiveSessionPreview('s')).toBe(suspended);
+  expect(previews).toHaveLastReturnedWith(
+    expect.objectContaining({ connectionStatus: 'suspended', current: false }),
+  );
+  unsubscribe();
+  previews.mockClear();
+  test.setState({ status: 'offline' });
+  expect(previews).not.toHaveBeenCalled();
+  stop();
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('starts tracking a titled handoff with no remote conversation screen', async () => {
+  const test = fixture();
+  test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.get') return { session: test.projection.session };
+    if (method === 'agent.sessions.create' || method === 'agent.messages.send')
+      return {
+        commandId: params.commandId,
+        method,
+        status: 'applied',
+        sessionId: 's',
+        admittedAt: '2026-09-22T00:00:00.000Z',
+      };
+    return request(method, params);
+  });
+  const previews = jest.fn(() => test.source.getLiveSessionPreview('s'));
+  const unsubscribe = test.source.subscribeLiveSession('s', previews);
+  const operation = await test.source.start({
+    draftId: 'handoff',
+    agentId: 'a',
+    title: 'Desktop task',
+    workspaceId: 'w',
+    text: 'Work',
+  });
+  expect(operation).toMatchObject({ status: 'applied', sessionId: 's', title: 'Desktop task' });
+  expect(previews.mock.results.map(({ value }) => value)).toContainEqual(
+    expect.objectContaining({ sessionTitle: 'Desktop task' }),
+  );
+  await settle();
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.sessions.subscribe',
+    expect.objectContaining({ sessionId: 's' }),
+    expect.any(AbortSignal),
+  );
+  expect(test.source.getLiveSessionPreview('s')).toMatchObject({
+    current: true,
+    executionState: 'running',
+  });
+  unsubscribe();
+  test.source.dispose();
+  await test.source.drain();
+});
+
 it('retains an active desktop execution after its screen leaves and releases demand on a terminal checkpoint', async () => {
-  const test = backgroundFixture();
+  const onLivePreviewReleased = jest.fn();
+  const test = backgroundFixture(onLivePreviewReleased);
   test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
   const unobserve = test.source.observe('s', () => {});
   await settle();
@@ -323,9 +458,213 @@ it('retains an active desktop execution after its screen leaves and releases dem
   expect(test.turn.finish).toHaveBeenCalledWith('completed');
   expect(test.source.hasPendingExecution()).toBe(false);
   expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(false);
+  expect(onLivePreviewReleased).toHaveBeenCalledWith(
+    's',
+    expect.objectContaining({ executionState: 'completed' }),
+  );
+  expect(test.source.getLiveSessionPreview('s')).toBeUndefined();
   test.source.dispose();
   await test.source.drain();
 });
+
+function holdSubscription(
+  test: ReturnType<typeof fixture>,
+  heldMethod: 'agent.sessions.subscribe' | 'agent.subscriptions.close',
+) {
+  const held = Promise.withResolvers<void>();
+  const conflicts = jest.fn();
+  const request = test.request.getMockImplementation()!;
+  let subscribed = false;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.subscribe') {
+      if (subscribed) {
+        conflicts();
+        throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Subscription already open' });
+      }
+      subscribed = true;
+    }
+    if (method === heldMethod) await held.promise;
+    if (method === 'agent.subscriptions.close') subscribed = false;
+    return request(method, params);
+  });
+  return { release: held.resolve, conflicts };
+}
+
+it.each(['accepted send', 'conflicting send'] as const)(
+  'waits for the previous desktop subscription to close after %s',
+  async (send) => {
+    const test = fixture();
+    const hold = holdSubscription(test, 'agent.subscriptions.close');
+    const request = test.request.getMockImplementation()!;
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.messages.send') {
+        if (send === 'conflicting send')
+          throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Session changed' });
+        const receipt = (await request(method, params)) as object;
+        return { ...receipt, status: 'applied' };
+      }
+      if (method === 'agent.sessions.get') return { session: test.projection.session };
+      return request(method, params);
+    });
+    let snapshot: RemoteSessionSnapshot | undefined;
+    test.source.observe('s', (value) => {
+      snapshot = value;
+    });
+    try {
+      await settle();
+      await test.source.send(snapshot!.sendTarget!, 'Work');
+      await settle();
+      expect(
+        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+      ).toHaveLength(1);
+      expect(snapshot?.sendTarget).toBeUndefined();
+      hold.release();
+      await settle();
+      expect(hold.conflicts).not.toHaveBeenCalled();
+      expect(snapshot?.current).toBe(true);
+      expect(
+        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.activate'),
+      ).toHaveLength(2);
+    } finally {
+      hold.release();
+      test.source.dispose();
+      await test.source.drain();
+    }
+  },
+);
+
+it('waits for an abandoned subscribe reply and close before observing the same session again', async () => {
+  const test = fixture();
+  const hold = holdSubscription(test, 'agent.sessions.subscribe');
+  const unobserve = test.source.observe('s', () => {});
+  try {
+    await settle();
+    unobserve();
+    const publish = jest.fn();
+    test.source.observe('s', publish);
+    await settle();
+    hold.release();
+    await settle();
+    expect(hold.conflicts).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ current: true }));
+  } finally {
+    hold.release();
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
+
+it('reopens a runtime scope on the same desktop connection while its prior subscription closes', async () => {
+  const test = fixture();
+  const hold = holdSubscription(test, 'agent.subscriptions.close');
+  const runtime = new RemoteAgentRuntime();
+  runtime.configure({ connections: test.connections, journal: test.journal });
+  await runtime._doInit();
+  try {
+    const signal = new AbortController().signal;
+    const first = await runtime.open('pc', signal);
+    first.observe('s', () => {});
+    await settle();
+    first.dispose();
+    const second = await runtime.open('pc', signal);
+    const publish = jest.fn();
+    second.observe('s', publish);
+    await settle();
+    hold.release();
+    await settle();
+    expect(test.connections.retain).toHaveBeenCalledTimes(2);
+    expect(hold.conflicts).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ current: true }));
+  } finally {
+    hold.release();
+    test.source.dispose();
+    await runtime._doStop();
+    await runtime._doDestroy();
+  }
+});
+
+it.each(['UPGRADE_REQUIRED', 'FORBIDDEN', 'GRANT_REVOKED'] as const)(
+  'ignores a late %s subscribe rejection after scope disposal',
+  async (reason) => {
+    const test = fixture();
+    const subscribe = Promise.withResolvers<never>();
+    test.request.mockImplementationOnce(() => subscribe.promise);
+    const notify = jest.fn();
+    test.source.subscribeState(notify);
+    test.source.observe('s', () => {});
+    await settle();
+    test.source.dispose();
+    subscribe.reject(new RemoteFailureError({ reason, message: 'Desktop rejected subscribe' }));
+    await test.source.drain();
+    expect(test.source.getState().reason).toBeUndefined();
+    expect(notify).not.toHaveBeenCalled();
+    expect(test.connections.revoke).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['agent.sessions.subscribe', 'agent.subscriptions.close'] as const)(
+  'stops the real remote runtime when %s never returns on an open desktop connection',
+  async (method) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const test = fixture();
+    const hold = holdSubscription(test, method);
+    const runtime = new RemoteAgentRuntime();
+    runtime.configure({ connections: test.connections, journal: test.journal });
+    await runtime._doInit();
+    const stopped = jest.fn();
+    let stop: Promise<void> | undefined;
+    try {
+      const source = await runtime.open('pc', new AbortController().signal);
+      source.observe('s', () => {});
+      await settle();
+      stop = runtime._doStop().then(stopped);
+      await jest.advanceTimersByTimeAsync(4500);
+      expect(test.request.mock.calls.some(([name]) => name === method)).toBe(true);
+      expect(stopped).toHaveBeenCalledTimes(1);
+      expect(test.connection.close).toHaveBeenCalledTimes(1);
+    } finally {
+      hold.release();
+      await stop;
+      test.source.dispose();
+      await runtime._doDestroy();
+      jest.useRealTimers();
+    }
+  },
+);
+
+it.each(['UPGRADE_REQUIRED', 'FORBIDDEN', 'GRANT_REVOKED'] as const)(
+  'ends background tracking when a checkpoint reset close returns %s',
+  async (reason) => {
+    const test = backgroundFixture();
+    test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+    const unobserve = test.source.observe('s', () => {});
+    await settle();
+    unobserve();
+    expect(test.source.hasPendingExecution()).toBe(true);
+    const request = test.request.getMockImplementation()!;
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.subscriptions.close')
+        throw new RemoteFailureError({ reason, message: 'Desktop rejected close' });
+      return request(method, params);
+    });
+    try {
+      test.notify({
+        method: 'agent.subscriptions.resetRequired',
+        params: { subscriptionId: 'sub', reason: 'RESET_REQUIRED' },
+      });
+      await settle();
+      if (reason === 'UPGRADE_REQUIRED') {
+        expect(test.source.getState().reason).toBe('upgrade-required');
+      } else {
+        expect(test.connections.revoke).toHaveBeenCalledWith('pc', 'agent', 'grant');
+      }
+      expect(test.source.hasPendingExecution()).toBe(false);
+    } finally {
+      test.source.dispose();
+      await test.source.drain();
+    }
+  },
+);
 
 it('revocation of phone protection does not cancel or resubmit the desktop execution', async () => {
   const test = backgroundFixture();
@@ -377,7 +716,129 @@ it('settles a rejected send as failed instead of repeating the previous turn out
   await test.source.drain();
 });
 
-it('stops background demand when a tracked session can no longer be observed', async () => {
+it('keeps a failed handoff settled and follows the execution named by a follow-up receipt', async () => {
+  const test = backgroundFixture();
+  const first = {
+    executionId: 'first',
+    status: 'failed',
+    durable: true,
+    messageId: 'first-message',
+    history: { historyRevision: '1', messageRevision: '1' },
+    failure: {
+      message: 'No model configured',
+      retryable: false,
+      failure: { version: 1, reasonCode: 'model_not_found', source: { layer: 'host' } },
+    },
+  } as const satisfies AgentProjection['executions'][string];
+  const second = {
+    executionId: 'second',
+    status: 'completed',
+    durable: true,
+    messageId: 'second-message',
+    history: { historyRevision: '2', messageRevision: '1' },
+  } as const;
+  test.projection.executions.first = first;
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.get') return { session: test.projection.session };
+    if (method === 'agent.sessions.create' || method === 'agent.messages.send')
+      return {
+        commandId: params.commandId,
+        method,
+        status: 'applied',
+        sessionId: 's',
+        admittedAt: '2026-09-22T00:00:00.000Z',
+        ...(method === 'agent.messages.send'
+          ? { executionId: params.text === 'original' ? first.executionId : second.executionId }
+          : {}),
+      };
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  const input = {
+    dispatch: true,
+    draftId: 'handoff',
+    agentId: 'a',
+    title: 'Desktop task',
+    workspaceId: 'w',
+    text: 'original',
+  } as const;
+  const start = await test.source.start(input);
+  await settle();
+  expect(test.turn.finish.mock.calls).toEqual([['failed']]);
+
+  await expect(test.source.start(input)).resolves.toMatchObject({
+    id: start.id,
+    executionId: first.executionId,
+  });
+  await settle();
+  expect(test.turn.finish.mock.calls).toEqual([['failed']]);
+
+  await test.source.send(snapshot!.sendTarget!, 'follow-up');
+  await settle();
+  expect(test.turn.finish.mock.calls).toEqual([['failed']]);
+  expect(test.source.getLiveSessionPreview('s')?.executionState).toBe('running');
+
+  test.projection.executions = { second, first };
+  test.projection.session.historyRevision = '2';
+  test.setState({ status: 'ready' });
+  await settle();
+  expect(test.turn.finish.mock.calls).toEqual([['failed'], ['completed']]);
+  expect(test.source.getLiveSessionPreview('s')?.executionState).toBe('completed');
+  expect(
+    test.request.mock.calls
+      .filter(([method]) => method === 'agent.messages.send')
+      .map(([, params]) => params.text),
+  ).toEqual(['original', 'follow-up']);
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('recovers a status read without reporting that the running reply failed', async () => {
+  const test = backgroundFixture();
+  test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.checkpoints.read')
+      throw new RemoteFailureError({ reason: 'NOT_FOUND', message: 'Checkpoint expired' });
+    return request(method, params);
+  });
+  try {
+    test.setState({ status: 'ready' });
+    await settle();
+    expect(snapshot?.current).toBe(false);
+    expect(test.turn.finish).not.toHaveBeenCalled();
+    expect(test.turn.retire).not.toHaveBeenCalled();
+    expect(test.source.hasPendingExecution()).toBe(true);
+
+    test.request.mockImplementation(request);
+    test.projection.executions.e = {
+      executionId: 'e',
+      status: 'completed',
+      durable: true,
+      messageId: 'm',
+      history: { historyRevision: '1', messageRevision: '1' },
+    };
+    test.setState({ status: 'ready' });
+    await settle();
+    expect(test.startTurn).toHaveBeenCalledTimes(1);
+    expect(test.turn.finish.mock.calls).toEqual([['completed']]);
+    expect(test.source.hasPendingExecution()).toBe(false);
+  } finally {
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
+
+it('retires background demand when the desktop no longer exposes the session', async () => {
   const test = backgroundFixture();
   test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
   const unobserve = test.source.observe('s', () => {});
@@ -394,7 +855,8 @@ it('stops background demand when a tracked session can no longer be observed', a
   test.setState({ status: 'ready' });
   await settle();
   await settle();
-  expect(test.turn.finish).toHaveBeenCalledWith('failed');
+  expect(test.turn.finish).not.toHaveBeenCalled();
+  expect(test.turn.retire).toHaveBeenCalledTimes(1);
   expect(test.source.hasPendingExecution()).toBe(false);
   expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(false);
   test.source.dispose();
@@ -488,6 +950,10 @@ it('hands a recovered first send to execution observation before releasing comma
     text: 'hello',
   });
   expect(start.status).toBe('pending');
+  expect(test.source.getLiveSessionPreview('s')).toMatchObject({
+    current: false,
+    executionState: 'pending-confirm',
+  });
   confirmed = true;
   test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
   test.setState({ status: 'ready' });
@@ -529,7 +995,12 @@ it('resumes observation when a persisted uncertain send is confirmed after a sou
   });
   const restored = new RemoteAgentScope(
     test.lease,
-    { retain: jest.fn(), revoke: jest.fn(), subscribeInvalidation: () => () => undefined },
+    {
+      retain: jest.fn(),
+      prewarmAgent: jest.fn(),
+      revoke: jest.fn(),
+      subscribeInvalidation: () => () => undefined,
+    },
     test.journal,
     new RemoteSessionReadCache(),
     test.background,
@@ -782,6 +1253,171 @@ it('keeps inline tool payloads out of frontend references and rejects another sc
   other.source.dispose();
   await Promise.all([first.source.drain(), other.source.drain()]);
 });
+
+it('reads the complete Codex approval arguments separately from its summary', async () => {
+  const test = fixture();
+  const input = { id: 'exec-1', command: 'git status --short', cwd: '/workspace' };
+  const text = JSON.stringify(input);
+  const interaction = {
+    interactionId: 'approval',
+    executionId: 'e',
+    toolCallId: input.id,
+    revision: '1',
+    status: 'pending' as const,
+    kind: 'decision' as const,
+    summary: 'Codex: Command {"id":"exec-1", …',
+    inputDigest: integrity.sha256(new TextEncoder().encode(text)),
+  };
+  test.projection.interactions.approval = interaction;
+  test.projection.executions.e = { executionId: 'e', status: 'awaiting-approval', durable: false };
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.interactions.get')
+      return { interaction: { ...interaction, input: { text } } };
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  const approval = snapshot!.interactions[0];
+  await expect(
+    test.source.readResource(approval.input, new AbortController().signal),
+  ).resolves.toEqual({ kind: 'json', value: input });
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it.each(['inline', 'content-ref'] as const)(
+  'reads a %s form before checking the legacy input hash and submits its bound action',
+  async (storage) => {
+    const test = backgroundFixture();
+    const form: InteractionForm = {
+      version: 1,
+      formType: 'config-preview',
+      title: 'Choose settings',
+      blocks: [{ kind: 'text', text: storage === 'inline' ? '配置' : '配置'.repeat(12_000) }],
+      actions: [
+        {
+          id: 'allow-session',
+          label: 'Allow for this session',
+          tone: 'primary',
+          submitMode: 'always',
+        },
+      ],
+    };
+    const input = { text: '{"configPreview":"legacy preview"}' };
+    const bytes = new TextEncoder().encode(JSON.stringify(form));
+    const ref = {
+      contentId: 'form-content',
+      revision: '3',
+      byteLength: String(bytes.length),
+      mediaType: 'application/json',
+      sha256: integrity.sha256(bytes),
+    };
+    const interaction = {
+      interactionId: 'config-preview',
+      executionId: 'e',
+      toolCallId: 'call',
+      revision: '1',
+      status: 'pending' as const,
+      summary: 'Configure',
+      kind: 'decision' as const,
+      toolName: 'desktop_configure',
+      hasForm: true,
+      inputDigest: integrity.sha256(new TextEncoder().encode('configPreview affects the digest')),
+    };
+    test.projection.interactions[interaction.interactionId] = interaction;
+    test.projection.executions.e = {
+      executionId: 'e',
+      status: 'awaiting-approval',
+      durable: false,
+    };
+    const request = test.request.getMockImplementation()!;
+    let corrupt = storage === 'content-ref';
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.interactions.get') {
+        return {
+          interaction: { ...interaction, input, form: storage === 'inline' ? form : { ref } },
+        };
+      }
+      if (method === 'agent.content.read') {
+        const offset = Number(params.offset);
+        const chunk = bytes.slice(offset, offset + Math.min(params.maxBytes, 12_001));
+        const nextOffset = offset + chunk.length;
+        if (corrupt && offset === 0) chunk[0] ^= 1;
+        return {
+          contentId: ref.contentId,
+          revision: ref.revision,
+          offset: params.offset,
+          nextOffset: String(nextOffset),
+          dataBase64: fromByteArray(chunk),
+          eof: nextOffset === bytes.length,
+          sha256: ref.sha256,
+        };
+      }
+      if (method === 'agent.interactions.respond') {
+        return {
+          commandId: params.commandId,
+          method,
+          status: 'applied',
+          admittedAt: '2026-09-22T00:00:00.000Z',
+        };
+      }
+      return request(method, params);
+    });
+    let snapshot: RemoteSessionSnapshot | undefined;
+    test.source.observe('s', (value) => {
+      snapshot = value;
+    });
+    await settle();
+    const approval = snapshot!.interactions[0];
+    expect(approval).toMatchObject({ toolName: interaction.toolName, hasForm: true });
+    expect(test.turn.setInteraction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'approval' }),
+    );
+
+    const read = () => test.source.readResource(approval.input, new AbortController().signal);
+    if (storage === 'content-ref') {
+      await expect(read()).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
+      corrupt = false;
+    }
+    await expect(read()).resolves.toEqual({ kind: 'interaction-form', form });
+    const reads = test.request.mock.calls.filter(([method]) => method === 'agent.content.read');
+    if (storage === 'inline') expect(reads).toHaveLength(0);
+    else {
+      expect(reads.length).toBeGreaterThan(2);
+      expect(reads[1]?.[1]).toMatchObject({
+        contentId: ref.contentId,
+        revision: ref.revision,
+        offset: '12001',
+      });
+    }
+    const response = {
+      kind: 'submit' as const,
+      actionId: form.actions[0].id,
+      values: { reason: '只用于这次会话', choice: { selected: ['config'], text: 'keep defaults' } },
+    };
+    await expect(test.source.respond(approval.respondTarget!, response)).resolves.toMatchObject({
+      status: 'applied',
+    });
+    expect(test.request).toHaveBeenCalledWith(
+      'agent.interactions.respond',
+      expect.objectContaining({
+        expectedExecutionId: 'e',
+        expectedRevision: '1',
+        inputDigest: interaction.inputDigest,
+        response,
+      }),
+      expect.anything(),
+    );
+    interaction.revision = '2';
+    await expect(read()).rejects.toMatchObject({ code: 'REVISION_EXPIRED' });
+    test.source.dispose();
+    await test.source.drain();
+  },
+);
 
 it('materializes a question only from its bound input revision and preserves the response target', async () => {
   const test = backgroundFixture();
@@ -1460,6 +2096,189 @@ it('classifies an already closed session as retryable instead of a local file fa
   await expect(
     test.source.listAgents(undefined, new AbortController().signal),
   ).rejects.toMatchObject({ code: 'CONNECTION_LOST', retryable: true });
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('keeps an unavailable history content ref unmaterialized without caching the degraded fallback', async () => {
+  const cache = new RemoteSessionReadCache();
+  const test = fixture(cache);
+  const ref = {
+    contentId: 'evicted-blob',
+    revision: '1',
+    byteLength: 4,
+    sha256: integrity.sha256(new TextEncoder().encode('body')),
+    mediaType: 'text/plain',
+  };
+  let available = false;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.get') return { session: test.projection.session };
+    if (method === 'agent.messages.list')
+      return {
+        items: [
+          { messageId: 'u1', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+          {
+            messageId: 'a1',
+            revision: '2',
+            role: 'assistant',
+            status: 'success',
+            partsMode: 'paged',
+          },
+        ],
+        nextCursor: null,
+      };
+    if (method === 'agent.parts.list') {
+      if (params.messageId === 'u1') {
+        return {
+          items: [
+            {
+              partId: 'p-user',
+              messageId: 'u1',
+              order: 1,
+              revision: '1',
+              kind: 'text',
+              state: 'completed',
+              content: { text: 'Build iOS release' },
+            },
+          ],
+          nextCursor: null,
+        };
+      }
+      return {
+        items: [
+          {
+            partId: 'p-missing',
+            messageId: 'a1',
+            order: 1,
+            revision: '1',
+            kind: 'text',
+            state: 'completed',
+            content: { ref },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    if (method === 'agent.content.read') {
+      if (!available) {
+        throw new RemoteFailureError({
+          reason: 'NOT_FOUND',
+          message: 'evicted',
+        });
+      }
+      return { ...ref, offset: '0', nextOffset: '4', eof: true, dataBase64: 'Ym9keQ==' };
+    }
+    throw new Error(method);
+  });
+  const signal = new AbortController().signal;
+  await test.source.readSession('s', signal);
+  const degraded = await test.source.history('s', '1', undefined, signal);
+  expect(degraded.items.map((item) => item.id)).toEqual(['u1', 'a1']);
+  expect(degraded.items[0].parts[0]).toMatchObject({
+    kind: 'text',
+    text: 'Build iOS release',
+    complete: true,
+  });
+  expect(degraded.items[1].parts[0]).toMatchObject({
+    kind: 'text',
+    text: '',
+    complete: false,
+  });
+  expect(test.source.peekSession('s')?.history?.complete).toBe(false);
+
+  available = true;
+  const recovered = await test.source.history('s', '1', undefined, signal);
+  expect(recovered.items[1].parts[0]).toMatchObject({
+    kind: 'text',
+    text: 'body',
+    complete: true,
+  });
+  expect(test.source.peekSession('s')?.history?.complete).toBe(true);
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('keeps concurrent historyIndex and history reads isolated while fencing historyIndex on epoch changes', async () => {
+  const cache = new RemoteSessionReadCache();
+  const test = fixture(cache);
+  const entry = cache.entry('pc', test.lease.scope, test.lease.grantId, 's');
+  cache.setEpoch(entry, 'epoch-1');
+  let releaseHistory!: () => void;
+  const waitHistory = new Promise<void>((resolve) => {
+    releaseHistory = resolve;
+  });
+  let releaseIndex!: () => void;
+  const waitIndex = new Promise<void>((resolve) => {
+    releaseIndex = resolve;
+  });
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.list') {
+      if (params.historyRevision === '1') {
+        await waitHistory;
+        return {
+          items: [
+            {
+              messageId: 'm1',
+              revision: '1',
+              role: 'assistant',
+              status: 'success',
+              partsMode: 'paged',
+            },
+          ],
+          nextCursor: null,
+        };
+      }
+      if (params.historyRevision === '2') {
+        return {
+          items: [
+            { messageId: 'm2', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+          ],
+          nextCursor: null,
+        };
+      }
+      await waitIndex;
+      return {
+        items: [
+          { messageId: 'm3', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
+        ],
+        nextCursor: null,
+      };
+    }
+    if (method === 'agent.parts.list') {
+      return {
+        items: [
+          {
+            partId: `p-${params.messageId}`,
+            messageId: params.messageId,
+            order: 1,
+            revision: '1',
+            kind: 'text',
+            state: 'completed',
+            content: { text: `text-${params.messageId}` },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    throw new Error(method);
+  });
+
+  const signal = new AbortController().signal;
+  const historyPromise = test.source.history('s', '1', undefined, signal);
+  await settle();
+  const index = await test.source.historyIndex('s', '2', undefined, signal);
+  expect(index.items).toEqual([{ id: 'm2', role: 'user' }]);
+  releaseHistory();
+  await expect(historyPromise).resolves.toMatchObject({
+    items: [{ id: 'm1' }],
+  });
+
+  const epochIndexPromise = test.source.historyIndex('s', '3', undefined, signal);
+  await settle();
+  cache.setEpoch(entry, 'epoch-2');
+  releaseIndex();
+  await expect(epochIndexPromise).rejects.toMatchObject({ code: 'REVISION_EXPIRED' });
+
   test.source.dispose();
   await test.source.drain();
 });

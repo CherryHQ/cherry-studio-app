@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { act, create } from 'react-test-renderer';
 
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import type { Model } from '@/shared/data/types/model';
+import type { Provider } from '@/shared/data/types/provider';
+
 import { useModelPickerData } from '../useModelPickerData';
 
 // The hook's value is a stable reference: consumers key their own memos on it
@@ -10,21 +14,62 @@ import { useModelPickerData } from '../useModelPickerData';
 // `mock`-prefixed names are the only out-of-scope variables jest.mock factories
 // may reference (they're hoisted above the imports).
 const mockEmptyList = Object.freeze([]);
-const mockCloudState = { phase: 'signed_out', account: null, models: mockEmptyList };
+const signedOut: CloudState = {
+  phase: 'signed_out',
+  account: null,
+  plans: null,
+  models: mockEmptyList,
+  isRefreshing: false,
+};
+let mockCloudState = signedOut;
+let mockModels: readonly Model[] = mockEmptyList;
+let mockProviders: readonly Provider[] = mockEmptyList;
+let mockEnterprise = false;
+const cloudProvider = { id: CLOUD_PROVIDER_ID, name: 'CherryAI', isEnabled: true } as Provider;
+jest.mock('@/shared/data/activeProfile', () => ({
+  ...jest.requireActual('@/shared/data/activeProfile'),
+  isEnterpriseProfile: () => mockEnterprise,
+}));
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: mockCloudState }) }));
 const mockModelQueries: unknown[] = [];
+const mockModelOptions: unknown[] = [];
+const mockProviderOptions: unknown[] = [];
+const mockLoadedQuery = { data: mockEmptyList };
+const mockRefetch = jest.fn();
+let mockProviderQueryError: Error | null = null;
 
 jest.mock('@/frontend/hooks/chat', () => ({
-  useModels: (query: unknown) => {
+  useModels: (query: unknown, options?: unknown) => {
     mockModelQueries.push(query);
-    return { isLoading: false, models: mockEmptyList };
+    mockModelOptions.push(options);
+    return {
+      isLoading: false,
+      models: mockModels,
+      modelsQuery: mockLoadedQuery,
+      refetch: mockRefetch,
+    };
   },
-  useProviders: () => ({ isLoading: false, providers: mockEmptyList }),
+  useProviders: (_query: unknown, options?: unknown) => {
+    mockProviderOptions.push(options);
+    return {
+      isLoading: false,
+      providers: mockProviders,
+      providersQuery: { data: mockEmptyList, error: mockProviderQueryError ?? undefined },
+      refetch: mockRefetch,
+    };
+  },
 }));
 
 describe('useModelPickerData', () => {
   beforeEach(() => {
+    mockCloudState = signedOut;
+    mockEnterprise = false;
+    mockModels = mockEmptyList;
+    mockProviders = mockEmptyList;
     mockModelQueries.length = 0;
+    mockModelOptions.length = 0;
+    mockProviderOptions.length = 0;
+    mockProviderQueryError = null;
   });
 
   test('returns the same reference across re-renders', () => {
@@ -58,12 +103,168 @@ describe('useModelPickerData', () => {
       providerId: 'provider-1',
     });
   });
+
+  test.each([
+    { phase: 'signed_out' },
+    { phase: 'signed_out', guestCatalog: 'loading' },
+    { phase: 'loading' },
+  ] as const)('keeps the enabled cloud catalog pending for %o', (state) => {
+    mockProviders = [cloudProvider];
+    mockCloudState = { ...signedOut, ...state };
+
+    const [result, rerendered] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+    expect(result?.hasLoadedCatalog).toBe(false);
+    expect(rerendered).toBe(result);
+  });
+
+  test('waits for the model query to catch up after the guest catalog is published', () => {
+    mockProviders = [cloudProvider];
+    mockCloudState = {
+      ...signedOut,
+      guestCatalog: 'ready',
+      models: [
+        CloudModelSchema.parse({
+          id: 'guest-model',
+          available_features: ['agent'],
+          requires_login: false,
+          requires_plan: false,
+        }),
+      ],
+    };
+
+    const [beforeRefetch, afterRefetch] = renderHookTwice(
+      () => useModelPickerData({ modelType: 'all' }),
+      () => {
+        mockModels = [
+          {
+            id: 'cloud-model',
+            modelId: 'guest-model',
+            providerId: CLOUD_PROVIDER_ID,
+            name: 'Guest model',
+            isEnabled: true,
+            capabilities: [],
+          } as unknown as Model,
+        ];
+      },
+    );
+
+    expect(beforeRefetch?.modelItems).toHaveLength(0);
+    expect(beforeRefetch?.hasLoadedCatalog).toBe(false);
+    expect(afterRefetch?.hasLoadedCatalog).toBe(true);
+    expect(afterRefetch?.modelItems).toHaveLength(1);
+  });
+
+  test('drops a paid chat-only model from selectable results before its cached row is withdrawn', () => {
+    const id = `${CLOUD_PROVIDER_ID}::paid`;
+    mockProviders = [cloudProvider];
+    mockModels = [
+      {
+        id,
+        modelId: 'paid',
+        providerId: CLOUD_PROVIDER_ID,
+        name: 'Paid',
+        isEnabled: true,
+        isHidden: false,
+        capabilities: [],
+        supportsStreaming: true,
+      } as Model,
+    ];
+    mockCloudState = {
+      ...signedOut,
+      phase: 'ready',
+      account: {
+        account: { id: 'me', status: 'active' },
+        device: { id: 'phone' },
+        measured_at: '2026-11-19T00:00:00Z',
+        entitlements: [{ plan_id: 'plus', status: 'active', is_free: false, model_ids: ['paid'] }],
+        quota_pools: [],
+      },
+      models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
+    };
+
+    const [general] = renderHookTwice(() =>
+      useModelPickerData({ modelType: 'text', cloudUse: 'general' }),
+    );
+    expect(general?.getModelItem(id)).toBeUndefined();
+    expect(general?.modelItems).toEqual([]);
+
+    const [entitled, revoked] = renderHookTwice(
+      () => useModelPickerData({ modelType: 'text' }),
+      () => {
+        mockCloudState = {
+          ...mockCloudState,
+          phase: 'signed_out',
+          account: null,
+          guestCatalog: 'ready',
+        };
+      },
+    );
+    expect(entitled?.modelItems).toMatchObject([{ modelId: id }]);
+    expect(entitled?.getModelItem(id)?.modelId).toBe(id);
+    expect(revoked?.hasLoadedCatalog).toBe(true);
+    expect(revoked?.modelItems).toEqual([]);
+    expect(revoked?.getModelItem(id)).toBeUndefined();
+  });
+
+  test.each([
+    { phase: 'signed_out', guestCatalog: 'error' },
+    { phase: 'error' },
+    { phase: 'signed_out', guestCatalog: 'ready' },
+  ] as const)('settles an empty enabled cloud catalog for %o', (state) => {
+    mockProviders = [cloudProvider];
+    mockCloudState = { ...signedOut, ...state };
+    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+
+    expect(result?.hasLoadedCatalog).toBe(true);
+    expect(result?.modelItems).toHaveLength(0);
+  });
+
+  test.each(['disabled', 'other-provider', 'enterprise'])(
+    'does not wait for cloud when %s',
+    (scope) => {
+      if (scope !== 'disabled') mockProviders = [cloudProvider];
+      mockEnterprise = scope === 'enterprise';
+      const [result] = renderHookTwice(() =>
+        useModelPickerData({
+          modelType: 'text',
+          providerId: scope === 'other-provider' ? 'provider-1' : undefined,
+        }),
+      );
+      expect(result?.hasLoadedCatalog).toBe(true);
+    },
+  );
+
+  test('does not confirm an empty catalog when a model source failed to load', () => {
+    mockProviderQueryError = new Error('Could not load the providers');
+    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'text' }));
+
+    expect(result?.modelItems).toHaveLength(0);
+    expect(result?.hasLoadedCatalog).toBe(false);
+    expect(result?.error).toBe(mockProviderQueryError);
+  });
+
+  test('disables underlying model and provider queries when enabled is false', () => {
+    mockProviders = [cloudProvider];
+    const [result] = renderHookTwice(() =>
+      useModelPickerData({ enabled: false, modelType: 'text' }),
+    );
+
+    expect(mockModelOptions).toContainEqual({ enabled: false });
+    expect(mockProviderOptions).toContainEqual({ enabled: false });
+    expect(result?.groups).toHaveLength(0);
+    expect(result?.modelItems).toHaveLength(0);
+    expect(result?.hasLoadedCatalog).toBe(false);
+    expect(result?.isLoading).toBe(false);
+  });
 });
 
 type HookResult = ReturnType<typeof useModelPickerData>;
 
 // Renders `hook` twice under the same component instance and returns both values.
-function renderHookTwice(hook: () => HookResult): (HookResult | undefined)[] {
+function renderHookTwice(
+  hook: () => HookResult,
+  beforeRerender?: () => void,
+): (HookResult | undefined)[] {
   const results: (HookResult | undefined)[] = [];
   let forceRender: (() => void) | undefined;
 
@@ -77,6 +278,7 @@ function renderHookTwice(hook: () => HookResult): (HookResult | undefined)[] {
   act(() => {
     create(<Probe />);
   });
+  beforeRerender?.();
   act(() => {
     forceRender?.();
   });

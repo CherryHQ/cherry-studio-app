@@ -14,8 +14,14 @@
 import {
   DEFAULT_DOCUMENT_PARSER_MODE,
   type DocumentParserMode,
+  type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
+import {
+  type AssistantMessageToolbarConfig,
+  DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+} from '@/shared/data/types/assistantMessageToolbar';
+import type { DesktopDispatchLastTarget } from '@/shared/data/types/desktopDispatchTool';
 import type {
   WebSearchCompressionMethod,
   WebSearchProviderId,
@@ -25,8 +31,20 @@ import type {
 import type { LanguageVarious } from './preferenceTypes';
 import { ThemeMode } from './preferenceTypes';
 
+export type ModelWebToolsPreference = 'preferred' | 'fallback' | 'disabled';
+
 export const FONT_SIZE_STEPS = [0, 1, 2] as const;
 export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
+
+export const NAVIGATION_PINNABLE_TAB_IDS = [
+  'agents',
+  'drawings',
+  'plugins',
+  'marketplace',
+  'files',
+  'devices',
+] as const;
+export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
 
 /** These defaults are delivered by the organization in enterprise profiles. */
 export const ENTERPRISE_DEFAULT_MODEL_KEYS = [
@@ -75,6 +93,8 @@ export interface PreferenceSchema {
   'app.background_run_guidance.seen': boolean;
   /** Device-local audio opt-in; null means unseen, and only explicit confirmation stores true. */
   'app.background_audio.consent': boolean | null;
+  /** Allows iOS to continue explicitly started tasks on this device. */
+  'app.ios_continued_processing.enabled': boolean;
 
   /** iOS presentation only; unfinished conversation execution is always protected. */
   'chat.background_reply.enabled': boolean;
@@ -87,15 +107,17 @@ export interface PreferenceSchema {
   'chat.web_search.default_fetch_urls_provider': WebSearchProviderId;
   'chat.web_search.default_search_keywords_provider': WebSearchProviderId;
   'chat.web_search.max_results': number;
-  'chat.web_search.model_tools_preferred': boolean;
+  'chat.web_search.model_tools': ModelWebToolsPreference;
   'chat.web_search.provider_overrides': WebSearchProviderOverrides;
   'chat.input.enter_to_send': boolean;
+  'chat.deepseek.safety_check': boolean;
+
+  'desktop.dispatch.last_target': DesktopDispatchLastTarget | null;
 
   'memory.generate.enabled': boolean;
   'memory.organize.enabled': boolean;
 
   'feature.paintings.default_model_id': string | null;
-  'feature.quick_assistant.model_id': string | null;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
   'feature.voice.dictation_engine': VoiceEngineId | null;
@@ -103,22 +125,26 @@ export interface PreferenceSchema {
   'feature.voice.dictation_language': LanguageVarious | null;
   /** Null uses the first engine this device supports. */
   'feature.voice.speech_engine': VoiceEngineId | null;
+  /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
+  'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
   'feature.voice.transcription_engine': VoiceEngineId;
   /** Null follows the app language; independent of microphone dictation. */
   'feature.voice.transcription_language': LanguageVarious | null;
   /** Empty uses the system default voice for the app language. */
   'feature.voice.system_voice': string;
+  'feature.voice.deepseek_voice': 'stella' | 'tide';
 
   'file.document_parser.mode': DocumentParserMode;
+  'file.ocr.engine': OcrEngine;
   'file.export.watermark_enabled': boolean;
 
   'agent.session_naming.enabled': boolean;
   'agent.session_naming.model_id': string | null;
-  'agent.session_naming.prompt': string;
 
+  'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.font_size_step': FontSizeStep;
-  'ui.library.view_mode': 'grid' | 'list';
+  'ui.navigation.pinned_tabs': NavigationPinTabId[];
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;
   'ui.sidebar.recent_view_mode': 'agents' | 'sessions';
@@ -143,6 +169,7 @@ export const PreferenceDefaults = {
 
   'app.background_run_guidance.seen': false,
   'app.background_audio.consent': null,
+  'app.ios_continued_processing.enabled': true,
 
   'chat.background_reply.enabled': true,
   'chat.completion_notifications.enabled': true,
@@ -154,32 +181,37 @@ export const PreferenceDefaults = {
   'chat.web_search.default_fetch_urls_provider': 'jina',
   'chat.web_search.default_search_keywords_provider': 'exa-mcp',
   'chat.web_search.max_results': 5,
-  'chat.web_search.model_tools_preferred': true,
+  'chat.web_search.model_tools': 'preferred',
   'chat.web_search.provider_overrides': {},
   'chat.input.enter_to_send': false,
+
+  'desktop.dispatch.last_target': null,
 
   'memory.generate.enabled': true,
   'memory.organize.enabled': true,
 
   'feature.paintings.default_model_id': null,
-  'feature.quick_assistant.model_id': null,
   'feature.translate.model_id': null,
+  'chat.deepseek.safety_check': false,
   'feature.voice.dictation_engine': null,
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
+  'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
+  'feature.voice.deepseek_voice': 'stella',
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 
   'file.document_parser.mode': DEFAULT_DOCUMENT_PARSER_MODE,
+  'file.ocr.engine': 'local',
   'file.export.watermark_enabled': true,
 
   'agent.session_naming.enabled': true,
   'agent.session_naming.model_id': null,
-  'agent.session_naming.prompt': '',
 
+  'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.font_size_step': 0,
-  'ui.library.view_mode': 'grid',
+  'ui.navigation.pinned_tabs': ['agents'],
   'ui.sidebar.collapsed': false,
   'ui.sidebar.recent_view_mode': 'sessions',
   'ui.sidebar.session_tree_enabled': true,
@@ -201,8 +233,9 @@ export const INHERITABLE_PREFERENCE_KEYS = [
   'chat.completion_notifications.enabled',
   'file.document_parser.mode',
   'file.export.watermark_enabled',
+  'ui.chat.assistant_toolbar_actions',
   'ui.font_size_step',
-  'ui.library.view_mode',
+  'ui.navigation.pinned_tabs',
   'ui.sidebar.collapsed',
   'ui.sidebar.recent_view_mode',
   'ui.theme_mode',
@@ -217,6 +250,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'app.background_run_guidance.seen',
   'app.feedback.shake_enabled',
   'app.feedback.shake_hint_decision',
+  'app.ios_continued_processing.enabled',
   'app.keep_screen_on.enabled',
   'app.onboarding.status',
   'app.privacy.data_collection.enabled',
@@ -224,9 +258,11 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'app.user.id',
   'chat.background_reply.enabled',
   'chat.completion_notifications.enabled',
+  'desktop.dispatch.last_target',
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',
+  'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
   'ui.sidebar.collapsed',

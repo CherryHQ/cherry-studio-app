@@ -1,5 +1,6 @@
 import type {
   AccountsPortal,
+  AccountsPortalError,
   AuthState,
   ProfileChoice,
 } from '@cherryinternal/accounts-portal/client';
@@ -47,9 +48,16 @@ type Portal = Pick<
   | 'signOut'
 >;
 
+type SignInRedirects = {
+  callback?: { url: string; result: Promise<boolean> };
+  routed: boolean;
+};
+
 export interface AccountRuntimeOptions {
   /** Restored registration, if this installation has already opened a cloud login. */
   portal: Portal | null;
+  /** One asynchronous attempt to migrate a registration saved by an older app. */
+  pendingPortal?: Promise<Portal | null>;
   preparePortal(): Promise<Portal>;
   /** The SDK integration supplies app-owned context for this exact current or candidate session. */
   resolveSessionContext(session: AuthState): AccountSessionContext | null;
@@ -67,6 +75,8 @@ export interface AccountRuntimeOptions {
    * The next browser sign-in then asks who signs in instead of reusing that session.
    */
   browserSession: { isStale(): boolean; setStale(stale: boolean): void };
+  /** Persists a pending community sign-in across profile reloads back to `LOCAL_PROFILE`. */
+  pendingCommunitySignIn?: { consume(): boolean; mark(): void; clear?(): void };
   createApi(baseUrl: string, session: EnterpriseSession): EnterpriseApi;
   createPrivateApi: typeof createPrivateAccountApi;
   /** SecureStore entries scoped to the resolved private data profile. Never stores passwords. */
@@ -80,12 +90,16 @@ export interface AccountRuntimeOptions {
   reload(): Promise<void>;
 }
 
+function isPortalError(error: unknown): error is AccountsPortalError {
+  return error instanceof Error && error.name === 'AccountsPortalError';
+}
+
 /** Whether the server refused the session, as opposed to being unreachable. */
 function isAuthenticationRejection(error: unknown): boolean {
   if (error instanceof AccountError) return error.code === 'rejected';
   if (isHttpError(error)) return error.status === 401 || error.status === 403;
-  if (error instanceof Error && error.name === 'AccountsPortalError') {
-    const { code, status } = error as Error & { code: string; status: number };
+  if (isPortalError(error)) {
+    const { code, status } = error;
     return code === 'signed_out' || code === 'no_profile' || status === 401 || status === 403;
   }
   return false;
@@ -97,6 +111,7 @@ function isAuthenticationRejection(error: unknown): boolean {
  */
 export class AccountRuntime implements AccountModule {
   private portal: Portal | null;
+  private pendingPortal?: Promise<void>;
   private unsubscribePortal?: () => void;
   private readonly changes = new Emitter<void>();
   private state: AccountState;
@@ -104,21 +119,29 @@ export class AccountRuntime implements AccountModule {
   private privateRefresh: Promise<string> | undefined;
   private credentialRevision = 0;
   private isPrivateSessionClosed = false;
-  private callback: { url: string; result: Promise<boolean> } | undefined;
-  private redirectRouted = false;
+  private redirects: SignInRedirects = { routed: false };
   private sessionRevision = 0;
   private isCloudSessionClosing = false;
+  private isCloudSignInCompleting = false;
+  private deferredPortalSession: AuthState | undefined;
+  private hasInteractiveCloudSignIn = false;
 
   constructor(private readonly options: AccountRuntimeOptions) {
-    const { active, portal } = options;
+    const { active, portal, pendingPortal } = options;
     this.portal = portal;
+    const restoringPortal = portal !== null || pendingPortal !== undefined;
+    if (!active.identity) {
+      const hadPendingCommunitySignIn = options.pendingCommunitySignIn?.consume() ?? false;
+      this.hasInteractiveCloudSignIn = hadPendingCommunitySignIn && restoringPortal;
+    }
     const isCloudProfile = active.identity !== null && !('authentication' in active.identity);
     const isPrivateProfile = active.identity !== null && 'authentication' in active.identity;
     this.state = {
       isSignedIn: false,
       isEnterprise: active.identity !== null,
-      isRestoringSession: isPrivateProfile || (portal !== null && isCloudProfile),
-      needsSignIn: portal === null && isCloudProfile,
+      isRestoringSession: isPrivateProfile || (restoringPortal && isCloudProfile),
+      isRestoringCommunitySession: active.identity === null && restoringPortal,
+      needsSignIn: !restoringPortal && isCloudProfile,
       hasPrompted: options.prompt.read(),
       isBusy: false,
       privateAddress:
@@ -126,26 +149,60 @@ export class AccountRuntime implements AccountModule {
       organizationName: active.identity ? active.displayName : undefined,
     };
     if (portal) this.observePortal(portal);
+    else if (pendingPortal) {
+      this.pendingPortal = pendingPortal.then((restored) => {
+        this.pendingPortal = undefined;
+        if (restored) {
+          this.observePortal(restored);
+        } else if (!isPrivateProfile) {
+          this.hasInteractiveCloudSignIn = false;
+          this.update({
+            isRestoringSession: false,
+            isRestoringCommunitySession: false,
+            needsSignIn: isCloudProfile,
+          });
+        }
+      });
+    }
   }
 
   private observePortal(portal: Portal): void {
     this.unsubscribePortal?.();
     this.portal = portal;
     this.unsubscribePortal = portal.subscribe((session) => {
-      if (!this.state.isRestoringSession) this.updateCloudSession(session);
+      if (this.isCloudSignInCompleting) {
+        this.deferredPortalSession = session;
+        return;
+      }
+      if (!this.state.isRestoringSession && !this.state.isRestoringCommunitySession)
+        this.updateCloudSession(session);
     });
     void portal.ready.then(
       () => {
         if (this.portal !== portal) return;
-        this.updateCloudSession(portal.getState());
-        if (!this.state.privateAddress) this.update({ isRestoringSession: false });
+        const restored = portal.getState();
+        if (
+          !this.state.isEnterprise &&
+          (restored._tag !== 'signedIn' ||
+            restored.profile?.product !== 'cloud' ||
+            this.options.resolveSessionContext(restored) === null)
+        ) {
+          this.hasInteractiveCloudSignIn = false;
+        }
+        if (this.isCloudSignInCompleting) this.deferredPortalSession ??= restored;
+        else this.updateCloudSession(restored);
+        if (!this.state.privateAddress)
+          this.update({ isRestoringSession: false, isRestoringCommunitySession: false });
       },
       () => {
-        if (this.portal === portal && !this.state.privateAddress)
+        if (this.portal === portal && !this.state.privateAddress) {
+          this.hasInteractiveCloudSignIn = false;
           this.update({
             isRestoringSession: false,
+            isRestoringCommunitySession: false,
             ...(this.state.isEnterprise && { needsSignIn: true }),
           });
+        }
       },
     );
   }
@@ -165,6 +222,7 @@ export class AccountRuntime implements AccountModule {
   readonly switchSpace = async () => (await this.busy(() => this.openCloudSignIn(false))) ?? false;
 
   private async openCloudSignIn(changeAccount: boolean): Promise<boolean> {
+    if (this.pendingPortal) await this.pendingPortal;
     await this.portal?.ready;
     const session = this.portal?.getState();
     const identity = this.options.active.identity;
@@ -173,8 +231,8 @@ export class AccountRuntime implements AccountModule {
       session?._tag === 'signedIn' || (identity && 'issuer' in identity && this.portal);
     const portal = pinned ? this.requirePortal() : await this.options.preparePortal();
     if (this.portal !== portal) this.observePortal(portal);
-    this.callback = undefined;
-    this.redirectRouted = false;
+    const redirects = { routed: false };
+    this.redirects = redirects;
     const { url, redirectUri } = await portal.beginSignIn({
       forceLogin:
         (changeAccount && portal.getState()._tag === 'signedIn') ||
@@ -183,35 +241,53 @@ export class AccountRuntime implements AccountModule {
     });
     const result = await this.options.openBrowser(url, redirectUri);
     if (!result) return false;
-    const stayed = await this.finishRedirect(result);
+    const stayed = await this.finishRedirect(redirects, result);
     // Android may also route the callback. That screen owns navigation in that case.
-    return stayed && !this.redirectRouted;
+    return stayed && !redirects.routed;
   }
 
-  readonly receiveRedirect = (url: string): Promise<boolean> => {
-    this.redirectRouted = true;
-    return this.finishRedirect(url);
-  };
+  readonly receiveRedirect = (url: string): Promise<boolean> =>
+    this.finishRedirect(this.redirects, url, true);
 
-  private finishRedirect(url: string): Promise<boolean> {
-    if (this.callback) {
-      if (this.callback.url === url) return this.callback.result;
-      return Promise.reject(new AccountError('rejected'));
+  private async finishRedirect(
+    redirects: SignInRedirects,
+    url: string,
+    routed = false,
+  ): Promise<boolean> {
+    if (redirects !== this.redirects) throw new AccountError('rejected');
+    while (redirects.callback && redirects.callback.url !== url) {
+      const previous = redirects.callback;
+      // The SDK leaves the pending sign-in intact when a different attempt's state arrives.
+      const stale = await previous.result.then(
+        () => false,
+        (error: unknown) => isPortalError(error) && error.code === 'state_mismatch',
+      );
+      if (!stale || redirects !== this.redirects) throw new AccountError('rejected');
+      if (redirects.callback === previous) delete redirects.callback;
     }
+    if (redirects.callback) {
+      redirects.routed ||= routed;
+      return redirects.callback.result;
+    }
+    redirects.routed = routed;
     const ownsBusy = !this.state.isBusy;
     if (ownsBusy) this.update({ isBusy: true });
     const result = this.completeCloudSignIn(url).finally(() => {
       if (ownsBusy) this.update({ isBusy: false });
     });
     // Keep the result until another sign-in starts; a late browser/deep-link duplicate is consumed once.
-    this.callback = { url, result };
+    redirects.callback = { url, result };
     return result;
   }
 
   private async completeCloudSignIn(url: string): Promise<boolean> {
+    if (this.pendingPortal) await this.pendingPortal;
     const portal = this.requirePortal();
     let target: ActiveProfile | undefined;
     let proposed: AuthState | undefined;
+    // Suppress intermediate portal.subscribe updates until sessionRevision and profile state commit.
+    this.isCloudSignInCompleting = true;
+    this.deferredPortalSession = undefined;
     try {
       const session = await portal.completeSignIn(url, {
         validate: async (candidate) => {
@@ -246,7 +322,6 @@ export class AccountRuntime implements AccountModule {
       if (session._tag !== 'signedIn' || !session.profile || !target)
         throw new AccountError('rejected');
       this.options.browserSession.setStale(false);
-      this.dismissPrompt();
       if (target.identity) {
         // Presentation lookup uses the newly committed account, never the previous account's token.
         const organization = await portal.listProfiles().then(
@@ -260,12 +335,25 @@ export class AccountRuntime implements AccountModule {
           target = this.options.profiles.resolve(target.identity, target.address, organization);
       }
       if (target.id === this.options.active.id && target.address === this.options.active.address) {
+        if (!this.state.hasPrompted) this.options.prompt.write();
         this.sessionRevision++;
-        this.update({ needsSignIn: false });
-        this.updateCloudSession(session);
+        if (!target.identity) this.hasInteractiveCloudSignIn = true;
+        this.isCloudSignInCompleting = false;
+        this.deferredPortalSession = undefined;
+        this.updateCloudSession(session, {
+          needsSignIn: false,
+          ...(!this.state.hasPrompted && { hasPrompted: true }),
+        });
         return true;
       }
-      await this.open(target);
+      this.dismissPrompt();
+      if (!target.identity) this.options.pendingCommunitySignIn?.mark();
+      try {
+        await this.open(target);
+      } catch (error) {
+        if (!target.identity) this.options.pendingCommunitySignIn?.clear?.();
+        throw error;
+      }
       return false;
     } catch (error) {
       // A refused admission for the open organization is also a refusal of that identity.
@@ -275,14 +363,26 @@ export class AccountRuntime implements AccountModule {
       if (error instanceof AccountError) throw error;
       if (isAuthenticationRejection(error)) throw new AccountError('rejected', { cause: error });
       if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
+      if (isPortalError(error) && error.code === 'invalid_response')
+        throw new AccountError('response', { cause: error });
       throw error;
+    } finally {
+      if (this.isCloudSignInCompleting) {
+        this.isCloudSignInCompleting = false;
+        const deferred = this.deferredPortalSession;
+        this.deferredPortalSession = undefined;
+        if (deferred && !this.state.isRestoringSession && !this.state.isRestoringCommunitySession) {
+          this.updateCloudSession(deferred);
+        }
+      }
     }
   }
 
   readonly signOut = async () => {
-    this.callback = undefined;
+    this.redirects = { routed: false };
     await this.busy(async () => {
       this.sessionRevision++;
+      this.hasInteractiveCloudSignIn = false;
       if (this.state.privateAddress) {
         // An in-flight rotation must finish before deletion, so it cannot restore signed-out tokens.
         this.isPrivateSessionClosed = true;
@@ -305,6 +405,7 @@ export class AccountRuntime implements AccountModule {
   private async endCloudSession(): Promise<void> {
     this.isCloudSessionClosing = true;
     this.update({ isSignedIn: false, name: undefined, maskedIdentifier: undefined });
+    if (this.pendingPortal) await this.pendingPortal;
     const logout = await this.portal?.signOut().catch(() => ({ loggedOut: false }));
     if (!logout?.loggedOut) this.options.browserSession.setStale(true);
     this.isCloudSessionClosing = false;
@@ -339,6 +440,7 @@ export class AccountRuntime implements AccountModule {
       ]),
       profileId: session.profile.profileId,
       apiOrigin: context.cloudApiOrigin,
+      justSignedIn: this.hasInteractiveCloudSignIn,
     };
   };
 
@@ -392,6 +494,7 @@ export class AccountRuntime implements AccountModule {
           throw new AccountError('rejected');
         return credentials.accessToken;
       }
+      if (this.pendingPortal) await this.pendingPortal;
       const portal = this.requirePortal();
       await portal.ready;
       if (revision !== this.sessionRevision) throw new AccountError('rejected');
@@ -461,7 +564,6 @@ export class AccountRuntime implements AccountModule {
    */
   readonly verify = async (): Promise<void> => {
     const { active } = this.options;
-    const portal = this.portal;
     if (active.identity && 'authentication' in active.identity) {
       const revision = this.credentialRevision;
       try {
@@ -513,16 +615,22 @@ export class AccountRuntime implements AccountModule {
       }
       return;
     }
-    if (!portal) return;
+    if (this.pendingPortal) await this.pendingPortal;
+    const portal = this.portal;
+    if (!portal || this.isCloudSignInCompleting) return;
     try {
       await portal.ready;
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       this.updateCloudSession(portal.getState());
       if (active.identity) await this.getProductToken();
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       if (portal.getState()._tag === 'signedIn') {
         await portal.getAccount();
+        if (this.portal !== portal || this.isCloudSignInCompleting) return;
         this.updateCloudSession(portal.getState());
       }
     } catch (error) {
+      if (this.portal !== portal || this.isCloudSignInCompleting) return;
       if (!isAuthenticationRejection(error))
         logger.warn('Could not verify the session', error as Error);
     }
@@ -555,7 +663,7 @@ export class AccountRuntime implements AccountModule {
     return normalizeEnterpriseAddress(address);
   }
 
-  private updateCloudSession(session: AuthState): void {
+  private updateCloudSession(session: AuthState, patch?: Partial<AccountState>): void {
     if (this.state.privateAddress) return;
     // Community data is signed in only by a community session; an organization session left by a
     // failed enterprise sign-in does not count.
@@ -564,12 +672,12 @@ export class AccountRuntime implements AccountModule {
       : session._tag === 'signedIn' &&
         session.profile?.product === 'cloud' &&
         this.options.resolveSessionContext(session) !== null;
+    const needsSignIn = patch?.needsSignIn ?? this.state.needsSignIn;
     const isSignedIn =
-      session._tag === 'signedIn' &&
-      matchesProfile &&
-      !this.state.needsSignIn &&
-      !this.isCloudSessionClosing;
+      session._tag === 'signedIn' && matchesProfile && !needsSignIn && !this.isCloudSessionClosing;
+    if (!isSignedIn) this.hasInteractiveCloudSignIn = false;
     this.update({
+      ...patch,
       isSignedIn,
       name: isSignedIn ? (session.account?.displayName ?? session.name) : undefined,
       maskedIdentifier: isSignedIn ? session.account?.maskedIdentifier : undefined,
@@ -727,9 +835,5 @@ export class AccountRuntime implements AccountModule {
 function isConnectionFailure(error: unknown): boolean {
   if (isHttpError(error))
     return error.kind === 'network' || error.kind === 'timeout' || error.kind === 'http';
-  return (
-    error instanceof Error &&
-    error.name === 'AccountsPortalError' &&
-    (error as Error & { code: string }).code === 'network_error'
-  );
+  return isPortalError(error) && error.code === 'network_error';
 }

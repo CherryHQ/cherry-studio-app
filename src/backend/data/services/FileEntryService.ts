@@ -3,8 +3,12 @@ import * as z from 'zod';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database, DbService } from '@/backend/data/db/DbService';
-import { type FileEntryRow, fileEntryTable, libraryFileTable } from '@/backend/data/db/schemas';
-import { monotonicUpdateTimestamp } from '@/backend/data/db/schemas/_columnHelpers';
+import {
+  type FileEntryRow,
+  fileEntryTable,
+  libraryFileTable,
+  monotonicUpdateTimestamp,
+} from '@/backend/data/db/schemas';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 import {
@@ -31,6 +35,7 @@ const CreateFileEntrySchema = z.strictObject({
   workspaceFolderId: z.uuid().nullable().optional(),
   baseUpdatedAt: z.int().nonnegative().optional(),
   expectedName: SafeNameSchema.optional(),
+  saveToLibrary: z.boolean().optional(),
 });
 
 export type CreateFileEntry = z.input<typeof CreateFileEntrySchema>;
@@ -133,16 +138,34 @@ export class FileEntryService {
       workspaceFolderId,
       baseUpdatedAt,
       expectedName,
+      saveToLibrary,
       ...parsed
     } = CreateFileEntrySchema.parse(values);
-    const libraryFileId = await placeLibraryVersion(tx, parsed, {
-      folderId,
-      baseFileEntryId,
-      conflictIfExists,
-      workspaceFolderId,
-      baseUpdatedAt,
-      expectedName,
-    });
+    let libraryFileId: string | null = null;
+    if (saveToLibrary === false) {
+      if (
+        folderId !== undefined ||
+        baseFileEntryId !== undefined ||
+        conflictIfExists !== undefined ||
+        workspaceFolderId !== undefined ||
+        baseUpdatedAt !== undefined ||
+        expectedName !== undefined
+      ) {
+        throw DataApiErrorFactory.invalidOperation(
+          'create file entry',
+          'Conversation-only file entries cannot specify library placement.',
+        );
+      }
+    } else {
+      libraryFileId = await placeLibraryVersion(tx, parsed, {
+        folderId,
+        baseFileEntryId,
+        conflictIfExists,
+        workspaceFolderId,
+        baseUpdatedAt,
+        expectedName,
+      });
+    }
     const [row] = await tx
       .insert(fileEntryTable)
       .values({ ...parsed, libraryFileId })
@@ -230,6 +253,7 @@ export function rowToFileEntry(row: FileEntryRow): FileEntry {
     createdAt: row.createdAt,
     filename: row.filename,
     id: row.id,
+    ...(row.libraryFileId === null ? { isConversationOnly: true as const } : {}),
     mediaType: row.mediaType,
     provenance: row.provenance,
     size: row.size,

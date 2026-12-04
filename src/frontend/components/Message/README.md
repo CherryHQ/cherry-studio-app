@@ -36,6 +36,9 @@ history, message rows and parts, viewport following, and scroll restoration.
   accessory (a toolbar, for example) without teaching this module about that feature's state. The
   slot is unconditional, including while the placeholder is up; an accessory holds the message and
   decides for itself when to appear.
+- `@/frontend/components/Message/body` exposes the pure `selectAssistantBodyTextParts` selector.
+  It applies the renderer's generated-image de-duplication before partitioning the final answer.
+  It returns all normalized parts and the answer's text parts with their original indices.
 - `UserMessage` owns standard user content, including managed attachments and the text bubble.
   Its attachment slot accepts source-owned cards without a layout wrapper. Both local and remote
   cards pass through `UserMessageAttachments`, which owns right alignment, wrapping, spacing, and
@@ -44,6 +47,10 @@ history, message rows and parts, viewport following, and scroll restoration.
   attachment reports. A pending reply's `inputFileEntryIds` lets it name that wait.
   Its `quote` slot renders under the bubble in the same right-aligned column. The explicit
   `selection` variant uses the narrower design-specified bubble column without changing normal rows.
+- `MessageFileRendererProvider` lets a source render file parts by their stable part keys. The
+  shared partition still decides image position and non-image footer placement. Desktop file parts
+  carry opaque resource references without mobile `fileEntryId` metadata; the source owns download,
+  cancellation and preview. User input attachments retain their explicit slot.
 - `MessageSelectionActionProvider` adds one feature action beside Copy in the native menu of
   selected Markdown in a message body; the action receives the message id and the selected plain
   text. Text outside a message body (translations, previews, user plain text) offers none.
@@ -52,6 +59,9 @@ history, message rows and parts, viewport following, and scroll restoration.
 - `ToolRendererProvider` lets a source supply tool detail loading and presentation inside the
   shared process layout, including localized titles for group summaries. Without a provider, tools keep the local built-in dispatch. Source-owned
   renderers compose `MessagePart.Tool`; remote data never enters the local tool adapters.
+- `ReadOnlyToolContent` reuses the web-source cards, generic result body and normalized MCP result
+  content after a source has loaded its input/output. It accepts no Apps linkage or local MCP
+  resource source; local renderers keep those capabilities in their own shell.
 
 A feature composes an explicit role variant and gives `MessageList` a stable `renderMessage`.
 LegendList refreshes mounted rows through `itemKey`, `data`, and `extraData`; changing the renderer
@@ -63,7 +73,8 @@ notice in its place instead of taking the conversation down, and renders again w
 `extraData`, or the renderer changes.
 
 Part renderers, animation providers, and platform controls remain private implementation details.
-Callers import only from `@/frontend/components/Message`.
+Callers use `@/frontend/components/Message` for rendering and `@/frontend/components/Message/body`
+for the pure answer-body selector.
 
 A tool that returns managed artifacts already has them in the message: the Host persists each one
 as its own file part, right after the tool result that produced it. A per-tool renderer therefore
@@ -102,7 +113,7 @@ instead of creating feature-owned rows or sheets:
 | --- | --- | --- |
 | Summary | `MessagePart.Summary` | Renders the title, status text, tone, running shimmer, and disclosure chevron. |
 | Interaction | `MessagePart.Tool` | Owns local open/close state and connects the summary press to its detail. Business renderers do not lift this transient state. |
-| Process | `MessagePart.Process` | After streaming settles, renders one neutral total-duration disclosure before the answer. Successful replies follow the process auto-collapse preference; interrupted replies retain the existing tool-group expansion rule. |
+| Process | `MessagePart.Process` | Shows elapsed time above the running process and a call count with duration in the completed disclosure. Successful replies follow the process auto-collapse preference; interrupted replies retain the existing tool-group expansion rule. |
 | Grouping | `MessagePart.ToolGroup` | Owns the group summary row and inline step container. Defaults closed during both streaming and completion; the message retains manual group state across completion and outer folding. |
 | Detail shell | `MessagePart.Detail` | Owns the `BottomSheet`, title, dismissal, scrolling, content insets, and spacing. Tool and source details share this shell. |
 | Detail content | The part renderer | Supplies business content through shared sections; source cards and media retain their specialized renderers. |
@@ -110,7 +121,9 @@ instead of creating feature-owned rows or sheets:
 Tool summaries deliberately omit decorative icons and implementation-specific arguments. The
 adapter derives a localized action title and status text plus the semantic status tone; URLs,
 queries, and other invocation arguments remain available in the detail sheet instead of competing
-with the answer. It must not recreate the shared row geometry.
+with the answer. Command tools are the explicit exception: when a command is available inline, the
+summary row may show its trimmed first line while the detail sheet keeps the localized action title.
+It must not recreate the shared row geometry.
 
 `MessagePart.Tool` is the required outer composition for generic, MCP, web-search, write-file, and
 Meta tool calls. Those tool renderers remain separate while their detail semantics differ. A common
@@ -139,20 +152,18 @@ the same reading-interaction boundary used by inline disclosures. If an interrup
 complete input, only its retained partial preview is available; completed input always takes
 precedence over that fallback.
 
-Reasoning expands inline: `MessagePart.Reasoning` owns the toggle and the left-rail container its
-markdown renders into, so a reader keeps their place in the transcript. While a response streams,
-its process has no total-duration wrapper. Narration, reasoning, and in-loop compaction markers
-between tool calls share one collapsed tool group; other visible parts separate groups. Reasoning
-without tools retains its existing disclosure. Once the response settles, every
-visible transcript part except the final result text moves into one `MessagePart.Process`
-row whose label is the message's total wall-clock duration. The `chat.process.auto_collapse`
-preference defaults to `true`: a successfully completed reply starts with its entire process
+Inline reasoning has its own disclosure and preview. While a reply streams, the process header
+shows elapsed time from the reply's start. Narration, reasoning, and in-loop compaction between
+tool calls share a tool group. Once the reply settles, the process becomes an inline disclosure
+above the answer. Its summary counts calls inside the process and shows the recorded duration
+less approval waits when available. The `chat.process.auto_collapse` preference defaults to
+`true`: a successfully completed reply starts with its entire process
 collapsed, including any tool groups the reader opened while it streamed. Turning the preference
 off starts that outer process expanded. Paused and failed replies retain an already opened tool
 group's outer expansion. Later manual toggles are never overwritten by rerenders or preference
 changes. Inner reasoning and tool disclosures keep their existing manual behavior. Expanding the
 outer process reveals narration and tool groups in their original order.
-Messages without timing metadata use a plain process title instead of an invented duration. Source
+Messages with no timing data display the process label alone. Source
 groups use a borderless row of overlapping favicons and their source count, while their expanded
 views must use `MessagePart.Detail`. The source group stays out of layout while the assistant is
 streaming and appears once the message reaches any terminal status. New
@@ -163,13 +174,17 @@ A process uses tighter internal spacing than the separation between the process 
 both during streaming and when expanded after completion. Settled blank text parts are excluded
 from the visual partition so they cannot insert empty layout rows between status summaries.
 
-Local and remote messages use the same grouping. One or two action titles describe settled groups;
-larger mixtures use a neutral tool-activity title. Live activity labels remain visible for at least
-1.2 seconds while fast calls coalesce to the latest activity. Approval and error status changes
-bypass that delay. Pending approvals remain visible on tool groups. Individual tool rows retain
-their own failure and denial states; neither those states nor operation counts are promoted to the
-group or completed process. Opening a group mounts its single-line tool rows; only opening a remote
-tool's detail sheet reads its argument/result resources.
+Local and remote messages use the same grouping. The live tool title uses a known input target
+when available, while one or two action titles describe settled groups and larger mixtures use a
+neutral tool-activity title. Tool-group status shows approval, recognition and transcription
+progress, or preparation status next to that title. Groups with multiple tool calls show a neutral
+operation count in their status slot when no approval, progress, or preparation status takes
+precedence; single-tool groups omit counts. Live labels hold for up to 1.2 seconds before switching
+to the next activity, and a specific live status or an error bypasses that delay. Individual tool
+rows retain their own failure and denial states; failures and denials are never promoted to the
+group or completed process. Opening a group mounts its single-line tool rows. Command tools show an
+inline single-line command preview when available and share structured command detail presentation.
+Opening a remote tool's detail sheet reads its deferred arguments and result.
 
 A manual inline disclosure toggle is a reading interaction. Before changing local disclosure state,
 the part adapter notifies the list scroll controller, which leaves live-edge following and cancels
@@ -304,9 +319,9 @@ Callers provide stable message item references and only the layout insets and ca
 One list-owned scroll controller owns product-level scroll state. It starts detached while restoring either a saved
 semantic row anchor or the live edge. While following, content and viewport-size changes keep the
 live edge exact. A user drag immediately enters reading mode; streaming, measurement, pagination,
-and virtualizer compensation cannot pull that viewport back. Reaching the bottom or pressing the
-scroll button re-enters following mode. Sending a local message instead positions the new turn once
-in reading mode, so a growing reply does not keep scrolling. This also applies to the first send in
+and virtualizer compensation cannot pull that viewport back. Reaching the bottom, pressing the
+scroll button, or sending a local message enters following mode, scrolling to the live edge and
+tracking the reply until the reader drags away. This also applies to the first send in
 a draft and a send that waits for initial history. The scroll button means “return to the live edge”
 and explicitly resumes following.
 
@@ -331,8 +346,8 @@ the entire row below the header, with no highlight; an explicit end target retur
 The caller changes `dataKey` for a new navigation request or a replacement history window. A window
 with `hasNewerMessages` remains in reading mode even at its loaded end, requests newer pages through
 `onLoadNewer`, and keeps the return-to-latest control available. `onReturnToLatest` lets the data
-owner replace that window before the controller resumes following; local sends use the same data
-replacement path but retain their one-time positioning behavior.
+owner replace that window before the controller resumes following, including when sending from a
+search window.
 
 Keyboard lift uses `persistent` while following and `never` while reading history. Composer
 expansion must not disable following just because the viewport has already resized when keyboard
@@ -414,8 +429,8 @@ device acceptance; mocked gesture callbacks cannot establish their timing or nat
 - `parts/tools/builtInTool/` owns shared built-in tool labels. Only its `builtInToolIcon/` family is
   platform-specific.
 
-There are no internal barrels. Rows and adapters import private leaf modules directly; feature
-callers use only this module's root entry.
+There are no internal barrels. Rows and adapters import private leaf modules directly. Feature
+callers use the public entries above.
 
 ## Motion
 
@@ -442,3 +457,6 @@ result metadata; navigation opens the current record, so a later-deleted Agent f
 destination's ordinary unavailable state. `ContextMenuExclusion` keeps name selection and the chat
 button separate from the message context menu; the shared button retains native press cancellation.
 Agent list/read calls remain in the execution disclosure.
+
+The `desktopTaskPip` sub-entry exposes pure dispatch projections and part guards for callers
+that do not need the native message UI or subscriptions.

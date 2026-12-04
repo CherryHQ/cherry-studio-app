@@ -1,6 +1,6 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BottomSheet, Button, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -10,13 +10,16 @@ import type {
   UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
+import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 
 import { conversationFailureKey } from '../runtime/conversationFailure';
+import { RemoteModelPicker } from './RemoteModelPicker';
 
 const DELIVERED_MS = 2000;
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',
   agentUnavailable: 'remoteAgent.undelivered.reason.agentUnavailable',
+  modelUnavailable: 'settings.model.unavailable',
   interrupted: 'remoteAgent.undelivered.reason.interrupted',
   connection: 'remoteAgent.undelivered.reason.connection',
   invalid: 'remoteAgent.undelivered.reason.invalid',
@@ -34,6 +37,8 @@ function describe(message: UndeliveredMessage): {
     case 'conflict':
     case 'version-expired':
       return { reason: 'changed', edit: false };
+    case 'model-unavailable':
+      return { reason: 'modelUnavailable', edit: true };
     case 'target-unavailable':
       return { reason: 'agentUnavailable', edit: false };
     case 'offline':
@@ -81,13 +86,10 @@ export function UndeliveredMessageRow({
   const { runInputReplacement } = useComposerPresentationActions();
   // A resend replaces the record as soon as it is admitted; keep showing it until the outcome.
   const [resending, setResending] = useState<UndeliveredMessage>();
-  const [delivered, setDelivered] = useState(false);
+  const deliveredFeedback = useTransientValue<boolean>(DELIVERED_MS);
+  const delivered = deliveredFeedback.value === true;
   const [details, setDetails] = useState(false);
-  useEffect(() => {
-    if (!delivered) return;
-    const timer = setTimeout(() => setDelivered(false), DELIVERED_MS);
-    return () => clearTimeout(timer);
-  }, [delivered]);
+  const [modelPickerFor, setModelPickerFor] = useState<UndeliveredMessage['id']>();
 
   const shown = resending ?? message;
   if (!shown) {
@@ -101,18 +103,36 @@ export function UndeliveredMessageRow({
     ) : null;
   }
   const { reason, edit } = describe(shown);
+  const modelRecovery = shown.resendWithModel;
+  const editLabel = t(
+    modelRecovery?.defaultOnly
+      ? 'remoteAgent.followAgentModel'
+      : modelRecovery
+        ? 'chat.model.select'
+        : 'common.edit',
+  );
+  const editDisabled = !!resending || modelRecovery?.availability.state === 'disabled';
   const summary = t('remoteAgent.undelivered.summary', { reason: t(REASON_KEYS[reason]) });
   const text = messageText(shown);
-  const resend = async () => {
-    setDelivered(false);
+  const resend = async (execute = () => shown.resend.execute(undefined)) => {
+    deliveredFeedback.clear();
     setResending(shown);
-    const result = await shown.resend.execute(undefined).finally(() => setResending(undefined));
-    if (result.state === 'applied') setDelivered(true);
+    const result = await execute().finally(() => setResending(undefined));
+    if (result.state === 'applied') deliveredFeedback.show(true);
     // Not admitted, so the original stays; a recorded rejection replaces it instead.
     else if (result.state === 'rejected' && !result.operationId)
       toast.show({ label: t(conversationFailureKey(result.failure)), variant: 'danger' });
   };
   const editText = async () => {
+    if (modelRecovery?.defaultOnly) {
+      await runInputReplacement(() => setDetails(true));
+      return;
+    }
+    if (modelRecovery) {
+      setDetails(false);
+      await runInputReplacement(() => setModelPickerFor(shown.id));
+      return;
+    }
     try {
       await onEdit(shown.input);
       shown.discard();
@@ -141,9 +161,9 @@ export function UndeliveredMessageRow({
             {summary}
           </Text>
         </Pressable>
-        {edit ? (
-          <Button size="xs" variant="ghost" onPress={editText}>
-            {t('common.edit')}
+        {edit || modelRecovery ? (
+          <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
+            {editLabel}
           </Button>
         ) : (
           <Button
@@ -166,11 +186,24 @@ export function UndeliveredMessageRow({
           onPress={discard}
         />
       </View>
+      {!modelRecovery?.defaultOnly && modelRecovery?.availability.state === 'enabled' && (
+        <RemoteModelPicker
+          key={shown.id}
+          open={modelPickerFor === shown.id}
+          agent={modelRecovery.agent}
+          confirmLabel={t('remoteAgent.undelivered.resend')}
+          onClose={() => setModelPickerFor(undefined)}
+          onSelect={(model) => {
+            setModelPickerFor(undefined);
+            void resend(() => modelRecovery.execute(model));
+          }}
+        />
+      )}
       {details ? (
         <BottomSheet
           open
           onClose={() => setDetails(false)}
-          title={t('remoteAgent.undelivered.title')}
+          title={modelRecovery?.defaultOnly ? editLabel : t('remoteAgent.undelivered.title')}
           size="medium"
           footer={
             <View className="flex-row gap-3">
@@ -180,7 +213,21 @@ export function UndeliveredMessageRow({
                 </Button>
               </View>
               <View className="flex-1">
-                <Button onPress={editText}>{t('common.edit')}</Button>
+                {modelRecovery?.defaultOnly ? (
+                  <Button
+                    disabled={editDisabled}
+                    onPress={() => {
+                      setDetails(false);
+                      void resend(() => modelRecovery.execute(undefined));
+                    }}
+                  >
+                    {t('remoteAgent.undelivered.resend')}
+                  </Button>
+                ) : (
+                  <Button disabled={editDisabled} onPress={editText}>
+                    {editLabel}
+                  </Button>
+                )}
               </View>
             </View>
           }

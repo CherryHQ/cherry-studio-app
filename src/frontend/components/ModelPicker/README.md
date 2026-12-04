@@ -8,9 +8,15 @@ This module owns the model selection surface, model metadata UI, and model setti
   connectivity checks, and model settings all open this bottom sheet. Its search field filters the
   grouped model catalog in place without leaving the sheet. Callers may supply `onAddProvider` so
   the unfiltered empty state can hand off to provider setup without coupling the picker to routing.
-  Focusing search expands the sheet from `large` to `full`. Clearing search, dismissing the keyboard,
-  and changing filters retain that height; a downward drag can return to `large` without discarding
-  the current conditions. A filtered empty state offers one action to clear search and filters.
+  Focusing search expands the sheet from `medium` to `full`. Clearing search, dismissing the keyboard,
+  changing filters, and scrolling the model list or fast scroller retain the current height; only
+  dragging the top header/search region resizes between `medium` and `full` or dismisses the
+  sheet, while the model list and provider index scroll freely at both detents without losing the
+  current conditions. `ModelPickerDrawer` renders with `presentation="default"` (keeping its header
+  visible even when opened over another sheet), remains lazily mounted until opened and through its
+  close settlement, and supplies `bodyInset="none"` so `ModelPickerList` and
+  `ModelPickerFastScroller` own the bottom safe-area inset without clipping rows above it. A filtered
+  empty state offers one action to clear search and filters.
 - `ModelPickerList` renders the grouped selectable model rows inside that sheet and the onboarding
   page. Onboarding supplies its own discovered or entitled candidates, including models not yet
   saved or enabled; the list owns row visuals, avatars, capability badges, and selection marks.
@@ -24,10 +30,11 @@ This module owns the model selection surface, model metadata UI, and model setti
   surface 152 points wide and at least 144 points tall, with a rounded 48-point provider avatar
   and a two-line name. It reuses provider identity and uploaded-avatar resolution. The preview
   remains next to the index and may temporarily cover list content or selection marks; it fades
-  out on release and respects reduced motion. A completed tap jumps to its group. Native
-  scrolling cancels the preview and navigation candidate, and a touch that stops momentum does
-  not navigate. The immediate native press excludes the sheet pan while recognizing simultaneously
-  with the navigation scroller; dragging the index scrolls its contents instead of the sheet.
+  out on release and respects reduced motion. A completed tap jumps to its group. When a long
+  press takes over, sliding across the visible markers updates the preview and highlight, and
+  releasing closes the preview. Dragging before the long press scrolls the index, clears the
+  preview, and cancels the tap. A touch that stops momentum does not navigate. The immediate
+  native press keeps the interaction inside the provider index.
   The preview never intercepts touches. Scrolling the model list reveals its current provider in
   the index without interrupting a navigation drag or momentum scroll.
   Model names stay on one line with middle truncation, retaining their identifying prefix and
@@ -49,11 +56,18 @@ This module owns the model selection surface, model metadata UI, and model setti
   the shared picker keeps its existing inset by default.
   `density="compact"` pairs 24-point model artwork with compact model text and group labels for
   embedded flows; the standard picker retains its default row size.
+- `ModelPickerSheet` and `ModelPickerSearch` own the shared sheet heights, dismissal and search
+  interaction. Every catalog supplies the same display rows to `ModelPickerList`. It reports the
+  pressed row key through `onPressRow`; the caller resolves the model or action. A row's optional
+  selection ID associates it with the current selection. Account actions have a row key but no
+  selection ID, so they remain available at the multi-select limit. The local catalog adapter
+  supplies account offers and badges. Remote chat supplies the desktop catalog, including the
+  inherited Agent default and additional pages, and uses built-in artwork for remote providers.
 - `ModelPickerIcon` renders model identity used by picker consumers.
 - `ModelSearchControls` composes the shared controlled `InlineSearch`: native in the iOS header and
-  embedded in the Android controls frame. The drawer's `chat` variant adds the two high-value
-  model traits (`Free` and `Vision`) as row badges and a compact filter menu; other workflows keep
-  the picker neutral rather than exposing the provider capability taxonomy.
+  embedded in the Android controls frame. The drawer's `chat` and `usage` variants add the two
+  high-value model traits (`Free` and `Vision`) as row badges and a compact filter menu. The
+  default variant keeps the picker neutral.
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
 - Model setting and model type helpers are exported from `index.ts`.
@@ -71,8 +85,17 @@ This module owns the model selection surface, model metadata UI, and model setti
 
 ## Community Cloud availability
 
-The picker observes `Backend.cloud` through `useCloud`. Plan rows require effective paid model
-entitlements and receive unavailability reasons; exhausted or unauthorized rows cannot be selected.
-The `cloudUse` input defaults to `agent`; non-conversation text entry points select `general` (both
-chat and translation rights). Selection is only a presentation check: the Cloud request boundary
-rechecks entitlement, expiry and quota before every send.
+The community `chat` and `default` drawers show locked offers for compatible models, including
+those requiring sign-in, a subscription or activation. The rows come from the catalog and support
+search and applicable capability filters. Tapping a locked row opens its account action without
+changing the current selection.
+
+When CherryAI is enabled, browsing or searching can reveal its built-in group and guest sign-in
+action even with no matching model rows. Disabling the provider also hides its locked offers.
+The `usage` filter keeps the trait badges and uses selectable models only.
+
+The picker observes `Backend.cloud` through `useCloud`. Selectable Cloud rows come from local
+storage and must still be available in the current snapshot, including when resolving a saved
+selection. The `cloudUse` input defaults to `agent` (`agent` or `chat`). Non-conversation text
+entry points select `general` (both `chat` and `translate`). Cloud rechecks access before sending
+inference, and the gateway enforces quota.

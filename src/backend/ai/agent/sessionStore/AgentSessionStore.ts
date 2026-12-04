@@ -5,8 +5,10 @@ import type {
   AgentMessagePart,
   AgentMessageSibling,
   AgentMessageView,
+  AgentReadToolOutputInput,
   AgentSessionView,
 } from '@/shared/contracts/agent';
+import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import type {
   MessageRuntimeStatsInput,
   MessageRuntimeTiming,
@@ -71,6 +73,7 @@ export type ReserveAnswerInput = ReservedAnswerInput & {
 
 export type ReserveInitialSubmissionInput = Omit<ReserveSubmissionInput, 'parentMessageId'> & {
   agentId: string;
+  sessionModelId?: ReservedAnswerInput['modelId'];
   workspaceFolderId?: string;
 };
 
@@ -140,6 +143,14 @@ export type DeleteTurnResult =
   | { status: 'session-not-found' }
   | { status: 'turn-not-found' }
   | { status: 'turn-unsettled' };
+
+export type SaveCompletedMessagePartsInput = {
+  sessionId: string;
+  messageId: string;
+  turnId: string;
+  entries: readonly { seq: number; part: AgentMessagePart }[];
+  updatedAt: number;
+};
 
 export type FinalizeAssistantMessageInput = {
   assistantMessageId: string;
@@ -268,7 +279,10 @@ export interface AgentSessionStore {
    */
   discardQueuedTurn(input: DeleteTurnInput): Promise<string[]>;
 
-  /** Reconcile confirmed predecessors; selection moves only by an explicit old-tail compare-and-set. */
+  /**
+   * Reconcile confirmed predecessors; selection moves only by an explicit old-tail compare-and-set.
+   * Returns whether any stored parent or session selection changed.
+   */
   syncInputParents(
     sessionId: string,
     inputs: readonly {
@@ -277,7 +291,7 @@ export interface AgentSessionStore {
       parentMessageId: string | null;
     }[],
     selection?: { from: string; to: string },
-  ): Promise<void>;
+  ): Promise<boolean>;
 
   /** The ancestor chain ending at `through`, oldest first. */
   listMessages(sessionId: string, through?: string | null): Promise<AgentMessageView[]>;
@@ -289,11 +303,26 @@ export interface AgentSessionStore {
     options?: { tolerateInvalidParts?: boolean },
   ): Promise<AgentMessageView | null>;
 
+  readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal): Promise<unknown>;
+
+  /** Full reasoning and sequence positions without loading the rest of the message. */
+  readReasoningParts(
+    sessionId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<
+    { storageId: string; seq: number; part: Extract<AgentMessagePart, { type: 'reasoning' }> }[]
+  >;
+
   /** The question and all its answers, including settled siblings of an active answer. */
   listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]>;
 
   /** Managed-file grants on the ancestor chain, without loading message bodies. */
-  listReferencedFileEntryIds(sessionId: string, through?: string | null): Promise<string[]>;
+  listReferencedFileEntryIds(
+    sessionId: string,
+    through?: string | null,
+    signal?: AbortSignal,
+  ): Promise<string[]>;
 
   /** Whether any message continues from `messageId`. */
   hasChildren(sessionId: string, messageId: string): Promise<boolean>;
@@ -306,6 +335,7 @@ export interface AgentSessionStore {
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
+    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
   ): Promise<StoredRuntimeTurnContext>;
 
   /** Skill load receipts and explicit selections across the history, oldest first. */
@@ -316,6 +346,10 @@ export interface AgentSessionStore {
 
   /** Workflow ids from successful load receipts across the history, oldest first. */
   loadWorkflowLoads(sessionId: string, through?: string | null): Promise<string[]>;
+  loadDispatchedDesktopSessions(
+    sessionId: string,
+    through?: string | null,
+  ): Promise<DesktopDispatchSessionRef[]>;
 
   /**
    * Returns the newest assistant row of the history carrying an opaque
@@ -326,6 +360,7 @@ export interface AgentSessionStore {
     sessionId: string,
     excludeAssistantMessageId?: string,
     through?: string | null,
+    signal?: AbortSignal,
   ): Promise<StoredRuntimeContextCheckpoint | null>;
   /** Save idle background compaction without replacing the already committed answer or timing. */
   saveContextCheckpoint(
@@ -333,6 +368,9 @@ export interface AgentSessionStore {
     turnId: string,
     checkpoint: RuntimeContextCheckpoint,
   ): Promise<void>;
+
+  /** Persist completed parts for the matching unsettled execution. */
+  saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void>;
 
   /**
    * Atomically settles the assistant message's terminal state before terminal

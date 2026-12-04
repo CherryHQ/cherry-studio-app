@@ -1,7 +1,7 @@
 # Voice Input And Speech
 
 > Status: system dictation, system speech, downloadable SenseVoice dictation and offline audio-file
-> transcription are implemented in source.
+> transcription, and opt-in DeepSeek cloud voice are implemented in source.
 > The offline native integration and current settings layout still need builds and iOS/Android
 > device acceptance. Source implementation does not establish device behavior.
 
@@ -9,13 +9,14 @@
 
 | Capability | Default | Engine |
 | --- | --- | --- |
-| Dictation into the composer draft | Off until enabled | System speech recognition or downloaded SenseVoiceSmall |
-| Reading an assistant reply aloud | Enabled | System text-to-speech |
-| Transcribing an audio file into a text document | Explicit file action or Agent tool; SenseVoice by default | Downloaded SenseVoiceSmall or system on-device recognition |
+| Dictation into the composer draft | Off until enabled | System speech recognition, downloaded SenseVoiceSmall, or opt-in DeepSeek ASR |
+| Reading an assistant reply aloud | Enabled with system voice | System text-to-speech or opt-in DeepSeek TTS |
+| Transcribing an audio file into a text document | Explicit file action or Agent tool; SenseVoice by default | Downloaded SenseVoiceSmall, system on-device recognition, or opt-in DeepSeek ASR |
 
-Voice needs no Cherry provider account. Users select system dictation or download the optional
-SenseVoiceSmall model for offline dictation and file transcription. Cloud voice adapters remain
-outside this implementation.
+System and offline voice need no Cherry provider account. DeepSeek directly uses the current keys
+and address in **Settings → Model providers → DeepSeek**. Users explicitly select it for each voice
+capability in **Settings → Voice**. See [DeepSeek Services](./deepseek-services.md) for credentials,
+uploads and limits.
 
 System engines do not guarantee offline execution: the configured recognition service, installed
 voices and language support determine whether the platform uses a network. The current adapters do
@@ -36,46 +37,80 @@ finishes dictation with a check mark and shows progress while waiting for the fi
 While dictating, cancel replaces the leading attachment action and discards the dictation,
 including while the final result is pending. Until text arrives, the placeholder shows listening
 with elapsed time, then transcription progress. Adding to a typed draft by voice goes through the
-keyboard's own voice input. Reading aloud sits beside copy on a settled assistant reply's toolbar
-and turns into stop while that reply is read. Switching, closing or navigating away from the
-conversation ends reading, including when another route covers a still-mounted chat screen.
+keyboard's own voice input. Read Aloud is available in the toolbar of a settled assistant reply
+with speakable text, showing preparing, active, and paused states, and turns into stop while that
+reply is active. Chat uses the same final answer body as the message renderer, after removing
+duplicate generated-image references, and uses sources recorded across the message and its
+attached citation metadata to remove confirmed citation marks before sending `inputFormat: 'plainText'`.
+The toolbar shows a cancellable progress indicator until native playback starts, then a stop button.
+An app-wide floating reading capsule (`src/frontend/appShell/speechPlayback`) appears below the top
+header bar whenever speech is active, displaying status, agent/conversation title, chunk progress,
+pause/resume, stop, and a tap-to-return link when browsing away from the source conversation.
+Without background-reading opt-in, switching, closing, or navigating away from the conversation
+ends reading; once opted in under **Settings → Voice → Read aloud**, reading continues across
+in-app navigation and when backgrounded or locked.
 
 ## Module Boundaries
 
 `Backend.voice` (`VoiceModule` in `src/shared/contracts/voice.ts`) is the only surface callers use.
 Callers start dictation, read text, transcribe managed audio files and observe activity; the runtime
-resolves live voice engines from preferences. File transcription has an independent engine preference, defaults to SenseVoice, and never falls back between engines or to online recognition. The module has no dependency on `AiService`, provider accounts or model catalogs.
+resolves live voice engines from preferences. File transcription has an independent engine preference,
+defaults to SenseVoice, and never falls back between engines. The cloud adapters resolve an explicit
+Provider binding through the DeepSeek service connection owner; the module does not use `AiService`
+or model catalogs.
 
 `src/backend/services/voice` owns the implementation:
 
 - `engines.ts` declares the `DictationEngine` and `SpeechEngine` ports. An engine may serve only one
   capability; a missing entry is unsupported.
 - `VoiceRuntime.ts` chooses the engine from the registered `VOICE_ENGINES` IDs. With no valid
-  selection, dictation is off and speech uses the first supported entry. `system` and `sensevoice`
-  are registered for dictation; only `system` reads aloud. The runtime allows one activity at a time:
+  selection, dictation is off and speech uses the first supported local entry. `system`, `sensevoice`
+  and `deepseek` serve recognition; `system` and `deepseek` read aloud. Cloud engines are never an
+  automatic fallback. The runtime allows one activity at a time:
   dictation stops reading, reading replaces
   reading, and reading cannot start during dictation or file transcription. Replacement waits for
   the previous native operation to settle before configuring another audio use. Backgrounding aborts
-  capture; iOS reading can continue after background-audio consent, while other reading still stops.
+  capture. Both iOS and Android users can opt into background reading via the dedicated `feature.voice.background_reading` preference under **Settings → Voice → Read aloud** (migrated once on upgrade from legacy `app.background_audio.consent` via `PreferenceSeeder` without runtime coupling to iOS silent audio keep-alive). The runtime is the single authority for playback phase, user intent, and interruption vs. user pause reason across the native media card and speech engines, awaiting full native slot release before admitting a replacement reading.
   File transcription follows its caller’s cancellation signal so Agent work can
   use the existing turn execution lease. Host disposal aborts every activity. A permission dialog opened through the system prompt queue does not count as leaving
   the app, even when Android reports `background` behind it. Disposal waits for pending work.
-- `speechText.ts` turns Markdown into prose and splits speech into utterances within the system's
-  input limit, preserving sentence boundaries where possible.
+- `src/shared/utils/speechText.ts` converts Markdown to speech-ready prose for chat and
+  `VoiceRuntime`. It skips code blocks, images, HTTP(S) auto-links and bare addresses,
+  and paired display or explicit TeX formulas. Inline code, link labels, escaped citation
+  examples and single-dollar amounts stay readable. Chat sends the result with
+  `inputFormat: 'plainText'`; other callers can pass Markdown by default.
+- The backend's `speechText.ts` splits prose into utterances within each engine's UTF-16 input
+  limits, preferring sentence boundaries and keeping surrogate pairs together. The runtime
+  publishes the caller key and `preparing` phase on claim, then publishes `playing` once
+  the engine reports the first native playback start.
 - `systemDictation.ts` owns `expo-speech-recognition`, permissions, native listeners and cleanup.
-  `systemSpeech.ts` owns `expo-speech`, installed voice selection and speech cancellation.
+  `systemSpeech.ts` owns `expo-speech`, installed voice selection, sentence-level pause/resume, and speech cancellation.
   `audioSession.ts` configures the shared audio session through `expo-audio` so reading aloud plays
   with the iOS ring switch silenced. Token-owned capture suspends the silent background loop until
   cleanup; speech owns its audio profile while the loop covers utterance gaps. Only the backend iOS execution source can
   start that loop after consent, only as fallback when official continued processing is unavailable.
   Actual background reading does not require a silent loop while official processing protects tasks.
-  The native app includes iOS background audio without enabling
-  Android's media-playback service or background microphone capture.
-- `senseVoiceDictation.ts` owns local recording and cleanup. `senseVoiceRecognition.ts` shares lazy
+  On Android, an opted-in user-started reading requests a dedicated media-playback foreground service before audio
+  starts, renders the brand notification icon (`notification_icon` with `#C74444` accent), silent notification channel, and vector play/pause/stop actions,
+  publishes a `MediaSession` with play/pause and Android 13+ custom stop controls, keeps foreground service promotion across pause/resume while releasing wake locks when paused,
+  coordinates transient and permanent audio-focus transitions, and deep-links back to the active conversation using privacy-safe generic labels (never exposing conversation titles or message text).
+  On iOS, opted-in reading publishes privacy-safe `MPNowPlayingInfoCenter` metadata on the main queue with single-owner clearing, and wires `MPRemoteCommandCenter` play, pause, toggle, and stop controls along with `AVAudioSession` interruption begin/end handling.
+- `recordedDictation.ts` owns WAV recording and cleanup for SenseVoice and DeepSeek.
+  `senseVoiceRecognition.ts` shares lazy
   native inference and model-use leases with `senseVoiceTranscription.ts`, which decodes and
   recognizes bounded file windows. `transcribeAudioFile.ts` validates managed sources and publishes
-  the generated text through the existing file commit boundary.
+the generated text through the existing file commit boundary.
   `voiceModel.ts` owns the optional model's download, integrity and deletion through `localModel`.
+- `deepseekRecognition.ts` consumes recorded/decoded WAV windows through ASR.
+  `deepseekSpeech.ts` synthesizes up to 140 UTF-16 units for the first utterance and 400 for
+  subsequent utterances. It keeps at most one next validated WAV in memory during playback. On
+  interruption or failure it calls `player.release()` for the current player before deleting the
+  temporary WAV. On Android, Expo Audio dispatches native player release asynchronously to the main
+  thread. After deleting the WAV, `deepseekSpeech.ts` cancels and awaits the pending synthesis, then
+  releases the audio session. The runtime then ends the Android playback service if it was admitted.
+  Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
+  settings. Voice engine and voice selection stay in Settings → Voice. See
+  [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
 - `createVoice.ts` assembles the engines, model owner and background listener for the host. Adding a
   future engine requires an adapter, a `VOICE_ENGINES` entry and registration here.
 
@@ -120,10 +155,11 @@ resolves an installed voice for the app language: the default prefers an exact l
 another voice in that language. A saved selection must still be installed and match the app
 language; otherwise reading reports an invalid voice so the user can select another. Passing the
 resolved ID also avoids `expo-speech` 58's Android language-tag parsing fallback to the device
-language. A speech error or an unexpected stop, such as an audio interruption, fails reading.
-Cancellation also settles when native stop completes, even if no utterance callback arrives.
+language. A speech error fails reading, whereas an unexpected system stop (such as an audio interruption)
+pauses reading via the runtime interruption handler so playback can resume when the interruption
+ends. Cancellation also settles when native stop completes, even if no utterance callback arrives.
 
-Settings exposes the installed voice selection directly, without a single-option engine picker.
+Settings offers system and DeepSeek speech engines, then the selected engine's voice choices.
 System voices are filtered by the app language and deduplicated by their native selection ID.
 Different IDs with the same display name remain selectable with language/ID details. The voice
 list refreshes when the app language changes and when returning to voice settings.
@@ -147,10 +183,10 @@ row. The row groups the model name, size or current status, and download/cancel/
 [pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue](https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue);
 the overseas mirror is
 [csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17).
-The shared IP country selects ModelScope in CN and Hugging Face elsewhere. When detection is
-unavailable, the download client retains its ModelScope preference without asserting
-a country. Existing verified files remain usable in either region. The upstream model and its
-licensing information are
+The shared network region (`CN` or `GLOBAL`) selects ModelScope in CN and Hugging Face elsewhere.
+When detection is unavailable, the download client retains its ModelScope preference without
+asserting a region. Existing verified files remain usable in either region. The upstream model and
+its licensing information are
 [FunAudioLLM/SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall).
 Model weights are not bundled in the app or copied from DSH Go source.
 
@@ -160,7 +196,7 @@ observes the backend-owned operation; leaving settings does not cancel it. Retry
 verified assets and restarts an interrupted file. Model storage survives cache eviction and is
 excluded from OS backup. A new app generation verifies cached bytes before use. Deletion is blocked
 while recognition holds a model lease; disposal cancels downloads and joins active native work.
-Cancellation also releases a pending country lookup wait without cancelling the shared lookup.
+Cancellation also releases a pending region lookup wait without cancelling the shared lookup.
 
 [`modules/voice-input`](../../modules/voice-input/README.md) records 16 kHz mono PCM16 WAV, with a
 native 30-second limit. Stop or the limit transitions the composer to transcription. SenseVoice
@@ -234,8 +270,7 @@ boundary. A new native client is required; older clients report transcription as
 ## Native Configuration And Acceptance
 
 `expo-speech-recognition` adds the speech recognition purpose string, `RECORD_AUDIO`, and package
-visibility for recognition services. `expo-audio` remains for audio-session control, with background
-recording and playback disabled. Camera and image-picker share the microphone purpose string,
+visibility for recognition services. `expo-audio` remains for audio-session control, with its own background-service plugin disabled. The Android voice module declares its dedicated playback service. Camera and image-picker share the microphone purpose string,
   because Expo composes these plugins into one native configuration. These native modules require
 iOS and Android development clients that contain them; a JavaScript update cannot add the modules.
 

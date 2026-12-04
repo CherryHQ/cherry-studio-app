@@ -1,12 +1,14 @@
 # File Viewer
 
 `/files/[fileEntryId]` is the shared page for managed images, Markdown, text, HTML, PDF, and Office
-Open XML documents, and RTF. `FileViewerPane` renders the same viewer in the file pane beside chat;
-only the route sets native screen options, and Office references go to the chat beside the pane.
-Image, document and text previews opened from a chat, or from the file library opened beside one,
+Open XML documents, and RTF. `FileViewerPane` renders the same viewer inside
+[Files Master-Detail](../../appShell/pane/README.md); only the route sets native screen options,
+and Office references use the active chat.
+Image, document and text previews opened with a source chat
 offer Add to current chat: `useAddFileToChat` hands the whole file to that chat's composer once,
 keeping its draft text, and returns to it. The action appears in a footer, which owns the bottom
-safe area in place of the content. The route and pane pass the same `sourceChat` to each viewer.
+safe area in place of the content. The route passes its `sourceChat` identity; the pane resolves
+the current chat from route parameters or the chat source and passes it to the viewer.
 The footer appears only while `returnsToSourceChat` is true and disables its text-only button
 while the source chat is resolving. Without it, the preview content owns the bottom safe area.
 A preview without a chat, or whose chat's Agent cannot take the file, does not offer it.
@@ -21,10 +23,13 @@ chat attachment, image editing, sharing conversion and Office reference actions 
 Closing the last viewer releases its cache bytes. Unavailable/expired requests show the ordinary
 unavailable state instead of resolving an entry or accepting a URI from navigation.
 
-Managed file types use the header's Share action to open the common bottom sharing panel. Complete
-HTML offers Original, Image and PPT inside that same panel; the viewer has no parallel conversion
-actions or conversion progress layer. Capture scripts and temporary conversion lifetimes belong
-to `features/sharing`, using the shared HtmlCapture executor and Backend.documentExport.
+Managed file types use the header's Share action to open the common bottom sharing panel. For
+conversation-only managed entries (`isConversationOnly`), `FileViewerHeader`'s More menu also offers
+Save to file library (`POST /files/entries/:id/save-to-library`) to promote the entry into the file
+library. Complete HTML offers Original, Image and PPT inside that same panel; the viewer has no
+parallel conversion actions or conversion progress layer. Capture scripts and temporary conversion
+lifetimes belong to `features/sharing`, using the shared HtmlCapture executor and
+Backend.documentExport.
 
 - `FileImageViewer` reuses `ArtifactImageViewer`, including zoom and preview failure recovery. Its
   flat More menu offers saving to Photos, sharing and system opening. Edit joins the same menu

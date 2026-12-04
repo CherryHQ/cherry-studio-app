@@ -250,7 +250,7 @@ export function createAgentManagementTools(
     ),
     tool(
       'agent_update',
-      'Edit a saved Cherry Agent after agent_get. SOUL persona and USER profile can be replaced or cleared with their exact document versions; preserve unrelated valid content. Never invent model or Skill IDs. Only change mode, approval or Skill bindings when the user requests it. Configuration changes apply to subsequent turns; current-Agent memory refreshes after saving. Cannot delete Agents. Use the dedicated agent_set_avatar and agent_set_mcp_binding tools for avatar or MCP binding changes when offered.',
+      'Edit a saved Cherry Agent after agent_get. SOUL persona and USER profile can be replaced or cleared with their exact document versions; preserve unrelated valid content. Never invent model or Skill IDs. Only change mode, approval or Skill bindings when the user requests it. Configuration changes apply to subsequent turns, except model changes on conversations that selected their own model; current-Agent memory refreshes after saving. Cannot delete Agents. Use the dedicated agent_set_avatar and agent_set_mcp_binding tools for avatar or MCP binding changes when offered.',
       updateSchema,
       'ask',
       async ({ agent_id, expected_updated_at, changes }, signal) => {

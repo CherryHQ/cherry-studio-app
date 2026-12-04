@@ -5,21 +5,28 @@ import { useCloud } from '@/frontend/hooks/useCloud';
 import {
   CLOUD_PROVIDER_ID,
   cloudModelUnavailable,
+  isCloudModelListed,
   type CloudModelUse,
 } from '@/shared/contracts/cloud';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import {
   buildModelPickerGroups,
   getModelPickerModelItem,
+  type ModelPickerGroup,
   type ModelPickerModelItem,
 } from '../utils/modelPickerData';
 import type { ModelTypeFilter } from '../utils/modelTypeFilter';
+
+const EMPTY_GROUPS: ModelPickerGroup[] = [];
+const EMPTY_ITEMS: ModelPickerModelItem[] = [];
 
 type UseModelPickerDataOptions = {
   modelType: ModelTypeFilter;
   providerId?: string;
   searchText?: string;
   cloudUse?: CloudModelUse;
+  enabled?: boolean;
 };
 
 export function useModelPickerData({
@@ -27,16 +34,29 @@ export function useModelPickerData({
   providerId,
   searchText = '',
   cloudUse = 'agent',
+  enabled = true,
 }: UseModelPickerDataOptions) {
   const { state: cloud } = useCloud();
-  const { isLoading: isModelsLoading, models } = useModels({
-    enabled: true,
-    isSystemSupported: true,
-    providerId,
-  });
-  const { isLoading: isProvidersLoading, providers: enabledProviders } = useProviders({
-    enabled: true,
-  });
+  const {
+    isLoading: isModelsLoading,
+    models,
+    modelsQuery,
+    refetch: refetchModels,
+  } = useModels(
+    {
+      enabled: true,
+      isSystemSupported: true,
+      providerId,
+    },
+    { enabled },
+  );
+  const {
+    isLoading: isProvidersLoading,
+    providers: enabledProviders,
+    providersQuery,
+    refetch: refetchProviders,
+  } = useProviders({ enabled: true }, { enabled });
+  const error = modelsQuery.error ?? providersQuery.error;
   const providers = useMemo(
     () =>
       providerId
@@ -44,31 +64,72 @@ export function useModelPickerData({
         : enabledProviders,
     [enabledProviders, providerId],
   );
+  const isCloudIncluded =
+    enabled &&
+    !isEnterpriseProfile() &&
+    (!providerId || providerId === CLOUD_PROVIDER_ID) &&
+    providers.some((provider) => provider.id === CLOUD_PROVIDER_ID);
+  const cloudSettledError = cloud.guestCatalog === 'error' || cloud.phase === 'error';
+  const hasListedCloudModels = cloud.models.some((model) => isCloudModelListed(cloud, model.id));
+  const hasProjectedCloudModels = models.some((model) => model.providerId === CLOUD_PROVIDER_ID);
+  // Cloud publishes its catalog before the invalidated /models query refetches.
+  const isCloudCatalogPending =
+    isCloudIncluded &&
+    !cloudSettledError &&
+    (cloud.phase === 'loading' ||
+      (cloud.phase === 'signed_out' && cloud.guestCatalog !== 'ready') ||
+      (hasListedCloudModels && !hasProjectedCloudModels));
+  const hasLoadedCatalog =
+    enabled &&
+    !error &&
+    modelsQuery.data !== undefined &&
+    providersQuery.data !== undefined &&
+    !isCloudCatalogPending;
+  const isLoading =
+    enabled && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
+  const selectableModels = useMemo(() => {
+    if (!enabled || !hasProjectedCloudModels) return models;
+    return models.filter(
+      (model) =>
+        model.providerId !== CLOUD_PROVIDER_ID ||
+        !cloudModelUnavailable(cloud, model.modelId, cloudUse),
+    );
+  }, [cloud, cloudUse, enabled, hasProjectedCloudModels, models]);
   const groups = useMemo(
     () =>
-      buildModelPickerGroups({ modelType, models, providers, searchText })
-        .map((group) => {
-          if (group.provider.id !== CLOUD_PROVIDER_ID) return group;
-          return {
-            ...group,
-            items: group.items
-              .filter((item) => cloud.models.some((model) => model.id === item.model.modelId))
-              .map((item) => ({
+      enabled
+        ? buildModelPickerGroups({
+            modelType,
+            models: selectableModels,
+            providers,
+            searchText,
+          }).map((group) => {
+            if (group.provider.id !== CLOUD_PROVIDER_ID) return group;
+            return {
+              ...group,
+              items: group.items.map((item) => ({
                 ...item,
-                cloudUnavailable: cloudModelUnavailable(cloud, item.model.modelId, cloudUse),
+                isCloudFree: cloud.models.find((model) => model.id === item.model.modelId)?.is_free,
               })),
-          };
-        })
-        .filter((group) => group.items.length > 0),
-    [modelType, models, providers, searchText, cloud, cloudUse],
+            };
+          })
+        : EMPTY_GROUPS,
+    [enabled, modelType, selectableModels, providers, searchText, cloud.models],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
-    () => groups.flatMap((group) => group.items),
-    [groups],
+    () => (enabled ? groups.flatMap((group) => group.items) : EMPTY_ITEMS),
+    [enabled, groups],
   );
   const getModelItem = useCallback(
-    (modelId: string | null) => getModelPickerModelItem(modelId, { modelType, models, providers }),
-    [modelType, models, providers],
+    (modelId: string | null) =>
+      enabled
+        ? getModelPickerModelItem(modelId, { modelType, models: selectableModels, providers })
+        : undefined,
+    [enabled, modelType, selectableModels, providers],
+  );
+  const refresh = useCallback(
+    () => Promise.all([refetchModels(), refetchProviders()]),
+    [refetchModels, refetchProviders],
   );
 
   // Memoized so consumers can key their own memos/effects on the returned object.
@@ -79,13 +140,28 @@ export function useModelPickerData({
   // defeated this memo.
   return useMemo(
     () => ({
+      cloudState: cloud,
+      error,
       groups,
-      isLoading: isModelsLoading || isProvidersLoading,
+      hasLoadedCatalog,
+      isLoading,
       modelItems,
       models,
       providers,
       getModelItem,
+      refresh,
     }),
-    [getModelItem, groups, isModelsLoading, isProvidersLoading, modelItems, models, providers],
+    [
+      cloud,
+      error,
+      getModelItem,
+      groups,
+      hasLoadedCatalog,
+      isLoading,
+      modelItems,
+      models,
+      providers,
+      refresh,
+    ],
   );
 }

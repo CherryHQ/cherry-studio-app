@@ -1,12 +1,20 @@
 import { createRef, useLayoutEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
+import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { pressMotion, spring } from '../../../motion';
 import { Composer } from '../components/composer';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+
+let mockReducedMotion = false;
+
+jest.mock('../../button/use-button-reduced-motion', () => ({
+  useButtonReducedMotion: () => mockReducedMotion,
+}));
 
 jest.mock('heroui-native/utils', () => {
   const { twMerge } = require('tailwind-merge');
@@ -61,6 +69,7 @@ jest.mock('expo-glass-effect', () => {
 });
 
 jest.mock('react-native-reanimated', () => {
+  const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 
   return {
@@ -69,18 +78,26 @@ jest.mock('react-native-reanimated', () => {
     // `bezier` and the interpolation helpers are `Composer.Menu`'s, which the
     // root pulls in even when nothing renders a menu.
     Easing: { bezier: () => 'bezier', ease: 'ease', inOut: (easing: unknown) => easing },
-    ReduceMotion: { System: 'system' },
+    Extrapolation: { CLAMP: 'clamp' },
+    ReduceMotion: { Never: 'never', System: 'system' },
     interpolate: (value: number, _input: number[], output: number[]) =>
       output[0]! + (output[1]! - output[0]!) * value,
     runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
+    useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
-    useReducedMotion: () => false,
-    useSharedValue: (initial: number) => ({
-      set(next: number) {
-        this.value = next;
-      },
-      value: initial,
-    }),
+    useDerivedValue: (read: () => unknown) => ({ get: read }),
+    useReducedMotion: () => mockReducedMotion,
+    useSharedValue: (initial: number) =>
+      React.useRef({
+        get() {
+          return this.value;
+        },
+        set(next: number) {
+          this.value = next;
+        },
+        value: initial,
+      }).current,
+    withSpring: jest.fn((value: number) => value),
     withTiming: jest.fn((value: number) => value),
   };
 });
@@ -91,6 +108,7 @@ describe('Composer', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockReducedMotion = false;
     jest.clearAllMocks();
   });
 
@@ -165,6 +183,90 @@ describe('Composer', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    'swaps send and stop in place with reduced motion set to %s',
+    (reducedMotion) => {
+      mockReducedMotion = reducedMotion;
+      const onSend = jest.fn();
+      const onStop = jest.fn();
+      const props = { onChangeText: jest.fn(), onSend, onStop, testID: 'composer', value: 'Hello' };
+      const tree = render(props);
+      const icons = () =>
+        tree.root
+          .findAll(
+            (node) =>
+              node.type === View &&
+              node.props.className?.startsWith('absolute inset-0') &&
+              node.props.style?.opacity !== undefined,
+          )
+          .map((node) => node.props.style);
+
+      expect(icons()).toEqual([
+        { opacity: 1, transform: [{ scale: 1 }] },
+        { opacity: 0, transform: [{ scale: 0.85 }] },
+      ]);
+      expect(withSpring).not.toHaveBeenCalled();
+
+      act(() => tree.update(<Composer {...props} streaming />));
+      const stopButton = pressSend(tree);
+      expect(stopButton.props.accessibilityLabel).toBe('Stop generating');
+      expect(stopButton.props.style).toEqual({ marginLeft: 'auto' });
+      expect(onStop).toHaveBeenCalledTimes(1);
+      expect(onSend).not.toHaveBeenCalled();
+
+      if (!reducedMotion) {
+        expect(withSpring).toHaveBeenLastCalledWith(1, spring.morph);
+      }
+      act(() => tree.update(<Composer {...props} streaming />));
+      expect(icons()).toEqual([
+        { opacity: 0, transform: [{ scale: 0.85 }] },
+        { opacity: 1, transform: [{ scale: 1 }] },
+      ]);
+
+      act(() => tree.update(<Composer {...props} />));
+      expect(pressSend(tree).props.accessibilityLabel).toBe('Send message');
+      expect(onSend).toHaveBeenCalledTimes(1);
+      if (reducedMotion) {
+        expect(withSpring).not.toHaveBeenCalled();
+      } else {
+        expect(withSpring).toHaveBeenLastCalledWith(0, spring.morph);
+      }
+    },
+  );
+
+  it.each([
+    ['Action', false, false, pressMotion.scale],
+    ['Pill', false, false, pressMotion.subtleScale],
+    ['Action', true, false, undefined],
+    ['Pill', false, true, undefined],
+  ] as const)(
+    'gates %s press motion (disabled %s, reduced %s)',
+    (part, disabled, reduced, scale) => {
+      mockReducedMotion = reduced;
+      const Control = Composer[part];
+      const tree = render({
+        children: (
+          <Control accessibilityLabel="Tool" disabled={disabled} onPress={jest.fn()} testID="tool">
+            <Text>Tool</Text>
+          </Control>
+        ),
+      });
+      const button = tree.root
+        .findAllByProps({ testID: 'tool' })
+        .find((node) => typeof node.props.onPressIn === 'function')!;
+      act(() => {
+        button.props.onPressIn();
+        button.props.onPressOut();
+      });
+      expect(withTiming).toHaveBeenCalledTimes(scale === undefined ? 0 : 1);
+      expect(withSpring).toHaveBeenCalledTimes(scale === undefined ? 0 : 1);
+      if (scale !== undefined) {
+        expect(withTiming).toHaveBeenCalledWith(scale, expect.any(Object));
+        expect(withSpring).toHaveBeenCalledWith(1, expect.any(Object));
+      }
+    },
+  );
 
   it('falls back to sending when streaming without a stop handler', () => {
     const onSend = jest.fn();
@@ -259,6 +361,42 @@ describe('Composer', () => {
     const input = tree.root.findByType(TextInput);
 
     expect(input.props.style).toEqual(expect.objectContaining({ color: '#111827', fontSize: 16 }));
+  });
+
+  it.each([
+    { value: '', defaultValue: undefined },
+    { value: 'Hello', defaultValue: 'Hello' },
+  ])('sets the native initial value for draft "$value"', ({ value, defaultValue }) => {
+    const tree = render({ value, children: <Composer.Input placeholder="Write a message" /> });
+
+    expect(tree.root.findByType(EnrichedMarkdownTextInput).props.defaultValue).toBe(defaultValue);
+  });
+
+  it.each([
+    { value: '', restingCap: 32 },
+    { value: 'An automatically wrapping draft. '.repeat(12), restingCap: 132 },
+    { value: '第一行\n第二行', restingCap: 132 },
+  ])('uses a resting height cap of $restingCap for the current draft', ({ value, restingCap }) => {
+    const editor = (active: boolean) => (
+      <Composer.Editor
+        active={active}
+        expandLabel="Expand"
+        field={<Composer.Input placeholder="Write a message" />}
+      />
+    );
+    const tree = render({ value, children: editor(false) });
+    const nativeStyle = () => StyleSheet.flatten(tree.root.findByType(TextInput).props.style);
+
+    expect(nativeStyle()).toMatchObject({ maxHeight: restingCap, paddingVertical: 0 });
+
+    act(() => {
+      tree.update(
+        <Composer onChangeText={jest.fn()} onSend={jest.fn()} value={value}>
+          {editor(true)}
+        </Composer>,
+      );
+    });
+    expect(nativeStyle()).toMatchObject({ maxHeight: 132, paddingVertical: 4 });
   });
 
   function renderReturnInput(submitOnReturn: boolean, insertNewlineLabel = 'Insert newline') {

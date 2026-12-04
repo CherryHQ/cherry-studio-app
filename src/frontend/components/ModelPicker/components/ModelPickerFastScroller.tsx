@@ -1,5 +1,14 @@
+import { duration } from '@cherrystudio/ui/motion';
 import * as Haptics from 'expo-haptics';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type AccessibilityActionEvent,
@@ -11,12 +20,14 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  FadeOut,
   ReduceMotion,
-  runOnJS,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 
@@ -30,9 +41,15 @@ import { ModelPickerProviderPreview } from './ModelPickerProviderPreview';
 const RAIL_INSET = 8;
 const NAVIGATION_ITEM_HEIGHT = 48;
 const MAXIMUM_PROVIDER_ICON_SIZE = 20;
+const LONG_PRESS_DURATION_MS = 500;
+// The preview's 144-point minimum content height plus its border.
+const ESTIMATED_PREVIEW_HEIGHT = 146;
 const accessibilityActions = [{ name: 'increment' }, { name: 'decrement' }] as const;
-// Press feedback appears immediately; only release fades, with a reduced-motion fallback.
-const providerPreviewExit = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+// A single shared opacity reverses cleanly when a tap or drag interrupts fade-in.
+const previewTiming = {
+  duration: duration.instant,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export const MODEL_PICKER_FAST_SCROLLER_WIDTH = 48;
 
@@ -40,6 +57,7 @@ type ModelPickerFastScrollerProps = {
   activeIndex: number;
   anchors: readonly ModelPickerFastScrollAnchor[];
   blurTarget: RefObject<ViewInstance | null>;
+  bottomInset?: number;
   onNavigate: (index: number) => void;
 };
 
@@ -48,6 +66,7 @@ export function ModelPickerFastScroller({
   activeIndex,
   anchors,
   blurTarget,
+  bottomInset = 0,
   onNavigate,
 }: ModelPickerFastScrollerProps) {
   const { t } = useTranslation();
@@ -55,15 +74,51 @@ export function ModelPickerFastScroller({
   const scrollOffset = useSharedValue(0);
   const isDragging = useSharedValue(false);
   const isMomentum = useSharedValue(false);
-  const canNavigate = useSharedValue(false);
-  const gestureAnchorIndex = useSharedValue(-1);
+  const tapAnchorIndex = useSharedValue(-1);
+  const previewAnchorIndex = useSharedValue(-1);
   const [measuredRailHeight, setMeasuredRailHeight] = useState(0);
   const [pressPreview, setPressPreview] = useState<{ index: number; centerY: number } | null>(null);
-  const [previewHeight, setPreviewHeight] = useState(0);
+  const [retainedPreview, setRetainedPreview] = useState<{ index: number; centerY: number } | null>(
+    null,
+  );
+  const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
+  const reducedMotion = useReducedMotion();
+  if (pressPreview && retainedPreview !== pressPreview) {
+    setRetainedPreview(pressPreview);
+  } else if (!pressPreview && retainedPreview && reducedMotion) {
+    setRetainedPreview(null);
+  }
+  const previewOpacity = useSharedValue(0);
   const contentHeight = anchors.length * NAVIGATION_ITEM_HEIGHT + RAIL_INSET * 2;
   const highlightedIndex = pressPreview?.index ?? activeIndex;
   const activeAnchor = anchors[highlightedIndex] ?? anchors[0];
-  const pressedAnchor = pressPreview === null ? undefined : anchors[pressPreview.index];
+  const displayedPreview = pressPreview ?? retainedPreview;
+  const displayedAnchor = displayedPreview === null ? undefined : anchors[displayedPreview.index];
+  const hasVisiblePreview = Boolean(pressPreview && anchors[pressPreview.index]);
+  const hasRetainedPreview = Boolean(retainedPreview);
+
+  useLayoutEffect(() => {
+    let current = true;
+    const finishHide = () => {
+      if (current) setRetainedPreview(null);
+    };
+    if (hasVisiblePreview) {
+      previewOpacity.set(reducedMotion ? 1 : withTiming(1, previewTiming));
+    } else if (hasRetainedPreview && !reducedMotion) {
+      previewOpacity.set(
+        withTiming(0, previewTiming, (finished) => {
+          if (finished) scheduleOnRN(finishHide);
+        }),
+      );
+    } else {
+      previewOpacity.set(0);
+    }
+    return () => {
+      current = false;
+    };
+  }, [hasRetainedPreview, hasVisiblePreview, previewOpacity, reducedMotion]);
+
+  const previewStyle = useAnimatedStyle(() => ({ opacity: previewOpacity.get() }));
 
   const navigate = useCallback(
     (index: number) => {
@@ -74,65 +129,110 @@ export function ModelPickerFastScroller({
     },
     [anchors, onNavigate],
   );
-  const showPreview = useCallback((index: number, centerY: number) => {
-    setPressPreview({ index, centerY });
-  }, []);
-  const clearPreview = useCallback(() => setPressPreview(null), []);
-  const scrollGesture = useMemo(() => Gesture.Native().disallowInterruption(true), []);
+  const clearPreview = useCallback(() => {
+    'worklet';
+    if (previewAnchorIndex.get() >= 0) {
+      previewAnchorIndex.set(-1);
+      scheduleOnRN(setPressPreview, null);
+    }
+  }, [previewAnchorIndex]);
+  const scrollGesture = useMemo(
+    () =>
+      Gesture.Native()
+        .disallowInterruption(true)
+        .onFinalize((_event, success) => {
+          'worklet';
+          // Android may cancel the gesture without emitting a scroll-end-drag event.
+          if (!success) {
+            isDragging.set(false);
+          }
+        }),
+    [isDragging],
+  );
   const gesture = useMemo(() => {
-    // Retain the native press that excludes the sheet pan, while allowing the
-    // nested native scroller to handle movement. Only a completed tap navigates.
+    const updatePreviewAt = (y: number) => {
+      'worklet';
+      const offset = scrollOffset.get();
+      const index = modelPickerFastScrollIndexAtPosition(
+        y + offset,
+        contentHeight,
+        anchors.length,
+        RAIL_INSET,
+      );
+      if (index >= 0 && index !== previewAnchorIndex.get()) {
+        previewAnchorIndex.set(index);
+        scheduleOnRN(setPressPreview, {
+          index,
+          centerY: RAIL_INSET + (index + 0.5) * NAVIGATION_ITEM_HEIGHT - offset,
+        });
+      }
+      return index;
+    };
+
+    // Keep the press scoped to the rail when the sheet can also be dragged.
+    // Its lifetime also covers a held preview after the tap recognizer fails.
     const hold = Gesture.LongPress()
       .minDuration(0)
       .maxDistance(Number.MAX_SAFE_INTEGER)
       .shouldCancelWhenOutside(false)
       .cancelsTouchesInView(false)
-      .simultaneousWithExternalGesture(scrollGesture);
+      .simultaneousWithExternalGesture(scrollGesture)
+      .onFinalize(() => {
+        'worklet';
+        clearPreview();
+      });
 
     const tap = Gesture.Tap()
       .maxDuration(Number.MAX_SAFE_INTEGER)
       .simultaneousWithExternalGesture(scrollGesture)
       .onBegin((event) => {
         'worklet';
-        const offset = scrollOffset.get();
-        const index = modelPickerFastScrollIndexAtPosition(
-          event.y + offset,
-          contentHeight,
-          anchors.length,
-          RAIL_INSET,
-        );
-        gestureAnchorIndex.set(index);
-        canNavigate.set(!isMomentum.get());
-        if (index >= 0 && canNavigate.get()) {
-          runOnJS(showPreview)(index, RAIL_INSET + (index + 0.5) * NAVIGATION_ITEM_HEIGHT - offset);
-        }
+        tapAnchorIndex.set(isDragging.get() || isMomentum.get() ? -1 : updatePreviewAt(event.y));
       })
       .onEnd((_event, success) => {
         'worklet';
-        const index = gestureAnchorIndex.get();
-        if (success && canNavigate.get() && index >= 0) {
-          runOnJS(navigate)(index);
+        const index = tapAnchorIndex.get();
+        if (success && index >= 0) {
+          scheduleOnRN(navigate, index);
         }
-      })
-      .onFinalize(() => {
-        'worklet';
-        gestureAnchorIndex.set(-1);
-        canNavigate.set(false);
-        runOnJS(clearPreview)();
       });
 
-    return Gesture.Simultaneous(hold, tap);
+    // Movement before the hold scrolls the rail. Once held, movement previews
+    // the provider under the finger while the rail stays still.
+    const previewDrag = Gesture.Pan()
+      .activateAfterLongPress(LONG_PRESS_DURATION_MS)
+      .maxPointers(1)
+      .blocksExternalGesture(scrollGesture)
+      .onTouchesDown((_event, manager) => {
+        'worklet';
+        if (isDragging.get() || isMomentum.get()) {
+          manager.fail();
+        }
+      })
+      .onStart(() => {
+        'worklet';
+        tapAnchorIndex.set(-1);
+      })
+      .onUpdate(({ y }) => {
+        'worklet';
+        if (previewAnchorIndex.get() >= 0 && y >= 0 && y < measuredRailHeight) {
+          updatePreviewAt(y);
+        }
+      });
+
+    return Gesture.Simultaneous(hold, tap, previewDrag);
   }, [
     anchors.length,
-    canNavigate,
     clearPreview,
     contentHeight,
-    gestureAnchorIndex,
+    isDragging,
     isMomentum,
+    measuredRailHeight,
     navigate,
+    previewAnchorIndex,
     scrollGesture,
     scrollOffset,
-    showPreview,
+    tapAnchorIndex,
   ]);
   const handleScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -140,8 +240,8 @@ export function ModelPickerFastScroller({
     },
     onBeginDrag: () => {
       isDragging.set(true);
-      canNavigate.set(false);
-      runOnJS(clearPreview)();
+      tapAnchorIndex.set(-1);
+      clearPreview();
     },
     onEndDrag: () => {
       isDragging.set(false);
@@ -162,7 +262,7 @@ export function ModelPickerFastScroller({
   useEffect(() => {
     if (
       measuredRailHeight <= 0 ||
-      gestureAnchorIndex.get() >= 0 ||
+      previewAnchorIndex.get() >= 0 ||
       isDragging.get() ||
       isMomentum.get()
     ) {
@@ -185,10 +285,10 @@ export function ModelPickerFastScroller({
   }, [
     activeIndex,
     contentHeight,
-    gestureAnchorIndex,
     isDragging,
     isMomentum,
     measuredRailHeight,
+    previewAnchorIndex,
     scrollOffset,
   ]);
   const handleAccessibilityAction = useCallback(
@@ -209,7 +309,10 @@ export function ModelPickerFastScroller({
 
   const previewTop = Math.max(
     0,
-    Math.min(measuredRailHeight - previewHeight, (pressPreview?.centerY ?? 0) - previewHeight / 2),
+    Math.min(
+      measuredRailHeight - previewHeight,
+      (displayedPreview?.centerY ?? 0) - previewHeight / 2,
+    ),
   );
   const accessibilityValueText = activeAnchor
     ? `${activeAnchor.label}, ${t('modelPicker.providerMarker')}`
@@ -219,7 +322,7 @@ export function ModelPickerFastScroller({
     <View
       className="absolute bottom-0 right-0 top-0 justify-center"
       pointerEvents="box-none"
-      style={{ width: MODEL_PICKER_FAST_SCROLLER_WIDTH }}
+      style={{ paddingBottom: bottomInset, width: MODEL_PICKER_FAST_SCROLLER_WIDTH }}
     >
       <View
         accessibilityActions={accessibilityActions}
@@ -278,18 +381,17 @@ export function ModelPickerFastScroller({
             </GestureDetector>
           </View>
         </GestureDetector>
-        {pressedAnchor ? (
+        {displayedAnchor ? (
           <Animated.View
             accessibilityElementsHidden
             className="absolute right-16"
-            exiting={providerPreviewExit}
             importantForAccessibility="no-hide-descendants"
             onLayout={handlePreviewLayout}
             pointerEvents="none"
-            style={{ top: previewTop }}
+            style={[{ top: previewTop }, previewStyle]}
             testID="model-picker-provider-preview"
           >
-            <ModelPickerProviderPreview anchor={pressedAnchor} blurTarget={blurTarget} />
+            <ModelPickerProviderPreview anchor={displayedAnchor} blurTarget={blurTarget} />
           </Animated.View>
         ) : null}
       </View>
@@ -314,6 +416,7 @@ function ModelPickerFastScrollAnchorIcon({
     >
       <View className="size-5 overflow-hidden rounded-sm">
         <ProviderAvatar
+          builtinOnly={anchor.provider.builtinOnly}
           presetProviderId={anchor.provider.presetProviderId}
           providerId={anchor.provider.id}
           providerName={anchor.provider.name}

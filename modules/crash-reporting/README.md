@@ -8,10 +8,11 @@ implement its own crash recorder or upload protocol.
 ## Native ownership
 
 - `app.plugin.js` embeds public production/DSN configuration and the shared startup policy. The
-  iOS app-delegate subscriber and Android application lifecycle listener configure Sentry before
-  React starts, including the settings lookup and cache cleanup. This adds synchronous native
-  startup work; assess its cost during authorized device acceptance. Debug, preview and Storybook
-  builds cannot start reporting through these hooks.
+  iOS app-delegate subscriber and Android application lifecycle listener configure Sentry
+  synchronously on the main thread before React starts. Android reuses the launch metadata lookup
+  and removes Sentry's auto-init and performance providers because the app owns initialization
+  and disables app-start tracing. Debug, preview and Storybook builds cannot start reporting
+  through these hooks.
 - JS reads the native status synchronously, then reconciles it through async `configure`; older
   clients retain that async path. Missing settings default to enabled. Policy version `20260915`
   is unchanged, so existing enabled/disabled choices survive the update. Android's manifest may
@@ -32,9 +33,10 @@ implement its own crash recorder or upload protocol.
   production builds, starts the SDK at once. `setConsent(false)` closes the capture and transport
   gates, stops the SDK, persists a `disabled` marker, and removes the report cache. Both may repeat
   within one process; the gates are plain flags read by every SDK callback.
-- iOS stores the grant in an Application Support directory excluded from backups. Android uses an
-  `AtomicFile` under `noBackupFilesDir`. Neither depends on app SQLite, preference hydration, or
-  exported app data.
+- iOS reads existing grants without preparing the Application Support directory. Writing consent
+  creates the directory as needed and excludes it from backups before the atomic write. Android
+  uses an `AtomicFile` under `noBackupFilesDir`. Both stores are independent of app SQLite,
+  preference hydration, and exported app data.
 - The SDK cache lives in one app-owned directory. Startup without a current grant deletes it along
   with pre-consent legacy Sentry caches, so nothing written while revoked can be replayed later.
 - Android persists when the grant began and rejects older events. This prevents Android's system

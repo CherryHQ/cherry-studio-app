@@ -6,6 +6,7 @@ import { ToolPartRenderer } from '../ToolPartRenderer';
 import type { ToolMessagePart } from '../toolPartState';
 
 jest.mock('../AgentManagementToolPart', () => mockCreateToolPart('AgentManagementToolPart'));
+jest.mock('../DesktopTaskPipPart', () => mockCreateToolPart('DesktopTaskPipPart'));
 jest.mock('../GenericToolPart', () => mockCreateToolPart('GenericToolPart'));
 jest.mock('../FileToolContent', () => mockCreateToolPart('FileToolContent'));
 jest.mock('../EditFileToolPart', () => ({
@@ -66,6 +67,19 @@ describe('ToolPartRenderer', () => {
     });
 
     expect(renderer?.root.findByType(expectedType).props.part).toBe(part);
+  });
+
+  it('routes a built-in desktop dispatch to its task card', () => {
+    const part: ToolMessagePart = {
+      ...makeToolPart('desktop_dispatch_alias'),
+      toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+    };
+    let renderer: ReactTestRenderer | undefined;
+    act(() => {
+      renderer = create(<ToolPartRenderer part={part} />);
+    });
+
+    expect(renderer?.root.findByType('DesktopTaskPipPart').props.part).toBe(part);
   });
 
   it('holds a running image generation at the requested shape', () => {

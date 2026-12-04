@@ -58,6 +58,7 @@ export function MenuContent({
     preferredWidth: 208,
     width,
   });
+  const slideDirection = anchor.pageX + anchor.width / 2 < left + menuWidth / 2 ? -1 : 1;
 
   const containerStyle = useAnimatedStyle(() => {
     const animatedHeight = interpolate(progress.value, [0, 1], [32, visibleHeight]);
@@ -88,6 +89,7 @@ export function MenuContent({
             );
           }}
           progress={progress}
+          slideDirection={slideDirection}
         >
           {items.map((item, index) => (
             <Fragment key={item.id}>

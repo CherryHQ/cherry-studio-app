@@ -1,12 +1,8 @@
-import {
-  OpenAICompatibleChatLanguageModel,
-  OpenAICompatibleEmbeddingModel,
-} from '@ai-sdk/openai-compatible';
 import type { EmbeddingModelV3, ImageModelV3, LanguageModelV3, ProviderV3 } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 
 import { withoutTrailingApiVersion } from '../../../utils/provider';
+import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
 import { createTokenhubTransport } from './tokenhub-transport';
 
@@ -50,46 +46,24 @@ export function buildTokenhubTransport(
 }
 
 export function createTokenhubProvider(settings: TokenhubProviderSettings = {}): TokenhubProvider {
-  const { baseURL, fetch: customFetch } = settings;
+  const { baseURL } = settings;
   if (!baseURL) {
     throw new Error('TokenHub provider requires a non-empty `baseURL`.');
   }
 
-  const resolveApiKey = () =>
-    loadApiKey({
-      apiKey: settings.apiKey,
-      environmentVariableName: 'TOKENHUB_API_KEY',
-      description: 'TokenHub',
-    });
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${resolveApiKey()}`,
-    ...settings.headers,
+  const models = createCompatibleTextModels(settings, {
+    name: TOKENHUB_PROVIDER_NAME,
+    baseURL,
+    environmentVariableName: 'TOKENHUB_API_KEY',
+    description: 'TokenHub',
   });
-
-  const url = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(baseURL)}${path}`;
-
-  const createChatModel = (modelId: string) =>
-    new OpenAICompatibleChatLanguageModel(modelId, {
-      provider: `${TOKENHUB_PROVIDER_NAME}.chat`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
 
   const transport = buildTokenhubTransport(settings);
 
-  const provider = (modelId: string) => createChatModel(modelId);
+  const provider = (modelId: string) => models.chat(modelId);
   provider.specificationVersion = 'v3' as const;
-  provider.languageModel = createChatModel;
-  provider.embeddingModel = (modelId: string) =>
-    new OpenAICompatibleEmbeddingModel(modelId, {
-      provider: `${TOKENHUB_PROVIDER_NAME}.embedding`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.languageModel = models.chat;
+  provider.embeddingModel = models.embedding;
   provider.imageModel = (modelId: string) =>
     createImageGenerationModel(modelId, { provider: TOKENHUB_PROVIDER_NAME, transport });
 

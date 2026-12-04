@@ -39,32 +39,14 @@ export const keyboardBottomOffset = 16;
 // systems that apply synchronously, which is exactly what `Uniwind.setTheme` is.
 export const themeTransition = { kind: 'fade', durationMs: 800 } as const;
 
-// Tuning knobs for the GitHub-style AI usage calendars.
-// Sizes and spring feel replicate the reference contribution-graph animation
-// 1:1 — adjust here, not in the AI usage components. The heat scale is not
-// here: it was GitHub's own two ladders of five hex, one per theme, and it now
-// comes from `--usage-level-*`, which `AiUsageCalendar` names.
-export const aiUsageCalendar = {
-  cellSize: 14,
-  cellGap: 3,
-  cellRadius: 2,
-  summaryCellGap: 2,
-  summaryFallbackCellSize: 10,
-  dimmedOpacity: 0.35,
-  sweepStepMs: 45, // per-diagonal delay of the bottom-left → top-right entrance wave
-  enterSpring: { mass: 1.1, damping: 13, stiffness: 150, overshootClamping: false },
-} as const;
-
 export const appSidebar = {
-  maxWidth: 400,
-  sceneRevealWidth: 64, // chat strip left visible beside the open drawer (as in ChatGPT); tap to close
   // Finger travel before the open/close swipe commits. Chat content holds native
   // horizontal scroll surfaces (markdown tables, code blocks, math) that claim a
   // touch once it passes the platform scroll threshold: Android touch slop (8dp)
   // or the UIScrollView start distance (about 10pt). The drawer must commit later
   // than both so those surfaces win and cancel it; the library default of 5
   // beats them and steals their scroll.
-  swipeActivationDistance: 20,
+  swipeActivationDistance: 16,
   dockHeight: 44, // floating bottom dock's button height, shared by both buttons
   dockMinInset: 16, // minimum horizontal inset, expanded when the safe area requires it
   headerRowHeight: 40, // brand row's height below the status bar; the body scrolls under it

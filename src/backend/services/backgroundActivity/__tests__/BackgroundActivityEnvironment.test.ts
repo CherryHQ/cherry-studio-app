@@ -9,12 +9,19 @@ import { BackgroundActivityEnvironment } from '../BackgroundActivityEnvironment'
 
 const mockWrite = jest.fn();
 let mockWidgetsDirectory: string | null = 'file:///widgets';
+const mockFileStats = new Map<string, { exists?: boolean; size?: number }>();
 
 jest.mock('expo-file-system', () => ({
   File: class MockFile {
     readonly uri: string;
     constructor(directory: string, name: string) {
       this.uri = `${directory}/${name}`;
+    }
+    get exists() {
+      return mockFileStats.get(this.uri)?.exists;
+    }
+    get size() {
+      return mockFileStats.get(this.uri)?.size;
     }
     writeSync = mockWrite;
   },
@@ -36,6 +43,7 @@ describe('BackgroundActivityEnvironment', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockWidgetsDirectory = 'file:///widgets';
+    mockFileStats.clear();
     jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -106,6 +114,25 @@ describe('BackgroundActivityEnvironment', () => {
     const environment = new BackgroundActivityEnvironment();
 
     await expect(environment.prepareLogos()).resolves.toBeUndefined();
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('skips rewriting logo files when existing files match expected decoded byte sizes', async () => {
+    const darkBytes = Buffer.from(CHERRY_ACTIVITY_LOGO_DARK_BASE64, 'base64').byteLength;
+    const lightBytes = Buffer.from(CHERRY_ACTIVITY_LOGO_LIGHT_BASE64, 'base64').byteLength;
+    mockFileStats.set('file:///widgets/cherry-studio-logo-dark.png', {
+      exists: true,
+      size: darkBytes,
+    });
+    mockFileStats.set('file:///widgets/cherry-studio-logo-light.png', {
+      exists: true,
+      size: lightBytes,
+    });
+    const environment = new BackgroundActivityEnvironment();
+    await expect(environment.prepareLogos()).resolves.toEqual({
+      dark: 'file:///widgets/cherry-studio-logo-dark.png',
+      light: 'file:///widgets/cherry-studio-logo-light.png',
+    });
     expect(mockWrite).not.toHaveBeenCalled();
   });
 });

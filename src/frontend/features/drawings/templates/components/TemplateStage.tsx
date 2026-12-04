@@ -1,6 +1,6 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Button, Image } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -103,9 +103,12 @@ export function TemplateStage({
   const cardTop = tabsTop + 56;
   // Title, summary, and the action sit right under the card; the card takes the rest.
   const footerHeight = 180 + Math.max(insets.bottom, 16);
+  const isWideLandscape = screenWidth >= 800 && screenWidth > screenHeight;
+  const maxStageCardHeight = isWideLandscape ? 460 : screenHeight;
   const cardHeight = Math.min(
     screenWidth * 0.7 * cardAspect,
     screenHeight - cardTop - footerHeight,
+    maxStageCardHeight,
   );
   const cardWidth = cardHeight / cardAspect;
   const snap = cardWidth + cardGap;
@@ -117,14 +120,13 @@ export function TemplateStage({
   const presence = useSharedValue(reducedMotion ? 1 : 0);
   const drag = useSharedValue(0);
   const useProgress = useSharedValue(0);
-  const isOriginCurrent = useSharedValue(origin?.templateId === current?.id ? 1 : 0);
 
-  useEffect(() => {
-    isOriginCurrent.set(origin && current && origin.templateId === current.id ? 1 : 0);
-  }, [current, isOriginCurrent, origin]);
-  useEffect(() => {
-    if (!reducedMotion) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
-  }, [presence, reducedMotion]);
+  useAnimatedReaction(
+    () => reducedMotion,
+    (reduced) => {
+      if (!reduced) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
+    },
+  );
 
   const updateIndex = useCallback(
     (next: number) => setIndex(Math.max(0, Math.min(next, visibleTemplates.length - 1))),
@@ -192,20 +194,20 @@ export function TemplateStage({
       }
     });
 
-  const originGeometry = origin
-    ? {
-        scale: origin.width / cardWidth,
-        x: origin.x + origin.width / 2 - screenWidth / 2,
-        y: origin.y + origin.height / 2 - (cardTop + cardHeight / 2),
-      }
-    : undefined;
+  const fromOrigin =
+    origin && origin.templateId === current?.id
+      ? {
+          scale: origin.width / cardWidth,
+          x: origin.x + origin.width / 2 - screenWidth / 2,
+          y: origin.y + origin.height / 2 - (cardTop + cardHeight / 2),
+        }
+      : undefined;
   const useScale = useCardHeight / cardHeight;
   const useOffset = useCardTop + useCardHeight / 2 - (cardTop + cardHeight / 2);
   const groupStyle = useAnimatedStyle(() => {
     const p = presence.get();
     const u = useProgress.get();
     const d = drag.get();
-    const fromOrigin = originGeometry && isOriginCurrent.get() === 1 ? originGeometry : undefined;
     const startScale = fromOrigin ? fromOrigin.scale : 0.9;
     const dragScale = 1 - Math.min(d / screenHeight, 0.5) * 0.5;
     return {

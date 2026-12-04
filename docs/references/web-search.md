@@ -26,17 +26,30 @@ Native tools run inside the Pi Durable conversation loop for every provider endp
 adapter table below. Scripted-transport regression cases cover these adapters; the Qwen additions
 have not yet been run. Live-provider acceptance remains separate.
 
-`chat.web_search.model_tools_preferred` defaults to true on new installs. Seeding preserves the
-external-first behavior of existing installations and never overwrites a saved choice. The setting
-is global across keyword search and page reading; it does not enable a disabled Agent capability
-or force the model to search on every message.
+`chat.web_search.model_tools` is one shared setting for keyword search and page reading,
+editable on either built-in tool page:
+
+- `preferred` uses provider-native tools first, then available external services. This is the
+  default for new installs.
+- `fallback` uses available external services first, then provider-native tools.
+- `disabled` uses only available external services; an unavailable capability has no web tool.
+  Newly configured turns never attach provider-native web tools or fall back to them, including
+  when tool references are missing in minimal mode.
+
+Seeding migrates exact legacy `true` to `preferred` and `false` to `fallback`. Without a valid
+legacy boolean, an existing search-provider preference selects `fallback`; otherwise it selects
+`preferred`. An existing new setting always wins, even if malformed. Missing values read as
+`preferred`; malformed values (including stored null) read as `disabled` without rewriting storage.
+The legacy row stays stored but is no longer a recognized preference. The setting does not enable
+a denied capability or force the model to search on every message. Provider-inherent search, such
+as Perplexity Sonar's built-in search, is untouched.
 
 The Host freezes external configuration readiness and the preference in `TurnPlan.webTools` and
 passes them in the conversation configuration. Pi resolves the model, trusted Provider identity
 (including copied presets), endpoint, and authentication method, then selects one route per
-capability: the preferred available path, then the other path, then no tool. The route is stored
-with the configuration, so a queued input, a retried request, and a request recovered after a
-restart all use it; like the tool set, it cannot change while the conversation is busy. A capability
+capability according to the three-state policy above. The route is stored with the configuration,
+so a queued input, a retried request, and a request recovered after a restart all use it; like the tool set, it cannot change while the conversation is busy.
+Choosing `disabled` does not revoke the frozen routes of already-queued turns. A capability
 reaches the model through one route only: its external function is withheld when the native tool is
 selected. Each request intersects the stored route with the credentials it actually resolved.
 
@@ -52,7 +65,8 @@ Adapters, by the endpoint the model is actually requested on:
 | Azure OpenAI, Poe / Responses | `web_search_preview` | External service | URL annotations | No minimal reasoning; Poe for OpenAI models only |
 | Grok / Responses | `web_search` and `x_search` | External service | URL annotations | |
 | Anthropic / Messages | `web_search_20250305` | `web_fetch_20250910` | Result blocks and citations | Five uses per request |
-| DeepSeek / Anthropic Messages | `web_search_20250305` | External service | Result blocks and citations | Its Responses endpoint ignores the tool |
+| Other DeepSeek models / Anthropic Messages | `web_search_20250305` | External service | Result blocks and citations | Existing declaration for other model IDs |
+| DeepSeek Provider's `deepseek-flash` / Messages, Responses, Chat Completions | `deepseek_web_search` | `deepseek_read_url` | Result blocks or URL annotations | Cannot mix with client function tools; existing web routing and permissions apply; live acceptance pending |
 | Gemini / Generate Content | `googleSearch` | `urlContext` | Grounding metadata | Beside functions from Gemini 3 only |
 | Zhipu / Chat Completions | `web_search` tool entry | External service | Result list, no inline markers | |
 | Qwen AI Platform / Chat Completions | `enable_search` | External service | Result list when returned, no inline markers | |
@@ -65,7 +79,8 @@ Adapters, by the endpoint the model is actually requested on:
 | Kimi | External service | External service | | See below |
 | Every other endpoint | External service | External service | | |
 
-A model is eligible only when the trusted bundled catalog lists it for that provider. A sign-in
+A model is eligible when the trusted bundled catalog lists it for that provider, or through the
+Mobile-only `deepseek-flash` adapter for the DeepSeek Provider. A sign-in
 uses native tools only when it authenticates the provider's ordinary API (xAI, OpenRouter);
 subscription sign-ins keep the external services. Vertex AI, Bedrock, and Azure Chat Completions
 are not served by Pi on Mobile and have no adapter.
@@ -75,12 +90,30 @@ provider credential and return its encrypted output to the model verbatim, and t
 `$web_search` round trip is scheduled for removal. Neither fits the native route, so Kimi keeps the
 external service.
 
-DeepSeek support differs by endpoint. As checked on 2026-10-12, its
+DeepSeek's preserved legacy default differs by endpoint. As checked on 2026-10-12, its
 [Responses compatibility contract](https://api-docs.deepseek.com/guides/responses_api/)
 lists `web_search` as ignored, while its
 [Claude Code integration guide](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/)
 documents native web search through the Anthropic-compatible API. The published declaration names
 the Responses endpoint, which conflicts with that contract; Mobile declares the Anthropic endpoint.
+
+The 2026-11-13 suite adds different tool types on all three protocols. Mobile's DeepSeek Flash
+adapter handles those types locally without changing the published registry or web-search package.
+It captures original server-call state/signatures, converts citation indices, and clears late
+refusals. DeepSeek's [Web Tools contract](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)
+rejects combining these native tools or `safety_check` with other tools. Flash therefore declares
+`functionToolMixing: false`: when a standard Agent turn declares other client functions, routing
+selects configured external Search/Fetch, or no web route when those services are unavailable.
+Without other functions, the selector can replace external web functions with native tools under
+the same preference and permissions, including in tool-free minimal mode. This selection happens
+before sending; an HTTP failure never triggers a switch to another provider. Enhanced content
+checks follow the outgoing tool list as described in [DeepSeek Services](./deepseek-services.md#voice-and-conversation-protocols).
+
+External Search/Fetch uses the DeepSeek model Provider's current keys and address once
+that Provider is enabled with an API key. Until then, released search-only DeepSeek keys and
+address remain the fallback. The built-in tool page links directly to that Provider's
+configuration; it does not offer another key field or service binding. Other search providers retain their existing
+configuration. See [DeepSeek Services](./deepseek-services.md) for ownership and recovery.
 
 The published `@cherrystudio/provider-registry` package owns the `serverTools` declarations, the
 per-provider model eligibility, and the models that accept functions beside a native tool; Mobile
@@ -105,14 +138,18 @@ request. Pi's history does not model those parts, so they are stored with the me
 to their place in later payloads for the same model. See the official
 [tool combination contract](https://ai.google.dev/gemini-api/docs/generate-content/tool-combination).
 
-Anthropic responses retain their complete content blocks, including signed thinking, streamed
+Stored Anthropic responses retain their complete content blocks, including signed thinking, streamed
 tool inputs, encrypted search results and fetched documents. Later requests to the same provider
 and model restore the original assistant content before sending client tool results, so a server
 tool deferred behind a parallel function call can run. A deferred call that can no longer run,
 because web tools were withdrawn or the turn moved on without it, is omitted from the restored
-content. A response cut off inside a tool call is not restored; later requests carry its answer
-text and source facts. A `pause_turn` response is continued as-is with the same tools, at most
-five times per model invocation. Continued text keeps its streaming offsets, citations and
+content. On Messages requests to the official Anthropic endpoint or to Claude models through
+compatible relays, signed and redacted thinking from completed turns is omitted after this
+reconstruction because a changed prompt can invalidate its signature. Non-Claude models on other
+Messages-compatible endpoints retain their original thinking. The current tool loop keeps the
+original thinking and tool results. A response cut off inside a tool call is not restored; later
+requests carry its answer text and source facts. A `pause_turn` response is continued as-is with the
+same tools, at most five times per model invocation. Continued text keeps its streaming offsets, citations and
 accumulated usage; exceeding the limit ends with an error and preserves the partial answer. The
 five-use tool cap limits each provider request but does not prevent pauses. Each natively fetched
 page is limited to 4,000 tokens, the external reader's per-page allowance, because restored
@@ -232,12 +269,12 @@ one hosted service, not a general MCP client: it accepts MCP JSON and SSE respon
 both `Highlights` and `Text` search content, and treats protocol/tool errors as failures rather
 than empty successful searches.
 
-Jina's built-in addresses use the shared IP country. When detection is unavailable,
-the client retains its mainland-host preference without selecting a provider edition.
-CN uses the mainland mirror (`s.jinaai.cn`, `r.jinaai.cn`), and other countries use the global hosts.
+Jina's built-in addresses use the shared network region (`CN` or `GLOBAL`). When detection is
+unavailable, the client retains its mainland-host preference without selecting a provider edition.
+CN uses the mainland mirror (`s.jinaai.cn`, `r.jinaai.cn`), and `GLOBAL` uses the global hosts.
 When the chosen host cannot be connected to, the request is sent once to the other. A timeout or an
 answer from the service is not retried, and an address the user entered is used as is without
-triggering country detection.
+triggering region detection.
 
 SearXNG returns the instance's result snippets and sends the configured engine list only when one
 is stored; it does not read each result page. Several API keys rotate per provider across lookups,

@@ -1,5 +1,6 @@
 import { Button } from '@cherrystudio/ui/components';
-import { useEffect, useEffectEvent } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
@@ -11,18 +12,18 @@ import type { OnboardingProgress } from './useOnboardingProgress';
 export function AccountOnboardingStep({ progress }: { progress: OnboardingProgress }) {
   const { t } = useTranslation();
   const { account, state } = useAccount();
-  const form = useAccountSignInForm({ isBusy: progress.isSaving });
+  const form = useAccountSignInForm({ isBusy: progress.isSaving, returnTo: '/onboarding' });
   const { isPrivate, isBusy: busy } = form;
   const restored = state.isSignedIn || state.isEnterprise;
-  const continueRestored = useEffectEvent(() => {
-    void progress.advance('pending');
-  });
-  useEffect(() => {
-    if (restored && !progress.isSaving && !state.isBusy && !progress.saveFailed) continueRestored();
-  }, [restored, progress.isSaving, progress.saveFailed, state.isBusy]);
+  const { advance, saveFailed } = progress;
+  useFocusEffect(
+    useCallback(() => {
+      if (restored && !busy && !saveFailed) void advance('completed');
+    }, [advance, busy, restored, saveFailed]),
+  );
 
   const signIn = async () => {
-    if (await form.signIn()) await progress.advance('pending');
+    if (await form.signIn()) await progress.advance('completed');
   };
   return (
     <OnboardingPage
@@ -31,7 +32,7 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
         restored ? (
           <OnboardingButton
             loading={progress.isSaving}
-            onPress={() => void progress.advance('pending')}
+            onPress={() => void progress.advance('completed')}
           >
             {t('onboarding.continue')}
           </OnboardingButton>

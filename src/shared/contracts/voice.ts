@@ -1,7 +1,7 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
-export const VOICE_ENGINES = ['system', 'sensevoice'] as const;
+export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
@@ -14,8 +14,13 @@ export const VOICE_ENGINE_PREFERENCE = {
   transcription: 'feature.voice.transcription_engine',
 } as const satisfies Record<VoiceCapability, string>;
 
-/** `needs-setup` requires device configuration; `unsupported` cannot run on this device. */
-export type VoiceEngineStatus = 'ready' | 'needs-setup' | 'needs-model' | 'unsupported';
+/** `needs-setup` requires device configuration; `needs-service` needs cloud credentials. */
+export type VoiceEngineStatus =
+  | 'ready'
+  | 'needs-setup'
+  | 'needs-model'
+  | 'needs-service'
+  | 'unsupported';
 
 export type VoiceModelState = {
   status:
@@ -55,6 +60,8 @@ export type AudioTranscriptionProgress = { completedSeconds: number; totalSecond
 export type AudioTranscriptionOptions = VoiceRequestOptions & {
   /** Caller identity, such as the Agent tool call, for live progress presentation. */
   key?: string;
+  /** Reject execution if the engine advertised by the caller is no longer selected. */
+  expectedEngine?: VoiceEngineId;
   onProgress?: (progress: AudioTranscriptionProgress) => void;
 };
 export type AudioTranscriptionResult = { entry: FileEntry; durationSeconds: number };
@@ -75,10 +82,60 @@ export interface DictationSession {
   stop(): void;
 }
 
+export type SpeechPhase = 'preparing' | 'playing' | 'paused';
+
+export type SpeechSourceRef =
+  | { kind: 'local'; sessionId: string }
+  | { kind: 'desktop'; connectionId: string; sessionId: string };
+
+export type SpeechMetadata = {
+  title?: string;
+  subtitle?: string;
+  source?: SpeechSourceRef;
+};
+
+export type SpeechProgress = {
+  completedChunks: number;
+  totalChunks: number;
+};
+
+/**
+ * Privacy-safe localized labels published to system media surfaces (lock screen, notification
+ * shade, control center). Keep titles generic; never pass conversation titles or message prose.
+ */
+export type SpeakSystemLabels = {
+  title: string;
+  subtitle: string;
+  channelName: string;
+  play: string;
+  pause: string;
+  stop: string;
+  deepLinkUrl?: string;
+};
+
 export type SpeakOptions = VoiceRequestOptions & {
   /** Caller identity of the text being read, for example a message id. */
   key?: string;
+  /** Defaults to Markdown. Use plainText for prose that has already been extracted. */
+  inputFormat?: 'markdown' | 'plainText';
+  /** In-app conversation and agent presentation for the reading capsule. */
+  metadata?: SpeechMetadata;
+  /** Localized system media controls for an opted-in background reading. */
+  systemLabels?: SpeakSystemLabels;
 };
+
+export type SpeechStopTarget = {
+  key?: string;
+  source?: SpeechSourceRef;
+};
+
+export function isSameSpeechSource(
+  a: SpeechSourceRef | undefined,
+  b: SpeechSourceRef | undefined,
+): boolean {
+  if (!a || !b || a.kind !== b.kind || a.sessionId !== b.sessionId) return false;
+  return a.kind === 'local' || (b.kind === 'desktop' && a.connectionId === b.connectionId);
+}
 
 export type VoiceActivity =
   | { kind: 'idle' }
@@ -89,11 +146,18 @@ export type VoiceActivity =
       key?: string;
       progress?: AudioTranscriptionProgress;
     }
-  | { kind: 'speaking'; key: string | null };
+  | {
+      kind: 'speaking';
+      key: string | null;
+      phase: SpeechPhase;
+      metadata?: SpeechMetadata;
+      progress?: SpeechProgress;
+    };
 
 export type VoiceErrorCode =
   | 'unsupported'
   | 'not-configured'
+  | 'service-not-configured'
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'
   | 'model-not-downloaded'
@@ -127,7 +191,8 @@ export class VoiceError extends Error {
 export interface VoiceModule {
   readonly localModel: VoiceModelModule;
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
-  /** Creates a managed text document without changing or uploading the source recording. */
+  getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
+  /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */
   transcribeAudio(
     input: AudioTranscriptionInput,
     options?: AudioTranscriptionOptions,
@@ -146,11 +211,15 @@ export interface VoiceModule {
   /** Resolves once capture has started; a running speech stops first. Rejects `busy` when dictating. */
   startDictation(options?: DictationOptions): Promise<DictationSession>;
   /**
-   * Reads Markdown prose aloud, replacing a running speech; rejects `busy` during dictation.
+   * Reads Markdown or plain prose aloud, replacing a running speech; rejects `busy` during dictation.
    * Resolves when reading finishes or is stopped.
    */
   speak(text: string, options?: SpeakOptions): Promise<void>;
-  stopSpeaking(): void;
+  pauseSpeaking(): void;
+  resumeSpeaking(): void;
+  togglePauseSpeaking(): void;
+  /** Stops the current reading, optionally filtering by caller key or conversation source. */
+  stopSpeaking(match?: SpeechStopTarget): void;
   getActivity(): VoiceActivity;
   subscribeActivity(listener: () => void): () => void;
 }

@@ -1,4 +1,4 @@
-import type { Context } from '@earendil-works/chord';
+import type { Context } from '@earendil-works/chord/context';
 import type { Message } from '@earendil-works/pi-ai';
 import {
   defineDoc,
@@ -34,7 +34,7 @@ export const ToolInstructions = defineDoc<{ sections: { key: string; text: strin
   kind: 'cherry.tool-instructions',
   version: 1,
   scope: 'conversation',
-  checkpointWhen: () => false,
+  checkpointWhen: () => true,
   history: 'latest',
   fork: 'initial',
   initial: () => ({ sections: [] }),

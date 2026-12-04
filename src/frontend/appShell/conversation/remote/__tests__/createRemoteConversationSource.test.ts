@@ -1,12 +1,15 @@
+import type { InteractionForm } from '@/shared/contracts/interaction';
 import type {
   RemoteAgentSource,
   RemoteSessionSnapshot,
   RemoteSourceState,
 } from '@/shared/contracts/remoteAgent';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 
+import { createConversationReferences } from '../../conversationState';
 import { remoteInput } from '../createRemoteConversationSession';
 import { createRemoteConversationSource } from '../createRemoteConversationSource';
-import type { DraftId } from '../remoteContracts';
+import type { DraftId, MessageRef } from '../remoteContracts';
 
 const signal = () => new AbortController().signal;
 const session = {
@@ -42,6 +45,7 @@ function fixture(scope = 'scope', binding = 'binding') {
     scope,
     draftScope: binding,
     getState: () => state,
+    getDispatch: () => undefined,
     subscribeState: (listener) => {
       states.add(listener);
       return () => {
@@ -49,6 +53,7 @@ function fixture(scope = 'scope', binding = 'binding') {
       };
     },
     listAgents: jest.fn(async () => ({ items: [{ id: 'a', name: 'Agent', emoji: '🧑🏽‍💻' }] })),
+    listModels: jest.fn(async () => ({ items: [] })),
     listWorkspaces: jest.fn(async () => ({ items: [{ id: 'w', name: 'Workspace' }] })),
     listSessions: jest.fn(async () => ({ items: [session] })),
     tasks: {
@@ -67,6 +72,21 @@ function fixture(scope = 'scope', binding = 'binding') {
       cursor
         ? { items: [message('m1')] }
         : { items: [message('m3'), message('m2')], next: 'older' },
+    ),
+    historyIndex: jest.fn(async (_id, _version, cursor, _signal, previews) =>
+      cursor
+        ? {
+            items: [
+              { id: 'm1', role: 'user' as const, preview: previews ? 'Older prompt' : undefined },
+            ],
+          }
+        : {
+            items: [
+              { id: 'm3', role: 'user' as const, preview: previews ? 'Recent prompt' : undefined },
+              { id: 'm2', role: 'assistant' as const },
+            ],
+            next: 'older',
+          },
     ),
     readResource: jest.fn(async () => ({ kind: 'text' as const, text: '{"input":true}' })),
     start: jest.fn(async (input) => ({
@@ -129,36 +149,76 @@ function fixture(scope = 'scope', binding = 'binding') {
 }
 const address = { source: { kind: 'desktop' as const, connectionId: 'pc' }, sessionId: 's' };
 
-it('exposes no mutation capabilities for a task transcript, including while execution awaits approval', async () => {
+it('sends a follow-up to the verified task session once the desktop reports it idle', async () => {
   const test = fixture();
-  test.setState({ status: 'ready', attachments: true, preupload: true });
-  const handle = await test.source.openTaskSession('task', address, signal());
+  const request = signal();
+  const handle = await test.source.openTaskSession('task', address, request);
+  expect(test.remote.tasks.readSession).toHaveBeenCalledWith('task', address.sessionId, request);
+  const release = handle.activate();
+  const input = { parts: [{ type: 'text' as const, text: 'Explain this result' }] };
+  test.publish({
+    ...test.snapshot,
+    executions: [{ id: 'run', state: 'running' }],
+    sendTarget: undefined,
+  });
+  const busy = handle.state.getSnapshot().actions.send!;
+  expect(busy.availability).toEqual({ state: 'disabled', reason: 'busy' });
+  await expect(busy.execute(input)).resolves.toMatchObject({ state: 'rejected' });
+  expect(test.remote.send).not.toHaveBeenCalled();
+  test.publish({ ...test.snapshot, sendTarget: 'task-session-idle' });
+  const send = handle.state.getSnapshot().actions.send!;
+  expect(send.availability.state).toBe('enabled');
+  await expect(send.execute(input)).resolves.toMatchObject({ state: 'pending' });
+  expect(test.remote.send).toHaveBeenCalledWith(
+    'task-session-idle',
+    'Explain this result',
+    undefined,
+  );
+  expect(test.remote.start).not.toHaveBeenCalled();
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('exposes a deferred Desktop form and forwards its dynamic response to the bound interaction', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow access?',
+    actions: [{ id: 'once', label: 'Allow once', tone: 'primary', submitMode: 'always' }],
+  };
+  jest.mocked(test.remote.readResource).mockResolvedValue({ kind: 'interaction-form', form });
+  const handle = await test.source.openSession(address, signal());
   const release = handle.activate();
   test.publish({
     ...test.snapshot,
-    executions: [{ id: 'run', state: 'awaiting-approval', cancelTarget: 'cancel' }],
     interactions: [
       {
-        id: 'approval',
-        title: 'Approve',
+        id: 'interaction',
+        executionId: 'run',
+        title: 'Access request',
+        kind: 'decision',
+        toolName: 'desktop_configure',
+        hasForm: true,
         state: 'pending',
-        input: 'input',
-        respondTarget: 'respond',
+        input: 'scoped-form-resource',
+        respondTarget: 'bound-target',
       },
     ],
   });
-  const snapshot = handle.state.getSnapshot();
-  expect(snapshot.actions.send).toBeUndefined();
-  expect(snapshot.actions.inputPolicy.attachments).toBe(false);
-  expect(snapshot.attachmentPreparation).toBeUndefined();
-  expect(snapshot.upload).toBeUndefined();
-  expect(snapshot.undelivered).toBeUndefined();
-  expect(snapshot.executions[0].cancel).toBeUndefined();
-  expect(snapshot.interactions).toEqual([]);
-  expect(test.remote.start).not.toHaveBeenCalled();
-  expect(test.remote.send).not.toHaveBeenCalled();
-  expect(test.remote.cancel).not.toHaveBeenCalled();
-  expect(test.remote.respond).not.toHaveBeenCalled();
+  const interaction = handle.state.getSnapshot().interactions[0];
+  expect(interaction).toMatchObject({ hasForm: true, toolName: 'desktop_configure' });
+  expect(test.remote.readResource).not.toHaveBeenCalled();
+  if (interaction.input.kind !== 'deferred') throw new Error('Expected a deferred form');
+  await expect(interaction.input.read(signal())).resolves.toEqual({
+    kind: 'interaction-form',
+    form,
+  });
+  expect(test.remote.readResource).toHaveBeenCalledWith('scoped-form-resource', expect.anything());
+  const response = { kind: 'submit' as const, actionId: 'once', values: { reason: 'Reviewed' } };
+  await expect(interaction.respond!.execute(response)).resolves.toMatchObject({ state: 'applied' });
+  expect(test.remote.respond).toHaveBeenCalledWith('bound-target', response);
   release();
   handle.dispose();
   test.source.dispose();
@@ -265,6 +325,33 @@ it('pins a history window and prepares a complete chronological selection before
   test.source.dispose();
 });
 
+it('reads one directory page at a time and jumps using its position without loading newer bodies', async () => {
+  const test = fixture();
+  const session = await test.source.openSession(address, signal());
+  const first = await session.history.readTurns!(undefined, signal());
+  expect(first.items.map((item) => item.preview)).toEqual(['Recent prompt']);
+  expect(test.remote.historyIndex).toHaveBeenCalledTimes(1);
+  const older = await session.history.readTurns!(first.next, signal());
+  expect(older.items.map((item) => item.preview)).toEqual(['Older prompt']);
+  expect(test.remote.history).not.toHaveBeenCalled();
+  const messageRef = createConversationReferences(
+    session.scope,
+    address.sessionId,
+  ).issue<MessageRef>('message', 'm1');
+  const window = await session.history.openAround!(messageRef, signal(), older.items[0].position);
+  expect(window.initial.items.map((item) => item.key)).toEqual(['m1']);
+  expect(window.initial.older).toBeUndefined();
+  expect(test.remote.historyIndex).toHaveBeenCalledTimes(2);
+  expect(test.remote.history).toHaveBeenCalledWith('s', '1', 'older', expect.anything());
+  expect(test.remote.history).toHaveBeenCalledTimes(1);
+  const newer = await window.read(window.initial.newer!, signal());
+  expect(newer.items.map((item) => item.key)).toEqual(['m2', 'm3']);
+  expect(newer.newer).toBeUndefined();
+  expect(test.remote.history).toHaveBeenCalledTimes(2);
+  window.dispose();
+  test.source.dispose();
+});
+
 it('keeps rows for unchanged live views and history revisions so only changed messages re-render', async () => {
   const test = fixture();
   const session = await test.source.openSession(address, signal());
@@ -359,6 +446,162 @@ it('binds workspaces to the selected Agent and never invents a default workspace
   test.source.dispose();
 });
 
+it('stages the selected model and submits to the target retained by preupload after reopening', async () => {
+  const test = fixture();
+  test.remote.stageAttachments = jest.fn();
+  const capabilities = {
+    status: 'ready' as const,
+    sessionModelSelection: true,
+    preupload: true,
+    attachments: true,
+  };
+  test.setState(capabilities);
+  const { catalog } = test.source;
+  const agent = (await catalog.listAgents(undefined, signal())).items[0].ref;
+  const workspace = (await catalog.listWorkspaces!(agent, undefined, signal())).items[0].ref;
+  const model = {
+    providerId: 'provider',
+    modelId: 'chosen',
+    name: 'Display',
+    providerName: 'Provider',
+  };
+  const id = 'draft' as DraftId;
+  const draft = await catalog.prepareDraft({ agent, workspace, draftId: id, model }, signal());
+  const target = {
+    agentId: 'a',
+    workspace: { kind: 'registered' as const, id: 'w' },
+    model: { providerId: 'provider', modelId: 'chosen' },
+  };
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  draft.state.getSnapshot().attachmentPreparation!.stage([file]);
+  expect(test.remote.stageAttachments).toHaveBeenCalledWith('draft:draft', target, [file]);
+  test.setState({ ...capabilities, sessionModelSelection: false });
+  expect(draft.state.getSnapshot().start.availability).toEqual({
+    state: 'disabled',
+    reason: 'model-unavailable',
+  });
+  expect(draft.state.getSnapshot().attachmentPreparation).toBeUndefined();
+  draft.dispose();
+  test.setState({
+    ...capabilities,
+    attachmentDrafts: [
+      {
+        key: 'draft:draft',
+        id: 'selection',
+        draftTarget: target,
+        sessionId: 'precreated',
+        items: [{ ...file, attachmentId: 'f', sent: 1, total: 1, state: 'ready' }],
+      },
+    ],
+  });
+  const reopened = await catalog.prepareDraft({ agent, draftId: id }, signal());
+  await reopened.state.getSnapshot().start.execute({
+    parts: [
+      { type: 'text', text: 'first' },
+      {
+        type: 'file',
+        fileEntryId: file.fileEntryId,
+        filename: file.name,
+        mediaType: file.mediaType,
+      },
+    ],
+  });
+  expect(test.remote.start).toHaveBeenCalledWith({
+    ...target,
+    draftId: id,
+    text: 'first',
+    attachments: [file],
+  });
+  test.source.dispose();
+});
+
+it('offers a default-only fallback after a staged create is reconciled on an older desktop', async () => {
+  const test = fixture();
+  const agent = (await test.source.catalog.listAgents(undefined, signal())).items[0].ref;
+  const model = { providerId: 'p', modelId: 'm' };
+  const target = { agentId: 'a', workspace: { kind: 'system' as const }, model };
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'a.png',
+    mediaType: 'image/png',
+  };
+  const staged = {
+    key: 'draft:d',
+    id: 'selection',
+    draftTarget: target,
+    items: [{ ...file, attachmentId: 'f', total: 2, sent: 0, state: 'failed' as const }],
+  };
+  const state = {
+    status: 'ready' as const,
+    attachments: true,
+    preupload: true,
+    sessionModelSelection: false,
+  };
+  test.remote.stageAttachments = jest.fn();
+  test.setState({ ...state, attachmentDrafts: [staged] });
+  const draft = await test.source.catalog.prepareDraft(
+    { agent, model, draftId: 'd' as DraftId },
+    signal(),
+  );
+  expect(draft.state.getSnapshot().attachmentPreparation?.reviseModel).toBeUndefined();
+  expect(draft.state.getSnapshot().start.availability).toEqual({
+    state: 'disabled',
+    reason: 'synchronizing',
+  });
+  test.setState({ ...state, attachmentDrafts: [{ ...staged, canReviseModel: true }] });
+  const recovered = draft.state.getSnapshot();
+  expect(recovered.start.availability).toEqual({ state: 'disabled', reason: 'model-unavailable' });
+  recovered.attachmentPreparation!.reviseModel!(undefined);
+  expect(test.remote.stageAttachments).toHaveBeenCalledWith(
+    'draft:d',
+    { agentId: 'a', workspace: target.workspace },
+    [file],
+  );
+  test.source.dispose();
+});
+
+it.each(['rejected', 'interrupted'] as const)(
+  'offers an explicit default-only resend for a %s model-bearing first send after downgrade',
+  async (status) => {
+    const test = fixture();
+    test.remote.getStarts = () => [
+      {
+        draftId: 'a',
+        id: 'old',
+        agentId: 'original',
+        workspaceId: 'work',
+        text: 'first',
+        status,
+        model: { providerId: 'p', modelId: 'm' },
+        error: 'UPGRADE_REQUIRED',
+      },
+    ];
+    test.setState({ status: 'ready', sessionModelSelection: false });
+    const agent = (await test.source.catalog.listAgents(undefined, signal())).items[0].ref;
+    const draft = await test.source.catalog.prepareDraft(
+      { agent, draftId: 'b' as DraftId },
+      signal(),
+    );
+    const fallback = draft.state.getSnapshot().undelivered!.resendWithModel!;
+    expect(fallback.defaultOnly).toBe(true);
+    expect(test.remote.start).not.toHaveBeenCalled();
+    await fallback.execute(undefined);
+    expect(test.remote.start).toHaveBeenCalledWith({
+      agentId: 'original',
+      workspace: { kind: 'registered', id: 'work' },
+      text: 'first',
+      draftId: 'b',
+      replaceStartId: 'old',
+    });
+    expect(test.remote.listModels).not.toHaveBeenCalled();
+    test.source.dispose();
+  },
+);
+
 it('keeps a submitted draft busy and hands a created Session to its route', async () => {
   const test = fixture();
   const agent = (await test.source.catalog.listAgents(undefined, signal())).items[0].ref;
@@ -391,6 +634,7 @@ it('keeps a submitted draft busy and hands a created Session to its route', asyn
         source: test.source.ref,
         sessionId: 'created',
       });
+      expect(state.created!.inputDraftId).toBeUndefined();
       state.created!.release();
       expect(test.remote.release).toHaveBeenCalledWith('start');
     }
@@ -400,46 +644,82 @@ it('keeps a submitted draft busy and hands a created Session to its route', asyn
   test.source.dispose();
 });
 
-it('surfaces a start that failed after its draft closed on the next draft, and resends it there', async () => {
-  const test = fixture('read-generation');
-  const orphan = {
-    id: 'orphan',
-    draftId: 'old-draft',
-    agentId: 'other-agent',
-    workspaceId: 'other-workspace',
-    text: 'Retained input',
-    status: 'rejected' as const,
-    error: 'TARGET_UNAVAILABLE',
-  };
-  test.remote.getStarts = () => [orphan];
-  const source = createRemoteConversationSource('desktop', test.remote);
-  expect(source.draftScope).toBe('binding');
-  expect(source.scope).toBe('read-generation');
-  const agent = (await source.catalog.listAgents(undefined, signal())).items[0].ref;
-  const workspace = (await source.catalog.listWorkspaces!(agent, undefined, signal())).items[0].ref;
-  const draft = await source.catalog.prepareDraft(
-    { agent, workspace, draftId: 'new-draft' as DraftId },
-    signal(),
-  );
-  const undelivered = draft.state.getSnapshot().undelivered!;
-  expect(undelivered).toMatchObject({
-    state: 'rejected',
-    failure: { code: 'target-unavailable' },
-    input: { parts: [{ type: 'text', text: 'Retained input' }] },
-  });
-  await expect(undelivered.resend.execute(undefined)).resolves.toMatchObject({ state: 'pending' });
-  // It resends to the Agent and workspace it was written for, not the draft's current selection.
-  expect(test.remote.start).toHaveBeenCalledWith({
-    draftId: 'new-draft',
-    agentId: 'other-agent',
-    workspace: { kind: 'registered', id: 'other-workspace' },
-    text: 'Retained input',
-  });
-  expect(test.remote.discard).toHaveBeenCalledWith('orphan');
-  draft.dispose();
-  source.dispose();
-  test.source.dispose();
-});
+it.each(['TARGET_UNAVAILABLE', 'MODEL_UNAVAILABLE'])(
+  'resends an adopted %s failure to the original target',
+  async (error) => {
+    const test = fixture('read-generation');
+    const orphan = {
+      id: 'orphan',
+      draftId: 'old-draft',
+      agentId: 'other-agent',
+      workspaceId: 'other-workspace',
+      text: 'Retained input',
+      status: 'rejected' as const,
+      error,
+    };
+    test.remote.getStarts = () => [orphan];
+    const source = createRemoteConversationSource('desktop', test.remote);
+    expect(source.draftScope).toBe('binding');
+    expect(source.scope).toBe('read-generation');
+    const agent = (await source.catalog.listAgents(undefined, signal())).items[0].ref;
+    const workspace = (await source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
+      .ref;
+    const draft = await source.catalog.prepareDraft(
+      { agent, workspace, draftId: 'new-draft' as DraftId },
+      signal(),
+    );
+    const undelivered = draft.state.getSnapshot().undelivered!;
+    expect(undelivered).toMatchObject({
+      state: 'rejected',
+      input: { parts: [{ type: 'text', text: 'Retained input' }] },
+    });
+    const replacement = { providerId: 'provider', modelId: 'replacement' };
+    if (error === 'MODEL_UNAVAILABLE') {
+      const action = undelivered.resendWithModel!;
+      await source.catalog.listModels(action.agent, '', undefined, signal());
+      expect(test.remote.listModels).toHaveBeenCalledWith(
+        'other-agent',
+        '',
+        undefined,
+        expect.anything(),
+      );
+      await expect(action.execute(replacement)).resolves.toMatchObject({ state: 'pending' });
+    } else {
+      await expect(undelivered.resend.execute(undefined)).resolves.toMatchObject({
+        state: 'pending',
+      });
+    }
+    // It resends to the Agent and workspace it was written for, not the draft's current selection.
+    expect(test.remote.start).toHaveBeenCalledWith({
+      draftId: 'new-draft',
+      replaceStartId: 'orphan',
+      agentId: 'other-agent',
+      workspace: { kind: 'registered', id: 'other-workspace' },
+      text: 'Retained input',
+      ...(error === 'MODEL_UNAVAILABLE' && { model: replacement }),
+    });
+    test.remote.getStarts = () => [
+      {
+        ...orphan,
+        id: 'replacement',
+        draftId: 'new-draft',
+        inputDraftId: 'old-draft',
+        status: 'applied',
+        sessionId: 'adopted-session',
+      },
+    ];
+    test.publishOperations();
+    expect(draft.state.getSnapshot().created).toMatchObject({
+      conversation: { source: source.ref, sessionId: 'adopted-session' },
+      inputDraftId: 'old-draft',
+      agentId: 'other-agent',
+    });
+    expect(test.remote.discard).not.toHaveBeenCalled();
+    draft.dispose();
+    source.dispose();
+    test.source.dispose();
+  },
+);
 
 it('announces a Session created by a start to catalog readers', async () => {
   const test = fixture();
@@ -491,21 +771,12 @@ it('offers a system workspace only when advertised and sends an explicit selecti
   test.source.dispose();
 });
 
-test('selected catalog metadata does not observe history or expose unsupported row mutations', async () => {
+test('listing sessions does not observe history or expose unsupported row actions', async () => {
   const { source, remote } = fixture();
-  const ref = { source: source.ref, sessionId: 's' };
-  expect(await source.catalog.readSession!(ref, signal())).toMatchObject({
-    agentId: 'a',
-    title: 'Conversation',
-  });
+  const page = await source.catalog.listSessions({}, undefined, signal());
+  expect(page.items).toMatchObject([{ agentId: 'a', title: 'Conversation' }]);
   expect(remote.observe).not.toHaveBeenCalled();
-  expect(source.catalog.previewSession?.(ref)).toBeUndefined();
-  await expect(
-    source.catalog.readSession!(
-      { source: { kind: 'desktop', connectionId: 'other' }, sessionId: 's' },
-      signal(),
-    ),
-  ).rejects.toMatchObject({ failure: { code: 'invalid-input' } });
+  expect(source.catalog.previewSession?.(page.items[0]!.ref)).toBeUndefined();
   source.dispose();
 });
 
@@ -650,7 +921,12 @@ test('shows the current remote agent model and distinguishes missing configurati
   });
   const catalog = await test.source.catalog.listAgents(undefined, signal());
   expect(catalog.items).toMatchObject([
-    { id: 'configured', modelName: 'Current model', configuration: 'available' },
+    {
+      id: 'configured',
+      modelName: 'Current model',
+      modelIdentity: { providerId: 'desktop', modelId: 'model' },
+      configuration: 'available',
+    },
     { id: 'empty', configuration: 'unavailable' },
     { id: 'legacy', configuration: 'unknown' },
   ]);
@@ -774,4 +1050,287 @@ test('remote input rejects local SSH display metadata instead of silently droppi
       ],
     }),
   ).toThrow();
+});
+
+const citationToolMessage = (id: string, output: string) => ({
+  ...message(id),
+  parts: [
+    {
+      id: `${id}:tool`,
+      kind: 'tool' as const,
+      callId: `${id}:call`,
+      name: 'mcp__cherry-tools__web_search',
+      state: 'completed' as const,
+      output,
+    },
+  ],
+});
+
+it('finds earlier tool sources independently of the visible window and excludes later results', async () => {
+  const test = fixture();
+  jest
+    .mocked(test.remote.history)
+    .mockResolvedValueOnce({
+      items: [citationToolMessage('later', 'later-output'), message('answer')],
+      next: 'older',
+    })
+    .mockResolvedValueOnce({ items: [citationToolMessage('earlier', 'earlier-output')] });
+  jest.mocked(test.remote.readResource).mockImplementation(async (key) => ({
+    kind: 'text',
+    text: JSON.stringify([{ id: 'lookup-1', title: key, url: 'https://example.com' }]),
+  }));
+  const handle = await test.source.openSession(address, signal());
+  expect(await handle.history.readCitations!('answer', ['lookup-1'], signal())).toEqual([
+    { id: 'lookup-1', title: 'earlier-output', url: 'https://example.com' },
+  ]);
+  expect(test.remote.readResource).not.toHaveBeenCalledWith('later-output', expect.anything());
+  test.source.dispose();
+});
+
+it('shares an answer without citation markers even when its tool output has expired', async () => {
+  const test = fixture();
+  const tool = citationToolMessage('answer', 'expired-output');
+  const answer = message('answer');
+  jest.mocked(test.remote.history).mockResolvedValue({
+    items: [{ ...answer, parts: [...tool.parts, ...answer.parts] }],
+  });
+  jest
+    .mocked(test.remote.readResource)
+    .mockRejectedValue(Object.assign(new Error('Gone'), { code: 'RESOURCE_UNAVAILABLE' }));
+  const handle = await test.source.openSession(address, signal());
+  try {
+    const prepared = await handle.history.prepareSelection(['answer'], signal());
+    expect(prepared.messages[0]).toMatchObject({
+      id: 'answer',
+      parts: expect.arrayContaining([expect.objectContaining({ type: 'text', text: 'answer' })]),
+    });
+    expect(test.remote.readResource).not.toHaveBeenCalled();
+  } finally {
+    test.source.dispose();
+  }
+});
+
+it('uses the nearest source in the pinned history even when the selection skips it', async () => {
+  const test = fixture();
+  const first = citationToolMessage('first', 'first-output');
+  const answer = message('answer');
+  answer.parts[0].text = '[cite:lookup-1]';
+  jest.mocked(test.remote.history).mockResolvedValue({
+    items: [
+      answer,
+      citationToolMessage('nearby', 'nearby-output'),
+      { ...first, parts: [...first.parts, { ...answer.parts[0], id: 'first:text' }] },
+    ],
+  });
+  jest.mocked(test.remote.readResource).mockImplementation(async (key) => ({
+    kind: 'text',
+    text: JSON.stringify([{ id: 'lookup-1', title: key, url: `https://example.com/${key}` }]),
+  }));
+  const handle = await test.source.openSession(address, signal());
+  jest.mocked(test.remote.history).mockClear();
+  jest.mocked(test.remote.readSession).mockClear();
+  try {
+    const prepared = await handle.history.prepareSelection(['first', 'answer'], signal());
+    expect(prepared.messages[1].citationSources).toEqual([
+      { id: 'lookup-1', title: 'nearby-output', url: 'https://example.com/nearby-output' },
+    ]);
+    expect(jest.mocked(test.remote.history).mock.calls.map((call) => call[1])).toEqual(['1', '1']);
+    expect(test.remote.readSession).toHaveBeenCalledTimes(2);
+  } finally {
+    test.source.dispose();
+  }
+});
+
+it('keeps prose and other messages exportable when a remote image returns metadata only or unavailable', async () => {
+  const test = fixture();
+  jest.mocked(test.remote.history).mockResolvedValueOnce({
+    items: [
+      {
+        ...message('with-unavailable-image'),
+        parts: [
+          {
+            id: 'img-meta',
+            kind: 'file' as const,
+            name: 'Metadata.png',
+            mediaType: 'image/png',
+            resource: 'meta-res',
+          },
+          {
+            id: 'img-missing',
+            kind: 'file' as const,
+            name: 'Missing.png',
+            mediaType: 'image/png',
+            resource: 'missing-res',
+          },
+          {
+            id: 'body',
+            kind: 'text' as const,
+            text: 'Normal text remains exportable.',
+            complete: true,
+            state: 'completed' as const,
+          },
+        ],
+      },
+      message('other'),
+    ],
+  });
+  jest.mocked(test.remote.readResource).mockImplementation(async (key) => {
+    if (key === 'meta-res')
+      return { kind: 'metadata', name: 'Metadata.png', mediaType: 'image/png' };
+    throw Object.assign(new Error('Gone'), { code: 'RESOURCE_UNAVAILABLE' });
+  });
+  const handle = await test.source.openSession(address, signal());
+  const prepared = await handle.history.prepareSelection(
+    ['with-unavailable-image', 'other'],
+    signal(),
+  );
+  expect(prepared.messages.map((item) => item.id)).toEqual(['other', 'with-unavailable-image']);
+  expect(prepared.messages[1].parts).toEqual([
+    { type: 'prepared-file', id: 'img-meta', filename: 'Metadata.png', mediaType: 'image/png' },
+    { type: 'prepared-file', id: 'img-missing', filename: 'Missing.png', mediaType: 'image/png' },
+    { type: 'text', id: 'body', text: 'Normal text remains exportable.', state: 'done' },
+  ]);
+  test.source.dispose();
+});
+
+it('retries version-expired openLatest reads by dropping stale bootstrap and re-reading session head', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [message('recovered')] });
+
+    const handle = await test.source.openSession(address, signal());
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+
+    const openPromise = handle.history.openLatest(signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['recovered']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries version-expired openAround reads with a refreshed history head and directory scan', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [{ id: 'm2', role: 'assistant' as const }] });
+    jest.mocked(test.remote.history).mockResolvedValueOnce({ items: [message('m2')] });
+
+    const handle = await test.source.openSession(address, signal());
+    const target = createConversationReferences(handle.scope, address.sessionId).issue<MessageRef>(
+      'message',
+      'm2',
+    );
+    const openPromise = handle.history.openAround!(target, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(3);
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['m2']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries root readTurns on version-expired but does not retry an expired turn cursor', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({
+        items: [{ id: 'u2', role: 'user' as const, preview: 'Turn 2' }],
+        next: 'older',
+      })
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+
+    const handle = await test.source.openSession(address, signal());
+    const rootPromise = handle.history.readTurns!(undefined, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const first = await rootPromise;
+    expect(first.items).toHaveLength(1);
+    expect(first.next).toBeDefined();
+
+    await expect(handle.history.readTurns!(first.next, signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(3);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('cancels version-expired retry backoff immediately when the caller aborts', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+    const controller = new AbortController();
+
+    const expectation = expect(handle.history.openLatest(controller.signal)).rejects.toMatchObject({
+      failure: { code: 'cancelled' },
+    });
+    await jest.advanceTimersByTimeAsync(20);
+    controller.abort();
+    await expectation;
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('surfaces version-expired once openLatest exhausts automatic retries', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValue(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+
+    const expectation = expect(handle.history.openLatest(signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expectation;
+    expect(test.remote.history).toHaveBeenCalledTimes(4);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
 });

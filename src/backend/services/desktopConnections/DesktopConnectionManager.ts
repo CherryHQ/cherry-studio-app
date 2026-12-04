@@ -39,6 +39,7 @@ import { DesktopUnreachableError, RemoteFailureError, WebSocketOpeningError } fr
 import { openWebSocketStream } from './remoteSocket';
 
 type LeaseEntry = {
+  purpose: 'active' | 'prewarm';
   backgroundRequired: boolean;
   domain: DesktopDomain;
   grantId: string;
@@ -69,6 +70,7 @@ class DesktopAuthorizationError extends RemoteFailureError {}
 
 const logger = loggerService.withContext('DesktopConnectionManager');
 const IDLE_GRACE_MS = 3000;
+const SIDEBAR_PREWARM_MS = 8000;
 const BACKGROUND_UNREACHABLE_MS = 60_000;
 const fingerprint = (row: DesktopConnectionRow) =>
   JSON.stringify([row.desktopIdentity, row.deviceId]);
@@ -113,11 +115,20 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   enablePersistentConnections(): void {
     this.persistentConnectionsEnabled = true;
     for (const [id, entry] of this.entries) {
-      if (!entry.disconnected && [...entry.leases].some((lease) => lease.domain === 'agent')) {
+      if (
+        !entry.disconnected &&
+        [...entry.leases].some(
+          (lease) =>
+            lease.domain === 'agent' &&
+            lease.purpose === 'active' &&
+            !lease.controller.signal.aborted,
+        )
+      ) {
         entry.connectionToken ??= randomUUID();
         this.reconcileVisibility(id, entry);
       }
     }
+    this.refreshDiscoveryActivity();
     this.publishConnections();
   }
 
@@ -179,12 +190,13 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private hasDemand(entry: ConnectionEntry): boolean {
-    return (
-      Boolean(entry.connectionToken) ||
-      [...entry.leases].some((lease) => !lease.controller.signal.aborted)
-    );
+    if (entry.connectionToken) return true;
+    for (const lease of entry.leases) {
+      if (!lease.controller.signal.aborted) return true;
+    }
+    return false;
   }
-  protected onInit() {
+  protected override onInit() {
     // iOS reports `inactive` for Control Center, system alerts and Face ID; only `background` hides the app.
     const onAppState = (state: typeof AppState.currentState) => {
       if (state === 'active' || state === 'background') this.setForeground(state === 'active');
@@ -216,10 +228,29 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     if (this.stopped || !this.store)
       throw new DOMException('Connection manager stopped', 'AbortError');
   }
-  async retain(
+  async prewarmAgent(id: string, signal: AbortSignal): Promise<DesktopDomainLease | undefined> {
+    if (
+      !this.foreground ||
+      signal.aborted ||
+      this.intents?.isDisconnected(id) ||
+      this.entries.get(id)?.disconnected
+    )
+      return;
+    // The normal Agent consumer adopts the same dial or authenticated channel. A speculative
+    // lease never starts command recovery, requests background time, or publishes a notification.
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(SIDEBAR_PREWARM_MS)]);
+    return this.retainDomain(id, 'agent', budget, 'prewarm');
+  }
+
+  retain(id: string, domain: DesktopDomain, signal: AbortSignal): Promise<DesktopDomainLease> {
+    return this.retainDomain(id, domain, signal, 'active');
+  }
+
+  private async retainDomain(
     id: string,
     domain: DesktopDomain,
     signal: AbortSignal,
+    purpose: LeaseEntry['purpose'],
   ): Promise<DesktopDomainLease> {
     this.assertAvailable();
     signal.throwIfAborted();
@@ -263,9 +294,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       throw new RemoteFailureError({ reason: 'GRANT_REVOKED', message: 'Domain grant revoked' });
     const retained = entry;
     clearTimeout(entry.idleTimer);
-    if (domain === 'agent' && this.persistentConnectionsEnabled && !entry.disconnected)
+    if (
+      purpose === 'active' &&
+      domain === 'agent' &&
+      this.persistentConnectionsEnabled &&
+      !entry.disconnected
+    )
       entry.connectionToken ??= randomUUID();
     const lease: LeaseEntry = {
+      purpose,
       backgroundRequired: false,
       domain,
       grantId: grant.grantId,
@@ -299,6 +336,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           if (!this.hasDemand(retained) && this.entries.get(id) === retained) {
             this.entries.delete(id);
             this.close(retained);
+            this.refreshDiscoveryActivity();
             this.publishConnections();
           }
         }, IDLE_GRACE_MS);
@@ -306,6 +344,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     };
     signal.addEventListener('abort', release, { once: true });
     if (signal.aborted) release();
+    this.refreshDiscoveryActivity();
     this.ensureConnected(id, retained);
     this.publishConnections();
     return {
@@ -537,6 +576,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     for (const lease of entry.leases)
       if (lease.domain === domain && lease.grantId === grantId)
         this.retire(lease, 'not-authorized');
+    this.refreshDiscoveryActivity();
     if (!this.hasDemand(entry)) this.close(entry);
     this.publishConnections();
     await this.updateAuthorization(entry, async () => {
@@ -708,6 +748,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               entry.connectionToken = undefined;
               for (const listener of this.invalidations) listener({ connectionId: id });
               for (const lease of entry.leases) this.retire(lease, 'needs-repair');
+              this.refreshDiscoveryActivity();
               await this.store!.updateStatus(
                 id,
                 { status: 'needs-repair' },
@@ -762,6 +803,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       if (!grants.some((grant) => grant.domain === lease.domain && grant.grantId === lease.grantId))
         this.retire(lease, 'not-authorized');
     }
+    this.refreshDiscoveryActivity();
     await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
     signal.throwIfAborted();
     if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
@@ -788,7 +830,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       return;
     entry.retryTimer = setTimeout(
       () => this.ensureConnected(id, entry),
-      Math.min(20_000, 1000 * 2 ** Math.min(entry.retry++, 5)) * (0.8 + Math.random() * 0.2),
+      Math.min(20_000, 1000 * 2 ** Math.min(entry.retry++, 5)) * (0.8 + Math.random() * 0.2), // NOSONAR retry jitter, not security sensitive
     );
   }
   private retiredError(reason: DesktopLeaseState['reason']) {
@@ -849,10 +891,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private refreshDiscoveryActivity() {
-    this.discovery.setActive(
-      !this.stopped &&
-        (this.foreground || [...this.entries.values()].some((entry) => this.canConnect(entry))),
-    );
+    this.discovery.setActive(!this.stopped && this.hasDiscoveryDemand());
+  }
+
+  private hasDiscoveryDemand(): boolean {
+    if (this.temporaryDials.size > 0) return true;
+    for (const entry of this.entries.values()) {
+      if (this.hasDemand(entry) && this.canConnect(entry)) return true;
+    }
+    return false;
   }
 
   private async connectCandidates(
@@ -988,7 +1035,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       signal.removeEventListener('abort', cancel);
     }
   }
-  protected async onStop() {
+  protected override async onStop() {
     this.stopped = true;
     this.discovery.setActive(false);
     for (const id of this.entries.keys()) this.invalidate(id);

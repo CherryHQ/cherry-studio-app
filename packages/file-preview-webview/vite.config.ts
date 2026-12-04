@@ -17,6 +17,38 @@ function escapeInline(code: string): string {
   return code.replace(/<(\/(?:script|style)|!--)/gi, '\\x3C$1');
 }
 
+/**
+ * Drops the desktop-only `.pptd` plugin and its embedded KaTeX `@font-face` blocks so the inline
+ * WebView bundle does not carry ~2.2 MB of unreachable code and base64 fonts.
+ */
+function omitUnsupportedPptd(): Plugin {
+  return {
+    name: 'file-preview-omit-unsupported-pptd',
+    enforce: 'pre',
+    transform(code, id) {
+      if (/@cherrystudio[/\\]file-preview[/\\]dist[/\\]react\.js$/.test(id)) {
+        const next = code.replace(
+          /\{\s*id:\s*"pptd",[\s\S]*?import\("\.\/PptdFilePreview-[^"]+\.js"\)[\s\S]*?\},?\s*/,
+          '',
+        );
+        if (next === code) {
+          throw new Error('Expected pptd plugin entry in @cherrystudio/file-preview/dist/react.js');
+        }
+        return next;
+      }
+      if (/@cherrystudio[/\\]file-preview[/\\]dist[/\\]styles\.css(?:$|\?)/.test(id)) {
+        const next = code.replace(/@font-face\s*\{[^}]*font-family:\s*['"]?KaTeX_[^}]*\}\s*/g, '');
+        if (next === code) {
+          throw new Error(
+            'Expected KaTeX @font-face rules in @cherrystudio/file-preview/dist/styles.css',
+          );
+        }
+        return next;
+      }
+    },
+  };
+}
+
 /** Inlines the single JS chunk and stylesheet into `file-preview.html`, which the app ships as one asset. */
 function inlineDocument(): Plugin {
   return {
@@ -113,5 +145,5 @@ export default defineConfig({
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
   esbuild: { jsx: 'automatic' },
-  plugins: [inlineDocument(), pdfResources()],
+  plugins: [omitUnsupportedPptd(), inlineDocument(), pdfResources()],
 });

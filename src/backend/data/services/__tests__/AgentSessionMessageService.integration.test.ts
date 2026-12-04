@@ -1,10 +1,17 @@
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import {
+  DeferredToolOutputSchema,
+  type AgentMessagePart,
+  type JsonValue,
+} from '@/shared/contracts/agent';
+import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { agentSessionMessageService } from '../AgentSessionMessageService';
-import { createTestDb, type TestDb } from './_testDb';
+import { writeAgentSessionMessagePartsTx } from '../utils/agentSessionMessageParts';
+import { createTestDb, replaceMessageParts, type TestDb } from './_testDb';
 
 describe('AgentSessionMessageService persistence', () => {
   let sqlite: DatabaseSync;
@@ -37,7 +44,7 @@ describe('AgentSessionMessageService persistence', () => {
     sqlite.exec(`
       INSERT INTO agent_session_message (
         id, session_id, parent_id, siblings_group_id, turn_id, role, data, status, created_at, updated_at
-      ) VALUES ('b1', 'session-1', 'q1', 1, 't1', 'assistant', '{"parts":[]}', 'success', 115, 115);
+      ) VALUES ('b1', 'session-1', 'q1', 1, 't1', 'assistant', '{}', 'success', 115, 115);
       UPDATE agent_session_message SET siblings_group_id = 1 WHERE id = 'a1';
       UPDATE agent_session SET active_node_id = 'a2' WHERE id = 'session-1';
     `);
@@ -100,11 +107,157 @@ describe('AgentSessionMessageService persistence', () => {
     expect(all.items.map((message) => message.id)).toEqual(['a2', 'q2', 'a3', 'q3', 'a1', 'q1']);
   });
 
+  test('continues an older cursor at the same depth after selecting a different branch', async () => {
+    for (const [createdAt, id] of [
+      'root',
+      'question',
+      'answer',
+      'followup',
+      'alt',
+      'alt-reply',
+    ].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'question' WHERE id = 'alt';
+      UPDATE agent_session SET active_node_id = 'followup' WHERE id = 'session-1';
+    `);
+    const first = await agentSessionMessageService.listByCursor('session-1', { limit: 1 });
+    expect(first.items.map(({ id }) => id)).toEqual(['followup']);
+    expect(first.nextCursor).toBeDefined();
+
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'alt-reply' WHERE id = 'session-1'");
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const next = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: first.nextCursor,
+        limit: 2,
+      });
+      expect(next.items.map(({ id }) => id)).toEqual(['alt', 'question']);
+      expect(next.nextCursor).toBeDefined();
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.join('\n')).toContain('cursor_boundary');
+      expect(statements.join('\n')).not.toContain('tree_depth');
+    } finally {
+      prepare.mockRestore();
+    }
+
+    const newer = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: '2:answer',
+      direction: 'newer',
+    });
+    expect(newer.items.map(({ id }) => id)).toEqual(['alt-reply']);
+  });
+
+  test('pages behind the active cursor without decoding its body', async () => {
+    for (const [createdAt, id] of ['root', 'parent', 'active'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    const active = await agentSessionMessageService.listByCursor('session-1', {
+      aroundMessageId: 'active',
+      limit: 1,
+    });
+    expect(active.nextCursor).toBeDefined();
+    sqlite.exec("UPDATE agent_session_message SET data = '{not json' WHERE id = 'active'");
+
+    const page = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: active.nextCursor,
+      limit: 1,
+    });
+    expect(page.items.map(({ id }) => id)).toEqual(['parent']);
+
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'root' WHERE id = 'session-1'");
+    await expect(
+      agentSessionMessageService.listByCursor('session-1', { cursor: '0:root' }),
+    ).resolves.toEqual({ items: [] });
+  });
+
+  test('fills an older page past filtered messages after its cursor', async () => {
+    const ids = ['oldest', 'older', 'pending-assistant', 'newer', 'latest'];
+    for (const [createdAt, id] of ids.entries()) {
+      insertMessage(sqlite, {
+        createdAt,
+        id,
+        text: id,
+        status: id === 'pending-assistant' ? 'pending' : 'success',
+      });
+    }
+    const first = await agentSessionMessageService.listByCursor('session-1', {
+      limit: 2,
+      settledOnly: true,
+    });
+    expect(first.items.map(({ id }) => id)).toEqual(['latest', 'newer']);
+    expect(first.nextCursor).toBeDefined();
+
+    const next = await agentSessionMessageService.listByCursor('session-1', {
+      cursor: first.nextCursor,
+      limit: 2,
+      settledOnly: true,
+    });
+    expect(next.items.map(({ id }) => id)).toEqual(['older', 'oldest']);
+    expect(next.nextCursor).toBeUndefined();
+  });
+
+  test('resolves an empty on-branch older page in one message query without reading the cursor body', async () => {
+    for (const [createdAt, id] of ['pending-oldest', 'settled-first', 'latest'].entries()) {
+      insertMessage(sqlite, {
+        createdAt,
+        id,
+        text: id,
+        status: id === 'pending-oldest' ? 'pending' : 'success',
+      });
+    }
+    const initial = await agentSessionMessageService.listByCursor('session-1', { limit: 2 });
+    expect(initial.items.map(({ id }) => id)).toEqual(['latest', 'settled-first']);
+    expect(initial.nextCursor).toBeDefined();
+
+    // Ensure the cursor sentinel row is never fetched or JSON-decoded from agent_session_message.
+    sqlite
+      .prepare("UPDATE agent_session_message SET data = '{not json' WHERE id = 'settled-first'")
+      .run();
+
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const settledBoundary = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: initial.nextCursor,
+        limit: 2,
+        settledOnly: true,
+      });
+      expect(settledBoundary).toEqual({ items: [] });
+      const messageStatements = prepare.mock.calls
+        .map(([statement]) => statement)
+        .filter((statement) => /\b(?:FROM|JOIN) agent_session_message\b/.test(statement));
+      expect(messageStatements).toHaveLength(1);
+      expect(messageStatements[0]).toMatch(/WITH RECURSIVE\s+path\(/);
+      expect(messageStatements[0]).toContain('ON older_page.included = 1');
+
+      // Clear parent_id before deleting pending-oldest because parent_id cascades deletes.
+      sqlite.exec(`
+        UPDATE agent_session_message SET parent_id = NULL WHERE id = 'settled-first';
+        DELETE FROM agent_session_message WHERE id = 'pending-oldest';
+      `);
+      prepare.mockClear();
+
+      const rootBoundary = await agentSessionMessageService.listByCursor('session-1', {
+        cursor: initial.nextCursor,
+        limit: 2,
+      });
+      expect(rootBoundary).toEqual({ items: [] });
+      expect(
+        prepare.mock.calls.filter(([statement]) =>
+          /\b(?:FROM|JOIN) agent_session_message\b/.test(statement),
+        ),
+      ).toHaveLength(1);
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   test('reads a 3000-message branch in execution order across pages, selection and navigation', async () => {
     const count = 3000;
     const insert = sqlite.prepare(`INSERT INTO agent_session_message
       (id, session_id, parent_id, role, data, status, created_at, updated_at)
-      VALUES (?, 'session-1', ?, 'assistant', '{"parts":[]}', 'success', ?, ?)`);
+      VALUES (?, 'session-1', ?, 'assistant', '{}', 'success', ?, ?)`);
     sqlite.exec('BEGIN');
     for (let index = 1; index <= count; index++) {
       insert.run(`m${index}`, index === 1 ? null : `m${index - 1}`, count - index, count - index);
@@ -138,6 +291,451 @@ describe('AgentSessionMessageService persistence', () => {
       'm1500',
     ]);
     expect(selected.messages.map((row) => row.id)).toEqual(['m1', 'm1500', 'm3000']);
+    const transcript = await agentSessionMessageService.readTranscript('session-1');
+    expect(transcript.messages.map((row) => row.id)).toEqual(
+      Array.from({ length: count }, (_, index) => `m${index + 1}`),
+    );
+    expect(transcript.messages.some((row) => row.id === 'alternative')).toBe(false);
+  });
+
+  test('exports saved reasoning with the selected transcript without projecting it to a status-only list', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'question', text: 'Question', role: 'user' });
+    insertMessage(sqlite, { createdAt: 110, id: 'answer', text: 'Answer' });
+    const reasoning = 'Saved thinking'.repeat(180_000);
+    replaceMessageParts(sqlite, 'answer', [
+      { id: 'thought', type: 'reasoning', text: reasoning, state: 'done' },
+      { id: 'answer-text', type: 'text', text: 'Saved answer', state: 'done' },
+    ]);
+    const asyncRead = testDb.dbService.getSqlite();
+    const read = asyncRead.getAllAsync.bind(asyncRead);
+    const getAllAsync = jest.fn(async (query: string, params: Parameters<typeof read>[1]) => {
+      const rows = await read(query, params);
+      expect(JSON.stringify(rows)).not.toContain('Saved thinking');
+      return rows;
+    });
+    const getSqlite = jest
+      .spyOn(testDb.dbService, 'getSqlite')
+      .mockReturnValue({ ...asyncRead, getAllAsync } as unknown as typeof asyncRead);
+    try {
+      const page = await agentSessionMessageService.listByCursor('session-1');
+      expect(page.items[0].parts[0]).toMatchObject({ id: 'thought', text: '', hasText: true });
+      expect(getAllAsync).toHaveBeenCalled();
+    } finally {
+      getSqlite.mockRestore();
+    }
+
+    const transcript = await agentSessionMessageService.readTranscript('session-1');
+
+    expect(transcript.assistantName).toBe('Agent');
+    expect(transcript.messages.map((row) => row.id)).toEqual(['question', 'answer']);
+    expect(transcript.messages[1].parts).toEqual([
+      { id: 'thought', type: 'reasoning', text: reasoning, state: 'done' },
+      { id: 'answer-text', type: 'text', text: 'Saved answer', state: 'done' },
+    ]);
+    const turns = await agentSessionMessageService.readTurns('session-1');
+    expect(turns).toEqual({
+      activeNodeId: 'answer',
+      items: [{ id: 'question', preview: 'Question' }],
+    });
+  });
+
+  test('reads and deduplicates resources along the selected parent chain across message pages', async () => {
+    for (const [index, id] of ['root', 'older', 'question', 'newer', 'alternate'].entries()) {
+      insertMessage(sqlite, {
+        id,
+        createdAt: index,
+        text: id,
+        role: id === 'root' || id === 'question' ? 'user' : 'assistant',
+      });
+    }
+    const insertFile = sqlite.prepare(`
+      INSERT INTO file_entry (id, filename, media_type, size, created_at, updated_at, deleted_at)
+      VALUES (?, 'report.pdf', 'application/pdf', 40, 1, 1, ?)
+    `);
+    for (const id of [
+      'legacy',
+      'first',
+      'last',
+      'other-branch',
+      'user-file',
+      'input-file',
+      'deleted',
+    ]) {
+      insertFile.run(id, id === 'deleted' ? 2 : null);
+    }
+    const write = (parts: unknown[], id: string) => replaceMessageParts(sqlite, id, parts);
+    write([resourceFile('user-file', 'input-attachment'), resourceFile('user-file')], 'root');
+    write(
+      [
+        resourceFile('legacy'),
+        resourceFile('last', 'artifact'),
+        resourceDispatch('older-duplicate', { sessionId: 'remote-session' }),
+        resourceDispatch('older-remote', { sessionId: 'older-session' }),
+        resourceDispatch('draft-old', {
+          status: 'pending_confirmation',
+          draftId: 'draft',
+          operationId: 'op',
+        }),
+      ],
+      'older',
+    );
+    write(
+      [
+        resourceFile('first', 'artifact'),
+        resourceDispatch('same-message-duplicate', { sessionId: 'remote-session' }),
+        resourceFile('deleted', 'artifact'),
+        resourceFile('input-file', 'input-attachment'),
+        resourceFile('missing-entry', 'artifact'),
+        resourceDispatch('draft-new', {
+          status: 'pending_confirmation',
+          draftId: 'draft',
+          operationId: 'op',
+        }),
+        resourceDispatch('draft-other-op', {
+          status: 'pending_confirmation',
+          draftId: 'draft',
+          operationId: 'other-op',
+        }),
+        resourceDispatch('not-openable', { status: 'desktop_offline' }),
+        {
+          ...resourceDispatch('not-builtin', { sessionId: 'wrong-source' }),
+          toolRef: { source: 'mcp', capabilityId: 'desktop_dispatch_task' },
+        },
+        {
+          ...resourceDispatch('not-completed', { sessionId: 'wrong-state' }),
+          state: 'input-available',
+        },
+        'an unexpected scalar part',
+        resourceFile('last', 'artifact'),
+        {
+          ...resourceDispatch('newest', { sessionId: 'remote-session' }),
+          type: 'tool-desktop_dispatch_task',
+        },
+      ],
+      'newer',
+    );
+    write(
+      [
+        resourceFile('other-branch', 'artifact'),
+        resourceDispatch('other-branch-dispatch', { sessionId: 'other-session' }),
+      ],
+      'alternate',
+    );
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'question' WHERE id = 'alternate';
+      UPDATE agent_session_message SET created_at = 999 WHERE id = 'older';
+      UPDATE agent_session SET active_node_id = 'newer' WHERE id = 'session-1';
+    `);
+
+    const firstPage = await agentSessionMessageService.listByCursor('session-1', { limit: 1 });
+    expect(firstPage.items.map(({ id }) => id)).toEqual(['newer']);
+    const resources = await agentSessionMessageService.readResources('session-1');
+    expect(resources.files).toEqual(
+      ['last', 'first', 'legacy'].map((fileEntryId) => ({ fileEntryId })),
+    );
+    expect(
+      resources.dispatches.map(({ messageId, toolCallId }) => [messageId, toolCallId]),
+    ).toEqual([
+      ['newer', 'newest'],
+      ['newer', 'draft-other-op'],
+      ['newer', 'draft-new'],
+      ['older', 'older-remote'],
+    ]);
+    expect(resources.dispatches[0]).toMatchObject({
+      input: { title: 'newest' },
+      output: { sessionId: 'remote-session', title: 'newest' },
+    });
+
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'alternate' WHERE id = 'session-1'");
+    const alternate = await agentSessionMessageService.readResources('session-1');
+    expect(alternate.files.map(({ fileEntryId }) => fileEntryId)).toEqual([
+      'other-branch',
+      'last',
+      'legacy',
+    ]);
+    expect(alternate.dispatches.map(({ toolCallId }) => toolCallId)).toEqual([
+      'other-branch-dispatch',
+      'draft-old',
+      'older-remote',
+      'older-duplicate',
+    ]);
+  });
+
+  test('finds a dispatch in restored JSON with an escaped resource marker', async () => {
+    insertMessage(sqlite, { createdAt: 1, id: 'assistant', text: 'plain reply' });
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [],
+      files: [],
+    });
+
+    const dispatch = resourceDispatch('restored-dispatch', { sessionId: 'restored-session' });
+    replaceMessageParts(sqlite, 'assistant', [dispatch]);
+    sqlite
+      .prepare(
+        "UPDATE agent_session_message_part SET payload = replace(payload, ?, ?) WHERE message_id = 'assistant'",
+      )
+      .run('desktop_dispatch_task', String.raw`desktop_dispatch_\u0074ask`);
+
+    const resources = await agentSessionMessageService.readResources('session-1');
+    expect(resources.dispatches.map(({ toolCallId }) => toolCallId)).toEqual(['restored-dispatch']);
+    expect(resources.files).toEqual([]);
+  });
+
+  test('defers page and around outputs while preserving complete transcript, selection and edit reads', async () => {
+    insertMessage(sqlite, { createdAt: 90, id: 'question', text: 'Question', role: 'user' });
+    insertMessage(sqlite, { createdAt: 100, id: 'answer', text: '' });
+    const mcpSource = { serverId: 'server', connectionKey: `remote:${'a'.repeat(64)}` };
+    const mcpApp = { ...mcpSource, toolName: 'report', resourceUri: 'ui://report' };
+    const value = {
+      content: [{ type: 'text', text: '大'.repeat(12_000) }],
+      isError: true,
+      exitCode: 7,
+    };
+    const output = { value, artifacts: [], mcpSource, mcpApp };
+    const tool = {
+      id: 'tool',
+      type: 'dynamic-tool',
+      toolCallId: 'call',
+      toolName: 'report',
+      title: 'Report',
+      toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'report' },
+      state: 'output-available',
+      output,
+    } as const;
+    const inline = {
+      ...tool,
+      id: 'inline',
+      toolCallId: 'inline-call',
+      output: { value: null, artifacts: [] },
+    };
+    await testDb.dbService.withWriteTx((tx) =>
+      writeAgentSessionMessagePartsTx(tx, {
+        sessionId: 'session-1',
+        messageId: 'answer',
+        timestampMs: 100,
+        parts: [tool, inline],
+      }),
+    );
+    const { partId } = sqlite
+      .prepare('SELECT part_id AS partId FROM agent_session_tool_output')
+      .get() as { partId: string };
+    const lookup = { sessionId: 'session-1', messageId: 'answer', toolCallId: 'call', partId };
+    const deferred = {
+      $deferredToolResult: { ...lookup, byteLength: expect.any(Number) },
+      artifacts: [],
+      mcpSource,
+      mcpApp,
+      summary: { isError: true, exitCode: 7 },
+    };
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      for (const query of [{}, { aroundMessageId: 'answer' }, { ids: ['answer'] }]) {
+        const page = await agentSessionMessageService.listByCursor('session-1', query);
+        expect(page.items[0].parts).toEqual([{ ...tool, output: deferred }, inline]);
+      }
+      expect(
+        prepare.mock.calls.some(([sql]) => sql.includes('FROM agent_session_tool_output')),
+      ).toBe(false);
+    } finally {
+      prepare.mockRestore();
+    }
+    for (const query of [
+      { deferToolOutputs: false },
+      { aroundMessageId: 'answer', deferToolOutputs: false },
+      { ids: ['answer'], deferToolOutputs: false },
+    ]) {
+      const page = await agentSessionMessageService.listByCursor('session-1', query);
+      expect(page.items[0].parts).toEqual([tool, inline]);
+    }
+    const selection = await agentSessionMessageService.readSelection('session-1', ['answer']);
+    expect(selection.messages[0].parts).toEqual([tool, inline]);
+    const transcript = await agentSessionMessageService.readTranscript('session-1');
+    expect(transcript.messages.find(({ id }) => id === 'answer')?.parts).toEqual([tool, inline]);
+    await expect(agentSessionMessageService.readTurns('session-1')).resolves.toEqual({
+      activeNodeId: 'answer',
+      items: [{ id: 'question', preview: 'Question' }],
+    });
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [],
+      files: [],
+    });
+
+    await expect(agentSessionMessageService.readToolOutput(lookup)).resolves.toEqual({ output });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        toolCallId: 'inline-call',
+        partId: 'inline',
+      }),
+    ).resolves.toEqual({ output: inline.output });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        sessionId: 'other-session',
+      }),
+    ).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        partId: 'other-part',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    // Older output rows may have a message/tool key without the storage part ID.
+    sqlite.exec("UPDATE agent_session_tool_output SET part_id = ''");
+    await expect(agentSessionMessageService.readToolOutput(lookup)).resolves.toEqual({ output });
+    const fullPage = await agentSessionMessageService.listByCursor('session-1', {
+      deferToolOutputs: false,
+    });
+    expect(fullPage.items[0].parts).toEqual([tool, inline]);
+  });
+
+  test('supplies tool-specific header data for new and migrated deferred outputs', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'answer', text: '' });
+    const examples: { toolName: string; value: JsonValue; summary: object }[] = [
+      {
+        toolName: 'tool_search',
+        value: {
+          matchedNamespaces: [
+            'invalid group',
+            {
+              namespace: 'test',
+              tools: ['invalid tool', { name: '\u2003' }, { name: 'available' }],
+            },
+          ],
+          catalogTotal: 1,
+          extra: 'x'.repeat(40_000),
+        },
+        summary: { toolSearchResultCount: 1, catalogTotal: 1 },
+      },
+      {
+        toolName: 'tool_search',
+        value: { loaded: ['valid', 'also valid', '  '], extra: 'x'.repeat(40_000) },
+        summary: { toolSearchResultCount: 2 },
+      },
+      {
+        toolName: 'codemode',
+        value: { output: '', details: { log: 'x'.repeat(40_000) } },
+        summary: { hasScriptOutput: true },
+      },
+      {
+        toolName: 'run_js',
+        value: { status: 'error', message: 'Script failed', logs: 'x'.repeat(40_000) },
+        summary: { status: 'error', hasErrorMessage: true },
+      },
+    ];
+    await testDb.dbService.withWriteTx((tx) =>
+      writeAgentSessionMessagePartsTx(tx, {
+        sessionId: 'session-1',
+        messageId: 'answer',
+        timestampMs: 100,
+        parts: examples.map(({ toolName, value }, index) => ({
+          id: `part-${index}`,
+          toolCallId: `call-${index}`,
+          type: 'dynamic-tool',
+          state: 'output-available',
+          toolName,
+          title: toolName,
+          toolRef:
+            toolName === 'codemode'
+              ? { source: 'builtin', capabilityId: 'run_js' }
+              : { source: 'meta', name: toolName },
+          output: { value, artifacts: [] },
+        })),
+      }),
+    );
+    const checkSummaries = async () => {
+      const list = await agentSessionMessageService.listByCursor('session-1');
+      list.items[0].parts.forEach((part, index) => {
+        expect(part.type).toBe('dynamic-tool');
+        const deferred = DeferredToolOutputSchema.parse('output' in part ? part.output : undefined);
+        expect(deferred.summary).toMatchObject(examples[index].summary);
+      });
+      expect(list.items[0].parts).toHaveLength(examples.length);
+    };
+    await checkSummaries();
+    sqlite.exec(`UPDATE agent_session_message_part SET payload = json_remove(payload,
+      '$.output.summary.toolSearchResultCount', '$.output.summary.catalogTotal',
+      '$.output.summary.hasScriptOutput', '$.output.summary.hasErrorMessage')`);
+    await checkSummaries();
+  });
+
+  test('keeps inline activity receipts complete when browsing history or resources', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'assistant', text: '' });
+    const dispatch = {
+      ...resourceDispatch('dispatch', { sessionId: 'remote-session', title: 'title'.repeat(7000) }),
+      title: 'Dispatch',
+      toolName: 'desktop_dispatch_task',
+      toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+      type: 'dynamic-tool',
+      state: 'output-available',
+    } as const;
+    const skill: Extract<AgentMessagePart, { type: 'dynamic-tool' }> = {
+      id: 'adapt',
+      type: 'dynamic-tool',
+      toolCallId: 'adapt',
+      toolName: 'adapt_skill',
+      title: 'Adapt Skill',
+      toolRef: { source: 'builtin', capabilityId: 'adapt_skill' },
+      state: 'output-available',
+      output: {
+        value: {
+          status: 'adapted',
+          name: 'Skill',
+          instructionsLoaded: true,
+          changes: [{ before: 'old', after: 'changed'.repeat(5000), reason: 'clarity' }],
+        },
+        artifacts: [],
+      },
+    };
+    const write = (parts: Parameters<typeof writeAgentSessionMessagePartsTx>[1]['parts']) =>
+      testDb.dbService.withWriteTx((tx) =>
+        writeAgentSessionMessagePartsTx(tx, {
+          sessionId: 'session-1',
+          messageId: 'assistant',
+          timestampMs: 100,
+          parts,
+        }),
+      );
+    await write([dispatch, skill]);
+    expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get()).toEqual(
+      { count: 0 },
+    );
+    const checkPage = async () => {
+      const page = await agentSessionMessageService.listByCursor('session-1');
+      expect(page.items[0].parts).toEqual([dispatch, skill]);
+    };
+    await checkPage();
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [
+        {
+          messageId: 'assistant',
+          toolCallId: 'dispatch',
+          input: dispatch.input,
+          output: dispatch.output.value,
+        },
+      ],
+      files: [],
+    });
+
+    // Simulate a migrated adaptation that was offloaded before this inline receipt was exempted.
+    await write([dispatch, { ...skill, toolRef: { source: 'builtin', capabilityId: 'legacy' } }]);
+    sqlite.exec(`UPDATE agent_session_message_part SET payload = json_set(payload, '$.toolRef.capabilityId', 'adapt_skill')
+      WHERE json_extract(payload, '$.toolCallId') = 'adapt'`);
+    expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get()).toEqual(
+      { count: 1 },
+    );
+    await checkPage();
+  });
+
+  test('distinguishes an empty resource list from a missing session', async () => {
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [],
+      files: [],
+    });
+    await expect(agentSessionMessageService.readResources('missing')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
   });
 
   test('merges concurrent languages into message data and returns them with history and selection', async () => {
@@ -145,6 +743,9 @@ describe('AgentSessionMessageService persistence', () => {
     const original = sqlite
       .prepare('SELECT data, stats, status, created_at FROM agent_session_message')
       .get();
+    const originalParts = sqlite
+      .prepare('SELECT * FROM agent_session_message_part ORDER BY seq')
+      .all();
     const session = sqlite.prepare('SELECT * FROM agent_session').all();
     const sourceHash = sha256HexOfText('Original');
     await Promise.all([
@@ -168,7 +769,12 @@ describe('AgentSessionMessageService persistence', () => {
         'fr-FR': { content: 'Traduction', createdAt: expect.any(Number) },
       },
     });
-    expect(page.items[0].parts).toEqual(JSON.parse(original!.data as string).parts);
+    expect(page.items[0].parts).toEqual(
+      originalParts.map(({ payload }) => JSON.parse(payload as string)),
+    );
+    expect(sqlite.prepare('SELECT * FROM agent_session_message_part ORDER BY seq').all()).toEqual(
+      originalParts,
+    );
     const selection = await agentSessionMessageService.readSelection('session-1', ['answer']);
     expect(selection.messages[0].translations).toEqual(translations);
     expect(sqlite.prepare('SELECT * FROM agent_session').all()).toEqual(session);
@@ -416,6 +1022,9 @@ describe('AgentSessionMessageService persistence', () => {
     sqlite
       .prepare('UPDATE agent_session_message SET session_id = ? WHERE id = ?')
       .run('session-2', 'foreign');
+    sqlite
+      .prepare('UPDATE agent_session_message_part SET session_id = ? WHERE message_id = ?')
+      .run('session-2', 'foreign');
     const page = await agentSessionMessageService.listByCursor('session-1', { settledOnly: true });
     expect(page.items.map((row) => row.id)).toEqual(['user', 'legacy']);
   });
@@ -430,10 +1039,11 @@ describe('AgentSessionMessageService persistence', () => {
     sqlite
       .prepare('UPDATE agent_session_message SET session_id = ? WHERE id = ?')
       .run('session-2', 'foreign');
-    // A selected-ID read must not deserialize unrelated history, even between selected rows.
     sqlite
-      .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
-      .run(JSON.stringify({ parts: null }), 'unselected');
+      .prepare('UPDATE agent_session_message_part SET session_id = ? WHERE message_id = ?')
+      .run('session-2', 'foreign');
+    // A selected-ID read must not deserialize unrelated history, even between selected rows.
+    replaceMessageParts(sqlite, 'unselected', [null]);
 
     const page = await agentSessionMessageService.listByCursor('session-1', {
       ids: ['old-a', 'new', 'foreign', 'old-b', 'missing', 'old-a'],
@@ -508,6 +1118,41 @@ describe('AgentSessionMessageService persistence', () => {
     expect(newest.previousCursor).toBeUndefined();
   });
 
+  test('newer pages, around windows, and full transcripts use only the selected path', async () => {
+    for (const [createdAt, id] of ['root', 'middle', 'leaf', 'other'].entries()) {
+      insertMessage(sqlite, { createdAt, id, text: id });
+    }
+    sqlite.exec(`
+      UPDATE agent_session_message SET parent_id = 'root' WHERE id = 'other';
+      UPDATE agent_session SET active_node_id = 'leaf' WHERE id = 'session-1';
+    `);
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      const around = await agentSessionMessageService.listByCursor('session-1', {
+        aroundMessageId: 'middle',
+        limit: 1,
+      });
+      expect(around.items.map(({ id }) => id)).toEqual(['middle']);
+      expect(around.previousCursor).toBeDefined();
+      const newer = await agentSessionMessageService.listByCursor('session-1', {
+        direction: 'newer',
+        cursor: around.previousCursor,
+      });
+      expect(newer.items.map(({ id }) => id)).toEqual(['leaf']);
+      const transcript = await agentSessionMessageService.readTranscript('session-1');
+      expect(transcript.messages.map(({ id }) => id)).toEqual(['root', 'middle', 'leaf']);
+
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements.filter((statement) => statement.includes('WITH RECURSIVE'))).toHaveLength(
+        3,
+      );
+      expect(statements.join('\n')).not.toContain('tree_depth');
+      expect(statements.some((statement) => statement.includes('WHERE path.id <> ?'))).toBe(true);
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   test('rejects missing targets and targets from another session', async () => {
     insertMessage(sqlite, { createdAt: 100, id: 'target', text: 'Target' });
     insertSession(sqlite, 'session-2');
@@ -548,9 +1193,8 @@ describe('AgentSessionMessageService persistence', () => {
     for (const id of ['a', 'b', 'c', 'd']) {
       insertMessage(sqlite, { createdAt: 100, id, text: id });
     }
-    const corrupt = sqlite.prepare('UPDATE agent_session_message SET data = ? WHERE id = ?');
-    corrupt.run(JSON.stringify({ parts: null }), 'b');
-    corrupt.run(JSON.stringify({ parts: [{ id: 'p', type: 'future' }] }), 'c');
+    replaceMessageParts(sqlite, 'b', [null]);
+    replaceMessageParts(sqlite, 'c', [{ id: 'p', type: 'future' }]);
 
     const newest = await agentSessionMessageService.listByCursor('session-1', { limit: 2 });
     expect(newest.items.map((message) => message.id)).toEqual(['d', 'c']);
@@ -574,9 +1218,8 @@ describe('AgentSessionMessageService persistence', () => {
     insertMessage(sqlite, { createdAt: 100, id: 'readable', text: 'Readable' });
     insertMessage(sqlite, { createdAt: 200, id: 'invalid-parts', text: 'Unknown' });
     insertMessage(sqlite, { createdAt: 300, id: 'unknown-part', text: 'Unknown' });
-    const corrupt = sqlite.prepare('UPDATE agent_session_message SET data = ? WHERE id = ?');
-    corrupt.run(JSON.stringify({ parts: null }), 'invalid-parts');
-    corrupt.run(JSON.stringify({ parts: [{ id: 'part', type: 'future' }] }), 'unknown-part');
+    replaceMessageParts(sqlite, 'invalid-parts', [null]);
+    replaceMessageParts(sqlite, 'unknown-part', [{ id: 'part', type: 'future' }]);
     // Both fixes must hold together: omit corrupt non-view columns and isolate invalid parts.
     sqlite
       .prepare('UPDATE agent_session_message SET context_checkpoint = ?, error = ?')
@@ -623,8 +1266,8 @@ describe('AgentSessionMessageService persistence', () => {
     insertMessage(sqlite, { createdAt: 100, id: 'mixed', text: 'Readable' });
     const before = { id: 'before', type: 'text', text: 'Before', state: 'done' };
     const after = { id: 'after', type: 'text', text: 'After', state: 'done' };
-    const data = JSON.stringify({ parts: [before, { id: 'future', type: 'future' }, after] });
-    sqlite.prepare('UPDATE agent_session_message SET data = ? WHERE id = ?').run(data, 'mixed');
+    const parts = [before, { id: 'future', type: 'future' }, after];
+    replaceMessageParts(sqlite, 'mixed', parts);
 
     const page = await agentSessionMessageService.listByCursor('session-1');
     expect(page.items[0]?.parts).toEqual([
@@ -636,8 +1279,10 @@ describe('AgentSessionMessageService persistence', () => {
       after,
     ]);
     expect(
-      sqlite.prepare('SELECT data FROM agent_session_message WHERE id = ?').get('mixed'),
-    ).toEqual({ data });
+      sqlite
+        .prepare('SELECT payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq')
+        .all('mixed'),
+    ).toEqual(parts.map((part) => ({ payload: JSON.stringify(part) })));
   });
 
   test('preserves an unknown inference snapshot version as unsupported JSON', async () => {
@@ -652,6 +1297,41 @@ describe('AgentSessionMessageService persistence', () => {
       status: 'unsupported',
       raw: futureSnapshot,
     });
+  });
+
+  test('executes transcript reads through async SQLite, materializes resource parts, and honors abort', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'q1', text: 'Question', role: 'user' });
+    insertMessage(sqlite, { createdAt: 110, id: 'a1', text: 'Answer' });
+
+    const getDb = jest.spyOn(testDb.dbService, 'getDb');
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      await agentSessionMessageService.listByCursor('session-1', { limit: 10 });
+      await agentSessionMessageService.readResources('session-1');
+      await agentSessionMessageService.readTurns('session-1');
+      await agentSessionMessageService.readSelection('session-1', ['q1', 'a1']);
+      await agentSessionMessageService.readTranscript('session-1');
+
+      expect(getDb).not.toHaveBeenCalled();
+      expect(
+        prepare.mock.calls.some(
+          ([statement]) =>
+            typeof statement === 'string' && statement.includes('assistant_parts AS MATERIALIZED'),
+        ),
+      ).toBe(true);
+
+      const aborted = new AbortController();
+      aborted.abort();
+      await expect(
+        agentSessionMessageService.readResources('session-1', aborted.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(
+        agentSessionMessageService.listByCursor('session-1', { limit: 10 }, aborted.signal),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      prepare.mockRestore();
+      getDb.mockRestore();
+    }
   });
 });
 
@@ -687,9 +1367,7 @@ function insertMessage(
       values.id,
       values.turnId === undefined ? `turn-${values.id}` : values.turnId,
       values.role ?? 'assistant',
-      JSON.stringify({
-        parts: [{ id: `part-${values.id}`, type: 'text', text: values.text, state: 'done' }],
-      }),
+      '{}',
       values.status ?? 'success',
       JSON.stringify({
         runtimeTiming: {
@@ -701,6 +1379,9 @@ function insertMessage(
       values.createdAt,
       values.createdAt,
     );
+  replaceMessageParts(database, values.id, [
+    { id: `part-${values.id}`, type: 'text', text: values.text, state: 'done' },
+  ]);
   linkLinearTranscript(database);
 }
 
@@ -721,4 +1402,33 @@ function linkLinearTranscript(database: DatabaseSync): void {
       ORDER BY created_at DESC, id DESC LIMIT 1
     );
   `);
+}
+
+function resourceFile(fileEntryId: string, purpose?: 'input-attachment' | 'artifact') {
+  return { id: fileEntryId, type: 'file', fileEntryId, mediaType: 'application/pdf', purpose };
+}
+
+function resourceDispatch(toolCallId: string, target: Partial<DesktopDispatchResult>) {
+  const value: DesktopDispatchResult = {
+    status: 'dispatched',
+    connectionId: 'desktop',
+    connectionName: 'Desktop',
+    agentId: 'agent',
+    agentName: 'Agent',
+    workspace: { kind: 'system' },
+    workspaceName: 'System',
+    title: toolCallId,
+    promptPreview: 'Prepare report',
+    attachments: [],
+    ...target,
+  };
+  return {
+    id: toolCallId,
+    type: 'dynamic-tool',
+    toolCallId,
+    toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+    state: 'output-available',
+    input: { title: toolCallId },
+    output: { value, artifacts: [] },
+  };
 }

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ProviderModelPullLoadResult } from '../../../models/hooks/useProviderModelPull';
+import type { ProviderModelPullLoadResult } from '@/frontend/data/providers/useProviderModelPull';
+
 import ProviderModelAddScreen from '../ProviderModelAddScreen';
 
 let mockSearchParams: Record<string, string> = {};
@@ -40,6 +41,10 @@ jest.mock('expo-router', () => {
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+jest.mock('@/frontend/appShell/navigation', () =>
+  jest.requireActual('@/frontend/appShell/navigation/providerSetupRoute'),
+);
 
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
@@ -210,14 +215,26 @@ jest.mock('../../../models/hooks/useProviderModelAdd', () => ({
   }),
 }));
 
-jest.mock('../../../models/hooks/useProviderModelPull', () => ({
-  useProviderModelPull: () => ({
-    applyModelChange: jest.fn(),
-    isPreviewLoading: false,
-    loadPullPreview: mockLoadPullPreview,
-    cancelPull: mockCancelPull,
-    preview: null,
-  }),
+jest.mock('@/frontend/data/providers/useProviderModelPull', () => ({
+  useProviderModelPull: ({ preload }: { preload?: boolean }) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    const [syncLoadResult, setSyncLoadResult] = React.useState<ProviderModelPullLoadResult>();
+    const loadSyncPreview = React.useCallback(() => {
+      setSyncLoadResult(undefined);
+      void mockLoadPullPreview().then(setSyncLoadResult);
+    }, []);
+    React.useEffect(() => {
+      if (preload) loadSyncPreview();
+    }, [loadSyncPreview, preload]);
+    return {
+      applyModelChange: jest.fn(),
+      isPreviewLoading: false,
+      loadSyncPreview,
+      cancelPull: mockCancelPull,
+      preview: null,
+      syncLoadResult,
+    };
+  },
 }));
 
 jest.mock('../../../models/hooks/useProviderModelPullSelection', () => ({

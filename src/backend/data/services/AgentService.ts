@@ -10,6 +10,7 @@ import {
   userModelTable,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { CLOUD_PROVIDER_ID, isCloudModelDefinitelyUnavailable } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type CreateAgentDto,
@@ -176,12 +177,23 @@ export class AgentService {
     return rowToAgent(row, await this.getModelName(row.model));
   }
 
+  /** Includes deleted local Agents so startup can honor a user's decision to remove one. */
+  async hasLocalAgent(): Promise<boolean> {
+    const [existing] = await this.db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(isNull(agentTable.managedRemoteId))
+      .limit(1);
+    return existing !== undefined;
+  }
+
   /**
    * Seeds the profile's own Agent without recreating one the user deleted. Organization-managed
    * Agents are not the user's, so they never replace it.
    */
   async createInitialAgent(dto: CreateAgentDto): Promise<Agent | null> {
     this.validateName(dto.name);
+    if (await this.hasLocalAgent()) return null;
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
@@ -439,12 +451,22 @@ export class AgentService {
     }
 
     const [row] = await tx
-      .select({ id: userModelTable.id })
+      .select({ providerId: userModelTable.providerId, modelId: userModelTable.modelId })
       .from(userModelTable)
       .where(eq(userModelTable.id, preferred))
       .limit(1);
 
-    return row ? preferred : null;
+    if (!row) return null;
+    if (
+      row.providerId === CLOUD_PROVIDER_ID &&
+      isCloudModelDefinitelyUnavailable(
+        application.get('CloudRuntime').getState(),
+        row.modelId,
+        'agent',
+      )
+    )
+      return null;
+    return preferred;
   }
 
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */

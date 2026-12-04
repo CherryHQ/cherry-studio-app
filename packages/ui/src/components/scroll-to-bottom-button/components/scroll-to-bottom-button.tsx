@@ -1,15 +1,25 @@
 import ArrowDownIcon from '@cherrystudio/app-icons/icons/arrow-down';
 import { Pressable, StyleSheet } from 'react-native';
-import Animated, { type SharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  type SharedValue,
+  useAnimatedStyle,
+  withTiming,
+} from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { duration, easing } from '../../../motion';
 import { BackgroundPressExclusion } from '../../background-press/background-press';
+import { useTactilePress } from '../../button/use-tactile-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 
-export const scrollToBottomButtonSize = 40;
-const SURFACE_CLASS_NAME = 'border border-border bg-background';
-const visibilityMotion = { duration: duration.fast, easing: easing.settle } as const;
+export const scrollToBottomButtonSize = 36;
+const SURFACE_CLASS_NAME = 'border border-border bg-card';
+const visibilityMotion = {
+  duration: duration.fast,
+  easing: easing.settle,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export type ScrollToBottomButtonProps = {
   accessibilityLabel: string;
@@ -31,38 +41,50 @@ export function ScrollToBottomButton({
     styles.surface,
     { borderColor: surfaceTokens.borderColor, borderWidth: surfaceTokens.borderWidth },
   ];
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled: isAtBottom,
+  });
 
   const wrapStyle = useAnimatedStyle(
-    () => ({ bottom: (bottomAccessoryHeight?.get() ?? 0) + gap }),
+    () => ({ transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }] }),
     [bottomAccessoryHeight, gap],
   );
   const containerStyle = useAnimatedStyle(
-    () => ({ transform: [{ scale: withTiming(isAtBottom ? 0.8 : 1, visibilityMotion) }] }),
+    () => ({
+      opacity: withTiming(isAtBottom ? 0 : 1, visibilityMotion),
+      transform: [{ scale: withTiming(isAtBottom ? 0.9 : 1, visibilityMotion) }],
+    }),
     [isAtBottom],
   );
 
   return (
     <Animated.View pointerEvents="box-none" style={[styles.wrap, wrapStyle]}>
       <Animated.View
+        accessibilityElementsHidden={isAtBottom}
+        importantForAccessibility={isAtBottom ? 'no-hide-descendants' : 'auto'}
         pointerEvents={isAtBottom ? 'none' : 'auto'}
-        style={[containerStyle, { opacity: isAtBottom ? 0 : 1 }]}
+        style={containerStyle}
       >
         <BackgroundPressExclusion>
           <Pressable
             accessibilityLabel={accessibilityLabel}
             accessibilityRole="button"
-            className="rounded-full shadow-sm active:opacity-60"
+            className="rounded-full active:opacity-80"
             hitSlop={8}
             onPress={onPress}
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
           >
-            <SurfaceFrame
-              className={SURFACE_CLASS_NAME}
-              cornerRadius={scrollToBottomButtonSize / 2}
-              interactive
-              style={surfaceStyle}
-            >
-              <ArrowDownIcon className="size-5 text-foreground" />
-            </SurfaceFrame>
+            <Animated.View className="rounded-full shadow-sm" style={animatedStyle}>
+              <SurfaceFrame
+                className={SURFACE_CLASS_NAME}
+                cornerRadius={scrollToBottomButtonSize / 2}
+                interactive
+                style={surfaceStyle}
+              >
+                <ArrowDownIcon className="size-4.5 text-foreground" />
+              </SurfaceFrame>
+            </Animated.View>
           </Pressable>
         </BackgroundPressExclusion>
       </Animated.View>
@@ -79,6 +101,7 @@ const styles = StyleSheet.create({
   },
   wrap: {
     alignItems: 'center',
+    bottom: 0,
     left: 0,
     position: 'absolute',
     right: 0,

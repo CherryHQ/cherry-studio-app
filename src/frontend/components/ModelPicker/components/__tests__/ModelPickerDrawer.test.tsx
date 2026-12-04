@@ -3,25 +3,108 @@ import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { PolicyScope } from '@/frontend/components/Policy';
+import {
+  CLOUD_PROVIDER_ID,
+  CLOUD_PROVIDER_NAME,
+  CloudModelSchema,
+  type CloudState,
+} from '@/shared/contracts/cloud';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import { createUniqueModelId } from '@/shared/data/types/model';
+import {
+  DEFAULT_API_FEATURES,
+  DEFAULT_PROVIDER_SETTINGS,
+  type Provider,
+} from '@/shared/data/types/provider';
 
-import type { ModelPickerGroup } from '../../utils/modelPickerData';
+import type { ModelPickerGroup, ModelPickerModelItem } from '../../utils/modelPickerData';
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
 import { ModelPickerDrawer } from '../ModelPickerDrawer';
 
+let mockEnabledProviders = [{ id: CLOUD_PROVIDER_ID }];
 let mockGroups: ModelPickerGroup[] = [];
+const signedOutCloud: CloudState = {
+  account: null,
+  isRefreshing: false,
+  models: [],
+  phase: 'signed_out',
+  plans: null,
+};
+const cloudWithLockedAmd: CloudState = {
+  ...signedOutCloud,
+  account: {
+    account: { id: 'account', status: 'active' },
+    device: { id: 'device' },
+    entitlements: [],
+    measured_at: '2026-01-01T00:00:00Z',
+    quota_pools: [],
+  },
+  models: [
+    {
+      requires_login: true,
+      requires_plan: false,
+      standalone: false,
+      is_free: true,
+      is_default: false,
+      activation_endpoint: '/api/v1/amd/desktop/entry',
+      activation_required: true,
+      available_features: ['agent'],
+      capabilities: [],
+      context_window: 4096,
+      display_name: 'GPT-OSS',
+      endpoint_type: 'openai-chat-completions',
+      id: 'amd/gpt-oss',
+      max_output_tokens: 1024,
+      provider: 'amd',
+    },
+  ],
+  phase: 'ready',
+};
+const paidModel = CloudModelSchema.parse({
+  id: 'paid-model',
+  display_name: 'Paid Chat Model',
+  available_features: ['chat'],
+});
+let mockCloudState = signedOutCloud;
+const mockCloudPress = jest.fn();
 let mockListProps:
   | {
+      bottomInset?: number;
       emptyText?: string;
       emptyAction?: { label: string; onPress: () => void };
       listItems: readonly ModelPickerListItem[];
       maxSelectedCount?: number;
+      onPressRow(key: string): void;
       selectedModelIds?: readonly string[];
+    }
+  | undefined;
+let mockSheetProps:
+  | {
+      bodyInset?: string;
+      onClosed?: () => void;
+      onSizeChange?: (size: BottomSheetSize) => void;
+      open: boolean;
+      presentation?: string;
+      size: string;
+      sizes?: readonly string[];
     }
   | undefined;
 let mockOnSizeChange: ((size: BottomSheetSize) => void) | undefined;
 let mockFilterItems: { id: string; onPress: () => void }[] = [];
 const chosenModelId = 'provider::chosen';
+const localProvider: Provider = {
+  apiFeatures: DEFAULT_API_FEATURES,
+  apiKeys: [],
+  authType: 'api-key',
+  id: 'provider',
+  isEnabled: true,
+  name: 'Provider',
+  settings: DEFAULT_PROVIDER_SETTINGS,
+};
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
+}));
 
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
@@ -41,19 +124,29 @@ jest.mock('@cherrystudio/ui/components', () => {
 
   return {
     BottomSheet: ({
+      bodyInset,
       children,
       footer,
       headerAction,
+      onClosed,
       onSizeChange,
+      open,
+      presentation,
       size,
+      sizes,
       testID,
       title,
     }: {
+      bodyInset?: string;
       children: ReactNode;
       footer?: ReactNode;
       headerAction?: ReactNode;
+      onClosed?: () => void;
       onSizeChange?: (size: BottomSheetSize) => void;
+      open: boolean;
+      presentation?: string;
       size: string;
+      sizes?: readonly string[];
       testID: string;
       title: string;
     }) => {
@@ -63,6 +156,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       );
       const { OPEN_POLICY } = jest.requireActual('@/shared/data/managedPolicy');
       mockOnSizeChange = onSizeChange;
+      mockSheetProps = { bodyInset, onClosed, onSizeChange, open, presentation, size, sizes };
       return (
         <MockView
           accessibilityLabel={title}
@@ -90,9 +184,27 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@/frontend/appShell/cloud', () => ({
+  toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
+    .toCloudModelPreview,
+  useCloudModelBrowser: (_enabled: boolean, use: 'agent' | 'general') => ({
+    state: mockCloudState,
+    accountState: { isRestoringSession: false },
+    offers: jest
+      .requireActual('@/frontend/appShell/cloud/cloudModelOffers')
+      .getCloudModelOffers(mockCloudState, use),
+    press: mockCloudPress,
+    refresh: jest.fn(),
+  }),
+  useReturnedCloudModel: () => {},
+}));
+
 jest.mock('../../hooks/useModelPickerData', () => ({
   useModelPickerData: () => ({
+    cloudState: mockCloudState,
     groups: mockGroups,
+    providers: mockEnabledProviders,
+    hasLoadedCatalog: true,
     isLoading: false,
   }),
 }));
@@ -108,12 +220,18 @@ jest.mock('../ModelPickerList', () => {
   };
 });
 
+jest.mock('../ModelPickerCherryAiEntry', () => ({ ModelPickerCherryAiEntry: () => null }));
+
 describe('ModelPickerDrawer', () => {
   let renderer: ReactTestRenderer;
 
   beforeEach(() => {
+    mockCloudState = signedOutCloud;
+    mockCloudPress.mockClear();
     mockGroups = [];
+    mockEnabledProviders = [{ id: CLOUD_PROVIDER_ID }];
     mockListProps = undefined;
+    mockSheetProps = undefined;
     mockOnSizeChange = undefined;
     mockFilterItems = [];
     act(() => {
@@ -133,11 +251,144 @@ describe('ModelPickerDrawer', () => {
     act(() => renderer.unmount());
   });
 
+  test('shows the empty CherryAI group only while the provider is enabled', () => {
+    expect(mockListProps?.listItems).toEqual([]);
+
+    const renderChat = () =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            modelType="text"
+            onClose={jest.fn()}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant="chat"
+          />,
+        );
+      });
+
+    renderChat();
+    expect(mockListProps?.listItems).toEqual([
+      expect.objectContaining({
+        provider: expect.objectContaining({ id: CLOUD_PROVIDER_ID }),
+        title: CLOUD_PROVIDER_NAME,
+        type: 'groupHeader',
+      }),
+    ]);
+    mockEnabledProviders = [];
+    renderChat();
+    expect(mockListProps?.listItems).toEqual([]);
+  });
+
+  test('finds the locked AMD row by name and by the free badge without a local projection', () => {
+    mockCloudState = cloudWithLockedAmd;
+    const render = (variant: 'chat' | 'usage') =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            modelType="text"
+            onClose={jest.fn()}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant={variant}
+          />,
+        );
+      });
+
+    render('chat');
+    act(() => {
+      renderer.root
+        .findByProps({ testID: 'model-picker-search-input' })
+        .props.onChangeText('gpt-oss');
+      mockFilterItems.find((item) => item.id === 'free')?.onPress();
+    });
+
+    expect(mockListProps?.listItems).toMatchObject([
+      { type: 'groupHeader', title: CLOUD_PROVIDER_NAME, content: undefined },
+      {
+        type: 'model',
+        name: 'GPT-OSS',
+        badges: ['free'],
+        trailing: { label: 'cloud.amd.tag' },
+      },
+    ]);
+
+    render('usage');
+    expect(mockListProps?.listItems).toEqual([]);
+    mockEnabledProviders = [];
+    render('chat');
+    expect(mockListProps?.listItems).toEqual([]);
+  });
+
+  test.each([
+    ['chat', 'signed_out', 'account.login.signIn'],
+    ['chat', 'ready', 'cloud.subscription'],
+    ['default', 'signed_out', 'account.login.signIn'],
+    ['default', 'ready', 'cloud.subscription'],
+  ] as const)('shows a browse-only paid offer in %s when %s', (variant, phase, label) => {
+    mockCloudState = {
+      ...(phase === 'ready' ? cloudWithLockedAmd : { ...signedOutCloud, guestCatalog: 'ready' }),
+      models: [paidModel],
+    };
+    const onSelect = jest.fn();
+    const loginReturnTo = variant === 'default' ? '/settings/model' : undefined;
+    const selectedModelId = createUniqueModelId(CLOUD_PROVIDER_ID, paidModel.id);
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          loginReturnTo={loginReturnTo}
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={onSelect}
+          open
+          selectedModelId={selectedModelId}
+          variant={variant}
+        />,
+      );
+    });
+
+    const row = mockListProps?.listItems.find((item) => item.type === 'model');
+    expect(row).toMatchObject({ name: paidModel.display_name, trailing: { label } });
+    expect(row?.selectionId).toBeUndefined();
+    expect(row?.disabled).toBeFalsy();
+    act(() => mockListProps?.onPressRow(row!.key));
+    expect(mockCloudPress).toHaveBeenCalledWith(
+      paidModel.id,
+      loginReturnTo ?? '/',
+      expect.any(Function),
+      false,
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  test('excludes a paid chat-only offer from translation settings', () => {
+    mockCloudState = { ...cloudWithLockedAmd, models: [paidModel] };
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          cloudUse="general"
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+        />,
+      );
+    });
+    expect(mockListProps?.listItems).toEqual([]);
+  });
+
   test('retains full height after blur and clearing, and preserves search on manual collapse', () => {
     const sheet = () => renderer.root.findByProps({ testID: 'model-picker-surface' });
     const search = () => renderer.root.findByProps({ testID: 'model-picker-search-input' });
 
-    expect(sheet().props.accessibilityValue).toEqual({ text: 'large' });
+    expect(sheet().props.accessibilityValue).toEqual({ text: 'medium' });
+    expect(mockSheetProps?.sizes).toEqual(['medium', 'full']);
+    expect(mockSheetProps?.bodyInset).toBe('none');
+    expect(mockSheetProps?.presentation).toBe('default');
+    expect(mockListProps?.bottomInset).toBe(34);
 
     act(() => search().props.onFocus());
     expect(sheet().props.accessibilityValue).toEqual({ text: 'full' });
@@ -150,28 +401,79 @@ describe('ModelPickerDrawer', () => {
     expect(sheet().props.accessibilityValue).toEqual({ text: 'full' });
 
     act(() => search().props.onChangeText('qwen'));
-    act(() => mockOnSizeChange?.('large'));
-    expect(sheet().props.accessibilityValue).toEqual({ text: 'large' });
+    act(() => mockOnSizeChange?.('medium'));
+    expect(sheet().props.accessibilityValue).toEqual({ text: 'medium' });
     expect(search().props.value).toBe('qwen');
+  });
+
+  test('stays mounted through controlled close settlement, resets state, and unmounts', () => {
+    const surfaceNodes = () =>
+      renderer.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'model-picker-surface',
+      );
+    const search = () => renderer.root.findByProps({ testID: 'model-picker-search-input' });
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      );
+    });
+    act(() => search().props.onFocus());
+    act(() => search().props.onChangeText('qwen'));
+    act(() => mockFilterItems.find((item) => item.id === 'vision')?.onPress());
+    expect(mockSheetProps?.size).toBe('full');
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open={false}
+          selectedModelId={null}
+          variant="chat"
+        />,
+      );
+    });
+    expect(surfaceNodes()).toHaveLength(1);
+    expect(mockSheetProps?.open).toBe(false);
+
+    act(() => mockSheetProps?.onClosed?.());
+    expect(surfaceNodes()).toHaveLength(0);
+
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      );
+    });
+    expect(surfaceNodes()).toHaveLength(1);
+    expect(mockSheetProps?.size).toBe('medium');
+    expect(search().props.value).toBe('');
+    expect(
+      renderer.root.findByProps({ testID: 'model-picker-filter' }).props.accessibilityState,
+    ).toEqual({ selected: false });
   });
 
   test('distinguishes filtered emptiness and clears both the query and capability condition', () => {
     mockGroups = [
       {
-        items: [
-          {
-            key: 'text-model',
-            modelId: 'provider::text-model',
-            model: {
-              capabilities: [],
-              modelId: 'text-model',
-              name: 'Text model',
-              providerId: 'provider',
-            },
-          } as never,
-        ],
+        items: [localModel('text-model', 'Text model')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -208,12 +510,9 @@ describe('ModelPickerDrawer', () => {
     act(() => renderer.unmount());
     mockGroups = [
       {
-        items: [
-          { key: 'compatible', modelId: 'provider::compatible' } as never,
-          { key: 'incompatible', modelId: 'provider::incompatible' } as never,
-        ],
+        items: [localModel('compatible'), localModel('incompatible')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -235,7 +534,7 @@ describe('ModelPickerDrawer', () => {
     expect(
       mockListProps?.listItems
         .filter((item) => item.type === 'model')
-        .map((item) => item.item.modelId),
+        .map((item) => item.selectionId),
     ).toEqual(['provider::compatible']);
     expect(mockListProps?.emptyText).toBe('No compatible models');
   });
@@ -244,12 +543,9 @@ describe('ModelPickerDrawer', () => {
     act(() => renderer.unmount());
     mockGroups = [
       {
-        items: [
-          { key: 'pooled', modelId: 'provider::pooled' } as never,
-          { key: 'other', modelId: 'provider::other' } as never,
-        ],
+        items: [localModel('pooled'), localModel('other')],
         key: 'provider',
-        provider: {} as never,
+        provider: localProvider,
         title: 'Provider',
       },
     ];
@@ -276,7 +572,7 @@ describe('ModelPickerDrawer', () => {
     expect(
       mockListProps?.listItems
         .filter((item) => item.type === 'model')
-        .map((item) => item.item.modelId),
+        .map((item) => item.selectionId),
     ).toEqual(['provider::pooled']);
   });
 
@@ -315,4 +611,70 @@ describe('ModelPickerDrawer', () => {
     act(() => toggle().props.onPress());
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(false);
   });
+
+  test('forwards loginReturnTo or falls back to root when activating a cloud offer', () => {
+    mockCloudState = cloudWithLockedAmd;
+    const onClose = jest.fn();
+    const renderChatOffer = (loginReturnTo?: string) =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            loginReturnTo={loginReturnTo}
+            modelType="text"
+            onClose={onClose}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant="chat"
+          />,
+        );
+      });
+
+    const pressOffer = () => {
+      const row = mockListProps?.listItems.find((item) => item.type === 'model');
+      expect(row).toBeDefined();
+      act(() => mockListProps?.onPressRow(row!.key));
+    };
+
+    renderChatOffer('/chat?sessionId=s1');
+    pressOffer();
+    expect(mockCloudPress).toHaveBeenLastCalledWith(
+      'amd/gpt-oss',
+      '/chat?sessionId=s1',
+      expect.any(Function),
+      true,
+    );
+    act(() => {
+      (mockCloudPress.mock.calls.at(-1)?.[2] as (() => void) | undefined)?.();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    renderChatOffer(undefined);
+    pressOffer();
+    expect(mockCloudPress).toHaveBeenLastCalledWith(
+      'amd/gpt-oss',
+      '/',
+      expect.any(Function),
+      false,
+    );
+  });
 });
+
+function localModel(key: string, name = key): ModelPickerModelItem {
+  const id = createUniqueModelId(localProvider.id, key);
+  return {
+    key,
+    modelId: id,
+    model: {
+      id,
+      modelId: key,
+      name,
+      providerId: localProvider.id,
+      capabilities: [],
+      isEnabled: true,
+      isHidden: false,
+      supportsStreaming: true,
+    },
+    provider: localProvider,
+  };
+}

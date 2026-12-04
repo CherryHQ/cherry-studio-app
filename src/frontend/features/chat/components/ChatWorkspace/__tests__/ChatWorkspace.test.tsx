@@ -1,7 +1,11 @@
 import { type ComponentProps, type ReactNode, useMemo } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationMessage, ConversationSnapshot } from '@/frontend/appShell/conversation';
+import {
+  ConversationReadError,
+  type ConversationMessage,
+  type ConversationSnapshot,
+} from '@/frontend/appShell/conversation';
 import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 
@@ -13,9 +17,38 @@ import {
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
 import { ChatWorkspace as Workspace } from '../ChatWorkspace';
 
-jest.mock('react-native-reanimated', () => ({
-  useDerivedValue: (read: () => unknown) => ({ get: read }),
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => [
+    jest.requireActual('@/shared/data/types/assistantMessageToolbar')
+      .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+    jest.fn(),
+  ],
 }));
+jest.mock('../components/AssistantToolbarManageSheet', () => ({
+  AssistantToolbarManageSheet: () => null,
+}));
+
+jest.mock('../../../hooks/useMessageCitationSources', () => ({
+  useMessageCitationSources: (messages: readonly ConversationMessage[]) => messages,
+}));
+
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('@cherrystudio/ui/motion', () => ({ duration: { base: 250, slow: 350 }, easing: {} }));
+jest.mock('react-native-reanimated', () => {
+  const { Text, View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const entrance = {
+    easing: () => entrance,
+    reduceMotion: () => entrance,
+  };
+  return {
+    __esModule: true,
+    default: { Text, View },
+    FadeIn: { duration: () => entrance },
+    ReduceMotion: { System: 'system' },
+    useDerivedValue: (read: () => unknown) => ({ get: read }),
+    useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
+  };
+});
 
 jest.mock('../../../share/chatShareSelection', () => ({
   useChatShareSelectionActions: () => ({ beginSelection: jest.fn() }),
@@ -37,6 +70,7 @@ const mockToastShow = jest.fn();
 const mockTranslate = (key: string) => key;
 let mockCoverVisible: boolean | undefined;
 let mockIsLoadingOlder: boolean | undefined;
+let mockHistoryError: { title: string; isRetrying?: boolean; onRetry?: () => void } | undefined;
 let mockMessageListProps: MessageListProps | undefined;
 let mockAgentChatSession: {
   activeTurn: null;
@@ -52,8 +86,11 @@ let mockAgentChatSession: {
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  ContentState: { Error: () => null, Loading: () => null },
+}));
 
-jest.mock('../hooks/useConversationFeedbackHint', () => ({
+jest.mock('@/frontend/appShell/feedback', () => ({
   useConversationFeedbackHint: jest.fn(),
 }));
 jest.mock('../hooks/useConversationFeedback', () => ({
@@ -62,7 +99,7 @@ jest.mock('../hooks/useConversationFeedback', () => ({
 
 jest.mock('../../../voice/useMessageSpeech', () => ({
   useEndReadingWithConversation: jest.fn(),
-  useMessageSpeech: () => ({ isSpeaking: false, toggle: jest.fn() }),
+  useMessageSpeech: () => ({ phase: 'idle', isSpeaking: false, toggle: jest.fn() }),
 }));
 jest.mock('../translation/MessageTranslationProvider', () => ({
   MessageTranslationProvider: ({ children }: { children: ReactNode }) => children,
@@ -82,10 +119,6 @@ jest.mock('../components/ExpandedAnswer', () => ({
   ExpandedAnswerProvider: ({ children }: { children: unknown }) => children,
 }));
 
-jest.mock('../hooks/useIsScreenReaderEnabled', () => ({
-  useIsScreenReaderEnabled: () => false,
-}));
-
 jest.mock('expo-clipboard', () => ({
   setStringAsync: (text: string) => mockSetStringAsync(text),
 }));
@@ -94,6 +127,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn() },
   useFocusEffect: (callback: () => (() => void) | void) =>
     jest.requireActual<typeof import('react')>('react').useEffect(callback, [callback]),
+  useLocalSearchParams: () => ({}),
 }));
 
 jest.mock('expo-router/react-navigation', () => ({
@@ -111,6 +145,8 @@ jest.mock('@/frontend/appShell/header', () => ({
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/pencil', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -119,9 +155,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: (props: object) => createElement('Button', props),
     ContentState: {
+      Empty: (props: object) => createElement('ContentState.Empty', props),
       Error: (props: object) => createElement('ContentState.Error', props),
     },
-    ContextMenu: ({ children }: { children: ReactNode }) => children,
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
@@ -183,9 +219,6 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
     withContext: () => ({ debug: jest.fn(), error: jest.fn() }),
   },
 }));
-
-jest.mock('../../ConversationApprovals', () => ({ ConversationApprovals: () => null }));
-jest.mock('../../ConversationQuestionSheet', () => ({ ConversationQuestionSheet: () => null }));
 
 const projected = new WeakMap<AgentMessageView, ConversationMessage>();
 function project(message: AgentMessageView): ConversationMessage {
@@ -298,6 +331,17 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   },
 }));
 
+jest.mock('../components/ChatHistoryErrorBanner', () => ({
+  ChatHistoryErrorBanner: (props: {
+    title: string;
+    isRetrying?: boolean;
+    onRetry?: () => void;
+  }) => {
+    mockHistoryError = props;
+    return null;
+  },
+}));
+
 function createMessage(
   id: string,
   role: AgentMessageView['role'],
@@ -350,6 +394,7 @@ function createWorkspaceElement(
   sessionId = 'session-1',
   isLoadingInitial = false,
   fork?: { boundaryMessageId: string; sourceSessionId: string },
+  hasNewerMessages = false,
 ) {
   return (
     <ChatWorkspace
@@ -360,7 +405,7 @@ function createWorkspaceElement(
       isAssistantToolbarEnabled={!isPreview}
       keyboardOffset={isPreview ? 0 : 26}
       messageWindow={{
-        hasNewerMessages: false,
+        hasNewerMessages,
         isLoadingInitial,
         isRefreshing: false,
         isLoadingNewer: false,
@@ -393,6 +438,7 @@ describe('ChatWorkspace message rendering integration', () => {
     };
     mockCoverVisible = undefined;
     mockIsLoadingOlder = undefined;
+    mockHistoryError = undefined;
     mockMessageListProps = undefined;
     readyFrame = undefined;
     requestAnimationFrameSpy = jest
@@ -800,5 +846,108 @@ describe('ChatWorkspace message rendering integration', () => {
       'assistant-1',
     ]);
     expect(mockCoverVisible).toBe(false);
+  });
+
+  test('composes the user toolbar for settled user messages and hides it in preview', () => {
+    renderer = renderWorkspace(false, [createMessage('user-1', 'user')]);
+    expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' }).length).toBeGreaterThan(
+      0,
+    );
+
+    act(() => renderer?.update(createWorkspaceElement(true, [createMessage('user-1', 'user')])));
+    expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' })).toHaveLength(0);
+  });
+
+  test('renders disclaimer only under the latest completed assistant message in the live tail', () => {
+    const findDisclaimers = (node: ReactTestRenderer['root']) =>
+      node.findAll(
+        (item) => item.type === 'Text' && item.props.testID === 'assistant-message-disclaimer',
+      );
+
+    const u1 = createMessage('user-1', 'user');
+    const a1 = createMessage('assistant-1', 'assistant');
+    const u2 = createMessage('user-2', 'user');
+    const a2Pending = createMessage('assistant-2', 'assistant', 'streaming');
+    const a2Done = createMessage('assistant-2', 'assistant', 'success');
+
+    renderer = renderWorkspace(false, [u1, a1]);
+    expect(findDisclaimers(renderer.root)).toHaveLength(1);
+    expect(
+      findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-1' })),
+    ).toHaveLength(1);
+
+    act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2])));
+    expect(findDisclaimers(renderer.root)).toHaveLength(0);
+
+    act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Pending])));
+    expect(findDisclaimers(renderer.root)).toHaveLength(0);
+
+    act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Done])));
+    expect(findDisclaimers(renderer.root)).toHaveLength(1);
+    expect(
+      findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-1' })),
+    ).toHaveLength(0);
+    expect(
+      findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-2' })),
+    ).toHaveLength(1);
+
+    act(() =>
+      renderer?.update(
+        createWorkspaceElement(false, [u1, a1, u2, a2Done], 'session-1', false, undefined, true),
+      ),
+    );
+    expect(findDisclaimers(renderer.root)).toHaveLength(0);
+  });
+
+  test('surfaces a retryable history error banner even when live messages are visible', async () => {
+    mockAgentChatSession = {
+      ...mockAgentChatSession,
+      liveMessages: [createMessage('live-1', 'assistant', 'streaming')],
+    };
+    const renderErrorWorkspace = (error: Error, isRefreshing = false) => (
+      <ChatWorkspace
+        assistantName="Google Antigravity"
+        contentBottomInset={0}
+        isAssistantToolbarEnabled
+        keyboardOffset={0}
+        messageWindow={{
+          error,
+          hasNewerMessages: false,
+          isLoadingInitial: false,
+          isLoadingNewer: false,
+          isLoadingOlder: false,
+          isRefreshing,
+          loadNewer: async () => undefined,
+          loadOlder: mockLoadOlder,
+          messages: [],
+          retry: mockRetry,
+        }}
+        onPendingSendDisplayed={mockPendingSendDisplayed}
+        sessionId="session-1"
+      />
+    );
+    act(() => {
+      renderer = create(renderErrorWorkspace(new Error('history failed')));
+    });
+
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.isRetrying).toBe(false);
+    await act(async () => {
+      mockHistoryError?.onRetry?.();
+    });
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      renderer!.update(renderErrorWorkspace(new Error('history failed'), true));
+    });
+    expect(mockHistoryError?.isRetrying).toBe(true);
+
+    act(() => {
+      renderer!.update(
+        renderErrorWorkspace(new ConversationReadError({ code: 'retired', retry: 'none' })),
+      );
+    });
+    expect(mockHistoryError?.title).toBe('chat.history.loadFailed');
+    expect(mockHistoryError?.onRetry).toBeUndefined();
   });
 });

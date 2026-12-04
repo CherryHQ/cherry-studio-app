@@ -117,8 +117,43 @@
     {
       "idx": 16,
       "version": "6",
-      "when": 1794912164135,
-      "tag": "0016_agent_memory",
+      "when": 1794986416033,
+      "tag": "0016_agent_session_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796094472755,
+      "tag": "0017_agent_message_resource_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796283654311,
+      "tag": "0018_agent_session_message_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796285265242,
+      "tag": "0019_agent_session_timeline_pos",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796289613061,
+      "tag": "0020_agent_session_family_and_file_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796290000000,
+      "tag": "0021_agent_memory",
       "breakpoints": true
     }
   ]

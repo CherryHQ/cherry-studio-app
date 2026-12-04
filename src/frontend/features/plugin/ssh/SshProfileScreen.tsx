@@ -4,6 +4,7 @@ import {
   Button,
   ContentState,
   Input,
+  Section,
   Switch,
   Tabs,
   TextField,
@@ -11,7 +12,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -22,6 +23,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useSshAction, useSshProfiles } from '@/frontend/hooks/ssh';
 import type { SshHostProbe } from '@/shared/contracts/ssh';
 import {
+  DEFAULT_SSH_AI_PERMISSIONS,
   SaveSshProfileSchema,
   type SaveSshProfile,
   type SshProfile,
@@ -70,12 +72,18 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [port, setPort] = useState(String(profile?.port ?? 22));
   const [username, setUsername] = useState(profile?.username ?? '');
   const [remoteDirectory, setRemoteDirectory] = useState(profile?.remoteDirectory ?? '.');
+  const [aiPermissions, setAiPermissions] = useState(
+    profile?.aiPermissions ?? DEFAULT_SSH_AI_PERMISSIONS,
+  );
   const [authMethod, setAuthMethod] = useState(profile?.authMethod ?? 'password');
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [replaceCredential, setReplaceCredential] = useState(!profile);
-  const [pickAgent, setPickAgent] = useState(false);
+  const [agentPickerState, setAgentPickerState] = useState<'open' | 'closing'>();
+  const pendingAgentId = useRef<string | undefined>(undefined);
   const [hostProbe, setHostProbe] = useState<SshHostProbe | null>(null);
+  const readPermissionLabel = t('ssh.permissions.read');
+  const writePermissionLabel = t('ssh.permissions.writeAndExecute');
   const needsCredential = replaceCredential || profile?.authMethod !== authMethod;
   const hasChanges =
     !profile ||
@@ -84,6 +92,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     host.trim() !== profile.host ||
     Number(port) !== profile.port ||
     username.trim() !== profile.username ||
+    aiPermissions.read !== profile.aiPermissions.read ||
+    aiPermissions.writeAndExecute !== profile.aiPermissions.writeAndExecute ||
     (remoteDirectory.trim() || '.') !== profile.remoteDirectory;
   const canConnect = Boolean(
     profile?.isEnabled && profile.fingerprint && ssh.isAvailable() && !hasChanges && !action.busy,
@@ -98,6 +108,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         port: Number(port),
         username,
         authMethod,
+        aiPermissions,
         remoteDirectory: remoteDirectory.trim() || '.',
       },
       ...(profile ? { previous: profile } : {}),
@@ -222,7 +233,10 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       id: 'use-with-ai',
                       label: t('ssh.useWithAi'),
                       disabled: !canConnect,
-                      onPress: () => setPickAgent(true),
+                      onPress: () => {
+                        pendingAgentId.current = undefined;
+                        setAgentPickerState('open');
+                      },
                     },
                     { id: 'remove', label: t('common.remove'), destructive: true, onPress: remove },
                   ],
@@ -307,7 +321,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={4096}
             />
-            <TextField.Description>{t('ssh.remoteDirectoryHint')}</TextField.Description>
           </FormField>
           <FormField label={t('ssh.authentication')} disabled={action.busy}>
             <Tabs<SshProfile['authMethod']>
@@ -324,7 +337,6 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 setPassphrase('');
               }}
             />
-            <TextField.Description>{t('ssh.credentialNotice')}</TextField.Description>
           </FormField>
           {profile && profile.authMethod === authMethod ? (
             <View className="flex-row items-center justify-between gap-4">
@@ -392,6 +404,32 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               ) : null}
             </>
           ) : null}
+          <FormField label={t('ssh.permissions.title')} disabled={action.busy}>
+            <View>
+              <Section.SwitchItem
+                accessibilityLabel={readPermissionLabel}
+                density="compact"
+                inset="none"
+                label={<Text className="text-sm text-foreground">{readPermissionLabel}</Text>}
+                value={aiPermissions.read}
+                disabled={action.busy}
+                onValueChange={(read) => setAiPermissions((current) => ({ ...current, read }))}
+                testID="ssh-ai-permission-read"
+              />
+              <Section.SwitchItem
+                accessibilityLabel={writePermissionLabel}
+                density="compact"
+                inset="none"
+                label={<Text className="text-sm text-foreground">{writePermissionLabel}</Text>}
+                value={aiPermissions.writeAndExecute}
+                disabled={action.busy}
+                onValueChange={(writeAndExecute) =>
+                  setAiPermissions((current) => ({ ...current, writeAndExecute }))
+                }
+                testID="ssh-ai-permission-write"
+              />
+            </View>
+          </FormField>
         </View>
         {profile ? (
           <FormField label={t('ssh.fingerprint')}>
@@ -429,10 +467,20 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             }}
           />
         ) : null}
-        {pickAgent && profile ? (
+        {agentPickerState && profile ? (
           <SshAgentPicker
-            onClose={() => setPickAgent(false)}
-            onSelect={(agentId) => void openWithAi(agentId)}
+            profile={profile}
+            open={agentPickerState === 'open'}
+            onClose={() => setAgentPickerState('closing')}
+            onClosed={() => {
+              const selectedAgentId = pendingAgentId.current;
+              pendingAgentId.current = undefined;
+              setAgentPickerState((current) => (current === 'closing' ? undefined : current));
+              if (selectedAgentId) void openWithAi(selectedAgentId);
+            }}
+            onSelect={(agentId) => {
+              pendingAgentId.current = agentId;
+            }}
           />
         ) : null}
       </PluginPage>

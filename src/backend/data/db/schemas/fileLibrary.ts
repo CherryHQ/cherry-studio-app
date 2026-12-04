@@ -40,6 +40,12 @@ export const libraryFileTable = sqliteTable(
   },
   (t) => [
     index('library_file_folder_idx').on(t.folderId),
+    index('library_file_deleted_folder_updated_id_idx').on(
+      t.deletedAt,
+      t.folderId,
+      t.updatedAt,
+      t.id,
+    ),
     index('library_file_trash_idx').on(t.trashedWith),
   ],
 );

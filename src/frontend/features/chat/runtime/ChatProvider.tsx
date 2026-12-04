@@ -5,32 +5,38 @@ import {
   type PropsWithChildren,
   use,
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { AppState } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
-import type { ConversationImageResult } from '@/frontend/appShell/conversation';
-import { chatHref, chatRouteParams } from '@/frontend/appShell/navigation/chat';
+import {
+  type ConversationImageResult,
+  useConversationClientLifecycle,
+} from '@/frontend/appShell/conversation';
+import {
+  type AgentChatDraftHandoff,
+  createAgentChatDraftHandoffState,
+  useAgentChatDraftHandoffReceipt,
+  chatHref,
+  chatRouteParams,
+} from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
   AgentProtocolError,
   type AgentQueuedInput,
+  type AgentSessionSnapshot,
   type AgentEditUserMessageInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
-import {
-  type AgentChatDraftHandoff,
-  createAgentChatDraftHandoffState,
-} from './agentChatDraftHandoff';
 import { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';
 import { createPendingChatMessages } from './agentMessageProjection';
 import {
@@ -38,23 +44,22 @@ import {
   isAgentSessionExecuting,
   type AgentSessionChatState,
 } from './AgentSessionChatClient';
+import { ChatComposers, type ComposerSeed, type PendingChatSend } from './ChatComposers';
 import { localImageResult } from './localImageResult';
 
 type AgentChatSendInput = AgentSubmitMessageInput & {
   agentId?: string;
+  sessionModelId?: UniqueModelId;
   workspaceFolderId?: string;
   isNewSession: boolean;
   isCurrent: () => boolean;
 };
 
-export type PendingChatSend = Readonly<{
-  sessionId: string;
-  isNewSession: boolean;
-  messages: ReturnType<typeof createPendingChatMessages>;
-}>;
+export type { PendingChatSend } from './ChatComposers';
 
 type AgentChatContextValue = {
   client: AgentSessionChatClient;
+  composers: ChatComposers;
   completeDraftHandoff: (sessionId: string) => void;
   getDraftHandoff: (sessionId: string | undefined) => AgentChatDraftHandoff | undefined;
   /** Session metadata changed outside an observed event, such as a fork creating a new Session. */
@@ -72,6 +77,57 @@ const EMPTY_AGENT_SESSION_STATE: AgentSessionChatState = Object.freeze({
   status: 'idle',
 });
 
+const SNAPSHOT_FRESHNESS_MARGIN_MS = 5_000;
+
+function isIdleObservationSnapshot(snapshot: AgentSessionSnapshot): boolean {
+  return (
+    snapshot.activeTurn === null &&
+    snapshot.queuedInputs.length === 0 &&
+    snapshot.activeUserMessage === null &&
+    snapshot.streamingMessage === null &&
+    !(snapshot.additionalMessages && snapshot.additionalMessages.length > 0)
+  );
+}
+
+/**
+ * Skip redundant refetches when opening an idle conversation whose persisted transcript queries
+ * were just fetched after the Session's last mutation.
+ */
+function shouldInvalidateTranscriptQueryForSnapshot(
+  query: {
+    queryKey: readonly unknown[];
+    state: { data: unknown; dataUpdatedAt: number; fetchStatus: string };
+  },
+  snapshot: AgentSessionSnapshot,
+  prefixLength: number,
+  now = Date.now(),
+): boolean {
+  const sessionUpdatedAt = Date.parse(snapshot.session.updatedAt);
+  if (!Number.isFinite(sessionUpdatedAt)) return true;
+  if (query.state.fetchStatus === 'fetching') {
+    return now - sessionUpdatedAt <= SNAPSHOT_FRESHNESS_MARGIN_MS;
+  }
+  if (query.state.dataUpdatedAt <= 0 || query.state.data === undefined) return true;
+  if (query.state.dataUpdatedAt - sessionUpdatedAt <= SNAPSHOT_FRESHNESS_MARGIN_MS) return true;
+
+  // Live-edge message windows must also agree with the snapshot's selected leaf.
+  const filter = query.queryKey[prefixLength];
+  if (
+    filter &&
+    typeof filter === 'object' &&
+    'settledOnly' in filter &&
+    !(filter as { aroundMessageId?: unknown }).aroundMessageId
+  ) {
+    const data = query.state.data as
+      | { pages?: readonly { items?: readonly { id?: string }[] }[] }
+      | undefined;
+    const headId = data?.pages?.[0]?.items?.[0]?.id ?? null;
+    const activeNodeId = snapshot.session.activeNodeId ?? null;
+    if (headId !== activeNodeId) return true;
+  }
+  return false;
+}
+
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
 
 /** Owns the local Session observation client together with composer navigation. */
@@ -80,7 +136,12 @@ export function ChatProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const router = useRouter();
-  const [navigation] = useState(() => createChatNavigation({ pathname, router }));
+  const openSession = useCommittedCallback((sessionId: string) => {
+    const target = { kind: 'session' as const, sessionId };
+    if (pathname === '/') router.setParams(chatRouteParams(target));
+    else router.replace(chatHref(target));
+  });
+  const [composers] = useState(() => new ChatComposers());
   const [draftHandoff] = useState(createAgentChatDraftHandoffState);
   const onSessionChanged = useCallback(
     (sessionId: string) => {
@@ -100,30 +161,32 @@ export function ChatProvider({ children }: PropsWithChildren) {
             queryKey: queryKeys.agentSessions.messages(sessionId),
           });
         },
+        onSnapshotInstalled: (sessionId, snapshot, { isRefresh }) => {
+          const queryKey = queryKeys.agentSessions.messages(sessionId);
+          const skipFreshQueries = !isRefresh && isIdleObservationSnapshot(snapshot);
+          void queryClient.invalidateQueries({
+            queryKey,
+            ...(skipFreshQueries
+              ? {
+                  predicate: (query) =>
+                    shouldInvalidateTranscriptQueryForSnapshot(query, snapshot, queryKey.length),
+                }
+              : {}),
+          });
+        },
       }),
   );
 
-  useEffect(() => {
-    navigation.update({ pathname, router });
-  }, [navigation, pathname, router]);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background') {
-        client.pauseObservedSessions();
-      } else if (nextState === 'active') {
-        void client.resumeObservedSessions();
-      }
-    });
-    if (AppState.currentState === 'background') {
-      client.pauseObservedSessions();
-    }
-
-    return () => subscription.remove();
-  }, [client]);
-  useEffect(() => () => client.dispose(), [client]);
+  useConversationClientLifecycle(client);
 
   const sendMessage = useCallback(
-    async ({ agentId, isCurrent, isNewSession, ...submission }: AgentChatSendInput) => {
+    async ({
+      agentId,
+      isCurrent,
+      isNewSession,
+      sessionModelId,
+      ...submission
+    }: AgentChatSendInput) => {
       if (isNewSession) {
         if (!agentId) {
           throw new Error('Select an Agent before sending a message.');
@@ -131,26 +194,28 @@ export function ChatProvider({ children }: PropsWithChildren) {
         const session = await client.startSession({
           ...submission,
           agentId,
+          ...(sessionModelId ? { sessionModelId } : {}),
         });
         if (isCurrent()) {
-          draftHandoff.handoffToSession({ agentId, sessionId: session.id }, navigation.openSession);
+          draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });
         return;
       }
       await client.submitMessage(submission);
     },
-    [client, draftHandoff, navigation, queryClient],
+    [client, draftHandoff, openSession, queryClient],
   );
   const value = useMemo(
     () => ({
       client,
+      composers,
       completeDraftHandoff: draftHandoff.complete,
       getDraftHandoff: draftHandoff.get,
       onSessionChanged,
       sendMessage,
     }),
-    [client, draftHandoff, onSessionChanged, sendMessage],
+    [client, composers, draftHandoff, onSessionChanged, sendMessage],
   );
 
   return (
@@ -160,25 +225,6 @@ export function ChatProvider({ children }: PropsWithChildren) {
       </ToolInputPreviewProvider>
     </AgentChatContext>
   );
-}
-
-function createChatNavigation(input: { pathname: string; router: ReturnType<typeof useRouter> }) {
-  let navigation = input;
-
-  return {
-    openSession: (sessionId: string) => {
-      const target = { kind: 'session' as const, sessionId };
-      if (navigation.pathname === '/') {
-        navigation.router.setParams(chatRouteParams(target));
-        return;
-      }
-
-      navigation.router.replace(chatHref(target));
-    },
-    update: (nextNavigation: typeof input) => {
-      navigation = nextNavigation;
-    },
-  };
 }
 
 function useAgentChatContext() {
@@ -254,38 +300,57 @@ export function useAgentChatDraftHandoff(
   const { completeDraftHandoff, getDraftHandoff } = useAgentChatContext();
   const handoff = getDraftHandoff(sessionId);
 
-  useEffect(() => {
-    if (handoff) {
-      completeDraftHandoff(handoff.sessionId);
-    }
-  }, [completeDraftHandoff, handoff]);
-
-  return handoff;
+  return useAgentChatDraftHandoffReceipt(handoff, completeDraftHandoff);
 }
 
-export function useAgentChatControls(input: {
-  agentId?: string;
-  sshDraftId?: string;
-  workspaceFolderId?: string | null;
-  sessionId?: string;
-  composerKey: number;
-}) {
-  const { client, sendMessage } = useAgentChatContext();
+export function useAgentChatControls(
+  input: {
+    agentId?: string;
+    sshDraftId?: string;
+    workspaceFolderId?: string | null;
+    sessionId?: string;
+    composerKey: number;
+    isFocused?: boolean;
+  } & ComposerSeed,
+) {
+  const { client, composers, sendMessage } = useAgentChatContext();
   const { agentId, composerKey, sessionId, workspaceFolderId, sshDraftId } = input;
+  const isFocused = input.isFocused ?? true;
+  const isHostAccepting = useSyncExternalStore(
+    client.subscribeHostAccepting,
+    client.isHostAccepting,
+    client.isHostAccepting,
+  );
   const ssh = useBackendModule('ssh');
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
   const isSessionExecuting = useAgentSessionSelection(client, sessionId, isAgentSessionExecuting);
   const isAdmitting = useAgentSessionSelection(client, sessionId, selectIsAdmitting);
-  const [submission, setSubmission] = useState<{
-    composerKey: number;
-    userMessageId: string;
-    isSubmitting: boolean;
-    selectedMessageId?: string | null;
-    send?: PendingChatSend;
-  }>();
-  const currentSubmission = submission?.composerKey === composerKey ? submission : undefined;
+  const resolveComposer = () => ({
+    composerKey,
+    sessionId,
+    composer: composers.peek(sessionId) ?? composers.create(input),
+  });
+  const [owner, setOwner] = useState(resolveComposer);
+  const currentOwner =
+    owner.composerKey === composerKey && owner.sessionId === sessionId ? owner : resolveComposer();
+  if (currentOwner !== owner) setOwner(currentOwner);
+  const { composer } = currentOwner;
+  const mountedComposer = useRef<typeof composer | null>(composer);
+  useLayoutEffect(() => composer.mount(), [composer]);
+  useLayoutEffect(() => composers.attach(sessionId, composer), [composers, sessionId, composer]);
+  useLayoutEffect(() => {
+    mountedComposer.current = isFocused ? composer : null;
+    return () => {
+      mountedComposer.current = null;
+    };
+  }, [composer, isFocused]);
+  const currentSubmission = useSyncExternalStore(
+    composer.submission.subscribe,
+    composer.submission.get,
+    composer.submission.get,
+  );
   const pending = currentSubmission?.send;
   const isSubmitting = Boolean(currentSubmission?.isSubmitting);
   const selectedMessageId = currentSubmission?.selectedMessageId;
@@ -311,19 +376,9 @@ export function useAgentChatControls(input: {
   // Observe the source rows before branch filtering, including queue updates after admission.
   const isSendReconciled = useAgentSessionSelection(client, sessionId, selectSendReconciled);
   const pendingSend = isSendReconciled ? undefined : pending;
-  if (isSendReconciled && currentSubmission?.send) {
-    setSubmission({ ...currentSubmission, send: undefined });
-  }
-  // A send captures its composer key; a late completion compares it with the
-  // mounted key so a composer the user has left cannot navigate or update state.
-  const mountedComposerKeyRef = useRef<number | null>(composerKey);
-  useEffect(() => {
-    mountedComposerKeyRef.current = composerKey;
-    return () => {
-      mountedComposerKeyRef.current = null;
-    };
-  }, [composerKey]);
-
+  useLayoutEffect(() => {
+    if (isSendReconciled && pending) composer.acknowledge(pending.messages[0].id);
+  }, [composer, isSendReconciled, pending]);
   const cancellationSessionId = sessionId ?? pendingSend?.sessionId;
   const cancel = useCallback(() => {
     if (!cancellationSessionId) return Promise.resolve();
@@ -338,6 +393,7 @@ export function useAgentChatControls(input: {
   const send = useCallback(
     async ({
       additionalModelIds,
+      sessionModelId,
       ...message
     }: Omit<
       AgentSubmitMessageInput,
@@ -345,8 +401,15 @@ export function useAgentChatControls(input: {
     > & {
       /** Further models answering the same question in parallel. */
       additionalModelIds?: readonly UniqueModelId[];
+      /** The draft's persisted choice, separate from the first reply model. */
+      sessionModelId?: UniqueModelId;
     }) => {
-      const isCurrent = () => mountedComposerKeyRef.current === composerKey;
+      // A tap can arrive before React commits a readiness change. Keep the draft in that case.
+      if (!client.isHostAccepting())
+        throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
+          name: 'AbortError',
+        });
+      const isCurrent = () => mountedComposer.current === composer;
       const request = {
         ...message,
         sessionId: sessionId ?? uuidv7(),
@@ -367,8 +430,8 @@ export function useAgentChatControls(input: {
         messages: createPendingChatMessages(request),
       };
       const state = sessionId ? client.getState(sessionId) : undefined;
-      setSubmission({
-        composerKey,
+      if (!sessionId) composers.set(request.sessionId, composer);
+      composer.submission.set({
         userMessageId: request.userMessageId,
         isSubmitting: true,
         selectedMessageId: state?.snapshot?.session.activeNodeId,
@@ -382,33 +445,35 @@ export function useAgentChatControls(input: {
           agentId,
           isCurrent,
           isNewSession: pending.isNewSession,
+          ...(!sessionId && sessionModelId ? { sessionModelId } : {}),
           ...(!sessionId && workspaceFolderId ? { workspaceFolderId } : {}),
         });
         if (!sessionId && sshDraftId)
           void ssh.selectTarget(`draft:${sshDraftId}`, null).catch(() => {});
-        if (isCurrent()) {
-          setSubmission((current) =>
-            current?.composerKey === composerKey && current.userMessageId === request.userMessageId
-              ? { ...current, isSubmitting: false }
-              : current,
-          );
-        }
+        composer.finish(request.userMessageId, true);
       } catch (error) {
         if (!sessionId && sshDraftId)
           void ssh.selectTarget(request.sessionId, null).catch(() => {});
-        if (isCurrent())
-          setSubmission((current) =>
-            current?.composerKey === composerKey && current.userMessageId === request.userMessageId
-              ? { ...current, isSubmitting: false, send: undefined }
-              : current,
-          );
+        composer.finish(request.userMessageId, false);
+        if (!sessionId && composers.get(request.sessionId) === composer)
+          composers.delete(request.sessionId);
         // Stop during admission: the composer takes the draft back without a failure.
         throw error instanceof AgentProtocolError && error.view.code === 'CANCELLED'
           ? Object.assign(new Error(error.message), { name: 'AbortError' })
           : error;
       }
     },
-    [agentId, client, composerKey, sendMessage, sessionId, workspaceFolderId, sshDraftId, ssh],
+    [
+      agentId,
+      client,
+      composer,
+      composers,
+      sendMessage,
+      sessionId,
+      workspaceFolderId,
+      sshDraftId,
+      ssh,
+    ],
   );
   const editMessage = useCallback(
     async ({
@@ -432,36 +497,52 @@ export function useAgentChatControls(input: {
     },
     [client],
   );
-  const completePendingSend = useCallback(
-    (userMessageId: string) => {
-      setSubmission((current) =>
-        current?.composerKey === composerKey &&
-        current.userMessageId === userMessageId &&
-        current.send
-          ? { ...current, send: undefined }
-          : current,
-      );
-    },
-    [composerKey],
+  const compactContext = useCallback(
+    (messageId: string) =>
+      sessionId
+        ? client.compactContext({ sessionId, messageId })
+        : Promise.resolve('unavailable' as const),
+    [client, sessionId],
   );
-  return {
-    cancel,
-    completePendingSend,
-    pendingSend,
-    enteringUserMessageId: currentSubmission?.userMessageId,
-    canSend:
-      isAdmitting ||
-      isSubmitting ||
-      (isSessionExecuting && !isComposerBusy) ||
-      (pendingSend && sessionId && observationStatus !== 'ready')
-        ? false
-        : undefined,
-    isApprovalPending:
-      activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input',
-    editMessage,
-    isBusy: isAdmitting || isComposerBusy || isSubmitting,
-    sendMessage: send,
-  };
+  const canSend =
+    !isHostAccepting ||
+    isAdmitting ||
+    isSubmitting ||
+    (isSessionExecuting && !isComposerBusy) ||
+    (pendingSend && sessionId && observationStatus !== 'ready')
+      ? false
+      : undefined;
+  const isApprovalPending =
+    activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input';
+  const isBusy = isAdmitting || isComposerBusy || isSubmitting;
+  const enteringUserMessageId = currentSubmission?.userMessageId;
+  return useMemo(
+    () => ({
+      composer,
+      cancel,
+      compactContext,
+      completePendingSend: composer.acknowledge,
+      pendingSend,
+      enteringUserMessageId,
+      canSend,
+      isApprovalPending,
+      editMessage,
+      isBusy,
+      sendMessage: send,
+    }),
+    [
+      canSend,
+      cancel,
+      compactContext,
+      composer,
+      editMessage,
+      enteringUserMessageId,
+      isApprovalPending,
+      isBusy,
+      pendingSend,
+      send,
+    ],
+  );
 }
 
 function useAgentSessionSelection<TValue>(
@@ -508,6 +589,48 @@ function selectRunningAnswerId(state: AgentSessionChatState): string | undefined
     }
   }
   return undefined;
+}
+
+export type AgentRuntimeStatusView = Readonly<{
+  status: AgentSessionChatState['status'];
+  error: unknown;
+  isRetrying: boolean;
+  isPaused: boolean;
+  contextStatus: AgentSessionChatState['contextStatus'];
+}>;
+
+function createRuntimeStatusSelector() {
+  let previous: AgentRuntimeStatusView | undefined;
+  return (state: AgentSessionChatState): AgentRuntimeStatusView => {
+    const isRetrying =
+      state.activeTurn?.status === 'running' && state.activeTurn.isRetrying === true;
+    const isPaused = state.activeTurn?.status === 'running' && state.activeTurn.isPaused === true;
+    if (
+      previous &&
+      previous.status === state.status &&
+      previous.error === state.error &&
+      previous.isRetrying === isRetrying &&
+      previous.isPaused === isPaused &&
+      previous.contextStatus === state.contextStatus
+    ) {
+      return previous;
+    }
+    previous = {
+      status: state.status,
+      error: state.error,
+      isRetrying,
+      isPaused,
+      contextStatus: state.contextStatus,
+    };
+    return previous;
+  };
+}
+
+/** Narrow runtime status slice so streamed message deltas do not re-render status notices. */
+export function useAgentRuntimeStatus(sessionId: string | undefined): AgentRuntimeStatusView {
+  const { client } = useAgentChatContext();
+  const select = useMemo(() => createRuntimeStatusSelector(), []);
+  return useAgentSessionSelection(client, sessionId, select);
 }
 
 /** Queue subscribers do not rerender for streamed message content. */

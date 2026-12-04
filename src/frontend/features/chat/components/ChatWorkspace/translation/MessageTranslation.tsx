@@ -8,42 +8,96 @@ import {
   BackgroundPressExclusion,
   Button,
   ContextMenuExclusion,
+  DisclosureContent,
   MessagePart,
   useToast,
 } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
+import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
+import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { useMessageTranslation } from './MessageTranslationProvider';
 
 export function MessageTranslationContent({ message }: { message: MessageListItem }) {
+  return <MessageTranslationDisclosure key={message.id} message={message} />;
+}
+
+function MessageTranslationDisclosure({ message }: { message: MessageListItem }) {
   const translation = useMessageTranslation(message);
+  const shouldShow = translation?.state.visible === true;
+  const [presentation, setPresentation] = useState(() => ({
+    animateOnMount: !shouldShow,
+    isPresent: shouldShow,
+  }));
+  if (shouldShow && !presentation.isPresent) {
+    setPresentation({ animateOnMount: true, isPresent: true });
+  } else if (!shouldShow && !presentation.animateOnMount) {
+    setPresentation((current) => ({ ...current, animateOnMount: true }));
+  }
+  if (!shouldShow && !presentation.isPresent) return null;
+
+  return (
+    <DisclosureContent
+      animateOnMount={presentation.animateOnMount}
+      onClosed={
+        shouldShow
+          ? undefined
+          : () => setPresentation((current) => ({ ...current, isPresent: false }))
+      }
+    >
+      {shouldShow ? (
+        <VisibleMessageTranslation message={message} translation={translation} />
+      ) : null}
+    </DisclosureContent>
+  );
+}
+
+function VisibleMessageTranslation({
+  message,
+  translation,
+}: {
+  message: MessageListItem;
+  translation: NonNullable<ReturnType<typeof useMessageTranslation>>;
+}) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const store = translation?.store;
-  const source = translation?.source;
+  const { source, state, store } = translation;
   const onSelect = useCallback(
     (language: AppLanguage) => {
-      if (store && source) void store.start(source, language);
+      void store.start(source, language);
     },
     [source, store],
   );
   const items = useTranslationLanguageMenu({
     onSelect,
-    selectedLanguage: translation?.state.language,
+    selectedLanguage: state.language,
   });
-  if (!translation?.state.visible) return null;
-  const { state } = translation;
+  const sourceParts = message.data.parts ?? [];
+  const originalNumbers = resolveMessageCitations(
+    sourceParts,
+    message.data.citationSources,
+  ).sourceNumberById;
+  const parts: CherryMessagePart[] = [
+    ...sourceParts.filter((part) => part.type !== 'text'),
+    { type: 'text', text: state.content },
+  ];
+  const resolved = resolveMessageCitations(
+    parts,
+    message.data.citationSources,
+    'display',
+    originalNumbers,
+  ).textByPartIndex.get(parts.length - 1);
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(state.content);
+      await Clipboard.setStringAsync(resolved?.plainText ?? state.content);
       toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
     } catch {
       toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
@@ -59,7 +113,10 @@ export function MessageTranslationContent({ message }: { message: MessageListIte
             </Text>
           ) : null}
           {state.content ? (
-            <MarkdownText isStreaming={state.status === 'running'} markdown={state.content} />
+            <MarkdownText
+              isStreaming={state.status === 'running'}
+              markdown={resolved?.markdown ?? state.content}
+            />
           ) : null}
           {state.status === 'error' || state.status === 'cancelled' ? (
             <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
@@ -68,7 +125,9 @@ export function MessageTranslationContent({ message }: { message: MessageListIte
                   ? 'chat.translation.cancelled'
                   : state.error === 'model-unavailable'
                     ? 'translation.error.modelUnavailable'
-                    : 'translation.error.failed',
+                    : state.error === 'non_streaming_mode_unsupported'
+                      ? 'chat.errorPart.message.streamingRequired'
+                      : 'translation.error.failed',
               )}
             </Text>
           ) : null}

@@ -1,4 +1,5 @@
 import type { MessageListItem } from '@/frontend/components/Message';
+import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type {
   AgentMessageView,
   AgentUserQuestions,
@@ -6,7 +7,11 @@ import type {
   JsonValue,
 } from '@/shared/contracts/agent';
 import type { ExecutionFailure } from '@/shared/contracts/aiFailure';
-import type { InteractionResponse, InteractionQuestion } from '@/shared/contracts/interaction';
+import type {
+  InteractionForm,
+  InteractionResponse,
+  InteractionQuestion,
+} from '@/shared/contracts/interaction';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -26,6 +31,7 @@ export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): (
 export type ConversationFailure = {
   code:
     | 'target-unavailable'
+    | 'model-unavailable'
     | 'invalid-input'
     | 'conflict'
     | 'not-found'
@@ -98,6 +104,7 @@ export type ConversationExecution = {
   cancel?: ConversationAction<void, void>;
 };
 export type ResourceValue =
+  | { kind: 'interaction-form'; form: InteractionForm }
   | { kind: 'user-question'; question: AgentUserQuestions }
   | { kind: 'question'; questions: readonly InteractionQuestion[] }
   | { kind: 'text'; text: string; complete: true }
@@ -110,22 +117,18 @@ export type ResourceRead =
   | { kind: 'deferred'; key: string; read(signal: AbortSignal): Promise<ResourceValue> };
 export type ConversationInteractionResponse =
   | InteractionResponse
-  | { kind: 'approve'; sshDiagnosticsGrant: true }
   | { kind: 'user-answer'; answer: AgentUserAnswers };
 export type ConversationInteraction = {
   execution?: string;
   id: string;
   kind: 'decision' | 'question';
   title: string;
-  /** Known local tool identity for translated titles and operation-specific approval content. */
+  /** Known tool identity for translated titles and operation-specific approval content. */
   toolName?: string;
+  hasForm?: boolean;
   state: 'pending' | 'approved' | 'denied' | 'expired';
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };
-  /** Identified from the local tool reference, never from model-authored arguments. */
-  sshCommand?: boolean;
-  /** Only a locally bound, still-current SSH target can offer this narrower future grant. */
-  canGrantSshDiagnostics?: boolean;
   input: ResourceRead;
   respond?: ConversationAction<ConversationInteractionResponse, void>;
 };
@@ -134,7 +137,10 @@ export type TranscriptMessage = Pick<AgentMessageView, 'id' | 'role' | 'status' 
   parts: (
     | AgentMessageView['parts'][number]
     | { type: 'tool-summary'; id: string; displayName: string }
+    | { type: 'prepared-file'; id: string; filename: string; mediaType: string; base64?: string }
   )[];
+  citationSources?: readonly CitationSource[];
+  revision?: string;
   createdAt?: string;
   attachments?: readonly { name: string; mediaType?: string }[];
   /** Display name of the model that produced an assistant message. */
@@ -170,7 +176,10 @@ export type ConversationMessage = {
   actions: {
     /** Opens the reply editor, which commits its own optimistic edit through the Agent protocol. */
     editAnswer?: { availability: Availability };
-    retry?: ConversationAction<void, ConversationRef | void>;
+    retry?: ConversationAction<void, ConversationRef | void> & {
+      /** The model the source will reuse from the saved reply, when present. */
+      modelId?: UniqueModelId | null;
+    };
     /** Adds one more answer to this answer's question, from the chosen model. */
     answerWith?: ConversationAction<{ modelId: UniqueModelId }, void>;
     /** Sends the edited text as a sibling question of this message; the original stays. */
@@ -198,6 +207,8 @@ export type ConversationSnapshot = {
 /** One paginated transcript window as the workspace consumes it; each source owns its hook. */
 export type ConversationHistoryView = {
   dataKey: string;
+  /** Immutable history revision for source reads, independent of the visible window identity. */
+  revision?: string;
   messages: readonly ConversationMessage[];
   error?: Error;
   isLoadingInitial: boolean;
@@ -206,12 +217,21 @@ export type ConversationHistoryView = {
   isLoadingNewer: boolean;
   hasNewerMessages: boolean;
   hasOlderMessages: boolean;
+  hasUnfetchedOlderMessages?: boolean;
+  hiddenUserTurnCount?: number;
   initialScrollTarget?: 'end' | { messageId: string };
   loadOlder(): Promise<void>;
   loadNewer(): Promise<void>;
   retry(): Promise<void>;
   returnToLatest?: () => void;
+  /** Confirm earlier tool facts without moving the visible history window. */
+  readCitations?: ConversationCitationReader;
 };
+export type ConversationCitationReader = (
+  messageId: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+) => Promise<readonly CitationSource[]>;
 export type TranscriptSnapshot = {
   title?: string;
   assistantName?: string;
@@ -225,6 +245,7 @@ export type AgentSummary = {
   name: string;
   configuration: 'available' | 'unavailable' | 'unknown';
   modelName?: string | null;
+  modelIdentity?: { providerId: string; modelId: string };
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
@@ -259,7 +280,8 @@ export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
   subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
-  readSession?(ref: ConversationRef, signal: AbortSignal): Promise<ConversationSummary>;
+  /** Local-only full-history data export, independent of mounted chat windows. */
+  readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(
     ref: ConversationRef,
     options?: { includeDescendants?: boolean },

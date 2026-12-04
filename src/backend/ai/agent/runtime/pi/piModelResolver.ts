@@ -10,12 +10,14 @@ import {
 import {
   MODEL_CAPABILITY,
   normalizeModelId,
+  type ReasoningWireProfile,
   supportsServerToolFunctionMixing,
 } from '@cherrystudio/provider-registry';
 import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/utils/model';
 import type { FetchFunction, Model as PiModel, ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { fetch as expoFetch } from 'expo/fetch';
 
+import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
 import { modelService } from '@/backend/data/services/ModelService';
@@ -24,6 +26,11 @@ import {
   providerRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
 import { providerService } from '@/backend/data/services/ProviderService';
+import {
+  DeepseekDocumentUnavailableError,
+  uploadDeepseekDocument,
+} from '@/backend/services/file/deepseekFiles';
+import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -31,6 +38,7 @@ import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
+import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
@@ -40,8 +48,10 @@ import type { RuntimeModel, RuntimeModelPreflight, RuntimeOptions, RuntimeUsageC
 import { bindPiStream, resolvePiApiAdapter, type SupportedPiApi } from './piApiAdapters';
 import { withPiApiKeyFallback } from './piApiKeyFallback';
 import { withPiDeepseekDsml } from './piDeepseekDsml';
+import { withPiDeepseekFiles } from './piDeepseekFiles';
 import { requirePiLanguageBinding, resolvePiLanguageBinding } from './piLanguageBinding';
 import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
+import { assertPiNonStreamingSupported } from './piNonStreamingFetch';
 import {
   endpointForPiApi,
   requireOAuthEndpoint,
@@ -62,6 +72,20 @@ class PiModelResolutionError extends Error {
     super(message);
     this.name = 'PiModelResolutionError';
   }
+}
+
+function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
+  if (profile.disabled) return false;
+  let hasAdaptiveThinking = false;
+  for (const mode of [profile.default, profile.auto, profile.effort]) {
+    for (const { target, value } of mode?.operations ?? []) {
+      if (target === 'thinking.budgetTokens') return false;
+      if (target !== 'thinking.type' || value.source !== 'literal') continue;
+      if (value.value === 'enabled') return false;
+      if (value.value === 'adaptive') hasAdaptiveThinking = true;
+    }
+  }
+  return hasAdaptiveThinking;
 }
 
 export function createPiModelResolver(
@@ -99,6 +123,7 @@ export function createPiModelResolver(
       const {
         adapter: configuredAdapter,
         connection,
+        isDevMock,
         model,
         preflight,
         provider,
@@ -165,6 +190,10 @@ export function createPiModelResolver(
           )
         : configuredAdapter;
 
+      const shouldStream = provider.id === CLOUD_PROVIDER_ID || model.supportsStreaming !== false;
+      // Reject before credential selection or constructing the key-fallback stream.
+      if (!shouldStream) assertPiNonStreamingSupported(adapter.api, adapter.supportsCustomFetch);
+
       const selectedApiKey = vertex
         ? {
             value: '',
@@ -194,6 +223,21 @@ export function createPiModelResolver(
         provider.presetProviderId === 'openrouter' ||
         isProviderHost(connection.baseUrl, 'openrouter.ai');
       const headers = { ...connection.headers };
+      const deepseekFiles =
+        provider.authType === 'api-key' &&
+        provider.id === 'deepseek' &&
+        modelId === 'deepseek-flash' &&
+        application.get('PreferenceService').readCached('file.document_parser.mode') === 'deepseek';
+      if (deepseekFiles && adapter.api === 'anthropic-messages') {
+        const existing = Object.keys(headers).find(
+          (name) => name.toLowerCase() === 'anthropic-beta',
+        );
+        const betas = existing ? headers[existing] : '';
+        if (existing) delete headers[existing];
+        headers['anthropic-beta'] = [
+          ...new Set([...betas.split(',').filter(Boolean), 'files-api-2025-04-14']),
+        ].join(',');
+      }
       if (vertex) {
         for (const name of Object.keys(headers)) {
           if (adapter.authHeaderNames.includes(name.toLowerCase())) delete headers[name];
@@ -231,6 +275,13 @@ export function createPiModelResolver(
             reasoning: projectRuntimeReasoning(reasoningProfile.support, reasoningProfile.wire),
           }
         : model;
+      const forceAdaptiveThinking =
+        !vertex &&
+        !oauth &&
+        (provider.id === '302ai' || provider.presetProviderId === '302ai') &&
+        modelId === 'claude-fable-5-2' &&
+        adapter.api === 'anthropic-messages' &&
+        usesAdaptiveAnthropicWire(reasoningProfile.wire);
       const configuredPiModel: PiModel<SupportedPiApi> = {
         api: adapter.api,
         baseUrl: adapter.formatBaseUrl(
@@ -246,6 +297,10 @@ export function createPiModelResolver(
                   : {}),
                 ...(adapter.api === 'openai-completions'
                   ? {
+                      ...(!isOpenRouter &&
+                      (isDeepSeekModel(model) || isDeepSeekModel({ ...model, modelId }))
+                        ? { requiresReasoningContentOnAssistantMessages: true }
+                        : {}),
                       ...(isOpenRouter
                         ? {
                             ...(modelId.startsWith('anthropic/')
@@ -270,6 +325,7 @@ export function createPiModelResolver(
               },
             }
           : {}),
+        ...(forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
         contextWindow: preflight.contextWindow,
         cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0 },
         headers,
@@ -294,6 +350,11 @@ export function createPiModelResolver(
             maxTokens: Math.min(preflight.maxOutputTokens, oauthModel.maxTokens),
           }
         : configuredPiModel;
+      if (!shouldStream && piModel.api === 'openai-completions') {
+        // Finite third-party completions may omit finish_reason. Let Pi derive toolUse/stop
+        // in that case; a provided finish reason still takes precedence.
+        piModel.compat = { ...piModel.compat, supportsFinishReason: false };
+      }
       // Keep capability metadata intact while bounding the default request reservation.
       const outputReservation = resolvePiOutputReservation(
         piModel.maxTokens,
@@ -301,6 +362,7 @@ export function createPiModelResolver(
         runtimeOptions.maxOutputTokens,
       );
       const streamBinding: Parameters<typeof bindPiStream>[1] = {
+        shouldStream,
         apiKey: vertex
           ? undefined
           : oauth
@@ -314,9 +376,12 @@ export function createPiModelResolver(
           : {}),
         cacheRetention: provider.settings.cacheControl?.enabled === false ? 'none' : 'short',
         sessionId,
+        isCloudGateway: provider.id === CLOUD_PROVIDER_ID,
         fetch: (provider.id === CLOUD_PROVIDER_ID
           ? application.get('CloudRuntime').createModelFetch(modelId, cloudUse)
-          : expoFetch) as unknown as FetchFunction,
+          : isDevMock
+            ? createDevMockFetch()
+            : expoFetch) as unknown as FetchFunction,
         headers,
         maxRetries: 0,
         maxTokens: oauth ? Math.min(outputReservation, piModel.maxTokens) : outputReservation,
@@ -336,7 +401,40 @@ export function createPiModelResolver(
           adapter.api === 'openai-codex-responses' ? undefined : runtimeOptions.temperature,
         azureApiVersion,
       };
-      const primaryStream = await bindPiStream(adapter, streamBinding);
+      const bindDocuments = (stream: Awaited<ReturnType<typeof bindPiStream>>, apiKey: string) => {
+        if (!deepseekFiles) return stream;
+        const auth = Object.entries(headers).find(
+          ([name]) => name.toLowerCase() === 'authorization',
+        );
+        const nativeKey =
+          adapter.api === 'anthropic-messages'
+            ? (Object.entries(headers).find(([name]) => name.toLowerCase() === 'x-api-key')?.[1] ??
+              apiKey)
+            : undefined;
+        const bearerKey = auth ? /^Bearer\s+(.+)$/i.exec(auth[1])?.[1] : undefined;
+        // Two different authentication headers do not prove which remote account owns files.
+        const servingKey = auth
+          ? bearerKey && (!nativeKey || nativeKey === bearerKey)
+            ? bearerKey
+            : ''
+          : (nativeKey ?? apiKey);
+        const serving = createDeepseekConnection(provider.id, connection.baseUrl, servingKey);
+        return withPiDeepseekFiles(stream, async (document, signal) => {
+          try {
+            return await uploadDeepseekDocument(serving, document, signal);
+          } catch (error) {
+            signal.throwIfAborted();
+            if (document.isCurrent || !(error instanceof DeepseekDocumentUnavailableError)) {
+              throw error;
+            }
+            return null;
+          }
+        });
+      };
+      const primaryStream = bindDocuments(
+        await bindPiStream(adapter, streamBinding),
+        selectedApiKey.value,
+      );
       const hasAuthHeader = Object.keys(headers).some((name) =>
         adapter.authHeaderNames.includes(name.toLowerCase()),
       );
@@ -393,7 +491,7 @@ export function createPiModelResolver(
                   apiKey: selected.value,
                 });
                 usageContext.credentialReceipt = selected.apiKeySelection;
-                return stream;
+                return bindDocuments(stream, selected.value);
               }),
             ]);
 
@@ -414,6 +512,7 @@ export function createPiModelResolver(
             : []),
           ...fallbackKeys.map((key) => key.key),
         ],
+        shouldStream,
         streamFn: isDeepSeekModel(model) ? withPiDeepseekDsml(timedStream) : timedStream,
         supportsTools: preflight.supportsTools,
         nativeWebTools:
@@ -427,6 +526,11 @@ export function createPiModelResolver(
                 provider,
                 runtimeOptions,
               }),
+        deepseekSafetyCheck:
+          provider.id === 'deepseek' &&
+          provider.authType === 'api-key' &&
+          modelId === 'deepseek-flash' &&
+          application.get('PreferenceService').readCached('chat.deepseek.safety_check'),
         usageContext,
       };
     },
@@ -461,6 +565,21 @@ function resolveNativeWebTools({
   runtimeOptions: RuntimeOptions;
 }): PiNativeWebTools {
   if (!connection.endpointType) return NO_NATIVE_WEB_TOOLS;
+  if (
+    provider.authType === 'api-key' &&
+    provider.id === 'deepseek' &&
+    connection.wireModelId === 'deepseek-flash'
+  ) {
+    const dialect =
+      api === 'anthropic-messages'
+        ? 'deepseek-messages'
+        : api === 'openai-responses'
+          ? 'deepseek-responses'
+          : api === 'openai-completions'
+            ? 'deepseek-chat'
+            : undefined;
+    if (dialect) return { dialect, search: true, fetch: true, functionToolMixing: false };
+  }
   const serverTools = providerRegistryService.resolveServerTools(
     provider,
     connection.wireModelId,
@@ -564,7 +683,10 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
     providerService.getByProviderId(runtimeModel.providerId),
     modelService.getById(uniqueModelId),
   ]);
-  if (!model) throw new Error(`Model is not configured: ${uniqueModelId}`);
+  const isDevMock = provider.id === DEV_MOCK_PROVIDER_ID;
+  if (!model || (isDevMock && !isDevMockProviderEnabled())) {
+    throw new Error(`Model is not configured: ${uniqueModelId}`);
+  }
 
   const connection = resolveProviderConnection(provider, model);
   const piBinding = requirePiLanguageBinding(resolvePiLanguageBinding(provider, connection));
@@ -578,6 +700,7 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
   return {
     adapter,
     connection,
+    isDevMock,
     model,
     preflight: toPiModelPreflight(model),
     provider,

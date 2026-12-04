@@ -1,4 +1,4 @@
-import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -6,23 +6,27 @@ import {
   type LegendListRenderItemProps,
 } from '@legendapp/list/react-native';
 import { BlurTargetView } from 'expo-blur';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
-import { CLOUD_UNAVAILABLE_KEYS } from '@/frontend/hooks/useCloud';
 
-import {
-  getModelPickerBadges,
-  type ModelPickerBadge as ModelPickerBadgeValue,
-} from '../utils/modelPickerBadges';
-import type { ModelPickerModelItem } from '../utils/modelPickerData';
+import { modelPickerBadgeLabelKeys } from '../utils/modelPickerBadges';
 import {
   buildModelPickerFastScrollNavigation,
   MIN_MODEL_PICKER_FAST_SCROLL_MODEL_COUNT,
 } from '../utils/modelPickerFastScroll';
-import type { ModelPickerListItem } from '../utils/modelPickerListItems';
+import type { ModelPickerListItem, ModelPickerOption } from '../utils/modelPickerListItems';
 import { ModelPickerBadge } from './ModelPickerBadge';
 import {
   MODEL_PICKER_FAST_SCROLLER_WIDTH,
@@ -33,24 +37,27 @@ const modelPickerEstimatedItemSize = 60;
 type ModelPickerDensity = 'default' | 'compact';
 
 type ModelPickerListProps = {
+  bottomInset?: number;
   disabled?: boolean;
   /** The containing surface can own the gutter when embedding the list. */
   contentInset?: 'default' | 'none';
   density?: ModelPickerDensity;
-  emptyAction?: { label: string; onPress: () => void; variant?: 'secondary' | 'text' };
+  emptyAction?: { label: string; onPress: () => void; variant?: 'default' | 'secondary' | 'text' };
+  emptyIcon?: ReactNode;
   emptyText?: string;
   isLoading?: boolean;
   /** Whether the picker is on screen; it scrolls to the selection once per showing. */
   isOpen?: boolean;
-  listItems: readonly ModelPickerListItem[];
   loadingText?: string;
-  onSelect: (item: ModelPickerModelItem) => void;
+  onPressRow(key: string): void;
   selectedModelId: string | null;
   /** Present in multi-select mode: every chosen model shows a selection mark. */
   selectedModelIds?: readonly string[];
   /** Unchosen rows are disabled once this many models are chosen. */
   maxSelectedCount?: number;
-  showBadges?: boolean;
+  footer?: ReactElement;
+  onEndReached?: () => void;
+  listItems: readonly ModelPickerListItem[];
 };
 
 type ModelPickerListExtraData = {
@@ -65,20 +72,23 @@ type ModelPickerListExtraData = {
 
 /** Provider-grouped model rows shared by the picker sheet and inline setup. */
 export function ModelPickerList({
+  bottomInset = 0,
   disabled = false,
   contentInset = 'default',
   density = 'default',
   emptyAction,
+  emptyIcon,
   emptyText,
   isLoading = false,
   isOpen = false,
   listItems,
   loadingText,
-  onSelect,
+  footer,
+  onEndReached,
+  onPressRow,
   selectedModelId,
   selectedModelIds,
   maxSelectedCount = Infinity,
-  showBadges = false,
 }: ModelPickerListProps) {
   const listRef = useRef<LegendListRef>(null);
   const blurTarget = useRef<ViewInstance>(null);
@@ -103,7 +113,7 @@ export function ModelPickerList({
     }
 
     return listItems.findIndex(
-      (item) => item.type === 'model' && item.item.modelId === selectedModelId,
+      (item) => item.type === 'model' && item.selectionId === selectedModelId,
     );
   }, [listItems, selectedModelId]);
   // Scroll to the selected model once per open. Guarding on a ref (rather than
@@ -166,35 +176,45 @@ export function ModelPickerList({
             contentInset={extraData.contentInset}
             isFirstGroup={item.isFirstGroup}
             title={item.title}
-          />
+            trailingInset={extraData.trailingInset}
+          >
+            {item.content}
+          </ModelPickerGroupHeader>
         );
       }
 
-      const isSelected = extraData.selectedModelIds
-        ? extraData.selectedModelIds.includes(item.item.modelId)
-        : item.item.modelId === extraData.selectedModelId;
+      const selectionId = item.selectionId;
+      const multiple = selectionId !== undefined && extraData.selectedModelIds !== undefined;
+      const isSelected =
+        selectionId !== undefined &&
+        (extraData.selectedModelIds
+          ? extraData.selectedModelIds.includes(selectionId)
+          : extraData.selectedModelId === selectionId);
       return (
         <ModelPickerRow
           contentInset={extraData.contentInset}
           density={extraData.density}
           isDisabled={
             extraData.disabled ||
-            Boolean(item.item.cloudUnavailable) ||
-            (Boolean(extraData.selectedModelIds) && extraData.isFull && !isSelected)
+            Boolean(item.disabled) ||
+            (multiple && extraData.isFull && !isSelected)
           }
           isSelected={isSelected}
-          item={item.item}
-          multiple={Boolean(extraData.selectedModelIds)}
-          onSelect={onSelect}
-          showBadges={showBadges}
+          item={item}
+          multiple={multiple}
+          onPressRow={onPressRow}
           trailingInset={extraData.trailingInset}
         />
       );
     },
-    [onSelect, showBadges],
+    [onPressRow],
   );
   const keyExtractor = useCallback((item: ModelPickerListItem) => item.key, []);
-  const getItemType = useCallback((item: ModelPickerListItem) => item.type, []);
+  const getItemType = useCallback(
+    (item: ModelPickerListItem) =>
+      item.type === 'groupHeader' && item.content ? 'groupHeaderWithContent' : item.type,
+    [],
+  );
   const handleFirstVisibleItemChanged = useCallback(
     ({ index }: { index: number }) => {
       const anchorIndex = listRef.current?.getState().isAtEnd
@@ -235,6 +255,22 @@ export function ModelPickerList({
     },
     [fastScrollAnchors],
   );
+  const listContentContainerStyle = useMemo(
+    () => ({ paddingBottom: 24 + bottomInset }),
+    [bottomInset],
+  );
+  const emptyButton =
+    !isLoading && emptyAction ? (
+      <Button
+        disabled={disabled}
+        onPress={emptyAction.onPress}
+        size="sm"
+        variant={emptyAction.variant ?? 'secondary'}
+      >
+        {emptyAction.label}
+      </Button>
+    ) : null;
+
   if (listItems.length === 0) {
     return (
       <View
@@ -243,19 +279,16 @@ export function ModelPickerList({
           contentInset === 'default' && 'px-6',
         )}
       >
-        <Text className="text-center text-sm text-muted-foreground">
-          {isLoading ? loadingText : emptyText}
-        </Text>
-        {!isLoading && emptyAction ? (
-          <Button
-            disabled={disabled}
-            onPress={emptyAction.onPress}
-            size="sm"
-            variant={emptyAction.variant ?? 'secondary'}
-          >
-            {emptyAction.label}
-          </Button>
-        ) : null}
+        {isLoading ? (
+          <Text className="text-center text-sm text-muted-foreground">{loadingText}</Text>
+        ) : (
+          <ContentState.Empty
+            description={emptyIcon ? undefined : emptyText}
+            icon={emptyIcon}
+            title={emptyIcon ? emptyText : undefined}
+          />
+        )}
+        {emptyButton}
       </View>
     );
   }
@@ -263,9 +296,9 @@ export function ModelPickerList({
   return (
     <View style={styles.list} testID="model-picker-list">
       <BlurTargetView ref={blurTarget} style={styles.list}>
-        <LegendList
+        <LegendList<ModelPickerListItem>
           ref={listRef}
-          contentContainerStyle={styles.listContentContainer}
+          contentContainerStyle={listContentContainerStyle}
           data={listItems}
           drawDistance={320}
           estimatedItemSize={density === 'compact' ? 44 : modelPickerEstimatedItemSize}
@@ -274,6 +307,15 @@ export function ModelPickerList({
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           keyExtractor={keyExtractor}
+          onEndReached={onEndReached}
+          ListFooterComponent={
+            footer ??
+            (modelCount === 0 &&
+            emptyButton &&
+            listItems.some((item) => item.type === 'groupHeader' && item.content) ? (
+              <View className="items-center px-5 py-4">{emptyButton}</View>
+            ) : undefined)
+          }
           maintainVisibleContentPosition={false}
           nestedScrollEnabled
           onFirstVisibleItemChanged={
@@ -290,6 +332,7 @@ export function ModelPickerList({
           activeIndex={activeAnchorIndex}
           anchors={fastScrollAnchors}
           blurTarget={blurTarget}
+          bottomInset={bottomInset}
           onNavigate={handleFastScrollNavigate}
         />
       ) : null}
@@ -298,19 +341,29 @@ export function ModelPickerList({
 }
 
 function ModelPickerGroupHeader({
+  children,
   contentInset,
   isFirstGroup,
   title,
+  trailingInset,
 }: {
+  children?: ReactNode;
   contentInset: 'default' | 'none';
   isFirstGroup: boolean;
   title: string;
+  trailingInset?: number;
 }) {
   return (
     <View
-      className={cn('pb-1', contentInset === 'default' && 'px-5', isFirstGroup ? 'pt-1' : 'pt-3')}
+      className={cn(
+        children ? 'gap-2 pb-2' : 'pb-1',
+        contentInset === 'default' && 'px-5',
+        isFirstGroup ? 'pt-1' : 'pt-3',
+      )}
+      style={children && trailingInset !== undefined ? { paddingRight: trailingInset } : undefined}
     >
       <Text className="font-medium text-muted-foreground text-xs">{title}</Text>
+      {children}
     </View>
   );
 }
@@ -322,34 +375,28 @@ const ModelPickerRow = memo(function ModelPickerRow({
   isSelected,
   item,
   multiple,
-  onSelect,
-  showBadges,
+  onPressRow,
   trailingInset,
 }: {
   contentInset: 'default' | 'none';
   density: ModelPickerDensity;
   isDisabled: boolean;
   isSelected: boolean;
-  item: ModelPickerModelItem;
+  item: ModelPickerOption;
   multiple: boolean;
-  onSelect: (item: ModelPickerModelItem) => void;
-  showBadges: boolean;
+  onPressRow(key: string): void;
   /** The list owns clearance for its floating navigation. */
   trailingInset: number | undefined;
 }) {
   const { t } = useTranslation();
-  const handleSelect = useCallback(() => {
-    onSelect(item);
-  }, [item, onSelect]);
-  const badges = showBadges ? getModelPickerBadges(item.model) : [];
-  const unavailable = item.cloudUnavailable
-    ? t(CLOUD_UNAVAILABLE_KEYS[item.cloudUnavailable])
-    : undefined;
   const accessibilityLabel = [
-    item.model.name,
-    ...(unavailable ? [unavailable] : []),
-    ...badges.map((badge) => t(modelPickerBadgeLabelKeys[badge])),
-  ].join(', ');
+    item.name,
+    item.description,
+    ...(item.badges?.map((badge) => t(modelPickerBadgeLabelKeys[badge])) ?? []),
+    item.trailing?.label,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
@@ -367,16 +414,17 @@ const ModelPickerRow = memo(function ModelPickerRow({
         isDisabled && 'opacity-40',
       )}
       disabled={isDisabled}
-      onPress={handleSelect}
+      onPress={() => onPressRow(item.key)}
       style={trailingInset === undefined ? undefined : { paddingRight: trailingInset }}
     >
       <View className={cn('h-6 justify-center', density === 'compact' ? 'w-6' : 'w-7')}>
-        <ModelAvatar
-          artwork={density === 'compact' ? 'brand' : 'model'}
-          model={item.model}
-          provider={item.provider}
-          size={density === 'compact' ? 24 : 28}
-        />
+        {item.avatar ? (
+          <ModelAvatar
+            {...item.avatar}
+            artwork={density === 'compact' ? 'brand' : 'model'}
+            size={density === 'compact' ? 24 : 28}
+          />
+        ) : null}
       </View>
       <View className="min-w-0 flex-1 gap-0.5">
         <Text
@@ -388,38 +436,36 @@ const ModelPickerRow = memo(function ModelPickerRow({
           ellipsizeMode="middle"
           numberOfLines={1}
         >
-          {item.model.name}
+          {item.name}
         </Text>
-        {unavailable ? <Text className="text-xs text-muted-foreground">{unavailable}</Text> : null}
-        {badges.length > 0 ? (
-          <View className="h-4 flex-row items-center gap-1">
-            {badges.map((badge) => (
-              <ModelPickerBadge badge={badge} key={`${item.model.id}:${badge}`} variant="icon" />
+        {item.description ? (
+          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+            {item.description}
+          </Text>
+        ) : null}
+        {item.badges?.length ? (
+          <View className="flex-row items-center gap-1">
+            {item.badges.map((badge) => (
+              <ModelPickerBadge badge={badge} key={badge} variant="icon" />
             ))}
           </View>
         ) : null}
       </View>
-      <View className="size-6 shrink-0 items-center justify-center">
-        {multiple ? (
-          <SelectionIndicator className="size-5" selected={isSelected} />
-        ) : isSelected ? (
-          <SelectionIndicator className="size-5" selected />
-        ) : null}
-      </View>
+      {item.trailing ? (
+        item.trailing.content
+      ) : (
+        <View className="size-6 shrink-0 items-center justify-center">
+          {multiple || isSelected ? (
+            <SelectionIndicator className="size-5" recyclingKey={item.key} selected={isSelected} />
+          ) : null}
+        </View>
+      )}
     </Pressable>
   );
 });
 
-const modelPickerBadgeLabelKeys = {
-  free: 'models.capability.free',
-  vision: 'models.capability.imageRecognition',
-} as const satisfies Record<ModelPickerBadgeValue, string>;
-
 const styles = StyleSheet.create({
   list: {
     flex: 1,
-  },
-  listContentContainer: {
-    paddingBottom: 24,
   },
 });

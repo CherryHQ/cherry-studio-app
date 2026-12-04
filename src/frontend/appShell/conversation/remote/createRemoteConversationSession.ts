@@ -1,3 +1,6 @@
+import { File } from 'expo-file-system';
+
+import { citationIds, type CitationSource } from '@/frontend/utils/messageCitations';
 import type {
   RemoteAttachment,
   RemoteAgentSource,
@@ -16,16 +19,20 @@ import type {
   OperationOutcome,
   QueryScope,
   ResourceRead,
+  ResourceValue,
 } from '../contracts';
 import {
   createConversationReferences,
   createConversationState,
   ConversationReadError,
 } from '../conversationState';
+import { readToolCitations } from '../readToolCitations';
 import type {
   ConversationInput,
   HistoryCursor,
+  HistoryPosition,
   HistoryVersion,
+  HistoryWindow,
   OperationId,
   RemoteConversationSession,
   RemoteConversationSnapshot,
@@ -39,6 +46,7 @@ import {
   remoteTranscriptMessage,
   undeliveredMessage,
 } from './remoteConversationViews';
+import { retryOnVersionExpired } from './revisionRetry';
 
 export const REMOTE_INPUT_POLICY = {
   attachments: false,
@@ -97,9 +105,7 @@ export function createRemoteConversationSession(
   assertSource: () => void,
   onDispose: () => void,
   bootstrapVerified = false,
-  access: 'interactive' | 'read-only' = 'interactive',
 ): RemoteConversationSession {
-  const isReadOnly = access === 'read-only';
   const scope = source.scope as QueryScope;
   const refs = createConversationReferences(scope, ref.sessionId);
   const lifetime = new AbortController();
@@ -135,12 +141,30 @@ export function createRemoteConversationSession(
         : new ConversationReadError(remoteConversationFailure(error));
     }
   };
+  const retryRead = async <T>(
+    signal: AbortSignal,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    const scoped = AbortSignal.any([signal, lifetime.signal]);
+    try {
+      assertCurrent(signal);
+      return await retryOnVersionExpired(scoped, () => work(scoped));
+    } catch (error) {
+      if (disposed || source.getState().status === 'retired')
+        throw new ConversationReadError({ code: 'retired', retry: 'none' });
+      throw error instanceof ConversationReadError
+        ? error
+        : new ConversationReadError(remoteConversationFailure(error));
+    }
+  };
   const resource = (value: string): ResourceRead => ({
     kind: 'deferred',
     key: refs.issue('resource', value),
     read: async (signal) => {
       const result = await read(signal, (signal) => source.readResource(value, signal));
-      return result.kind === 'text' ? { ...result, complete: true } : result;
+      return result.kind === 'text' || result.kind === 'json'
+        ? { ...result, complete: true }
+        : result;
     },
   });
   // Unchanged messages keep their rows so the list re-renders only what moved. Live views keep
@@ -240,22 +264,18 @@ export function createRemoteConversationSession(
   }
   function snapshot(): RemoteConversationSnapshot {
     const sourceState = source.getState();
-    const send = isReadOnly
-      ? undefined
-      : action<ConversationInput, Submission>(
-          'send',
-          latest?.sendTarget,
-          (target, input) => {
-            const value = remoteInput(input);
-            return source.send(target, value.text, value.attachments);
-          },
-          { conversation: ref },
-        );
-    const undelivered = isReadOnly
-      ? undefined
-      : source
-          .getCommands()
-          .findLast((command) => command.kind === 'send' && command.sessionId === ref.sessionId);
+    const send = action<ConversationInput, Submission>(
+      'send',
+      latest?.sendTarget,
+      (target, input) => {
+        const value = remoteInput(input);
+        return source.send(target, value.text, value.attachments);
+      },
+      { conversation: ref },
+    );
+    const undelivered = source
+      .getCommands()
+      .findLast((command) => command.kind === 'send' && command.sessionId === ref.sessionId);
     return {
       title: session.title,
       agentId: session.agentId,
@@ -297,8 +317,7 @@ export function createRemoteConversationSession(
                 },
               }
             : {}),
-          ...(!isReadOnly &&
-          ['running', 'awaiting-approval', 'finalizing'].includes(execution.state)
+          ...(['running', 'awaiting-approval', 'finalizing'].includes(execution.state)
             ? {
                 cancel: action(
                   `cancel:${execution.id}`,
@@ -309,39 +328,40 @@ export function createRemoteConversationSession(
               }
             : {}),
         })) ?? [],
-      interactions: !isReadOnly
-        ? (latest?.interactions.map((interaction) => ({
-            id: interaction.id,
-            ...(interaction.executionId ? { execution: interaction.executionId } : {}),
-            kind: interaction.kind ?? 'decision',
-            title: interaction.title,
-            state: interaction.state,
-            input: resource(interaction.input),
-            ...(interaction.state === 'pending'
-              ? {
-                  respond: action<ConversationInteractionResponse, void>(
-                    `respond:${interaction.id}`,
-                    interaction.respondTarget,
-                    (target, decision) => {
-                      if (decision.kind === 'user-answer')
-                        throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
-                      return source.respond(target, decision);
-                    },
-                    undefined,
-                  ),
-                }
-              : {}),
-          })) ?? [])
-        : [],
+      interactions:
+        latest?.interactions.map((interaction) => ({
+          id: interaction.id,
+          ...(interaction.executionId ? { execution: interaction.executionId } : {}),
+          kind: interaction.kind ?? 'decision',
+          title: interaction.title,
+          toolName: interaction.toolName,
+          hasForm: interaction.hasForm,
+          state: interaction.state,
+          input: resource(interaction.input),
+          ...(interaction.state === 'pending'
+            ? {
+                respond: action<ConversationInteractionResponse, void>(
+                  `respond:${interaction.id}`,
+                  interaction.respondTarget,
+                  (target, decision) => {
+                    if (decision.kind === 'user-answer')
+                      throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+                    return source.respond(target, decision);
+                  },
+                  undefined,
+                ),
+              }
+            : {}),
+        })) ?? [],
       actions: {
         inputPolicy: {
           ...REMOTE_INPUT_POLICY,
-          attachments: !isReadOnly && sourceState.attachments === true,
+          attachments: sourceState.attachments === true,
         },
         send,
       },
       attachmentPreparation:
-        !isReadOnly && sourceState.preupload && source.stageAttachments
+        sourceState.preupload && source.stageAttachments
           ? {
               draft: sourceState.attachmentDrafts?.find(
                 (draft) => draft.key === `session:${ref.sessionId}`,
@@ -355,7 +375,7 @@ export function createRemoteConversationSession(
             }
           : undefined,
       upload:
-        !isReadOnly && sourceState.upload?.sessionId === ref.sessionId
+        sourceState.upload?.sessionId === ref.sessionId
           ? {
               ...sourceState.upload,
               cancel: () => source.cancelUpload?.(sourceState.upload!.id),
@@ -363,7 +383,6 @@ export function createRemoteConversationSession(
           : undefined,
       undelivered:
         undelivered &&
-        send &&
         undeliveredMessage(undelivered, operationId(undelivered.id), send, () => {
           assertCurrent();
           source.discard(undelivered.id);
@@ -385,8 +404,106 @@ export function createRemoteConversationSession(
     if (status === 'retired') lifetime.abort();
     publish();
   });
-  const unoperations = isReadOnly ? () => {} : source.subscribeOperations(publish);
+  const unoperations = source.subscribeOperations(publish);
+  const historyRoot = (version: string): HistoryPosition => ({
+    revision: refs.issue<HistoryVersion>('history', version, String(historyReset)),
+  });
+  const readHistoryHead = (signal: AbortSignal) =>
+    read(signal, (signal) => source.readSession(ref.sessionId, signal));
+
+  async function openHistoryWindow(
+    start: HistoryPosition,
+    signal: AbortSignal,
+  ): Promise<HistoryWindow> {
+    assertCurrent(signal);
+    const { id: version } = refs.resolve(start.revision, 'history');
+    const controller = new AbortController();
+    const cursors = createConversationReferences(scope, `${ref.sessionId}:${start.revision}`);
+    const positions = new Map<HistoryCursor, HistoryPosition>();
+    const issue = (position: HistoryPosition) => {
+      const cursor = cursors.issue<HistoryCursor>('page', JSON.stringify([position.cursor]));
+      if (!positions.has(cursor)) positions.set(cursor, position);
+      return cursor;
+    };
+    const dispose = () => {
+      controller.abort();
+      positions.clear();
+      windows.delete(dispose);
+    };
+    const page = async (position: HistoryPosition, signal: AbortSignal) => {
+      const value = await read(AbortSignal.any([signal, controller.signal]), (signal) =>
+        source.history(ref.sessionId, version, position.cursor, signal),
+      );
+      return {
+        items: value.items.toReversed().map(projectHistory),
+        older:
+          value.next && value.next !== position.cursor
+            ? issue({ revision: start.revision, cursor: value.next, newer: position })
+            : undefined,
+        newer: position.newer ? issue(position.newer) : undefined,
+      };
+    };
+    windows.add(dispose);
+    issue(start);
+    try {
+      return {
+        scope,
+        version: start.revision,
+        initial: await page(start, signal),
+        read(cursor, signal) {
+          if (controller.signal.aborted)
+            return Promise.reject(new ConversationReadError({ code: 'cancelled', retry: 'none' }));
+          cursors.resolve(cursor, 'page');
+          const position = positions.get(cursor);
+          if (!position) throw new ConversationReadError({ code: 'invalid-input', retry: 'none' });
+          return page(position, signal);
+        },
+        dispose,
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  async function readEarlierCitations(
+    historyVersion: string,
+    messageId: string,
+    ids: readonly string[],
+    signal: AbortSignal,
+    isStreaming = false,
+  ): Promise<CitationSource[]> {
+    const missing = new Set(ids);
+    const found: CitationSource[] = [];
+    // A streaming message is beyond persisted history. Otherwise skip every later row.
+    let before = isStreaming;
+    let cursor: string | undefined;
+    const visited = new Set<string>();
+    do {
+      const page = await source.history(ref.sessionId, historyVersion, cursor, signal);
+      for (const message of page.items) {
+        if (message.id === messageId) {
+          before = true;
+          continue;
+        }
+        if (!before) continue;
+        for (const tool of projectHistory(message).tools ?? []) {
+          for (const source of await readToolCitations(tool, signal)) {
+            if (missing.delete(source.id)) found.push(source);
+          }
+          if (!missing.size) return found;
+        }
+      }
+      cursor = page.next;
+      if (cursor && visited.has(cursor))
+        throw new ConversationReadError({ code: 'internal', retry: 'none' });
+      if (cursor) visited.add(cursor);
+    } while (cursor && missing.size);
+    return found;
+  }
+
   const handle: RemoteConversationSession = {
+    readingAidScope: JSON.stringify([source.draftScope, ref.sessionId]),
     ref,
     scope,
     state,
@@ -422,6 +539,14 @@ export function createRemoteConversationSession(
       publish();
     },
     history: {
+      readCitations: (messageId, ids, signal) =>
+        read(signal, async (signal) => {
+          const fixed = await source.readSession(ref.sessionId, signal);
+          const isStreaming = latest?.messages.some(
+            (message) => message.id === messageId && message.state === 'streaming',
+          );
+          return readEarlierCitations(fixed.historyVersion, messageId, ids, signal, isStreaming);
+        }),
       peekLatest: () => {
         assertCurrent();
         const preview = source.peekSession(ref.sessionId)?.history;
@@ -436,41 +561,77 @@ export function createRemoteConversationSession(
           : undefined;
       },
       subscribePreview: (listener) => source.subscribeReads(ref.sessionId, listener),
-      openLatest: async (signal) => {
-        const verified = bootstrap;
-        bootstrap = undefined;
-        const fixed =
-          verified ?? (await read(signal, (signal) => source.readSession(ref.sessionId, signal)));
-        assertCurrent(signal);
-        const controller = new AbortController();
-        const version = refs.issue<HistoryVersion>('history', fixed.historyVersion);
-        const cursors = createConversationReferences(scope, `${ref.sessionId}:${version}`);
-        const dispose = () => {
-          controller.abort();
-          windows.delete(dispose);
-        };
-        windows.add(dispose);
-        const page = async (cursor: string | undefined, signal: AbortSignal) => {
-          const value = await read(AbortSignal.any([signal, controller.signal]), (signal) =>
-            source.history(ref.sessionId, fixed.historyVersion, cursor, signal),
+      readTurns: async (cursor, signal) => {
+        const readTurnsPage = async (position: HistoryPosition, readSignal: AbortSignal) => {
+          const { id: version, version: epoch } = refs.resolve(position.revision, 'history');
+          if (epoch !== String(historyReset))
+            throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+          const page = await read(readSignal, (innerSignal) =>
+            source.historyIndex(ref.sessionId, version, position.cursor, innerSignal, true),
           );
+          if (page.next && page.next === position.cursor)
+            throw new ConversationReadError({ code: 'internal', retry: 'none' });
           return {
-            items: value.items.toReversed().map(projectHistory),
-            ...(value.next ? { older: cursors.issue<HistoryCursor>('older', value.next) } : {}),
+            items: page.items.flatMap(({ id, role, preview }) =>
+              role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
+            ),
+            next: page.next
+              ? { revision: position.revision, cursor: page.next, newer: position }
+              : undefined,
           };
         };
-        try {
-          return {
-            scope,
-            version,
-            initial: await page(undefined, signal),
-            read: (cursor, signal) => page(cursors.resolve(cursor, 'older').id, signal),
-            dispose,
-          };
-        } catch (error) {
-          dispose();
-          throw error;
-        }
+        if (cursor) return readTurnsPage(cursor, signal);
+        return retryRead(signal, async (readSignal) =>
+          readTurnsPage(
+            historyRoot((await readHistoryHead(readSignal)).historyVersion),
+            readSignal,
+          ),
+        );
+      },
+      openLatest: (signal) =>
+        retryRead(signal, async (readSignal) => {
+          const verified = bootstrap;
+          bootstrap = undefined;
+          const fixed = verified ?? (await readHistoryHead(readSignal));
+          return openHistoryWindow(historyRoot(fixed.historyVersion), readSignal);
+        }),
+      openAround: (message, signal, hint) => {
+        const { id } = refs.resolve(message, 'message');
+        return retryRead(signal, async (readSignal) => {
+          const fixed = await readHistoryHead(readSignal);
+          const root = historyRoot(fixed.historyVersion);
+          let position = root;
+          if (hint?.revision === root.revision) {
+            position = hint;
+          } else {
+            // A directory cursor belongs to one revision. Recover a stale location using IDs
+            // alone, then load the target page's bodies only once.
+            const visited = new Set<string>();
+            while (true) {
+              const index = await read(readSignal, (innerSignal) =>
+                source.historyIndex(
+                  ref.sessionId,
+                  fixed.historyVersion,
+                  position.cursor,
+                  innerSignal,
+                ),
+              );
+              if (index.items.some((item) => item.id === id)) break;
+              if (!index.next)
+                throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+              if (visited.has(index.next))
+                throw new ConversationReadError({ code: 'internal', retry: 'none' });
+              visited.add(index.next);
+              position = { revision: root.revision, cursor: index.next, newer: position };
+            }
+          }
+          const window = await openHistoryWindow(position, readSignal);
+          if (!window.initial.items.some((item) => item.display.id === id)) {
+            window.dispose();
+            throw new ConversationReadError({ code: 'not-found', retry: 'read-again' });
+          }
+          return window;
+        });
       },
       prepareSelection: async (messageIds, signal) => {
         const ids = new Set(messageIds);
@@ -495,13 +656,67 @@ export function createRemoteConversationSession(
           selected.some((message) => message.state === 'streaming' || message.role === 'system')
         )
           throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-        // Revalidate after the last page; metadata and selected bytes belong to this immutable revision.
+        const messages = [];
+        for (const message of selected.toReversed()) {
+          const transcript = remoteTranscriptMessage(message);
+          const row = projectHistory(message);
+          const ids = citationIds(row.display.data.parts ?? []);
+          const sources: CitationSource[] = [];
+          if (ids.length) {
+            for (const tool of row.tools ?? []) {
+              sources.push(...(await readToolCitations(tool, signal)));
+            }
+            const known = new Set([
+              ...sources.map((source) => source.id),
+              ...message.parts.flatMap((part) =>
+                part.kind === 'presentation' && part.part.type === 'source-url'
+                  ? [part.part.sourceId]
+                  : [],
+              ),
+            ]);
+            const missing = ids.filter((id) => !known.has(id));
+            if (missing.length) {
+              // Selected rows may skip a newer source with the same ID.
+              const earlier = await read(signal, (signal) =>
+                readEarlierCitations(fixed.historyVersion, message.id, missing, signal),
+              );
+              sources.push(...earlier);
+            }
+          }
+          transcript.citationSources = sources;
+          for (const part of transcript.parts) {
+            if (part.type !== 'prepared-file' || !part.mediaType.toLowerCase().startsWith('image/'))
+              continue;
+            const attachment = row.attachments?.find((item) => item.key === part.id);
+            if (!attachment?.resource) continue;
+            let value: ResourceValue;
+            try {
+              value =
+                attachment.resource.kind === 'inline'
+                  ? attachment.resource.value
+                  : await attachment.resource.read(signal);
+            } catch (error) {
+              if (
+                error instanceof ConversationReadError &&
+                error.failure.code === 'resource-unavailable'
+              )
+                // Metadata-only or evicted remote images leave `base64` unset so export renders a placeholder.
+                continue;
+              throw error;
+            }
+            if (value.kind !== 'file') continue;
+            part.base64 = await new File(value.uri).base64();
+            signal.throwIfAborted();
+          }
+          messages.push(transcript);
+        }
+        // Revalidate after preparing all source bytes; no export format retains a desktop reader.
         const current = await read(signal, (signal) => source.readSession(ref.sessionId, signal));
         if (current.historyVersion !== fixed.historyVersion)
           throw new ConversationReadError({ code: 'version-expired', retry: 'read-again' });
         return {
           title: fixed.title,
-          messages: selected.toReversed().map(remoteTranscriptMessage),
+          messages,
         };
       },
     },

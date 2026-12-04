@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { fileEntryPreviewKind } from '@/frontend/components/FileEntryPreview';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
 import type { FileEntry } from '@/shared/data/types/file';
 
@@ -37,12 +38,14 @@ export function useFileEntries(
     [filter, query.entries],
   );
 
-  useFillViewport({
-    enabled: enabled && !query.error,
-    hasNext: query.hasNext,
-    isLoadingMore: query.isLoadingMore,
-    loadNext,
-    visibleCount: entries.length,
+  // Fill sparse filters even when there are too few rows to reach the ordinary scroll trigger.
+  useAutoLoadNextPage({
+    needsMore: enabled && entries.length < fileLibraryMinVisibleRows,
+    hasNextPage: query.hasNext,
+    isFetching: query.isLoadingMore,
+    hasError: Boolean(query.error),
+    progress: query.entries,
+    fetchNextPage: loadNext,
   });
   const loadMore = useCallback(() => {
     if (enabled && !query.error) {
@@ -63,31 +66,4 @@ export function useFileEntries(
 /** Image is the only positive class; a document is everything else. */
 function entryKind(entry: FileEntry): FileLibraryFilter {
   return fileEntryPreviewKind(entry) === 'image' ? 'image' : 'document';
-}
-
-/**
- * A sparse kind — three documents among a thousand images — would otherwise
- * show a near-empty filter that only fills as the user scrolls a list with nothing
- * in it to scroll. Pages are pulled one at a time until the tab has enough to
- * cover a screen or the stream runs out, and each page reaching the filter is
- * what re-arms this.
- */
-function useFillViewport({
-  enabled,
-  hasNext,
-  isLoadingMore,
-  loadNext,
-  visibleCount,
-}: {
-  enabled: boolean;
-  hasNext: boolean;
-  isLoadingMore: boolean;
-  loadNext: () => void;
-  visibleCount: number;
-}) {
-  useEffect(() => {
-    if (enabled && visibleCount < fileLibraryMinVisibleRows && hasNext && !isLoadingMore) {
-      loadNext();
-    }
-  }, [enabled, hasNext, isLoadingMore, loadNext, visibleCount]);
 }

@@ -1,5 +1,6 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
 import {
+  type ComponentProps,
   createContext,
   type PropsWithChildren,
   use,
@@ -14,8 +15,12 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerHasSendableContent,
+  useComposerIsSubmitting,
+  useComposerMeta,
   useComposerPresentationActions,
-  useComposerState,
 } from '../context/ComposerProvider';
 import { useComposerSendError } from '../hooks/useComposerSendError';
 import {
@@ -41,6 +46,8 @@ export type ComposerSendPayload = {
 };
 
 type ComposerSurfaceProps = PropsWithChildren<{
+  /** Chat can queue a follow-up while the current answer streams. */
+  allowFollowUp?: boolean;
   /** Omit for the default: there is text, or there is an attachment. */
   canSend?: boolean;
   dismissKeyboardOnSend?: boolean;
@@ -57,6 +64,15 @@ type ComposerSurfaceProps = PropsWithChildren<{
   testID?: string;
 }>;
 
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function ComposerValueBridge(props: Omit<ComponentProps<typeof Composer>, 'value'>) {
+  const draft = useComposerDraftSelector(selectDraft);
+  return <Composer {...props} value={draft} />;
+}
+
 /**
  * The composer root, and the one piece of it that is not pluggable. Everything
  * inside is the caller's to arrange, but sending is a protocol rather than a
@@ -66,6 +82,7 @@ type ComposerSurfaceProps = PropsWithChildren<{
  * way to compose a composer that skips it.
  */
 export function ComposerSurface({
+  allowFollowUp = false,
   canSend,
   children,
   dismissKeyboardOnSend = true,
@@ -84,30 +101,46 @@ export function ComposerSurface({
     getSendErrorLabel,
     sendFailedLabel: labels?.sendFailed,
   });
-  const { attachments, draft, isSubmitting } = useComposerState();
+  const { failedSend, isFocused } = useComposerMeta();
+  useLayoutEffect(() => {
+    if (!failedSend || !isFocused) return;
+    const report = () => {
+      const failure = failedSend.get();
+      if (!failure) return;
+      failedSend.set(undefined);
+      reportSendError(failure.error, failure.attemptId);
+    };
+    const unsubscribe = failedSend.subscribe(report);
+    report();
+    return unsubscribe;
+  }, [failedSend, isFocused, reportSendError]);
+  const attachments = useComposerAttachments();
+  const isSubmitting = useComposerIsSubmitting();
+  const hasContent = useComposerHasSendableContent();
   const {
-    addAttachments,
+    restoreAttachments,
     beginSendAttempt,
     clearAttachments,
     editDraft,
     endSendAttempt,
+    getState,
     setDraft,
   } = useComposerActions();
   const { dismissInput } = useComposerPresentationActions();
+  const isStopOnly = streaming && !allowFollowUp;
   const isSendable =
-    !isSubmitting &&
-    !hasImportingComposerAttachments(attachments) &&
-    (canSend ?? hasComposerSendableContent(draft, attachments));
+    !isSubmitting && !hasImportingComposerAttachments(attachments) && (canSend ?? hasContent);
   // The composer's actions must not change with what was typed (see CherryUI's `Composer`), and
   // callers rebuild their handlers on every update, so the handlers read these when invoked.
-  const latest = useRef({ attachments, canSend, draft, isSubmitting, onSend, onStop, streaming });
+  const latest = useRef({ canSend, isStopOnly, onSend, onStop });
   useLayoutEffect(() => {
-    latest.current = { attachments, canSend, draft, isSubmitting, onSend, onStop, streaming };
+    latest.current = { canSend, isStopOnly, onSend, onStop };
   });
 
   const handleSend = useCallback(
     async (nativeDraft?: string) => {
-      const { attachments, draft, onSend } = latest.current;
+      const { attachments, draft } = getState();
+      const { onSend } = latest.current;
       const attachmentSnapshot = attachments.filter(isComposerAttachmentReady);
       if (attachmentSnapshot.length !== attachments.length) {
         logger.warn('Ignored message send with attachments that are not ready');
@@ -134,11 +167,12 @@ export function ComposerSurface({
       try {
         await onSend({ attachments: attachmentSnapshot, text: draftSnapshot.trim() });
       } catch (error) {
-        reportSendError(error, attemptId);
         setDraft((current) =>
           current ? [draftSnapshot, current].filter(Boolean).join('\n') : draftSnapshot,
         );
-        addAttachments([...attachmentSnapshot]);
+        restoreAttachments(attachmentSnapshot);
+        if (failedSend) failedSend.set({ error, attemptId });
+        else reportSendError(error, attemptId);
       } finally {
         endSendAttempt();
       }
@@ -150,9 +184,11 @@ export function ComposerSurface({
       dismissInput,
       dismissKeyboardOnSend,
       endSendAttempt,
+      failedSend,
+      getState,
       reportSendError,
       labels?.sendFailed,
-      addAttachments,
+      restoreAttachments,
       setDraft,
       t,
       toast,
@@ -160,9 +196,10 @@ export function ComposerSurface({
   );
   const handleReturnSubmit = useCallback(
     async (markdown: string) => {
-      const { attachments, canSend, isSubmitting, streaming } = latest.current;
+      const { attachments, isSubmitting } = getState();
+      const { canSend, isStopOnly } = latest.current;
       if (
-        !streaming &&
+        !isStopOnly &&
         !isSubmitting &&
         !hasImportingComposerAttachments(attachments) &&
         (canSend ?? hasComposerSendableContent(markdown, attachments))
@@ -170,7 +207,7 @@ export function ComposerSurface({
         await handleSend(markdown);
       }
     },
-    [handleSend],
+    [getState, handleSend],
   );
   const handleStop = useCallback(() => latest.current.onStop(), []);
   const sendLabel = labels?.send ?? t('chat.input.action.sendMessage');
@@ -182,18 +219,17 @@ export function ComposerSurface({
 
   return (
     <ComposerSubmitContext value={handleReturnSubmit}>
-      <Composer
+      <ComposerValueBridge
         canSend={isSendable}
         labels={composerLabels}
         onChangeText={editDraft}
         onSend={handleSend}
         onStop={handleStop}
-        streaming={streaming}
+        streaming={isStopOnly || (streaming && !hasContent)}
         testID={testID}
-        value={draft}
       >
         {children}
-      </Composer>
+      </ComposerValueBridge>
     </ComposerSubmitContext>
   );
 }

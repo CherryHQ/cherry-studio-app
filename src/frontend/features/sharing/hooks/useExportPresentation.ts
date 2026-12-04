@@ -4,12 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useUniwind } from 'uniwind';
 
 import { useExportWatermark } from '@/frontend/appShell/fileExport';
+import { IMAGE_LAYOUT_WIDTH } from '@/frontend/appShell/sharing/preview';
 import { usePreference } from '@/frontend/data';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { ExportPresentation } from '@/shared/contracts/documentExport';
 import type { ExportWatermarkStyle } from '@/shared/contracts/fileExport';
-
-import { IMAGE_LAYOUT_WIDTH } from '../utils/imagePagePlan';
 
 export function useExportPresentation(
   watermark: ExportWatermarkStyle,

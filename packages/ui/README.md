@@ -25,12 +25,12 @@ its whole frame without pagination space; `compact` keeps the bounded media geom
 Collections use 290-point cards when available, without rotation or overlapping stack layers.
 
 
-`ReorderList` is a controlled ordering list for small collections. It renders the shared Section
-rows with labeled up/down buttons, disables moves at the first and last positions, and returns
-a reordered copy without changing item identities or metadata. Callers supply item keys, labels,
-optional descriptions, translated action labels, and `onReorder`. The component owns neither
-scrolling nor persistence, so it can sit in a screen or a bottom sheet. No drag gesture or
-animation is required to reorder items.
+`Sortable` provides unified long-press direct-manipulation reordering and contextual actions without
+separate sort buttons or explicit drag handles. Holding a movable row lifts it into a sharp floating
+card over a quiet recess while dimming siblings without blur; sliding enters within-group direct
+drag with boundary rubber-banding and swap haptics, and releasing in place opens `MenuContent`.
+Callers own group slices, translated labels, persistence, and excluded child press targets
+(`Sortable.Exclusion`), and accessibility custom actions expose move operations without touch timing.
 
 `OverlayNavigationProvider` wraps the app's overlay hosts. `useOverlayNavigation()` exposes a
 read-only `canNavigate()` admission check and an abortable `prepareForNavigation(signal)` handoff:
@@ -280,14 +280,13 @@ translations, file identifiers, or application navigation:
 </MessagePart.Tool>
 ```
 
-`MessagePart.Process` is the inline disclosure used for one total-duration row before an answer.
-The product adapter supplies its localized duration and every visible pre-result child; the
-primitive owns the quiet divider, running shimmer, disclosure state, and compact chevron.
-`defaultExpanded` supplies the initial disclosure state without overriding later manual toggles, and
-`statusText`/`statusTone` keep exceptions visible while the process is folded.
+`MessagePart.Process` shows a read-only heading above the open running process and a disclosure
+after it settles. The caller supplies localized summary text and can pass a self-updating timer
+as `statusText` while it runs. The completed trigger places the status next to the title, followed
+by a chevron. `defaultExpanded` sets its initial state.
 `MessagePart.ToolGroup` defaults closed regardless of running state. Its optional controlled
 `expanded`/`onExpandedChange` pair lets a message retain group state across outer disclosure
-unmounts; new calls and completion never override the reader's choice.
+unmounts. The caller can supply a category icon and status text.
 
 `MessagePart.Reasoning` opens the existing detail sheet at its default large height;
 it never expands content inline. `detailTitle` supplies a stable reader title. Content mounts only
@@ -348,16 +347,26 @@ leave static dots; the surrounding status row retains its text-line height.
 
 `Surface` is the semantic material boundary for shared product chrome. Callers choose a token-backed
 `tone` and a `shape`, then size and align the content inside it. CherryUI maps that specification to
-the complete non-glass fallback and, where supported, the matching Liquid Glass tint and radius:
+the complete non-glass fallback and, where supported, regular Liquid Glass with the app's light or
+dark appearance. The `default`, `sidebar-accent`, and `sidebar-primary` tones tint the glass with
+their resolved background color. Use `tone="chrome"` for floating navigation controls. It uses
+untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with a border elsewhere.
 
 ```tsx
-<Surface interactive shape="circle" tone="sidebar-accent">
+<Surface interactive shape="pill" tone="chrome">
   <Pressable className="size-11 items-center justify-center">...</Pressable>
 </Surface>
 ```
 
 Raw fallback classes, numeric radii, tint colors, and styles are private implementation details for
 package components that need dynamic or animated geometry.
+
+`ProgressiveBlur` renders an edge-anchored (`top` or `bottom`) translucent blur fade over scrolling
+content. On iOS it stacks overlapping `BlurView` bands without offscreen masking so
+`UIVisualEffectView` keeps sampling live backdrops; on Android it wraps one `BlurView` (sampling a
+caller-owned `BlurTargetView`) inside a directional `MaskedView` gradient mask (`solidFraction`
+defaults to `0.62`, mirrored for `edge="bottom"`). Callers can tune `iosBands`,
+`androidIntensity`, and `androidBlurReductionFactor` without re-implementing platform blur adapters.
 
 `ScrollToBottomButton` is a localized floating control for scrollable surfaces with a measured
 bottom accessory. It owns the CherryUI surface, position, and visibility motion; the caller owns
@@ -429,10 +438,15 @@ and supports circular and rounded-square faces:
 Use `Avatar.Fallback` when no image is available. `Avatar.Image`, `Avatar.Fallback`, and
 `Avatar.Badge` read the root size through context and must be nested directly inside `Avatar`.
 
-`Button` is backed by React Native's `Pressable` on both iOS and Android. It supports `default`,
-`destructive`, `outline`, `secondary`, `ghost`, `link`, and `text` variants, along with loading and disabled
-behavior. `text` uses the link color without an underline for standalone text actions; `link` retains
-its underline. `shape="pill"` selects a capsule without opening a styling escape hatch. The `xs`, `sm`,
+`Button` keeps React Native's `Pressable` outermost (preserving Android `hitSlop` and accessibility
+semantics) around an `Animated.View` visual surface that drives UI-thread press-in scaling
+(`pressMotion.scale`, exempting trigger-only buttons without press handlers, inline `link`/`text`
+variants, and Reduce Motion). It supports `default`,
+`destructive`, `outline`, `secondary`, `ghost`, `link`, `text`, and `tonal` variants, along with
+loading and disabled states. The optional `haptic` prop accepts `selection`, `light`, or `medium`
+to acknowledge a committed press. Buttons are silent by default. The operation owner triggers
+outcome feedback after it confirms the result. Standalone `text` actions use the link color.
+The `link` variant also adds an underline. `shape="pill"` selects a capsule. The `xs`, `sm`,
 `inline`, `default`, `field`, `footer`, and `lg` sizes use content-driven typography and padding; `field` has a
 minimum height that aligns with form controls while still growing for large text, and `inline` is a
 compact zero-horizontal-padding action for headings or prose. `footer` adapts Android bottom actions
@@ -691,6 +705,16 @@ compatible `Input` props. Its `style` prop targets the composed field container.
 also disables its visibility action. Plain inputs default to `type="text"`, and their `style` prop
 continues to target the native field.
 
+`useFieldText(value, onChangeText)` is exported from `@cherrystudio/ui/components` for
+feature-specific native text editors that need their own presentation. Pass its returned
+`[text, changeText]` to the native input's `value` and `onChangeText`. Call the hook inside the
+component rendered within a sheet's portal, rather than in the component supplying the sheet's
+children. It keeps native edits local while the caller's value echoes through the portal, avoiding
+stale text writes that disrupt Android composition and move the caret on deletion. The caller still
+owns the draft and persistence; update its value synchronously, outside a transition. Changed
+external values and rewritten or rejected edits still reconcile to the caller's value. `Input`
+and `SearchField` already use this hook internally.
+
 `InfoPopover` presents caller-owned text next to a tap trigger, with bounded scrolling. Its
 `children` are presentation-only; the component owns the tap and exposes the caller's
 `accessibilityLabel`, which names the action rather than repeating `text`. Callers supply `text`; the panel displays only that content.
@@ -701,9 +725,10 @@ taps, system back, and viewport changes dismiss it without changing the underlyi
 wrapping a trigger. Native editor links and inline transcript text use it when they measure their
 own text ranges. Passing no anchor closes it; it retains the last text and position through exit.
 Its keyboard-preserving overlay shares the existing menu surface and bounded text reader. Optional
-children compose a visual readout while `text` supplies its accessible description; `width` requests
-a compact panel within the usual safe-area bounds, and `placement="above"` prefers the space above
-the anchor. The composed presentation remains stable through dismissal.
+children compose a visual readout while `text` supplies its accessible description; optional
+`footer` renders interactive actions below the readout outside its `accessible` node, `width`
+requests a compact panel within the usual safe-area bounds, and `placement="above"` prefers the
+space above the anchor. The composed presentation remains stable through dismissal.
 
 `ActionMenu` and `ContextMenu` are the shared action menus. Each accepts one trigger element
 and a flat, stable `items` array; the package owns presentation, action dispatch, and the
@@ -892,8 +917,8 @@ who contributed a button to it.
 keyboard shows Send and a native submit event supplies the current Markdown without inserting a
 newline or blurring the field. The caller connects that snapshot to its normal guarded submission
 path. IME composition, paste and `inputRef.current.insertText('\n')` stay on the native editing
-path; they never infer submission from text changes. With the preference off, Return keeps its
-ordinary newline and list-editing behavior. Hardware keyboard Return remains an editing action.
+path. On iOS and iPadOS, hardware Return follows the same preference, and Shift+Return inserts
+a newline. With the preference off, Return keeps its ordinary newline and list-editing behavior.
 While Return submits, the native text menu offers an action labelled by `insertNewlineLabel`.
 It inserts at the caret or after selected text without replacing that text or submitting.
 The native menu retains the system editing actions and works without a nonempty selection.
@@ -923,8 +948,9 @@ Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholde
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
 stays fixed through manual expansion and clears when the dock unmounts. Pass the page color as
-`backgroundClassName` so the compact dock, including its gutters and bottom padding, hides the
-transcript beneath it; it fades out as manual expansion presents.
+`backgroundClassName` so the compact dock paints a solid floor below the composer with a short soft
+fade into its bottom edge (keeping the composer's sides and glass body translucent over the
+transcript while hiding messages beneath the dock); it fades out as manual expansion presents.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
 returning `null` outside that screen-local boundary. The dock follows live keyboard geometry,
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
@@ -944,8 +970,8 @@ while editing changes. The existing leading `compactAccessory` remains independe
 `Composer.EditorAccessories` places translated collapse controls beside caller-owned attachments.
 The isolated frame changes shape on a 90ms settle, deliberately shorter than the keyboard: it
 finishes early in the keyboard's travel, so content behind the dock moves once with a small early
-growth instead of following two overlapping motions. An optional `activeSignal` raises `active` on
-the UI thread, letting the shape start inside the keyboard's first frame. The motion stays
+growth instead of following two overlapping motions. An optional `activeSignal` supplies both animation targets on
+the UI thread. The `active` prop then mirrors that signal for hit testing and accessibility. The motion stays
 interruptible, respects system Reduce Motion, and never fades ancestors of native glass controls.
 
 For custom arrangements, compose `Composer.ExpansionMeasure` around accessories that change height
@@ -1014,25 +1040,37 @@ content scrolls. `useComposerMenu().close(afterClose)` can defer a composed acti
 
 ## Motion
 
-Curves and durations are two axes, exported separately from `@cherrystudio/ui/motion`:
+Curves, springs, durations, and tier presets are exported from `@cherrystudio/ui/motion`:
 
 ```tsx
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { duration, easing, pressMotion, spring } from '@cherrystudio/ui/motion';
 
 translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle }));
 ```
 
-A curve is a design token — it means the same thing however far the thing travels — so components
-share it. A duration is tuned to the distance, so components pick one. `easing.settle` is pure
-deceleration and the right default for anything that moves or resizes something already on screen;
-`easing.overshoot` is for something arriving out of nothing, where the overshoot *is* the arrival.
+- **Curves (`easing`)**: `linear`, `overshoot`, `settle`, `inOut` (smooth on-screen morphs), and
+  `sheet` (soft deceleration for sheets, drawers, and capsules).
+- **Springs (`spring`)**: `tactile` (fast soft-landing press/icon recovery, zeta ~0.91), `morph`
+  (warm, gently lively in-place state transitions, zeta ~0.73), `settle` (critically damped snap
+  targets with zero overshoot), and `gentle` (unhurried spatial entrance).
+- **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
+  `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
+- **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and
+  `ambientMotion` (`pulseDuration`, `shimmerDuration`).
 
-Components pair the two and name the pairing after the gesture rather than exporting a curve of their
-own, which is what `composer.motion.ts` does. This vocabulary covers package components; app-local
-easings remain outside it.
+Components name curve and duration pairings after the gesture. This vocabulary covers package
+components; app-local easings remain outside it.
 
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color
 tokens. This workspace does so in `src/frontend/styles/global.css`.
+
+## Haptics
+
+`@cherrystudio/ui/haptics` exposes semantic haptic triggers (`triggerHaptic`, `haptics`, and the
+`HapticIntent` type covering `'selection' | 'light' | 'medium' | 'success' | 'warning' | 'error'`)
+backed by `expo-haptics`. Android uses the system's touch-feedback settings and available effects.
+On Android versions below API 30, outcome cues are visual and accessible only. Pair every haptic
+with an independent visual and accessible cue.
 
 ## Background Activities
 

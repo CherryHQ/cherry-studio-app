@@ -5,9 +5,20 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { ChatScreen } from '../ChatScreen';
 
 const mockShareApi = { get: jest.fn() };
+let mockLastAgentId: string | null = null;
+const mockUseRestoreChatRoute = jest.fn(() => ({
+  restoreState: { status: 'loading' as const },
+  retry: jest.fn(),
+}));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
   useBackendModule: () => ({ getTarget: () => null }),
+  usePersistCache: () => [mockLastAgentId, jest.fn()],
+  queryKeys: { agentSessions: { messages: (id: string) => ['agentSessions', id, 'messages'] } },
+}));
+jest.mock('@/frontend/appShell/navigation/chat', () => ({
+  ...jest.requireActual('@/frontend/appShell/navigation/chat'),
+  useRestoreChatRoute: () => mockUseRestoreChatRoute(),
 }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -29,18 +40,34 @@ let mockRouteParams: { agentId?: string; sessionId?: string };
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
 let mockSessionIsLoading: boolean;
+let mockDockClearance = 0;
+let mockLiquidGlass = false;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
+
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+jest.mock('@/frontend/appShell/navigationShell/state', () => ({
+  ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
+  useNavigationDockClearance: () => mockDockClearance,
+}));
+jest.mock('@/frontend/utils/constants', () => ({
+  get isLiquidGlassAvailable() {
+    return mockLiquidGlass;
+  },
+}));
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
-  composerContentGap: 8,
+  composerContentGap: 24,
   Composer: { Expansion: ({ children }: { children?: React.ReactNode }) => children },
   useComposerExpansion: () => null,
   ContentState: {
     Error: () => null,
   },
+  getComposerBottomPadding: () => 38,
   getComposerKeyboardStickyOffset: () => 26,
 }));
 
@@ -73,6 +100,9 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Composer', () => ({
+  getComposerExtraBottomOffset: jest.requireActual(
+    '@/frontend/components/Composer/utils/composerDockOffset',
+  ).getComposerExtraBottomOffset,
   ComposerDismissArea: jest.requireActual(
     '@/frontend/components/Composer/components/ComposerDismissArea',
   ).ComposerDismissArea,
@@ -80,6 +110,7 @@ jest.mock('@/frontend/components/Composer', () => ({
     dockProps = props;
     return children;
   },
+  useComposerHandoffAppend: jest.fn(),
   ComposerDropArea: ({ children }: { children?: React.ReactNode }) => children,
   ComposerSessionProvider: ({ children }: { children?: React.ReactNode }) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
@@ -101,6 +132,7 @@ jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
   useIsPreview: () => false,
+  useIsFocused: () => true,
   useLocalSearchParams: () => mockRouteParams,
   useRouter: () => ({ push: jest.fn() }),
 }));
@@ -121,6 +153,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
 }));
 
 const mockChatControls = {
+  composer: { draft: {}, quote: {} },
   cancel: jest.fn(),
   canSend: undefined,
   completePendingSend: jest.fn(),
@@ -225,9 +258,12 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerProviderInstance = undefined;
     mockComposerProviderMountCount = 0;
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
+    mockLastAgentId = null;
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
     mockSessionError = undefined;
     mockSessionIsLoading = false;
+    mockDockClearance = 0;
+    mockLiquidGlass = false;
   });
 
   afterEach(() => {
@@ -241,7 +277,7 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(chatWorkspaceProps).toMatchObject({
-      contentBottomInset: 8,
+      contentBottomInset: 24,
       keyboardOffset: 26,
     });
     expect(dockProps).toMatchObject({
@@ -250,14 +286,14 @@ describe('ChatScreen composer dock wiring', () => {
     const onHeightChange = dockProps?.onHeightChange as (height: number) => void;
     act(() => onHeightChange(180));
     expect(chatWorkspaceProps).toMatchObject({
-      contentBottomInset: 8,
+      contentBottomInset: 24,
       keyboardOffset: 26,
     });
     expect((chatWorkspaceProps?.feedbackHintBottomOffset as { get(): number }).get()).toBe(180);
     expect(chatInputProps).toMatchObject({
       agentId: 'agent-1',
       controls: mockChatControls,
-      dismissKeyboardOnSend: true,
+      dismissKeyboardOnSend: false,
       sessionId: 'session-1',
     });
     expect(chatWorkspaceProps).toMatchObject({
@@ -269,7 +305,7 @@ describe('ChatScreen composer dock wiring', () => {
     act(() => {
       renderer = create(<ChatScreen />);
     });
-    expect(chatControlsInput).toEqual({
+    expect(chatControlsInput).toMatchObject({
       agentId: 'agent-1',
       composerKey: 0,
       sessionId: 'session-1',
@@ -281,7 +317,7 @@ describe('ChatScreen composer dock wiring', () => {
       renderer?.update(<ChatScreen />);
     });
 
-    expect(chatControlsInput).toEqual({
+    expect(chatControlsInput).toMatchObject({
       agentId: 'agent-1',
       composerKey: 1,
       sessionId: 'session-2',
@@ -348,4 +384,58 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockComposerProviderInstance).toBe(2);
     expect(mockComposerProviderMountCount).toBe(2);
   });
+
+  it('mounts the cached draft route immediately without unmounting when params finish syncing', () => {
+    mockRouteParams = {};
+    mockLastAgentId = 'agent-1';
+    mockSessionData = undefined;
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteResolverRendered).toBe(false);
+    expect(mockUseRestoreChatRoute).toHaveBeenCalledTimes(1);
+    expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+    expect(mockComposerProviderInstance).toBe(1);
+
+    mockRouteParams = { agentId: 'agent-1' };
+    act(() => {
+      renderer?.update(<ChatScreen />);
+    });
+
+    expect(mockComposerProviderInstance).toBe(1);
+    expect(mockComposerProviderMountCount).toBe(1);
+  });
+
+  it('falls back to ChatRouteResolver when route is empty and no last agent is cached', () => {
+    mockRouteParams = {};
+    mockLastAgentId = null;
+    mockSessionData = undefined;
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteResolverRendered).toBe(true);
+    expect(mockUseRestoreChatRoute).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { dockClearance: 32, glass: true, expectedBackground: undefined },
+    { dockClearance: 0, glass: true, expectedBackground: 'bg-chat-background' },
+    { dockClearance: 32, glass: false, expectedBackground: 'bg-chat-background' },
+  ] as const)(
+    'passes $expectedBackground to ComposerDock when glass=$glass and dockClearance=$dockClearance',
+    ({ dockClearance, glass, expectedBackground }) => {
+      mockDockClearance = dockClearance;
+      mockLiquidGlass = glass;
+
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+
+      expect(dockProps?.backgroundClassName).toBe(expectedBackground);
+    },
+  );
 });

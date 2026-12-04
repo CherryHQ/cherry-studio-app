@@ -37,7 +37,7 @@ class Sneaky extends BaseService {
     super();
   }
 
-  protected onInit(): void {
+  protected override onInit(): void {
     // Resolving something it never declared — legal at runtime, reportable here.
     this.resolved = this.container.get<Database>('Database');
   }
@@ -220,5 +220,33 @@ describe('ServiceContainer dependency graph', () => {
     container.updatePhase('LateService', Phase.Gate);
 
     expect(container.getMetadata('LateService')?.phase).toBe(Phase.Gate);
+  });
+
+  it('defers loading lazy PostReady registrations until PostReady graph or resolution', () => {
+    const load = jest.fn(() => LateService);
+    const container = new ServiceContainer();
+    container.registerAll([Database, { name: 'LateService', phase: Phase.PostReady, load }]);
+
+    expect(container.has('LateService')).toBe(true);
+    expect(container.peek('LateService')).toBeUndefined();
+    expect(container.buildDependencyGraph(Phase.Gate).map((n) => n.name)).toEqual(['Database']);
+    expect(container.buildGateValidationGraph().map((n) => n.name)).toEqual(['Database']);
+    expect(load).not.toHaveBeenCalled();
+
+    expect(container.buildDependencyGraph(Phase.PostReady).map((n) => n.name)).toEqual([
+      'LateService',
+    ]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(container.get('LateService')).toBeInstanceOf(LateService);
+  });
+
+  it('throws when a lazy PostReady registration loads a Gate service or wrong name', () => {
+    const wrongPhase = new ServiceContainer();
+    wrongPhase.register({ name: 'Database', phase: Phase.PostReady, load: () => Database });
+    expect(() => wrongPhase.get('Database')).toThrow(/declared @ServicePhase\(Phase\.Gate\)/);
+
+    const wrongName = new ServiceContainer();
+    wrongName.register({ name: 'OtherName', phase: Phase.PostReady, load: () => LateService });
+    expect(() => wrongName.get('OtherName')).toThrow(/loaded constructor named 'LateService'/);
   });
 });

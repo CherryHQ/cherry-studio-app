@@ -4,6 +4,14 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  diagnosticGatewayRequestId,
+  diagnosticMessageRoles,
+  diagnosticProviderCode,
+  diagnosticRequestParameter,
+  diagnosticResponsesRequestOption,
+  RESPONSES_REQUEST_OPTION_ATTRIBUTES,
+} from '@/shared/utils/providerDiagnostics';
 
 const LOG_MESSAGES = new Set([
   'Startup stage',
@@ -16,10 +24,14 @@ const LOG_MESSAGES = new Set([
   'Promise rejection handled',
   'HTTP request failed.',
   'HTTP transport failed unexpectedly.',
+  'DeepSeek import failed',
+  'DeepSeek import skipped archive entries',
+  'DeepSeek import completed with skips',
   'MCP tools() failed, reconnecting once',
   'Trace storage operation failed',
   'Device tool failed',
   'Agent operation failed',
+  'Agent cancellation requested',
   'Agent listener failed',
   'Agent status listener failed',
   'Agent projection failed',
@@ -60,6 +72,10 @@ const LOG_STRING_FIELDS = new Set([
 const LOG_NUMBER_FIELDS = new Set([
   'status',
   'statusCode',
+  'skippedEntries',
+  'importedConversations',
+  'skippedConversations',
+  'missingAttachments',
   'durationMs',
   'totalTokens',
   'writeFailures',
@@ -87,9 +103,14 @@ const TRACE_NUMBER_FIELDS = new Set([
 ]);
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
+  ...RESPONSES_REQUEST_OPTION_ATTRIBUTES,
   'error.type',
   'error.code',
   'error.source.code',
+  'error.provider.code',
+  'error.provider.type',
+  'error.provider.param',
+  'cherry.gateway.request_id',
   'error.product_reason',
   'error.origin',
   'error.retryable',
@@ -104,6 +125,8 @@ const TRACE_FIELDS = new Set([
   'plugin.stage',
   'plugin.state',
   'gen_ai.request.model',
+  'gen_ai.request.model_omitted',
+  'gen_ai.request.message_roles',
   'gen_ai.request.estimate_source',
   'gen_ai.request.max_tokens_field',
   'gen_ai.provider.id',
@@ -127,6 +150,14 @@ const TRACE_FIELDS = new Set([
 ]);
 
 function metadataValue(key: string, value: unknown): string | number | boolean | undefined {
+  if (key === 'error.provider.code' || key === 'error.provider.type')
+    return diagnosticProviderCode(value);
+  if (key === 'error.provider.param') return diagnosticRequestParameter(value);
+  if (RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key))
+    return diagnosticResponsesRequestOption(key, value);
+  if (key === 'cherry.gateway.request_id') return diagnosticGatewayRequestId(value);
+  if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
+  if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
   if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
   if (TRACE_NUMBER_FIELDS.has(key))
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -186,7 +217,8 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
   const isLifecycle =
     (record.module === 'Startup' && record.message === 'Startup stage') ||
     (record.module === 'Office' && record.message === 'Office stage') ||
-    (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction');
+    (record.module === 'PiDurableObserver' && record.message === 'Pi durable context compaction') ||
+    (record.module === 'DurableAgentHost' && record.message === 'Agent cancellation requested');
   if (
     record.level !== 'warn' &&
     record.level !== 'error' &&

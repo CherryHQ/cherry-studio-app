@@ -1,6 +1,6 @@
 import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
 import type { PasteEventPayload } from 'expo-paste-input';
-import { useCallback, useMemo } from 'react';
+import { use, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findNodeHandle } from 'react-native';
 import { useUniwind } from 'uniwind';
@@ -15,6 +15,7 @@ import {
   useComposerMeta,
   useComposerPresentationActions,
 } from '../context/ComposerProvider';
+import { ComposerFieldReadyContext } from '../fieldReadiness';
 import { createPastedImageAttachmentDraft } from '../utils/composerAttachments';
 
 /**
@@ -52,7 +53,9 @@ export function ComposerField({
   const { t } = useTranslation();
   const { addAttachments } = useComposerActions();
   const { inputRef } = useComposerMeta();
-  const { activateInput, registerInputTag } = useComposerPresentationActions();
+  const nativeTag = useRef<number | null>(null);
+  const reportFieldReady = use(ComposerFieldReadyContext);
+  const { registerInputTag, setFocusedInput } = useComposerPresentationActions();
   const linkColor = useThemeColor('link');
   const { theme } = useUniwind();
 
@@ -85,19 +88,38 @@ export function ComposerField({
   }, [linkColor, theme]);
 
   const handleFocus = useCallback<NonNullable<ComposerInputProps['onFocus']>>(() => {
-    // Focus is the only event that is allowed to reconnect the dock after a
-    // sheet or native picker has replaced the input context.
-    activateInput();
+    setFocusedInput(inputRef.current);
     onFocus?.();
-  }, [activateInput, onFocus]);
+  }, [inputRef, onFocus, setFocusedInput]);
+
+  const handleBlur = useCallback(() => {
+    setFocusedInput(null);
+    onBlur?.();
+  }, [onBlur, setFocusedInput]);
+
+  useLayoutEffect(
+    () => () => {
+      nativeTag.current = null;
+      registerInputTag(null);
+      setFocusedInput(null);
+    },
+    [registerInputTag, setFocusedInput],
+  );
+
+  useLayoutEffect(() => () => reportFieldReady?.(false), [reportFieldReady]);
 
   const handleLayout = useCallback<NonNullable<ComposerInputProps['onLayout']>>(
     (event) => {
       // The keyboard reports its focused field by native tag; this is the field's.
-      registerInputTag(findNodeHandle(event.currentTarget) ?? null);
+      const tag = findNodeHandle(event.currentTarget) ?? null;
+      if (tag !== nativeTag.current) {
+        nativeTag.current = tag;
+        registerInputTag(tag);
+      }
       onLayout?.(event);
+      reportFieldReady?.(event.nativeEvent.layout.width > 0 && event.nativeEvent.layout.height > 0);
     },
-    [onLayout, registerInputTag],
+    [onLayout, registerInputTag, reportFieldReady],
   );
 
   return (
@@ -105,7 +127,7 @@ export function ComposerField({
       insertNewlineLabel={t('chat.input.action.insertNewline')}
       layout={layout}
       markdownStyle={markdownStyle}
-      onBlur={onBlur}
+      onBlur={handleBlur}
       onFocus={handleFocus}
       onLayout={handleLayout}
       onLinkPress={onLinkPress}

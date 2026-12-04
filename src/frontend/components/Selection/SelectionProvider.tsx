@@ -1,4 +1,6 @@
+import { NavigationContext } from 'expo-router/react-navigation';
 import {
+  type ContextType,
   createContext,
   type PropsWithChildren,
   use,
@@ -7,6 +9,9 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { BackHandler } from 'react-native';
+
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 
 import { areAllSelected, toggleSelection } from './selection';
 
@@ -45,6 +50,9 @@ const SelectionStateContext = createContext<SelectionState | null>(null);
 const SelectionActionsContext = createContext<SelectionActions | null>(null);
 const RegisterSourceContext = createContext<RegisterSelectionSource | null>(null);
 const SelectionSourcesContext = createContext<Record<string, SelectionSource> | null>(null);
+const FALLBACK_NAVIGATION_CONTEXT = createContext<
+  ContextType<typeof NavigationContext> | undefined
+>(undefined);
 
 const emptyIdSet: ReadonlySet<string> = new Set();
 
@@ -60,6 +68,8 @@ export function SelectionProvider({ children, onEditingChange }: SelectionProvid
   );
   const [sources, setSources] = useState<Record<string, SelectionSource>>({});
   const isDeletionPending = Object.values(pendingDeletionIds).some((ids) => ids.size > 0);
+  const navigation = use(NavigationContext ?? FALLBACK_NAVIGATION_CONTEXT);
+  useHideFloatingDock(isEditing);
 
   const enterEditing = useCallback(() => {
     if (isDeletionPending) {
@@ -75,6 +85,47 @@ export function SelectionProvider({ children, onEditingChange }: SelectionProvid
     setSelectedIds(new Set());
     onEditingChange?.(false);
   }, [onEditingChange]);
+
+  useEffect(() => {
+    if (!isEditing) return;
+
+    let subscription: ReturnType<typeof BackHandler.addEventListener> | undefined;
+    const attach = () => {
+      if (!subscription) {
+        subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+          exitEditing();
+          return true;
+        });
+      }
+    };
+    const detach = () => {
+      if (!subscription) return;
+      const current = subscription;
+      subscription = undefined;
+      current.remove();
+    };
+
+    if (
+      !navigation ||
+      typeof navigation.isFocused !== 'function' ||
+      typeof navigation.addListener !== 'function'
+    ) {
+      attach();
+      return detach;
+    }
+
+    if (navigation.isFocused()) {
+      attach();
+    }
+    const unsubscribeFocus = navigation.addListener('focus', attach);
+    const unsubscribeBlur = navigation.addListener('blur', detach);
+
+    return () => {
+      unsubscribeFocus();
+      unsubscribeBlur();
+      detach();
+    };
+  }, [exitEditing, isEditing, navigation]);
 
   const beginDeletion = useCallback(
     (scope: string, ids: readonly string[]) => {

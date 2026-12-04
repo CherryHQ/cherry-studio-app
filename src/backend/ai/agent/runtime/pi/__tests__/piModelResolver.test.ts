@@ -1,9 +1,11 @@
 import {
   ENDPOINT_TYPE,
   MODEL_CAPABILITY,
+  REASONING_FORMAT_PROFILES,
   type EndpointType,
+  type ReasoningWireProfile,
 } from '@cherrystudio/provider-registry';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantMessage, FetchFunction } from '@earendil-works/pi-ai';
 import { streamSimple as streamOpenaiCompletions } from '@earendil-works/pi-ai/api/openai-completions';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
 import { GITHUB_COPILOT_MODELS } from '@earendil-works/pi-ai/providers/github-copilot.models';
@@ -12,10 +14,13 @@ import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-code
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
+import { application } from '@/backend/core/application/Application';
+import { getMobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
 import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { createTranslationModule } from '@/backend/services/translation';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import type { Model } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
@@ -24,6 +29,7 @@ import { generatePiText } from '../generatePiText';
 import { createPiModelResolver, toPiModelPreflight } from '../piModelResolver';
 import type { PiRuntimeDependencies } from '../piModelTypes';
 import * as piOAuthModels from '../piOAuthModels';
+import { resolvePiConversationOutputBudget } from '../piOutputReservation';
 import { emptyAssistantMessage } from '../piStreamEvents';
 
 type BindPiStream = typeof import('../piApiAdapters').bindPiStream;
@@ -60,6 +66,8 @@ const CREDENTIAL_RECEIPT = {
   id: 'key-1',
   masked: 'secr****-key',
 };
+
+const INTERLEAVED_THINKING_BETA = 'interleaved-thinking-2025-05-14';
 
 const CASES = [
   {
@@ -114,6 +122,312 @@ describe('Pi model resolver', () => {
     mockBindPiStream.mockResolvedValue(mockBoundStreamFn);
     resolver = createPiModelResolver();
   });
+
+  async function captureAnthropicRequest(
+    providerId: string,
+    modelId: string,
+    {
+      providerOverrides,
+      reasoningEffort,
+    }: {
+      providerOverrides?: Partial<Provider>;
+      reasoningEffort?: 'high';
+    } = {},
+  ) {
+    const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+    const preset = getMobileRegistryLoader().findProvider(
+      providerOverrides?.presetProviderId ?? providerId,
+    );
+    const model = providerRegistryService.lookupModel(providerId, modelId).presetModel;
+    if (!model) throw new Error(`Missing catalog model: ${modelId}`);
+
+    // Synthetic stored provider and model, projected from the installed catalog.
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://anthropic.test', 'anthropic'),
+      ...(preset ? { endpointConfigs: buildRuntimeEndpointConfigs(preset.endpointConfigs) } : {}),
+      id: providerId,
+      ...providerOverrides,
+    });
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        apiModelId: modelId,
+        contextWindow: model.contextWindow,
+        maxOutputTokens: model.maxOutputTokens,
+        modelId,
+        presetModelId: modelId,
+        providerId,
+      }),
+    );
+
+    // Synthetic transport response. Only the outgoing HTTP request is under test.
+    const fetch = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+      async () => new Response(null, { status: 400 }),
+    );
+    const { bindPiStream } =
+      jest.requireActual<typeof import('../piApiAdapters')>('../piApiAdapters');
+    const { streamSimple } = jest.requireActual<
+      typeof import('@earendil-works/pi-ai/api/anthropic-messages')
+    >('@earendil-works/pi-ai/api/anthropic-messages');
+    mockBindPiStream.mockImplementationOnce((adapter, binding) => {
+      expect(adapter.api).toBe('anthropic-messages');
+      // Jest runs transformed CommonJS modules, so resolve the real SDK through requireActual.
+      return bindPiStream(
+        {
+          ...adapter,
+          loadStreamSimple: async () =>
+            streamSimple as Awaited<ReturnType<typeof adapter.loadStreamSimple>>,
+        },
+        { ...binding, fetch },
+      );
+    });
+
+    const resolution = await resolver.resolveModel(
+      { modelId, providerId },
+      { reasoningEffort },
+      'session-1',
+    );
+    const maxTokens = resolvePiConversationOutputBudget(
+      resolution.model.maxTokens,
+      resolution.model.contextWindow,
+    );
+    const stream = await resolution.streamFn(
+      resolution.model,
+      normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 1 }] }),
+      {
+        maxTokens,
+        reasoning:
+          reasoningEffort ??
+          (resolution.defaultThinkingLevel === 'off' ? undefined : resolution.defaultThinkingLevel),
+      },
+    );
+    await stream.result();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [, init] = fetch.mock.calls[0];
+    return {
+      body: JSON.parse(String(init?.body)),
+      beta: (new Headers(init?.headers).get('anthropic-beta') ?? '')
+        .split(',')
+        .map((token) => token.trim()),
+      maxTokens,
+    };
+  }
+
+  test.each([
+    ['302ai', undefined],
+    ['custom-302ai', '302ai'],
+  ])(
+    'uses adaptive Anthropic thinking without the automatic interleaved beta on %s',
+    async (providerId, presetProviderId) => {
+      const { body, beta, maxTokens } = await captureAnthropicRequest(
+        providerId,
+        'claude-fable-5-2',
+        {
+          providerOverrides: { presetProviderId },
+        },
+      );
+
+      expect(body.thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+      expect(body).not.toHaveProperty('output_config');
+      expect(body.max_tokens).toBe(maxTokens);
+      expect(body).not.toHaveProperty('temperature');
+      expect(beta).not.toContain(INTERLEAVED_THINKING_BETA);
+    },
+  );
+
+  test.each([
+    ['302ai', 'claude-opus-5-5'],
+    ['anthropic', 'claude-fable-5-2'],
+  ])('keeps the default Anthropic wire behavior for %s/%s', async (providerId, modelId) => {
+    const { body, beta, maxTokens } = await captureAnthropicRequest(providerId, modelId);
+    expect(body.thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+    expect(body).not.toHaveProperty('output_config');
+    expect(body.max_tokens).toBe(maxTokens);
+    expect(body).not.toHaveProperty('temperature');
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
+  });
+
+  test('keeps budget thinking and its beta on legacy Claude', async () => {
+    const { body, beta, maxTokens } = await captureAnthropicRequest('302ai', 'claude-sonnet-4-5', {
+      reasoningEffort: 'high',
+    });
+    expect(body.thinking).toMatchObject({ type: 'enabled', budget_tokens: expect.any(Number) });
+    expect(body.max_tokens).toBe(maxTokens);
+    expect(body).not.toHaveProperty('temperature');
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
+  });
+
+  test('preserves an explicitly configured Anthropic beta header', async () => {
+    const { beta } = await captureAnthropicRequest('302ai', 'claude-fable-5-2', {
+      providerOverrides: {
+        settings: {
+          extraHeaders: { 'anthropic-beta': `${INTERLEAVED_THINKING_BETA},custom-beta-1` },
+        },
+      },
+    });
+    expect(beta).toEqual(expect.arrayContaining([INTERLEAVED_THINKING_BETA, 'custom-beta-1']));
+  });
+
+  test.each([
+    { format: 'budget', wire: REASONING_FORMAT_PROFILES.anthropic.budgetWire, thinking: 'enabled' },
+    {
+      format: 'disabled',
+      wire: { disabled: true } satisfies ReasoningWireProfile,
+      thinking: undefined,
+    },
+  ])('honors the $format Anthropic endpoint override on 302.AI', async ({ wire, thinking }) => {
+    const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+    const loader = getMobileRegistryLoader();
+    const provider = loader.findProvider('302ai');
+    if (!provider) throw new Error('Missing 302.AI provider preset');
+    // Synthetic endpoint-level catalog override. The real registry still resolves the final wire.
+    const findProvider = loader.findProvider.bind(loader);
+    jest.spyOn(loader, 'findProvider').mockImplementation((id) =>
+      id === '302ai'
+        ? {
+            ...provider,
+            endpointConfigs: {
+              ...provider.endpointConfigs,
+              [endpoint]: {
+                ...provider.endpointConfigs?.[endpoint],
+                reasoningFormat: { type: 'anthropic', wire },
+              },
+            },
+          }
+        : findProvider(id),
+    );
+
+    const { body, beta } = await captureAnthropicRequest('302ai', 'claude-fable-5-2', {
+      reasoningEffort: thinking ? 'high' : undefined,
+    });
+    if (thinking) {
+      expect(body.thinking).toMatchObject({ type: thinking, budget_tokens: expect.any(Number) });
+    } else {
+      expect(body).not.toHaveProperty('thinking');
+    }
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
+  });
+
+  test.each([false, true, undefined])(
+    'derives shouldStream from effective supportsStreaming=%s',
+    async (supportsStreaming) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      mockGetProviderById.mockResolvedValue(
+        makeProvider(endpoint, 'https://chat.test', 'openai-compatible'),
+      );
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { supportsStreaming }));
+      await resolve(resolver);
+      expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({
+        shouldStream: supportsStreaming !== false,
+      });
+    },
+  );
+
+  test('reads a changed streaming setting on the next resolution and only relaxes finite finish reasons', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    mockGetProviderById.mockResolvedValue(
+      makeProvider(endpoint, 'https://chat.test', 'openai-compatible'),
+    );
+    for (const supportsStreaming of [false, true, false]) {
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { supportsStreaming }));
+      const resolved = await resolve(resolver);
+      expect(mockBindPiStream.mock.calls.at(-1)?.[1].shouldStream).toBe(supportsStreaming);
+      if (supportsStreaming)
+        expect(resolved.model.compat).not.toHaveProperty('supportsFinishReason');
+      else
+        expect(resolved.model.compat).toMatchObject({
+          supportsFinishReason: false,
+          supportsDeveloperRole: false,
+        });
+    }
+  });
+
+  test('cloud models always stream even when the stored model disables streaming', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const provider = {
+      ...makeProvider(endpoint, 'https://cloud.test', 'openai-compatible'),
+      id: CLOUD_PROVIDER_ID,
+    };
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, { providerId: CLOUD_PROVIDER_ID, supportsStreaming: false }),
+    );
+    const createModelFetch = jest.fn(() => jest.fn());
+    jest.spyOn(application, 'get').mockReturnValue({ createModelFetch } as never);
+    const resolved = await resolver.resolveModel(
+      { providerId: CLOUD_PROVIDER_ID, modelId: 'test-model' },
+      {},
+      'session',
+    );
+    expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({
+      shouldStream: true,
+      isCloudGateway: true,
+    });
+    expect(resolved.model.compat).not.toHaveProperty('supportsFinishReason');
+    expect(createModelFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('OAuth finite completions carry the mode without requestParameters and preserve compatibility metadata', async () => {
+    const oauthModel = Object.values(KIMI_CODING_MODELS)[0];
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce({
+      ...oauthModel,
+      compat: { ...oauthModel.compat, supportsFinishReason: true },
+    });
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const provider = makeProvider(endpoint, 'https://api.kimi.com/coding/v1', 'openai-compatible');
+    provider.presetProviderId = 'kimi-coding';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, { apiModelId: oauthModel.id, supportsStreaming: false }),
+    );
+    const oauthResolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'kimi-coding',
+        auth: { apiKey: 'oauth-access' },
+        availableModelIds: [oauthModel.id],
+      }),
+    });
+    const resolved = await resolve(oauthResolver);
+    expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({
+      shouldStream: false,
+      requestParameters: undefined,
+    });
+    expect(resolved.model.compat).toMatchObject({
+      ...oauthModel.compat,
+      supportsDeveloperRole: false,
+      supportsFinishReason: false,
+    });
+  });
+
+  test.each([false, true])(
+    'Codex finite mode rejects before keys or dispatch (OAuth: %s)',
+    async (isOAuth) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+      const provider = makeProvider(endpoint, 'https://chatgpt.com/backend-api', 'openai-codex');
+      provider.presetProviderId = 'openai-codex';
+      mockGetProviderById.mockResolvedValue(provider);
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { supportsStreaming: false }));
+      if (isOAuth) {
+        const oauthModel = Object.values(OPENAI_CODEX_MODELS)[0];
+        jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);
+        resolver = createPiModelResolver({
+          resolveAuth: async () => ({
+            id: 'openai-codex',
+            auth: { apiKey: 'oauth-access' },
+            availableModelIds: [oauthModel.id],
+          }),
+        });
+      }
+      await expect(resolve(resolver)).rejects.toMatchObject({
+        code: 'non_streaming_mode_unsupported',
+        retryable: false,
+      });
+      expect(mockResolveApiKey).not.toHaveBeenCalled();
+      expect(mockListApiKeys).not.toHaveBeenCalled();
+      expect(mockBindPiStream).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     {
@@ -228,6 +542,7 @@ describe('Pi model resolver', () => {
     mockBoundStreamFn.mockReturnValueOnce(source);
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });
@@ -265,6 +580,7 @@ describe('Pi model resolver', () => {
     });
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });
@@ -905,6 +1221,97 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test.each<{
+    label: string;
+    model?: Partial<Model>;
+    provider?: Partial<Provider>;
+    endpoint?: EndpointType;
+    required: boolean;
+  }>([
+    {
+      label: 'custom relay with a DeepSeek model id',
+      model: { modelId: 'deepseek-reasoner' },
+      required: true,
+    },
+    {
+      label: 'New API relay with a DeepSeek wire id',
+      model: { apiModelId: 'deepseek-flash' },
+      provider: { presetProviderId: 'new-api' },
+      required: true,
+    },
+    {
+      label: 'normalized and namespaced DeepSeek ids',
+      model: { modelId: 'deepseek-v4-1-flash', apiModelId: 'vendor/DeepSeek-V4.1-Flash:free' },
+      required: true,
+    },
+    {
+      label: 'namespaced DeepSeek wire id only',
+      model: { apiModelId: 'deepseek-ai/DeepSeek-Reasoner' },
+      required: true,
+    },
+    { label: 'DeepSeek display name', model: { name: 'DeepSeek Flash' }, required: true },
+    { label: 'non-DeepSeek reasoning model', model: { apiModelId: 'qwen3' }, required: false },
+    {
+      label: 'OpenRouter provider id',
+      model: { apiModelId: 'deepseek/deepseek-reasoner' },
+      provider: { id: 'openrouter' },
+      required: false,
+    },
+    {
+      label: 'OpenRouter preset',
+      model: { modelId: 'deepseek-flash' },
+      provider: { presetProviderId: 'openrouter' },
+      required: false,
+    },
+    {
+      label: 'OpenRouter host',
+      model: { apiModelId: 'deepseek/deepseek-reasoner' },
+      required: false,
+      provider: {
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://openrouter.ai/api/v1',
+          },
+        },
+      },
+    },
+    {
+      label: 'DeepSeek Responses',
+      endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+      model: { modelId: 'deepseek-flash' },
+      required: false,
+    },
+    {
+      label: 'DeepSeek Anthropic',
+      endpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      model: { modelId: 'deepseek-flash' },
+      required: false,
+    },
+  ])(
+    'sets assistant reasoning compatibility only for DeepSeek completions: $label',
+    async ({ model, provider, endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, required }) => {
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, 'https://relay.example.test/v1', 'openai-compatible'),
+        ...provider,
+      });
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, model));
+
+      const resolution = await resolve(resolver);
+
+      if (required) {
+        expect(resolution.model.compat).toHaveProperty(
+          'requiresReasoningContentOnAssistantMessages',
+          true,
+        );
+      } else {
+        expect(resolution.model.compat ?? {}).not.toHaveProperty(
+          'requiresReasoningContentOnAssistantMessages',
+        );
+      }
+    },
+  );
+
   test.each([ENDPOINT_TYPE.OPENAI_RESPONSES, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS])(
     'keeps system updates inline only for official DeepSeek %s endpoints',
     async (endpoint) => {
@@ -1281,6 +1688,27 @@ describe('Pi model resolver', () => {
     );
     expect(mockResolveApiKey).not.toHaveBeenCalled();
   });
+
+  test.each([
+    [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'deepseek-chat', 'openai-compatible'],
+    [ENDPOINT_TYPE.OPENAI_RESPONSES, 'deepseek-responses', 'openai'],
+    [ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'deepseek-messages', 'anthropic'],
+  ] as const)(
+    'keeps DeepSeek Flash native web tools exclusive of client functions on %s',
+    async (endpoint, dialect, family) => {
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, 'https://api.deepseek.com', family),
+        id: 'deepseek',
+      });
+      mockGetModelById.mockResolvedValue(
+        makeModel(endpoint, { apiModelId: 'deepseek-flash', modelId: 'deepseek-flash' }),
+      );
+      expect(
+        await resolver.nativeWebTools?.({ providerId: 'deepseek', modelId: 'deepseek-flash' }, {}),
+      ).toEqual({ dialect, search: true, fetch: true, functionToolMixing: false });
+      expect(mockResolveApiKey).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     ['gemini-3-flash-preview', true],

@@ -38,15 +38,18 @@ describe('buildEditUserMessageInput', () => {
     // The first parallel model becomes the primary; the rest are additional.
     expect(input.modelId).toBe('provider/model-b');
     expect(input.additionalModelIds).toEqual(['provider/model-c']);
-    // Skill mentions resolve to ids while their labels stay in the text.
+    // Skill mentions resolve to ids while stripping the internal link URL and keeping the label.
     expect(input.skillIds).toEqual(['01234567-89ab-cdef-0123-456789abcdef']);
-    expect(input.text).toContain('(skill://installed/01234567-89ab-cdef-0123-456789abcdef)');
+    expect(input.text).toBe('do it with Deep Research');
   });
 
-  it('falls back to the agent model when no parallel selection exists', () => {
+  it('lets the Host resolve the conversation model unless a pick is still being saved', () => {
     const input = buildEditUserMessageInput(base);
-    expect(input.modelId).toBe('provider/model-a');
+    expect(input.modelId).toBeUndefined();
     expect(input.additionalModelIds).toBeUndefined();
+    expect(
+      buildEditUserMessageInput({ ...base, modelOverrideId: 'provider::model-b' }).modelId,
+    ).toBe('provider::model-b');
   });
 
   it('omits reasoning effort when the model offers none', () => {

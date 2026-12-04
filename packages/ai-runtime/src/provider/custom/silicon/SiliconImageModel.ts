@@ -88,7 +88,9 @@ export class SiliconImageModel implements ImageModelV3 {
       model: this.modelId,
       prompt: prompt ?? '',
     };
-    if (size) body.image_size = size;
+    const imageSize =
+      size ?? (this.modelId === 'OpenMOSS-Team/MOSS-Image' ? '1024x1024' : undefined);
+    if (imageSize) body.image_size = imageSize;
     if (typeof n === 'number' && n > 1) body.batch_size = n;
 
     if (typeof seed === 'number') body.seed = seed;
@@ -113,7 +115,9 @@ export class SiliconImageModel implements ImageModelV3 {
     if (files && files.length > 0) {
       const slots = ['image', 'image2', 'image3'] as const;
       for (let i = 0; i < Math.min(files.length, slots.length); i++) {
-        body[slots[i]] = fileToDataUrl(files[i]);
+        const slot = slots[i];
+        const file = files[i];
+        if (slot && file) body[slot] = fileToDataUrl(file);
       }
     }
 

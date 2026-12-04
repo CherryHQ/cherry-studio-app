@@ -98,5 +98,5 @@ Portable backup v4 includes declared identity, managed files and recovery manife
 `agent-memory/<uuid>/`, `shared-memory/` and `memory-backups/`. Private entries must belong to an
 Agent in the snapshot. Staged files and working-copy databases stay excluded. Portable v1/v3 remain
 supported; experimental paired v2 stays rejected. The mainline `0015_managed_remote_id` migration
-is retained unchanged. One `0016_agent_memory` migration adds nullable onboarding completion and
+is retained unchanged. One `0021_agent_memory` migration adds nullable onboarding completion and
 default-on shared access together, preserving existing user/enterprise definitions and data.

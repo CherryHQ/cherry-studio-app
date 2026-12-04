@@ -1,13 +1,14 @@
 import { Button } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { cn } from '@cherrystudio/ui/utils';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View, type ViewInstance } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Animated, {
   FadeIn,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   useReducedMotion,
@@ -17,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Path } from 'react-native-svg';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 
 import { LogoDrawAnimation, type LogoDrawAnimationRef } from '../LogoDraw';
 import {
@@ -78,9 +80,10 @@ export function OnboardingPage({
 }: OnboardingPageProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const isStartupCoverVisible = useStartupCoverVisible();
   const welcome = variant === 'welcome';
   const reducedMotion = useReducedMotion();
-  const logo = useRef<LogoDrawAnimationRef>(null);
+  const autoPlay = welcome && !reducedMotion && !isStartupCoverVisible;
   // Only an entry from the welcome screen needs a measured, moving mark.
   const [hasHeroMotion, setHasHeroMotion] = useState(welcome);
   if (welcome && !hasHeroMotion) setHasHeroMotion(true);
@@ -92,22 +95,28 @@ export function OnboardingPage({
   const destination = useSharedValue({ x: 0, y: 0 });
   const progress = useSharedValue(welcome ? 0 : 1);
 
-  useEffect(() => {
-    // Starting setup immediately settles the drawing before the existing dock transition.
-    if (!welcome || reducedMotion) logo.current?.finish();
-  }, [welcome, reducedMotion, measured]);
+  // Starting setup settles the drawing before the spatial transition.
+  const attachLogo = useCallback(
+    (logo: LogoDrawAnimationRef | null) => {
+      if (!welcome || reducedMotion) logo?.finish();
+    },
+    [reducedMotion, welcome],
+  );
 
   useFocusedBackPress(onBack ?? (() => {}), Boolean(onBack));
-  useEffect(() => {
-    if (!hasHeroMotion) return;
-    progress.set(
-      withTiming(welcome ? 0 : 1, {
-        duration: duration.base,
-        easing: easing.settle,
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-  }, [hasHeroMotion, progress, welcome]);
+  useAnimatedReaction(
+    () => (hasHeroMotion ? (welcome ? 0 : 1) : undefined),
+    (target) => {
+      if (target === undefined) return;
+      progress.set(
+        withTiming(target, {
+          duration: duration.base,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.System,
+        }),
+      );
+    },
+  );
 
   const measure = () => {
     if (!hasHeroMotion) return;
@@ -263,13 +272,14 @@ export function OnboardingPage({
               {footer}
             </View>
           ) : null}
-          {hasHeroMotion && measured ? (
+          {/* Mount the drawing at its first frame as the cover leaves. */}
+          {hasHeroMotion && measured && (!welcome || reducedMotion || autoPlay) ? (
             <Animated.View
               className="absolute top-0 left-0"
               pointerEvents="none"
               style={[{ transformOrigin: 'top left' }, markStyle]}
             >
-              <LogoDrawAnimation ref={logo} autoPlay={welcome && !reducedMotion} size={HERO_SIZE} />
+              <LogoDrawAnimation ref={attachLogo} autoPlay={autoPlay} size={HERO_SIZE} />
             </Animated.View>
           ) : null}
         </View>

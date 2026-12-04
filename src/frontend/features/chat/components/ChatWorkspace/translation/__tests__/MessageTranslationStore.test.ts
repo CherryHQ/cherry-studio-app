@@ -7,9 +7,13 @@ import {
 import type { SaveAgentMessageTranslation } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
+import * as translationText from '@/shared/utils/messageTranslation';
+import * as sha256 from '@/shared/utils/sha256';
 
+import { localMessageTranslationPersistence } from '../messageTranslationPersistence';
+import * as translationSource from '../messageTranslationSource';
 import { messageTranslationSource } from '../messageTranslationSource';
-import { MessageTranslationStore } from '../MessageTranslationStore';
+import { EMPTY_TRANSLATION, MessageTranslationStore } from '../MessageTranslationStore';
 
 function message(text = 'Original answer'): ConversationMessage {
   return {
@@ -69,9 +73,42 @@ function setup() {
     async (_input: TranslationInput, _options?: TranslationOptions) => '译文',
   );
   const translation = { translate };
-  const store = new MessageTranslationStore(translation, data.api, 'session');
+  const store = new MessageTranslationStore(
+    translation,
+    localMessageTranslationPersistence(data.api, 'session'),
+  );
   return { ...data, translate, translation, store };
 }
+
+test('untranslated rows leave no state or work for the next streamed snapshot', () => {
+  const { store } = setup();
+  const row = message();
+  const extract = jest.spyOn(translationText, 'messageTranslationText');
+  const hash = jest.spyOn(sha256, 'sha256HexOfText');
+  const readSource = jest.spyOn(translationSource, 'messageTranslationSource');
+  try {
+    const untranslated = messageTranslationSource(row.display)!;
+    expect(store.get(untranslated)).toBe(EMPTY_TRANSLATION);
+    expect(store['states'].size).toBe(0);
+    readSource.mockClear();
+    store.reconcile([row]);
+    expect(extract).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+    expect(readSource).not.toHaveBeenCalled();
+  } finally {
+    extract.mockRestore();
+    hash.mockRestore();
+    readSource.mockRestore();
+  }
+});
+
+test('drops stale state when a row is edited and has no matching saved translation', async () => {
+  const { store } = setup();
+  await store.start(source, 'zh-CN');
+  expect(store.get(messageTranslationSource(message('Edited').display)!)).toBe(EMPTY_TRANSLATION);
+  expect(store['states'].size).toBe(0);
+  expect(store.getExpandedTranslations()).toEqual({});
+});
 
 test('does not translate until invoked, deduplicates clicks and notifies only its row', async () => {
   const { store, translate } = setup();
@@ -100,7 +137,10 @@ test('does not translate until invoked, deduplicates clicks and notifies only it
 test('restores saved translation folded after reconstruction, isolated by Session and source', async () => {
   const { store, api, translate, translation, stored } = setup();
   await store.start(source, 'zh-CN');
-  const reopened = new MessageTranslationStore(translation, api, 'session');
+  const reopened = new MessageTranslationStore(
+    translation,
+    localMessageTranslationPersistence(api, 'session'),
+  );
   expect(reopened.get(stored())).toMatchObject({ status: 'success', visible: false });
   await reopened.start(stored(), 'zh-CN');
   expect(reopened.get(stored())).toMatchObject({ content: '译文', language: 'zh-CN' });
@@ -113,7 +153,10 @@ test('restores saved translation folded after reconstruction, isolated by Sessio
   await reopened.start(changed, 'zh-CN');
   expect(translate).toHaveBeenCalledTimes(2);
 
-  const otherSession = new MessageTranslationStore(translation, api, 'other');
+  const otherSession = new MessageTranslationStore(
+    translation,
+    localMessageTranslationPersistence(api, 'other'),
+  );
   await otherSession.start(source, 'zh-CN');
   expect(translate).toHaveBeenCalledTimes(3);
 });
@@ -168,7 +211,10 @@ test('reopens and switches among three restored languages without translating ag
   await store.start(source, 'zh-CN');
   await store.start(source, 'fr-FR');
   await store.start(source, 'ja-JP');
-  const reopened = new MessageTranslationStore(translation, api, 'session');
+  const reopened = new MessageTranslationStore(
+    translation,
+    localMessageTranslationPersistence(api, 'session'),
+  );
   expect(reopened.get(stored())).toMatchObject({ translations, language: 'ja-JP', visible: false });
   reopened.toggle(stored());
   expect(reopened.get(stored())).toMatchObject({ content: translations['ja-JP'], visible: true });

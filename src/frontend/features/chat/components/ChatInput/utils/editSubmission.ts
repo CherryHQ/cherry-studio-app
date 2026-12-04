@@ -1,11 +1,11 @@
+import type { useChatInputReasoningEffortSelection } from '@/frontend/components/Composer';
+import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { AgentEditUserMessageInput, AgentImageGeneration } from '@/shared/contracts/agent';
 import type { AgentMode } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { useChatInputReasoningEfforts } from '../hooks/useChatInputReasoningEfforts';
-import type { useChatInputReasoningEffortSelection } from '../hooks/useChatInputReasoningEffortSelection';
-import { getChatInputReasoningEffortSnapshot } from './chatInputReasoning';
 import { readSkillMentions } from './skillMentions';
 
 /**
@@ -20,6 +20,7 @@ export function buildEditUserMessageInput({
   attachmentCount,
   mode,
   replyModels,
+  modelOverrideId,
   selectedModelId,
   reasoningEfforts,
   reasoningSelection,
@@ -31,6 +32,7 @@ export function buildEditUserMessageInput({
   attachmentCount: number;
   mode: AgentMode;
   replyModels: readonly UniqueModelId[] | null;
+  modelOverrideId?: UniqueModelId;
   selectedModelId: UniqueModelId | null;
   reasoningEfforts: ReturnType<typeof useChatInputReasoningEfforts>;
   reasoningSelection: ReturnType<typeof useChatInputReasoningEffortSelection>;
@@ -41,9 +43,9 @@ export function buildEditUserMessageInput({
 } {
   if (!sessionId || attachmentCount > 0) {
     // Editing targets an existing Session message and keeps its original
-    // attachments; the menu and drop area are disabled while editing, so only
-    // an in-flight import can land here. Reject loudly so the composer
-    // restores the typed edit instead of clearing it.
+    // attachments; attachment controls and the drop area are disabled while
+    // editing, so only an in-flight import can land here. Reject loudly so the
+    // composer restores the typed edit instead of clearing it.
     throw new AgentProtocolError({
       code: sessionId ? 'CAPABILITY_UNSUPPORTED' : 'SESSION_NOT_FOUND',
       retryable: false,
@@ -52,20 +54,24 @@ export function buildEditUserMessageInput({
         : 'Editing requires an existing Session.',
     });
   }
-  const { skills, skillAction } =
-    mode === 'standard' ? readSkillMentions(text) : { skills: [], skillAction: undefined };
-  const modelId = replyModels?.[0] ?? selectedModelId;
+  const {
+    skills,
+    skillAction,
+    text: prompt,
+  } = mode === 'standard' ? readSkillMentions(text) : { skills: [], skillAction: undefined, text };
+  const modelId = replyModels?.[0] ?? (imageGeneration ? selectedModelId : modelOverrideId);
   const { isReasoningEffortSelected, reasoningEffort } = reasoningSelection;
   return {
     sessionId,
     messageId,
-    text,
+    text: prompt,
     ...(skills.length ? { skillIds: skills.map((skill) => skill.id) } : {}),
     ...(skillAction ? { skillAction } : {}),
     ...(modelId ? { modelId } : {}),
     ...(replyModels ? { additionalModelIds: replyModels.slice(1) } : {}),
-    ...(reasoningEfforts.length > 0
+    ...(reasoningEfforts.length > 0 && selectedModelId
       ? {
+          reasoningEffortModelId: selectedModelId,
           reasoningEffort: getChatInputReasoningEffortSnapshot(
             reasoningEffort,
             isReasoningEffortSelected,

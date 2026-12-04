@@ -20,6 +20,9 @@ export function createConversationSources(input: {
   const remoteSources = new Map<string, { source: ConversationSource; users: number }>();
   const lifetime = new AbortController();
   return {
+    peek(ref: ConversationSourceRef): ConversationSource | undefined {
+      return ref.kind === 'local' && !lifetime.signal.aborted ? local : undefined;
+    },
     async open(ref: ConversationSourceRef, signal: AbortSignal) {
       signal.throwIfAborted();
       if (lifetime.signal.aborted)

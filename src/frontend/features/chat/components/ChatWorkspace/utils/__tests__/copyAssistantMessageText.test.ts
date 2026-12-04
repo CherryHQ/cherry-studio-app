@@ -1,6 +1,9 @@
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { copyAssistantMessageText } from '../copyAssistantMessageText';
+import {
+  copyAssistantMessageText,
+  hasCopyableAssistantMessageText,
+} from '../copyAssistantMessageText';
 
 describe('copyAssistantMessageText', () => {
   test('projects only visible copyable assistant content', () => {
@@ -41,6 +44,16 @@ describe('copyAssistantMessageText', () => {
       } as unknown as CherryMessagePart,
     ] satisfies CherryMessagePart[];
 
+    expect(parts.map((part) => hasCopyableAssistantMessageText([part]))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
     expect(copyAssistantMessageText(parts)).toBe(
       [
         'Answer',
@@ -57,5 +70,27 @@ describe('copyAssistantMessageText', () => {
 
   test('returns an empty string when no visible copyable content exists', () => {
     expect(copyAssistantMessageText([{ text: '   ', type: 'text' }])).toBe('');
+    expect(
+      hasCopyableAssistantMessageText([
+        { text: ' \t', type: 'text' },
+        { data: { content: ' ', compactedContent: 'Private' }, type: 'data-compact' },
+        { data: { content: '\n', targetLanguage: 'en' }, type: 'data-translation' },
+        { data: { message: ' ' }, type: 'data-error' },
+      ]),
+    ).toBe(false);
+    expect(
+      hasCopyableAssistantMessageText([
+        { data: { content: '', language: 'ts' }, type: 'data-code' },
+      ]),
+    ).toBe(true);
   });
+});
+
+test('copies confirmed source numbering and leaves code and unknown IDs literal', () => {
+  expect(
+    copyAssistantMessageText(
+      [{ type: 'text', text: 'Answer [cite:earlier] `[cite:earlier]` [cite:missing]' }],
+      [{ id: 'earlier', title: 'Source', url: 'https://example.com' }],
+    ),
+  ).toBe('Answer [1] `[cite:earlier]` [cite:missing]');
 });

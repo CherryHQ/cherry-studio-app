@@ -15,12 +15,19 @@ export {
   takeChatSelectionHandoff,
   type ChatComposerHandoff,
 } from './chatComposerHandoff';
-export { ChatSourceProvider, useChatSource } from './ChatSourceProvider';
+export { ChatSourceProvider, useChatSource, useLocalChat } from './ChatSourceProvider';
 export {
   remoteChatHref,
   parseRemoteChatRoute,
   type RemoteChatTarget,
   type RemoteChatRouteParams,
 } from './remoteChatRoute';
+export { OpenRemoteSessionSheetContext, type RemoteSessionSheetTarget } from './remoteSessionSheet';
 
 export { conversationHref, useConversationTarget } from './conversationRoute';
+export {
+  type AgentChatDraftHandoff,
+  createAgentChatDraftHandoffState,
+  useAgentChatDraftHandoffReceipt,
+} from './agentChatDraftHandoff';
+export { useRestoreChatRoute } from './useRestoreChatRoute';

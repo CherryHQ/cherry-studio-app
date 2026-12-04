@@ -5,6 +5,7 @@ import {
   AppStatePolicy,
   BaseService,
   DependsOn,
+  ErrorHandling,
   Injectable,
   Phase,
   ServicePhase,
@@ -71,7 +72,8 @@ type ConnectionNotificationRecord = RemoteConnectionNotification & {
 
 /** Owns execution demand and conversation cards; background-actions owns the native service. */
 @Injectable('AndroidBackgroundActivityRuntime')
-@ServicePhase(Phase.PostReady)
+@ServicePhase(Phase.Gate)
+@ErrorHandling('graceful')
 @DependsOn(['BackgroundActivityEnvironment'])
 @AppStatePolicy('background-presentation')
 export class AndroidBackgroundActivityRuntime
@@ -91,9 +93,12 @@ export class AndroidBackgroundActivityRuntime
   private nextId = 0;
   private operationTail: Promise<void> = Promise.resolve();
   private permissionRequested = false;
-  private unprotected = false;
+  private admissionGeneration = 0;
+  private deniedGeneration?: number;
   private interrupted = false;
+  private allReadyController?: AbortController;
   private native?: SystemIntegrationNativeModule | null;
+  private readonly nativeDisposables: { dispose(): void }[] = [];
   private readonly statusListeners = new Set<() => void>();
   private lastServiceContent?: ServiceContent;
 
@@ -109,7 +114,7 @@ export class AndroidBackgroundActivityRuntime
   getStatus = (): BackgroundExecutionStatus => {
     if (this.interrupted) return 'interrupted';
     if (this.leases.size === 0) return 'idle';
-    if (this.unprotected) return 'limited';
+    if (this.deniedGeneration === this.admissionGeneration) return 'limited';
     if (!this.background?.isRunning()) return 'starting';
     return this.background.isProtected() && this.native?.showBackgroundTaskNotification
       ? 'active'
@@ -131,6 +136,7 @@ export class AndroidBackgroundActivityRuntime
   setRemoteConnections(notifications: readonly RemoteConnectionNotification[]): Promise<void> {
     return this.enqueue(async () => {
       if (this.disposed) return;
+      this.ensureNativeLoaded();
       const previous = this.connections;
       this.connections = notifications.map((notification) => {
         const existing = previous.find((record) => record.key === notification.key);
@@ -158,8 +164,30 @@ export class AndroidBackgroundActivityRuntime
     await this.native?.dismissCompletedBackgroundTaskNotification?.(deepLinkUrl);
   };
 
-  protected async onInit(signal?: AbortSignal): Promise<void> {
+  protected override async onInit(signal?: AbortSignal): Promise<void> {
     if (Platform.OS !== 'android') return;
+    signal?.throwIfAborted();
+  }
+
+  protected override async onAllReady(): Promise<void> {
+    if (Platform.OS !== 'android' || this.disposed) return;
+    const controller = new AbortController();
+    this.allReadyController = controller;
+    this.ensureNativeLoaded();
+    try {
+      // Never restore a dead process's stream or replay paid work. The notification bridge
+      // posts every Android task notice, so its sweep covers them; channels are created at
+      // delivery, after locale initialization.
+      await this.native?.clearBackgroundTaskNotifications?.();
+    } finally {
+      if (this.allReadyController === controller) {
+        this.allReadyController = undefined;
+      }
+    }
+  }
+
+  private ensureNativeLoaded(): void {
+    if (Platform.OS !== 'android' || this.disposed || this.background) return;
     // Match the other native services' lazy loading so iOS never evaluates
     // these modules and CommonJS test environments can use the native mocks.
     const { default: background } =
@@ -172,8 +200,8 @@ export class AndroidBackgroundActivityRuntime
     this.native = getSystemIntegration();
     const handleProtectionChanged = () => this.publishStatus();
     background.on('protectionChanged', handleProtectionChanged);
-    const protectionChanged = this.registerDisposable(() =>
-      background.off('protectionChanged', handleProtectionChanged),
+    this.nativeDisposables.push(
+      this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
     const handleServiceStopped = () => {
       void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
@@ -181,46 +209,38 @@ export class AndroidBackgroundActivityRuntime
       );
     };
     background.on('stopped', handleServiceStopped);
-    const serviceStopped = this.registerDisposable(() =>
-      background.off('stopped', handleServiceStopped),
+    this.nativeDisposables.push(
+      this.registerDisposable(() => background.off('stopped', handleServiceStopped)),
     );
-    const appState = this.registerAppStateListener((state) => {
-      if (state === 'active') {
-        this.backgroundStartedAt = undefined;
-        this.backgroundLimitReached = false;
-        this.unprotected = false;
-        this.clearDeadline();
-        this.scheduleReconcile();
-      } else {
-        this.backgroundStartedAt ??= Date.now();
-        this.armDeadline();
-      }
-    });
-    const cancel = () => {
-      this.disposed = true;
-      this.clearDeadline();
-      protectionChanged.dispose();
-      serviceStopped.dispose();
-      appState.dispose();
-      // Startup has not admitted dependent owners. Retire global registrations
-      // now; a late stop must not stop the replacement's native service.
-      this.background = undefined;
-      this.notifications = undefined;
-      this.native = undefined;
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
-      // Never restore a dead process's stream or replay paid work. The notification bridge
-      // posts every Android task notice, so its sweep covers them; channels are created at
-      // delivery, after locale initialization.
-      await this.native?.clearBackgroundTaskNotifications?.();
-      signal?.throwIfAborted();
-    } finally {
-      signal?.removeEventListener('abort', cancel);
+    this.nativeDisposables.push(
+      this.registerAppStateListener((state) => {
+        if (state === 'active') {
+          this.backgroundStartedAt = undefined;
+          this.backgroundLimitReached = false;
+          this.clearDeadline();
+          this.scheduleReconcile(true);
+        } else {
+          this.backgroundStartedAt ??= Date.now();
+          this.armDeadline();
+        }
+      }),
+    );
+  }
+
+  private disposeNativeRegistrations(): void {
+    this.clearDeadline();
+    while (this.nativeDisposables.length > 0) {
+      this.nativeDisposables.pop()?.dispose();
     }
+    // Retire global registrations so a cancelled or stopped instance cannot touch a replacement's native service.
+    this.background = undefined;
+    this.notifications = undefined;
+    this.native = undefined;
   }
 
   acquire(_tag: string, onInterrupt?: (reason: Error) => void | Promise<void>): KeepAliveLease {
+    if (this.disposed) return { release() {} };
+    this.ensureNativeLoaded();
     if (!this.background || this.disposed) return { release() {} };
     if (this.backgroundLimitReached && AppState.currentState !== 'active') {
       void Promise.resolve()
@@ -237,9 +257,8 @@ export class AndroidBackgroundActivityRuntime
       release: () => {
         if (!this.leases.delete(lease)) return;
         // Later work gets its own admission attempt once the unprotected work has ended.
-        if (this.leases.size === 0) this.unprotected = false;
+        this.scheduleReconcile(this.leases.size === 0);
         this.publishStatus();
-        this.scheduleReconcile();
       },
     };
   }
@@ -254,6 +273,7 @@ export class AndroidBackgroundActivityRuntime
       shouldHoldLeaseUntilDelivery: true,
       clearOrphans: async () => 0,
       start: (props, deepLinkUrl) => {
+        this.ensureNativeLoaded();
         const record: ActivityRecord = {
           deepLinkUrl,
           id:
@@ -334,12 +354,17 @@ export class AndroidBackgroundActivityRuntime
     };
   }
 
-  protected async onStop(): Promise<void> {
+  protected override async onStop(): Promise<void> {
     if (this.disposed) return;
+    const cancellingAllReady = this.allReadyController !== undefined;
     this.disposed = true;
+    this.allReadyController?.abort(new Error('AndroidBackgroundActivityRuntime stopped'));
     this.clearDeadline();
     this.leases.clear();
     this.publishStatus();
+    if (cancellingAllReady && this.activities.size === 0 && this.connections.length === 0) {
+      this.disposeNativeRegistrations();
+    }
     await this.enqueue(async () => {
       await this.stopService();
       await Promise.all(
@@ -349,11 +374,13 @@ export class AndroidBackgroundActivityRuntime
       for (const record of this.connections)
         await this.native?.dismissBackgroundTaskNotification?.(record.id);
       this.connections = [];
+      this.disposeNativeRegistrations();
     });
   }
 
-  private scheduleReconcile(): void {
+  private scheduleReconcile(retryAdmission = false): void {
     if (this.disposed) return;
+    if (retryAdmission) this.admissionGeneration++;
     void this.enqueue(() => this.reconcile()).catch((error: unknown) => {
       logger.warn('Background service update failed', error as Error);
     });
@@ -370,10 +397,12 @@ export class AndroidBackgroundActivityRuntime
     const content = this.runningContent();
     try {
       if (!background.isRunning()) {
-        if (this.unprotected) return;
+        // A refusal only applies to the eligibility that existed when this attempt began.
+        const generation = this.admissionGeneration;
+        if (this.deniedGeneration === generation) return;
         // Android 12+: start only from a visible Activity, never from a background retry.
         if (AppState.currentState !== 'active' || this.backgroundLimitReached) {
-          this.continueUnprotected();
+          this.continueUnprotected(generation);
           return;
         }
         try {
@@ -390,7 +419,7 @@ export class AndroidBackgroundActivityRuntime
             progressBar: { max: 1, value: 0, indeterminate: true },
           });
         } catch (error) {
-          this.continueUnprotected(error);
+          this.continueUnprotected(generation, error);
           return;
         }
       }
@@ -428,8 +457,8 @@ export class AndroidBackgroundActivityRuntime
    * Protection is best effort: work that could not get it keeps running and ends through its
    * own result or a real platform revocation. Returning to the foreground retries admission.
    */
-  private continueUnprotected(cause?: unknown): void {
-    this.unprotected = true;
+  private continueUnprotected(generation: number, cause?: unknown): void {
+    this.deniedGeneration = generation;
     this.publishStatus();
     const context = {
       operation: 'background.start',

@@ -16,6 +16,7 @@ import type { RuntimeTool } from '../runtime';
 import { createOfficeEditTools } from './officeEditTools';
 import { createOfficeScriptTool } from './officeScriptTool';
 import {
+  createdOfficeFileResult,
   createOfficeTiming,
   mebibytes,
   normalizeOfficeFilename,
@@ -122,28 +123,13 @@ export function createOfficeTools(
               name: filename,
               mediaType: OFFICE_MEDIA_TYPES[format],
               provenance: 'generated',
+              aiOperation: 'generate',
               folderId: access.folderId,
               workspaceFolderId: access.folderId,
             },
             signal,
           );
-          return {
-            value: {
-              status: 'created',
-              fileEntryId: entry.id,
-              filename: entry.filename,
-              mediaType: entry.mediaType,
-              size: entry.size,
-            },
-            artifacts: [
-              {
-                ref: { kind: 'managed-file', fileEntryId: entry.id },
-                mediaType: entry.mediaType,
-                name: entry.filename,
-                kind: 'created',
-              },
-            ],
-          };
+          return createdOfficeFileResult(entry);
         } catch (error) {
           signal.throwIfAborted();
           if (error instanceof OfficeGenerationError) return invalid(error.message);

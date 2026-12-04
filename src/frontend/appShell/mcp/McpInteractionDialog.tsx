@@ -1,4 +1,5 @@
-import { Button, Dialog, Input, TextField, MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart } from '@cherrystudio/ui/components';
+import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
 import * as WebBrowser from 'expo-web-browser';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';

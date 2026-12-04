@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Component, type ReactNode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
@@ -29,6 +29,12 @@ const mockChatState: AgentSessionChatState = {
   liveMessages: [],
   pendingApprovals: [],
   pendingQuestion: null,
+};
+let mockHostAccepting = true;
+const mockHostListeners = new Set<() => void>();
+const mockSubscribeHostAccepting = (listener: () => void) => {
+  mockHostListeners.add(listener);
+  return () => mockHostListeners.delete(listener);
 };
 const mockChatListeners = new Set<() => void>();
 const mockSubscribe = jest.fn((_sessionId: string, listener: () => void) => {
@@ -78,6 +84,8 @@ jest.mock('../AgentSessionChatClient', () => ({
     startSession: mockStartSession,
     submitMessage: mockSubmitMessage,
     getState: () => mockChatState,
+    isHostAccepting: () => mockHostAccepting,
+    subscribeHostAccepting: mockSubscribeHostAccepting,
     subscribe: mockSubscribe,
     toolInputPreviews: {},
   })),
@@ -89,10 +97,36 @@ let chatControls: AgentChatControls | undefined;
 let draftHandoff: ReturnType<typeof useAgentChatDraftHandoff>;
 let imageResult: import('@/frontend/appShell/conversation').ConversationImageResult | undefined;
 
-type HarnessProps = { sessionId?: string; composerKey?: number; persistedImage?: AgentMessageView };
+type HarnessProps = {
+  sessionId?: string;
+  composerKey?: number;
+  initialDraft?: string;
+  persistedImage?: AgentMessageView;
+  routeKey?: string;
+  shouldThrowAfterProbe?: boolean;
+};
 
-function Probe({ sessionId, composerKey = 0, persistedImage }: HarnessProps) {
-  const controls = useAgentChatControls({ agentId: 'agent-1', sessionId, composerKey });
+class RenderErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  override state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  override render() {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
+
+function ThrowOnRender(): null {
+  throw new Error('Aborted render');
+}
+
+function Probe({ sessionId, composerKey = 0, initialDraft, persistedImage }: HarnessProps) {
+  const controls = useAgentChatControls({
+    agentId: 'agent-1',
+    sessionId,
+    composerKey,
+    initialDraft,
+  });
   const handoff = useAgentChatDraftHandoff(sessionId);
   const latestImage = useAgentChatImageResult(
     sessionId,
@@ -112,10 +146,26 @@ function Probe({ sessionId, composerKey = 0, persistedImage }: HarnessProps) {
   return null;
 }
 
-function Harness({ sessionId, composerKey, persistedImage }: HarnessProps) {
+function Harness({
+  sessionId,
+  composerKey,
+  initialDraft,
+  persistedImage,
+  routeKey,
+  shouldThrowAfterProbe,
+}: HarnessProps) {
   return (
     <ChatProvider>
-      <Probe sessionId={sessionId} composerKey={composerKey} persistedImage={persistedImage} />
+      <RenderErrorBoundary key={shouldThrowAfterProbe ? 'throwing' : 'ok'}>
+        <Probe
+          key={routeKey}
+          sessionId={sessionId}
+          composerKey={composerKey}
+          initialDraft={initialDraft}
+          persistedImage={persistedImage}
+        />
+        {shouldThrowAfterProbe ? <ThrowOnRender /> : null}
+      </RenderErrorBoundary>
     </ChatProvider>
   );
 }
@@ -129,6 +179,8 @@ describe('ChatProvider Draft handoff', () => {
     draftHandoff = undefined;
     imageResult = undefined;
     mockChatListeners.clear();
+    mockHostListeners.clear();
+    mockHostAccepting = true;
     mockChatState.status = 'ready';
     mockChatState.liveMessages = [];
     mockChatState.activeTurn = null;
@@ -137,6 +189,34 @@ describe('ChatProvider Draft handoff', () => {
     mockChatState.snapshot = undefined;
     mockStartSession.mockImplementation(async (input) => ({ id: input.sessionId }));
     mockSubmitMessage.mockResolvedValue({});
+  });
+
+  it('enables send when the host finishes recovery', () => {
+    mockHostAccepting = false;
+    act(() => {
+      renderer = create(<Harness initialDraft="Hello" />);
+    });
+    expect(currentControls().canSend).toBe(false);
+
+    act(() => {
+      mockHostAccepting = true;
+      for (const listener of mockHostListeners) listener();
+    });
+    expect(currentControls().canSend).toBeUndefined();
+  });
+
+  it('preserves the draft when a send races a host readiness change', async () => {
+    act(() => {
+      renderer = create(<Harness initialDraft="Hello" />);
+    });
+    const { sendMessage } = currentControls();
+    mockHostAccepting = false;
+
+    await expect(sendMessage({ parts: [{ type: 'text', text: 'Hello' }] })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(currentControls().pendingSend).toBeUndefined();
   });
 
   it('keeps a queued-only composer sendable without showing an active-generation stop state', () => {
@@ -325,10 +405,18 @@ describe('ChatProvider Draft handoff', () => {
     });
 
     await act(async () => {
-      await currentControls().sendMessage({ parts: [{ text: 'Hello', type: 'text' }] });
+      await currentControls().sendMessage({
+        parts: [{ text: 'Hello', type: 'text' }],
+        modelId: 'provider::reply',
+        sessionModelId: 'provider::selected',
+      });
     });
 
     const { sessionId } = mockStartSession.mock.calls[0][0];
+    expect(mockStartSession.mock.calls[0][0]).toMatchObject({
+      modelId: 'provider::reply',
+      sessionModelId: 'provider::selected',
+    });
     expect(mockSetParams).toHaveBeenCalledWith({ agentId: undefined, sessionId });
     const pending = currentControls().pendingSend;
 
@@ -408,6 +496,79 @@ describe('ChatProvider Draft handoff', () => {
       expect(currentControls().enteringUserMessageId).toBe(request.userMessageId);
     },
   );
+
+  it('restores unsent text and managed files after visiting other conversations without sending', () => {
+    const open = (sessionId: string, composerKey: number) => {
+      const tree = (
+        <Harness routeKey={String(composerKey)} sessionId={sessionId} composerKey={composerKey} />
+      );
+      act(() => {
+        if (renderer) renderer.update(tree);
+        else renderer = create(tree);
+      });
+      return currentControls().composer.draft;
+    };
+    const a = open('A', 0);
+    a.setText('Read this file');
+    const attachments = [
+      {
+        id: 'tile',
+        kind: 'file' as const,
+        status: 'ready' as const,
+        fileEntryId: '00000000-0000-7000-8000-000000000017' as const,
+        name: 'notes.pdf',
+        mediaType: 'application/pdf',
+        uri: 'file:///managed/notes.pdf',
+      },
+    ];
+    a.attachments.set(attachments);
+    const b = open('B', 1);
+    expect(b.text.get()).toBe('');
+    expect(b.attachments.get()).toEqual([]);
+    b.setText('B only');
+    open('C', 2);
+    const back = open('A', 3);
+    expect(back.text.get()).toBe('Read this file');
+    expect(back.attachments.get()).toBe(attachments);
+    back.setText('');
+    back.attachments.set([]);
+    expect(open('B', 4).text.get()).toBe('B only');
+    expect(open('A', 5).attachments.get()).toEqual([]);
+    expect(currentControls().composer.draft.text.get()).toBe('');
+    expect(mockSubmitMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing conversation’s pending message and draft across composer instances', async () => {
+    const admission = deferred<void>();
+    mockSubmitMessage.mockReturnValueOnce(admission.promise);
+    act(() => {
+      renderer = create(<Harness sessionId="A" />);
+    });
+    let sending!: Promise<void>;
+    act(() => {
+      sending = currentControls().sendMessage({ parts: [{ type: 'text', text: 'Question' }] });
+    });
+    const pending = currentControls().pendingSend;
+    const draft = currentControls().composer.draft;
+    act(() => draft.setText('Next question'));
+    act(() => renderer!.update(<Harness sessionId="B" composerKey={1} />));
+    expect(currentControls().pendingSend).toBeUndefined();
+    expect(currentControls().composer.draft.text.get()).toBe('');
+    act(() => currentControls().composer.draft.setText('B only'));
+    act(() => renderer!.update(<Harness sessionId="A" composerKey={2} />));
+    expect(currentControls().pendingSend).toBe(pending);
+    expect(currentControls().canSend).toBe(false);
+    expect(currentControls().composer.draft.text.get()).toBe('Next question');
+    await act(async () => {
+      admission.resolve();
+      await sending;
+    });
+    act(() => currentControls().completePendingSend(pending!.messages[0].id));
+    expect(currentControls().pendingSend).toBeUndefined();
+    expect(mockSubmitMessage).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(<Harness sessionId="B" composerKey={3} />));
+    expect(currentControls().composer.draft.text.get()).toBe('B only');
+  });
 
   it('leaves a follow-up behind a running answer to the queue instead of the transcript', async () => {
     const admission = deferred<void>();
@@ -756,6 +917,138 @@ describe('ChatProvider Draft handoff', () => {
       renderer?.update(<Harness persistedImage={persisted} sessionId="session-2" />);
     });
     expect(imageResult).toBeUndefined();
+  });
+
+  it('does not retain composer state from an uncommitted aborted render', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      act(() => {
+        renderer = create(
+          <Harness
+            sessionId="session-aborted"
+            initialDraft="stale-aborted"
+            shouldThrowAfterProbe
+          />,
+        );
+      });
+      act(() => {
+        renderer!.update(<Harness sessionId="session-aborted" initialDraft="committed-seed" />);
+      });
+      expect(currentControls().composer.draft.text.get()).toBe('committed-seed');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('skips redundant message and resource invalidations when opening an unchanged idle session', () => {
+    act(() => {
+      renderer = create(<Harness sessionId="session-1" />);
+    });
+    const clientCtor = jest.mocked(
+      jest.requireMock<typeof import('../AgentSessionChatClient')>('../AgentSessionChatClient')
+        .AgentSessionChatClient,
+    );
+    const options = clientCtor.mock.calls.at(-1)?.[1];
+    expect(options?.onSnapshotInstalled).toBeDefined();
+
+    const oldUpdatedAt = '2026-08-01T00:00:00.000Z';
+    const freshTimestamp = Date.parse('2026-08-02T00:00:00.000Z');
+    const idleSnapshot = {
+      activeTurn: null,
+      queuedInputs: [],
+      activeUserMessage: null,
+      agent: { id: 'agent-1', name: 'Agent' },
+      capabilities: { approvals: true, attachments: false, reasoning: true, tools: true },
+      pendingApprovals: [],
+      pendingQuestion: null,
+      hasHistoryBeforeActiveTurn: null,
+      session: {
+        agentId: 'agent-1',
+        activeNodeId: 'msg-latest',
+        createdAt: oldUpdatedAt,
+        forkBoundaryMessageId: null,
+        forkedFromSessionId: null,
+        id: 'session-1',
+        name: '',
+        isNameManuallyEdited: false,
+        updatedAt: oldUpdatedAt,
+      },
+      streamingMessage: null,
+    };
+
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: false });
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
+    const idleCall = mockInvalidateQueries.mock.calls[0]?.[0] as {
+      predicate?: (query: {
+        queryKey: readonly unknown[];
+        state: { data: unknown; dataUpdatedAt: number; fetchStatus: string };
+      }) => boolean;
+      queryKey: readonly unknown[];
+    };
+    expect(idleCall.queryKey).toEqual(['agent-sessions', 'session-1', 'messages']);
+    expect(idleCall.predicate).toBeDefined();
+
+    // Fresh live-edge page matching activeNodeId and fresh resources query skip invalidation.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', 'resources'],
+        state: {
+          data: { dispatches: [], files: [] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { answers: ['msg-alt'] }],
+        state: {
+          data: [],
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+
+    // Stale cache (fetched before session updatedAt) or mismatched activeNodeId must invalidate.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: Date.parse(oldUpdatedAt) - 10_000,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-older' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+
+    // Explicit refresh after pause/recovery always invalidates unconditionally.
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: true });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['agent-sessions', 'session-1', 'messages'],
+    });
   });
 });
 

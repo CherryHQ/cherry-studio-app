@@ -2,6 +2,10 @@ import type { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/PreferenceService';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { ENTERPRISE_DEFAULT_MODEL_KEYS, PreferenceDefaults } from '@/shared/data/preference';
+import {
+  DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG as toolbarDefaults,
+  unpinAssistantToolbarAction,
+} from '@/shared/data/types/assistantMessageToolbar';
 
 jest.mock('@/backend/data/db/schemas', () => ({
   DEFAULT_PREFERENCE_SCOPE: 'default',
@@ -302,3 +306,328 @@ function createFakeDbService(rows: PreferenceInputRow[] = []) {
 
   return service;
 }
+
+test.each([null, '', 'preferred ', 0, true, false, [], {}])(
+  'returns disabled for stored null before preference defaulting (%p)',
+  async (value) => {
+    const key = 'chat.web_search.model_tools';
+    const db = createFakeDbService([{ key, value }]);
+    const service = new PreferenceService(db);
+    await service._doInit();
+    expect(service.getCachedValue(key)).toBe('disabled');
+    expect(service.readCached(key)).toBe('disabled');
+    await expect(service.get(key)).resolves.toBe('disabled');
+    expect(db.rows.get(key)?.value).toEqual(value);
+    expect(db.writeCount).toBe(0);
+  },
+);
+
+test.each(['preferred', 'fallback', 'disabled'] as const)(
+  'persists each model-tools choice across service initialization (%s)',
+  async (choice) => {
+    const legacy = 'chat.web_search.model_tools_preferred';
+    const db = createFakeDbService([
+      { key: legacy, value: false },
+      {
+        key: 'chat.web_search.model_tools',
+        value: choice === 'preferred' ? 'fallback' : 'preferred',
+      },
+    ]);
+    const first = new PreferenceService(db);
+    await first._doInit();
+    await first.set('chat.web_search.model_tools', choice);
+    const second = new PreferenceService(db);
+    await second._doInit();
+    expect(second.readCached('chat.web_search.model_tools')).toBe(choice);
+    expect(db.rows.get('chat.web_search.model_tools')?.value).toBe(choice);
+    expect(second.getAll()).not.toHaveProperty(legacy);
+    expect(db.rows.get(legacy)?.value).toBe(false);
+  },
+);
+
+test('rolls the model-tools subscription back after a failed save', async () => {
+  const key = 'chat.web_search.model_tools';
+  const db = createFakeDbService([{ key, value: 'fallback' }]);
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const observed: unknown[] = [];
+  service.subscribeChange(key)(() => observed.push(service.readCached(key)));
+  db.failNextWrite = true;
+  await expect(service.set(key, 'disabled')).rejects.toThrow('write failed');
+  expect(observed).toEqual(['disabled', 'fallback']);
+  expect(service.readCached(key)).toBe('fallback');
+  expect(db.rows.get(key)?.value).toBe('fallback');
+});
+
+test('normalizes stored toolbar configuration into a stable cached snapshot without rewriting storage', async () => {
+  const key = 'ui.chat.assistant_toolbar_actions';
+  const raw = { pinned: ['delete', 'copy', 'copy'], overflow: ['share', 'delete'] };
+  const db = createFakeDbService([{ key, value: raw }]);
+  const service = new PreferenceService(db);
+  await service._doInit();
+  expect(service.getAll()[key]).toEqual({
+    pinned: ['copy'],
+    overflow: ['share', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+  });
+  const normalized = service.getCachedValue(key);
+  expect(normalized).toEqual({
+    pinned: ['copy'],
+    overflow: ['share', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+  });
+  expect(service.getCachedValue(key)).toBe(normalized);
+  expect(await service.get(key)).toBe(normalized);
+  expect(db.rows.get(key)?.value).toEqual(raw);
+  expect(db.writeCount).toBe(0);
+});
+
+test('compares nested toolbar arrays by value and persists order changes across initialization', async () => {
+  const key = 'ui.chat.assistant_toolbar_actions';
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const listener = jest.fn();
+  service.subscribeChange(key)(listener);
+  await service.setMultiple({
+    [key]: { pinned: [...toolbarDefaults.pinned], overflow: [...toolbarDefaults.overflow] },
+  });
+  expect(db.writeCount).toBe(0);
+  expect(listener).not.toHaveBeenCalled();
+  const changed = unpinAssistantToolbarAction(toolbarDefaults, 'copy');
+  await service.setMultiple({ [key]: changed });
+  expect(db.writeCount).toBe(1);
+  expect(listener).toHaveBeenCalledTimes(1);
+  const reloaded = new PreferenceService(db);
+  await reloaded._doInit();
+  expect(reloaded.readCached(key)).toEqual(changed);
+});
+
+test('rolls optimistic toolbar edits back after a failed write', async () => {
+  const key = 'ui.chat.assistant_toolbar_actions';
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const observed: unknown[] = [];
+  service.subscribeChange(key)(() => observed.push(service.readCached(key)));
+  db.failNextWrite = true;
+  const changed = unpinAssistantToolbarAction(toolbarDefaults, 'copy');
+  await expect(service.set(key, changed, { optimistic: true })).rejects.toThrow('write failed');
+  expect(observed).toEqual([changed, toolbarDefaults]);
+  expect(service.readCached(key)).toBe(toolbarDefaults);
+  expect(db.rows.has(key)).toBe(false);
+});
+
+test('writeInTx writes inside the caller transaction and updates cache only when published', async () => {
+  const key = 'agent.default_model_id';
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const listener = jest.fn();
+  service.subscribeChange(key)(listener);
+
+  let publish!: () => void;
+  await db.withWriteTx(async (tx) => {
+    publish = await service.writeInTx(tx, key, 'cherryai-subscription::deepseek-free');
+  });
+
+  expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
+  expect(service.readCached(key)).toBeNull();
+  expect(listener).not.toHaveBeenCalled();
+
+  publish();
+
+  expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+test('writeInTx rejects enterprise default model keys on enterprise profiles', async () => {
+  setActiveProfile({
+    id: 'enterprise',
+    identity: { deployment: 'server', subject: 'user', authentication: 'password' },
+    address: 'https://example.com',
+  });
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+
+  try {
+    for (const key of ENTERPRISE_DEFAULT_MODEL_KEYS) {
+      await expect(
+        db.withWriteTx((tx) => service.writeInTx(tx, key, 'provider:model')),
+      ).rejects.toThrow();
+      expect(service.readCached(key)).toBeNull();
+      expect(db.rows.has(key)).toBe(false);
+    }
+  } finally {
+    setActiveProfile(LOCAL_PROFILE);
+  }
+});
+
+describe('writeInTx and optimistic set concurrency', () => {
+  function createSerializedDbService() {
+    const rowMap = new Map<string, PreferenceRow>();
+    let tail: Promise<void> = Promise.resolve();
+    const db = {
+      insert: () => ({
+        values: (row: PreferenceRow) => ({
+          onConflictDoUpdate: ({ set }: { set: Partial<PreferenceRow> }) => {
+            rowMap.set(row.key, { ...row, ...set });
+            return Promise.resolve();
+          },
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => Promise.resolve(Array.from(rowMap.values())),
+        }),
+      }),
+    };
+
+    const service = {
+      failNextWrite: false,
+      getDb: () => db,
+      rows: rowMap,
+      withWriteTx: async <T>(callback: (tx: typeof db) => Promise<T>): Promise<T> => {
+        const previous = tail;
+        let release!: () => void;
+        tail = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await previous;
+        try {
+          if (service.failNextWrite) {
+            service.failNextWrite = false;
+            throw new Error('write failed');
+          }
+          return await callback(db);
+        } finally {
+          release();
+        }
+      },
+    } as unknown as DbService & { failNextWrite: boolean; rows: Map<string, PreferenceRow> };
+
+    return service;
+  }
+
+  test('keeps newer optimistic cache and DB aligned when writeInTx commits first', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const adoptTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        'cherryai-subscription::deepseek-free',
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'openai::gpt-4o');
+    await Promise.resolve();
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+
+    releaseTx();
+    await adoptTx;
+    publish();
+
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+    await optimisticSet;
+
+    expect(db.rows.get(key)?.value).toBe('openai::gpt-4o');
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+  });
+
+  test('rolls back a failed concurrent optimistic set to the committed writeInTx value', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const adoptTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        'cherryai-subscription::deepseek-free',
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'openai::gpt-4o');
+    await Promise.resolve();
+    db.failNextWrite = true;
+
+    releaseTx();
+    await adoptTx;
+    publish();
+
+    await expect(optimisticSet).rejects.toThrow('write failed');
+    expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
+    expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
+  });
+
+  test('rolls back a failed concurrent optimistic set to null when writeInTx committed null', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+    await service.set(key, 'openai::gpt-4o');
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const clearTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        null,
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'anthropic::claude');
+    await Promise.resolve();
+    db.failNextWrite = true;
+
+    releaseTx();
+    await clearTx;
+    publish();
+
+    await expect(optimisticSet).rejects.toThrow('write failed');
+    expect(db.rows.get(key)?.value).toBeNull();
+    expect(service.readCached(key)).toBeNull();
+  });
+});

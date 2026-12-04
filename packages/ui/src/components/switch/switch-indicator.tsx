@@ -7,6 +7,7 @@ import type { SwitchSize } from './switch.types';
 type SwitchIndicatorProps = {
   disabled?: boolean;
   locked?: boolean;
+  recyclingKey?: string;
   size?: SwitchSize;
   style?: StyleProp<ViewStyle>;
   testID?: string;

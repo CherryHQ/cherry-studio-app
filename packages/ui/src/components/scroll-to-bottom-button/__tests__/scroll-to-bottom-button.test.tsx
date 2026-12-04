@@ -1,15 +1,17 @@
-import type { SharedValue } from 'react-native-reanimated';
+import { ReduceMotion, type SharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { duration, easing, pressMotion } from '../../../motion';
 import { ScrollToBottomButton } from '../components/scroll-to-bottom-button';
+
+let mockReducedMotion = false;
 
 jest.mock('../../background-press/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
 
-jest.mock('../../../motion', () => ({
-  duration: { fast: 160 },
-  easing: { settle: 'settle' },
+jest.mock('../../button/use-button-reduced-motion', () => ({
+  useButtonReducedMotion: () => mockReducedMotion,
 }));
 
 jest.mock('../../surface/surface-frame/surface-frame', () => {
@@ -46,8 +48,15 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View: MockAnimatedView },
+    Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { Never: 'never', System: 'system' },
     useAnimatedStyle: (factory: () => object) => factory(),
-    withTiming: (value: number) => value,
+    useSharedValue: (initial: number) => {
+      const value = React.useRef(initial);
+      return { get: () => value.current, set: (next: number) => (value.current = next) };
+    },
+    withSpring: jest.fn((value: number) => value),
+    withTiming: jest.fn((value: number) => value),
   };
 });
 
@@ -61,6 +70,8 @@ describe('ScrollToBottomButton', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockReducedMotion = false;
+    jest.clearAllMocks();
   });
 
   it('positions above the accessory and preserves the visible button interaction', () => {
@@ -79,11 +90,11 @@ describe('ScrollToBottomButton', () => {
     });
 
     expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
-      className: 'border border-border bg-background',
-      cornerRadius: 20,
+      className: 'border border-border bg-card',
+      cornerRadius: 18,
       interactive: true,
       style: [
-        { alignItems: 'center', height: 40, justifyContent: 'center', width: 40 },
+        { alignItems: 'center', height: 36, justifyContent: 'center', width: 36 },
         { borderColor: 'rgba(160, 160, 160, 0.3)', borderWidth: 1 },
       ],
     });
@@ -91,12 +102,12 @@ describe('ScrollToBottomButton', () => {
 
     const animatedViews = renderer!.root.findAllByType('AnimatedView');
     expect(animatedViews[0].props.style).toEqual([
-      { alignItems: 'center', left: 0, position: 'absolute', right: 0 },
-      { bottom: 80 },
+      { alignItems: 'center', bottom: 0, left: 0, position: 'absolute', right: 0 },
+      { transform: [{ translateY: -80 }] },
     ]);
     expect(animatedViews[1].props).toMatchObject({
       pointerEvents: 'auto',
-      style: [{ transform: [{ scale: 1 }] }, { opacity: 1 }],
+      style: { opacity: 1, transform: [{ scale: 1 }] },
     });
 
     const button = renderer!.root.findByType('View');
@@ -124,9 +135,51 @@ describe('ScrollToBottomButton', () => {
     });
 
     expect(renderer!.root.findAllByType('AnimatedView')[1].props).toMatchObject({
+      accessibilityElementsHidden: true,
       pointerEvents: 'none',
-      style: [{ transform: [{ scale: 0.8 }] }, { opacity: 0 }],
+      style: { opacity: 0, transform: [{ scale: 0.9 }] },
     });
+    const visibility = {
+      duration: duration.fast,
+      easing: easing.settle,
+      reduceMotion: ReduceMotion.System,
+    };
+    expect(withTiming).toHaveBeenCalledWith(0, visibility);
+    expect(withTiming).toHaveBeenCalledWith(0.9, visibility);
+  });
+
+  it.each([false, true])('responds to press and release with Reduce Motion %s', (reducedMotion) => {
+    mockReducedMotion = reducedMotion;
+    const onPress = jest.fn();
+    act(() => {
+      renderer = create(
+        <ScrollToBottomButton
+          accessibilityLabel="Scroll to bottom"
+          gap={8}
+          isAtBottom={false}
+          onPress={onPress}
+        />,
+      );
+    });
+    const button = renderer!.root.find(
+      (node) =>
+        node.props.accessibilityRole === 'button' && typeof node.props.onPressIn === 'function',
+    );
+    expect(button.props.className?.split(' ')).toContain('active:opacity-80');
+
+    jest.clearAllMocks();
+    act(() => {
+      button.props.onPressIn();
+      button.props.onPressOut();
+    });
+    expect(onPress).not.toHaveBeenCalled();
+    if (reducedMotion) {
+      expect(withTiming).not.toHaveBeenCalled();
+      expect(withSpring).not.toHaveBeenCalled();
+    } else {
+      expect(withTiming).toHaveBeenCalledWith(pressMotion.scale, expect.any(Object));
+      expect(withSpring).toHaveBeenCalledWith(1, expect.any(Object));
+    }
   });
 
   it('uses the list edge when there is no floating accessory', () => {
@@ -142,8 +195,8 @@ describe('ScrollToBottomButton', () => {
     });
 
     expect(renderer!.root.findAllByType('AnimatedView')[0].props.style).toEqual([
-      { alignItems: 'center', left: 0, position: 'absolute', right: 0 },
-      { bottom: 5 },
+      { alignItems: 'center', bottom: 0, left: 0, position: 'absolute', right: 0 },
+      { transform: [{ translateY: -5 }] },
     ]);
   });
 });

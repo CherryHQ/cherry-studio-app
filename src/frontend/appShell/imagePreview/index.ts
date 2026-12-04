@@ -6,4 +6,4 @@ export {
   scheduleImagePreviewEditFinish,
   type ReplacePreviewImage,
 } from './imagePreviewEditRequest';
-export { useImagePreviewEditRequest } from './useImagePreviewEditRequest';
+export { useImagePreviewEditLease, useImagePreviewEditRequest } from './useImagePreviewEditRequest';

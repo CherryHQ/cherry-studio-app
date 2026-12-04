@@ -38,10 +38,27 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerMediaActions: () => ({ openCamera: mockCamera, openPhotoLibrary: mockPhotos }),
   useComposerDocumentPicker: () => mockUpload,
 }));
-jest.mock('@/frontend/hooks/file', () => ({ useFileWorkspace: () => ({}) }));
+const mockUseFileWorkspace = jest.fn((..._args: unknown[]) => ({}));
+const mockUsePluginCatalog = jest.fn(() => ({ data: [] }));
+const mockUsePluginConnections = jest.fn(() => ({ data: [] }));
+const mockUseChatInputMcpPrompts = jest.fn((..._args: unknown[]) => []);
+
+jest.mock('@/frontend/hooks/file', () => ({
+  useFileWorkspace: (...args: unknown[]) => mockUseFileWorkspace(...args),
+}));
 jest.mock('@/frontend/hooks/mcp/useMcpIcon', () => ({ useMcpIcon: () => undefined }));
+jest.mock('@/frontend/hooks/plugin', () => ({
+  usePluginCatalog: () => mockUsePluginCatalog(),
+  usePluginConnections: () => mockUsePluginConnections(),
+}));
+jest.mock('../../hooks/useChatInputMcpPrompts', () => ({
+  useChatInputMcpPrompts: (...args: unknown[]) => mockUseChatInputMcpPrompts(...args),
+}));
 jest.mock('../ChatInputPluginSheet', () => ({ ChatInputPluginSheet: () => null }));
-jest.mock('../ChatInputPromptSheet', () => ({ ChatInputPromptSheet: () => null }));
+jest.mock('../ChatInputPromptSheet', () => ({
+  ChatInputPromptSheet: (props: object) =>
+    jest.requireActual('react').createElement('PromptSheet', props),
+}));
 jest.mock('../ChatInputSkillSheet', () => ({
   ChatInputSkillSheet: (props: object) =>
     jest.requireActual('react').createElement('SkillSheet', props),
@@ -50,7 +67,10 @@ jest.mock('../ChatInputSsh', () => ({
   ChatInputSshSheet: (props: object) =>
     jest.requireActual('react').createElement('SshSheet', props),
 }));
-jest.mock('../FilePickerBottomSheet', () => ({ FilePickerBottomSheet: () => null }));
+jest.mock('../FilePickerBottomSheet', () => ({
+  FilePickerBottomSheet: (props: object) =>
+    jest.requireActual('react').createElement('FilePickerSheet', props),
+}));
 jest.mock('../../../FileWorkspaceSheet', () => ({
   FileWorkspaceSheet: (props: object) =>
     jest.requireActual('react').createElement('WorkspaceSheet', props),
@@ -71,7 +91,14 @@ afterEach(() => act(() => renderer.unmount()));
 async function mount(media: 'all' | 'images' = 'all') {
   await act(async () => {
     renderer = create(
-      <ChatInputMenu agentId="agent-b" enabled media={media} prompts={[]} skillAgentId="agent-b" />,
+      <ChatInputMenu
+        agentId="agent-b"
+        enabled
+        media={media}
+        promptAgentId={media === 'all' ? 'agent-b' : undefined}
+        showPlugins={media === 'all'}
+        skillAgentId="agent-b"
+      />,
     );
   });
 }
@@ -114,13 +141,7 @@ test('closes an active tool panel when disabled and keeps it closed when enabled
   for (const enabled of [false, true]) {
     act(() =>
       renderer.update(
-        <ChatInputMenu
-          agentId="agent-b"
-          enabled={enabled}
-          media="all"
-          prompts={[]}
-          skillAgentId="agent-b"
-        />,
+        <ChatInputMenu agentId="agent-b" enabled={enabled} media="all" skillAgentId="agent-b" />,
       ),
     );
     expect(menu().open).toBe(false);
@@ -128,17 +149,34 @@ test('closes an active tool panel when disabled and keeps it closed when enabled
   }
 });
 
+test('accepts only one nested selection until both sheets have closed', async () => {
+  await mount();
+  await act(async () => trigger().onPress());
+  const openSkills = () =>
+    renderer.root.findByProps({ testID: 'chat-composer-skills' }).props.onPress();
+  const skill = () => renderer.root.findByType('SkillSheet' as never).props;
+  act(() => openSkills());
+  const { onSelect, onClosed } = skill();
+
+  act(() => {
+    expect(onSelect()).toBe(true);
+    expect(onSelect()).toBe(false);
+  });
+  act(() => menu().onClosed());
+  expect(mockFocus).not.toHaveBeenCalled();
+  act(() => onClosed());
+  expect(mockFocus).toHaveBeenCalledTimes(1);
+
+  await act(async () => trigger().onPress());
+  act(() => openSkills());
+  act(() => expect(skill().onSelect()).toBe(true));
+});
+
 test('opens SSH as a child sheet and finishes selection after both sheets close', async () => {
   const prepareSsh = jest.fn();
   await act(async () => {
     renderer = create(
-      <ChatInputMenu
-        enabled
-        media="all"
-        onPickSsh={prepareSsh}
-        prompts={[]}
-        sshContextId="draft:ssh-draft"
-      />,
+      <ChatInputMenu enabled media="all" onPickSsh={prepareSsh} sshContextId="draft:ssh-draft" />,
     );
   });
   await act(async () => trigger().onPress());
@@ -191,4 +229,73 @@ test('discards an opening queued before a completed close', async () => {
   expect(mockCamera).toHaveBeenCalledTimes(1);
   act(() => openings[1]());
   expect(menu().open).toBe(false);
+});
+
+test('defers workspace, MCP prompt, and plugin queries until the tools menu and plugin panel open', async () => {
+  await mount();
+  expect(mockUseFileWorkspace).not.toHaveBeenCalled();
+  expect(mockUseChatInputMcpPrompts).not.toHaveBeenCalled();
+  expect(mockUsePluginCatalog).not.toHaveBeenCalled();
+  expect(mockUsePluginConnections).not.toHaveBeenCalled();
+
+  await act(async () => trigger().onPress());
+  expect(mockUseFileWorkspace).toHaveBeenCalledTimes(1);
+  expect(mockUseChatInputMcpPrompts).toHaveBeenCalledWith('agent-b');
+  expect(mockUsePluginCatalog).not.toHaveBeenCalled();
+  expect(mockUsePluginConnections).not.toHaveBeenCalled();
+
+  act(() => renderer.root.findByProps({ testID: 'chat-composer-plugins' }).props.onPress());
+  expect(mockUsePluginCatalog).toHaveBeenCalledTimes(1);
+  expect(mockUsePluginConnections).toHaveBeenCalledTimes(1);
+});
+
+test('disables media tiles, closes file picker, and blocks prompt files', async () => {
+  mockUseChatInputMcpPrompts.mockReturnValue([
+    {
+      serverId: 'srv-1',
+      serverName: 'Server',
+      prompt: { key: 'p1', title: 'Prompt', arguments: [] },
+    },
+  ] as never);
+  await act(async () => {
+    renderer = create(
+      <ChatInputMenu
+        agentId="agent-b"
+        enabled
+        media="all"
+        mediaDisabled={false}
+        promptAgentId="agent-b"
+        skillAgentId="agent-b"
+      />,
+    );
+  });
+  await act(async () => trigger().onPress());
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.file' }).props.onPress());
+  expect(renderer.root.findAllByType('FilePickerSheet' as never)).toHaveLength(1);
+
+  act(() =>
+    renderer.update(
+      <ChatInputMenu
+        agentId="agent-b"
+        enabled
+        media="all"
+        mediaDisabled
+        promptAgentId="agent-b"
+        skillAgentId="agent-b"
+      />,
+    ),
+  );
+  expect(renderer.root.findAllByType('FilePickerSheet' as never)).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ accessibilityLabel: 'chat.media.camera' }).props.disabled,
+  ).toBe(true);
+  expect(
+    renderer.root.findByProps({ accessibilityLabel: 'chat.media.photos' }).props.disabled,
+  ).toBe(true);
+  expect(renderer.root.findByProps({ accessibilityLabel: 'chat.media.file' }).props.disabled).toBe(
+    true,
+  );
+
+  act(() => renderer.root.findByProps({ testID: 'chat-composer-prompts' }).props.onPress());
+  expect(renderer.root.findByType('PromptSheet' as never).props.allowAttachments).toBe(false);
 });

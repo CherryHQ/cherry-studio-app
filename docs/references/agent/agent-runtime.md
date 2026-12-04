@@ -127,10 +127,12 @@ reads the schema header and checks the current initialization or storage-session
 that every historic task is recoverable. Normal task and approval waits are not storage failures.
 
 `RuntimeConversationConfiguration.webTools` carries the Host's `RuntimeWebTools` selection policy:
-`modelToolsPreferred`, `clientSearchAvailable`, and `clientFetchAvailable`. It is absent when the
+`modelTools` (`preferred`, `fallback`, or `disabled`), `clientSearchAvailable`, and
+`clientFetchAvailable`. It is absent when the
 Agent may not use the web. The Runtime selects and persists one route per web capability with the
 configuration. `RuntimeExecutionRequest` serves isolated probes and carries no web policy. See
 [Web Search](../web-search.md#native-tools-and-selection) for the selection contract.
+Version 2 also writes the legacy boolean beside the selector so embedded clients can reopen unfinished work after an OTA fallback. The saved routes remain authoritative for that work.
 
 Native sources use Runtime output parts `{ id, type: 'source-url', sourceId, url, title? }`.
 Google's supplied search presentation uses `{ id, type: 'data-search-suggestions', data: { html } }`
@@ -295,11 +297,14 @@ type RuntimeInputPart =
   | { type: 'text'; text: string }
   | {
       type: 'text-attachment'
+      fileEntryId: string
+      revision?: number // confirmed managed source revision for a deferred provider upload
       mediaType: string
       name: string
       text: string
       truncated: boolean
       trust: 'untrusted-user-content'
+      attachmentReport?: FileAttachmentReport // includes an explicit provider-document route
     }
   | RuntimeDocumentAttachmentPart
   | { type: 'file'; mediaType: string; name?: string; uri: string }
@@ -347,8 +352,13 @@ File input is resolved by the Host before it reaches a Runtime: attachments ente
 file storage first, `AgentInputPart` carries the resulting `fileEntryId`, and the Host validates the
 live entry and managed blob before message reservation. The Host authorizes tools from managed ids
 referenced by the current input and complete Session transcript, while it resolves attachment
-content only for the current input and checkpoint-visible history. A Runtime never reads the device
-filesystem. For supported images, the Host enforces the shared JPEG/PNG/GIF/WebP whitelist and
+content only for the current input and checkpoint-visible history. Runtime protocol code never
+opens arbitrary device paths. DeepSeek's explicit native-document route retains a Host-prepared
+managed ID and revision in private Pi text-part metadata; at the actual credential boundary its
+adapter delegates to the file module for bounded upload and source checks. The file module owns
+all local reads, snapshots and remote-reference caching. User-authored text cannot produce that
+metadata or expand resource authority. See [DeepSeek Services](../deepseek-services.md).
+For supported images, the Host enforces the shared JPEG/PNG/GIF/WebP whitelist and
 30 MiB per file. There is no request-level image count or byte ceiling: every request replays the
 checkpoint-visible history with its images, and Pi prices each image into the context window by the
 endpoint's documented formula (Anthropic, OpenAI, or Gemini) over the dimensions read from the
@@ -405,7 +415,8 @@ type RuntimeMessage = {
 }
 
 type RuntimeMessagePart =
-  | { type: 'text' | 'reasoning'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string; sourceModelId?: UniqueModelId }
   | {
       type: 'text-attachment'
       mediaType: string
@@ -438,10 +449,13 @@ type RuntimeContextCheckpoint = {
 ```
 
 The Host converts persisted Cherry messages into normalized history grouped by their durable Turn.
-Stored parts carry no provider signature, so the adapter omits historical `reasoning` parts instead
-of resending them as plain text; text, tool calls and tool results are paired as model messages.
-There is no stored model replay: the Pi working copy keeps signed content between launches, and
-normalized history is used only when that copy has to be rebuilt.
+Text, tool calls and tool results are paired as model messages. The Pi working copy keeps signed
+content between launches. When it must be rebuilt, the Host attaches the originating model ID to
+each saved reasoning part. A shared rebuild keeps CherryAI reasoning with its source model
+outside the common message content. For a tool-enabled DeepSeek Chat Completions request,
+the resolved model's compatibility settings select the matching text for `reasoning_content`
+before request estimation and serialization. Other destinations receive the common history.
+The model resolver and Pi own the empty-field fallback.
 
 Current compaction/reset context is exported to a bounded Cherry checkpoint at a completed-turn
 anchor; a missing working copy imports that context and the following normalized tail without a

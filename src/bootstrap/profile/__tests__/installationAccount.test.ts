@@ -2,13 +2,19 @@ import type { AccountsPortalOptions } from '@cherryinternal/accounts-portal/clie
 
 import type { AccountRuntimeOptions } from '@/backend/services/enterprise';
 
-import { resolveCloudLogin } from '../cloudLoginConfig';
+import { resolveCloudLogin, resolvePublicCatalogOrigin } from '../cloudLoginConfig';
 
 const mockCreatePortal = jest.fn();
 const mockCreateRuntime = jest.fn();
 const mockBridge = jest.fn();
 const mockRequest = jest.fn();
 const mockStore = new Map<string, string>();
+const mockMmkv = new Map<string, boolean | string>();
+const mockReadSecureItem = jest.fn(async (key: string) => mockStore.get(key) ?? null);
+const mockReadSecureItemSync = jest.fn();
+const mockSetSecureItem = jest.fn(async (key: string, value: string) => {
+  mockStore.set(key, value);
+});
 const mockError = jest.fn();
 let mockScheme: string | undefined;
 let mockOrigin: unknown;
@@ -29,16 +35,24 @@ jest.mock('expo-constants', () => ({
 }));
 jest.mock('expo-crypto', () => ({}));
 jest.mock('expo-secure-store', () => ({
-  getItem: (key: string) => mockStore.get(key) ?? null,
-  setItem: (key: string, value: string) => mockStore.set(key, value),
-  setItemAsync: async (key: string, value: string) => {
-    mockStore.set(key, value);
-  },
-  getItemAsync: async (key: string) => mockStore.get(key) ?? null,
+  getItem: mockReadSecureItemSync,
+  setItemAsync: mockSetSecureItem,
+  getItemAsync: mockReadSecureItem,
 }));
 jest.mock('expo-web-browser', () => ({}));
-jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({}) }));
-jest.mock('@/backend/services/enterprise', () => ({
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: () => ({
+    getBoolean: (key: string) => mockMmkv.get(key),
+    getString: (key: string) => mockMmkv.get(key),
+    set: (key: string, value: boolean | string) => {
+      mockMmkv.set(key, value);
+    },
+    remove: (key: string) => {
+      mockMmkv.delete(key);
+    },
+  }),
+}));
+jest.mock('@/backend/services/enterprise/account/AccountRuntime', () => ({
   AccountRuntime: jest.fn((options: unknown) => mockCreateRuntime(options)),
 }));
 jest.mock('@/backend/services/http', () => ({
@@ -80,6 +94,7 @@ function launch() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockStore.clear();
+  mockMmkv.clear();
   mockScheme = 'cherrystudio-preview';
   mockOrigin = 'https://config.test';
   mockActive = { identity: null };
@@ -356,3 +371,114 @@ test.each(['issuer', 'portal_url', 'oidc_client_id'])(
     ).toBeUndefined();
   },
 );
+
+test.each(['CN', 'GLOBAL'] as const)(
+  'guest browsing discovers the %s catalog without creating a login registration',
+  async (region) => {
+    const cloudApiOrigin = `https://cloud.${region.toLowerCase()}.test`;
+    mockRequest.mockResolvedValue({
+      status: 200,
+      data: {
+        schema_version: 1,
+        requires_region_selection: false,
+        region,
+        endpoints: { cloud_api_origin: cloudApiOrigin },
+      },
+    });
+    const signal = new AbortController().signal;
+    await expect(resolvePublicCatalogOrigin('https://config.test', 'ios', signal)).resolves.toBe(
+      cloudApiOrigin,
+    );
+    expect(mockRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { client: 'mobile', platform: 'ios' },
+        signal,
+        credentials: 'omit',
+      }),
+    );
+    expect(mockCreatePortal).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { region: 'UNKNOWN', endpoints: { cloud_api_origin: 'https://cloud.test' } },
+  { region: 'CN', endpoints: {} },
+])(
+  'guest browsing rejects invalid catalog discovery responses (%o)',
+  async ({ region, endpoints }) => {
+    mockRequest.mockResolvedValue({
+      status: 200,
+      data: {
+        schema_version: 1,
+        requires_region_selection: false,
+        region,
+        endpoints,
+      },
+    });
+    const signal = new AbortController().signal;
+    await expect(
+      resolvePublicCatalogOrigin('https://config.test', 'ios', signal),
+    ).rejects.toThrow();
+  },
+);
+
+test('caches a missing registration and restores a newly bound portal without a synchronous SecureStore read', async () => {
+  const first = launch();
+  expect(first.portal).toBeNull();
+  await expect(first.pendingPortal).resolves.toBeNull();
+  expect(mockReadSecureItem).toHaveBeenCalledTimes(1);
+
+  mockReadSecureItem.mockClear();
+  const runtime = launch();
+  expect(runtime.pendingPortal).toBeUndefined();
+  expect(mockReadSecureItem).not.toHaveBeenCalled();
+  await runtime.preparePortal();
+  expect(mockSetSecureItem).toHaveBeenCalledTimes(1);
+
+  expect(launch().portal).not.toBeNull();
+  expect(mockReadSecureItem).not.toHaveBeenCalled();
+  expect(mockReadSecureItemSync).not.toHaveBeenCalled();
+  expect(mockCreatePortal).toHaveBeenLastCalledWith(
+    expect.objectContaining({ issuer: 'https://auth.cn.test' }),
+  );
+});
+
+test('migrates a SecureStore-only registration once', async () => {
+  await launch().preparePortal();
+  mockMmkv.clear();
+  mockReadSecureItem.mockClear();
+
+  const migrating = launch();
+  expect(migrating.portal).toBeNull();
+  await expect(migrating.pendingPortal).resolves.toMatchObject({ issuer: 'https://auth.cn.test' });
+  expect(launch().portal).not.toBeNull();
+  expect(mockReadSecureItem).toHaveBeenCalledTimes(1);
+  expect(mockReadSecureItemSync).not.toHaveBeenCalled();
+});
+
+test('recovers a corrupted registration cache from SecureStore', async () => {
+  await launch().preparePortal();
+  const bindingKey = [...mockStore.keys()][0]!;
+  mockMmkv.set(`registration-config:${bindingKey}`, '{invalid json');
+  mockReadSecureItem.mockClear();
+
+  await expect(launch().pendingPortal).resolves.toMatchObject({ issuer: 'https://auth.cn.test' });
+  expect(launch().portal).not.toBeNull();
+  expect(mockReadSecureItem).toHaveBeenCalledTimes(1);
+  expect(mockReadSecureItemSync).not.toHaveBeenCalled();
+});
+
+test('pendingCommunitySignIn marks, clears, and consumes once via MMKV', () => {
+  const options = launch();
+  const pending = options.pendingCommunitySignIn;
+  expect(pending).toBeDefined();
+  expect(pending!.consume()).toBe(false);
+
+  pending!.mark();
+  expect(pending!.consume()).toBe(true);
+  expect(pending!.consume()).toBe(false);
+
+  pending!.mark();
+  pending!.clear?.();
+  expect(pending!.consume()).toBe(false);
+});

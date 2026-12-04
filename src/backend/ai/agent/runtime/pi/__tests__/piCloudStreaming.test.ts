@@ -4,14 +4,23 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import type { Model as PiModel } from '@earendil-works/pi-ai';
 import { streamSimple as streamSimpleAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages';
 import { streamSimple as streamSimpleCompletions } from '@earendil-works/pi-ai/api/openai-completions';
+import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { cloudSnapshot } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { CloudRuntime } from '@/backend/services/cloud/CloudRuntime';
+import { projectDiagnosticTrace } from '@/backend/services/diagnostics/diagnosticMetadata';
+import { CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
 
+import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
+import { toAgentErrorView } from '../../../host/runtimeProjection';
 import { bindPiStream, resolvePiApiAdapter, type SupportedPiApi } from '../piApiAdapters';
+import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
+import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn } from '../piModelTypes';
+import { withPiStreamIdleTimeout } from '../piStreamIdleTimeout';
 
 const service = { apiOrigin: 'https://cloud.example' };
 const mockGet = jest.fn();
@@ -40,6 +49,9 @@ jest.mock('@/backend/services/cloud/CloudSession', () => ({
     async headers() {
       return {};
     }
+    recoverRequest() {
+      return false;
+    }
     async revoke() {}
   },
 }));
@@ -50,7 +62,7 @@ function reply(account: string, path: string) {
   const state = cloudSnapshot(account);
   if (path === '/api/v1/account') return state.account;
   if (path === '/api/v1/account/plans') return state.plans;
-  if (path === '/v1/models') return { data: state.models };
+  if (path === '/v1/models?limit=1000&catalog=full') return { data: state.models };
   throw new Error(`Unexpected Cloud endpoint: ${path}`);
 }
 
@@ -68,7 +80,8 @@ async function setup() {
   const db = {
     withWriteTx: (write: (tx: unknown) => Promise<unknown>) => write({}),
   } as unknown as DbService;
-  const runtime = new CloudRuntime(db);
+  const preference = { readCached: () => null } as unknown as PreferenceService;
+  const runtime = new CloudRuntime(db, preference);
   runtime.configure(
     {
       getIdentity: () => ({ key: 'a', profileId: 'account-a', ...service }),
@@ -165,7 +178,7 @@ test.each([
   'streams $endpoint through the existing Pi binding before EOF',
   async ({ endpoint, streamSimple, first, last }) => {
     mockGet.mockImplementation(async (account: string, path: string) =>
-      path === '/v1/models'
+      path === '/v1/models?limit=1000&catalog=full'
         ? {
             data: cloudSnapshot(account).models.map((model) => ({
               ...model,
@@ -187,6 +200,7 @@ test.each([
         .spyOn(adapter, 'loadStreamSimple')
         .mockResolvedValue(streamSimple as unknown as PiStreamFn);
       const streamFn = await bindPiStream(adapter, {
+        shouldStream: true,
         apiKey: '',
         fetch: async (input, init) => {
           const response = await send(input, init);
@@ -250,3 +264,198 @@ test.each([
     }
   },
 );
+
+test.each([
+  { activationRequired: false, status: 400, code: 'unsupported_parameter' },
+  { activationRequired: false, status: 403, code: 'AMD_ACCESS_DENIED' },
+  { activationRequired: false, status: 429, code: 'RATE_LIMITED' },
+  { activationRequired: true, status: undefined, code: 'cloud_activation_required' },
+])(
+  'preserves a terminal AMD $code through the OpenAI stream',
+  async ({ activationRequired, status, code }) => {
+    const amd: CloudModel = {
+      ...cloudSnapshot().models[0],
+      activation_endpoint: '/api/v1/amd/desktop/entry',
+      id: 'amd/free-model',
+      provider: 'amd',
+      requires_plan: false,
+      is_free: true,
+      endpoint_type: 'openai-chat-completions',
+      activation_required: activationRequired,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full' ? { data: [amd] } : reply(account, path),
+    );
+    const gatewayId = 'fedcba98765432100123456789abcdef';
+    const forwarded = status === 400;
+    if (status !== undefined)
+      mockInference.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code,
+              ...(forwarded && {
+                type: 'invalid_request_error',
+                param: 'max_tokens',
+                message: 'private provider text',
+              }),
+            },
+          }),
+          {
+            status,
+            headers: { 'content-type': 'application/json', 'X-Request-ID': gatewayId },
+          },
+        ),
+      );
+    const runtime = await setup();
+    try {
+      await runtime.refresh();
+      const adapter = resolvePiApiAdapter(amd.endpoint_type);
+      jest
+        .spyOn(adapter, 'loadStreamSimple')
+        .mockResolvedValue(streamSimpleCompletions as unknown as PiStreamFn);
+      const stream = withPiStreamIdleTimeout(
+        await bindPiStream(adapter, {
+          shouldStream: true,
+          apiKey: '',
+          isCloudGateway: true,
+          fetch: runtime.createModelFetch(amd.id, 'agent'),
+          headers: {},
+          maxRetries: 0,
+          maxTokens: 64,
+        }),
+      );
+      const model: PiModel<SupportedPiApi> = {
+        api: adapter.api,
+        provider: CLOUD_PROVIDER_ID,
+        id: amd.id,
+        name: amd.display_name,
+        baseUrl: adapter.formatBaseUrl(service.apiOrigin),
+        contextWindow: amd.context_window,
+        maxTokens: 64,
+        input: ['text'],
+        reasoning: false,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      const { traces, records } = createTraceRecorder();
+      const trace = traces.startTrace('pi.generate_content');
+      const source = await stream(
+        model,
+        normalizeContext({ messages: [{ role: 'user', content: '你好', timestamp: Date.now() }] }),
+        { trace },
+      );
+      const result = await source.result();
+      if (activationRequired) expect(mockInference).not.toHaveBeenCalled();
+      expect(result.stopReason).toBe('error');
+      expect(result.diagnostics?.at(-1)).toMatchObject({
+        error: { code },
+        details: {
+          ...(status === undefined ? {} : { status }),
+          ...(!forwarded && { retryable: false }),
+        },
+      });
+      trace?.end('error', piModelTerminalErrorAttributes(result));
+      const attributes = projectDiagnosticTrace(records.at(-1))?.attributes;
+      expect(attributes?.['cherry.gateway.request_id']).toBe(
+        status === undefined ? undefined : gatewayId,
+      );
+      if (forwarded) {
+        expect(attributes).toMatchObject({
+          'error.category': 'invalid_input',
+          'error.provider.code': code,
+          'error.provider.type': 'invalid_request_error',
+          'error.provider.param': 'max_tokens',
+        });
+        expect(JSON.stringify(attributes)).not.toContain('private provider text');
+      }
+      expect(isRetryableAssistantError(result)).toBe(false);
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
+test('preserves upstream quota codes from a Cloud 429 response in trace and failure projection', async () => {
+  const gatewayId = 'fedcba98765432100123456789abcdef';
+  const modelSnapshot = cloudSnapshot().models[0]!;
+  mockInference.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 'insufficient_quota',
+          type: 'rate_limit_error',
+          message: 'private quota text',
+        },
+      }),
+      {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'X-Request-ID': gatewayId },
+      },
+    ),
+  );
+  const runtime = await setup();
+  try {
+    await runtime.refresh();
+    const adapter = resolvePiApiAdapter(modelSnapshot.endpoint_type);
+    jest
+      .spyOn(adapter, 'loadStreamSimple')
+      .mockResolvedValue(streamSimpleAnthropic as unknown as PiStreamFn);
+    const stream = withPiStreamIdleTimeout(
+      await bindPiStream(adapter, {
+        shouldStream: true,
+        apiKey: '',
+        isCloudGateway: true,
+        fetch: runtime.createModelFetch(modelSnapshot.id, 'agent'),
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 64,
+      }),
+    );
+    const model: PiModel<SupportedPiApi> = {
+      api: adapter.api,
+      provider: CLOUD_PROVIDER_ID,
+      id: modelSnapshot.id,
+      name: modelSnapshot.display_name,
+      baseUrl: adapter.formatBaseUrl(service.apiOrigin),
+      contextWindow: modelSnapshot.context_window,
+      maxTokens: 64,
+      input: ['text'],
+      reasoning: false,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const { traces, records } = createTraceRecorder();
+    const trace = traces.startTrace('pi.generate_content');
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: '你好', timestamp: Date.now() }] }),
+      { trace },
+    );
+    const result = await source.result();
+    expect(result.stopReason).toBe('error');
+    expect(isRetryableAssistantError(result)).toBe(false);
+    trace?.end('error', piModelTerminalErrorAttributes(result));
+    const attributes = projectDiagnosticTrace(records.at(-1))?.attributes;
+    expect(attributes).toMatchObject({
+      'cherry.gateway.request_id': gatewayId,
+      'error.provider.code': 'insufficient_quota',
+      'error.provider.type': 'rate_limit_error',
+      'error.category': 'quota',
+      'error.retryable': false,
+    });
+    expect(JSON.stringify(attributes)).not.toContain('private');
+    const view = toAgentErrorView(readPiTerminalError(result)!);
+    expect(view.failure).toMatchObject({
+      reasonCode: 'quota',
+      source: { layer: 'provider', code: 'RATE_LIMITED' },
+      context: {
+        statusCode: 429,
+        responseBody: JSON.stringify({
+          error: { code: 'insufficient_quota', type: 'rate_limit_error' },
+        }),
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain('private');
+  } finally {
+    await runtime._doStop();
+  }
+});

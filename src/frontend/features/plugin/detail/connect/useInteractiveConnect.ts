@@ -3,11 +3,12 @@ import * as Clipboard from 'expo-clipboard';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Keyboard, Linking, Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   getPluginErrorDiagnostic,
   PluginError,
@@ -44,7 +45,8 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   const acting = useRef(false);
   const [isChecking, setIsChecking] = useState(false);
   const [connection, setConnection] = useState<PluginConnection | null>(null);
-  const [isForeground, setIsForeground] = useState(false);
+  const foreground = useRef(false);
+  const confirmed = useRef(false);
   const [existingApplication, setExistingApplication] = useState<{
     fields: Record<string, string>;
     invalid: Set<string>;
@@ -55,19 +57,50 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   const name = t(`plugins.catalog.${entry.id}.name`);
   const applicationFields = method.applicationFields;
 
+  const finalize = useCommittedCallback(async () => {
+    if (Platform.OS === 'ios' && method.interaction === 'polling' && browserAttempt.current) {
+      try {
+        await WebBrowser.dismissBrowser();
+      } catch {
+        // Browser dismissal must not block completion of the saved connection.
+      }
+    }
+    // The grant is already saved; a cache refresh failure belongs to the destination page.
+    await refresh().catch(() => {});
+  });
+  const returnToDetail = useCommittedCallback(() => {
+    toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
+    router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
+  });
+  const finishWhenForeground = useCallback(() => {
+    if (!confirmed.current || !foreground.current || navigated.current) return;
+    // Cache refresh and browser dismissal finish once, even if the route loses focus.
+    finalization.current ??= finalize();
+    void finalization.current.then(() => {
+      if (!foreground.current || navigated.current) return;
+      navigated.current = true;
+      returnToDetail();
+    });
+  }, [finalize, returnToDetail]);
+
   useFocusEffect(
     useCallback(() => {
       let detach: (() => void) | null = null;
       const attach = () => {
-        setIsForeground(true);
+        foreground.current = true;
         detach ??= plugins.authorization.observe(entry.id, method.id, (next) => {
           setObservation(next);
-          if (next.connection) setConnection(next.connection);
+          if (next.connection) {
+            setConnection(next.connection);
+            confirmed.current = true;
+            finishWhenForeground();
+          }
           if (!next.busy) setIsChecking(false);
         });
+        finishWhenForeground();
       };
       const release = () => {
-        setIsForeground(false);
+        foreground.current = false;
         detach?.();
         detach = null;
       };
@@ -79,38 +112,8 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
         listener.remove();
         release();
       };
-    }, [plugins, entry.id, method.id]),
+    }, [plugins, entry.id, method.id, finishWhenForeground]),
   );
-
-  const finalize = useEffectEvent(async () => {
-    if (Platform.OS === 'ios' && method.interaction === 'polling' && browserAttempt.current) {
-      try {
-        await WebBrowser.dismissBrowser();
-      } catch {
-        // Browser dismissal must not block completion of the saved connection.
-      }
-    }
-    // The grant is already saved; a cache refresh failure belongs to the destination page.
-    await refresh().catch(() => {});
-  });
-  const returnToDetail = useEffectEvent(() => {
-    toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
-    router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
-  });
-  useEffect(() => {
-    if (!connection || !isForeground || navigated.current) return;
-    let active = true;
-    // A saved connection stays visible even if a background transition detaches the observer.
-    finalization.current ??= finalize();
-    void finalization.current.then(() => {
-      if (!active || navigated.current) return;
-      navigated.current = true;
-      returnToDetail();
-    });
-    return () => {
-      active = false;
-    };
-  }, [connection, isForeground]);
 
   async function openConfirmation(state: PluginAuthorizationState) {
     if (state.status !== 'waiting' && state.status !== 'callback') return;

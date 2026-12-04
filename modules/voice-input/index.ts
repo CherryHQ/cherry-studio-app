@@ -15,7 +15,28 @@ export type SystemTranscriptionResult = {
     | 'failed';
 };
 
+export type PlaybackCommandAction =
+  | 'pause'
+  | 'resume'
+  | 'stop'
+  | 'interrupt'
+  | 'resume-interruption';
+
+export type PlaybackState = 'preparing' | 'playing' | 'paused';
+
+export type PlaybackRequest = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  channelName: string;
+  playLabel: string;
+  pauseLabel: string;
+  stopLabel: string;
+  deepLinkUrl?: string;
+};
+
 type VoiceInputEvents = {
+  playbackCommand: (event: { id: string; action: PlaybackCommandAction }) => void;
   finished: (event: VoiceRecordingResult) => void;
   level: (event: { id: string; value: number }) => void;
 };
@@ -25,6 +46,10 @@ type VoiceInputModule = {
     eventName: EventName,
     listener: VoiceInputEvents[EventName],
   ): { remove(): void };
+  beginPlayback?(request: PlaybackRequest): Promise<void>;
+  requestPlaybackFocus?(id: string): Promise<boolean>;
+  updatePlaybackState?(id: string, state: PlaybackState): Promise<void>;
+  endPlayback?(id: string): Promise<void>;
   /** Persistent model storage excluded from OS backup. */
   modelDirectory(): Promise<string>;
   /** Decodes at most 30 seconds to a temporary mono PCM16 WAV without microphone access. */

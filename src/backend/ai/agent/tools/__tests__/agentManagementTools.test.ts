@@ -27,7 +27,7 @@ const agent: Agent = {
 
 function setup() {
   const data: jest.Mocked<AgentManagementData> = {
-    delete: jest.fn(async () => ({ deleted: true })),
+    delete: jest.fn(async (_id: string) => ({ deleted: true })),
     create: jest.fn<
       ReturnType<AgentManagementData['create']>,
       Parameters<AgentManagementData['create']>
@@ -357,12 +357,6 @@ describe('Agent management tools', () => {
       content: 'Old user context',
       expectedVersion: 'missing',
     });
-    await memory.write({
-      agentId: agent.id,
-      key: 'fact',
-      content: 'A durable decision',
-      expectedVersion: 'missing',
-    });
     const result = await invoke('agent_update', {
       agent_id: 'current',
       expected_updated_at: agent.updatedAt,
@@ -374,7 +368,8 @@ describe('Agent management tools', () => {
     expect(result).not.toHaveProperty('failure');
     expect(result.instructions?.text).not.toContain('Old persona');
     expect(result.instructions?.text).not.toContain('Old user context');
-    expect((await memory.read(agent.id, 'fact')).content).toBe('A durable decision');
+    expect((await memory.read(agent.id, 'soul')).content).toBe('');
+    expect((await memory.read(agent.id, 'user')).content).toBe('');
   });
 
   test('rejects empty edits, unknown fields and cancelled writes before mutating', async () => {

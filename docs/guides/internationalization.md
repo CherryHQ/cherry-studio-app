@@ -35,7 +35,8 @@ and Turkish.
 [`src/frontend/i18n/locales`](../../src/frontend/i18n/locales) owns application UI translations.
 English (`en-us.json`) is the canonical source; Chinese provides semantic context. Catalogs are
 flat, sorted JSON objects. The whole dotted key is literal: i18next uses `keySeparator: false`.
-The resource registry uses static imports so all languages work offline in Metro.
+The resource registry uses lazy static `require` loaders so all languages work offline in Metro
+while loading only the active locale at startup (falling back to the default locale on demand).
 
 The initial additional locales combine matching existing desktop translations with Google
 Translate drafts and targeted terminology/plural corrections. Traditional Chinese also uses
@@ -73,7 +74,13 @@ and must not be changed merely because the UI language changed.
 Painting template names and prompts have a separate catalog under
 [`assets/paintings/templates`](../../assets/paintings/templates/README.md). Its current explicit
 policy is Simplified Chinese for `zh-CN` and English for other languages; user-edited prompts are
-never retranslated. Native permission descriptions are separate from the UI catalog:
+never retranslated. Agent templates use a separate
+[remote catalog with local snapshots](../../src/backend/services/agentTemplates/README.md): Chinese UI locales use the
+upstream Chinese content and all other locales use the upstream English content. The newer
+marketplace templates retain their upstream shared English instructions. Source routing follows
+the network country independently of the UI language. Marketplace controls are translated
+in every UI locale; names and instructions copied into an Agent remain user-owned.
+Native permission descriptions are separate from the UI catalog:
 `app.json` supplies the English defaults, and
 [`assets/permissions/locales`](../../assets/permissions/locales) supplies calendar, reminders and
 foreground-location descriptions in every supported language through Expo's `locales` setting.
@@ -124,9 +131,10 @@ registry, all required translations, and any native/template coverage claims tog
 ## Validation Ownership
 
 The focused regressions are `src/shared/utils/__tests__/languages.test.ts`,
-`scripts/__tests__/i18nCatalog.test.ts`, and the settings/i18n behavior suites. Tooling tests under
-`scripts/__tests__` are excluded from the remote application suite by `PRCI`; run them explicitly
-when authorized. Follow [Testing And CI](./testing-and-ci.md).
+`scripts/__tests__/i18nCatalog.test.ts`, and the settings/i18n behavior suites. Run those locally
+(or via `pnpm test:changed` when editing `scripts/i18n*`); remote PR CI runs `i18n:check` on static
+changes and covers test suites in nightly and release full runs. Follow
+[Testing And CI](./testing-and-ci.md).
 
 Device acceptance should cover manual/system mode, a system-language change, a failed preference
 write, rapid changes, Traditional Chinese script matching, plural counts, long translated labels,

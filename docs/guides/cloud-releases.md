@@ -1,95 +1,141 @@
-# Cloud Releases
+# Native Releases
 
-Push a version tag such as `v0.1.0` or `v0.1.0-beta.1` to trigger
-[Release](../../.github/workflows/release.yml). It validates the version and runs
-[PR CI](../../.github/workflows/pr-ci.yml) on the tagged commit, then starts the
-[Android release](../../.github/workflows/android-release.yml) and
-[iOS TestFlight](../../.github/workflows/ios-release.yml) workflows in parallel. Stable tags such as
-`v0.1.0` also start the [Google Play AAB](../../.github/workflows/google-play-release.yml) workflow
-and call the Android release workflow with `domestic: true` for the domestic APK. Prerelease tags
-do not build these store artifacts. Branch pushes do not publish.
-The tag's base version must match `expo.version` in `app.json`; update and commit the version before
-tagging. Public APK and iOS builds use the existing EAS `production` profile.
-Google Play builds use `production-google-play`, which inherits the production identity, environment, signing credentials,
-and automatic native build-number increments, but generates an AAB instead of an APK. The public APK and Google Play
-profiles retain the current ARM64-only device support. The domestic profile inherits production
-signing and APK output, disables self-installation, and uses `production-domestic-stores`.
+## 1. Prepare on the maintainer workstation
 
-## Release Channels
+1. Choose the intended `main` commit and review the net diff since the previous release, folding
+   same-cycle refinements and follow-up fixes for newly added features into single release entries.
+   Open the version PR that updates `expo.version` in `app.json`, and prepare
+   `release-notes-en.md` and `release-notes-zh-CN.md` in the local version directory following
+   [Release Notes And Channel Coverage](#release-notes-and-channel-coverage). Present the
+   release-notes preview for maintainer review alongside the version PR; do not commit release
+   notes to the repository.
+2. Wait for the maintainer to approve the release scope and release-notes preview before merging
+   the version PR and pushing the matching `v<version>` tag on that commit. If additional changes
+   land before merge, refresh the net diff and preview first. Once pushed, the
+   [Release workflow](../../.github/workflows/release.yml) validates the tag against `app.json` and
+   runs [CI](../../.github/workflows/pr-ci.yml) on GitHub-hosted runners.
+3. As soon as the tag starts the workflow, the release agent on the maintainer workstation finishes
+   the remaining release materials in the local version directory while CI and native builds run.
+   - Derive App Store and Google Play notes for every existing store locale from the approved
+     `release-notes-en.md` and `release-notes-zh-CN.md` (reconciling against the tagged commit if
+     anything changed).
+   - Draft the Feishu version page from the approved Chinese notes and add feature screenshots
+     directly to the Feishu version page (do not generate a separate operations update HTML).
+     Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
+     same window.
+4. While the builds run, verify the release commit is present in the GitCode mirror and that any
+   existing GitCode release tag resolves to the tagged GitHub commit. If the mirror is behind, use
+   the existing pull mirror with branch overwrites disabled and verify the refs after syncing.
+5. For iOS, check the tagged build's encryption dependencies against the actual App Store countries
+   and the existing app encryption declaration, if any. Raise any change that needs the app owner's
+   decision during the build window. See [Apple's export compliance guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation).
 
-A stable release prepares nine distribution destinations from four builds:
+## 2. Build and stage deliverables on Mac Studio
 
-| Channel | Artifact | Build | Publication |
-| --- | --- | --- | --- |
-| GitHub | APK | Built in the cloud on every version tag | Published automatically with `SHA256SUMS` ([Android GitHub Downloads](#android-github-downloads)) |
-| GitCode | The same APK | None; reuses the GitHub APK | Mirror sync and browser upload by a maintainer ([GitCode Maintainer Upload](#gitcode-maintainer-upload)) |
-| Google Play | AAB | Built in the cloud on stable tags only | Manual upload and review in Play Console ([Google Play](#google-play)) |
-| HONOR / Xiaomi / OPPO / vivo | One shared domestic APK | Built in the cloud on stable tags only | Separate manual uploads, reviews, and live-version records in each console |
-| TestFlight | IPA | Built in the cloud on every version tag | Uploaded automatically; internal distribution and external beta review in App Store Connect ([iOS](#ios)) |
-| App Store | The same IPA | None; reuses the TestFlight build | Manual submission and release in App Store Connect |
+The tag dispatches `build-native` to the shared `[self-hosted, macOS, ARM64, release]` runner.
+Android builds the public APK followed by the stable-only Play AAB, while iOS builds in parallel.
+`build-native` disables EAS's duplicate eager JS pre-bundling (`EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1`),
+moves embedded OTA bundle uploads out of the build critical path (`EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`),
+and preserves each Android build's raw Gradle HTML profile (`gradle-profile.html`) and stage timings (`timings.json`).
 
-GitHub and GitCode must publish the identical APK and checksum. TestFlight and the App Store share
-one build, but their reviews and releases are independent.
+After `build-native`, store dispatch runs first with `--no-wait` so the single Mac runner hands off
+to Expo in seconds, then releases immediately for GitHub/GitCode staging while GitHub-hosted
+`ubuntu-latest` jobs (`await-google-play`, `await-ios`) poll Expo until store transfer completes.
+Each delivery job consumes its own verified archive for the tagged commit and **stages**
+deliverables without making public announcements yet.
 
-## Release Preparation
+| Channel | Workflow job(s) | Staged result |
+| --- | --- | --- |
+| Google Play | `submit-google-play` (Mac, `--no-wait`) → `await-google-play` (`ubuntu-latest`) | Dispatches the verified `production-google-play` AAB to Expo, records its `submissionId`, and confirms transfer to a production-track draft. |
+| TestFlight / App Store | `submit-ios` (Mac, `--no-wait`) → `await-ios` (`ubuntu-latest`) | Verifies the `production` IPA and its debug symbols, dispatches to Expo, records its `submissionId`, and confirms upload to App Store Connect. |
+| GitHub | `stage-github` (Mac) | Stages the signed ARM64 APK and `SHA256SUMS` to a GitHub Draft Release (verifies existing assets via server SHA-256 digest when available). |
+| GitCode | `stage-gitcode` (Mac) | Stages the identical APK and checksum to a GitCode `pre` release (never promotes to `latest`, so update checks do not announce it yet). |
+| Embedded OTA bsdiff | `upload-embedded-updates` (Mac, non-blocking) | Registers embedded JS bundles from archived binaries after store dispatch and APK staging finish. |
+| HONOR / Xiaomi / OPPO / vivo | Disabled | Record these channels as out of scope. |
 
-Releases are built by the workflows above. Before pushing the tag, have these ready:
+Each successful target can proceed independently. Use the run summary to identify the exact
+archive directory, build number, and checksum for each target, and record the run link in the
+workstation's `release-status.md`.
 
-- GitHub English and GitCode Simplified Chinese release notes, following
-  [Release Notes And Channel Coverage](#release-notes-and-channel-coverage).
-- Store descriptions and release notes in every configured store locale.
-- The required store screenshots, captured from the application rather than mockups or
-  development builds.
-- If a store rejected the previous submission, a reply to every issue and its fix in this build.
-- A maintainer with GitCode write access to sync and upload the release.
+## 3. Publish and complete store submission from the maintainer workstation
 
-Submit each store once its materials are complete; another store's pending review does not block it.
+1. **Publish GitHub and GitCode** with the prepared bilingual notes once Mac Studio finishes
+   staging:
 
-## Release Procedure
+   ```bash
+   pnpm release:publish \
+     --tag v<version> \
+     --en-notes /path/to/release-notes-en.md \
+     --zh-notes /path/to/release-notes-zh-CN.md
+   ```
 
-1. Summarize the changes on the intended `main` commit since the previous release. Update
-   `expo.version` in `app.json`, merge the version PR, then push the matching version tag to start
-   **Actions → Release**. The tag workflow owns CI and native builds.
-2. Use the exact builds from that run for distribution: the public APK for GitHub and
-   [GitCode](#gitcode-maintainer-upload), the [AAB for Google Play](#google-play), and the already
-   uploaded [iOS build for TestFlight and App Store](#ios). Stable tags also produce one
-   [domestic APK for four separate store submissions](#manual-domestic-store-upload).
-3. Complete each channel's publication or review submission in its own console. TestFlight
-   internal distribution, external beta review, and App Store review are separate steps. Record
-   pending reviews without blocking other channels or treating an upload as an available release.
-4. Archive the exact packages, checksums, release notes, build identities, and
-   [release status](#release-status) under one version directory outside the repository. Keep the
-   domestic APK in its own subdirectory. Use [Failure Recovery](#failure-recovery) for interrupted
-   jobs or uploads; a publication retry reuses its successful build.
+   This validates both Markdown files locally and dispatches
+   [Publish Release](../../.github/workflows/publish-release.yml) on GitHub-hosted `ubuntu-latest`
+   runners using repository secrets (the workstation needs `gh` auth, not `GITCODE_TOKEN`). The
+   workflow verifies that both staged releases already contain `cherry-studio-<version>-android.apk`
+   and valid `SHA256SUMS`, writes the English notes and publishes the GitHub draft, and writes the
+   Chinese notes and promotes stable GitCode releases to `latest`. Pass `--target github` or
+   `--target gitcode` (or run **Actions → Publish Release** in the browser) to publish one site or
+   revise published notes later without rebuilding.
+2. **Complete Apple distribution:** Once Apple finishes processing the uploaded build, match the
+   version and build number in App Store Connect. Confirm availability in the intended internal
+   TestFlight group. For external testing, assign the group and complete beta review submission when
+   required. For a public App Store release, select that same build, apply the prepared localized
+   notes and required declarations, verify the saved notes for each locale and confirm the release
+   settings before submitting for App Review.
+3. **Complete Google Play distribution:** Open the production draft with the AAB's version code.
+   Apply the prepared localized notes and required declarations, confirm the target countries and
+   rollout settings, and verify the saved notes for each locale before sending the changes for
+   review. Check **Publishing overview** for the resulting state.
+4. **Publish the Feishu version page** for a stable release once the download links are verified.
+   Put it under the existing release index, update the latest-version entry, and record the page
+   link in `release-status.md`. List each store's verified status so the page can go live while
+   store review is pending.
+5. **Close the release operation** when both download sites are public with the intended notes and
+   identical files, the Feishu page and index are verified for the stable release, the intended
+   internal testers can access the build, and each in-scope external beta or store release is
+   available or has a platform review receipt. Record the observed states, time, build numbers,
+   evidence links, and any pending platform decisions in
+   [Release Status](#release-status). A draft, a GitCode `pre` stage, an upload still processing, a
+   rejection requiring action, or a missing receipt leaves that channel open. After approval,
+   perform any required manual release or rollout and record availability separately when the
+   platform confirms it for the intended audience.
 
 ## Required Configuration
 
 | Location | Setting | Purpose |
 | --- | --- | --- |
-| GitHub Actions secret | `EXPO_TOKEN` | Access to this EAS project's builds and submissions |
-| GitHub Actions | Built-in `GITHUB_TOKEN` | `contents: write` for generating release notes and publishing the GitHub release |
+| GitHub Actions secret | `EXPO_TOKEN` | Access to this EAS project's credentials, auto-incremented native versions, Google Play draft submissions, and iOS submissions |
+| GitHub Actions secret | `GITCODE_TOKEN` | `stage-gitcode` attachment staging and `publish-gitcode` release publication |
+| GitHub `local-release` environment | Production build secrets (7 variables) | Injected at runtime into `build-native` without persisting plaintext secrets on the Mac runner |
+| GitHub Actions | Built-in `GITHUB_TOKEN` | `contents: write` for staging draft assets (`stage-github`) and publishing the GitHub release (`publish-github`) |
 | EAS credentials | Android production keystore | Sign GitHub APKs, and sign AABs as the Google Play upload key |
+| EAS credentials | Google Service Account Key for Play Store Submissions | Upload Google Play production drafts for `com.cherryai.cherrystudio_app` without persisting JSON keys on the runner |
 | EAS credentials | iOS production signing and App Store Connect API key | Sign and upload iOS builds without prompts |
-| EAS production environment | Build and app environment variables | Includes the production Sentry upload token and configured app services |
 
-GitCode publication belongs to a maintainer with write access to the GitCode repository. The
-maintainer uses their own agent with Computer Use to sync the repository mirror, then upload and
-publish through their authenticated browser session. The repository
-provides no GitCode publishing workflow or upload script; no GitCode automation token is required.
-See [GitCode Maintainer Upload](#gitcode-maintainer-upload).
+`stage-gitcode` and `publish-gitcode` call the GitCode v5 REST API directly from
+`scripts/publishGitcodeRelease.ts` using `GITCODE_TOKEN` (and optional repository variables
+`GITCODE_API_URL`, `GITCODE_OWNER`, `GITCODE_REPO`). If the GitCode repository mirror has not yet
+synced the tagged commit when `stage-gitcode` runs, sync the mirror and re-run the failed
+`stage-gitcode` job.
+
+`submit.production-google-play.android` in `eas.json` targets `com.cherryai.cherrystudio_app` on
+the `production` track with `releaseStatus: "draft"`. Its Google Service Account JSON key is stored
+in EAS Credentials via `eas credentials --platform android` so no service account JSON is stored on
+the Mac runner or in repository files.
 
 `submit.production.ios.ascAppId` in `eas.json` must identify the App Store Connect app for the
 production bundle identifier in `app.json`. Set up its submission API key with
 `eas credentials --platform ios` before the first unattended submission. See [local build configuration](./local-builds.md)
 for app identities and production environment requirements.
 
-All three build workflows and `scripts/publishUpdate.ts` (used by the OTA Update workflow) pin EAS CLI to
-`24.4.2`; update them together when upgrading it.
+`package.json` (`devDependencies["eas-cli"]`), `eas.json` (`cli.version`), and `scripts/publishUpdate.ts`
+(used by the OTA Update workflow) pin EAS CLI to `27.11.0`; update them together when upgrading it.
 
 Native releases now embed the EAS Update client. Channels are platform-specific:
 `production-apk` for public APKs, `production-google-play` for Play,
 `production-domestic-stores` for domestic stores, and `production-ios` for iOS.
-These workflows build native packages only. JavaScript-only fixes between tags are published by the
+This tag workflow delivers native packages. JavaScript-only fixes between tags are published by the
 manual [OTA Update](../../.github/workflows/ota-update.yml) workflow; see
 [Application Updates](./app-updates.md#publishing).
 
@@ -106,75 +152,33 @@ suffix. Dates are not part of the filename. The application version in `app.json
 | Google Play upload archive | `cherry-studio-0.1.0-android.aab` |
 | Locally archived iOS package | `cherry-studio-0.1.0-ios.ipa` |
 
-The workflows name the downloaded APK and AAB archives; EAS may use its own internal artifact
-names. iOS submission uses the EAS build ID and does not download or rename the IPA. For local
-builds, pass the desired filename with `--output` as described in [Local EAS Builds](./local-builds.md).
-When retaining multiple builds of one version, keep them in separate `build-<native-build-number>/`
-directories. Public APK, domestic APK, and Google Play AAB are separate builds and can have
-different automatically assigned native build numbers even when they share a release tag.
+Mac Studio archives each signed file with `SHA256SUMS` and `build-manifest.json` under
+`${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/<target>/`. Use the exact
+`build-*` directory in the build summary. The manifest records the commit, channel, local build
+ID, native build number, filename and checksum. Different channels can have different native
+build numbers for one version. Keep those identities when retaining packages on the workstation.
 
-## Android GitHub Downloads
+## Public Android downloads
 
-1. Wait for the exact EAS build started by this run to finish successfully. The build starts only
-   after CI passes on the tagged commit.
-2. Download its signed ARM64 APK, check the archive, and generate `SHA256SUMS`.
-3. Save the APK, checksums, and generated release notes as the `android-release` Actions artifact
-   for 30 days. The filename is `cherry-studio-<release-version>-android.apk`.
-4. Publish the files and notes to GitHub Releases.
-
-GitHub prepares a draft, attaches the files, and publishes it automatically. The authorized
-GitCode maintainer uses their own agent through Computer Use to sync the matching tag and publish
-it with the same APK and `SHA256SUMS` from the GitHub release.
-Write GitHub release titles and notes in English, and GitCode release titles and notes in Simplified
-Chinese. Prepare separate language versions with equivalent features, fixes, upgrade guidance, and
-download information; do not copy one platform's notes verbatim to the other. Keep version tags,
-artifact filenames, checksums, and technical identifiers unchanged.
-
-GitHub's generated notes reuse pull request titles without translating them. Review their language
-and keep any manually curated replacement in English. Published GitHub release notes can be updated
-with `gh release edit <tag> --notes-file <english-notes.md>` without rebuilding or uploading the APK.
-The app shows these notes in its update dialog. Start both bodies with the `#` title and end them
-with the download section headed exactly `## 下载安装` (GitCode) or `## Download and Installation`
-(GitHub); the app removes the title and that final section, so put everything users should read in
-the app before it.
-
-The public APK uses `production`, which enables GitCode update checks, in-app downloads and
-user-confirmed Android installation. Publish the matching GitCode stable release with both the
-APK and `SHA256SUMS` before clients can announce it; GitHub publication alone is insufficient.
-The shared update UI also serves store channels: Play checks actual installation eligibility,
-and iOS queries published App Store metadata. These channels open their store and never download
-the public APK. App Store metadata checks do not discover TestFlight builds. Each store's review,
-rollout and publication remain independent from the public APK release.
-
-Tags with a prerelease suffix are marked as prereleases on GitHub. Plain version tags publish regular
-releases. The workflow does not replace an existing attachment with different contents.
-
-Both language versions describe Android installation and explain that store distribution is independent.
-The APK becomes public when this workflow succeeds; it does not wait for either store's review.
-Store links can be added to the release page after the listings are available.
-
-### GitCode Maintainer Upload
-
-1. Hand the authorized maintainer the release tag, source commit, GitHub release URL, exact APK,
-   `SHA256SUMS`, and Simplified Chinese title and notes.
-2. The maintainer directs their own agent to use Computer Use in their authenticated browser.
-   GitCode does not sync automatically: open the repository's mirror settings (pull from GitHub)
-   and run **立即同步**. After it finishes, confirm the release tag exists and points to the source
-   commit. If it is missing or points elsewhere, leave publication pending; do not publish against
-   a different commit.
-3. Create or edit the release for that tag in the browser, enter the Chinese title and notes, and
-   select the appropriate stable or prerelease status.
-4. Upload the same APK and `SHA256SUMS` from GitHub. Wait for both attachments to finish uploading
-   before publishing. On retry, inspect existing attachments first and retain matching files;
-   do not replace an existing attachment with a different build.
-5. Confirm the published page has the intended tag, notes, and both attachments, then record the
-   release URL in the [release status](#release-status).
+`stage-github` and `stage-gitcode` verify the archived APK and `SHA256SUMS` before staging a
+GitHub draft and a GitCode `pre` release. Retries retain matching attachments and existing release
+copy/status. Then [Publish Release](../../.github/workflows/publish-release.yml) verifies that the
+staged APK and `SHA256SUMS` are present before applying the prepared notes, publishing the GitHub
+draft, and promoting stable GitCode releases to `latest` (skipping `latest` promotion if a newer
+stable release is already `latest`). The public APK checks GitCode in China or when the network
+region is unknown, and GitHub in the global region. Each source must be published with both the
+APK and `SHA256SUMS` for its update path to work.
 
 ### Release Notes And Channel Coverage
 
-List the changes since the previous release, then curate the public notes in this outline. Use a
-module name and one concise sentence per item, and omit empty sections. GitCode uses `功能`, `修复`,
-`架构升级`, `升级提醒`, and ends with `## 下载安装`.
+Start each file with the version title. Use `## Download and Installation` (English) or
+`## 下载安装` (Simplified Chinese) as its final section heading. The in-app update dialog strips the
+title and download section, so put all user-facing changes before that heading. Describe the same
+user-facing changes and upgrade guidance in both languages. Review the net diff since the previous
+release—combining follow-up optimizations and fixes for features introduced in the same cycle into
+a single entry—then curate the public notes in this outline. Use a module name and one concise
+sentence per item, and omit empty sections. GitCode uses `功能`, `修复`, `架构升级`, `升级提醒`, and ends
+with `## 下载安装`.
 
 ```markdown
 # Cherry Studio <version>
@@ -200,96 +204,124 @@ module name and one concise sentence per item, and omit empty sections. GitCode 
 <APK, checksum, installation instructions, and independent store availability.>
 ```
 
-Store copy can be shorter, but keep core features and upgrade warnings consistent across GitHub,
-GitCode, and store locales. When the wording changes, update every affected channel, including
-notes that are already published.
+Translate App Store notes from the public release copy. For Google Play, shorten each translation
+to fit the store limit while retaining the main features and any required upgrade instructions.
+When the wording changes, update every affected channel, including
+notes that are already published (`pnpm release:publish --tag v<version> ...` can re-run to update
+GitHub and GitCode notes).
 
 ## Google Play
 
-The stable-tag workflow builds a signed AAB using `production-google-play` and saves it with
-`SHA256SUMS` as the `google-play-release` Actions artifact for 30 days. It does not upload to
-Google Play, create a release, or send changes for review. No Google service account or Google
-Play API credentials are required; EAS still needs the Android production signing credentials,
-`EXPO_TOKEN`, and the production build environment.
+The `build-native` job on stable tags builds a signed AAB using `production-google-play` after
+`android-public` finishes and archives it with `SHA256SUMS` on the Mac release runner under
+`${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/android-google-play/`. On stable
+tags when `android_google_play_ready` is `true`, `submit-google-play` checks `submit-receipt.json`
+(`check-submit`), verifies the archived `.aab` against `SHA256SUMS` and `android_google_play_sha256`,
+and calls `dispatch-submit` (`eas submit --platform android --profile production-google-play --path <aab-path> --non-interactive --no-wait`)
+to record the Expo `submissionId` in `submit-receipt.json`. The cloud `await-google-play` job then
+polls `eas submit:view <submissionId> --json` until transfer reaches `FINISHED`. Because `eas.json` sets `track: "production"`
+and `releaseStatus: "draft"`, this AAB is uploaded as a production draft and is not distributed
+to users; maintainers complete release notes, review submission, and rollout for this release in
+Google Play Console. Because `changesNotSentForReview` stays at its default `false`, check
+**Publishing overview** in Play Console first if other app changes are already pending review or
+rejected.
 
-The AAB is for manual upload to Play Console, not direct installation on a device. Google Play
+The AAB is for Google Play Console distribution, not direct installation on a device. Google Play
 generates the installable APKs from it. GitHub Releases continues to provide the directly installable
-APK; the AAB is only saved with the workflow run.
+APK; the signed AAB remains retained in the build machine's local release archive.
 
 ### One-Time Console Setup
 
 1. Create the app in Google Play Console for `com.cherryai.cherrystudio_app`, complete the store
-   listing and required app-content declarations, and obtain production access if the account
-   requires testing first. Select the appropriate testing or production track in Play Console.
+   listing and required app-content declarations, and ensure at least one AAB has been uploaded in
+   Play Console (Google Play API submissions require an initialized app record).
 2. Keep the Google-generated Play app signing key. Google Play and GitHub APKs are independent
    channels with different signing certificates, so one channel cannot update an installation from
    the other; switching channels requires uninstalling the app first. The production keystore
    signs AABs only as the Play upload key. See [Android app signing](https://developer.android.com/studio/publish/app-signing).
+3. In a company Google Cloud project, enable the **Google Play Android Developer API**
+   (`androidpublisher.googleapis.com`) and create a dedicated service account with no GCP project
+   roles and a JSON key. In Google Play Console under **Users and permissions**, invite that service
+   account with empty account-level permissions and app-level permissions scoped only to
+   `com.cherryai.cherrystudio_app` (view app information + release to production). Upload the JSON
+   key to EAS Credentials under `Google Service Account Key for Play Store Submissions` with
+   `eas credentials --platform android`.
 
-### Manual Upload For Each Release
-
-1. In GitHub, open **Actions → Release** and select the successful run for the release tag.
-2. Download the `google-play-release` artifact and extract the ZIP. It contains
-   `cherry-studio-<release-version>-android.aab` and `SHA256SUMS`.
-3. From the extracted directory, verify the checksum with `shasum -a 256 -c SHA256SUMS` on macOS
-   or `sha256sum --check SHA256SUMS` on Linux.
-4. Sign in to Play Console with your own Google account, open this app and the intended release
-   track, and upload the `.aab` file to a release. Upload the AAB itself, not the artifact ZIP or
-   the GitHub APK.
-5. Complete the release notes and required declarations, resolve Console validation messages,
-   then send the changes for review and choose the publication timing there.
-
-Reuse the saved AAB when retrying an upload. Once Play has accepted its version code, finish the
-existing release in the Console rather than uploading that version code again.
+If a prior Play change blocks the upload, resolve its status in Play Console and retry the
+failed runner job. Once Play accepts the version code, complete its existing draft on the
+workstation as described in step 3.
 
 ## Domestic Android Stores
 
-Stable tags call the existing [Android release workflow](../../.github/workflows/android-release.yml)
-with `domestic: true`. Its domestic branch builds one `production-domestic-stores` APK after CI
-and saves it as the `domestic-stores-release` Actions artifact for 30 days. The default public APK
-call and GitHub publishing path remain independent; the domestic call never publishes to GitHub.
-The artifact includes the standard
-`cherry-studio-<version>-android.apk` filename, `SHA256SUMS`, and `release-manifest.json` with the EAS
-build ID, source commit, version/build, package identity, channel, and signing certificate digest.
-This is a separate artifact from the public APK; keep separate directories when downloading both.
-
-The workflow does not upload, submit for review or poll the stores. The first package containing
-the domestic channel and vendor integrations requires a native release; OTA cannot add them to
-existing installations. Prerelease tags do not produce the domestic store artifact.
-
-### Manual Domestic Store Upload
-
-1. Open **Actions → Release** for the intended stable tag. Once its domestic build job succeeds,
-   download and extract `domestic-stores-release` into a separate directory from `android-release`:
-   both artifacts contain an APK with the same filename.
-2. From the extracted directory, verify `SHA256SUMS` with `shasum -a 256 -c SHA256SUMS` on macOS or
-   `sha256sum --check SHA256SUMS` on Linux. Confirm `release-manifest.json` records the intended source
-   commit, app version, package ID, `production-domestic-stores` channel, native version code, and
-   signing certificate. Match the package and signing identity to each store's application record,
-   and keep the EAS build ID with the release record.
-3. Archive the APK, `SHA256SUMS`, and `release-manifest.json` together, for example under
-   `<archive-root>/<release-version>/domestic-stores/build-<versionCode>/`. Use the native build
-   number from this manifest, which can differ from the public APK's. Archive before the Actions
-   artifact expires after 30 days.
-4. Open the existing Cherry Studio application in each of HONOR, Xiaomi, OPPO, and vivo. Upload the
-   same domestic APK separately to all four; use neither the public APK nor the Play AAB. Complete
-   each console's required materials, localized release notes, screenshots, and reviewer access,
-   then submit there. Reuse existing listing materials where applicable.
-5. Update each store's row in the version's `release-status.md` with the submitted version/build,
-   console status, observation time, and link. Track review and actual availability independently;
-   when available, record the live version/build. An upload retry uses this same archived APK.
-
-Client queries use the vendor integrations or GitCode as described in
-[Domestic Android Store Updates](./domestic-store-updates.md). OPPO checks the GitCode stable
-release, so it can announce a newer project version while that version is still under OPPO review.
-GitCode publication and build completion do not establish any store's live version; record what
-each console actually reports.
+Domestic distribution is paused. The reserved `production-domestic-stores` profile uses its own
+channel and disables APK self-installation. Its package, store-specific review states and live
+versions are independent of the public APK. See [Domestic Android Store Updates](./domestic-store-updates.md).
 
 ## iOS
 
-The build job waits for a production IPA, then passes its exact build ID to a separate submission
-job. `eas submit --id ... --wait --no-auto-testflight-setup` uploads it to App Store Connect and
-waits for submission completion. The workflow does not attach the IPA to a public release.
+`build-native` builds the production IPA on the Mac release runner, stages `ios-symbols` locally,
+and runs `scripts/verifyIosSymbolPackage.ts` before marking `ios-production` ready. A separate
+`submit-ios` job checks `submit-receipt.json` (`check-submit`), verifies the archived IPA checksum
+against `ios_production_sha256` and the symbol manifest (`verify-ipa`), re-runs symbol package
+verification, and calls `dispatch-submit` (`eas submit --platform ios --profile production --path <ipa-path> --non-interactive --no-wait --no-auto-testflight-setup`).
+The cloud `await-ios` job polls `eas submit:view <submissionId> --json` until transfer finishes.
+The workflow does not attach the IPA to a public release.
+
+### Native crash symbols
+
+The production EAS iOS hook runs after archive/export. It stages the original dSYMs, the archive
+Info.plist, a manifest with build ID, IPA checksum and image UUIDs, and a verification receipt in
+the local `ios/build/ios-symbols` directory before contacting Sentry.
+
+Three targets gate submission: CherryStudio, ExpoWidgetsTarget, and CherryShareExtension. Each
+distributed architecture must match the archive, an original dSYM with the same UUID, debug info
+and nonzero source-line coverage, and a Sentry Mach-O record with the same UUID, architecture and
+`debug` feature. The pinned Sentry CLI and Xcode's DWARF statistics inspect local evidence.
+Project and DSN identity are cross-checked when the token can read the project and its client
+keys. An unavailable identity scope is recorded in the receipt.
+
+Other frameworks, extensions and dylibs are inventoried separately. Matching available symbols
+are submitted best effort after Cherry's remote verification. The release summary lists each
+vendor slice as `missing`, `limited`, `debug-present` or `uninspectable`, with its upload result
+when applicable. `debug-present` establishes some source-line coverage. Individual frames may
+still lack line information. A missing third-party file or rejected third-party upload allows
+submission once all three Cherry targets and the archived recovery package pass.
+
+The `submit-ios` job verifies the archived `.ipa` checksum and `ios-symbols` directory on the Mac
+release runner (matching build identity, manifest and archive checksums, extracted UUIDs,
+source-line coverage and remote evidence for the three targets) before calling `eas submit --path`.
+Validation failure stops submission. Retention depends on the Mac archive pruning policy (5 newest
+stable versions and 1 prerelease; pin a version directory with `.pin` when longer retention is
+required).
+
+### Recovery with the same build
+
+If Sentry upload fails or hits the hook deadline after local validation, `releaseLocalBuild.ts`
+retains the signed IPA, `build-manifest.json`, and `ios-symbols` (with `upload.pending`) under a
+non-`.complete` recovery directory (`<release-root>/cherry-studio-app/<tag>/ios-production/pending-symbols-.../`).
+It does not publish `.complete` or allow `submit-ios` until recovery passes. Once Sentry service or
+credentials are restored, export the release's `EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, and
+configured `SENTRY_URL` on the Mac release runner and promote the retained build into a reusable
+`.complete` archive without recompiling:
+
+```bash
+node --import tsx scripts/releaseLocalBuild.ts recover-ios --pending-dir <pending-dir>
+```
+
+Then choose **Re-run failed jobs** in GitHub Actions so `build-native` reuses the recovered
+`build-*` archive via `findCompleteBuild` (without incrementing the build number) and `submit-ios`
+verifies the IPA and uploads it to TestFlight with `submit-receipt.json`.
+
+Recovery verifies the retained original dSYMs and their build-bound target fingerprint before
+uploading the required dSYMs. It checks Sentry again and writes `ios-symbol-verification.json`.
+Preserve that receipt with the release evidence. If the original app dSYMs are
+actually missing, recover matching originals first. Rebuilding cannot repair an already shipped
+binary's identity.
+
+For the first production acceptance, use the exact candidate IPA and archived dSYMs to resolve
+a known project code address to a source file and line for each of the three targets. Verifying
+the symbol recovery package is independent of submitting the build to TestFlight.
+See [iOS symbol recovery records](../references/ios-symbol-recovery.md) for build 59.
 
 A successful workflow means the upload completed. Apple processing, compliance questions, tester
 groups, invitations, and any external beta review remain in App Store Connect. The workflow does
@@ -299,41 +331,61 @@ not configure groups or submit the app for an App Store public release.
 
 - On failure, save the job ID, error, and logs. Retry unchanged only for a transient failure; if the
   same error recurs, change the approach instead of retrying again.
-- If a publishing job fails, fix its credentials or service error and choose **Re-run failed jobs**
-  in GitHub Actions. Successful build jobs are reused, so publishing retries use the same APK or
-  iOS build ID without a new EAS build.
-- Before retrying an interrupted iOS submission, check its EAS submission page and App Store Connect.
-  If Apple already received it, do not upload it again. A failed EAS submission can also be retried
-  from EAS without building another IPA.
-- Before retrying a manual Google Play upload, check Play Console. If Play already accepted the
-  version code, complete the existing release. Otherwise, upload the original saved AAB again;
-  no new build is needed merely to retry an upload.
-- For a domestic store upload retry, check that store's submission first. Resume an accepted
-  submission or upload the same archived domestic APK if it was not accepted. Preserve the other
-  stores' submissions and record each result separately.
-- **Re-run all jobs** creates new EAS builds and increments native build numbers. Use it only when a
-  new build is intended. A build job timeout does not cancel the remote EAS build; check EAS first.
-- Saved Actions artifacts expire after 30 days. Recover the GitHub APK from its published release
-  or EAS; recover the Google Play AAB or domestic APK from its exact recorded EAS build. Use the
-  domestic `release-manifest.json` to identify its build rather than substituting the public APK.
+- Prefer **Actions → [Release Retry](../../.github/workflows/release-retry.yml)** (`workflow_dispatch`
+  on `main`) to recover or retry a single step for a tag without re-running unrelated targets:
+  - `recover-ios-symbols`: auto-discovers `pending-symbols-*` (or uses an explicit `pending_dir`),
+    runs `recover-ios`, dispatches TestFlight, and polls on `ubuntu-latest`.
+  - `recover-android-public-sentry` / `recover-android-google-play-sentry`: when an Android build
+    exited nonzero after signing (for example, a transient Sentry upload error), `releaseLocalBuild.ts`
+    retains the signed APK/AAB and Gradle workspace under `pending-android-*`. These actions rerun
+    only the Sentry Gradle `--rerun` upload tasks via `recover-android`, promote the original binary
+    without burning another `versionCode`, and (for Google Play) dispatch and poll the store transfer.
+  - `stage-github` / `stage-gitcode`: re-verify the archived public APK checksum and stage only the
+    selected site.
+  - `resume-google-play` / `resume-ios`: inspect `submit-receipt.json` and `eas submit:view` before
+    uploading—reconciling already-`FINISHED` submissions, reusing in-flight `submissionId`s, retrying
+    `ERRORED` submissions via `eas submit:retry` when `canRetry` is true, or re-submitting the same
+    archived binary when needed.
+  - `upload-embedded-updates`: idempotently registers embedded JS bundles from completed archives.
+  - `rebuild-apk` / `rebuild-aab` / `rebuild-ios`: rebuilds only the selected target when no valid
+    archive or recovery directory exists.
+- If a staging or submission job (`stage-github`, `stage-gitcode`, `submit-google-play`, or
+  `submit-ios`) or a partial `build-native` run fails, **Re-run failed jobs** in GitHub Actions
+  also reuses already-complete local archives via `findCompleteBuild` for the same tag and commit SHA.
+- If **Publish Release** fails for one site after the other succeeded, rerun
+  `pnpm release:publish --tag v<version> --target github|gitcode ...` (or re-run the failed job in
+  **Actions → Publish Release**) without re-staging binaries.
+- Before retrying an interrupted store submission manually, check App Store Connect / Play Console
+  and `submit-receipt.json`. If a store already received the build before the receipt recorded
+  `succeeded`, run
+  `node --import tsx scripts/releaseLocalBuild.ts record-submit --build-dir <archive-dir> --build-id <build-id> --status succeeded`
+  on Mac Studio (or complete the existing draft directly in the console).
+- **Re-run all jobs** reuses complete archived builds for the same tag and commit SHA by default;
+  keep the original build and receipt when retrying delivery.
+- Local archives keep the 5 newest stable versions and 1 prerelease by default (honoring `.pin`
+  files inside version directories). Recover the public APK from the GitHub/GitCode release or the
+  Mac archive; recover the Google Play AAB or domestic APK from the Mac archive directory under
+  `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/` (using `release-manifest.json`
+  for domestic store builds rather than substituting the public APK).
 
 ## Release Status
 
 Keep one `release-status.md` per version outside the repository, with a row for each channel:
 GitHub, GitCode, TestFlight internal, TestFlight external, App Store, Google Play, HONOR, Xiaomi,
-OPPO, and vivo. Each row
+OPPO, and vivo. Track the Feishu version page for stable releases in the same file. Each row
 records the version/build, the status in the platform's own wording, when it was observed, and a
 link. Update a row whenever its channel changes state. Uploaded, submitted, approved, and available
 are different states; record `unknown` rather than inferring one, and do not infer the external
 TestFlight result from App Store approval. Open an issue for anything left unfinished after the
 release, such as fixes that have not reached `main`.
 
-For domestic store rows, link the archived `release-manifest.json` and keep the submitted
-version/build distinct from the observed live version/build. All four submissions share one
-artifact identity, but their review and availability states are independent.
+Record separate dates for completion of the release operation and confirmed availability.
+The workflow summary and Mac archive identify what was built and uploaded. The download sites,
+tester groups and store consoles establish what their users can access.
 
 ## References
 
-- [EAS CI builds](https://docs.expo.dev/build/building-on-ci/)
+- [Local EAS builds](https://docs.expo.dev/build-reference/local-builds/)
 - [Upload an AAB to Play Console](https://developer.android.com/studio/publish/upload-bundle)
+- [EAS Android submissions](https://docs.expo.dev/submit/android/)
 - [EAS iOS submissions](https://docs.expo.dev/submit/ios/)

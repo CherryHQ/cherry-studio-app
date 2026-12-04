@@ -1,12 +1,12 @@
 import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
 import * as Crypto from 'expo-crypto';
-import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
+import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useApiClient } from '@/frontend/data';
 
 import { searchSessions, type SessionSearchResult } from './sessionSearch';
@@ -19,6 +19,7 @@ export function useSessionSearchRequest(): AppSearchRequest<SessionSearchResult>
   return useMemo(
     () => ({
       debounceMs: 250,
+      emptyIcon: <EmptyIllustration scene="search" size="section" />,
       emptyText: t('session.search.noResults'),
       getAccessibilityLabel: ({ item, kind }) =>
         kind === 'session'
@@ -67,16 +68,17 @@ export function sessionSearchResultHref(result: SessionSearchResult) {
   );
 }
 
-export function useSessionSearch() {
-  const router = useRouter();
-  const request = useSessionSearchRequest();
+export function useSessionSearch(
+  request: AppSearchRequest<SessionSearchResult>,
+  onSelect: (result: SessionSearchResult) => void,
+  onSelectionStart: () => void,
+) {
   const { open } = useAppSearch();
-
   return useCallback(() => {
-    void open(request).then((outcome) => {
-      if (outcome.type === 'selected') router.navigate(sessionSearchResultHref(outcome.item));
+    void open(request, onSelectionStart).then((outcome) => {
+      if (outcome.type === 'selected') onSelect(outcome.item);
     });
-  }, [open, request, router]);
+  }, [onSelect, onSelectionStart, open, request]);
 }
 
 function SessionSearchResultRow({ result }: { result: SessionSearchResult }) {

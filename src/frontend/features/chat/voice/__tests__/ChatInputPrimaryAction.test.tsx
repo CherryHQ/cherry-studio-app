@@ -24,9 +24,8 @@ jest.mock('react-native-reanimated', () => {
     withTiming: (value: unknown) => value,
   };
 });
-jest.mock('expo-haptics', () => ({
-  ImpactFeedbackStyle: { Light: 'light' },
-  impactAsync: jest.fn(async () => undefined),
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  haptics: { light: jest.fn() },
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/ui/components', () => {
@@ -41,6 +40,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@/frontend/components/Composer', () => ({
+  useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 

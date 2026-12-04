@@ -97,9 +97,29 @@ config = withStorybook(config, {
 });
 
 config = withUniwindConfig(config, {
-  cssEntryFile: './src/frontend/styles/global.css',
+  cssEntryFile:
+    process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === 'true'
+      ? './.rnstorybook/storybook.css'
+      : './src/frontend/styles/global.css',
   dtsFile: './src/types/uniwind-types.d.ts',
 });
+
+const previousGetTransformOptions = config.transformer?.getTransformOptions;
+config.transformer = {
+  ...config.transformer,
+  getTransformOptions: async (entryPoints, options, getDependenciesOf) => {
+    const base = previousGetTransformOptions
+      ? await previousGetTransformOptions(entryPoints, options, getDependenciesOf)
+      : {};
+    return {
+      ...base,
+      transform: {
+        ...base?.transform,
+        inlineRequires: true,
+      },
+    };
+  },
+};
 
 // Cached transforms can reference generated worklet files from a different EAS build directory.
 if (process.env.EAS_BUILD === '1') {

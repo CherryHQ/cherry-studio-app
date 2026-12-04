@@ -52,6 +52,7 @@ export function useSaveImagesToPhotos() {
         }
         controller.signal.throwIfAborted();
         const images = await read(controller.signal);
+        if (images === null) return;
         for (const image of images) {
           controller.signal.throwIfAborted();
           await MediaLibrary.Asset.create(image.uri);
@@ -134,4 +135,5 @@ export function useSaveImagesToPhotos() {
   return download;
 }
 
-type ReadImages = (signal: AbortSignal) => Promise<readonly { uri: string }[]>;
+/** A null result skips the save and its feedback when the caller no longer owns delivery. */
+type ReadImages = (signal: AbortSignal) => Promise<readonly { uri: string }[] | null>;

@@ -1,7 +1,9 @@
 export type {
   ConversationDraft,
+  RemoteDraftHandoff,
   ConversationInput,
   DraftId,
+  HistoryPosition,
   HistoryVersion,
   MessageRef,
   RemoteConversationExecution,
@@ -18,5 +20,16 @@ export {
   type RemoteConversationHistoryView,
 } from './useConversationHistory';
 export { useConversationDraft } from './useConversationDraft';
+export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
+export {
+  readRemoteDraft,
+  remoteDraftKey,
+  useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  writeRemoteDraftModel,
+} from './useRemoteDraftPersistence';
+export { restoreRemoteInput } from './restoreRemoteInput';
+export { useRemoteDraftPromotion } from './useRemoteDraftPromotion';
+export { useRemoteDraftAttachmentRecovery } from './useRemoteDraftAttachmentRecovery';

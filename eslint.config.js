@@ -2,6 +2,7 @@ const { readdirSync } = require('node:fs');
 const path = require('node:path');
 const expoConfig = require('eslint-config-expo/flat');
 const { defineConfig } = require('eslint/config');
+const [todoConfig] = require('./eslint.todo.config');
 
 const projectRoot = path.dirname(require.resolve('./package.json'));
 
@@ -122,7 +123,14 @@ const tombstonePatterns = [
   },
 ];
 
+const directExpoHapticsImport = {
+  name: 'expo-haptics',
+  message:
+    'Use haptics or triggerHaptic from @cherrystudio/ui/haptics for cross-platform feedback.',
+};
+
 const retiredImports = [
+  directExpoHapticsImport,
   {
     name: 'heroui-native/toast',
     message: 'Use Toast and useToast from @cherrystudio/ui/components.',
@@ -147,6 +155,13 @@ const retiredImports = [
     message:
       'Resource interfaces moved to shared/data; Backend now contains workflow/session modules only.',
   },
+];
+
+// Pre-existing callers predating `@cherrystudio/ui/haptics`. Do not add new files; shrink by migrating.
+const legacyDirectHapticsFiles = [
+  'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
+  'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx',
+  'src/frontend/features/chat/voice/DictationCancelAction.tsx',
 ];
 
 const aliasRoots = (roots) =>
@@ -189,6 +204,18 @@ const frontendPublicSurfaceZones = [
     ],
     message: 'Import the shared Agent form from @/frontend/components/AgentEditor.',
   },
+  {
+    target: [
+      'src/app',
+      'src/bootstrap/runtime',
+      'src/frontend/!(appShell)/**/*',
+      'src/frontend/appShell/!(navigationShell)/**/*',
+    ],
+    from: 'src/frontend/appShell/navigationShell',
+    except: ['./index.ts', './state.ts'],
+    message:
+      'Import navigation shell UI from @/frontend/appShell/navigationShell or state and layout contracts from @/frontend/appShell/navigationShell/state.',
+  },
 ];
 
 const backendPublicSurfaceZones = [
@@ -208,12 +235,19 @@ const backendPublicSurfaceZones = [
 
 // Reuse the same layer declarations for resolved paths, so relative imports,
 // @src aliases, re-exports, require(), and dynamic imports cannot bypass them.
-const restrictedImportRules = (patterns, zones = []) => ({
+const eagerReExport = {
+  selector: 'ExportAllDeclaration',
+  message:
+    'Star re-exports eagerly load their modules during startup. Use named re-exports so Metro can load modules on first use.',
+};
+
+const restrictedImportRules = (patterns, zones = [], syntax = [eagerReExport]) => ({
   '@typescript-eslint/no-restricted-imports': ['error', { patterns }],
   // Package restrictions have no app-local target for no-restricted-paths.
   // Apply their same regex to literal import()/require() loads as well.
   'no-restricted-syntax': [
-    patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    syntax.length || patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    ...syntax,
     ...patterns
       .filter((pattern) => pattern.regex)
       .map(({ regex, message }) => {
@@ -252,9 +286,9 @@ const restrictedImportRules = (patterns, zones = []) => ({
   ],
 });
 
-const restrictedImports = (files, patterns, zones) => ({
+const restrictedImports = (files, patterns, zones, syntax) => ({
   files,
-  rules: restrictedImportRules(patterns, zones),
+  rules: restrictedImportRules(patterns, zones, syntax),
 });
 
 const layerPattern = (roots, message) => ({
@@ -393,23 +427,109 @@ const sharedFrontendDirectories = [
   'src/frontend/utils/**/*.{ts,tsx}',
 ];
 
+const toSortedRestriction = {
+  property: 'toSorted',
+  message: 'Hermes lacks Array.prototype.toSorted. Sort a copy with [...items].sort().',
+};
+
+const pageRawSchedulingMessage = {
+  setTimeout:
+    'Do not call raw setTimeout in page code. Use useDebouncedValue, useTransientValue, createDebouncedAction, createScheduledFlush, or yieldToRuntime from shared building blocks.',
+  setInterval:
+    'Do not call raw setInterval in page code. Use useElapsedTime or a shared hook in src/frontend/hooks.',
+  requestAnimationFrame:
+    'Do not call raw requestAnimationFrame in page code. Prefer declarative layout/state, or use useNextFrame / createFrameLoop.',
+};
+
+const pageRawSchedulingPropertyRestrictions = ['globalThis', 'window', 'global'].flatMap((object) =>
+  Object.entries(pageRawSchedulingMessage).map(([property, message]) => ({
+    object,
+    property,
+    message,
+  })),
+);
+
+const pageUseEffectMessage =
+  'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks (use useAsyncAction for abortable single-flight or latest-wins async actions).';
+
+const isEffectProperty = (node, computed = false) =>
+  (computed || node?.type === 'Literal' ? node?.value : node?.name) === 'useEffect';
+
+const pageEffectPlugin = {
+  rules: {
+    'no-use-effect': {
+      meta: { schema: [] },
+      create(context) {
+        const { sourceCode } = context;
+        const report = (node) => context.report({ node, message: pageUseEffectMessage });
+        return {
+          ImportDeclaration(node) {
+            if (node.source.value !== 'react') return;
+            for (const specifier of node.specifiers) {
+              if (specifier.type === 'ImportSpecifier') {
+                if (isEffectProperty(specifier.imported)) report(specifier);
+                continue;
+              }
+              const [binding] = sourceCode.getDeclaredVariables(specifier);
+              for (const { identifier } of binding?.references ?? []) {
+                const access = identifier.parent;
+                if (
+                  access.type === 'MemberExpression' &&
+                  access.object === identifier &&
+                  isEffectProperty(access.property, access.computed)
+                ) {
+                  report(access);
+                }
+                const destructured =
+                  access.type === 'VariableDeclarator' && access.init === identifier
+                    ? access.id
+                    : access.type === 'AssignmentExpression' && access.right === identifier
+                      ? access.left
+                      : undefined;
+                if (destructured?.type !== 'ObjectPattern') continue;
+                for (const property of destructured.properties) {
+                  if (
+                    property.type === 'Property' &&
+                    isEffectProperty(property.key, property.computed)
+                  )
+                    report(property);
+                }
+              }
+            }
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source?.value !== 'react') return;
+            for (const specifier of node.specifiers) {
+              if (isEffectProperty(specifier.local)) report(specifier);
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
 module.exports = defineConfig([
   expoConfig,
   {
+    plugins: todoConfig.plugins,
     rules: {
+      ...todoConfig.rules,
       // Reanimated SharedValue.value mutation is idiomatic inside worklets and
       // gesture callbacks, but the React Compiler rule cannot distinguish it.
       'react-hooks/immutability': 'off',
       // Jest runs on Node, which has toSorted, but the app's Hermes engine does not,
       // so a call passes tests and then throws on device.
-      'no-restricted-properties': [
-        'error',
-        {
-          property: 'toSorted',
-          message: 'Hermes lacks Array.prototype.toSorted. Sort a copy with [...items].sort().',
-        },
-      ],
+      'no-restricted-properties': ['error', toSortedRestriction],
     },
+  },
+  {
+    files: [
+      'src/**/*.{js,jsx,ts,tsx}',
+      'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+      'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+    ],
+    rules: { 'no-restricted-syntax': ['error', eagerReExport] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
@@ -428,6 +548,19 @@ module.exports = defineConfig([
         {
           paths: retiredImports,
           patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
+        },
+      ],
+    },
+  },
+  {
+    name: 'legacy-direct-haptics-allowlist',
+    files: legacyDirectHapticsFiles,
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
+          patterns: tombstonePatterns,
         },
       ],
     },
@@ -565,6 +698,34 @@ module.exports = defineConfig([
     [frontendLayer, frontendImplementationPackages],
     frontendPageZones,
   ),
+  {
+    files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...Object.entries(pageRawSchedulingMessage).map(([name, message]) => ({
+          name,
+          message,
+        })),
+      ],
+      // Flat-config blocks replace matching rules, so retain the global toSorted guard here.
+      'no-restricted-properties': [
+        'error',
+        toSortedRestriction,
+        ...pageRawSchedulingPropertyRestrictions,
+      ],
+    },
+  },
+  {
+    name: 'page-use-effect-guardrail',
+    files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+    plugins: { 'cherry-page': pageEffectPlugin },
+    rules: {
+      'cherry-page/no-use-effect': 'error',
+    },
+  },
   restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
   restrictedImports(
     ['src/shared/{contracts,data,utils}/**/*.{ts,tsx}'],
@@ -591,6 +752,7 @@ module.exports = defineConfig([
         message: 'Packages must not depend on app code.',
       },
     ],
+    [],
   ),
   restrictedImports(
     ['packages/memory/src/**/*.{ts,tsx}'],

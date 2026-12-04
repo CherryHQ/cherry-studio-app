@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import {
   DiagnosticError,
   type DiagnosticReportInput,
@@ -26,7 +27,7 @@ const ERROR_KEYS = {
 } satisfies Record<DiagnosticError['code'], string>;
 
 type FeedbackState =
-  | { status: 'editing' | 'submitting' }
+  | { status: 'editing' }
   | { status: 'failed'; messageKey: string }
   | Extract<DiagnosticUploadResult, { status: 'uploaded' | 'submission_unknown' }>;
 
@@ -35,72 +36,62 @@ export function useDiagnosticBundle(screenshotId?: string) {
   const [selectedScreenshotId, setSelectedScreenshotId] = useState<string>();
   const isScreenshotIncluded = screenshotId !== undefined && selectedScreenshotId === screenshotId;
   const [state, setState] = useState<FeedbackState>({ status: 'editing' });
-  const mounted = useRef(true);
-  const busy = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const { getState, isRunning, run } = useAsyncAction();
+  const canEdit = () => getState().status === 'idle';
 
   async function submit(
     description: string,
     details?: Pick<DiagnosticReportInput, 'feedback' | 'context' | 'diagnosis'>,
   ) {
-    if (busy.current) return;
-    busy.current = true;
-    setState({ status: 'submitting' });
-    try {
-      const result = await module.uploadBundle({
-        description,
-        ...details,
-        ...(isScreenshotIncluded ? { screenshotId } : {}),
-      });
-      if (result.status === 'uploaded') {
-        try {
-          rememberFeedback(result.reportId, description);
-        } catch {
-          // Local history cannot turn an accepted submission into an upload failure.
-          logger.warn('Failed to save feedback history');
-        }
-      }
-      if (!mounted.current) return;
-      if (result.status === 'busy') {
-        setState({ status: 'failed', messageKey: 'settings.about.diagnostics.errors.busy' });
-      } else if (result.status === 'submission_failed') {
-        setState({ status: 'failed', messageKey: FAILURE_KEYS[result.reason] });
-      } else {
-        setState(result);
-      }
-    } catch (error) {
-      logger.error('Feedback submission failed', { error });
-      if (mounted.current)
-        setState({
-          status: 'failed',
-          messageKey:
-            error instanceof DiagnosticError
-              ? ERROR_KEYS[error.code]
-              : 'settings.about.diagnostics.errors.operationFailed',
+    await run(async ({ isCurrent }) => {
+      try {
+        const result = await module.uploadBundle({
+          description,
+          ...details,
+          ...(isScreenshotIncluded ? { screenshotId } : {}),
         });
-    } finally {
-      busy.current = false;
-    }
+        if (result.status === 'uploaded') {
+          try {
+            rememberFeedback(result.reportId, description);
+          } catch {
+            // Local history cannot turn an accepted submission into an upload failure.
+            logger.warn('Failed to save feedback history');
+          }
+        }
+        if (!isCurrent()) return;
+        if (result.status === 'busy') {
+          setState({ status: 'failed', messageKey: 'settings.about.diagnostics.errors.busy' });
+        } else if (result.status === 'submission_failed') {
+          setState({ status: 'failed', messageKey: FAILURE_KEYS[result.reason] });
+        } else {
+          setState(result);
+        }
+      } catch (error) {
+        logger.error('Feedback submission failed', { error });
+        if (isCurrent())
+          setState({
+            status: 'failed',
+            messageKey:
+              error instanceof DiagnosticError
+                ? ERROR_KEYS[error.code]
+                : 'settings.about.diagnostics.errors.operationFailed',
+          });
+      }
+    });
   }
 
   return {
-    state,
+    state: isRunning ? ({ status: 'submitting' } as const) : state,
     isScreenshotIncluded,
     setScreenshotIncluded: (included: boolean) => {
-      if (!busy.current) setSelectedScreenshotId(included ? screenshotId : undefined);
+      if (canEdit()) setSelectedScreenshotId(included ? screenshotId : undefined);
     },
     submit,
     edit: () => {
-      if (!busy.current) setState({ status: 'editing' });
+      if (canEdit()) setState({ status: 'editing' });
     },
     close: (onClose: () => void) => {
-      if (!busy.current) onClose();
+      if (canEdit()) onClose();
     },
   };
 }

@@ -7,7 +7,7 @@ import {
   Section,
   SearchField,
 } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiUsageDetail, AiUsageDetailRow } from '@/frontend/components/AiUsageDetail';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { useInfiniteQuery, useQuery } from '@/frontend/data';
+import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordFilters } from '@/shared/data/api/schemas/aiUsageRecords';
 import {
@@ -96,10 +97,23 @@ export function AiUsageRecords({
     },
   });
   const items = query.pages.flatMap((page) => page.items);
+  const listRef = useResetScrollOnChange<FlatList<AiUsageRecordEntry>>(
+    JSON.stringify([range, filters, costCurrency, sortBy, currency]),
+  );
+  const dateFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    [locale],
+  );
   return (
     <>
       <FlatList
-        key={JSON.stringify([range, filters, costCurrency, sortBy, currency])}
+        ref={listRef}
         data={items}
         keyExtractor={(item) => item.id}
         ItemSeparatorComponent={RecordSeparator}
@@ -257,12 +271,7 @@ export function AiUsageRecords({
                   </View>
                   <View className="flex-row items-baseline gap-3">
                     <Text className="min-w-0 flex-1 font-mono text-muted-foreground text-xs">
-                      {new Intl.DateTimeFormat(locale, {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }).format(new Date(item.createdAt))}
+                      {dateFormatter.format(new Date(item.createdAt))}
                     </Text>
                     <Text className="max-w-[60%] shrink text-right text-muted-foreground text-xs tabular-nums">
                       {summary}
