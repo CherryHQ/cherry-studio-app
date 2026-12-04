@@ -131,6 +131,11 @@ import {
 import { TurnUserQuestions } from './TurnUserQuestions';
 
 const logger = loggerService.withContext('DurableAgentHost');
+type TrustedMessageDelta = Extract<
+  Extract<AgentEvent, { type: 'message.delta' }>['delta'],
+  { op: 'text.append' | 'part.add' | 'part.replace' }
+>;
+
 type Admission = {
   kind: 'turn' | 'compaction' | 'command';
   controller: AbortController;
@@ -147,6 +152,8 @@ type LiveSession = {
   lane: RuntimeLane;
   waiters: Set<{ requestId: string; resolve: () => void }>;
   users: Set<string>;
+  /** Steered queued assistant placeholders already announced to live listeners. */
+  queuedAssistants: Set<string>;
   assistant: AgentMessageView | null;
   active: RuntimeDurableTurn | null;
   queue: readonly RuntimeDurableTurn[];
@@ -2579,6 +2586,7 @@ export class DurableAgentHost implements AgentProtocol {
         this.listeners.delete(sessionId);
         this.cancelStoredContextUsageRefresh(sessionId);
         this.storedContextUsages.delete(sessionId);
+        for (const candidate of this.liveStates(sessionId)) candidate.queuedAssistants.clear();
       }
     };
     try {
@@ -3008,7 +3016,9 @@ export class DurableAgentHost implements AgentProtocol {
         // The answer ran on whichever current copy still holds it.
         let selected: Awaited<ReturnType<DurableAgentRuntime['message']>>;
         for (const lane of copies) {
-          selected = await this.conversations.message(lane, row.assistantMessageId);
+          selected = await this.conversations.message(lane, row.assistantMessageId, {
+            summaryWhenUnsettled: true,
+          });
           signal?.throwIfAborted();
           if (selected) break;
         }
@@ -3268,6 +3278,7 @@ export class DurableAgentHost implements AgentProtocol {
           lane,
           waiters: new Set(),
           users: new Set(),
+          queuedAssistants: new Set(),
           assistant: null,
           active: null,
           queue: [],
@@ -3560,15 +3571,16 @@ export class DurableAgentHost implements AgentProtocol {
     }
 
     const { sessionId, requestId } = turn.identity;
-    this.publishRows(turn);
     const view = projectDurableHostTurn(turn);
+    this.publishRows(turn, view);
     this.publishTurn(sessionId, state, this.turnStatus(view.turn, state), true);
     if (state.background && state.backgroundRequestId !== requestId) {
       state.background.retire();
       state.background = null;
       state.backgroundRequestId = null;
     }
-    if (state.background && view.assistant) state.background.update(view.assistant);
+    if (state.background && view.assistant)
+      state.background.update(view.assistant, { deferPreview: true });
     // One background reply per Session, even while several answers run.
     if (!this.liveStates(sessionId).some((candidate) => candidate.background))
       this.track(this.startBackgroundReply(state, requestId));
@@ -3610,7 +3622,8 @@ export class DurableAgentHost implements AgentProtocol {
     const { sessionId, requestId, slot } = turn.identity;
     if (this.live.get(laneKey(state.lane)) !== state) return;
     // Persisted rows can still reach listeners draining the old generation.
-    this.publishRows(turn);
+    const view = projectDurableHostTurn(turn);
+    this.publishRows(turn, view);
     if (!this.isCurrentPresentation(state)) {
       if (
         this.suspended &&
@@ -3625,7 +3638,6 @@ export class DurableAgentHost implements AgentProtocol {
       state.active = null;
       this.reconcileScreenAwake();
     }
-    const view = projectDurableHostTurn(turn);
     // Another answer keeps the Session busy. An already-promoted input keeps its own status.
     const sibling = this.liveStates(sessionId).find(
       (candidate) => candidate !== state && candidate.active,
@@ -3726,8 +3738,8 @@ export class DurableAgentHost implements AgentProtocol {
     return siblings ? { ...view, siblings } : view;
   }
 
-  private publishRows(turn: RuntimeDurableTurn) {
-    const { user, assistant } = this.projectTurn(turn);
+  private publishRows(turn: RuntimeDurableTurn, raw?: ReturnType<typeof projectDurableHostTurn>) {
+    const { user, assistant } = this.projectTurn(turn, raw);
     const { sessionId } = turn.identity;
     const state = this.live.get(laneKey(turn.identity));
     if (!state?.users.has(user.id)) {
@@ -3741,7 +3753,18 @@ export class DurableAgentHost implements AgentProtocol {
         });
     }
     if (!assistant) return;
-    const terminal = turn.status !== 'running' && turn.status !== 'queued';
+    if (turn.status === 'queued') {
+      if (!state?.queuedAssistants.has(assistant.id)) {
+        if (this.listeners.get(sessionId)?.size) state?.queuedAssistants.add(assistant.id);
+        this.publish(sessionId, {
+          type: 'message.created',
+          message: this.withBranchSiblings(sessionId, assistant),
+        });
+      }
+      return;
+    }
+    state?.queuedAssistants.delete(assistant.id);
+    const terminal = turn.status !== 'running';
     const previous = state?.assistant;
     if (terminal)
       this.publish(sessionId, {
@@ -3761,11 +3784,7 @@ export class DurableAgentHost implements AgentProtocol {
       for (const [index, part] of assistant.parts.entries()) {
         const old = previous.parts[index];
         if (!old)
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.add', index, part },
-          });
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.add', index, part });
         else if (
           (part.type === 'text' || part.type === 'reasoning') &&
           old.type === part.type &&
@@ -3775,22 +3794,18 @@ export class DurableAgentHost implements AgentProtocol {
         ) {
           const text = part.text.slice(old.text.length);
           if (text)
-            this.publish(sessionId, {
-              type: 'message.delta',
-              messageId: assistant.id,
-              delta: { op: 'text.append', partId: part.id, text },
+            this.publishTrustedDelta(sessionId, assistant.id, {
+              op: 'text.append',
+              partId: part.id,
+              text,
             });
-        } else if (JSON.stringify(old) !== JSON.stringify(part))
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.replace', part },
-          });
+        } else if (!sameJsonValue(old, part))
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.replace', part });
       }
     if (state) {
       // Queue placeholders do not replace the current active assistant presentation.
-      if (!terminal && turn.status !== 'queued') state.assistant = assistant;
-      else if (terminal && state.assistant?.id === assistant.id) state.assistant = null;
+      if (!terminal) state.assistant = assistant;
+      else if (state.assistant?.id === assistant.id) state.assistant = null;
       if (terminal) state.users.delete(user.id);
     }
   }
@@ -3856,8 +3871,30 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
   private publish(sessionId: string, event: AgentEvent) {
+    const listeners = this.listeners.get(sessionId);
+    if (!listeners?.size) return;
     const value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
-    for (const listener of this.listeners.get(sessionId) ?? [])
+    this.deliver(listeners, value, sessionId);
+  }
+  private publishTrustedDelta(sessionId: string, messageId: string, delta: TrustedMessageDelta) {
+    const listeners = this.listeners.get(sessionId);
+    if (!listeners?.size) return;
+    this.deliver(
+      listeners,
+      {
+        type: 'message.delta',
+        messageId,
+        delta: delta.op === 'text.append' ? { ...delta } : cloneJsonValue(delta),
+      },
+      sessionId,
+    );
+  }
+  private deliver(
+    listeners: ReadonlySet<(event: AgentEvent) => void>,
+    value: AgentEvent,
+    sessionId: string,
+  ) {
+    for (const listener of listeners)
       try {
         listener(value);
       } catch (error) {
@@ -4025,10 +4062,14 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
-  private projectTurn(turn: RuntimeDurableTurn) {
-    const view = projectDurableHostTurn(turn);
-    if (view.assistant) view.assistant = projectAgentMessageDisplay(view.assistant);
-    return view;
+  private projectTurn(
+    turn: RuntimeDurableTurn,
+    raw: ReturnType<typeof projectDurableHostTurn> = projectDurableHostTurn(turn),
+  ) {
+    return {
+      ...raw,
+      assistant: raw.assistant ? projectAgentMessageDisplay(raw.assistant) : null,
+    };
   }
 
   private queuedInputs(queue: readonly RuntimeDurableTurn[]): AgentQueuedInput[] {
@@ -4088,7 +4129,7 @@ export class DurableAgentHost implements AgentProtocol {
           ]);
           if (!confirmed.length) return;
           this.assertSessionRecovered(lane.sessionId);
-          await this.store.syncInputParents(lane.sessionId, confirmed, selection);
+          const changed = await this.store.syncInputParents(lane.sessionId, confirmed, selection);
           const state = this.live.get(key);
           if (state) {
             const byId = new Map(
@@ -4103,8 +4144,10 @@ export class DurableAgentHost implements AgentProtocol {
                 : turn,
             );
           }
-          const session = await this.store.getSession(lane.sessionId);
-          if (session) this.publish(lane.sessionId, { type: 'session.updated', session });
+          if (changed !== false) {
+            const session = await this.store.getSession(lane.sessionId);
+            if (session) this.publish(lane.sessionId, { type: 'session.updated', session });
+          }
         });
       this.parentWrites.set(key, write);
       try {
@@ -4246,50 +4289,93 @@ function replyTargets(input: AgentSubmitMessageInput | AgentStartSessionInput) {
   return answers;
 }
 
-function configurationKey(configuration: RuntimeConversationSeed['configuration']) {
-  const facts = {
-    kind: configuration.kind ?? 'language',
-    model: configuration.model,
-    instructions: configuration.instructions,
-    initialInstructions: configuration.initialInstructions ?? [],
-    options: configuration.options,
-    tools: configuration.tools.map(
-      (tool): RuntimeDurableToolBlueprint & Record<keyof RuntimeDurableToolBlueprint, unknown> => ({
-        ref: tool.ref,
-        providerName: tool.providerName,
-        displayName: tool.displayName,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        outputSchema: tool.outputSchema,
-        inputPreview: tool.inputPreview,
-        executionSettingsKey: tool.executionSettingsKey,
-        approval: tool.approval,
-        effect: tool.effect,
-        failureGroup: tool.failureGroup,
-        autoApprovalEligible: tool.autoApprovalEligible,
-        deferred: tool.deferred,
-      }),
-    ),
-    webTools: configuration.webTools,
-    mcpNamespaces: configuration.mcpNamespaces ?? [],
-    compaction: configuration.compaction,
-  };
-  return JSON.stringify(facts, (_key, value: unknown) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-      : value,
-  );
+const TOOL_BLUEPRINT_COMPARATORS: Record<
+  keyof RuntimeDurableToolBlueprint,
+  (left: RuntimeDurableToolBlueprint, right: RuntimeDurableToolBlueprint) => boolean
+> = {
+  ref: (left, right) => sameRef(left.ref, right.ref),
+  providerName: (left, right) => left.providerName === right.providerName,
+  displayName: (left, right) => left.displayName === right.displayName,
+  description: (left, right) => left.description === right.description,
+  inputSchema: (left, right) => sameJsonValue(left.inputSchema, right.inputSchema),
+  outputSchema: (left, right) => sameJsonValue(left.outputSchema, right.outputSchema),
+  inputPreview: (left, right) => sameJsonValue(left.inputPreview, right.inputPreview),
+  executionSettingsKey: (left, right) => left.executionSettingsKey === right.executionSettingsKey,
+  approval: (left, right) => left.approval === right.approval,
+  effect: (left, right) => left.effect === right.effect,
+  failureGroup: (left, right) => left.failureGroup === right.failureGroup,
+  autoApprovalEligible: (left, right) => left.autoApprovalEligible === right.autoApprovalEligible,
+  deferred: (left, right) => left.deferred === right.deferred,
+};
+const TOOL_BLUEPRINT_CHECKS = Object.values(TOOL_BLUEPRINT_COMPARATORS);
+
+/** Detach a validated JSON-shaped value before handing it to listeners. */
+function cloneJsonValue<T>(value: T): T {
+  if (Array.isArray(value)) return Array.from(value, (item) => cloneJsonValue(item ?? null)) as T;
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([key, item]) =>
+        item === undefined ? [] : [[key, cloneJsonValue(item)]],
+      ),
+    ) as T;
+  return value;
+}
+
+/** Structural JSON equality matching JSON.stringify semantics (omitting undefined object keys). */
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object')
+    return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index++) {
+      const a = left[index] === undefined ? null : left[index];
+      const b = right[index] === undefined ? null : right[index];
+      if (!sameJsonValue(a, b)) return false;
+    }
+    return true;
+  }
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  let leftKeys = 0;
+  for (const key of Object.keys(a)) {
+    const value = a[key];
+    if (value === undefined) continue;
+    leftKeys += 1;
+    if (!(key in b) || b[key] === undefined || !sameJsonValue(value, b[key])) return false;
+  }
+  let rightKeys = 0;
+  for (const key of Object.keys(b)) {
+    if (b[key] !== undefined) rightKeys += 1;
+  }
+  return leftKeys === rightKeys;
+}
+
+function sameToolBlueprint(left: RuntimeDurableToolBlueprint, right: RuntimeDurableToolBlueprint) {
+  return TOOL_BLUEPRINT_CHECKS.every((check) => check(left, right));
 }
 
 function sameConversationConfiguration(
   current: RuntimeConversationSeed['configuration'],
   next: RuntimeConversationSeed['configuration'],
 ) {
-  if (configurationKey(current) === configurationKey(next)) return true;
+  if ((current.kind ?? 'language') !== (next.kind ?? 'language')) return false;
+  if (current.instructions !== next.instructions) return false;
+  if (current.tools.length !== next.tools.length) return false;
+  if (!sameJsonValue(current.initialInstructions ?? [], next.initialInstructions ?? []))
+    return false;
+  if (!sameJsonValue(current.model, next.model)) return false;
+  if (!sameJsonValue(current.options, next.options)) return false;
+  if (!sameJsonValue(current.webTools, next.webTools)) return false;
+  if (!sameJsonValue(current.compaction, next.compaction)) return false;
   // Pre-1.6 snapshots omitted mcpNamespaces even when MCP servers (including zero-tool ones)
   // were active; 1.6 always persists mcpNamespaces ([] or populated) on new configurations.
-  if (current.mcpNamespaces !== undefined) return false;
-  return configurationKey(current) === configurationKey({ ...next, mcpNamespaces: undefined });
+  if (
+    current.mcpNamespaces !== undefined &&
+    !sameJsonValue(current.mcpNamespaces, next.mcpNamespaces ?? [])
+  )
+    return false;
+  return current.tools.every((tool, index) => sameToolBlueprint(tool, next.tools[index]!));
 }
 function sameRef(left: RuntimeToolRef, right: RuntimeToolRef) {
   return (

@@ -584,10 +584,54 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       parentMessageId: string | null;
     }[],
     selection?: { from: string; to: string },
-  ) {
-    if (!inputs.length) return;
-    await this.dbService.withWriteTx(async (tx) => {
+  ): Promise<boolean> {
+    if (!inputs.length) return false;
+    const userIds = [...new Set(inputs.map((input) => input.userMessageId))];
+    const existingRows = await this.dbService
+      .getDb()
+      .select({
+        id: agentSessionMessageTable.id,
+        parentId: agentSessionMessageTable.parentId,
+      })
+      .from(agentSessionMessageTable)
+      .where(
+        and(
+          eq(agentSessionMessageTable.sessionId, sessionId),
+          eq(agentSessionMessageTable.role, 'user'),
+          inArray(agentSessionMessageTable.id, userIds),
+        ),
+      );
+    const existingById = new Map(existingRows.map((row) => [row.id, row.parentId ?? null]));
+    const hasParentDiff = inputs.some(
+      (input) =>
+        existingById.has(input.userMessageId) &&
+        existingById.get(input.userMessageId) !== input.parentMessageId,
+    );
+    const hasSelectionChange = Boolean(selection && selection.from !== selection.to);
+    if (!hasParentDiff && !hasSelectionChange) return false;
+
+    const changed = await this.dbService.withWriteTx(async (tx) => {
+      let updated = false;
+      const currentRows = await tx
+        .select({
+          id: agentSessionMessageTable.id,
+          parentId: agentSessionMessageTable.parentId,
+        })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.role, 'user'),
+            inArray(agentSessionMessageTable.id, userIds),
+          ),
+        );
+      const currentById = new Map(currentRows.map((row) => [row.id, row.parentId ?? null]));
       for (const input of inputs) {
+        if (
+          !currentById.has(input.userMessageId) ||
+          currentById.get(input.userMessageId) === input.parentMessageId
+        )
+          continue;
         // A removed reservation may belong to a discarded working copy. Never restore a
         // dangling parent while reconciling receipts during recovery.
         if (input.parentMessageId) {
@@ -613,28 +657,52 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               eq(agentSessionMessageTable.role, 'user'),
             ),
           );
+        currentById.set(input.userMessageId, input.parentMessageId);
+        updated = true;
       }
       // A relationship repair never infers a user selection, particularly across model lanes.
-      if (selection)
-        await tx
-          .update(agentSessionTable)
-          .set({
-            activeNodeId: selection.to,
-            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
-          })
-          .where(
-            and(
-              eq(agentSessionTable.id, sessionId),
-              eq(agentSessionTable.activeNodeId, selection.from),
-              sql`EXISTS (SELECT 1 FROM agent_session_message AS target
-                WHERE target.id = ${selection.to} AND target.session_id = ${sessionId})`,
-            ),
-          );
+      if (hasSelectionChange && selection) {
+        const [session] = await tx
+          .select({ activeNodeId: agentSessionTable.activeNodeId })
+          .from(agentSessionTable)
+          .where(eq(agentSessionTable.id, sessionId))
+          .limit(1);
+        if (session?.activeNodeId === selection.from) {
+          const [target] = await tx
+            .select({ id: agentSessionMessageTable.id })
+            .from(agentSessionMessageTable)
+            .where(
+              and(
+                eq(agentSessionMessageTable.id, selection.to),
+                eq(agentSessionMessageTable.sessionId, sessionId),
+              ),
+            )
+            .limit(1);
+          if (target) {
+            await tx
+              .update(agentSessionTable)
+              .set({
+                activeNodeId: selection.to,
+                updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+              })
+              .where(
+                and(
+                  eq(agentSessionTable.id, sessionId),
+                  eq(agentSessionTable.activeNodeId, selection.from),
+                ),
+              );
+            updated = true;
+          }
+        }
+      }
+      return updated;
     });
-    publishDataApiChanges([
-      `/agent-sessions/${sessionId}`,
-      `/agent-sessions/${sessionId}/messages`,
-    ]);
+    if (changed)
+      publishDataApiChanges([
+        `/agent-sessions/${sessionId}`,
+        `/agent-sessions/${sessionId}/messages`,
+      ]);
+    return changed;
   }
 
   async editMessage(input: EditMessageInput): Promise<EditMessageResult> {

@@ -5,7 +5,7 @@ import {
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
-import { type PropsWithChildren, useState } from 'react';
+import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,8 +26,13 @@ import {
   useIsChatShareSelecting,
 } from './chatShareSelection';
 
+const COMPOSER_VISIBLE_STYLE = { opacity: 1 } as const;
+const COMPOSER_HIDDEN_STYLE = { opacity: 0 } as const;
+
 /** Preserve the draft and dock measurement while selection owns the bottom controls. */
-export function ChatShareComposerGuard({ children }: PropsWithChildren) {
+export const ChatShareComposerGuard = memo(function ChatShareComposerGuard({
+  children,
+}: PropsWithChildren) {
   const isSelecting = useIsChatShareSelecting();
   return (
     <View
@@ -35,12 +40,12 @@ export function ChatShareComposerGuard({ children }: PropsWithChildren) {
       importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
       pointerEvents={isSelecting ? 'none' : 'box-none'}
       className="absolute inset-0"
-      style={{ opacity: isSelecting ? 0 : 1 }}
+      style={isSelecting ? COMPOSER_HIDDEN_STYLE : COMPOSER_VISIBLE_STYLE}
     >
       {children}
     </View>
   );
-}
+});
 
 export function ChatShareSelectionControls() {
   const { t } = useTranslation();

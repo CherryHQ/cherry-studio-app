@@ -2,6 +2,7 @@ import { loggerService } from '@logger';
 import { and, asc, desc, eq, gte, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
+import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { DataApiErrorFactory, isDataApiError, toDataApiError } from '@/shared/data/api/errors';
 import {
@@ -50,10 +51,6 @@ export class EntitySearchService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async search(query: EntitySearchQuery): Promise<EntitySearchResponse> {
     const requestedTypes = new Set(query.types ?? entitySearchTypes);
     const types = entitySearchTypes.filter((type) => requestedTypes.has(type));
@@ -100,16 +97,14 @@ export class EntitySearchService {
     const conditions: SQL[] = [isNull(agentTable.deletedAt)];
     conditions.push(sql`${agentTable.name} LIKE ${pattern} ESCAPE '\\'`);
     if (updatedAtFrom !== undefined) conditions.push(gte(agentTable.updatedAt, updatedAtFrom));
-    const rows = await this.db
-      .select({
-        id: agentTable.id,
-        name: agentTable.name,
-        updatedAt: agentTable.updatedAt,
-      })
-      .from(agentTable)
-      .where(and(...conditions))
-      .orderBy(desc(agentTable.updatedAt), asc(agentTable.id))
-      .limit(limit);
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ id: string; name: string; updatedAt: number }>(
+        sqlite,
+        sql`SELECT id, name, updated_at AS "updatedAt" FROM ${agentTable}
+        WHERE ${and(...conditions)}
+        ORDER BY ${desc(agentTable.updatedAt)}, ${asc(agentTable.id)} LIMIT ${limit}`,
+      ),
+    );
     return rows.map(
       (row): Extract<EntitySearchItem, { type: 'agent' }> => ({
         id: row.id,
@@ -128,25 +123,25 @@ export class EntitySearchService {
     if (updatedAtFrom !== undefined) {
       conditions.push(gte(agentSessionTable.updatedAt, updatedAtFrom));
     }
-    const rows = await this.db
-      .select({
-        agentId: agentSessionTable.agentId,
-        // Expo SQLite exposes positional raw rows, while sqlite-proxy starts from keyed rows.
-        // Alias duplicate `name` columns explicitly so both drivers preserve every value.
-        agentName: sql<null | string>`${agentTable.name}`.as('agent_name'),
-        id: agentSessionTable.id,
-        lastActivityAt: agentSessionTable.lastActivityAt,
-        title: agentSessionTable.name,
-        updatedAt: agentSessionTable.updatedAt,
-      })
-      .from(agentSessionTable)
-      .leftJoin(
-        agentTable,
-        and(eq(agentSessionTable.agentId, agentTable.id), isNull(agentTable.deletedAt)),
-      )
-      .where(and(...conditions))
-      .orderBy(desc(agentSessionTable.lastActivityAt), asc(agentSessionTable.id))
-      .limit(limit);
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{
+        agentId: string;
+        agentName: string | null;
+        id: string;
+        lastActivityAt: number;
+        title: string;
+        updatedAt: number;
+      }>(
+        sqlite,
+        sql`SELECT ${agentSessionTable.agentId} AS "agentId", ${agentTable.name} AS "agentName",
+          ${agentSessionTable.id}, ${agentSessionTable.lastActivityAt} AS "lastActivityAt",
+          ${agentSessionTable.name} AS title, ${agentSessionTable.updatedAt} AS "updatedAt"
+        FROM ${agentSessionTable} LEFT JOIN ${agentTable}
+          ON ${and(eq(agentSessionTable.agentId, agentTable.id), isNull(agentTable.deletedAt))}
+        WHERE ${and(...conditions)}
+        ORDER BY ${desc(agentSessionTable.lastActivityAt)}, ${asc(agentSessionTable.id)} LIMIT ${limit}`,
+      ),
+    );
     return rows.map(
       (row): Extract<EntitySearchItem, { type: 'session' }> => ({
         id: row.id,

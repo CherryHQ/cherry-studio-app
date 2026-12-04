@@ -271,7 +271,10 @@ export interface AgentSessionStore {
    */
   discardQueuedTurn(input: DeleteTurnInput): Promise<string[]>;
 
-  /** Reconcile confirmed predecessors; selection moves only by an explicit old-tail compare-and-set. */
+  /**
+   * Reconcile confirmed predecessors; selection moves only by an explicit old-tail compare-and-set.
+   * Returns whether any stored parent or session selection changed.
+   */
   syncInputParents(
     sessionId: string,
     inputs: readonly {
@@ -280,7 +283,7 @@ export interface AgentSessionStore {
       parentMessageId: string | null;
     }[],
     selection?: { from: string; to: string },
-  ): Promise<void>;
+  ): Promise<boolean>;
 
   /** The ancestor chain ending at `through`, oldest first. */
   listMessages(sessionId: string, through?: string | null): Promise<AgentMessageView[]>;

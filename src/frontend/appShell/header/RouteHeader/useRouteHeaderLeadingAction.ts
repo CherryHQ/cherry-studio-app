@@ -6,7 +6,7 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { type SidebarToggle, useSidebarToggle } from '@/frontend/appShell/sidebar/toggle';
 
 import SidebarExpandIcon from '../../icons/SidebarExpandIcon';
@@ -40,7 +40,7 @@ export function useRouteHeaderLeadingAction(onBack?: () => void): HeaderToolbarA
   const openDrawer = useOpenDrawer();
   const sidebar = useSidebarToggle();
   const pane = usePaneChrome();
-  const shell = useOptionalNavigationShell();
+  const getBackFallbackHref = useOptionalNavigationShellActions()?.getBackFallbackHref;
   const routeKind = useRouteHeaderLeadingKind();
   // A pane is not a stack screen: it leads with its own exit unless the page declares a back step.
   // A page that intercepts back keeps it even at a root that otherwise leads with the sidebar.
@@ -57,21 +57,8 @@ export function useRouteHeaderLeadingAction(onBack?: () => void): HeaderToolbarA
       return;
     }
 
-    const dest = shell?.activeDestination;
-    if (
-      shell?.isAtRoot &&
-      dest &&
-      dest !== 'chat' &&
-      dest !== 'more' &&
-      dest !== 'settings' &&
-      !shell.pinnedTabs.includes(dest)
-    ) {
-      router.replace('/more');
-      return;
-    }
-
-    router.replace('/');
-  }, [onBack, router, shell]);
+    router.replace(getBackFallbackHref?.() ?? '/');
+  }, [getBackFallbackHref, onBack, router]);
 
   const routeAction = useMemo<HeaderToolbarAction | undefined>(
     () =>

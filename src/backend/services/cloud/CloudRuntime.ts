@@ -126,10 +126,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (isEnterpriseProfile() || !this.source) return;
     this.started = true;
     this.registerDisposable(this.source.subscribe(() => this.changeIdentity()));
-    // Also disable a previously persisted catalog on a signed-out cold start.
-    this.project([], this.lifetime.signal);
     this.changeIdentity();
-    if (!this.identityKey) void this.refreshState('background').catch(() => {});
+    if (!this.identityKey) {
+      // Disable a previously persisted catalog on a signed-out cold start.
+      this.project([], this.lifetime.signal);
+      void this.refreshState('background').catch(() => {});
+    }
   }
 
   private changeIdentity(): void {

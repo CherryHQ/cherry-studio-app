@@ -131,7 +131,12 @@ jest.mock('@/frontend/components/Composer', () => ({
     '@/frontend/components/Composer/hooks/useComposerDraftModelHandoff',
   ).useComposerDraftModelHandoff,
   ComposerAttachments: () => null,
-  useComposerActions: () => ({ setDraft: mockNoop }),
+  useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
+    setDraft: mockNoop,
+  }),
+  useComposerAttachments: () => [],
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
 }));
@@ -547,7 +552,9 @@ test('question edit narrows the tools menu and restores it on cancel', async () 
   expect(surface().props.leadingAction.props.onPickSsh).toEqual(expect.any(Function));
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
   expect(surface().props.leadingAction.props).toMatchObject({
     mediaDisabled: true,
@@ -558,7 +565,9 @@ test('question edit narrows the tools menu and restores it on cancel', async () 
   });
   mockEditing = null;
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
   expect(surface().props.leadingAction.props).toMatchObject({
     mediaDisabled: false,
@@ -627,7 +636,7 @@ test('falls back from removed or disallowed draftModel to agent.model and clears
         allowedModelIds ? { isManaged: true, allowedModelIds } : { isManaged: false },
       )}
     >
-      <ChatInput agentId={agentId} controls={mockControls as never} />
+      <ChatInput agentId={agentId} controls={{ ...mockControls } as never} />
     </PolicyScope>
   );
 
@@ -714,7 +723,7 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
           tokens: 1000,
           canCompact: true,
         }}
-        controls={mockControls as never}
+        controls={{ ...mockControls } as never}
       />,
     );
   });
@@ -730,4 +739,12 @@ test('keeps full model catalog disabled on initial single-model mount until user
   expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
   expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
   expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
+});
+
+test('treats uppercase SKILL:// action mentions identically to lowercase in draft selector', async () => {
+  mockImageMode = true;
+  mockDraft = '[Find skills](SKILL://builtin/find-skills)';
+  await mount();
+  expect(renderer.root.findAllByType('PaintingInput' as never)).toHaveLength(0);
+  expect(renderer.root.findByType('TextComposer' as never)).toBeDefined();
 });

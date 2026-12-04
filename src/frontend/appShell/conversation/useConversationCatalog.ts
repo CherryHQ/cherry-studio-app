@@ -45,7 +45,7 @@ export function useCatalog<T>(
     gcTime: shared ? 5 * 60_000 : 0,
     staleTime: refetchInterval ? 0 : shared ? 30_000 : 0,
     refetchInterval,
-    refetchOnMount: 'always',
+    refetchOnMount: source.ref.kind === 'local' && source.catalog.subscribe ? true : 'always',
   });
   useEffect(() => {
     const key = JSON.parse(serializedKey) as unknown[];
@@ -81,6 +81,10 @@ export function useCatalog<T>(
       clearTimeout(timer);
     };
   }, [source, kind, queryClient, serializedKey]);
+  const items = useMemo(
+    () => (retired ? [] : (query.data?.pages.flatMap((page) => page.items) ?? [])),
+    [query.data, retired],
+  );
   return {
     ...query,
     // A disabled source can still have an unsettled read, but cannot report active loading.
@@ -91,7 +95,7 @@ export function useCatalog<T>(
       !retired &&
       !!query.data,
     data: retired ? undefined : query.data,
-    items: retired ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []),
+    items,
   };
 }
 
@@ -134,7 +138,7 @@ export function useConversationSessionChildren(parent: ConversationRef, enabled 
     enabled && Boolean(catalog.listSessionChildren),
   );
 }
-export function useConversationSessionPath(sessionId?: string) {
+export function useConversationSessionPath(sessionId?: string, enabled = true) {
   const source = useConversationSource();
   return useCatalog(
     ['session-path', sessionId ?? ''],
@@ -144,7 +148,7 @@ export function useConversationSessionPath(sessionId?: string) {
         signal,
       ),
     }),
-    Boolean(sessionId && source.catalog.readSessionPath),
+    enabled && Boolean(sessionId && source.catalog.readSessionPath),
   );
 }
 export function useConversationWorkspaces(agent?: AgentRef) {

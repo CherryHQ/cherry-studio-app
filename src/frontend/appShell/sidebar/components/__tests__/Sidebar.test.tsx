@@ -195,6 +195,56 @@ describe('Sidebar', () => {
     });
   }
 
+  it('retains sidebar actions across navigation and uses the route at press time', () => {
+    mockSource = 'remote';
+    mockConnectionId = 'pc';
+    mockPage = ['remote'];
+    act(() => {
+      renderer = create(sidebar());
+    });
+    const initialActions = mockActions;
+
+    mockPage = ['scheduled-tasks', '[connectionId]'];
+    mockParams = { connectionId: 'pc' };
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openScheduledTasks());
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    mockParams = { connectionId: 'other' };
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openScheduledTasks());
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/scheduled-tasks/[connectionId]',
+      params: { connectionId: 'pc' },
+    });
+
+    mockPage = ['settings', 'device-connections'];
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openSettings());
+    expect(mockDismissTo).toHaveBeenCalledWith('/settings');
+  });
+
+  it('closes an overlay before navigating a session link', () => {
+    const href = { pathname: '/' as const, params: { sessionId: 's2' } };
+    const preventDefault = jest.fn();
+    act(() => {
+      renderer = create(sidebar());
+    });
+
+    act(() => mockActions.navigateToSession(href, { preventDefault }));
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith(href);
+    expect(mockCloseDrawer.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockNavigate.mock.invocationCallOrder[0]!,
+    );
+  });
+
   test('opens scheduled tasks on the main stack and pushes Settings above it', () => {
     mockConnectionId = 'desktop';
     mockContentStack = { index: 1, key: 'main' };

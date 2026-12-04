@@ -60,6 +60,7 @@ jobs:
       android_public_artifact_path: ${{ steps.build.outputs.android_public_artifact_path }}
       android_public_native_build_version: ${{ steps.build.outputs.android_public_native_build_version }}
       android_public_sha256: ${{ steps.build.outputs.android_public_sha256 }}
+      android_public_pending_dir: ${{ steps.build.outputs.android_public_pending_dir }}
       android_google_play_ready: ${{ steps.build.outputs.android_google_play_ready }}
       android_google_play_status: ${{ steps.build.outputs.android_google_play_status }}
       android_google_play_build_id: ${{ steps.build.outputs.android_google_play_build_id }}
@@ -68,6 +69,7 @@ jobs:
       android_google_play_artifact_path: ${{ steps.build.outputs.android_google_play_artifact_path }}
       android_google_play_native_build_version: ${{ steps.build.outputs.android_google_play_native_build_version }}
       android_google_play_sha256: ${{ steps.build.outputs.android_google_play_sha256 }}
+      android_google_play_pending_dir: ${{ steps.build.outputs.android_google_play_pending_dir }}
       ios_production_ready: ${{ steps.build.outputs.ios_production_ready }}
       ios_production_status: ${{ steps.build.outputs.ios_production_status }}
       ios_production_build_id: ${{ steps.build.outputs.ios_production_build_id }}
@@ -76,6 +78,7 @@ jobs:
       ios_production_symbols_dir: ${{ steps.build.outputs.ios_production_symbols_dir }}
       ios_production_native_build_version: ${{ steps.build.outputs.ios_production_native_build_version }}
       ios_production_sha256: ${{ steps.build.outputs.ios_production_sha256 }}
+      ios_production_pending_dir: ${{ steps.build.outputs.ios_production_pending_dir }}
 
     steps:
       - name: Checkout repository
@@ -100,6 +103,17 @@ jobs:
             command -v bundletool > /dev/null
             command -v jarsigner > /dev/null
           fi
+          echo "=== Runner toolchain baseline ==="
+          echo "macOS: $(sw_vers -productVersion) ($(uname -m))"
+          echo "Node: $(node -v) | pnpm: $(pnpm -v)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          echo "CocoaPods: $(pod --version) | Fastlane: $(fastlane --version | tail -n 1)"
+          if command -v java > /dev/null; then
+            echo "Java: $(java -version 2>&1 | head -n 1)"
+          fi
+          release_root="${RUNNER_RELEASE_ROOT:-${CHERRY_RELEASE_ROOT:-$HOME/releases}}"
+          mkdir -p "$release_root"
+          df -h "$release_root"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -115,6 +129,7 @@ jobs:
           CONFIG_SERVICE_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
           EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID }}
           EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET }}
+          CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '300000'
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           ulimit -n 10240 2>/dev/null || true
@@ -137,10 +152,267 @@ jobs:
           echo "Native build failed for one or more targets: android-public=$ANDROID_PUBLIC_STATUS, android-google-play=$ANDROID_GOOGLE_PLAY_STATUS, ios-production=$IOS_PRODUCTION_STATUS" >&2
           exit 1
 
+  # Dispatch store binaries with --no-wait right after build-native so the single Mac runner hands
+  # off to Expo in seconds, then releases to stage GitHub/GitCode while ubuntu-latest polls status.
+  submit-google-play:
+    name: Submit Google Play AAB draft
+    needs: [validate, build-native]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.is_prerelease != 'true' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_google_play_ready == 'true' }}
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-release
+    concurrency:
+      group: cherry-studio-app-submit-google-play-${{ github.ref_name }}
+      cancel-in-progress: false
+    timeout-minutes: 20
+    outputs:
+      action: ${{ steps.dispatch.outputs.action }}
+      submission_id: ${{ steps.dispatch.outputs.submission_id }}
+      needs_await: ${{ steps.dispatch.outputs.needs_await }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Verify submission toolchain
+        run: |
+          node -p 'process.version' | grep -Eq '^v24\.'
+          test "$(pnpm -v)" = "12.2.1"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Check existing Google Play submit receipt
+        id: receipt
+        env:
+          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
+          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts check-submit \
+            --build-dir "$GOOGLE_PLAY_ARCHIVE_DIR" \
+            --build-id "$GOOGLE_PLAY_BUILD_ID" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Note already submitted Google Play build
+        if: ${{ steps.receipt.outputs.already_submitted == 'true' }}
+        env:
+          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
+          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
+        run: |
+          echo "Google Play build $GOOGLE_PLAY_BUILD_ID at $GOOGLE_PLAY_ARCHIVE_DIR already has a succeeded submit receipt; skipping duplicate Play Console upload." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify archived Google Play AAB integrity
+        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+        env:
+          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
+          GOOGLE_PLAY_ARTIFACT_NAME: ${{ needs.build-native.outputs.android_google_play_artifact_name }}
+          GOOGLE_PLAY_ARTIFACT_PATH: ${{ needs.build-native.outputs.android_google_play_artifact_path }}
+          GOOGLE_PLAY_EXPECTED_SHA256: ${{ needs.build-native.outputs.android_google_play_sha256 }}
+        run: |
+          test -f "$GOOGLE_PLAY_ARTIFACT_PATH"
+          test "$GOOGLE_PLAY_ARTIFACT_PATH" = "$GOOGLE_PLAY_ARCHIVE_DIR/$GOOGLE_PLAY_ARTIFACT_NAME"
+          (cd "$GOOGLE_PLAY_ARCHIVE_DIR" && shasum -a 256 -c SHA256SUMS)
+          actual_sha256="$(shasum -a 256 "$GOOGLE_PLAY_ARTIFACT_PATH" | awk '{print $1}')"
+          test "$actual_sha256" = "$GOOGLE_PLAY_EXPECTED_SHA256"
+
+      - name: Dispatch AAB as Google Play production draft
+        id: dispatch
+        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
+          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
+          GOOGLE_PLAY_ARTIFACT_PATH: ${{ needs.build-native.outputs.android_google_play_artifact_path }}
+          GOOGLE_PLAY_EXPECTED_SHA256: ${{ needs.build-native.outputs.android_google_play_sha256 }}
+          NATIVE_BUILD_VERSION: ${{ needs.build-native.outputs.android_google_play_native_build_version }}
+          PROFILE: production
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts dispatch-submit \
+            --build-dir "$GOOGLE_PLAY_ARCHIVE_DIR" \
+            --build-id "$GOOGLE_PLAY_BUILD_ID" \
+            --platform android \
+            --profile production-google-play \
+            --artifact-path "$GOOGLE_PLAY_ARTIFACT_PATH" \
+            --native-build-version "$NATIVE_BUILD_VERSION" \
+            --expected-sha256 "$GOOGLE_PLAY_EXPECTED_SHA256" \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  await-google-play:
+    name: Confirm Google Play transfer
+    needs: [submit-google-play]
+    if: ${{ !cancelled() && needs.submit-google-play.result == 'success' && needs.submit-google-play.outputs.needs_await == 'true' && needs.submit-google-play.outputs.submission_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.2.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Wait for Google Play EAS submission to finish
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SUBMISSION_ID: ${{ needs.submit-google-play.outputs.submission_id }}
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts await-submit \
+            --submission-id "$SUBMISSION_ID" \
+            --platform android \
+            --timeout-minutes 45 \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  submit-ios:
+    name: Submit iOS IPA to TestFlight
+    needs: [validate, build-native]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.ios_production_ready == 'true' }}
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-release
+    concurrency:
+      group: cherry-studio-app-submit-ios-${{ github.ref_name }}
+      cancel-in-progress: false
+    timeout-minutes: 25
+    outputs:
+      action: ${{ steps.dispatch.outputs.action }}
+      submission_id: ${{ steps.dispatch.outputs.submission_id }}
+      needs_await: ${{ steps.dispatch.outputs.needs_await }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Verify submission toolchain
+        run: |
+          node -p 'process.version' | grep -Eq '^v24\.'
+          test "$(pnpm -v)" = "12.2.1"
+          command -v jq > /dev/null
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Check existing iOS submit receipt
+        id: receipt
+        env:
+          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
+          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts check-submit \
+            --build-dir "$IOS_ARCHIVE_DIR" \
+            --build-id "$IOS_BUILD_ID" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Note already submitted iOS build
+        if: ${{ steps.receipt.outputs.already_submitted == 'true' }}
+        env:
+          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
+          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
+        run: |
+          echo "iOS build $IOS_BUILD_ID at $IOS_ARCHIVE_DIR already has a succeeded submit receipt; skipping duplicate TestFlight upload." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify archived iOS IPA integrity
+        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+        env:
+          IOS_IPA_PATH: ${{ needs.build-native.outputs.ios_production_artifact_path }}
+          IOS_EXPECTED_SHA256: ${{ needs.build-native.outputs.ios_production_sha256 }}
+          IOS_SYMBOLS_DIR: ${{ needs.build-native.outputs.ios_production_symbols_dir }}
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts verify-ipa \
+            --ipa-path "$IOS_IPA_PATH" \
+            --expected-sha256 "$IOS_EXPECTED_SHA256" \
+            --symbols-dir "$IOS_SYMBOLS_DIR"
+
+      - name: Verify local iOS symbols
+        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+        env:
+          IOS_SYMBOLS_DIR: ${{ needs.build-native.outputs.ios_production_symbols_dir }}
+          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
+        run: |
+          node --import tsx scripts/verifyIosSymbolPackage.ts "$IOS_SYMBOLS_DIR" "$IOS_BUILD_ID" > "$RUNNER_TEMP/ios-symbol-verification.json"
+          echo '### iOS debug symbols' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"Verified Cherry slices: \(.slices)", "Third-party symbol coverage:", (.thirdPartySymbols[] | "    " + tojson)' \
+            "$RUNNER_TEMP/ios-symbol-verification.json" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e 'any(.thirdPartySymbols[]; .coverage != "debug-present" or .upload != "submitted")' "$RUNNER_TEMP/ios-symbol-verification.json" > /dev/null; then
+            echo "::warning::Some third-party iOS symbols have incomplete coverage or upload. See the job summary."
+          fi
+
+      - name: Dispatch iOS build to App Store Connect
+        id: dispatch
+        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
+          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
+          IOS_IPA_PATH: ${{ needs.build-native.outputs.ios_production_artifact_path }}
+          IOS_EXPECTED_SHA256: ${{ needs.build-native.outputs.ios_production_sha256 }}
+          NATIVE_BUILD_VERSION: ${{ needs.build-native.outputs.ios_production_native_build_version }}
+          PROFILE: production
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts dispatch-submit \
+            --build-dir "$IOS_ARCHIVE_DIR" \
+            --build-id "$IOS_BUILD_ID" \
+            --platform ios \
+            --profile production \
+            --artifact-path "$IOS_IPA_PATH" \
+            --native-build-version "$NATIVE_BUILD_VERSION" \
+            --expected-sha256 "$IOS_EXPECTED_SHA256" \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  await-ios:
+    name: Confirm App Store Connect transfer
+    needs: [submit-ios]
+    if: ${{ !cancelled() && needs.submit-ios.result == 'success' && needs.submit-ios.outputs.needs_await == 'true' && needs.submit-ios.outputs.submission_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.2.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Wait for iOS EAS submission to finish
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SUBMISSION_ID: ${{ needs.submit-ios.outputs.submission_id }}
+        run: |
+          node --import tsx scripts/releaseLocalBuild.ts await-submit \
+            --submission-id "$SUBMISSION_ID" \
+            --platform ios \
+            --timeout-minutes 45 \
+            --summary "$GITHUB_STEP_SUMMARY"
+
   stage-github:
     name: Stage APK to GitHub Draft Release
-    needs: [validate, build-native]
-    if: ${{ !cancelled() && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_public_ready == 'true' }}
+    needs: [validate, build-native, submit-google-play, submit-ios]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_public_ready == 'true' }}
     runs-on: [self-hosted, macOS, ARM64, release]
     environment: local-release
     permissions:
@@ -191,11 +463,25 @@ jobs:
           gh release view "$RELEASE_TAG" --json assets,isDraft > "$RUNNER_TEMP/github-release.json"
           mkdir -p "$RUNNER_TEMP/existing-assets"
           for asset in SHA256SUMS "$ARTIFACT_NAME"; do
+            local_sha256="$(shasum -a 256 "$asset" | awk '{print $1}')"
             if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/github-release.json" > /dev/null; then
-              gh release download "$RELEASE_TAG" --pattern "$asset" --dir "$RUNNER_TEMP/existing-assets"
-              cmp "$asset" "$RUNNER_TEMP/existing-assets/$asset"
+              remote_digest="$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // empty' "$RUNNER_TEMP/github-release.json" | head -n 1)"
+              if [[ "$remote_digest" == "sha256:$local_sha256" ]]; then
+                echo "Verified existing GitHub asset $asset via server SHA-256 digest."
+              elif [[ -n "$remote_digest" ]]; then
+                echo "::error::Existing GitHub asset $asset digest mismatch: remote=$remote_digest local=sha256:$local_sha256" >&2
+                exit 1
+              else
+                gh release download "$RELEASE_TAG" --pattern "$asset" --dir "$RUNNER_TEMP/existing-assets"
+                cmp "$asset" "$RUNNER_TEMP/existing-assets/$asset"
+              fi
             else
+              upload_start="$(date +%s)"
+              file_bytes="$(wc -c < "$asset" | tr -d ' ')"
               gh release upload "$RELEASE_TAG" "$asset"
+              upload_elapsed="$(( $(date +%s) - upload_start ))"
+              echo "Uploaded GitHub asset $asset (${file_bytes} bytes) in ${upload_elapsed}s."
+              echo "- Uploaded \`$asset\` (${file_bytes} bytes) to GitHub in ${upload_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
             fi
           done
           is_draft="$(jq -r '.isDraft' "$RUNNER_TEMP/github-release.json")"
@@ -208,8 +494,8 @@ jobs:
 
   stage-gitcode:
     name: Stage APK to GitCode Release
-    needs: [validate, build-native]
-    if: ${{ !cancelled() && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_public_ready == 'true' }}
+    needs: [validate, build-native, submit-google-play, submit-ios]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_public_ready == 'true' }}
     runs-on: [self-hosted, macOS, ARM64, release]
     environment: local-release
     concurrency:
@@ -228,7 +514,7 @@ jobs:
           test "$(pnpm -v)" = "12.2.1"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Stage GitCode release with APK and checksums
         env:
@@ -251,181 +537,44 @@ jobs:
             --native-build-version "$NATIVE_BUILD_VERSION" \
             --summary "$GITHUB_STEP_SUMMARY"
 
-  submit-google-play:
-    name: Submit Google Play AAB draft
-    needs: [validate, build-native]
-    if: ${{ !cancelled() && needs.validate.outputs.is_prerelease != 'true' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.android_google_play_ready == 'true' }}
+  # Register embedded JS bundles with EAS Update for bsdiff patches after store dispatch and APK
+  # staging complete, so slow Expo bundle uploads never block the release critical path.
+  upload-embedded-updates:
+    name: Register embedded OTA bundles (non-blocking)
+    needs: [validate, build-native, submit-google-play, submit-ios, stage-github, stage-gitcode]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && (needs.build-native.outputs.android_public_ready == 'true' || needs.build-native.outputs.android_google_play_ready == 'true' || needs.build-native.outputs.ios_production_ready == 'true') }}
     runs-on: [self-hosted, macOS, ARM64, release]
     environment: local-release
+    continue-on-error: true
     concurrency:
-      group: cherry-studio-app-submit-google-play-${{ github.ref_name }}
+      group: cherry-studio-app-embedded-updates-${{ github.ref_name }}
       cancel-in-progress: false
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - name: Verify submission toolchain
+      - name: Verify Node and pnpm toolchain
         run: |
           node -p 'process.version' | grep -Eq '^v24\.'
           test "$(pnpm -v)" = "12.2.1"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
-      - name: Check existing Google Play submit receipt
-        id: receipt
-        env:
-          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
-          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
-        run: |
-          node --import tsx scripts/releaseLocalBuild.ts check-submit \
-            --build-dir "$GOOGLE_PLAY_ARCHIVE_DIR" \
-            --build-id "$GOOGLE_PLAY_BUILD_ID" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Note already submitted Google Play build
-        if: ${{ steps.receipt.outputs.already_submitted == 'true' }}
-        env:
-          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
-          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
-        run: |
-          echo "Google Play build $GOOGLE_PLAY_BUILD_ID at $GOOGLE_PLAY_ARCHIVE_DIR already has a succeeded submit receipt; skipping duplicate Play Console upload." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Verify archived Google Play AAB integrity
-        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
-        env:
-          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
-          GOOGLE_PLAY_ARTIFACT_NAME: ${{ needs.build-native.outputs.android_google_play_artifact_name }}
-          GOOGLE_PLAY_ARTIFACT_PATH: ${{ needs.build-native.outputs.android_google_play_artifact_path }}
-          GOOGLE_PLAY_EXPECTED_SHA256: ${{ needs.build-native.outputs.android_google_play_sha256 }}
-        run: |
-          test -f "$GOOGLE_PLAY_ARTIFACT_PATH"
-          test "$GOOGLE_PLAY_ARTIFACT_PATH" = "$GOOGLE_PLAY_ARCHIVE_DIR/$GOOGLE_PLAY_ARTIFACT_NAME"
-          (cd "$GOOGLE_PLAY_ARCHIVE_DIR" && shasum -a 256 -c SHA256SUMS)
-          actual_sha256="$(shasum -a 256 "$GOOGLE_PLAY_ARTIFACT_PATH" | awk '{print $1}')"
-          test "$actual_sha256" = "$GOOGLE_PLAY_EXPECTED_SHA256"
-
-      - name: Submit AAB as Google Play production draft
-        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
+      - name: Register embedded bundles from archived binaries
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          GOOGLE_PLAY_BUILD_ID: ${{ needs.build-native.outputs.android_google_play_build_id }}
-          GOOGLE_PLAY_ARCHIVE_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
-          GOOGLE_PLAY_ARTIFACT_PATH: ${{ needs.build-native.outputs.android_google_play_artifact_path }}
-          NATIVE_BUILD_VERSION: ${{ needs.build-native.outputs.android_google_play_native_build_version }}
-          PROFILE: production
+          ANDROID_PUBLIC_DIR: ${{ needs.build-native.outputs.android_public_archive_dir }}
+          ANDROID_GOOGLE_PLAY_DIR: ${{ needs.build-native.outputs.android_google_play_archive_dir }}
+          IOS_PRODUCTION_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
         run: |
-          if pnpm exec eas submit --platform android --profile production-google-play \
-            --path "$GOOGLE_PLAY_ARTIFACT_PATH" \
-            --non-interactive --wait; then
-            node --import tsx scripts/releaseLocalBuild.ts record-submit \
-              --build-dir "$GOOGLE_PLAY_ARCHIVE_DIR" \
-              --build-id "$GOOGLE_PLAY_BUILD_ID" \
-              --status succeeded
-            echo "Uploaded Google Play build $GOOGLE_PLAY_BUILD_ID (versionCode $NATIVE_BUILD_VERSION) from $GOOGLE_PLAY_ARTIFACT_PATH as a production draft. Release notes, review submission, and rollout remain in Google Play Console." >> "$GITHUB_STEP_SUMMARY"
-          else
-            node --import tsx scripts/releaseLocalBuild.ts record-submit \
-              --build-dir "$GOOGLE_PLAY_ARCHIVE_DIR" \
-              --build-id "$GOOGLE_PLAY_BUILD_ID" \
-              --status failed \
-              --message "eas submit exited nonzero" || true
-            exit 1
-          fi
-
-  submit-ios:
-    name: Submit iOS IPA to TestFlight
-    needs: [validate, build-native]
-    if: ${{ !cancelled() && (needs.build-native.result == 'success' || needs.build-native.result == 'failure') && needs.build-native.outputs.ios_production_ready == 'true' }}
-    runs-on: [self-hosted, macOS, ARM64, release]
-    environment: local-release
-    concurrency:
-      group: cherry-studio-app-submit-ios-${{ github.ref_name }}
-      cancel-in-progress: false
-    timeout-minutes: 60
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - name: Verify submission toolchain
-        run: |
-          node -p 'process.version' | grep -Eq '^v24\.'
-          test "$(pnpm -v)" = "12.2.1"
-          command -v jq > /dev/null
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Check existing iOS submit receipt
-        id: receipt
-        env:
-          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
-          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
-        run: |
-          node --import tsx scripts/releaseLocalBuild.ts check-submit \
-            --build-dir "$IOS_ARCHIVE_DIR" \
-            --build-id "$IOS_BUILD_ID" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Note already submitted iOS build
-        if: ${{ steps.receipt.outputs.already_submitted == 'true' }}
-        env:
-          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
-          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
-        run: |
-          echo "iOS build $IOS_BUILD_ID at $IOS_ARCHIVE_DIR already has a succeeded submit receipt; skipping duplicate TestFlight upload." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Verify archived iOS IPA integrity
-        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
-        env:
-          IOS_IPA_PATH: ${{ needs.build-native.outputs.ios_production_artifact_path }}
-          IOS_EXPECTED_SHA256: ${{ needs.build-native.outputs.ios_production_sha256 }}
-          IOS_SYMBOLS_DIR: ${{ needs.build-native.outputs.ios_production_symbols_dir }}
-        run: |
-          node --import tsx scripts/releaseLocalBuild.ts verify-ipa \
-            --ipa-path "$IOS_IPA_PATH" \
-            --expected-sha256 "$IOS_EXPECTED_SHA256" \
-            --symbols-dir "$IOS_SYMBOLS_DIR"
-
-      - name: Verify local iOS symbols
-        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
-        env:
-          IOS_SYMBOLS_DIR: ${{ needs.build-native.outputs.ios_production_symbols_dir }}
-          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
-        run: |
-          node --import tsx scripts/verifyIosSymbolPackage.ts "$IOS_SYMBOLS_DIR" "$IOS_BUILD_ID" > "$RUNNER_TEMP/ios-symbol-verification.json"
-          echo '### iOS debug symbols' >> "$GITHUB_STEP_SUMMARY"
-          jq -r '"Verified Cherry slices: \(.slices)", "Third-party symbol coverage:", (.thirdPartySymbols[] | "    " + tojson)' \
-            "$RUNNER_TEMP/ios-symbol-verification.json" >> "$GITHUB_STEP_SUMMARY"
-          if jq -e 'any(.thirdPartySymbols[]; .coverage != "debug-present" or .upload != "submitted")' "$RUNNER_TEMP/ios-symbol-verification.json" > /dev/null; then
-            echo "::warning::Some third-party iOS symbols have incomplete coverage or upload. See the job summary."
-          fi
-
-      - name: Submit this build and wait for upload
-        if: ${{ steps.receipt.outputs.already_submitted != 'true' }}
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          IOS_BUILD_ID: ${{ needs.build-native.outputs.ios_production_build_id }}
-          IOS_ARCHIVE_DIR: ${{ needs.build-native.outputs.ios_production_archive_dir }}
-          IOS_IPA_PATH: ${{ needs.build-native.outputs.ios_production_artifact_path }}
-          PROFILE: production
-        run: |
-          if pnpm exec eas submit --platform ios --profile production --path "$IOS_IPA_PATH" \
-            --non-interactive --wait --no-auto-testflight-setup; then
-            node --import tsx scripts/releaseLocalBuild.ts record-submit \
-              --build-dir "$IOS_ARCHIVE_DIR" \
-              --build-id "$IOS_BUILD_ID" \
-              --status succeeded
-            echo "Uploaded iOS build $IOS_BUILD_ID from $IOS_IPA_PATH to App Store Connect. Apple processing and TestFlight tester configuration remain in App Store Connect." >> "$GITHUB_STEP_SUMMARY"
-          else
-            node --import tsx scripts/releaseLocalBuild.ts record-submit \
-              --build-dir "$IOS_ARCHIVE_DIR" \
-              --build-id "$IOS_BUILD_ID" \
-              --status failed \
-              --message "eas submit exited nonzero" || true
-            exit 1
-          fi
+          for archive_dir in "$ANDROID_PUBLIC_DIR" "$ANDROID_GOOGLE_PLAY_DIR" "$IOS_PRODUCTION_DIR"; do
+            if [[ -n "$archive_dir" && -d "$archive_dir" ]]; then
+              node --import tsx scripts/releaseLocalBuild.ts upload-embedded \
+                --archive-dir "$archive_dir" \
+                --summary "$GITHUB_STEP_SUMMARY"
+            fi
+          done
