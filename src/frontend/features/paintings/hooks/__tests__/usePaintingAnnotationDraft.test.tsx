@@ -113,6 +113,33 @@ describe('painting annotation draft', () => {
     expect(composer.draft).toBe('Make the cup blue');
   });
 
+  it('reflects live typing on the selected annotation before switching selection', () => {
+    act(() => editing.addAnnotation(0.3, 0.4));
+    expect(editing.selectedId).toBe(1);
+    expect(editing.annotations).toEqual([{ id: 1, text: '', x: 0.3, y: 0.4 }]);
+
+    act(() => actions.setDraft('Make the cup blue'));
+    expect(editing.selectedId).toBe(1);
+    expect(editing.annotations).toEqual([{ id: 1, text: 'Make the cup blue', x: 0.3, y: 0.4 }]);
+
+    act(() => actions.setDraft(''));
+    expect(editing.annotations).toEqual([{ id: 1, text: '', x: 0.3, y: 0.4 }]);
+  });
+
+  it('preserves live draft on the selected annotation when removing another annotation', () => {
+    act(() => editing.addAnnotation(0.2, 0.2));
+    act(() => editing.addAnnotation(0.8, 0.8));
+    act(() => editing.selectAnnotation(1));
+    act(() => actions.setDraft('Keep this note'));
+    act(() => editing.removeAnnotation(2));
+
+    expect(editing.selectedId).toBe(1);
+    expect(editing.annotations).toEqual([{ id: 1, text: 'Keep this note', x: 0.2, y: 0.2 }]);
+
+    act(() => editing.selectAnnotation(null));
+    expect(editing.annotations).toEqual([{ id: 1, text: 'Keep this note', x: 0.2, y: 0.2 }]);
+  });
+
   it('expands notes into positional model instructions while keeping the human brief', () => {
     act(() => editing.addAnnotation(0.3, 0.4));
     expect(editing.preparePrompt('Make the cup blue')).toEqual({
