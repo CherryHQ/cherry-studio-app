@@ -127,9 +127,6 @@ jest.mock('react-native', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets,
 }));
-jest.mock('@/frontend/appShell/navigation', () => ({
-  useFirstUseAdmission: () => 'admitted',
-}));
 jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
   useFoldRegionLayout: () => (mockFold ? { fold: mockFold } : null),

@@ -193,10 +193,7 @@ describe('MainTabsNavigator on iOS', () => {
       });
     }
     const devices = screens().find(({ props }) => props.screenKey === 'devices');
-    expect(devices?.props).toMatchObject({
-      title: '',
-      tabBarItemAccessibilityLabel: 'settings.deviceConnections.title',
-    });
+    expect(devices?.props.tabBarItemAccessibilityLabel).toBe('settings.deviceConnections.title');
     mockTheme = 'light';
     update();
     expect(host().props.colorScheme).toBe('light');

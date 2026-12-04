@@ -47,7 +47,6 @@ export {
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  FLOATING_DOCK_SAFE_AREA_OFFSET,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
