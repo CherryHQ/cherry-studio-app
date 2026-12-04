@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { ZodError } from 'zod';
 
 import {
@@ -1125,11 +1126,17 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal) {
-    return readAgentSessionToolOutputAsync(this.dbService.getSqlite(), lookup, signal);
+    return this.dbService.withRead(
+      (sqlite) => readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+      signal,
+    );
   }
 
   readReasoningParts(sessionId: string, messageId: string, signal?: AbortSignal) {
-    return readReasoningPartsAsync(this.dbService.getSqlite(), sessionId, messageId, signal);
+    return this.dbService.withRead(
+      (sqlite) => readReasoningPartsAsync(sqlite, sessionId, messageId, signal),
+      signal,
+    );
   }
 
   async listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]> {
@@ -1199,14 +1206,14 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     through?: string | null,
     options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
   ) {
-    const sqlite = this.dbService.getSqlite();
-    const signal = options?.signal;
-    const [anchor] =
-      afterTurnId === null
-        ? []
-        : await readSqliteRows<{ distance: number }>(
-            sqlite,
-            sql`
+    return this.dbService.withRead(async (sqlite) => {
+      const signal = options?.signal;
+      const [anchor] =
+        afterTurnId === null
+          ? []
+          : await readSqliteRows<{ distance: number }>(
+              sqlite,
+              sql`
               WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
               SELECT path.distance AS "distance"
               FROM path
@@ -1215,12 +1222,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               ORDER BY path.distance ASC, message.id DESC
               LIMIT 1
             `,
-            signal,
-          );
-    const anchorFound = afterTurnId === null || anchor !== undefined;
-    const orderedNodes = await readSqliteRows<{ id: string; rowBytes: number }>(
-      sqlite,
-      sql`
+              signal,
+            );
+      const anchorFound = afterTurnId === null || anchor !== undefined;
+      const orderedNodes = await readSqliteRows<{ id: string; rowBytes: number }>(
+        sqlite,
+        sql`
         WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
         SELECT path.id AS "id",
           octet_length(message.data)
@@ -1237,14 +1244,14 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           ${anchor ? sql`AND path.distance < ${anchor.distance}` : sql``}
         ORDER BY path.distance DESC, message.id ASC
       `,
-      signal,
-    );
-    const history: AgentMessageView[] = [];
-    for (const batch of messageHistoryBatches(orderedNodes)) {
-      const batchIds = batch.map(({ id }) => id);
-      const rows = await readSqliteRows<AgentMessageViewSqlRow>(
-        sqlite,
-        sql`
+        signal,
+      );
+      const history: AgentMessageView[] = [];
+      for (const batch of messageHistoryBatches(orderedNodes)) {
+        const batchIds = batch.map(({ id }) => id);
+        const rows = await readSqliteRows<AgentMessageViewSqlRow>(
+          sqlite,
+          sql`
           SELECT ${agentMessageViewSqlColumns}
           FROM agent_session_message AS message
           WHERE message.session_id = ${sessionId}
@@ -1253,29 +1260,30 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               sql`, `,
             )})
         `,
-        signal,
-      );
-      const assembled = await attachAgentSessionMessagePartsAsync(
-        sqlite,
-        rows.map(fromAgentMessageViewSqlRow),
-        FULL_MESSAGE_PARTS,
-        signal,
-      );
-      const byId = new Map(assembled.map((row) => [row.id, row]));
-      for (const id of batchIds) {
-        const row = byId.get(id);
-        if (row) history.push(toRuntimeMessageView(row));
+          signal,
+        );
+        const assembled = await attachAgentSessionMessagePartsAsync(
+          sqlite,
+          rows.map(fromAgentMessageViewSqlRow),
+          FULL_MESSAGE_PARTS,
+          signal,
+        );
+        const byId = new Map(assembled.map((row) => [row.id, row]));
+        for (const id of batchIds) {
+          const row = byId.get(id);
+          if (row) history.push(toRuntimeMessageView(row));
+        }
       }
-    }
-    const includeReferencedFiles = options?.includeReferencedFiles !== false;
-    return {
-      anchorFound,
-      hasMessages: anchor !== undefined || orderedNodes.length > 0,
-      history,
-      referencedFileEntryIds: includeReferencedFiles
-        ? await this.listReferencedFileEntryIds(sessionId, through, signal)
-        : [],
-    };
+      const includeReferencedFiles = options?.includeReferencedFiles !== false;
+      return {
+        anchorFound,
+        hasMessages: anchor !== undefined || orderedNodes.length > 0,
+        history,
+        referencedFileEntryIds: includeReferencedFiles
+          ? await this.listReferencedFileEntryIdsWithSqlite(sqlite, sessionId, through, signal)
+          : [],
+      };
+    }, options?.signal);
   }
 
   async listReferencedFileEntryIds(
@@ -1283,8 +1291,20 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     through?: string | null,
     signal?: AbortSignal,
   ) {
+    return this.dbService.withRead(
+      (sqlite) => this.listReferencedFileEntryIdsWithSqlite(sqlite, sessionId, through, signal),
+      signal,
+    );
+  }
+
+  private async listReferencedFileEntryIdsWithSqlite(
+    sqlite: SQLiteDatabase,
+    sessionId: string,
+    through?: string | null,
+    signal?: AbortSignal,
+  ) {
     const fileRows = await readSqliteRows<{ fileEntryId: unknown }>(
-      this.dbService.getSqlite(),
+      sqlite,
       sql`
         WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
         SELECT DISTINCT json_extract(${validMessagePartPayload}, '$.fileEntryId') AS "fileEntryId"
@@ -1304,9 +1324,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   /** Receipts across the history, without materializing its messages. */
   async loadSkillActivations(sessionId: string, through?: string | null) {
     const onPath = sql`message.id IN (${messagePathIdsSql(sessionId, through)})`;
-    const skillRows = await readSqliteRows<{ messageId: string; activation: string }>(
-      this.dbService.getSqlite(),
-      sql`
+    const skillRows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ messageId: string; activation: string }>(
+        sqlite,
+        sql`
         WITH message_order AS MATERIALIZED (${messageTreeDepthsSql(sessionId)})
         SELECT messageId, activation FROM (
         SELECT message.id AS "messageId", message_order.depth AS depth, part.seq AS partIndex,
@@ -1331,6 +1352,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           AND part.session_id = ${sessionId} AND part.type = 'text'
         ) ORDER BY depth, messageId, partIndex, receiptIndex
       `,
+      ),
     );
     return skillRows.flatMap(({ messageId, activation }) => {
       try {
@@ -1343,9 +1365,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   async loadWorkflowLoads(sessionId: string, through?: string | null) {
-    const rows = await readSqliteRows<{ workflowId: unknown }>(
-      this.dbService.getSqlite(),
-      sql`
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ workflowId: unknown }>(
+        sqlite,
+        sql`
         SELECT json_extract(${validMessagePartPayload}, '$.output.value.workflow_id') AS "workflowId"
         FROM agent_session_message AS message
         JOIN agent_session_message_part AS part ON part.message_id = message.id
@@ -1358,6 +1381,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           AND json_extract(${validMessagePartPayload}, '$.output.value.status') = 'ok'
         ORDER BY message.created_at, message.id, part.seq
       `,
+      ),
     );
     return rows.flatMap(({ workflowId }) => (typeof workflowId === 'string' ? [workflowId] : []));
   }
@@ -1366,14 +1390,15 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     sessionId: string,
     through?: string | null,
   ): Promise<DesktopDispatchSessionRef[]> {
-    const rows = await readSqliteRows<{
-      connectionId: unknown;
-      sessionId: unknown;
-      draftId: unknown;
-      operationId: unknown;
-    }>(
-      this.dbService.getSqlite(),
-      sql`
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{
+        connectionId: unknown;
+        sessionId: unknown;
+        draftId: unknown;
+        operationId: unknown;
+      }>(
+        sqlite,
+        sql`
         SELECT json_extract(${validMessagePartPayload}, '$.output.value.connectionId') AS "connectionId",
           json_extract(${validMessagePartPayload}, '$.output.value.sessionId') AS "sessionId",
           json_extract(${validMessagePartPayload}, '$.output.value.draftId') AS "draftId",
@@ -1390,6 +1415,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           AND json_extract(${validMessagePartPayload}, '$.output.value.localSessionId') = ${sessionId}
         ORDER BY message.created_at, message.id, part.seq
       `,
+      ),
     );
     const sessions = new Map<string, DesktopDispatchSessionRef>();
     for (const { connectionId, sessionId, draftId, operationId } of rows) {
@@ -1421,9 +1447,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     through?: string | null,
     signal?: AbortSignal,
   ) {
-    const [row] = await readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
-      this.dbService.getSqlite(),
-      sql`
+    const [row] = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
+          sqlite,
+          sql`
         WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
         SELECT message.id AS "assistantMessageId", message.context_checkpoint AS "checkpointJson"
         FROM path
@@ -1436,6 +1464,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         ORDER BY path.distance ASC, message.id DESC
         LIMIT 1
       `,
+          signal,
+        ),
       signal,
     );
     if (!row) {

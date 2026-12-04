@@ -99,9 +99,11 @@ export class AgentSessionService {
 
   /** One metadata read restores the path to a selected conversation, without opening transcripts. */
   async getPath(id: string, signal?: AbortSignal): Promise<AgentSessionEntity[]> {
-    const rows = await readSqliteRows<SessionCatalogRow>(
-      application.get('DbService').getSqlite(),
-      sql`
+    const rows = await application.get('DbService').withRead(
+      (sqlite) =>
+        readSqliteRows<SessionCatalogRow>(
+          sqlite,
+          sql`
         WITH RECURSIVE ancestors(id, depth) AS (
           SELECT id, 0 FROM agent_session WHERE id = ${id}
           UNION ALL
@@ -114,6 +116,8 @@ export class AgentSessionService {
         FROM agent_session JOIN ancestors ON ancestors.id = agent_session.id
         ORDER BY ancestors.depth DESC
       `,
+          signal,
+        ),
       signal,
     );
     if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', id);
@@ -148,9 +152,11 @@ export class AgentSessionService {
         : undefined,
       cursor ? ordering.where(cursor) : undefined,
     );
-    const rows = await readSqliteRows<SessionListRow>(
-      application.get('DbService').getSqlite(),
-      sql`
+    const rows = await application.get('DbService').withRead(
+      (sqlite) =>
+        readSqliteRows<SessionListRow>(
+          sqlite,
+          sql`
         SELECT ${sessionColumns}, ${sortKey} AS "catalogActivityAt", ${hasChildren} AS "hasChildren"
         FROM ${agentSessionTable}
         ${globalRoots ? sql`INDEXED BY agent_session_root_family_activity_idx` : sql``}
@@ -158,6 +164,8 @@ export class AgentSessionService {
         ORDER BY ${sql.join(ordering.orderBy, sql`, `)}
         LIMIT ${limit + 1}
       `,
+          signal,
+        ),
       signal,
     );
 

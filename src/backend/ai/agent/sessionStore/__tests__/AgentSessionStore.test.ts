@@ -2131,6 +2131,76 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     }
   });
 
+  test('gates all async store reads through a single non-nested DbService.withRead boundary', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      const { dbService } = createTestDb(sqlite);
+      sqlite.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent-1', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (
+          id, agent_id, name, is_name_manually_edited, last_activity_at, created_at, updated_at, active_node_id
+        ) VALUES ('session', 'agent-1', '', 0, 1, 1, 1, 'm2');
+        INSERT INTO agent_session_message (
+          id, session_id, parent_id, turn_id, role, data, status, created_at, updated_at
+        ) VALUES
+          ('m1', 'session', NULL, 't1', 'user', '{}', 'success', 10, 10),
+          ('m2', 'session', 'm1', 't1', 'assistant', '{}', 'success', 20, 20);
+      `);
+      replaceMessageParts(sqlite, 'm1', [
+        { id: 'u1', type: 'text', text: 'Question', state: 'done' },
+      ]);
+      replaceMessageParts(sqlite, 'm2', [
+        { id: 'r1', type: 'reasoning', text: 'Thought', state: 'done' },
+        {
+          id: 'f1',
+          type: 'file',
+          fileEntryId: INPUT_FILE_ID,
+          mediaType: 'text/plain',
+          purpose: 'artifact',
+        },
+        { id: 'a1', type: 'text', text: 'Answer', state: 'done' },
+      ]);
+      const originalWithRead = dbService.withRead;
+      let depth = 0;
+      const withRead = jest
+        .spyOn(dbService, 'withRead')
+        .mockImplementation(async (callback, signal) => {
+          depth += 1;
+          if (depth > 1) throw new Error('Nested DbService.withRead call');
+          try {
+            return await originalWithRead(callback, signal);
+          } finally {
+            depth -= 1;
+          }
+        });
+      const getSqlite = jest.spyOn(dbService, 'getSqlite');
+      const store = new SqliteAgentSessionStore(dbService);
+
+      const context = await store.loadRuntimeTurnContext('session', null, undefined, {
+        includeReferencedFiles: true,
+      });
+      expect(context.history.map((message) => message.id)).toEqual(['m1', 'm2']);
+      expect(context.referencedFileEntryIds).toEqual([INPUT_FILE_ID]);
+      await store.listReferencedFileEntryIds('session');
+      await store.readToolOutput({
+        sessionId: 'session',
+        messageId: 'm2',
+        toolCallId: 'missing',
+      });
+      await store.readReasoningParts('session', 'm2');
+      await store.loadSkillActivations('session');
+      await store.loadWorkflowLoads('session');
+      await store.loadDispatchedDesktopSessions('session');
+      await store.getLatestContextCheckpoint('session');
+
+      expect(withRead).toHaveBeenCalledTimes(8);
+      expect(getSqlite).toHaveBeenCalledTimes(8);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   test('hydrates multipart tool results and only rewrites changed output rows', async () => {
     const { store, raw } = harness;
     const session = await harness.createEmptySession({ agentId: await harness.makeAgentId() });
