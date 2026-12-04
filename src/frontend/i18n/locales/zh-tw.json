@@ -1294,6 +1294,7 @@
   "navigation.moreEmpty": "所有常用模組已釘選至底部標籤欄",
   "navigation.moreHint": "長按卡片釘選或拖入底部標籤欄",
   "navigation.moreHintFull": "底部標籤欄已滿，長按底部中間圖示可取消釘選或調整順序",
+  "navigation.moreHintNative": "長按模組卡片即可釘選至底部標籤欄。",
   "navigation.moveLeft": "左移",
   "navigation.moveRight": "右移",
   "navigation.new": "新建",

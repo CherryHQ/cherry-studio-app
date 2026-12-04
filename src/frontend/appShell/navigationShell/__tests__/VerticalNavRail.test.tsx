@@ -58,8 +58,6 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: { settle: 'settle' },
-  pressMotion: { pressIn: { duration: 110, easing: 'settle' }, pressOut: { damping: 32 } },
-  spring: { tactile: { damping: 32 } },
 }));
 
 jest.mock('react-native-reanimated', () => {
