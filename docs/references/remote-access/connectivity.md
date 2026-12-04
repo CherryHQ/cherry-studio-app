@@ -76,6 +76,11 @@ A native build must include `react-native-webrtc`. The default STUN URL is
 to a replacement STUN URL or to an empty string to disable P2P. Each peer learns the addresses
 offered by the other peer for direct connectivity.
 
+Android registers the WebRTC native module lazily through `BaseReactPackage`, so package discovery
+does not initialize the WebRTC peer factory or audio/video machinery. The P2P attempt loads the
+JavaScript package and requests the native module when needed. See the
+[native package patch](../../guides/development.md#webrtc-android-package-patch).
+
 ## Connection lifetime
 
 Recovery is serial: one socket attempt per desktop, four seconds to open and six more for
