@@ -1,23 +1,30 @@
-import { BottomSheet, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
+import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
 import type { Painting } from '@/shared/data/types/painting';
 
 /** What produced the focused image: the request as the user wrote it, the model, and when. */
 export function PaintingGenerationInfoSheet({
   modelName,
   onDismiss,
+  onRemix,
   painting,
 }: {
   modelName: string | undefined;
   onDismiss: () => void;
+  onRemix?: () => void;
   painting: Painting;
 }) {
   const { i18n, t } = useTranslation();
   const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {
     dateStyle: 'medium',
     timeStyle: 'short',
+  });
+  const paramEntries = Object.entries(painting.params).flatMap(([key, rawValue]) => {
+    const formatted = formatImageParamDisplay(t, key, rawValue);
+    return formatted ? [{ key, ...formatted }] : [];
   });
 
   return (
@@ -52,6 +59,37 @@ export function PaintingGenerationInfoSheet({
             trailing={<Text className="text-base text-foreground">{createdAt}</Text>}
           />
         </Section>
+        {paramEntries.length > 0 ? (
+          <View className="gap-2">
+            <Text className="font-medium text-muted-foreground text-xs">
+              {t('painting.focus.info.parameters')}
+            </Text>
+            <Section>
+              {paramEntries.map((item) => (
+                <Section.Item
+                  key={item.key}
+                  label={item.label}
+                  trailing={
+                    <Text className="max-w-56 text-base text-foreground" numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                  }
+                />
+              ))}
+            </Section>
+          </View>
+        ) : null}
+        {onRemix ? (
+          <Button
+            onPress={onRemix}
+            shape="pill"
+            size="lg"
+            testID="painting-info-remix"
+            variant="tonal"
+          >
+            <Button.Label>{t('painting.focus.info.remix')}</Button.Label>
+          </Button>
+        ) : null}
       </ScrollView>
     </BottomSheet>
   );

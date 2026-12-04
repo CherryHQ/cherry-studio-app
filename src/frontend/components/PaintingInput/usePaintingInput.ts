@@ -116,6 +116,7 @@ export function usePaintingInput({
     submittedAttachments.length > 0 ||
     !strategy.requiresPrompt(submittedAttachments.length);
   const canSend = hasSendIntent && !isCheckingReference && !isReferenceUnavailable && !isSubmitting;
+  const isParamDraftValid = isImageParamDraftValid(paramValues, resolvedMode);
 
   return {
     strategy,
@@ -124,8 +125,17 @@ export function usePaintingInput({
     attachments: submittedAttachments,
     paramValues,
     resolvedMode,
+    isParamDraftValid,
     isSubmitting,
     canSend,
+    resetParams: () => {
+      if (model && resolvedMode) {
+        session.setParameterDraft(parameterKey, {
+          modelId: model.id,
+          values: reconcileImageParamDraft({}, resolvedMode),
+        });
+      }
+    },
     setParamValue: (key: string, value: unknown) => {
       if (model)
         session.setParameterDraft(parameterKey, {

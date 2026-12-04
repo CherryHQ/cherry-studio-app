@@ -179,6 +179,25 @@ describe('painting annotation draft', () => {
     expect(editing.annotations).toEqual([]);
     expect(editing.selectedId).toBeNull();
   });
+
+  it('captures and restores annotation snapshots onto a returned focus image', () => {
+    expect(editing.getSnapshot('')).toBeUndefined();
+
+    act(() => editing.addAnnotation(0.25, 0.75));
+    const snapshot = editing.getSnapshot('Red shoes');
+    expect(snapshot).toEqual({
+      generalDraft: 'Keep the composition',
+      items: [{ id: 1, text: 'Red shoes', x: 0.25, y: 0.75 }],
+    });
+
+    act(() => editing.clearSubmitted('image-a'));
+    render(null);
+    act(() => editing.restoreSnapshot('image-a', snapshot!));
+    render('image-a');
+
+    expect(editing.annotations).toEqual([{ id: 1, text: 'Red shoes', x: 0.25, y: 0.75 }]);
+    expect(composer.draft).toBe('Keep the composition');
+  });
 });
 
 function deferred<T>() {

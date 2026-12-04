@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import type { CreationAnnotationSnapshot } from '@/shared/data/types/painting';
 
 import {
   preparePaintingAnnotationPrompts,
@@ -115,6 +116,32 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
         state.selectedId === null ? text : state.generalDraft,
         notes,
       );
+    },
+    /** Captures unsent positional annotations alongside the whole-image prompt before submission. */
+    getSnapshot(text: string): CreationAnnotationSnapshot | undefined {
+      const notes =
+        state.selectedId === null
+          ? annotations
+          : annotations.map((annotation) =>
+              annotation.id === state.selectedId ? { ...annotation, text } : annotation,
+            );
+      if (!notes.some((annotation) => annotation.text.trim().length > 0)) {
+        return undefined;
+      }
+      return {
+        generalDraft: state.selectedId === null ? text : state.generalDraft,
+        items: notes.map(({ id, text: itemText, x, y }) => ({ id, text: itemText, x, y })),
+      };
+    },
+    /** Restores saved annotations and whole-image draft onto an image after cancellation. */
+    restoreSnapshot(targetImageKey: string, snapshot: CreationAnnotationSnapshot) {
+      setState((current) => ({
+        ...current,
+        byImage: { ...current.byImage, [targetImageKey]: snapshot.items },
+        generalDraft: snapshot.generalDraft,
+        selectedId: current.imageKey === targetImageKey ? null : current.selectedId,
+      }));
+      setDraft((current) => (current.trim() ? current : snapshot.generalDraft));
     },
     /** A sent request consumes the image's notes; a rejected one keeps them. */
     clearSubmitted(submittedKey: string) {
