@@ -2476,21 +2476,21 @@ export class DurableAgentHost implements AgentProtocol {
     const runtimeMessage = live
       ? await this.conversations.message(live.lane, parsed.messageId, { fullReasoning: true })
       : undefined;
-    const message = runtimeMessage
-      ? projectDurableHostTurn(runtimeMessage.turn).assistant
-      : await this.store.getMessage(parsed.sessionId, parsed.messageId, {
-          tolerateInvalidParts: true,
-        });
-    if (!message || message.role !== 'assistant')
-      fail('MESSAGE_NOT_FOUND', 'The reasoning message no longer exists.');
-    const index = message.parts.findIndex((part) => part.id === parsed.partId);
-    const first = message.parts[index];
-    if (first?.type !== 'reasoning')
-      fail('MESSAGE_NOT_FOUND', 'The reasoning phase no longer exists.');
-    let text = first.text;
-    let state = first.state;
-    for (const part of message.parts.slice(index + 1)) {
-      if (part.type !== 'reasoning') break;
+    const phases = runtimeMessage
+      ? (projectDurableHostTurn(runtimeMessage.turn).assistant?.parts ?? []).flatMap((part, seq) =>
+          part.type === 'reasoning' ? [{ storageId: part.id, seq, part }] : [],
+        )
+      : await this.store.readReasoningParts(parsed.sessionId, parsed.messageId);
+    const index = phases.findIndex(
+      ({ part, storageId }) => part.id === parsed.partId || storageId === parsed.partId,
+    );
+    const first = phases[index];
+    if (!first) fail('MESSAGE_NOT_FOUND', 'The reasoning phase no longer exists.');
+    let text = first.part.text;
+    let state = first.part.state;
+    let nextSeq = first.seq + 1;
+    for (const { part, seq } of phases.slice(index + 1)) {
+      if (seq !== nextSeq++) break;
       if (part.text.trim()) text = text ? `${text}\n\n${part.text}` : part.text;
       state = part.state;
     }

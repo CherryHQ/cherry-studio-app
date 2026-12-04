@@ -1,7 +1,11 @@
 import { agentTable } from './agent';
 import { agentGlobalSkillTable } from './agentGlobalSkill';
 import { agentSessionTable } from './agentSession';
-import { agentSessionMessageTable } from './agentSessionMessage';
+import {
+  agentSessionMessagePartTable,
+  agentSessionMessageTable,
+  agentSessionToolOutputTable,
+} from './agentSessionMessage';
 import { agentSkillTable } from './agentSkill';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
@@ -30,12 +34,17 @@ export { agentSessionTable } from './agentSession';
 export type { AgentSessionRow, InsertAgentSessionRow } from './agentSession';
 export {
   AGENT_SESSION_MESSAGE_FTS_STATEMENTS,
-  agentSessionMessageResourceCandidate,
-  agentSessionMessageResourceIndex,
+  agentSessionMessagePartTable,
   agentSessionMessageTable,
+  agentSessionToolOutputTable,
 } from './agentSessionMessage';
 export type {
-  AgentMessageData,
+  AgentSessionMessagePartRow,
+  AgentSessionMessageStoredData,
+  AgentSessionToolOutputRow,
+  InsertAgentSessionMessagePartRow,
+  InsertAgentSessionToolOutputRow,
+  StoredAgentMessagePart,
   AgentSessionMessageRow,
   InsertAgentSessionMessageRow,
 } from './agentSessionMessage';
@@ -91,7 +100,9 @@ export const schema = {
   agentSkillTable,
   agentToolBindingTable,
   agentSessionTable,
+  agentSessionMessagePartTable,
   agentSessionMessageTable,
+  agentSessionToolOutputTable,
   aiUsageRecordTable,
   appStateTable,
   desktopConnectionTable,

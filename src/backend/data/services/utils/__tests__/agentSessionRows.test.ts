@@ -34,7 +34,8 @@ function row(parts: unknown[], role = 'user'): AgentMessageViewRow {
     turnId: 't',
     role,
     status: 'success',
-    data: { parts },
+    data: {},
+    parts,
     stats: null,
     modelId: null,
     inferenceSnapshot: null,
@@ -57,7 +58,7 @@ test.each([
     expect(display).toHaveLength(1);
     expect(display[0].parts.filter((part) => part.type === 'text')).toEqual([readable]);
     expect(display[0].parts.filter((part) => part.type === 'data-error')).toHaveLength(
-      value.data.parts.length - 1,
+      value.parts.length - 1,
     );
     expect(JSON.stringify(value)).toBe(before);
   },

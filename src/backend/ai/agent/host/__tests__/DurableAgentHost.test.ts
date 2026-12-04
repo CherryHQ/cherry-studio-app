@@ -1,5 +1,6 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
+import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
@@ -1508,17 +1509,19 @@ describe('durable tool diagnostics', () => {
     try {
       f.copies.clear();
       const text = 'Full saved reasoning.\n'.repeat(500);
-      const data = JSON.stringify({
-        parts: [
-          { id: 'first', type: 'reasoning', text, state: 'done' },
-          { id: 'future', type: 'future' },
-          { id: 'later', type: 'reasoning', text: 'A separate phase.', state: 'done' },
-        ],
-      });
-      f.raw
-        .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
-        .run(data, turn.assistantMessageId);
+      replaceMessageParts(f.raw, turn.assistantMessageId, [
+        { id: 'first', type: 'reasoning', text, state: 'done' },
+        { id: 'future', type: 'future' },
+        { id: 'later', type: 'reasoning', text: 'A separate phase.', state: 'done' },
+      ]);
 
+      const readParts = () =>
+        f.raw
+          .prepare(
+            'SELECT payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+          )
+          .all(turn.assistantMessageId);
+      const storedParts = readParts();
       for (const [partId, expected] of [
         ['first', text],
         ['later', 'A separate phase.'],
@@ -1539,11 +1542,7 @@ describe('durable tool diagnostics', () => {
         }),
       ).rejects.toMatchObject({ view: { code: 'MESSAGE_NOT_FOUND' } });
       await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).rejects.toThrow();
-      expect(
-        f.raw
-          .prepare('SELECT data FROM agent_session_message WHERE id = ?')
-          .get(turn.assistantMessageId),
-      ).toEqual({ data });
+      expect(readParts()).toEqual(storedParts);
     } finally {
       await f.host.close();
     }
@@ -3911,12 +3910,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       if (source === 'runtime-metadata') unreadable.metadata = {};
       else if (source === 'stored-parts') {
         state.copies.clear();
-        state.raw
-          .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
-          .run(
-            JSON.stringify({ parts: [{ id: 'future', type: 'unsupported-part' }] }),
-            unreadable.assistantMessageId,
-          );
+        replaceMessageParts(state.raw, unreadable.assistantMessageId, [
+          { id: 'future', type: 'unsupported-part' },
+        ]);
       } else {
         state.raw
           .prepare('UPDATE agent_session_message SET stats = ? WHERE id = ?')
@@ -7745,7 +7741,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.deleteSession({ sessionId: state.sessionId });
       expect(await state.store.getSession(state.sessionId)).toBeNull();
       expect(await state.store.listMessages(state.sessionId)).toEqual([]);
-      expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(turn.parts);
+      expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(
+        turn.parts.map((part) => ({ ...part, id: expect.any(String) })),
+      );
     } finally {
       await state.host.close();
     }

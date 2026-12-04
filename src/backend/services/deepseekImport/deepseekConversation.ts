@@ -60,7 +60,11 @@ export function convertDeepseekConversation(
     ordered.filter((message) => message.role === 'USER').map((message) => [message.id, createId()]),
   );
   let missingAttachments = 0;
-  const rows: InsertAgentSessionMessageRow[] = [];
+  const rows: (InsertAgentSessionMessageRow & {
+    id: string;
+    createdAt: number;
+    parts: AgentMessagePart[];
+  })[] = [];
   for (const message of ordered) {
     const parts: AgentMessagePart[] = [];
     const isUser = message.role === 'USER';
@@ -154,7 +158,8 @@ export function convertDeepseekConversation(
         : !isUser && message.status === 'INCOMPLETE'
           ? 'interrupted'
           : 'success',
-      data: { parts },
+      data: {},
+      parts,
       modelId: null,
       searchableText: toSearchableText(parts),
       // Imported creation times are historical facts, not new local mutation versions.

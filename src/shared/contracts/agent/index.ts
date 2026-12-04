@@ -87,6 +87,10 @@ export {
   AgentToolRefSchema,
   AgentToolInputPreviewSchema,
   AgentToolResultSchema,
+  DeferredToolOutputSchema,
+  DeferredToolOutputSummarySchema,
+  DeferredToolResultRefSchema,
+  isDeferredToolOutput,
   AgentTurnViewSchema,
   AgentViewSchema,
   JsonValueSchema,
@@ -112,6 +116,9 @@ export {
   type AgentToolProgress,
   type AgentTurnView,
   type AgentView,
+  type DeferredToolOutput,
+  type DeferredToolOutputSummary,
+  type DeferredToolResultRef,
   type JsonValue,
 } from './views';
 

@@ -294,6 +294,15 @@ export interface AgentSessionStore {
     options?: { tolerateInvalidParts?: boolean },
   ): Promise<AgentMessageView | null>;
 
+  /** Full reasoning and sequence positions without loading the rest of the message. */
+  readReasoningParts(
+    sessionId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<
+    { storageId: string; seq: number; part: Extract<AgentMessagePart, { type: 'reasoning' }> }[]
+  >;
+
   /** The question and all its answers, including settled siblings of an active answer. */
   listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]>;
 
