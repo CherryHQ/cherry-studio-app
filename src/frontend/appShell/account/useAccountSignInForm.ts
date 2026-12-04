@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { PrivateServer } from '@/shared/contracts/account';
 
@@ -29,6 +29,7 @@ export function useAccountSignInForm({
     lockedAddress ? { address: lockedAddress, sso: false } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
+  const inspection = useRef(0);
   const [submitting, setSubmitting] = useState<'password' | 'sso' | null>(null);
   const [username, setUsername] = useState(lockedUsername ?? '');
   const [password, setPassword] = useState('');
@@ -54,14 +55,21 @@ export function useAccountSignInForm({
 
   const inspect = async () => {
     if (!canContinue) return;
+    const attempt = ++inspection.current;
     setIsInspecting(true);
     try {
-      setServer(await account.inspectPrivateServer(address));
+      const inspected = await account.inspectPrivateServer(address);
+      if (attempt === inspection.current) setServer(inspected);
     } catch (error) {
-      reportError(error, 'account.inspectPrivateServer');
+      if (attempt === inspection.current) reportError(error, 'account.inspectPrivateServer');
     } finally {
-      setIsInspecting(false);
+      if (attempt === inspection.current) setIsInspecting(false);
     }
+  };
+  /** A pending server check belongs to the address entry it started from. */
+  const cancelInspection = () => {
+    inspection.current++;
+    setIsInspecting(false);
   };
   const submit = async (sso: boolean) => {
     setSubmitting(sso ? 'sso' : 'password');
@@ -85,10 +93,12 @@ export function useAccountSignInForm({
   const signInSso = async () => (!busy && server?.sso ? submit(true) : false);
   const changeServer = () => {
     if (lockedAddress) return;
+    cancelInspection();
     setPassword('');
     setServer(null);
   };
   const switchMethod = () => {
+    cancelInspection();
     setPassword('');
     if (!lockedAddress) setServer(null);
     setIsPrivate((current) => !current);
@@ -101,8 +111,8 @@ export function useAccountSignInForm({
     setUsername,
     setPassword,
     isPrivate,
-    /** The reached deployment; null while its address is still being entered. */
-    server,
+    /** The reached deployment; null while its address is still being entered or for cloud. */
+    server: isPrivate ? server : null,
     isBusy: busy,
     isInspecting,
     /** The sign-in method in progress, so only its control shows progress. */

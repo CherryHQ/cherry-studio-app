@@ -102,6 +102,34 @@ it('signs in with a password at the reached address and returns to address entry
   expect(current().address).toBe('private.example.com');
 });
 
+it('drops a server check that returns after leaving address entry', async () => {
+  let finish!: (server: PrivateServer) => void;
+  mockAccount.inspectPrivateServer.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await render();
+  act(() => current().switchMethod());
+  act(() => current().setAddress('private.example.com'));
+  let pending!: Promise<void>;
+  act(() => {
+    pending = current().inspect();
+  });
+  expect(current().isBusy).toBe(true);
+
+  act(() => current().switchMethod());
+  expect(current().isBusy).toBe(false);
+  await act(async () => {
+    finish({ address: 'https://private.example.com', sso: true });
+    await pending;
+  });
+  expect(current()).toMatchObject({ isPrivate: false, server: null, isBusy: false });
+
+  act(() => current().switchMethod());
+  expect(current()).toMatchObject({ isPrivate: true, server: null, canContinue: true });
+});
+
 it('reports an unreachable deployment and stays at address entry', async () => {
   const failure = new Error('offline');
   mockAccount.inspectPrivateServer.mockRejectedValue(failure);

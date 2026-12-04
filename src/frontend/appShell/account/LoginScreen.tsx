@@ -178,7 +178,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
               </Button>
             )}
             {!isExpired && !server ? (
-              <Button disabled={state.isBusy} onPress={form.switchMethod} variant="ghost">
+              <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
                 {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
               </Button>
             ) : null}
