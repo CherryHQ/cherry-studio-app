@@ -11,6 +11,7 @@ const mockRequest = jest.fn();
 const mockStore = new Map<string, string>();
 const mockMmkv = new Map<string, boolean>();
 const mockError = jest.fn();
+const mockOpenAuthBrowserSession = jest.fn();
 let mockScheme: string | undefined;
 let mockOrigin: unknown;
 let mockActive: { identity: null | { issuer: string } } = { identity: null };
@@ -37,7 +38,10 @@ jest.mock('expo-secure-store', () => ({
   },
   getItemAsync: async (key: string) => mockStore.get(key) ?? null,
 }));
-jest.mock('expo-web-browser', () => ({}));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({
+  openAuthBrowserSession: (url: string, redirectUrl?: string | null, options?: unknown) =>
+    mockOpenAuthBrowserSession(url, redirectUrl, options),
+}));
 jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({
     getBoolean: (key: string) => mockMmkv.get(key),

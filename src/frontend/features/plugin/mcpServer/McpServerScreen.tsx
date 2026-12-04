@@ -11,7 +11,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { clearInitialURL } from 'expo-linking';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -26,6 +25,7 @@ import {
   useMcpServerMutations,
   useMcpServerRuntimeSummaries,
 } from '@/frontend/hooks/mcp/useMcpServers';
+import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import type { McpServerRuntimeSummary } from '@/shared/contracts';
 import { McpAuthorizationError, McpRedirectError } from '@/shared/contracts/mcp';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -304,7 +304,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
             return;
           }
           try {
-            const result = await WebBrowser.openAuthSessionAsync(
+            const result = await openAuthBrowserSession(
               attempt.authorizationUrl,
               attempt.redirectUrl,
             );

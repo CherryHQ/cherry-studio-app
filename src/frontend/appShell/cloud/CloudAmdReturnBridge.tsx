@@ -22,6 +22,11 @@ export function CloudAmdReturnBridge() {
     cloudAmdReturn.getSnapshot,
     cloudAmdReturn.getSnapshot,
   );
+  const manualReturned = useSyncExternalStore(
+    cloudAmdReturn.subscribe,
+    cloudAmdReturn.getManualReturnSnapshot,
+    cloudAmdReturn.getManualReturnSnapshot,
+  );
   const isSignedIn = account.isSignedIn && !account.isEnterprise && !account.isRestoringSession;
   const cloudReady = state.phase !== 'signed_out';
   const pendingRefresh = useRef<{ activationAccount?: string } | undefined>(undefined);
@@ -51,6 +56,13 @@ export function CloudAmdReturnBridge() {
     if (pathname !== '/' && pathname !== '/remote') router.dismissTo('/');
     refresh(visit?.activating ? visit.accountId : undefined);
   }, [account.isRestoringSession, navigationReady, pathname, returned, router]);
+
+  useEffect(() => {
+    if (!manualReturned || account.isRestoringSession || !cloudAmdReturn.consumeManualReturn())
+      return;
+    const visit = cloudAmdReturn.consumeBrowserOpen();
+    if (visit) refresh(visit.activating ? visit.accountId : undefined);
+  }, [account.isRestoringSession, manualReturned]);
 
   useEffect(() => {
     if (pendingRefresh.current) refresh(pendingRefresh.current.activationAccount);
