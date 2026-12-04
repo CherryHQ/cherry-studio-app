@@ -1,16 +1,18 @@
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm';
 import * as z from 'zod';
 
 import { application } from '@/backend/core/application/Application';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
+import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionTable,
   fileEntryTable,
   fileFolderTable,
   libraryFileTable,
   monotonicUpdateTimestamp,
+  type FileEntryRow,
   type FileFolderRow,
   type LibraryFileRow,
 } from '@/backend/data/db/schemas';
@@ -37,6 +39,33 @@ import {
   requireWorkspaceDestination,
 } from './utils/fileLibraryRows';
 import { asNumericKey, decodeListCursor, encodeCursor, keysetOrdering } from './utils/keysetCursor';
+
+type LibraryListRow = FileEntryRow & {
+  fileId: string;
+  folderId: string | null;
+  fileName: string;
+  fileUpdatedAt: number;
+  versionCount: number;
+};
+
+const libraryListSelection = sqliteSelection({
+  ...getTableColumns(fileEntryTable),
+  fileId: libraryFileTable.id,
+  folderId: libraryFileTable.folderId,
+  fileName: libraryFileTable.name,
+  fileUpdatedAt: libraryFileTable.updatedAt,
+  versionCount: sql`(SELECT count(*) FROM file_entry AS versions
+    WHERE versions.library_file_id = ${libraryFileTable.id} AND versions.deleted_at IS NULL)`,
+});
+
+function folderTree(id: string, activeOnly: boolean) {
+  return sql`WITH RECURSIVE tree(id) AS (
+    SELECT ${id} AS id
+    UNION
+    SELECT f.id FROM file_folder f INNER JOIN tree t ON f.parent_id = t.id
+    WHERE ${activeOnly ? sql`f.deleted_at IS NULL` : sql`1 = 1`}
+  )`;
+}
 
 export class FileLibraryService {
   constructor(private readonly hostDbService?: DbService) {}
@@ -80,45 +109,41 @@ export class FileLibraryService {
     });
     if (query.folderId) await requireActiveFolder(this.db, query.folderId);
     if (query.workspaceId) await requireActiveFolder(this.db, query.workspaceId);
-    const workspaceFolders = query.workspaceId
-      ? await this.descendants(this.db, query.workspaceId, true)
-      : undefined;
-    const rows = await this.db
-      .select({
-        file: libraryFileTable,
-        entry: fileEntryTable,
-        versionCount: sql<number>`(SELECT count(*) FROM file_entry AS versions WHERE versions.library_file_id = ${libraryFileTable.id} AND versions.deleted_at IS NULL)`,
-      })
-      .from(libraryFileTable)
-      .innerJoin(fileEntryTable, eq(libraryFileTable.currentEntryId, fileEntryTable.id))
-      .where(
-        and(
-          isNull(libraryFileTable.deletedAt),
-          isNull(fileEntryTable.deletedAt),
-          workspaceFolders ? inArray(libraryFileTable.folderId, workspaceFolders) : undefined,
-          query.search !== undefined
-            ? sql`${libraryFileTable.name} LIKE ${`%${query.search.replace(/[\\%_]/g, '\\$&')}%`} ESCAPE '\\'`
-            : query.folderId === undefined
-              ? undefined
-              : query.folderId
-                ? eq(libraryFileTable.folderId, query.folderId)
-                : isNull(libraryFileTable.folderId),
-          cursor ? ordering.where(cursor) : undefined,
-        ),
-      )
-      .orderBy(...ordering.orderBy)
-      .limit(limit + 1);
+    const where = and(
+      isNull(libraryFileTable.deletedAt),
+      isNull(fileEntryTable.deletedAt),
+      query.workspaceId ? sql`${libraryFileTable.folderId} IN (SELECT id FROM tree)` : undefined,
+      query.search !== undefined
+        ? sql`${libraryFileTable.name} LIKE ${`%${query.search.replace(/[\\%_]/g, '\\$&')}%`} ESCAPE '\\'`
+        : query.folderId === undefined
+          ? undefined
+          : query.folderId
+            ? eq(libraryFileTable.folderId, query.folderId)
+            : isNull(libraryFileTable.folderId),
+      cursor ? ordering.where(cursor) : undefined,
+    );
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<LibraryListRow>(
+        sqlite,
+        sql`${query.workspaceId ? folderTree(query.workspaceId, true) : sql.empty()}
+        SELECT ${libraryListSelection} FROM ${libraryFileTable}
+        INNER JOIN ${fileEntryTable} ON ${eq(libraryFileTable.currentEntryId, fileEntryTable.id)}
+        WHERE ${where} ORDER BY ${sql.join(ordering.orderBy, sql`, `)} LIMIT ${limit + 1}`,
+      ),
+    );
     const page = rows.slice(0, limit);
-    const tail = page.at(-1)?.file;
+    const tail = page.at(-1);
     return {
-      items: page.map(({ file, entry, versionCount }) => ({
-        id: file.id,
-        folderId: file.folderId,
-        name: file.name,
-        entry: rowToFileEntry(entry),
-        versionCount,
+      items: page.map((row) => ({
+        id: row.fileId,
+        folderId: row.folderId,
+        name: row.fileName,
+        entry: rowToFileEntry(row),
+        versionCount: row.versionCount,
       })),
-      ...(rows.length > limit && tail ? { nextCursor: encodeCursor(tail.updatedAt, tail.id) } : {}),
+      ...(rows.length > limit && tail
+        ? { nextCursor: encodeCursor(tail.fileUpdatedAt, tail.fileId) }
+        : {}),
     };
   }
 
@@ -190,7 +215,7 @@ export class FileLibraryService {
         .where(and(eq(fileFolderTable.id, id), isNull(fileFolderTable.deletedAt)));
       if (!folder) throw DataApiErrorFactory.notFound('FileFolder', id);
       const parentId = changes.parentId === undefined ? folder.parentId : changes.parentId;
-      const descendants = await this.descendants(tx, id);
+      const descendants = await this.descendants(this.dbService.getSqlite(), id);
       if (parentId && descendants.includes(parentId))
         throw DataApiErrorFactory.conflict('A folder cannot be moved into itself or a descendant.');
       const name = await availableLibraryName(tx, parentId, changes.name ?? folder.name, {
@@ -369,7 +394,10 @@ export class FileLibraryService {
     const file = await this.fileForEntry(entryId);
     if (!file?.folderId) return false;
     await requireActiveFolder(this.db, folderId);
-    return (await this.descendants(this.db, folderId, true)).includes(file.folderId);
+    const descendants = await this.dbService.withRead((sqlite) =>
+      this.descendants(sqlite, folderId, true),
+    );
+    return descendants.includes(file.folderId);
   }
 
   async resolveDirectory(workspaceId: string, path: string): Promise<FileFolder> {
@@ -442,7 +470,7 @@ export class FileLibraryService {
   async trashFolder(id: string, signal?: AbortSignal): Promise<string[]> {
     const entryIds = await this.mutate(async (tx) => {
       await requireActiveFolder(tx, id);
-      const ids = await this.descendants(tx, id, true);
+      const ids = await this.descendants(this.dbService.getSqlite(), id, true);
       const deletedAt = Date.now();
       for (const folderId of ids)
         await tx
@@ -645,21 +673,16 @@ export class FileLibraryService {
     return file;
   }
 
-  private async descendants(tx: Database, id: string, activeOnly = false): Promise<string[]> {
-    const folders = await tx
-      .select()
-      .from(fileFolderTable)
-      .where(activeOnly ? isNull(fileFolderTable.deletedAt) : undefined);
-    const ids = new Set([id]);
-    for (let changed = true; changed;) {
-      changed = false;
-      for (const folder of folders)
-        if (folder.parentId && ids.has(folder.parentId) && !ids.has(folder.id)) {
-          ids.add(folder.id);
-          changed = true;
-        }
-    }
-    return [...ids];
+  private async descendants(
+    sqlite: ReturnType<DbService['getSqlite']>,
+    id: string,
+    activeOnly = false,
+  ): Promise<string[]> {
+    const rows = await readSqliteRows<{ id: string }>(
+      sqlite,
+      sql`${folderTree(id, activeOnly)} SELECT id FROM tree`,
+    );
+    return rows.map((row) => row.id);
   }
 
   private async mutate<T>(

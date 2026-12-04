@@ -25,7 +25,10 @@ function fixture() {
     },
   };
   const storage = {
-    writeBatch: jest.fn(async (lines: readonly string[]) => {
+    writeBatch: jest.fn<
+      ReturnType<TraceFileStorage['writeBatch']>,
+      Parameters<TraceFileStorage['writeBatch']>
+    >(async (lines) => {
       records.push(...lines.map((line) => JSON.parse(line)));
     }),
     prune: jest.fn(async () => {}),
@@ -35,6 +38,52 @@ function fixture() {
 }
 
 describe('TraceStorageService', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps an open trace buffered until its end requests a flush', async () => {
+    const { service, storage, records } = fixture();
+    const root = service.startTrace('buffered');
+
+    await Promise.resolve();
+    expect(storage.writeBatch).not.toHaveBeenCalled();
+    root?.end('ok');
+    await service.flush();
+    expect(records.map(({ revision }) => revision)).toEqual([1, 2]);
+  });
+
+  it('prunes on startup, rotation and after the cooldown, skipping routine appends', async () => {
+    const { service, storage } = fixture();
+    const now = 1_000_000;
+    const cooldown = 15 * 60 * 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const flushTrace = async () => {
+      service.startTrace('turn')?.end('ok');
+      await service.flush();
+    };
+
+    await service._doInit();
+    try {
+      await flushTrace();
+      expect(storage.prune.mock.calls).toEqual([[now]]);
+
+      const rotation = now + 500;
+      clock.mockReturnValue(rotation);
+      storage.writeBatch.mockResolvedValueOnce({ rotated: true });
+      await flushTrace();
+      expect(storage.prune.mock.calls).toEqual([[now], [rotation]]);
+
+      clock.mockReturnValue(rotation + cooldown - 1);
+      await flushTrace();
+      expect(storage.prune).toHaveBeenCalledTimes(2);
+
+      clock.mockReturnValue(rotation + cooldown);
+      await flushTrace();
+      expect(storage.prune.mock.calls).toEqual([[now], [rotation], [rotation + cooldown]]);
+    } finally {
+      await service._doStop();
+    }
+  });
+
   it('isolates write failures and drains later records before making a diagnostic snapshot', async () => {
     const { service, storage, records, snapshot } = fixture();
     storage.writeBatch.mockRejectedValueOnce(new Error('disk full'));

@@ -12,10 +12,18 @@ import {
   monotonicUpdateTimestamp,
   userModelTable,
   userProviderTable,
+  type InsertAgentRow,
+  type InsertMcpServerRow,
+  type InsertUserModelRow,
+  type InsertUserProviderRow,
 } from '@/backend/data/db/schemas';
 import type { InsertAgentGlobalSkillRow } from '@/backend/data/db/schemas/agentGlobalSkill';
 import { inferCustomModelReasoning } from '@/backend/data/services/ProviderRegistryService';
-import { insertWithOrderKey } from '@/backend/data/services/utils/orderKey';
+import { insertManyWithOrderKey } from '@/backend/data/services/utils/orderKey';
+import {
+  hasProjectionChanges,
+  projectionInsertBatches,
+} from '@/backend/data/services/utils/projectionRows';
 import { MODEL_CAPABILITY, type UniqueModelId } from '@/shared/data/types/model';
 
 import type {
@@ -81,6 +89,13 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
     .returning({ id: agentTable.id });
   await tx.delete(userModelTable).where(removedModels);
   await tx.delete(userProviderTable).where(notInArray(userProviderTable.providerId, providerIds));
+  const existingProviders = new Map(
+    (await tx.select().from(userProviderTable)).map((row) => [row.providerId, row]),
+  );
+  const existingModels = new Map(
+    (await tx.select().from(userModelTable)).map((row) => [row.id, row]),
+  );
+  const newProviders: Omit<InsertUserProviderRow, 'orderKey'>[] = [];
   for (const provider of configuration.providers) {
     const values = {
       presetProviderId: provider.presetProviderId,
@@ -97,25 +112,23 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
       providerSettings: null,
       isEnabled: true,
     };
-    const [existing] = await tx
-      .select({ id: userProviderTable.providerId })
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, provider.providerId));
-    if (existing) {
+    const existing = existingProviders.get(provider.providerId);
+    if (!existing) {
+      newProviders.push({ ...values, providerId: provider.providerId });
+    } else if (hasProjectionChanges(existing, values)) {
       await tx
         .update(userProviderTable)
         .set(values)
         .where(eq(userProviderTable.providerId, provider.providerId));
-    } else {
-      await insertWithOrderKey(
-        tx,
-        userProviderTable,
-        { ...values, providerId: provider.providerId },
-        {
-          pkColumn: userProviderTable.providerId,
-        },
-      );
     }
+  }
+  for (const batch of projectionInsertBatches(newProviders)) {
+    await insertManyWithOrderKey(tx, userProviderTable, batch, {
+      pkColumn: userProviderTable.providerId,
+    });
+  }
+  for (const provider of configuration.providers) {
+    const newModels: Omit<InsertUserModelRow, 'orderKey'>[] = [];
     for (const model of provider.models) {
       const values = {
         providerId: provider.providerId,
@@ -133,23 +146,18 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
         isEnabled: true,
         isHidden: false,
       };
-      const [existingModel] = await tx
-        .select({ id: userModelTable.id })
-        .from(userModelTable)
-        .where(eq(userModelTable.id, model.id));
-      if (existingModel) {
+      const existing = existingModels.get(model.id);
+      if (!existing) {
+        newModels.push({ ...values, id: model.id });
+      } else if (hasProjectionChanges(existing, values)) {
         await tx.update(userModelTable).set(values).where(eq(userModelTable.id, model.id));
-      } else {
-        await insertWithOrderKey(
-          tx,
-          userModelTable,
-          { ...values, id: model.id },
-          {
-            pkColumn: userModelTable.id,
-            scope: eq(userModelTable.providerId, provider.providerId),
-          },
-        );
       }
+    }
+    for (const batch of projectionInsertBatches(newModels)) {
+      await insertManyWithOrderKey(tx, userModelTable, batch, {
+        pkColumn: userModelTable.id,
+        scope: eq(userModelTable.providerId, provider.providerId),
+      });
     }
   }
 
@@ -185,10 +193,12 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
     await tx.delete(mcpServerTable).where(inArray(mcpServerTable.id, changedServers));
   }
   const retainedServers = await tx
-    .select({ id: mcpServerTable.id, remoteId: mcpServerTable.managedRemoteId })
+    .select()
     .from(mcpServerTable)
     .where(isNotNull(mcpServerTable.managedRemoteId));
-  const serverIds = new Map(retainedServers.map((server) => [server.remoteId!, server.id]));
+  const existingServers = new Map(retainedServers.map((row) => [row.managedRemoteId!, row]));
+  const serverIds = new Map(retainedServers.map((row) => [row.managedRemoteId!, row.id]));
+  const newServers: InsertMcpServerRow[] = [];
   for (const server of servers.values()) {
     const values = {
       name: server.name,
@@ -197,32 +207,21 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
       disabledTools: server.disabledTools,
       isEnabled: server.isEnabled,
     };
-    const [existing] = await tx
-      .select()
-      .from(mcpServerTable)
-      .where(eq(mcpServerTable.managedRemoteId, server.remoteId));
-    if (existing) {
-      if (
-        existing.name !== values.name ||
-        existing.endpointUrl !== values.endpointUrl ||
-        JSON.stringify(existing.headers) !== JSON.stringify(values.headers) ||
-        JSON.stringify(existing.disabledTools) !== JSON.stringify(values.disabledTools) ||
-        existing.isEnabled !== values.isEnabled
-      ) {
-        await tx
-          .update(mcpServerTable)
-          .set({ ...values, updatedAt: monotonicUpdateTimestamp(mcpServerTable.updatedAt) })
-          .where(eq(mcpServerTable.id, existing.id));
-        changedServers.push(existing.id);
-      }
-      serverIds.set(server.remoteId, existing.id);
-    } else {
+    const existing = existingServers.get(server.remoteId);
+    if (!existing) {
       const id = uuidv4();
-      await tx
-        .insert(mcpServerTable)
-        .values({ ...values, id, origin: 'remote', managedRemoteId: server.remoteId });
+      newServers.push({ ...values, id, origin: 'remote', managedRemoteId: server.remoteId });
       serverIds.set(server.remoteId, id);
+    } else if (hasProjectionChanges(existing, values)) {
+      await tx
+        .update(mcpServerTable)
+        .set({ ...values, updatedAt: monotonicUpdateTimestamp(mcpServerTable.updatedAt) })
+        .where(eq(mcpServerTable.id, existing.id));
+      changedServers.push(existing.id);
     }
+  }
+  for (const batch of projectionInsertBatches(newServers)) {
+    await tx.insert(mcpServerTable).values(batch);
   }
 
   // Skills: changed packages replace their row; removed ones go with their bindings.
@@ -282,15 +281,23 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
     await tx.delete(agentToolBindingTable).where(inArray(agentToolBindingTable.agentId, ids));
     await tx.delete(agentSkillTable).where(inArray(agentSkillTable.agentId, ids));
   }
+  const managedAgents = await tx
+    .select({
+      id: agentTable.id,
+      remoteId: agentTable.managedRemoteId,
+      model: agentTable.model,
+      defaultModelId: agentTable.defaultModelId,
+    })
+    .from(agentTable)
+    .where(isNotNull(agentTable.managedRemoteId));
+  const existingAgents = new Map(managedAgents.map((row) => [row.remoteId!, row]));
+  const newAgents: Omit<InsertAgentRow, 'orderKey'>[] = [];
+  const agentBindings: (Pick<AgentSetup, 'skillRemoteIds' | 'mcpServerRemoteIds'> & {
+    id: string;
+    replace: boolean;
+  })[] = [];
   for (const { agent, remoteId, skillRemoteIds, mcpServerRemoteIds } of agents) {
-    const [existing] = await tx
-      .select({
-        id: agentTable.id,
-        model: agentTable.model,
-        defaultModelId: agentTable.defaultModelId,
-      })
-      .from(agentTable)
-      .where(eq(agentTable.managedRemoteId, remoteId));
+    const existing = existingAgents.get(remoteId);
     if (!agent) {
       if (!existing) continue;
       // A known but unsupported Agent keeps its definition and retained authorizations.
@@ -330,13 +337,13 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
       allowedModelIds: agent.allowedModelIds,
     };
     const defaultModel = agent.defaultModelId;
-    let id = existing?.id;
-    if (id) {
+    const id = existing?.id ?? uuidv4();
+    if (existing) {
       // Mode, approval and capability choices are the user's. So is a model picked from the pool,
       // as on the desktop (`resolveSelectedModel`): a withdrawn pick, or a previous default left
       // in place, follows the server's default.
-      const current = existing!.model as UniqueModelId | null;
-      const previousDefault = existing!.defaultModelId ?? defaultModel;
+      const current = existing.model as UniqueModelId | null;
+      const previousDefault = existing.defaultModelId ?? defaultModel;
       const keepsModel =
         current !== null &&
         agent.allowedModelIds.includes(current) &&
@@ -363,27 +370,28 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
         .returning({ id: agentSessionTable.id });
       for (const session of withdrawnSelections) changedSessionIds.add(session.id);
     } else {
-      id = uuidv4();
-      await insertWithOrderKey(
-        tx,
-        agentTable,
-        {
-          ...locked,
-          id,
-          model: defaultModel,
-          toolApprovalMode: agent.toolApprovalMode,
-          managedRemoteId: remoteId,
-        },
-        { pkColumn: agentTable.id },
-      );
+      newAgents.push({
+        ...locked,
+        id,
+        model: defaultModel,
+        toolApprovalMode: agent.toolApprovalMode,
+        managedRemoteId: remoteId,
+      });
     }
-    await tx.delete(agentSkillTable).where(eq(agentSkillTable.agentId, id));
+    agentBindings.push({ id, skillRemoteIds, mcpServerRemoteIds, replace: Boolean(existing) });
+  }
+  for (const batch of projectionInsertBatches(newAgents)) {
+    await insertManyWithOrderKey(tx, agentTable, batch, { pkColumn: agentTable.id });
+  }
+  for (const { id, skillRemoteIds, mcpServerRemoteIds, replace } of agentBindings) {
+    if (replace) await tx.delete(agentSkillTable).where(eq(agentSkillTable.agentId, id));
     const boundSkills = skillRemoteIds.flatMap((remoteId) => {
       const skillId = skillIds.get(remoteId);
       return skillId ? [{ agentId: id, skillId, isEnabled: true }] : [];
     });
     if (boundSkills.length) await tx.insert(agentSkillTable).values(boundSkills);
-    await tx.delete(agentToolBindingTable).where(eq(agentToolBindingTable.agentId, id));
+    if (replace)
+      await tx.delete(agentToolBindingTable).where(eq(agentToolBindingTable.agentId, id));
     const boundServers = mcpServerRemoteIds.flatMap((remoteId) => {
       const mcpServerId = serverIds.get(remoteId);
       return mcpServerId ? [{ agentId: id, source: 'mcp' as const, mcpServerId }] : [];
@@ -442,18 +450,25 @@ export async function projectPublishedSkills(
     .where(inArray(agentSkillTable.skillId, [...skillIds.values()]));
   const affectedAgentIds = new Set(bindings.map(({ agentId }) => agentId));
 
-  for (const setup of input.agents) {
-    if (!setup.agent) continue;
+  const targets = input.agents.flatMap((setup) => {
+    if (!setup.agent) return [];
     const boundSkillIds = setup.skillRemoteIds.flatMap((id) => skillIds.get(id) ?? []);
-    if (!boundSkillIds.length) continue;
-    const [agent] = await tx
-      .select({ id: agentTable.id })
-      .from(agentTable)
-      .where(eq(agentTable.managedRemoteId, setup.remoteId));
-    if (!agent) continue;
+    return boundSkillIds.length ? [{ remoteId: setup.remoteId, boundSkillIds }] : [];
+  });
+  const targetRemoteIds = [...new Set(targets.map(({ remoteId }) => remoteId))];
+  const managedAgents = targetRemoteIds.length
+    ? await tx
+        .select({ id: agentTable.id, remoteId: agentTable.managedRemoteId })
+        .from(agentTable)
+        .where(inArray(agentTable.managedRemoteId, targetRemoteIds))
+    : [];
+  const agentIds = new Map(managedAgents.map(({ remoteId, id }) => [remoteId, id]));
+  for (const { remoteId, boundSkillIds } of targets) {
+    const agentId = agentIds.get(remoteId);
+    if (!agentId) continue;
     await tx
       .insert(agentSkillTable)
-      .values(boundSkillIds.map((skillId) => ({ agentId: agent.id, skillId, isEnabled: true })))
+      .values(boundSkillIds.map((skillId) => ({ agentId, skillId, isEnabled: true })))
       .onConflictDoUpdate({
         target: [agentSkillTable.agentId, agentSkillTable.skillId],
         set: { isEnabled: true },
@@ -461,8 +476,8 @@ export async function projectPublishedSkills(
     await tx
       .update(agentTable)
       .set({ updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt) })
-      .where(eq(agentTable.id, agent.id));
-    affectedAgentIds.add(agent.id);
+      .where(eq(agentTable.id, agentId));
+    affectedAgentIds.add(agentId);
   }
 
   return [
