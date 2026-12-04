@@ -366,6 +366,21 @@ export async function dispatchStoreSubmission({
   now?: () => Date;
 }): Promise<DispatchStoreSubmissionResult> {
   const startedAtMs = now().getTime();
+  const buildManifestPath = join(buildDir, 'build-manifest.json');
+  if (existsSync(buildManifestPath)) {
+    let isDryRunArchive = false;
+    try {
+      const parsedManifest = JSON.parse(readFileSync(buildManifestPath, 'utf8')) as {
+        dryRun?: boolean;
+      };
+      isDryRunArchive = parsedManifest.dryRun === true;
+    } catch {
+      // Ignore malformed manifest here; artifact integrity checks validate it separately.
+    }
+    if (isDryRunArchive) {
+      throw new Error(`Refusing store submission for a dry-run archive: ${buildDir}`);
+    }
+  }
   const existing = readSubmitReceipt(buildDir);
 
   if (existing && (!existing.buildId || existing.buildId === buildId)) {

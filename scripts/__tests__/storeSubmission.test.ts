@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -299,5 +299,26 @@ describe('storeSubmission', () => {
     });
     expect(rec.schemaVersion).toBe(2);
     expect(readSubmitReceipt(dir)?.status).toBe('succeeded');
+  });
+
+  it('refuses store submission for dry-run archives before invoking eas-cli', async () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'build-manifest.json'), JSON.stringify({ dryRun: true }));
+    const run = jest.fn();
+
+    await expect(
+      dispatchStoreSubmission({
+        buildDir: dir,
+        buildId: 'dry-run-1',
+        platform: 'ios',
+        profile: 'production',
+        artifactPath: join(dir, 'dry-run.ipa'),
+        projectDir: dir,
+        easCliPath: '/fake/eas-cli/bin/run',
+        env: { NODE_ENV: 'test' },
+        run,
+      }),
+    ).rejects.toThrow('Refusing store submission for a dry-run archive');
+    expect(run).not.toHaveBeenCalled();
   });
 });
