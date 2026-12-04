@@ -1,5 +1,6 @@
 export { CodeBlock, type CodeBlockProps } from './components/code-block';
 export {
+  MarkdownStyleProvider,
   MarkdownText,
   type MarkdownSelectionAction,
   type MarkdownTextProps,

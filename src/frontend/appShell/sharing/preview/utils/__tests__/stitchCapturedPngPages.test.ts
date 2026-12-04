@@ -5,14 +5,15 @@ const mockFiles = new Map<string, Uint8Array>();
 const mockDimensions = new Map<string, { width: number; height: number }>();
 const mockDrawImage = jest.fn();
 const mockMakeSurface = jest.fn();
-const mockRunOnRuntimeAsync = jest.fn();
+const mockLoadData = jest.fn();
+const mockEncode = jest.fn();
+const mockDataDispose = jest.fn();
+const mockImageDispose = jest.fn();
+const mockSnapshotDispose = jest.fn();
+const mockGetCanvas = jest.fn();
 const mockSurfaceDispose = jest.fn();
 const encoded = new Uint8Array([137, 80, 78, 71]);
 
-jest.mock('react-native-worklets', () => ({
-  createWorkletRuntime: () => ({}),
-  runOnRuntimeAsync: (...args: unknown[]) => mockRunOnRuntimeAsync(...args),
-}));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'capture' }));
 jest.mock('expo-file-system', () => ({
   Paths: { cache: 'file:///cache' },
@@ -40,6 +41,9 @@ jest.mock('expo-file-system', () => ({
     constructor(...parts: ({ uri: string } | string)[]) {
       this.uri = parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
     }
+    get size() {
+      return mockFiles.get(this.uri)?.byteLength ?? 0;
+    }
     async copy(destination: { uri: string }) {
       mockFiles.set(destination.uri, mockFiles.get(this.uri)!);
       const dimensions = mockDimensions.get(this.uri);
@@ -63,13 +67,17 @@ jest.mock('@shopify/react-native-skia', () => ({
   ImageFormat: { PNG: 0 },
   Skia: {
     Data: {
-      fromURI: async (uri: string) => mockResource({ uri }),
+      fromURI: (uri: string) => mockLoadData(uri),
     },
     Image: {
       MakeImageFromEncoded: (data: { uri: string }) => {
         const dimensions = mockDimensions.get(data.uri);
         return dimensions
-          ? mockResource({ width: () => dimensions.width, height: () => dimensions.height })
+          ? {
+              width: () => dimensions.width,
+              height: () => dimensions.height,
+              dispose: mockImageDispose,
+            }
           : null;
       },
     },
@@ -84,12 +92,13 @@ beforeEach(() => {
   mockDirectories.clear();
   mockFiles.clear();
   mockDimensions.clear();
-  mockRunOnRuntimeAsync.mockImplementation(async (_runtime, worklet, ...args) => worklet(...args));
+  mockLoadData.mockImplementation(async (uri: string) => ({ uri, dispose: mockDataDispose }));
+  mockEncode.mockReturnValue(encoded);
+  mockGetCanvas.mockReturnValue({ drawImage: mockDrawImage });
   mockMakeSurface.mockImplementation(() => ({
     dispose: mockSurfaceDispose,
-    getCanvas: () => ({ drawImage: mockDrawImage }),
-    flush() {},
-    makeImageSnapshot: () => mockResource({ encodeToBytes: () => encoded }),
+    getCanvas: mockGetCanvas,
+    makeImageSnapshot: () => ({ encodeToBytes: mockEncode, dispose: mockSnapshotDispose }),
   }));
 });
 
@@ -121,6 +130,13 @@ test('joins tiles at their original pixel coordinates and releases its scratch d
     [900, 1200],
   ]);
   expect(mockFiles.get(result.uri)).toEqual(encoded);
+  expect(mockGetCanvas).toHaveBeenCalledTimes(1);
+  expect(mockGetCanvas).toHaveBeenCalledWith(false);
+  expect(mockDataDispose).toHaveBeenCalledTimes(strips.length);
+  expect(mockImageDispose).toHaveBeenCalledTimes(strips.length);
+  expect(mockEncode).toHaveBeenCalledTimes(1);
+  expect(mockSnapshotDispose).toHaveBeenCalledTimes(1);
+  expect(mockSurfaceDispose).toHaveBeenCalledTimes(1);
 
   result.release();
   result.release();
@@ -138,53 +154,104 @@ test('a single native capture retains its original PNG bytes and needs no bitmap
   }, new AbortController().signal);
   expect(mockFiles.get(result.uri)).toEqual(bytes);
   expect(mockMakeSurface).not.toHaveBeenCalled();
-  expect(mockRunOnRuntimeAsync).not.toHaveBeenCalled();
+  expect(mockLoadData).not.toHaveBeenCalled();
+  expect(mockEncode).not.toHaveBeenCalled();
   result.release();
   expect(mockDirectories.size).toBe(0);
   expect(mockFiles.get(tile.uri)).toEqual(bytes);
 });
 
-test.each(['cancel', 'failure'] as const)(
-  'waits for the encoder before releasing native pixels on %s',
+test.each([
+  { left: 0, top: 12_000, width: 900, height: 1200 },
+  { left: 2500, top: 3500, width: 900, height: 1200 },
+])('rejects oversized output before allocating a surface: %j', async (offset) => {
+  const tile = stageTile();
+  const controller = new AbortController();
+  const result = stitchCapturedPngPages(async (onPage) => {
+    await onPage(tile, 0, 2, controller.signal);
+    await onPage({ ...tile, ...offset }, 1, 2, controller.signal);
+  }, controller.signal);
+  await expect(result).rejects.toMatchObject({ code: 'image-size-limit' });
+  expect(mockMakeSurface).not.toHaveBeenCalled();
+  expect(mockDirectories.size).toBe(0);
+});
+
+test('rejects an oversized native PNG even on the single-tile fast path', async () => {
+  const tile = stageTile();
+  mockFiles.set(tile.uri, new Uint8Array(32 * 1024 * 1024 + 1));
+  const { signal } = new AbortController();
+  const result = stitchCapturedPngPages((onPage) => onPage(tile, 0, 1, signal), signal);
+  await expect(result).rejects.toMatchObject({ code: 'image-size-limit' });
+  expect(mockLoadData).not.toHaveBeenCalled();
+  expect(mockDirectories.size).toBe(0);
+});
+
+test.each(['throws', 'exceeds byte limit'] as const)(
+  'releases the snapshot and surface when the encoder %s',
   async (outcome) => {
-    const controller = new AbortController();
-    let startEncoding!: () => void;
-    const encoding = new Promise<void>((resolve) => {
-      startEncoding = resolve;
+    if (outcome === 'throws') {
+      mockEncode.mockImplementationOnce(() => {
+        throw new Error('PNG encoder failed');
+      });
+    } else {
+      mockEncode.mockReturnValueOnce(new Uint8Array(32 * 1024 * 1024 + 1));
+    }
+    await expect(stitchTwoTiles(stageTile(), new AbortController().signal)).rejects.toMatchObject({
+      code: outcome === 'throws' ? 'capture-failed' : 'image-size-limit',
     });
-    let finishEncoding!: () => void;
-    const worker = new Promise<void>((resolve) => {
-      finishEncoding = resolve;
-    });
-    mockRunOnRuntimeAsync.mockImplementation(async (_runtime, worklet, ...args) => {
-      if (args.length === 2) {
-        startEncoding();
-        await worker;
-        if (outcome === 'failure') throw new Error('PNG encoder failed');
-      }
-      return worklet(...args);
-    });
-    const tile = { uri: 'file:///native/tile.png', width: 900, height: 1200, left: 0, top: 0 };
-    mockFiles.set(tile.uri, encoded);
-    mockDimensions.set(tile.uri, tile);
-    const result = stitchCapturedPngPages(async (onPage) => {
-      await onPage({ ...tile, release() {} }, 0, 2, controller.signal);
-      await onPage({ ...tile, top: tile.height, release() {} }, 1, 2, controller.signal);
-    }, controller.signal).catch((error: unknown) => error);
-    await encoding;
-    if (outcome === 'cancel') controller.abort();
-    expect(mockSurfaceDispose).not.toHaveBeenCalled();
-    expect(mockDirectories.size).toBe(1);
-    finishEncoding();
-    expect(await result).toMatchObject(
-      outcome === 'cancel' ? { name: 'AbortError' } : { code: 'capture-failed' },
-    );
+    expect(mockSnapshotDispose).toHaveBeenCalledTimes(1);
     expect(mockSurfaceDispose).toHaveBeenCalledTimes(1);
     expect(mockDirectories.size).toBe(0);
-    expect([...mockFiles.keys()]).toEqual([tile.uri]);
   },
 );
 
-function mockResource<T extends object>(value: T) {
-  return { ...value, dispose: jest.fn() };
+test('disposes the loaded tile and surface when the capture is cancelled during a read', async () => {
+  const tile = stageTile();
+  const controller = new AbortController();
+  mockLoadData.mockImplementationOnce(async (uri: string) => {
+    controller.abort();
+    return { uri, dispose: mockDataDispose };
+  });
+  await expect(stitchTwoTiles(tile, controller.signal)).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(mockDataDispose).toHaveBeenCalledTimes(1);
+  expect(mockDrawImage).not.toHaveBeenCalled();
+  expect(mockEncode).not.toHaveBeenCalled();
+  expect(mockSurfaceDispose).toHaveBeenCalledTimes(1);
+  expect(mockDirectories.size).toBe(0);
+});
+
+test('rejects mismatched decoded tile dimensions and releases the decoded image', async () => {
+  const tile = stageTile();
+  mockDimensions.set(tile.uri, { width: 901, height: 1200 });
+  await expect(stitchTwoTiles(tile, new AbortController().signal)).rejects.toMatchObject({
+    code: 'capture-failed',
+  });
+  expect(mockDataDispose).toHaveBeenCalledTimes(1);
+  expect(mockImageDispose).toHaveBeenCalledTimes(1);
+  expect(mockDrawImage).not.toHaveBeenCalled();
+  expect(mockSurfaceDispose).toHaveBeenCalledTimes(1);
+  expect(mockDirectories.size).toBe(0);
+});
+
+function stageTile() {
+  const tile = {
+    uri: 'file:///native/tile.png',
+    width: 900,
+    height: 1200,
+    left: 0,
+    top: 0,
+    release() {},
+  };
+  mockFiles.set(tile.uri, encoded);
+  mockDimensions.set(tile.uri, tile);
+  return tile;
+}
+
+function stitchTwoTiles(tile: ReturnType<typeof stageTile>, signal: AbortSignal) {
+  return stitchCapturedPngPages(async (onPage) => {
+    await onPage(tile, 0, 2, signal);
+    await onPage({ ...tile, top: tile.height }, 1, 2, signal);
+  }, signal);
 }

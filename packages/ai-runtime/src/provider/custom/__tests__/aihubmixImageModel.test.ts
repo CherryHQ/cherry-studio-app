@@ -131,6 +131,45 @@ describe('AihubmixImageModel', () => {
   });
 
   describe('Ideogram V_3', () => {
+    it.each(['generate', 'remix'])(
+      'filters malformed image entries in %s responses',
+      async (mode) => {
+        const fetch = vi.fn().mockResolvedValue(
+          okJson({
+            data: [
+              null,
+              'https://img/bare.png',
+              42,
+              {},
+              { url: 123 },
+              { url: '' },
+              { url: '   ' },
+              { url: 'https://[' },
+              { url: ' https://img/a.png ' },
+              { url: 'https://img/b.png' },
+            ],
+          }),
+        );
+        const model = createAihubmixImageModel('V_3', { baseURL, resolveApiKey, headers, fetch });
+        const result = await model.doGenerate(
+          callOptions({
+            providerOptions: {
+              aihubmix: {
+                mode,
+                ...(mode === 'remix' && {
+                  imageFiles: [
+                    { mediaType: 'image/png', data: new Uint8Array([1, 2]), name: 'src.png' },
+                  ],
+                }),
+              },
+            } as any,
+          }),
+        );
+
+        expect(result.images).toEqual(['https://img/a.png', 'https://img/b.png']);
+      },
+    );
+
     it('generate → FormData to /ideogram/v1/ideogram-v3/generate with Api-Key', async () => {
       const fetchMock = vi.fn().mockResolvedValue(okJson({ data: [{ url: 'https://img/a.png' }] }));
       vi.stubGlobal('fetch', fetchMock);

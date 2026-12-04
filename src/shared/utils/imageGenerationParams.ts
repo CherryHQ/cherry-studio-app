@@ -207,8 +207,9 @@ export function prepareImageParamValues(
     if (!isValidSide(width, field.spec) || !isValidSide(height, field.spec)) {
       throw new Error('Invalid custom image size');
     }
-    values[pairedKey] = `${width}x${height}`;
+    delete values[pairedKey];
     delete values[field.key];
+    values.size = `${width}x${height}`;
   }
 
   return values as ParamValues;
@@ -276,17 +277,19 @@ export function prepareImageParamRequest(
   const requestKeys = new Set(
     fields.filter((field) => field.spec.type !== 'size').map((field) => field.key as string),
   );
+  if (fields.some((field) => field.spec.type === 'size')) requestKeys.add('size');
   if (Object.keys(values).some((key) => !requestKeys.has(key))) return undefined;
   const draft: ImageParamDraft = { ...values };
+  const sizeSpec = fields.find((field) => field.key === 'size')?.spec;
   for (const field of fields) {
     if (field.spec.type !== 'size') continue;
     const pairedKey = field.spec.pairedEnumKey ?? 'size';
-    const pairedField = fields.find((item) => item.key === pairedKey);
-    const value = draft[pairedKey];
-    if (pairedField?.spec.type === 'enum' && pairedField.spec.options.includes(String(value)))
-      continue;
+    const value = draft.size;
     if (typeof value !== 'string' || !/^\d+x\d+$/.test(value)) continue;
+    if (sizeSpec?.type === 'enum' && sizeSpec.options.includes(value)) continue;
+    if (pairedKey !== 'size' && draft[pairedKey] !== undefined) return undefined;
     const [width, height] = value.split('x').map(Number);
+    delete draft.size;
     draft[pairedKey] = 'custom';
     draft[`${field.key}_width`] = width;
     draft[`${field.key}_height`] = height;

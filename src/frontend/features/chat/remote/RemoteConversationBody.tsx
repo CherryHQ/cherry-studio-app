@@ -34,7 +34,6 @@ import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
-  ComposerDock,
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
@@ -42,6 +41,7 @@ import {
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import {
@@ -49,6 +49,7 @@ import {
   ChatWorkspace,
   RemoteAssistantMessageUsage,
 } from '../components/ChatWorkspace';
+import { ConversationInteractionHost } from '../components/ConversationInteractionDock';
 import { FullScreenLayerHost } from '../components/FullScreenLayer';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from '../share/ChatShareControls';
 import { ChatShareSelectionProvider } from '../share/ChatShareSelectionProvider';
@@ -273,13 +274,21 @@ export function RemoteConversationBody({
             ) : null}
             {hasComposer ? (
               <ChatShareComposerGuard>
-                <ComposerDock
-                  backgroundClassName={isSheet ? undefined : 'bg-chat-background'}
-                  {...(isSheet
-                    ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking }
-                    : {})}
-                  layoutMode="expandable-overlay"
-                  onHeightChange={setComposerHeight}
+                <ConversationInteractionHost
+                  composerDockProps={{
+                    backgroundClassName:
+                      isSheet || (isLiquidGlassAvailable && dockClearance > 0)
+                        ? undefined
+                        : 'bg-chat-background',
+                    ...(isSheet
+                      ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking }
+                      : {}),
+                    layoutMode: 'expandable-overlay',
+                    onHeightChange: setComposerHeight,
+                  }}
+                  isSheet={isSheet}
+                  sessionId={target.sessionId}
+                  snapshot={snapshot}
                 >
                   <View>
                     {isSheet ? (
@@ -309,7 +318,7 @@ export function RemoteConversationBody({
                       onSessionCreated={onSessionCreated}
                     />
                   </View>
-                </ComposerDock>
+                </ConversationInteractionHost>
               </ChatShareComposerGuard>
             ) : null}
             <ChatShareSelectionControls />

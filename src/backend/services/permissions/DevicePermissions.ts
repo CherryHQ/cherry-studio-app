@@ -1,8 +1,17 @@
 import * as Application from 'expo-application';
-import * as Calendar from 'expo-calendar';
-import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
-import * as MediaLibrary from 'expo-media-library';
+import {
+  getCalendarPermissions,
+  getRemindersPermissions,
+  requestCalendarPermissions,
+  requestRemindersPermissions,
+} from 'expo-calendar';
+import { getCameraPermissionsAsync, requestCameraPermissionsAsync } from 'expo-image-picker';
+import {
+  getForegroundPermissionsAsync,
+  hasServicesEnabledAsync,
+  requestForegroundPermissionsAsync,
+} from 'expo-location';
+import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
 import { Linking, Platform } from 'react-native';
 
 import {
@@ -52,8 +61,8 @@ const systemPermissions: Record<
   'location.read': {
     async get() {
       const [permission, enabled] = await Promise.all([
-        Location.getForegroundPermissionsAsync(),
-        Location.hasServicesEnabledAsync(),
+        getForegroundPermissionsAsync(),
+        hasServicesEnabledAsync(),
       ]);
       if (!enabled) return { state: 'unavailable', canAskAgain: false, reason: 'service-disabled' };
       const accuracy = permission.ios?.accuracy ?? permission.android?.accuracy;
@@ -66,27 +75,27 @@ const systemPermissions: Record<
           }),
       };
     },
-    request: () => Location.requestForegroundPermissionsAsync(),
+    request: () => requestForegroundPermissionsAsync(),
   },
   'calendar.read': {
-    get: async () => toPermissionStatus(await Calendar.getCalendarPermissions(false)),
-    request: () => Calendar.requestCalendarPermissions(false),
+    get: async () => toPermissionStatus(await getCalendarPermissions(false)),
+    request: () => requestCalendarPermissions(false),
   },
   'calendar.write': {
-    get: async () => toPermissionStatus(await Calendar.getCalendarPermissions(true)),
-    request: () => Calendar.requestCalendarPermissions(true),
+    get: async () => toPermissionStatus(await getCalendarPermissions(true)),
+    request: () => requestCalendarPermissions(true),
   },
   'reminders.read': {
     get: getRemindersStatus,
-    request: () => Calendar.requestRemindersPermissions(),
+    request: () => requestRemindersPermissions(),
   },
   'reminders.write': {
     get: getRemindersStatus,
-    request: () => Calendar.requestRemindersPermissions(),
+    request: () => requestRemindersPermissions(),
   },
   'camera.read': {
-    get: async () => toPermissionStatus(await ImagePicker.getCameraPermissionsAsync()),
-    request: () => ImagePicker.requestCameraPermissionsAsync(),
+    get: async () => toPermissionStatus(await getCameraPermissionsAsync()),
+    request: () => requestCameraPermissionsAsync(),
   },
   'photos.write': {
     // Expo's modern MediaStore writer starts at Android 11; its older writer
@@ -94,15 +103,13 @@ const systemPermissions: Record<
     get: async () =>
       Platform.OS === 'android' && Number(Platform.Version) >= 30
         ? { state: 'granted', canAskAgain: false }
-        : toPermissionStatus(await MediaLibrary.getPermissionsAsync(true, ['photo'])),
-    request: () => MediaLibrary.requestPermissionsAsync(true, ['photo']),
+        : toPermissionStatus(await getPermissionsAsync(true, ['photo'])),
+    request: () => requestPermissionsAsync(true, ['photo']),
   },
 };
 
 async function getRemindersStatus(): Promise<DevicePermissionStatus> {
-  return Platform.OS === 'ios'
-    ? toPermissionStatus(await Calendar.getRemindersPermissions())
-    : unsupported;
+  return Platform.OS === 'ios' ? toPermissionStatus(await getRemindersPermissions()) : unsupported;
 }
 
 function isSystemPermissionScope(scope: DevicePermissionScope): scope is SystemPermissionScope {
@@ -195,7 +202,7 @@ export class DevicePermissions implements PermissionsModule {
     if (
       permission === 'location' &&
       Platform.OS === 'android' &&
-      !(await Location.hasServicesEnabledAsync())
+      !(await hasServicesEnabledAsync())
     ) {
       const { ActivityAction, startActivityAsync } = await import('expo-intent-launcher');
       await startActivityAsync(ActivityAction.LOCATION_SOURCE_SETTINGS);

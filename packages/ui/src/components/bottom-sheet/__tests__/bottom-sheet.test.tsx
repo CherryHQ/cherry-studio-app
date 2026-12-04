@@ -1,6 +1,14 @@
 import { ModalBottomSheet } from '@swmansion/react-native-bottom-sheet';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
-import { BackHandler, Dimensions, Keyboard, ScrollView, StyleSheet, Text } from 'react-native';
+import {
+  AppState,
+  BackHandler,
+  Dimensions,
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  Text,
+} from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
@@ -812,5 +820,46 @@ describe('BottomSheet', () => {
     const cardStyle = StyleSheet.flatten(card?.props.style);
     const availableWidth = Math.max(0, Dimensions.get('window').width - 340);
     expect(cardStyle.width).toBe(Math.min(720, availableWidth));
+  });
+
+  test('dismisses the keyboard on controlled close and settles onClosed if backgrounded mid-close', () => {
+    const onClosed = jest.fn();
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
+    let appStateListener: ((state: string) => void) | undefined;
+    const remove = jest.fn();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appStateListener = listener as (state: string) => void;
+      return { remove };
+    });
+
+    act(() => {
+      renderer = create(
+        <BottomSheet onClose={jest.fn()} onClosed={onClosed} open size="medium" title="Models">
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+    expect(dismissSpy).not.toHaveBeenCalled();
+
+    act(() => {
+      renderer?.update(
+        <BottomSheet
+          onClose={jest.fn()}
+          onClosed={onClosed}
+          open={false}
+          size="medium"
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(appStateListener).toBeDefined();
+
+    act(() => appStateListener?.('background'));
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 });

@@ -153,21 +153,31 @@ function validateFields(id: string, fields: readonly PluginCredentialField[]) {
   createPluginCredentialsSchema(fields);
 }
 
-const registry = createPluginRegistry([
-  githubPlugin,
-  amapPlugin,
-  feishuPlugin,
-  dingtalkPlugin,
-  notionPlugin,
-  wecomPlugin,
-]);
+let registry: ReturnType<typeof createPluginRegistry> | undefined;
 
-export const getPluginDefinition = registry.get;
-export const getBuiltInPluginCatalog = registry.listCatalog;
-export const resolveBuiltInPluginGuides = registry.resolveGuides;
+function getPluginRegistry() {
+  // Evaluating the definitions also builds their tool schemas.
+  return (registry ??= createPluginRegistry([
+    githubPlugin,
+    amapPlugin,
+    feishuPlugin,
+    dingtalkPlugin,
+    notionPlugin,
+    wecomPlugin,
+  ]));
+}
+
+export const getPluginDefinition = (id: string) => getPluginRegistry().get(id);
+export const getBuiltInPluginCatalog = () => getPluginRegistry().listCatalog();
+export const resolveBuiltInPluginGuides: ReturnType<
+  typeof createPluginRegistry
+>['resolveGuides'] = (tools) =>
+  tools.some((tool) => tool.pluginId)
+    ? getPluginRegistry().resolveGuides(tools)
+    : Object.freeze([]);
 
 export function requirePluginDefinition(id: string): PluginDefinition {
-  const plugin = registry.get(id);
+  const plugin = getPluginDefinition(id);
   if (!plugin)
     throw new PluginError('unavailable', 'This plugin is not available in this app version.');
   return plugin;

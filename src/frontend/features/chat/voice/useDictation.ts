@@ -1,10 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
@@ -35,8 +35,7 @@ export function useDictation() {
   const permissions = useBackendModule('permissions');
   const showDictationSetup = useDictationSetup();
   const router = useRouter();
-  const { draft } = useComposerState();
-  const { setDraft, subscribeDraftEdits } = useComposerActions();
+  const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
   const active = useRef<ActiveDictation | null>(null);
   const [state, setState] = useState<DictationState>('idle');
   const [level, setLevel] = useState(0);
@@ -89,7 +88,7 @@ export function useDictation() {
   const start = useCallback(async () => {
     if (active.current) return;
     const controller = new AbortController();
-    const base = draft;
+    const base = getState().draft;
     const owner: ActiveDictation = { controller, ownsDraft: true };
     active.current = owner;
     let written = base;
@@ -129,7 +128,7 @@ export function useDictation() {
         setLevel(0);
       }
     }
-  }, [draft, report, setDraft, voice]);
+  }, [getState, report, setDraft, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;
@@ -140,5 +139,8 @@ export function useDictation() {
 
   const cancel = useCallback(() => active.current?.controller.abort(), []);
 
-  return { state, level, start, stop, cancel };
+  return useMemo(
+    () => ({ state, level, start, stop, cancel }),
+    [cancel, level, start, state, stop],
+  );
 }

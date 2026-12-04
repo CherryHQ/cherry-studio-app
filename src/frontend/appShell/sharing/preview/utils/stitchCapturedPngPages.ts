@@ -1,29 +1,32 @@
-import { ImageFormat, Skia } from '@shopify/react-native-skia';
+import { ImageFormat, Skia, type SkCanvas, type SkSurface } from '@shopify/react-native-skia';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
-import { createWorkletRuntime, runOnRuntimeAsync } from 'react-native-worklets';
 
 import { DocumentExportError, type CapturedHtmlPage } from '@/shared/contracts/documentExport';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
+import { assertImageCaptureBounds, type ImageCaptureTile } from './imageCapturePlan';
+
+const MAX_PNG_BYTES = 32 * 1024 * 1024;
+const WRITE_CHUNK_BYTES = 256 * 1024;
+
+type CapturedTile = CapturedHtmlPage & ImageCaptureTile;
+type StagedTile = ImageCaptureTile & { file: File };
 type CapturePages = (
-  onPage: (
-    page: CapturedHtmlPage & { left: number; top: number },
-    index: number,
-    total: number,
-    signal: AbortSignal,
-  ) => Promise<void>,
+  onPage: (page: CapturedTile, index: number, total: number, signal: AbortSignal) => Promise<void>,
 ) => Promise<void>;
 
-/** Captures viewport-sized tiles to disk, then draws and encodes them on a worker thread. */
+/** Capture viewport-sized tiles, then stitch them in the runtime that loaded Skia. */
 export async function stitchCapturedPngPages(
   capture: CapturePages,
   signal: AbortSignal,
 ): Promise<CapturedHtmlPage> {
   const directory = new Directory(Paths.cache, 'DocumentExportStitch', randomUUID());
-  const pages: { file: File; width: number; height: number; left: number; top: number }[] = [];
+  const pages: StagedTile[] = [];
   let expectedTotal: number | undefined;
-  let stitched: CapturedHtmlPage | undefined;
+  let width = 0;
+  let height = 0;
+  let output: File | undefined;
   let released = false;
   const release = () => {
     if (released) return;
@@ -36,34 +39,45 @@ export async function stitchCapturedPngPages(
   };
 
   try {
+    signal.throwIfAborted();
     directory.create({ intermediates: true });
     await capture(async (page, index, total, pageSignal) => {
       signal.throwIfAborted();
       pageSignal.throwIfAborted();
+      const { left, top, width: tileWidth, height: tileHeight } = page;
       if (
         index !== pages.length ||
         !Number.isSafeInteger(total) ||
-        total < 1 ||
         index >= total ||
         (expectedTotal !== undefined && expectedTotal !== total) ||
-        ![page.left, page.top, page.width, page.height].every(Number.isSafeInteger) ||
-        page.left < 0 ||
-        page.top < 0 ||
-        page.width < 1 ||
-        page.height < 1
+        ![left, top, tileWidth, tileHeight].every(Number.isSafeInteger) ||
+        left < 0 ||
+        top < 0 ||
+        tileWidth < 1 ||
+        tileHeight < 1
       )
         throw new DocumentExportError('capture-failed');
       expectedTotal = total;
+      width = Math.max(width, left + tileWidth);
+      height = Math.max(height, top + tileHeight);
+      assertImageCaptureBounds(width, height);
+
+      // The capture surface releases each original PNG when this callback returns.
+      const source = new File(page.uri);
+      assertPngSize(source.size);
       const file = new File(directory, `${String(index).padStart(4, '0')}.png`);
-      await new File(page.uri).copy(file);
+      await source.copy(file);
       pageSignal.throwIfAborted();
-      pages.push({ file, width: page.width, height: page.height, left: page.left, top: page.top });
-      if (pages.length === total) stitched = await composePages(pageSignal);
+      pages.push({ file, left, top, width: tileWidth, height: tileHeight });
+      if (pages.length !== total) return;
+      output =
+        total === 1 && left === 0 && top === 0
+          ? file
+          : await writeStitchedPng(directory, pages, width, height, pageSignal);
     });
     signal.throwIfAborted();
-    if (!stitched || !pages.length || pages.length !== expectedTotal)
-      throw new DocumentExportError('capture-failed');
-    return stitched;
+    if (!output || pages.length !== expectedTotal) throw new DocumentExportError('capture-failed');
+    return { uri: output.uri, width, height, release };
   } catch (error) {
     release();
     // AbortSignal can throw a DOMException from another realm, outside this Error constructor.
@@ -77,100 +91,83 @@ export async function stitchCapturedPngPages(
       throw error;
     throw new DocumentExportError('capture-failed');
   }
+}
 
-  async function composePages(operationSignal: AbortSignal): Promise<CapturedHtmlPage> {
-    if (pages.length === 1 && pages[0].left === 0 && pages[0].top === 0) {
-      const { file, width, height } = pages[0];
-      return { uri: file.uri, width, height, release };
-    }
-    const width = pages.reduce((max, page) => Math.max(max, page.left + page.width), 0);
-    const height = pages.reduce((max, page) => Math.max(max, page.top + page.height), 0);
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1)
-      throw new DocumentExportError('capture-failed');
+async function writeStitchedPng(
+  directory: Directory,
+  pages: readonly StagedTile[],
+  width: number,
+  height: number,
+  signal: AbortSignal,
+): Promise<File> {
+  const bytes = await encodeStitchedPng(pages, width, height, signal);
+  signal.throwIfAborted();
+  assertPngSize(bytes?.byteLength ?? 0);
 
-    // Single-image mode already accepts full-output allocation. CPU stitching keeps each WebView
-    // snapshot bounded while preserving the same final dimensions and lossless PNG output.
-    const runtime = createWorkletRuntime({ name: 'DocumentExportStitch' });
-    // Pass native host objects explicitly so the worker does not import React Native modules.
-    const surface = await runOnRuntimeAsync(
-      runtime,
-      (skia, width, height) => {
-        'worklet';
-        return skia.Surface.Make(width, height);
-      },
-      Skia,
-      width,
-      height,
-    );
-    if (!surface) throw new DocumentExportError('capture-failed');
-    try {
-      for (const page of pages) {
-        operationSignal.throwIfAborted();
-        const data = await Skia.Data.fromURI(page.file.uri);
-        try {
-          operationSignal.throwIfAborted();
-          await runOnRuntimeAsync(
-            runtime,
-            (skia, surface, data, width, height, left, top) => {
-              'worklet';
-              const image = skia.Image.MakeImageFromEncoded(data);
-              if (!image) throw new Error('Cannot decode capture tile');
-              try {
-                if (image.width() !== width || image.height() !== height)
-                  throw new Error('Unexpected capture tile dimensions');
-                surface.getCanvas().drawImage(image, left, top);
-              } finally {
-                image.dispose();
-              }
-            },
-            Skia,
-            surface,
-            data,
-            page.width,
-            page.height,
-            page.left,
-            page.top,
-          );
-        } finally {
-          data.dispose();
-        }
-      }
-      operationSignal.throwIfAborted();
-      // Await physical completion even on cancellation; the worker still owns these pixels.
-      const bytes = await runOnRuntimeAsync(
-        runtime,
-        (surface, format) => {
-          'worklet';
-          surface.flush();
-          const snapshot = surface.makeImageSnapshot();
-          try {
-            return snapshot.encodeToBytes(format);
-          } finally {
-            snapshot.dispose();
-          }
-        },
-        surface,
-        ImageFormat.PNG,
-      );
-      operationSignal.throwIfAborted();
-      if (!bytes?.length) throw new DocumentExportError('capture-failed');
-      const output = new File(directory, 'stitched.png');
-      output.create();
-      const handle = output.open(FileMode.WriteOnly);
-      try {
-        const chunkSize = 256 * 1024;
-        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-          operationSignal.throwIfAborted();
-          handle.writeBytesSync(bytes.subarray(offset, offset + chunkSize));
-          await yieldToRuntime();
-        }
-      } finally {
-        handle.close();
-      }
-      operationSignal.throwIfAborted();
-      return { uri: output.uri, width, height, release };
-    } finally {
-      surface.dispose();
+  const output = new File(directory, 'stitched.png');
+  output.create();
+  const handle = output.open(FileMode.WriteOnly);
+  try {
+    for (let offset = 0; offset < bytes.length; offset += WRITE_CHUNK_BYTES) {
+      signal.throwIfAborted();
+      handle.writeBytesSync(bytes.subarray(offset, offset + WRITE_CHUNK_BYTES));
+      await yieldToRuntime();
     }
+  } finally {
+    handle.close();
   }
+  signal.throwIfAborted();
+  return output;
+}
+
+async function encodeStitchedPng(
+  pages: readonly StagedTile[],
+  width: number,
+  height: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  signal.throwIfAborted();
+  const surface = Skia.Surface.Make(width, height);
+  if (!surface) throw new DocumentExportError('capture-failed');
+  try {
+    // Skia's native patch lets this raster canvas borrow its surface without retaining it.
+    const canvas = (surface as SkSurface & { getCanvas(retainSurface: false): SkCanvas }).getCanvas(
+      false,
+    );
+    for (const page of pages) await drawTile(canvas, page, signal);
+    await yieldToRuntime();
+    signal.throwIfAborted();
+    const snapshot = surface.makeImageSnapshot();
+    try {
+      return snapshot.encodeToBytes(ImageFormat.PNG);
+    } finally {
+      snapshot.dispose();
+    }
+  } finally {
+    surface.dispose();
+  }
+}
+
+async function drawTile(canvas: SkCanvas, page: StagedTile, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const data = await Skia.Data.fromURI(page.file.uri);
+  try {
+    signal.throwIfAborted();
+    const image = Skia.Image.MakeImageFromEncoded(data);
+    if (!image) throw new DocumentExportError('capture-failed');
+    try {
+      if (image.width() !== page.width || image.height() !== page.height)
+        throw new DocumentExportError('capture-failed');
+      canvas.drawImage(image, page.left, page.top);
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    data.dispose();
+  }
+}
+
+function assertPngSize(bytes: number): void {
+  if (bytes > MAX_PNG_BYTES) throw new DocumentExportError('image-size-limit');
+  if (bytes < 1) throw new DocumentExportError('capture-failed');
 }

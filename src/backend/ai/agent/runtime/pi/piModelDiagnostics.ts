@@ -6,7 +6,10 @@ import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { summarizeMessageRoles } from '@/shared/utils/providerDiagnostics';
+import {
+  summarizeMessageRoles,
+  summarizeResponsesRequestParameters,
+} from '@/shared/utils/providerDiagnostics';
 
 import { traceErrorAttributes, type TraceAttributes } from '../../../observability';
 import { readPiTerminalError } from './piModelError';
@@ -81,6 +84,10 @@ export function piModelRequestAttributes(
 export function piModelPayloadAttributes(payload: unknown, api: Api): TraceAttributes {
   if (!payload || typeof payload !== 'object') return {};
   const body = payload as Record<string, unknown>;
+  const isResponses =
+    api === 'openai-responses' ||
+    api === 'azure-openai-responses' ||
+    api === 'openai-codex-responses';
   const config =
     body.config && typeof body.config === 'object'
       ? (body.config as Record<string, unknown>)
@@ -88,7 +95,7 @@ export function piModelPayloadAttributes(payload: unknown, api: Api): TraceAttri
   const field =
     api === 'google-generative-ai' || api === 'google-vertex'
       ? 'config.maxOutputTokens'
-      : api === 'openai-responses' || api === 'azure-openai-responses'
+      : isResponses
         ? 'max_output_tokens'
         : api === 'openai-completions' && body.max_completion_tokens !== undefined
           ? 'max_completion_tokens'
@@ -103,7 +110,9 @@ export function piModelPayloadAttributes(payload: unknown, api: Api): TraceAttri
       'gen_ai.request.model': model,
       'gen_ai.request.model_omitted': model === undefined ? true : undefined,
     }),
-    'gen_ai.request.max_tokens': typeof limit === 'number' ? limit : undefined,
+    ...(isResponses
+      ? summarizeResponsesRequestParameters(body)
+      : { 'gen_ai.request.max_tokens': typeof limit === 'number' ? limit : undefined }),
     'gen_ai.request.max_tokens_field': limit === undefined ? 'omitted' : field,
   };
 }

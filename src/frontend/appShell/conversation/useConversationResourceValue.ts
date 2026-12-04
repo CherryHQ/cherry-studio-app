@@ -20,17 +20,19 @@ export function useConversationResourceValue(
   const queryClient = useQueryClient();
   const consumer = useId();
   const deferred = resource?.kind === 'deferred' ? resource : undefined;
-  const queryKey = ['conversation-resource', deferred?.key, consumer] as const;
+  const resourceKey = deferred?.key;
+  const queryKey = ['conversation-resource', resourceKey, consumer] as const;
   useEffect(() => {
-    if (!deferred) return;
-    const key = ['conversation-resource', deferred.key, consumer] as const;
+    // A source can publish a new descriptor for the same pinned revision.
+    if (resourceKey === undefined) return;
+    const key = ['conversation-resource', resourceKey, consumer] as const;
     const clear = () => {
       void queryClient.cancelQueries({ queryKey: key, exact: true });
       queryClient.removeQueries({ queryKey: key, exact: true });
     };
     if (retired) clear();
     return clear;
-  }, [queryClient, deferred, consumer, retired]);
+  }, [queryClient, resourceKey, consumer, retired]);
   const query = useQuery({
     queryKey,
     enabled: Boolean(deferred && !retired),

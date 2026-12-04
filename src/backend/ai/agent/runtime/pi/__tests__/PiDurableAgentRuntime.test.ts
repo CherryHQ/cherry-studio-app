@@ -20,6 +20,7 @@ import {
   GenerationTask,
   LiveDoc,
   MemoryStorage,
+  StorageRequestError,
   SystemEntry,
   UserEntry,
   type JsonObject,
@@ -28,8 +29,10 @@ import {
   type TaskId,
 } from '@earendil-works/pi-durable';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
+import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import {
   AgentProtocolError,
   AgentUserAnswersSchema,
@@ -44,8 +47,11 @@ import {
   buildAgentSystemPrompt,
   buildInitialSkillInstructions,
 } from '../../../host/agentSystemPrompt';
+import { DurableAgentHost } from '../../../host/DurableAgentHost';
+import type { MobileAgentHostPorts } from '../../../host/MobileAgentHost';
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
+import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
 import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflowTool';
@@ -2986,6 +2992,250 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('keeps tool effects in the stored configuration across reopen and configure', async () => {
+    const state = fixture();
+    const readTool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'read_file' },
+      providerName: 'read_file',
+      displayName: 'Read file',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'read',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+    const writeTool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write file',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'write',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+    const legacyMcpTool: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'srv-legacy', rawToolName: 'inspect' },
+      providerName: 'mcp_inspect',
+      displayName: 'Inspect',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+
+    const first = state.create();
+    await first.initialize(state.database, state.ports);
+    await first.ensureConversation({
+      ...seed,
+      configuration: { ...seed.configuration, tools: [readTool, writeTool, legacyMcpTool] },
+    });
+    expect((await first.configuration(lane)).tools.map((tool) => tool.effect)).toEqual([
+      'read',
+      'write',
+      undefined,
+    ]);
+    await first.close();
+
+    const reopened = state.create();
+    await reopened.initialize(state.database, state.ports);
+    expect((await reopened.configuration(lane)).tools.map((tool) => tool.effect)).toEqual([
+      'read',
+      'write',
+      undefined,
+    ]);
+
+    await reopened.configure(lane, {
+      ...seed.configuration,
+      tools: [readTool, writeTool, { ...legacyMcpTool, effect: 'read' }],
+    });
+    expect((await reopened.configuration(lane)).tools.map((tool) => tool.effect)).toEqual([
+      'read',
+      'write',
+      'read',
+    ]);
+    await reopened.close();
+
+    const afterConfigureReopen = state.create();
+    await afterConfigureReopen.initialize(state.database, state.ports);
+    try {
+      expect(
+        (await afterConfigureReopen.configuration(lane)).tools.map((tool) => tool.effect),
+      ).toEqual(['read', 'write', 'read']);
+    } finally {
+      await afterConfigureReopen.close();
+    }
+  });
+
+  test('queues and steers follow-up input behind an active turn when tools declare effect', async () => {
+    const harness = createSqliteStoreHarness();
+    const state = fixture();
+    const firstStream = new AssistantMessageEventStream();
+    const finishFirstStream = () => {
+      firstStream.push({
+        type: 'done',
+        reason: 'stop',
+        message: {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'stop',
+          content: [{ type: 'text', text: 'First answer' }],
+        },
+      });
+      firstStream.end();
+    };
+    const started = deferred<void>();
+    let modelCalls = 0;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, _context, options) => {
+        modelCalls++;
+        if (modelCalls === 1) {
+          options?.signal?.addEventListener('abort', finishFirstStream, { once: true });
+          started.resolve();
+          return firstStream;
+        }
+        const stream = new AssistantMessageEventStream();
+        stream.push({
+          type: 'done',
+          reason: 'stop',
+          message: {
+            ...emptyAssistantMessage(wire),
+            stopReason: 'stop',
+            content: [{ type: 'text', text: 'Second answer' }],
+          },
+        });
+        stream.end();
+        return stream;
+      },
+    });
+
+    const readTool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'read_file' },
+      providerName: 'read_file',
+      displayName: 'Read file',
+      description: 'Read a file.',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'read',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+    const writeTool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write file',
+      description: 'Write a file.',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'write',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+
+    harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
+    const agentId = harness.seedAgent(uuid());
+    const sessionId = uuid();
+    const ports: MobileAgentHostPorts = {
+      agents: {
+        getAgent: async (id) =>
+          id === agentId
+            ? {
+                id,
+                name: 'Agent',
+                instructions: '',
+                mode: 'standard',
+                model: reference,
+                options: {},
+                toolApprovalMode: 'default',
+              }
+            : null,
+      },
+      appLanguage: () => 'zh-CN',
+      documentParserMode: () => 'builtin',
+      files: {
+        resolveAvailable: async () => new Map(),
+        readAsBytes: async () => undefined,
+        readDocumentText: async () => undefined,
+        readImageText: async () => undefined,
+        readAsDataUrl: async () => undefined,
+      },
+      inferenceModel: async (model) => ({
+        ...model,
+        apiModelId: model.modelId,
+        name: 'Model',
+        uniqueModelId: createUniqueModelId(model.providerId, model.modelId),
+      }),
+      runtimeTools: { resolve: async () => ({ tools: [readTool, writeTool], pluginGuides: [] }) },
+      tools: { getTools: async () => [] },
+      usage: { record: jest.fn(), drain: async () => {} },
+      naming: () => ({
+        drain: async () => {},
+        maybeRenameFromFirstUserMessage: async () => null,
+        maybeRenameFromConversationSummary: async () => null,
+      }),
+      durableStorage: {
+        open: async () => state.database,
+        size: () => 0,
+        discard: () => {},
+        notifyTranscript: () => {},
+      },
+      recordDurableUsage: async () => {},
+    };
+    const background = {
+      prepareSession: () => () => {},
+      clearSession() {},
+      updateSessionTitle() {},
+      startTurn: jest.fn((_input: BackgroundReplyTurnInput) => ({
+        setInteraction: jest.fn(),
+        updateContent: jest.fn(),
+        awaitApproval: jest.fn(),
+        finish: jest.fn(),
+        retire: jest.fn(),
+        update: jest.fn(),
+      })),
+    };
+
+    const runtime = state.create();
+    const host = new DurableAgentHost(harness.store, ports, background, runtime);
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      await started.promise;
+
+      const followUpUserId = uuid();
+      const followUp = await host.submitMessage({
+        sessionId,
+        userMessageId: followUpUserId,
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow-up while streaming' }],
+      });
+
+      observation = await host.observeSession(sessionId, () => {});
+      expect(observation.snapshot.activeTurn).not.toBeNull();
+      expect(observation.snapshot.queuedInputs).toEqual([
+        expect.objectContaining({
+          turnId: followUp.turnId,
+          userMessage: expect.objectContaining({ id: followUpUserId }),
+        }),
+      ]);
+
+      await expect(host.steerQueuedInput({ sessionId, turnId: followUp.turnId })).resolves.toBe(
+        'accepted',
+      );
+    } finally {
+      finishFirstStream();
+      await observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
   test('starts the next queued input after a terminal provider failure without resubmission', async () => {
     const state = fixture();
     const resolveModel = state.dependencies.resolveModel;
@@ -3530,38 +3780,47 @@ describe('Persistent Agent facade', () => {
       await runtime.close();
     }
   });
-  test('retains an unreadable usage receipt while delivering later receipts, then retries it after repair', async () => {
-    const state = fixture();
-    const delivered: (string | null)[] = [];
-    let unreadable = true;
-    state.ports.recordUsage = async (owner) => {
-      if (owner.requestId === 'unreadable' && unreadable)
-        throw new ZodError([
-          { code: 'custom', path: ['owner'], message: 'Invalid historical owner' },
-        ]);
-      delivered.push(owner.requestId);
-    };
-    let runtime = state.create();
-    await runtime.initialize(state.database, state.ports);
-    try {
-      await runtime.ensureConversation(seed);
-      await submitAndWait(runtime, input('unreadable'));
-      await runtime.drainUsage();
-      await submitAndWait(runtime, input('healthy'));
-      await runtime.drainUsage();
-      expect(delivered).toEqual(['healthy']);
-
-      await runtime.close();
-      unreadable = false;
-      runtime = state.create();
+  test.each([
+    [
+      'invalid owner',
+      new ZodError([{ code: 'custom', path: ['owner'], message: 'Invalid historical owner' }]),
+    ],
+    [
+      'conversation read OOM',
+      new StorageRequestError('Read failed', { cause: new Error('SQLITE_NOMEM') }),
+    ],
+  ])(
+    'retains a usage receipt with %s while delivering later receipts, then retries it after repair',
+    async (_reason, failure) => {
+      const state = fixture();
+      const delivered: (string | null)[] = [];
+      let unreadable = true;
+      state.ports.recordUsage = async (owner) => {
+        if (owner.requestId === 'unreadable' && unreadable) throw failure;
+        delivered.push(owner.requestId);
+      };
+      let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
-      await runtime.drainUsage();
-      await runtime.drainUsage();
-      expect(delivered).toEqual(['healthy', 'unreadable']);
-    } finally {
-      await runtime.close();
-    }
-  });
+      try {
+        await runtime.ensureConversation(seed);
+        await submitAndWait(runtime, input('unreadable'));
+        await runtime.drainUsage();
+        await submitAndWait(runtime, input('healthy'));
+        await runtime.drainUsage();
+        expect(delivered).toEqual(['healthy']);
+
+        await runtime.close();
+        unreadable = false;
+        runtime = state.create();
+        await runtime.initialize(state.database, state.ports);
+        await runtime.drainUsage();
+        await runtime.drainUsage();
+        expect(delivered).toEqual(['healthy', 'unreadable']);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('does not swallow usage persistence errors', async () => {
     const state = fixture();
@@ -3574,6 +3833,35 @@ describe('Persistent Agent facade', () => {
       await runtime.ensureConversation(seed);
       await submitAndWait(runtime, input('pending-usage'));
       await expect(runtime.drainUsage()).rejects.toThrow('Usage storage unavailable');
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('retires a stale conversation copy when another lane fails usage delivery', async () => {
+    const state = fixture();
+    const staleLane = runtimeLane('stale-session');
+    const staleSeed = { ...seed, lane: staleLane };
+    let failUsage = true;
+    const delivered: (string | null)[] = [];
+    state.ports.recordUsage = async (owner) => {
+      if (failUsage) throw new Error('SQLITE_NOMEM');
+      delivered.push(owner.requestId);
+    };
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation(seed);
+      await runtime.ensureConversation(staleSeed);
+      await submitAndWait(runtime, input('other-lane-usage'));
+
+      await runtime.discardConversation(staleLane);
+      await expect(runtime.hasConversation(staleLane)).resolves.toBe(false);
+      expect(delivered).toEqual([]);
+
+      failUsage = false;
+      await runtime.drainUsage();
+      expect(delivered).toEqual(['other-lane-usage']);
     } finally {
       await runtime.close();
     }

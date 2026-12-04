@@ -8,6 +8,11 @@ import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
 import type { AgentInputPart, AgentMessagePart, AgentSessionView } from '@/shared/contracts/agent';
+import {
+  CLOUD_PROVIDER_ID,
+  type CloudState,
+  isCloudModelDefinitelyUnavailable,
+} from '@/shared/contracts/cloud';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { isUniqueModelId, parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -23,6 +28,7 @@ const FALLBACK_PROMPT =
 type AgentSessionNamingDependencies = {
   ai: RuntimeTextGenerator;
   appLanguage: () => LanguageVarious;
+  getCloudState: () => CloudState;
   model: Pick<ModelService, 'getById'>;
   onUsage?: (report: RuntimeUsageReport) => Promise<void>;
   preference: Pick<PreferenceService, 'get'>;
@@ -197,7 +203,7 @@ export class AgentSessionNaming {
         continue;
       }
 
-      const { providerId } = parseUniqueModelId(candidate.value);
+      const { providerId, modelId } = parseUniqueModelId(candidate.value);
       try {
         // react-doctor-disable-next-line async-await-in-loop -- candidates are ordered by preference
         const provider = await this.dependencies.provider.getByProviderId(providerId);
@@ -216,6 +222,11 @@ export class AgentSessionNaming {
         continue;
       }
 
+      if (
+        providerId === CLOUD_PROVIDER_ID &&
+        isCloudModelDefinitelyUnavailable(this.dependencies.getCloudState(), modelId, 'general')
+      )
+        continue;
       return candidate.value;
     }
 

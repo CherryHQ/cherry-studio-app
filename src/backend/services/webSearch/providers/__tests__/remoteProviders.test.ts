@@ -46,6 +46,36 @@ test('runs Desearch through the mobile registry with its key, host and caller ca
   });
 });
 
+test('preserves punctuation in Serply query parameters through the mobile registry', async () => {
+  const configuration = providerConfig('serply');
+  configuration.apiKeys = ['serply-key'];
+  configuration.capabilities[0].apiHost = 'https://search.example.com';
+  request.mockResolvedValue({
+    status: 200,
+    headers: {},
+    bodyText: JSON.stringify({
+      results: [{ title: 'Result', description: 'Summary', link: 'https://example.com' }],
+    }),
+  });
+  const provider = createWebSearchProvider(configuration, new ApiKeyRotationState(), { request });
+  await expect(provider.searchKeywords!('C# 100%?', config)).resolves.toMatchObject({
+    providerId: 'serply',
+    capability: 'searchKeywords',
+    results: [
+      { title: 'Result', content: 'Summary', url: 'https://example.com', sourceInput: 'C# 100%?' },
+    ],
+  });
+  const call = request.mock.calls[0][0];
+  const url = new URL(call.url);
+  expect(url.origin).toBe('https://search.example.com');
+  expect(url.pathname).toBe('/v1/search/');
+  expect(Object.fromEntries(url.searchParams)).toEqual({ q: 'C# 100%?', num: '5' });
+  expect(call).toMatchObject({
+    method: 'GET',
+    headers: { Accept: 'application/json', 'X-Api-Key': 'serply-key' },
+  });
+});
+
 test('keeps Exa MCP search and page-reading capabilities with their separate deadlines', async () => {
   request
     .mockResolvedValueOnce(mcpResponse('Title: Example\nURL: https://example.com\nText: Snippet'))

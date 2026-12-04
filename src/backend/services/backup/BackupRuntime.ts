@@ -281,7 +281,7 @@ export class BackupRuntime extends BaseService implements BackupModule {
         const database = new File(target, 'database', 'cherry.db');
         await prepareRestoredDatabase(
           database,
-          await readDevicePreferences(this.dbService.getSqlite()),
+          await this.dbService.withRead((sqlite) => readDevicePreferences(sqlite), signal),
         );
         signal.throwIfAborted();
         // Moved payloads keep their verified hashes; startup re-verifies every entry.

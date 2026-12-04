@@ -6,21 +6,23 @@ import { Text, View } from 'react-native';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { GenericToolPart } from './GenericToolPart';
-import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
+import { getToolName, isRecord, type ToolPartDetailProps } from './toolPartState';
 
 /** A load receipt is activity; its instruction body is not a completed user task. */
-export function SkillToolPart({ part }: { part: ToolMessagePart }) {
+export function SkillToolPart(detailProps: ToolPartDetailProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
   const output = part.state === 'output-available' && isRecord(part.output) ? part.output : null;
   if (getToolName(part) === 'adapt_skill')
-    return <SkillAdaptationPart part={part} output={output} />;
+    return <SkillAdaptationPart {...detailProps} output={output} />;
   if (getToolName(part) !== 'load_skill')
-    return <SkillManagementPart part={part} output={output} />;
+    return <SkillManagementPart {...detailProps} output={output} />;
   const activation = SkillActivationSchema.safeParse(
     output?.status === 'ok' ? output.activation : null,
   );
-  if (!activation.success) return <GenericToolPart part={part} />;
+  if (!activation.success) return <GenericToolPart {...detailProps} />;
   return (
     <MessagePart.Tool
       icon={ToolCaseIcon}
@@ -44,10 +46,9 @@ export function SkillToolPart({ part }: { part: ToolMessagePart }) {
 }
 
 function SkillAdaptationPart({
-  part,
   output,
-}: {
-  part: ToolMessagePart;
+  ...detailProps
+}: ToolPartDetailProps & {
   output: Record<string, unknown> | null;
 }) {
   const { t } = useTranslation();
@@ -57,11 +58,11 @@ function SkillAdaptationPart({
         <Text accessibilityRole="alert" className="text-sm text-error">
           {t('skills.adaptation.failed')}
         </Text>
-        <GenericToolPart part={part} />
+        <GenericToolPart {...detailProps} />
       </ContextMenuExclusion>
     );
   if (!output || !['adapted', 'unchanged'].includes(String(output.status)))
-    return <GenericToolPart part={part} />;
+    return <GenericToolPart {...detailProps} />;
   const saved = output.status === 'adapted';
   const changes = Array.isArray(output.changes)
     ? output.changes.filter(
@@ -113,10 +114,9 @@ function SkillAdaptationPart({
 }
 
 function SkillManagementPart({
-  part,
   output,
-}: {
-  part: ToolMessagePart;
+  ...detailProps
+}: ToolPartDetailProps & {
   output: Record<string, unknown> | null;
 }) {
   const { t } = useTranslation();
@@ -127,18 +127,25 @@ function SkillManagementPart({
         state="complete"
         statusText={t('skills.find.installed')}
       >
-        <View className="gap-2">
-          <Text className="text-sm text-foreground" selectable>
-            {typeof output.name === 'string' ? output.name : ''}
-          </Text>
-          {typeof output.source === 'string' ? (
-            <Text className="text-xs text-muted-foreground" selectable>
-              {output.source}
-            </Text>
-          ) : null}
-        </View>
+        <DeferredToolOutputBoundary {...detailProps}>
+          {(resolvedPart) => {
+            const result = isRecord(resolvedPart.output) ? resolvedPart.output : undefined;
+            return (
+              <View className="gap-2">
+                <Text className="text-sm text-foreground" selectable>
+                  {typeof result?.name === 'string' ? result.name : ''}
+                </Text>
+                {typeof result?.source === 'string' ? (
+                  <Text className="text-xs text-muted-foreground" selectable>
+                    {result.source}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          }}
+        </DeferredToolOutputBoundary>
       </MessagePart.Tool>
     );
   }
-  return <GenericToolPart part={part} />;
+  return <GenericToolPart {...detailProps} />;
 }

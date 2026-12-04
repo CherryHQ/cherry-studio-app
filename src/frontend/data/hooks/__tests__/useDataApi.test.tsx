@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -145,6 +145,43 @@ describe('Data API hooks', () => {
     await mountProbe();
 
     expect(dataApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refetch stale GET or paginated queries on focus', async () => {
+    dataApi.get.mockResolvedValue({ items: [] } as never);
+
+    function Probe() {
+      useQuery('/providers', { staleTime: 0 });
+      useInfiniteQuery('/agent-sessions/:sessionId/messages', {
+        params: { sessionId: 'session-1' },
+        staleTime: 0,
+      });
+      return null;
+    }
+
+    try {
+      focusManager.setFocused(true);
+      await act(async () => {
+        renderer = create(
+          <TestProviders>
+            <Probe />
+          </TestProviders>,
+        );
+      });
+      expect(queryClient.getQueryState(['/providers'])?.status).toBe('success');
+      expect(
+        queryClient.getQueryState(['/agent-sessions/session-1/messages', { limit: 10 }])?.status,
+      ).toBe('success');
+      expect(dataApi.get).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(dataApi.get).toHaveBeenCalledTimes(2);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it('keeps disabled template query keys scoped to their resolved identity', async () => {

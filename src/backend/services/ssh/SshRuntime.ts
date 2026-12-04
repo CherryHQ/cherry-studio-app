@@ -32,7 +32,7 @@ import {
   SshCommandInputSchema,
   SshFileRequestSchema,
   SshFilePathSchema,
-  SshCredentialSchema,
+  getSshCredentialSchema,
   SshError,
   SshDownloadError,
   SshErrorCodeSchema,
@@ -61,43 +61,46 @@ import {
 
 const STORAGE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const secretKey = (id: string) => `ssh-secret.${id}`;
-const NativeResultSchema = z.object({
-  state: z.enum(['not-started', 'exited', 'unknown', 'probed', 'completed']),
-  stdout: z.string().max(350000),
-  stderr: z.string().max(350000),
-  stdoutBytes: z.number().int().nonnegative().nullable(),
-  stderrBytes: z.number().int().nonnegative().nullable(),
-  exitCode: z.number().int().nullable(),
-  truncated: z.boolean(),
-  fingerprint: z.string().max(100),
-  error: z.union([z.literal(''), SshErrorCodeSchema]),
-  path: z.string().max(6000).optional(),
-  entries: z
-    .array(
-      z.object({
-        name: z.string().max(6000),
-        type: z.enum(['directory', 'file', 'symlink', 'other']),
-        size: z.number().nonnegative().nullable(),
-        modifiedAt: z.number().nonnegative().nullable(),
-      }),
-    )
-    .max(500)
-    .optional(),
-  content: z.string().max(350000).optional(),
-  bytes: z.number().int().nonnegative().optional(),
-  diagnostics: z
-    .object({
-      phase: z.enum(['connect', 'handshake', 'authentication', 'command', 'sftp', 'transfer']),
-      code: z.number().int(),
-      hostKeyType: z.number().int(),
-      keyExchange: z.string().max(256),
-      cipher: z.string().max(256),
-      authenticationMethods: z.string().max(512),
-      reused: z.boolean(),
-    })
-    .optional(),
-});
-type NativeResult = z.infer<typeof NativeResultSchema>;
+const createNativeResultSchema = () =>
+  z.object({
+    state: z.enum(['not-started', 'exited', 'unknown', 'probed', 'completed']),
+    stdout: z.string().max(350000),
+    stderr: z.string().max(350000),
+    stdoutBytes: z.number().int().nonnegative().nullable(),
+    stderrBytes: z.number().int().nonnegative().nullable(),
+    exitCode: z.number().int().nullable(),
+    truncated: z.boolean(),
+    fingerprint: z.string().max(100),
+    error: z.union([z.literal(''), SshErrorCodeSchema]),
+    path: z.string().max(6000).optional(),
+    entries: z
+      .array(
+        z.object({
+          name: z.string().max(6000),
+          type: z.enum(['directory', 'file', 'symlink', 'other']),
+          size: z.number().nonnegative().nullable(),
+          modifiedAt: z.number().nonnegative().nullable(),
+        }),
+      )
+      .max(500)
+      .optional(),
+    content: z.string().max(350000).optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    diagnostics: z
+      .object({
+        phase: z.enum(['connect', 'handshake', 'authentication', 'command', 'sftp', 'transfer']),
+        code: z.number().int(),
+        hostKeyType: z.number().int(),
+        keyExchange: z.string().max(256),
+        cipher: z.string().max(256),
+        authenticationMethods: z.string().max(512),
+        reused: z.boolean(),
+      })
+      .optional(),
+  });
+let nativeResultSchema: ReturnType<typeof createNativeResultSchema> | undefined;
+const getNativeResultSchema = () => (nativeResultSchema ??= createNativeResultSchema());
+type NativeResult = z.infer<ReturnType<typeof createNativeResultSchema>>;
 type ActiveRun = {
   profileId: string;
   sessionId?: string;
@@ -141,16 +144,20 @@ function requiredAiPermission(operation: SshOperation, remoteDirectory: string) 
 
 const decode = (value: string) => new TextDecoder().decode(toByteArray(value));
 const poolKey = (reference: SshReference) => `${reference.id}:${reference.revision}`;
-const AuthenticationEventSchema = z.object({
-  challenge: z.string().min(1).max(20),
-  name: z.string().max(1400),
-  instruction: z.string().max(5500),
-  waitMs: z.number().int().min(1).max(120000),
-  prompts: z
-    .array(z.object({ text: z.string().max(1400), echo: z.boolean() }))
-    .min(1)
-    .max(8),
-});
+const createAuthenticationEventSchema = () =>
+  z.object({
+    challenge: z.string().min(1).max(20),
+    name: z.string().max(1400),
+    instruction: z.string().max(5500),
+    waitMs: z.number().int().min(1).max(120000),
+    prompts: z
+      .array(z.object({ text: z.string().max(1400), echo: z.boolean() }))
+      .min(1)
+      .max(8),
+  });
+let authenticationEventSchema: ReturnType<typeof createAuthenticationEventSchema> | undefined;
+const getAuthenticationEventSchema = () =>
+  (authenticationEventSchema ??= createAuthenticationEventSchema());
 const sameReference = (a: SshReference, b: SshReference) =>
   a.id === b.id && a.revision === b.revision;
 
@@ -871,7 +878,7 @@ export class SshRuntime extends BaseService implements SshModule {
           secretKey(row.credentialReference),
           STORAGE_OPTIONS,
         );
-        credential = SshCredentialSchema.parse(JSON.parse(saved ?? 'null'));
+        credential = getSshCredentialSchema().parse(JSON.parse(saved ?? 'null'));
       } catch {
         throw new SshError('credential');
       }
@@ -989,7 +996,9 @@ export class SshRuntime extends BaseService implements SshModule {
           return;
         try {
           if (event.stream === 'authentication') {
-            const challenge = AuthenticationEventSchema.parse(JSON.parse(decode(event.base64)));
+            const challenge = getAuthenticationEventSchema().parse(
+              JSON.parse(decode(event.base64)),
+            );
             if (authenticationId) this.removeAuthentication(authenticationId);
             authenticationId = `${id}:${challenge.challenge}`;
             const request: SshAuthenticationRequest = {
@@ -1046,7 +1055,7 @@ export class SshRuntime extends BaseService implements SshModule {
     const pending = Promise.resolve()
       .then(() => native.run(id, options))
       .then((value) => {
-        const result = NativeResultSchema.parse(JSON.parse(value));
+        const result = getNativeResultSchema().parse(JSON.parse(value));
         let content: string | undefined;
         if (result.content !== undefined) {
           try {

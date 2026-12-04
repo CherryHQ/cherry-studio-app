@@ -332,10 +332,11 @@ production Android commands (`production`, inherited `production-domestic-stores
 ceiling and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail on local
 production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release
 builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
-(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=true -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=12`
-to target concurrency headroom alongside parallel iOS compilation and resident host workloads on the
-release Mac (pending runtime measurement on a live release tag). Setting `GRADLE_OPTS` replaces
-this entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`.
+(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2`
+to match the EAS `production` `branch-build` concurrency baseline, where `:app:minifyReleaseWithR8`
+consistently completed in 2–3 min across 14 runs compared with 4–12 min under `parallel=true` and
+`workers.max=12` (pending multi-run dry-run verification on the release runner). Setting `GRADLE_OPTS`
+replaces this entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`.
 Development and preview concurrency remain unchanged.
 After changing native dependencies or packaging options, verify that a Release build starts and
 completes desktop QR pairing. Compare APK sizes using the same profile and architecture.

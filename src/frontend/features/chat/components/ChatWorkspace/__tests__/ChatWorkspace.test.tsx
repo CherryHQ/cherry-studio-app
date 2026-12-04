@@ -34,10 +34,21 @@ jest.mock('../../../hooks/useMessageCitationSources', () => ({
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('@cherrystudio/ui/motion', () => ({ duration: { base: 250, slow: 350 }, easing: {} }));
-jest.mock('react-native-reanimated', () => ({
-  useDerivedValue: (read: () => unknown) => ({ get: read }),
-  useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
-}));
+jest.mock('react-native-reanimated', () => {
+  const { Text, View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const entrance = {
+    easing: () => entrance,
+    reduceMotion: () => entrance,
+  };
+  return {
+    __esModule: true,
+    default: { Text, View },
+    FadeIn: { duration: () => entrance },
+    ReduceMotion: { System: 'system' },
+    useDerivedValue: (read: () => unknown) => ({ get: read }),
+    useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
+  };
+});
 
 jest.mock('../../../share/chatShareSelection', () => ({
   useChatShareSelectionActions: () => ({ beginSelection: jest.fn() }),
@@ -74,6 +85,9 @@ let mockAgentChatSession: {
 
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  ContentState: { Error: () => null, Loading: () => null },
 }));
 
 jest.mock('@/frontend/appShell/feedback', () => ({
@@ -205,9 +219,6 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
     withContext: () => ({ debug: jest.fn(), error: jest.fn() }),
   },
 }));
-
-jest.mock('../../ConversationApprovals', () => ({ ConversationApprovals: () => null }));
-jest.mock('../../ConversationQuestionSheet', () => ({ ConversationQuestionSheet: () => null }));
 
 const projected = new WeakMap<AgentMessageView, ConversationMessage>();
 function project(message: AgentMessageView): ConversationMessage {

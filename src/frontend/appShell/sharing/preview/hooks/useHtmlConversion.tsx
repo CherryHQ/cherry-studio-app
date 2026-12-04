@@ -48,7 +48,8 @@ export function useHtmlConversion(requestId: string) {
           signal.throwIfAborted();
           const cached = prepared.current.get(key);
           if (cached) return cached;
-          const content = readFileText(file.uri);
+          const content = await readFileText(file.uri);
+          signal.throwIfAborted();
           if (content.isTruncated) throw new DocumentExportError('size-limit');
           const controller = new AbortController();
           const abort = () => controller.abort();

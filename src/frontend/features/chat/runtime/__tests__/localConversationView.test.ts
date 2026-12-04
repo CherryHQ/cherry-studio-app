@@ -480,3 +480,23 @@ test('user branching and assistant reply editing keep distinct action contracts'
     text: 'Question revised',
   });
 });
+
+test('only assistant answers with a turn ID can offer removal', () => {
+  const f = fixture();
+  const answer = message('answer');
+  expect(f.projector.message(answer, f.state).actions.remove?.availability.state).toBe('enabled');
+  expect(f.projector.message(message('question', 'user'), f.state).actions.remove).toBeUndefined();
+  expect(f.projector.message({ ...answer, turnId: null }, f.state).actions.remove).toBeUndefined();
+});
+
+test('snapshot preserves freshness and interactions identity across streaming message updates', () => {
+  const f = fixture({
+    activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
+    liveMessages: [message('live-1')],
+  });
+  const first = f.projector.snapshot(f.state, 'Title');
+  f.set({ liveMessages: [{ ...message('live-1'), updatedAt: '2026-10-14T00:00:01.000Z' }] });
+  const second = f.projector.snapshot(f.state, 'Title');
+  expect(second.freshness).toBe(first.freshness);
+  expect(second.interactions).toBe(first.interactions);
+});

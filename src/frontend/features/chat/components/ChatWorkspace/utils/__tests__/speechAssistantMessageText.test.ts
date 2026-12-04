@@ -1,4 +1,5 @@
 import type { CherryMessagePart } from '@/shared/data/types/message';
+import * as speechText from '@/shared/utils/speechText';
 
 import {
   hasSpeakableAssistantMessageText,
@@ -52,6 +53,27 @@ test('inline code that looks like Markdown survives the first speech projection'
   );
 });
 
+test('does not enable speech when stripping a known citation leaves quoted code', () => {
+  expect(
+    hasSpeakableAssistantMessageText(
+      [text('[cite:known] >     const value = 1')],
+      [{ id: 'known', title: 'Source' }],
+    ),
+  ).toBe(false);
+});
+
+test('recognizes prose introducing a numbered list without extracting speech', () => {
+  const speak = jest.spyOn(speechText, 'speakableText');
+  try {
+    expect(hasSpeakableAssistantMessageText([text('Here are the steps:\n1. First step')])).toBe(
+      true,
+    );
+    expect(speak).not.toHaveBeenCalled();
+  } finally {
+    speak.mockRestore();
+  }
+});
+
 test.each<[string, CherryMessagePart[], boolean]>([
   ['plain prose', [text('Hello world.')], true],
   ['fenced code followed by prose', [text('```ts\nconst a = 1\n```\nDone.')], true],
@@ -62,9 +84,14 @@ test.each<[string, CherryMessagePart[], boolean]>([
   ['indented code only', [text('    const a = 1')], false],
   ['fenced code only', [text('```js\nconsole.log(1)\n```')], false],
   ['bare URL only', [text('https://example.com')], false],
+  ['autolink only', [text('<https://example.com>')], false],
   ['HTML comment only', [text('<!--\nignored prose\n-->')], false],
+  ['HTML comment followed by visible prose', [text('<!--draft-->\nVisible.')], true],
+  ['HTML tag block', [text('<div>\nSilent words\n</div>')], false],
+  ['reference definition only', [text('[1]: /docs')], false],
   ['formula block only', [text('$$\nx = 1\n$$')], false],
   ['confirmed citation only', [tool, text('[cite:search-result]')], false],
+  ['citation removal joins a URL', [tool, text('https:/[cite:search-result]/example.com')], false],
   ['unknown citation preserved', [text('[cite:unknown]')], true],
 ])('availability check matches extracted speech in %s', (_name, parts, expected) => {
   const full = Boolean(speechAssistantMessageText(parts));

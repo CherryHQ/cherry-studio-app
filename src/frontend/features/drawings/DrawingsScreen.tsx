@@ -14,7 +14,11 @@ import {
   PaintingWorkspaceInput,
 } from '@/frontend/components/PaintingInput';
 import { paintingGenerationInput } from '@/frontend/components/PaintingInput/paintingGenerationInput';
-import { SelectionProvider, useSelectionState } from '@/frontend/components/Selection';
+import {
+  SelectionProvider,
+  useSelectionActions,
+  useSelectionState,
+} from '@/frontend/components/Selection';
 import { useStartPaintingGeneration } from '@/frontend/data/paintings/usePaintings';
 
 import { PaintingBoardList } from './components/PaintingBoardList';
@@ -43,6 +47,7 @@ function DrawingsScreenBody() {
   const { left, right } = useSafeAreaInsets();
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
+  const { exitEditing } = useSelectionActions();
   const { isEditing } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
@@ -57,7 +62,7 @@ function DrawingsScreenBody() {
 
   return (
     <>
-      <RouteHeader title={t('navigation.paintings')} />
+      <RouteHeader onBack={isEditing ? exitEditing : undefined} title={t('navigation.paintings')} />
       {/* Margins, not padding: the dock is absolutely placed and would otherwise reach under a
           side safe area, such as the status bar down an iPhone Duo's trailing edge. */}
       <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>

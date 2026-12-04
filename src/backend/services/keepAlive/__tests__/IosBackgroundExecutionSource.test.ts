@@ -24,6 +24,9 @@ let mockContinuedState: (event: {
 }) => void;
 let consent: boolean | null;
 let changeConsent: () => void;
+let continuedProcessingEnabled: boolean;
+let changeContinuedProcessing: () => void;
+const unsubscribeContinuedProcessing = jest.fn();
 const preference = { readCached: jest.fn(), subscribeChange: jest.fn() };
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -69,10 +72,17 @@ describe('IosBackgroundExecutionSource', () => {
     mockUpdateContinued.mockResolvedValue(undefined);
     mockEndContinued.mockResolvedValue(undefined);
     consent = null;
-    preference.readCached.mockImplementation(() => consent);
-    preference.subscribeChange.mockImplementation(() => (listener: () => void) => {
-      changeConsent = listener;
-      return jest.fn();
+    continuedProcessingEnabled = true;
+    preference.readCached.mockImplementation((key: string) =>
+      key === 'app.ios_continued_processing.enabled' ? continuedProcessingEnabled : consent,
+    );
+    preference.subscribeChange.mockImplementation((key: string) => (listener: () => void) => {
+      if (key === 'app.background_audio.consent') {
+        changeConsent = listener;
+        return jest.fn();
+      }
+      changeContinuedProcessing = listener;
+      return unsubscribeContinuedProcessing;
     });
     Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
@@ -306,6 +316,58 @@ describe('IosBackgroundExecutionSource', () => {
     completedUnitCount: 0,
     totalUnitCount: 3,
   };
+
+  test('a saved disabled preference uses the finite window and only new work can opt in', async () => {
+    continuedProcessingEnabled = false;
+    mockBeginContinued.mockResolvedValue(true);
+    const source = new IosBackgroundExecutionSource(preference);
+    await source._doInit();
+    const deepLinkUrl = 'cherry:///?sessionId=a';
+    source.acquire('chat', undefined, { ...task, deepLinkUrl });
+    await flushOperations();
+    expect(mockBeginContinued).not.toHaveBeenCalled();
+    expect(source.systemActivities.has(deepLinkUrl)).toBe(false);
+    expect(mockBegin).toHaveBeenCalledTimes(1);
+
+    continuedProcessingEnabled = true;
+    changeContinuedProcessing();
+    await flushOperations();
+    expect(mockBeginContinued).not.toHaveBeenCalled();
+    source.acquire('new chat', undefined, task);
+    await flushOperations();
+    expect(mockBeginContinued).toHaveBeenCalledTimes(1);
+    await source._doStop();
+    expect(unsubscribeContinuedProcessing).toHaveBeenCalledTimes(1);
+  });
+
+  test('disabling continued processing ends an active system task while its lease is held', async () => {
+    consent = true;
+    mockBeginContinued.mockResolvedValue(true);
+    const source = new IosBackgroundExecutionSource(preference);
+    await source._doInit();
+    const deepLinkUrl = 'cherry:///?sessionId=a';
+    const interrupt = jest.fn();
+    const lease = source.acquire('chat', interrupt, { ...task, deepLinkUrl });
+    await flushOperations();
+    const [id] = mockBeginContinued.mock.calls[0];
+    mockContinuedState({ id, state: 'active' });
+    expect(source.systemActivities.hasActive()).toBe(true);
+
+    continuedProcessingEnabled = false;
+    changeContinuedProcessing();
+    mockContinuedState({ id, state: 'expired' });
+    await flushOperations();
+    expect(mockEndContinued).toHaveBeenCalledWith(id, false);
+    expect(source.systemActivities.hasActive()).toBe(false);
+    expect(source.systemActivities.has(deepLinkUrl)).toBe(false);
+    expect(mockEnd).not.toHaveBeenCalled();
+    expect(mockBeginAudio).toHaveBeenCalledTimes(1);
+    expect(interrupt).not.toHaveBeenCalled();
+
+    lease.release('completed');
+    await source._doStop();
+    expect(mockEndContinued).toHaveBeenCalledTimes(1);
+  });
 
   test('older iOS leaves presentation available immediately', async () => {
     Object.defineProperty(Platform, 'Version', { configurable: true, value: '18.4' });

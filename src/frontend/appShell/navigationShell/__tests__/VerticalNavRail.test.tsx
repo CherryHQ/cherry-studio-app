@@ -168,7 +168,7 @@ describe('VerticalNavRail', () => {
     expect(divider.props.style).toEqual({ width: StyleSheet.hairlineWidth });
 
     const surface = renderer!.root.findByType('Surface' as never);
-    expect(surface.props.shape).toBe('pill');
+    expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
       'vertical-rail-tab-agents',

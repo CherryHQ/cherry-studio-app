@@ -1,13 +1,20 @@
 import { Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { CloudModel, CloudModule, CloudState } from '@/shared/contracts/cloud';
+import {
+  CloudModelSchema,
+  type CloudModel,
+  type CloudModule,
+  type CloudState,
+} from '@/shared/contracts/cloud';
 
 import { useCloudModelBrowser } from '../useCloudModelBrowser';
 
 const mockRefresh = jest.fn(async () => undefined);
 const mockRefreshProvider = jest.fn(async () => undefined);
 const mockRefreshAmd = jest.fn(async () => undefined);
+const mockShowAlert = jest.fn();
+const mockPush = jest.fn();
 
 const signedOutState: CloudState = {
   phase: 'signed_out',
@@ -30,11 +37,11 @@ const mockCloud: CloudModule = {
 };
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  useAlert: () => ({ alert: { show: jest.fn() } }),
+  useAlert: () => ({ alert: { show: mockShowAlert } }),
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -69,6 +76,7 @@ const lockedAmdModel: CloudModel = {
   requires_login: true,
   requires_plan: false,
   is_free: true,
+  is_default: false,
   standalone: false,
   provider: 'amd',
   activation_required: true,
@@ -89,9 +97,21 @@ const readyAccountState: CloudState = {
   models: [lockedAmdModel],
 };
 
-function Probe({ autoRefresh, enabled }: { autoRefresh?: boolean; enabled: boolean }) {
-  const { refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh });
-  return <Pressable onPress={refresh} testID="manual-refresh" />;
+function Probe({
+  autoRefresh,
+  enabled,
+  modelId,
+}: {
+  autoRefresh?: boolean;
+  enabled: boolean;
+  modelId?: string;
+}) {
+  const { press, refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh });
+  return modelId ? (
+    <Pressable onPress={() => press(modelId, '/settings/model')} testID="cloud-offer" />
+  ) : (
+    <Pressable onPress={refresh} testID="manual-refresh" />
+  );
 }
 
 describe('useCloudModelBrowser', () => {
@@ -105,6 +125,30 @@ describe('useCloudModelBrowser', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('opens sign-in or explains the subscription required for a paid chat-only offer', () => {
+    const paid = CloudModelSchema.parse({
+      id: 'paid',
+      display_name: 'Paid Chat Model',
+      available_features: ['chat'],
+    });
+    mockCloudState = { ...signedOutState, models: [paid] };
+    act(() => {
+      renderer = create(<Probe enabled modelId={paid.id} />);
+    });
+    const pressOffer = () => renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress();
+    act(pressOffer);
+    expect(mockPush).toHaveBeenCalledWith('/login');
+    expect(mockShowAlert).not.toHaveBeenCalled();
+
+    mockCloudState = { ...readyAccountState, models: [paid] };
+    act(pressOffer);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockShowAlert).toHaveBeenCalledWith({
+      title: paid.display_name,
+      description: 'cloud.planRequired',
+    });
   });
 
   it('refreshes AMD status when signed in and browsing locked AMD offers', () => {

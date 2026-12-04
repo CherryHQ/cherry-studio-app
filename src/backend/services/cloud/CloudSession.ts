@@ -22,6 +22,7 @@ export interface CloudIdentity {
   key: string;
   profileId: string;
   apiOrigin?: string;
+  justSignedIn?: boolean;
 }
 export interface CloudIdentitySource {
   getIdentity(): CloudIdentity | null;

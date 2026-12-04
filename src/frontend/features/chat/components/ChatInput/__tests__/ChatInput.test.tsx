@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ComposerSendPayload } from '@/frontend/components/Composer';
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
-import type { QuoteFields } from '@/shared/contracts/agent';
+import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -17,21 +17,20 @@ import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
 let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
 let mockDraft = '';
-const mockCommitEdit = jest.fn();
-const mockBeginEditSend = jest.fn();
-const mockSettleEditSend = jest.fn(() => true);
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
+  BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
+  Surface: ({ children, ...props }: { children?: ReactNode }) =>
+    jest.requireActual('react').createElement('Surface', props, children),
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
-    beginEditSend: mockBeginEditSend,
     editing: mockEditing,
     cancelEdit: jest.fn(),
-    commitEdit: mockCommitEdit,
-    settleEditSend: mockSettleEditSend,
+    submitEdit: (_text: string, _isBusy: boolean, send: (messageId: string) => Promise<void>) =>
+      send(mockEditing!.messageId),
   }),
 }));
 
@@ -132,7 +131,12 @@ jest.mock('@/frontend/components/Composer', () => ({
     '@/frontend/components/Composer/hooks/useComposerDraftModelHandoff',
   ).useComposerDraftModelHandoff,
   ComposerAttachments: () => null,
-  useComposerActions: () => ({ setDraft: mockNoop }),
+  useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
+    setDraft: mockNoop,
+  }),
+  useComposerAttachments: () => [],
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
 }));
@@ -456,27 +460,33 @@ test('image preparation failure releases its attempt without admitting or cleari
 });
 
 test.each(['Original question', '   '])(
-  'disables unchanged or blank question edits: %s',
+  'disables unchanged or blank question edits: %j',
   async (draft) => {
     mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
     mockDraft = draft;
     await mount();
     const composer = renderer.root.findByType('TextComposer' as never);
     expect(composer.props.canSend).toBe(false);
-    await expect(composer.props.onSend({ text: draft, attachments: [] })).rejects.toMatchObject({
-      view: { code: 'MESSAGE_CONFLICT' },
-    });
-    expect(mockEditMessage).not.toHaveBeenCalled();
-    expect(mockCommitEdit).not.toHaveBeenCalled();
   },
 );
 
-test('editing hides attachment actions but keeps model controls and sends changed text', async () => {
+test('editing keeps banner surface and menu with media and unsupported rows off', async () => {
+  mockSshAvailable = true;
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
   mockDraft = 'Changed question';
   await mount();
+  const banner = renderer.root.findByType('Surface' as never);
+  expect(banner.props).toMatchObject({ shape: 'pill', testID: 'chat-input-editing-banner' });
   const surface = renderer.root.findByType('TextSurface' as never);
-  expect(surface.props.leadingAction).toBeNull();
+  expect(surface.props.leadingAction.props).toMatchObject({
+    enabled: true,
+    media: 'all',
+    mediaDisabled: true,
+    onPickSsh: undefined,
+    promptAgentId: 'a',
+    showPlugins: false,
+    skillAgentId: 'a',
+  });
   expect(surface.props.attachmentMode).toBe('text-only');
   expect(surface.props.secondaryAction).toBeDefined();
   const composer = renderer.root.findByType('TextComposer' as never);
@@ -485,7 +495,6 @@ test('editing hides attachment actions but keeps model controls and sends change
   expect(mockEditMessage).toHaveBeenCalledWith(
     expect.objectContaining({ messageId: 'question', text: 'Changed question' }),
   );
-  expect(mockCommitEdit).toHaveBeenCalledTimes(1);
 });
 
 test('busy question edit cannot be sent even when its text changed', async () => {
@@ -495,40 +504,92 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   await mount();
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
-  await expect(
-    composer.props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-  expect(mockEditMessage).not.toHaveBeenCalled();
 });
 
-test('failed edit admission retains editing state and does not restore the interrupted draft yet', async () => {
-  mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
-  mockDraft = 'Changed question';
-  mockEditMessage.mockRejectedValueOnce(new Error('Admission rejected'));
-  await mount();
-  await expect(
-    renderer.root
-      .findByType('TextComposer' as never)
-      .props.onSend({ text: 'Changed question', attachments: [] }),
-  ).rejects.toThrow('Admission rejected');
-  expect(mockCommitEdit).not.toHaveBeenCalled();
-  expect(mockEditing?.messageId).toBe('question');
-});
+test.each(['text', 'image'] as const)(
+  '%s edit passes a missing target rejection back to the composer',
+  async (presentation) => {
+    mockImageMode = presentation === 'image';
+    mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
+    const text = 'Changed question';
+    mockDraft = text;
+    const error = new AgentProtocolError({
+      code: 'MESSAGE_NOT_FOUND',
+      message: 'The edited question is unavailable.',
+      retryable: false,
+    });
+    mockEditMessage.mockRejectedValueOnce(error);
+    await mount();
 
-test('entering question edit removes the tools menu and restores it on cancel', async () => {
+    const result = mockImageMode
+      ? renderer.root.findByType('PaintingInput' as never).props.onGenerate({
+          prompt: text,
+          attachments: [],
+          modelId: 'p::m',
+          modelName: 'Model',
+          mode: 'generate',
+          paramValues: {},
+        } satisfies PaintingInputSubmission)
+      : renderer.root.findByType('TextComposer' as never).props.onSend({ text, attachments: [] });
+    await expect(result).rejects.toBe(error);
+    expect(mockEditMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'question', text }),
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  },
+);
+
+test('question edit narrows the tools menu and restores it on cancel', async () => {
+  mockSshAvailable = true;
   await mount();
   const surface = () => renderer.root.findByType('TextSurface' as never);
-  expect(surface().props.leadingAction).not.toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: false,
+    showPlugins: true,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
+  expect(surface().props.leadingAction.props.onPickSsh).toEqual(expect.any(Function));
   mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 0 };
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
-  expect(surface().props.leadingAction).toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: true,
+    showPlugins: false,
+    onPickSsh: undefined,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
   mockEditing = null;
   await act(async () =>
-    renderer.update(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />),
+    renderer.update(
+      <ChatInput agentId="a" sessionId="s" controls={{ ...mockControls } as never} />,
+    ),
   );
-  expect(surface().props.leadingAction).not.toBeNull();
+  expect(surface().props.leadingAction.props).toMatchObject({
+    mediaDisabled: false,
+    showPlugins: true,
+    skillAgentId: 'a',
+    promptAgentId: 'a',
+  });
+  expect(surface().props.leadingAction.props.onPickSsh).toEqual(expect.any(Function));
+});
+
+test('painting presentation keeps the tools menu with media disabled while editing', async () => {
+  mockImageMode = true;
+  mockEditing = { messageId: 'question', initialText: 'Original prompt', attachmentCount: 1 };
+  mockDraft = 'Updated prompt';
+  await mount();
+  const paintingInput = renderer.root.findByType('PaintingInput' as never);
+  expect(paintingInput.props.attachmentsEnabled).toBe(false);
+  expect(paintingInput.props.menu.props).toMatchObject({
+    enabled: true,
+    media: 'images',
+    mediaDisabled: true,
+  });
 });
 
 test('keeps the first reply model and saves a later draft pick after the Session handoff', async () => {
@@ -575,7 +636,7 @@ test('falls back from removed or disallowed draftModel to agent.model and clears
         allowedModelIds ? { isManaged: true, allowedModelIds } : { isManaged: false },
       )}
     >
-      <ChatInput agentId={agentId} controls={mockControls as never} />
+      <ChatInput agentId={agentId} controls={{ ...mockControls } as never} />
     </PolicyScope>
   );
 
@@ -662,7 +723,7 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
           tokens: 1000,
           canCompact: true,
         }}
-        controls={mockControls as never}
+        controls={{ ...mockControls } as never}
       />,
     );
   });
@@ -678,4 +739,12 @@ test('keeps full model catalog disabled on initial single-model mount until user
   expect(mockUseModelPickerDataCalls).toContainEqual({ enabled: false, modelType: 'all' });
   expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
   expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
+});
+
+test('treats uppercase SKILL:// action mentions identically to lowercase in draft selector', async () => {
+  mockImageMode = true;
+  mockDraft = '[Find skills](SKILL://builtin/find-skills)';
+  await mount();
+  expect(renderer.root.findAllByType('PaintingInput' as never)).toHaveLength(0);
+  expect(renderer.root.findByType('TextComposer' as never)).toBeDefined();
 });

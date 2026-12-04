@@ -9,6 +9,7 @@ import { readHttpBytes, readHttpText } from './readHttpBody';
 type AxiosFetch = NonNullable<NonNullable<CreateAxiosDefaults['env']>['fetch']>;
 const nativeFetch = expoFetch as unknown as AxiosFetch;
 
+export const HTTP_CREDENTIALS = Symbol('httpCredentials');
 export const HTTP_RESPONSE_LIMIT = Symbol('httpResponseLimit');
 
 /** Axios deep-merges plain options; an instance preserves this request's result across that merge. */
@@ -24,12 +25,18 @@ export class HttpResponseLimit {
 }
 
 export type HttpFetchOptions = RequestInit & {
+  [HTTP_CREDENTIALS]?: RequestCredentials;
   [HTTP_RESPONSE_LIMIT]?: HttpResponseLimit;
 };
 
 /** The shared transport's fetch boundary, including native body consumption when it is bounded. */
 export const httpFetch: AxiosFetch = async (input, init) => {
-  const { [HTTP_RESPONSE_LIMIT]: limit, ...options } = (init ?? {}) as HttpFetchOptions;
+  const {
+    [HTTP_CREDENTIALS]: credentials,
+    [HTTP_RESPONSE_LIMIT]: limit,
+    ...rest
+  } = (init ?? {}) as HttpFetchOptions;
+  const options: RequestInit = credentials === undefined ? rest : { ...rest, credentials };
   if (!limit) return nativeFetch(input, options);
 
   const controller = new AbortController();

@@ -174,12 +174,40 @@ export async function verifyArchivedApk(
   const resolvedDir = resolve(archiveDir);
   const artifactPath = join(resolvedDir, artifactName);
   const checksumPath = join(resolvedDir, 'SHA256SUMS');
+  const manifestPath = join(resolvedDir, 'build-manifest.json');
 
   if (!existsSync(artifactPath) || !statSync(artifactPath).isFile()) {
     throw new Error(`Archived APK does not exist: ${artifactPath}`);
   }
   if (!existsSync(checksumPath) || !statSync(checksumPath).isFile()) {
     throw new Error(`Archived SHA256SUMS does not exist: ${checksumPath}`);
+  }
+  if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
+    throw new Error(`Archived build-manifest.json does not exist: ${manifestPath}`);
+  }
+
+  let parsedManifest: {
+    dryRun?: boolean;
+    artifact?: { filename?: string; sha256?: string };
+  };
+  try {
+    const raw: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('Manifest root is not a JSON object.');
+    }
+    parsedManifest = raw as typeof parsedManifest;
+  } catch (error) {
+    throw new Error(`Invalid build-manifest.json in ${resolvedDir}; refusing to stage.`, {
+      cause: error,
+    });
+  }
+  if (parsedManifest.dryRun === true) {
+    throw new Error(`Refusing to stage a dry-run archive to GitCode: ${resolvedDir}`);
+  }
+  if (parsedManifest.artifact?.filename !== artifactName) {
+    throw new Error(
+      `build-manifest.json artifact filename mismatch in ${resolvedDir}: expected ${artifactName}, got ${parsedManifest.artifact?.filename ?? 'missing'}.`,
+    );
   }
 
   const apkEvidence = await fileEvidence(artifactPath);
@@ -189,6 +217,11 @@ export async function verifyArchivedApk(
   if (expectedSha256 !== apkEvidence.sha256) {
     throw new Error(
       `SHA256SUMS mismatch for ${artifactName}: expected ${expectedSha256}, got ${apkEvidence.sha256}.`,
+    );
+  }
+  if (parsedManifest.artifact?.sha256?.toLowerCase() !== apkEvidence.sha256) {
+    throw new Error(
+      `build-manifest.json SHA-256 mismatch for ${artifactName}: expected ${parsedManifest.artifact?.sha256 ?? 'missing'}, got ${apkEvidence.sha256}.`,
     );
   }
 

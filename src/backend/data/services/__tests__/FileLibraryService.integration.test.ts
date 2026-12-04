@@ -239,6 +239,59 @@ describe('file library folders, versions, and workspaces', () => {
     validate();
   });
 
+  it('paginates literal workspace matches via async SQLite across more than 999 folders', async () => {
+    const root = await library.createFolder(null, 'Workspace');
+    const child = await library.createFolder(root.id, 'Child');
+    const nested = await library.createFolder(child.id, 'Nested');
+    const deleted = await library.createFolder(root.id, 'Deleted');
+    const hidden = await library.createFolder(deleted.id, 'Hidden');
+    await create(1, { folderId: nested.id, filename: 'Report%_one.md' });
+    await create(2, { folderId: child.id, filename: 'Report%_two.md' });
+    await create(3, { folderId: nested.id, filename: 'ReportXX.md' });
+    await create(4, { folderId: hidden.id, filename: 'Report%_hidden.md' });
+    await create(5, { filename: 'Report%_outside.md' });
+    database.sqlite.prepare('UPDATE file_folder SET deleted_at = 1 WHERE id = ?').run(deleted.id);
+    database.sqlite.exec('UPDATE library_file SET updated_at = 100');
+    database.sqlite
+      .prepare(`WITH RECURSIVE numbers(n) AS (
+        VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000
+      ) INSERT INTO file_folder (id, parent_id, name, name_key, created_at, updated_at)
+      SELECT 'bulk-' || n, ?, 'Folder-' || n, 'folder-' || n, 1, 1 FROM numbers`)
+      .run(root.id);
+
+    const sqliteReader = database.dbService.getSqlite();
+    const getAllAsync = jest.spyOn(sqliteReader, 'getAllAsync');
+    jest.spyOn(database.dbService, 'getSqlite').mockReturnValue(sqliteReader);
+    const query = { folderId: root.id, workspaceId: root.id, search: '%_', limit: 1 };
+    const first = await library.list(query);
+    expect(first.items.map((item) => item.id)).toEqual([id(2)]);
+    expect(first.nextCursor).toBeDefined();
+    const second = await library.list({ ...query, cursor: first.nextCursor });
+    expect(second.items).toMatchObject([{ id: id(1), entry: { id: id(1) }, versionCount: 1 }]);
+    expect(second.nextCursor).toBeUndefined();
+    expect(getAllAsync).toHaveBeenCalledTimes(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('WITH RECURSIVE'), [
+      root.id,
+      '%\\%\\_%',
+      2,
+    ]);
+    await expect(library.contains(root.id, id(1))).resolves.toBe(true);
+    await expect(library.contains(root.id, id(4))).resolves.toBe(false);
+  });
+
+  it('terminates descendant traversal for stored cycles and checks deleted descendants on moves', async () => {
+    const root = await library.createFolder(null, 'Workspace');
+    const child = await library.createFolder(root.id, 'Child');
+    database.sqlite
+      .prepare('UPDATE file_folder SET parent_id = ? WHERE id = ?')
+      .run(child.id, root.id);
+    database.sqlite.prepare('UPDATE file_folder SET deleted_at = 1 WHERE id = ?').run(child.id);
+    await expect(library.updateFolder(root.id, { parentId: child.id })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'A folder cannot be moved into itself or a descendant.',
+    });
+  });
+
   it('restores the entire subtree and its history, keeping Session bindings until purge', async () => {
     const root = await library.createFolder(null, 'Workspace');
     const child = await library.createFolder(root.id, 'Reports');

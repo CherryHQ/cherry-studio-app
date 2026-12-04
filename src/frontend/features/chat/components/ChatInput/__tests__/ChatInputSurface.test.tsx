@@ -37,6 +37,8 @@ const mockKeyboard = { get: () => mockEditing };
 jest.mock('@/frontend/components/Composer', () => ({
   ...jest.requireActual('@/frontend/components/Composer/components/ComposerEditor'),
   ComposerSurface: ({ children }: any) => children,
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
+  useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
   useComposerPresentationState: () => ({ isEditing: mockEditing }),
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
   useComposerSubmit: () => mockSubmit,

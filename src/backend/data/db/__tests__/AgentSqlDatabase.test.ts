@@ -140,19 +140,52 @@ describe('AgentSqlDatabase', () => {
     expect(operations).toEqual(['BEGIN IMMEDIATE', 'inside', 'ROLLBACK', 'after failure']);
   });
 
+  test.each([false, true])(
+    'keeps the connection usable after SQLite automatically rolls back (wrapped error: %s)',
+    async (wrapped) => {
+      const { database, sqlite } = connection();
+      const failure = new Error('SQLITE_NOMEM');
+      const alreadyRolledBack = new Error(
+        'Error code 1: cannot rollback - no transaction is active',
+      );
+      sqlite.getAllAsync.mockRejectedValueOnce(failure);
+      sqlite.execAsync
+        .mockImplementationOnce(async () => {})
+        .mockRejectedValueOnce(
+          wrapped
+            ? new Error('NativeDatabase.execAsync rejected', { cause: alreadyRolledBack })
+            : alreadyRolledBack,
+        );
+
+      await expect(database.transaction((tx) => tx.all('oversized read'))).rejects.toBe(failure);
+      expect(sqlite.execAsync).toHaveBeenNthCalledWith(2, 'ROLLBACK');
+      await expect(database.all('healthy read')).resolves.toHaveLength(2);
+      await expect(
+        database.transaction((tx) => tx.all('healthy transaction')),
+      ).resolves.toHaveLength(2);
+      expect(sqlite.execAsync).toHaveBeenLastCalledWith('COMMIT');
+    },
+  );
+
   test('reports failed rollback separately and prevents reuse of the uncertain connection', async () => {
     const { database, sqlite } = connection();
-    const failure = new Error('callback failure');
-    const rollbackFailure = new Error('rollback failure');
+    const failure = new Error('SQLITE_NOMEM');
+    const rollbackFailure = new Error('SQLITE_BUSY during rollback');
+    sqlite.getAllAsync.mockRejectedValueOnce(failure);
     sqlite.execAsync.mockImplementation(async (sql) => {
       if (sql === 'ROLLBACK') throw rollbackFailure;
     });
-    const transaction = database.transaction(async () => {
-      throw failure;
+    const transaction = database.transaction((tx) => tx.all('oversized read'));
+    await expect(transaction).rejects.toBeInstanceOf(AggregateError);
+    await expect(transaction).rejects.toMatchObject({
+      errors: [failure, rollbackFailure],
+      durableConnectionFailed: true,
     });
-    await expect(transaction).rejects.toMatchObject({ errors: [failure, rollbackFailure] });
-    await expect(database.runCounted('must not run')).rejects.toBeInstanceOf(AggregateError);
+    const latched = await transaction.catch((error: unknown) => error);
+    await expect(database.runCounted('must not run')).rejects.toBe(latched);
+    await expect(database.transaction((tx) => tx.all('must not run'))).rejects.toBe(latched);
     expect(sqlite.runAsync).not.toHaveBeenCalled();
+    expect(sqlite.getAllAsync).toHaveBeenCalledTimes(1);
     await database.close();
     expect(sqlite.closeAsync).toHaveBeenCalledTimes(1);
   });
@@ -201,12 +234,13 @@ describe('AgentSqlDatabase', () => {
   });
 
   test.each([
-    ['android', ANDROID_MAX_PAYLOAD_READ_BYTES],
+    ['android', 2 * 1024 * 1024],
     ['ios', undefined],
   ] as const)('sets maxPayloadReadBytes on %s (database %s)', async (platform, expectedBudget) => {
     jest.replaceProperty(Platform, 'OS', platform);
     const { database } = connection();
     expect(AGENT_DATABASE_NAME).toBe('pi-agent.db');
+    expect(ANDROID_MAX_PAYLOAD_READ_BYTES).toBe(2 * 1024 * 1024);
     expect(database.maxPayloadReadBytes).toBe(expectedBudget);
   });
 });

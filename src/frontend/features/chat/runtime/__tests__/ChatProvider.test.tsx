@@ -30,6 +30,12 @@ const mockChatState: AgentSessionChatState = {
   pendingApprovals: [],
   pendingQuestion: null,
 };
+let mockHostAccepting = true;
+const mockHostListeners = new Set<() => void>();
+const mockSubscribeHostAccepting = (listener: () => void) => {
+  mockHostListeners.add(listener);
+  return () => mockHostListeners.delete(listener);
+};
 const mockChatListeners = new Set<() => void>();
 const mockSubscribe = jest.fn((_sessionId: string, listener: () => void) => {
   mockChatListeners.add(listener);
@@ -78,6 +84,8 @@ jest.mock('../AgentSessionChatClient', () => ({
     startSession: mockStartSession,
     submitMessage: mockSubmitMessage,
     getState: () => mockChatState,
+    isHostAccepting: () => mockHostAccepting,
+    subscribeHostAccepting: mockSubscribeHostAccepting,
     subscribe: mockSubscribe,
     toolInputPreviews: {},
   })),
@@ -171,6 +179,8 @@ describe('ChatProvider Draft handoff', () => {
     draftHandoff = undefined;
     imageResult = undefined;
     mockChatListeners.clear();
+    mockHostListeners.clear();
+    mockHostAccepting = true;
     mockChatState.status = 'ready';
     mockChatState.liveMessages = [];
     mockChatState.activeTurn = null;
@@ -179,6 +189,34 @@ describe('ChatProvider Draft handoff', () => {
     mockChatState.snapshot = undefined;
     mockStartSession.mockImplementation(async (input) => ({ id: input.sessionId }));
     mockSubmitMessage.mockResolvedValue({});
+  });
+
+  it('enables send when the host finishes recovery', () => {
+    mockHostAccepting = false;
+    act(() => {
+      renderer = create(<Harness initialDraft="Hello" />);
+    });
+    expect(currentControls().canSend).toBe(false);
+
+    act(() => {
+      mockHostAccepting = true;
+      for (const listener of mockHostListeners) listener();
+    });
+    expect(currentControls().canSend).toBeUndefined();
+  });
+
+  it('preserves the draft when a send races a host readiness change', async () => {
+    act(() => {
+      renderer = create(<Harness initialDraft="Hello" />);
+    });
+    const { sendMessage } = currentControls();
+    mockHostAccepting = false;
+
+    await expect(sendMessage({ parts: [{ type: 'text', text: 'Hello' }] })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(currentControls().pendingSend).toBeUndefined();
   });
 
   it('keeps a queued-only composer sendable without showing an active-generation stop state', () => {
@@ -900,6 +938,117 @@ describe('ChatProvider Draft handoff', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('skips redundant message and resource invalidations when opening an unchanged idle session', () => {
+    act(() => {
+      renderer = create(<Harness sessionId="session-1" />);
+    });
+    const clientCtor = jest.mocked(
+      jest.requireMock<typeof import('../AgentSessionChatClient')>('../AgentSessionChatClient')
+        .AgentSessionChatClient,
+    );
+    const options = clientCtor.mock.calls.at(-1)?.[1];
+    expect(options?.onSnapshotInstalled).toBeDefined();
+
+    const oldUpdatedAt = '2026-08-01T00:00:00.000Z';
+    const freshTimestamp = Date.parse('2026-08-02T00:00:00.000Z');
+    const idleSnapshot = {
+      activeTurn: null,
+      queuedInputs: [],
+      activeUserMessage: null,
+      agent: { id: 'agent-1', name: 'Agent' },
+      capabilities: { approvals: true, attachments: false, reasoning: true, tools: true },
+      pendingApprovals: [],
+      pendingQuestion: null,
+      hasHistoryBeforeActiveTurn: null,
+      session: {
+        agentId: 'agent-1',
+        activeNodeId: 'msg-latest',
+        createdAt: oldUpdatedAt,
+        forkBoundaryMessageId: null,
+        forkedFromSessionId: null,
+        id: 'session-1',
+        name: '',
+        isNameManuallyEdited: false,
+        updatedAt: oldUpdatedAt,
+      },
+      streamingMessage: null,
+    };
+
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: false });
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
+    const idleCall = mockInvalidateQueries.mock.calls[0]?.[0] as {
+      predicate?: (query: {
+        queryKey: readonly unknown[];
+        state: { data: unknown; dataUpdatedAt: number; fetchStatus: string };
+      }) => boolean;
+      queryKey: readonly unknown[];
+    };
+    expect(idleCall.queryKey).toEqual(['agent-sessions', 'session-1', 'messages']);
+    expect(idleCall.predicate).toBeDefined();
+
+    // Fresh live-edge page matching activeNodeId and fresh resources query skip invalidation.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', 'resources'],
+        state: {
+          data: { dispatches: [], files: [] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { answers: ['msg-alt'] }],
+        state: {
+          data: [],
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(false);
+
+    // Stale cache (fetched before session updatedAt) or mismatched activeNodeId must invalidate.
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-latest' }] }] },
+          dataUpdatedAt: Date.parse(oldUpdatedAt) - 10_000,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      idleCall.predicate!({
+        queryKey: ['agent-sessions', 'session-1', 'messages', { limit: 12, settledOnly: true }],
+        state: {
+          data: { pages: [{ items: [{ id: 'msg-older' }] }] },
+          dataUpdatedAt: freshTimestamp,
+          fetchStatus: 'idle',
+        },
+      }),
+    ).toBe(true);
+
+    // Explicit refresh after pause/recovery always invalidates unconditionally.
+    mockInvalidateQueries.mockClear();
+    options!.onSnapshotInstalled!('session-1', idleSnapshot, { isRefresh: true });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['agent-sessions', 'session-1', 'messages'],
+    });
   });
 });
 

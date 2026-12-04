@@ -231,7 +231,7 @@ Identity/grant comparisons protect credential writes against a concurrent re-pai
 
 Slices 1–3 replace what `main` ships and are releasable on their own; 4–6 land the PR #997 scope.
 
-## Questions And Workspace Selection
+## Interaction Forms, Questions And Workspace Selection
 
 `agent.interactions.respond` accepts an explicit `response`: `{ kind: 'approve' }`,
 `{ kind: 'deny', reason? }`, or `{ kind: 'answer', answers }`. Answers are keyed by the original
@@ -239,8 +239,26 @@ question text. Question interactions advertise `kind: 'question'`; their input r
 inline/content-ref resource, so checkpoints and event summaries do not duplicate the form.
 The desktop validates all question keys and nonblank answers against the current revision,
 execution and input digest, then passes the original input plus answers to its existing runtime.
-The mobile adapter materializes the form into the common interaction resource and reuses the
-question sheet. Exact response parameters and command IDs survive receipt recovery.
+Mobile presents these legacy inputs in the existing question or approval sheet.
+
+Desktop records form support as `agentInteractionFormsVersion` in `connection.hello`. A pending
+interaction may advertise `toolName` and `hasForm` in its summary. Mobile opens the first pending
+interaction and fetches its revision-bound details with `agent.interactions.get`. When the detail
+includes a version-1 form, Mobile renders the Desktop-supplied blocks, fields, notices, and actions
+in the conversation sheet. An inline form is parsed directly. A content reference is read to
+completion, checked against its byte length and SHA-256, and decoded as UTF-8 JSON before schema
+validation. The interaction's revision and input digest must still match its summary. A Desktop
+configuration preview can change that digest, so the legacy hash of the input text is only
+checked when the detail omits the form.
+
+The sheet sends `{ kind: 'submit', actionId, values? }` under the same revision, execution and
+digest guards as a legacy decision. Desktop owns the action IDs, field definitions and final
+validation. Mobile sends the displayed defaults along with edited values and checks field
+constraints before actions marked `validate-required`. Actions marked `always` send the valid
+populated values without blocking on incomplete fields. A configured sheet dismissal submits
+the declared `dismissActionId`. The Mobile command journal preserves the exact response and command
+ID through receipt recovery. Dynamic forms are handled in the conversation sheet. The background
+reply surface continues to support legacy approvals and eligible legacy questions.
 
 When the desktop advertises `agentSessionModelSelection`, a new conversation's composer can
 search `agent.models.list` by Agent and provider or model name. It uses the local chat model button,
@@ -267,9 +285,8 @@ a fabricated workspace ID on the wire.
 
 Legacy `decision: approve | deny` and `workspaceId` commands remain valid for existing clients and
 persisted journals. Mobile keeps these wire forms for plain decisions and registered workspaces;
-new answers, denial text and system creation use the explicit forms. A command cannot combine both
-forms. Desktop supports denial reasons in the protocol; the current mobile sheet has no reason
-editor. Local Agent approvals retain their existing decision-only capability.
+new answers, denial text, dynamic action submissions and system creation use the explicit forms.
+A command cannot combine both wire formats. Desktop can include a reason field in a dynamic form. Local Agent approvals retain their existing decision-only capability.
 
 These additions require the matching desktop implementation. Device acceptance is still pending.
 

@@ -87,11 +87,11 @@ private final class CrashReportingState {
     }
     configured = true
     gateLock.withLock { consentVersion = version }
-    let file = try consentFile()
+    let file = consentFile
     // Apply the default only on first use. Never overwrite an opt-out or an existing policy record.
     if !version.isEmpty && !FileManager.default.fileExists(atPath: file.path) {
       try cleanCaches()
-      try version.write(to: file, atomically: true, encoding: .utf8)
+      try persistConsent(version)
     }
     if !version.isEmpty && (try? String(contentsOf: file, encoding: .utf8)) == version {
       setGate(granted: true, active: false)
@@ -117,7 +117,7 @@ private final class CrashReportingState {
       return status()
     }
     if !isGranted {
-      try consentVersion.write(to: consentFile(), atomically: true, encoding: .utf8)
+      try persistConsent(consentVersion)
       setGate(granted: true, active: isActive)
     }
     if canCapture && !isActive {
@@ -130,7 +130,7 @@ private final class CrashReportingState {
     // The gates close before SDK shutdown and disk cleanup.
     setGate(granted: false, active: false)
     SentrySDK.close()
-    try "disabled".write(to: consentFile(), atomically: true, encoding: .utf8)
+    try persistConsent("disabled")
     try cleanCaches()
   }
 
@@ -161,16 +161,20 @@ private final class CrashReportingState {
     }
   }
 
-  private func consentFile() throws -> URL {
-    var directory = try FileManager.default.url(
-      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-    )
-    .appendingPathComponent("cherry-crash-reporting", isDirectory: true)
+  private var consentFile: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("cherry-crash-reporting", isDirectory: true)
+      .appendingPathComponent("consent")
+  }
+
+  private func persistConsent(_ value: String) throws {
+    let file = consentFile
+    var directory = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try directory.setResourceValues(values)
-    return directory.appendingPathComponent("consent")
+    try value.write(to: file, atomically: true, encoding: .utf8)
   }
 
   private var caches: URL {

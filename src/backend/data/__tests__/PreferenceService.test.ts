@@ -415,3 +415,219 @@ test('rolls optimistic toolbar edits back after a failed write', async () => {
   expect(service.readCached(key)).toBe(toolbarDefaults);
   expect(db.rows.has(key)).toBe(false);
 });
+
+test('writeInTx writes inside the caller transaction and updates cache only when published', async () => {
+  const key = 'agent.default_model_id';
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+  const listener = jest.fn();
+  service.subscribeChange(key)(listener);
+
+  let publish!: () => void;
+  await db.withWriteTx(async (tx) => {
+    publish = await service.writeInTx(tx, key, 'cherryai-subscription::deepseek-free');
+  });
+
+  expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
+  expect(service.readCached(key)).toBeNull();
+  expect(listener).not.toHaveBeenCalled();
+
+  publish();
+
+  expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+test('writeInTx rejects enterprise default model keys on enterprise profiles', async () => {
+  setActiveProfile({
+    id: 'enterprise',
+    identity: { deployment: 'server', subject: 'user', authentication: 'password' },
+    address: 'https://example.com',
+  });
+  const db = createFakeDbService();
+  const service = new PreferenceService(db);
+  await service._doInit();
+
+  try {
+    for (const key of ENTERPRISE_DEFAULT_MODEL_KEYS) {
+      await expect(
+        db.withWriteTx((tx) => service.writeInTx(tx, key, 'provider:model')),
+      ).rejects.toThrow();
+      expect(service.readCached(key)).toBeNull();
+      expect(db.rows.has(key)).toBe(false);
+    }
+  } finally {
+    setActiveProfile(LOCAL_PROFILE);
+  }
+});
+
+describe('writeInTx and optimistic set concurrency', () => {
+  function createSerializedDbService() {
+    const rowMap = new Map<string, PreferenceRow>();
+    let tail: Promise<void> = Promise.resolve();
+    const db = {
+      insert: () => ({
+        values: (row: PreferenceRow) => ({
+          onConflictDoUpdate: ({ set }: { set: Partial<PreferenceRow> }) => {
+            rowMap.set(row.key, { ...row, ...set });
+            return Promise.resolve();
+          },
+        }),
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => Promise.resolve(Array.from(rowMap.values())),
+        }),
+      }),
+    };
+
+    const service = {
+      failNextWrite: false,
+      getDb: () => db,
+      rows: rowMap,
+      withWriteTx: async <T>(callback: (tx: typeof db) => Promise<T>): Promise<T> => {
+        const previous = tail;
+        let release!: () => void;
+        tail = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await previous;
+        try {
+          if (service.failNextWrite) {
+            service.failNextWrite = false;
+            throw new Error('write failed');
+          }
+          return await callback(db);
+        } finally {
+          release();
+        }
+      },
+    } as unknown as DbService & { failNextWrite: boolean; rows: Map<string, PreferenceRow> };
+
+    return service;
+  }
+
+  test('keeps newer optimistic cache and DB aligned when writeInTx commits first', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const adoptTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        'cherryai-subscription::deepseek-free',
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'openai::gpt-4o');
+    await Promise.resolve();
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+
+    releaseTx();
+    await adoptTx;
+    publish();
+
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+    await optimisticSet;
+
+    expect(db.rows.get(key)?.value).toBe('openai::gpt-4o');
+    expect(service.readCached(key)).toBe('openai::gpt-4o');
+  });
+
+  test('rolls back a failed concurrent optimistic set to the committed writeInTx value', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const adoptTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        'cherryai-subscription::deepseek-free',
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'openai::gpt-4o');
+    await Promise.resolve();
+    db.failNextWrite = true;
+
+    releaseTx();
+    await adoptTx;
+    publish();
+
+    await expect(optimisticSet).rejects.toThrow('write failed');
+    expect(db.rows.get(key)?.value).toBe('cherryai-subscription::deepseek-free');
+    expect(service.readCached(key)).toBe('cherryai-subscription::deepseek-free');
+  });
+
+  test('rolls back a failed concurrent optimistic set to null when writeInTx committed null', async () => {
+    const key = 'agent.default_model_id';
+    const db = createSerializedDbService();
+    const service = new PreferenceService(db);
+    await service._doInit();
+    await service.set(key, 'openai::gpt-4o');
+
+    let releaseTx!: () => void;
+    let enteredTx!: () => void;
+    const txEntered = new Promise<void>((resolve) => {
+      enteredTx = resolve;
+    });
+    const txHold = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+
+    let publish!: () => void;
+    const clearTx = db.withWriteTx(async (tx) => {
+      publish = await service.writeInTx(
+        tx as Parameters<PreferenceService['writeInTx']>[0],
+        key,
+        null,
+      );
+      enteredTx();
+      await txHold;
+    });
+
+    await txEntered;
+    const optimisticSet = service.set(key, 'anthropic::claude');
+    await Promise.resolve();
+    db.failNextWrite = true;
+
+    releaseTx();
+    await clearTx;
+    publish();
+
+    await expect(optimisticSet).rejects.toThrow('write failed');
+    expect(db.rows.get(key)?.value).toBeNull();
+    expect(service.readCached(key)).toBeNull();
+  });
+});

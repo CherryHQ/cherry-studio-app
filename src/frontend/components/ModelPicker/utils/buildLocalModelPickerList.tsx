@@ -49,7 +49,7 @@ export function buildLocalModelPickerList(
             trailing: { content: <CloudModelLock label={label} />, label },
           };
         }
-        return { ...display, selectionId: item.modelId, disabled: Boolean(item.cloudUnavailable) };
+        return { ...display, selectionId: item.modelId };
       }),
     })),
   );

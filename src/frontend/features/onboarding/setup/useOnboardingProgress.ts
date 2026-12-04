@@ -33,23 +33,23 @@ export function useOnboardingProgress() {
   );
   const advance = useCallback(
     async (next: OnboardingStatus) => {
-      const outcome = await run(async ({ isCurrent }) => {
+      let saved = false;
+      await run(async ({ isCurrent }) => {
         setSaveFailed(false);
         try {
           await save(
             { status: next, ...(next === 'login' ? { guidanceSeen: true } : {}) },
             { optimistic: false },
           );
-          return true;
+          saved = true;
         } catch {
           if (isCurrent()) {
             setSaveFailed(true);
             toast.show({ label: t('onboarding.saveFailed'), variant: 'danger' });
           }
-          return false;
         }
       });
-      return outcome.status === 'completed' && outcome.value;
+      return saved;
     },
     [run, save, t, toast],
   );

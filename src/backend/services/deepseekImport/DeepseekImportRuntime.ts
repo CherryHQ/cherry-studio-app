@@ -12,6 +12,7 @@ import {
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
+import { writeAgentSessionMessagePartsByIdTx } from '@/backend/data/services/utils/agentSessionMessageParts';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { discardInternalEntries } from '@/backend/services/file/fileStorage';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
@@ -227,11 +228,21 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           for (let offset = 0; offset < converted.messages.length; offset += 40) {
             await slice();
             const batch = converted.messages.slice(offset, offset + 40);
-            await tx.insert(agentSessionMessageTable).values(batch);
-            if (importedFiles.size > 0) {
-              for (const { data } of batch)
-                for (const part of data.parts)
+            await tx
+              .insert(agentSessionMessageTable)
+              .values(batch.map(({ parts: _parts, ...message }) => message));
+            for (const { id, sessionId, createdAt, parts } of batch) {
+              await writeAgentSessionMessagePartsByIdTx(tx, {
+                sessionId,
+                messageId: id,
+                parts,
+                timestampMs: createdAt,
+                updateSearchableText: false,
+              });
+              if (importedFiles.size > 0) {
+                for (const part of parts)
                   if (part.type === 'file') usedFileIds.add(part.fileEntryId);
+              }
             }
           }
           missingAttachments += converted.missingAttachments;

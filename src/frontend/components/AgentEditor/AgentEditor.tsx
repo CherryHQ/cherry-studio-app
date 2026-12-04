@@ -11,7 +11,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import {
   type ReactNode,
@@ -93,6 +93,7 @@ type AgentEditorPresentation =
 
 type AgentEditorProps = AgentEditorPresentation & {
   agentId?: string;
+  loginReturnTo?: string;
   shouldStartChat?: boolean;
   template?: { content: AgentTemplate; language: string };
 };
@@ -100,6 +101,7 @@ type AgentEditorProps = AgentEditorPresentation & {
 /** Shared editing workflow for the management page and the current chat Agent. */
 export function AgentEditor({
   agentId,
+  loginReturnTo,
   shouldStartChat = false,
   template,
   ...presentation
@@ -176,6 +178,7 @@ export function AgentEditor({
           headerHeight={headerHeight}
           isFocused={focused}
           isServersLoading={areServersLoading}
+          loginReturnTo={loginReturnTo}
           originalToolBindings={bindings}
           servers={servers}
           shouldStartChat={shouldStartChat}
@@ -232,6 +235,7 @@ function AgentEditForm({
   headerHeight,
   isFocused,
   isServersLoading,
+  loginReturnTo,
   originalToolBindings,
   servers,
   shouldStartChat,
@@ -246,6 +250,7 @@ function AgentEditForm({
   headerHeight: number;
   isFocused: boolean;
   isServersLoading: boolean;
+  loginReturnTo?: string;
   originalToolBindings: readonly AgentToolBinding[];
   servers: readonly McpServer[];
   shouldStartChat: boolean;
@@ -254,6 +259,7 @@ function AgentEditForm({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const pathname = usePathname();
   const { alert } = useAlert();
   const { toast } = useToast();
   const isEditing = Boolean(agentId);
@@ -761,6 +767,7 @@ function AgentEditForm({
         ) : null}
       </KeyboardAvoidingView>
       <ModelPickerDrawer
+        loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
         modelType={form.mode === 'minimal' ? 'text' : 'all'}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}

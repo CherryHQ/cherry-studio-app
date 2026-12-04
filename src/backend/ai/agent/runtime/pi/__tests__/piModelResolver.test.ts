@@ -1,9 +1,11 @@
 import {
   ENDPOINT_TYPE,
   MODEL_CAPABILITY,
+  REASONING_FORMAT_PROFILES,
   type EndpointType,
+  type ReasoningWireProfile,
 } from '@cherrystudio/provider-registry';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantMessage, FetchFunction } from '@earendil-works/pi-ai';
 import { streamSimple as streamOpenaiCompletions } from '@earendil-works/pi-ai/api/openai-completions';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
 import { GITHUB_COPILOT_MODELS } from '@earendil-works/pi-ai/providers/github-copilot.models';
@@ -13,6 +15,7 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { application } from '@/backend/core/application/Application';
+import { getMobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
 import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
@@ -26,6 +29,7 @@ import { generatePiText } from '../generatePiText';
 import { createPiModelResolver, toPiModelPreflight } from '../piModelResolver';
 import type { PiRuntimeDependencies } from '../piModelTypes';
 import * as piOAuthModels from '../piOAuthModels';
+import { resolvePiConversationOutputBudget } from '../piOutputReservation';
 import { emptyAssistantMessage } from '../piStreamEvents';
 
 type BindPiStream = typeof import('../piApiAdapters').bindPiStream;
@@ -62,6 +66,8 @@ const CREDENTIAL_RECEIPT = {
   id: 'key-1',
   masked: 'secr****-key',
 };
+
+const INTERLEAVED_THINKING_BETA = 'interleaved-thinking-2025-05-14';
 
 const CASES = [
   {
@@ -115,6 +121,191 @@ describe('Pi model resolver', () => {
     });
     mockBindPiStream.mockResolvedValue(mockBoundStreamFn);
     resolver = createPiModelResolver();
+  });
+
+  async function captureAnthropicRequest(
+    providerId: string,
+    modelId: string,
+    {
+      providerOverrides,
+      reasoningEffort,
+    }: {
+      providerOverrides?: Partial<Provider>;
+      reasoningEffort?: 'high';
+    } = {},
+  ) {
+    const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+    const preset = getMobileRegistryLoader().findProvider(
+      providerOverrides?.presetProviderId ?? providerId,
+    );
+    const model = providerRegistryService.lookupModel(providerId, modelId).presetModel;
+    if (!model) throw new Error(`Missing catalog model: ${modelId}`);
+
+    // Synthetic stored provider and model, projected from the installed catalog.
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://anthropic.test', 'anthropic'),
+      ...(preset ? { endpointConfigs: buildRuntimeEndpointConfigs(preset.endpointConfigs) } : {}),
+      id: providerId,
+      ...providerOverrides,
+    });
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        apiModelId: modelId,
+        contextWindow: model.contextWindow,
+        maxOutputTokens: model.maxOutputTokens,
+        modelId,
+        presetModelId: modelId,
+        providerId,
+      }),
+    );
+
+    // Synthetic transport response. Only the outgoing HTTP request is under test.
+    const fetch = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+      async () => new Response(null, { status: 400 }),
+    );
+    const { bindPiStream } =
+      jest.requireActual<typeof import('../piApiAdapters')>('../piApiAdapters');
+    const { streamSimple } = jest.requireActual<
+      typeof import('@earendil-works/pi-ai/api/anthropic-messages')
+    >('@earendil-works/pi-ai/api/anthropic-messages');
+    mockBindPiStream.mockImplementationOnce((adapter, binding) => {
+      expect(adapter.api).toBe('anthropic-messages');
+      // Jest runs transformed CommonJS modules, so resolve the real SDK through requireActual.
+      return bindPiStream(
+        {
+          ...adapter,
+          loadStreamSimple: async () =>
+            streamSimple as Awaited<ReturnType<typeof adapter.loadStreamSimple>>,
+        },
+        { ...binding, fetch },
+      );
+    });
+
+    const resolution = await resolver.resolveModel(
+      { modelId, providerId },
+      { reasoningEffort },
+      'session-1',
+    );
+    const maxTokens = resolvePiConversationOutputBudget(
+      resolution.model.maxTokens,
+      resolution.model.contextWindow,
+    );
+    const stream = await resolution.streamFn(
+      resolution.model,
+      normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 1 }] }),
+      {
+        maxTokens,
+        reasoning:
+          reasoningEffort ??
+          (resolution.defaultThinkingLevel === 'off' ? undefined : resolution.defaultThinkingLevel),
+      },
+    );
+    await stream.result();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [, init] = fetch.mock.calls[0];
+    return {
+      body: JSON.parse(String(init?.body)),
+      beta: (new Headers(init?.headers).get('anthropic-beta') ?? '')
+        .split(',')
+        .map((token) => token.trim()),
+      maxTokens,
+    };
+  }
+
+  test.each([
+    ['302ai', undefined],
+    ['custom-302ai', '302ai'],
+  ])(
+    'uses adaptive Anthropic thinking without the automatic interleaved beta on %s',
+    async (providerId, presetProviderId) => {
+      const { body, beta, maxTokens } = await captureAnthropicRequest(
+        providerId,
+        'claude-fable-5-2',
+        {
+          providerOverrides: { presetProviderId },
+        },
+      );
+
+      expect(body.thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+      expect(body).not.toHaveProperty('output_config');
+      expect(body.max_tokens).toBe(maxTokens);
+      expect(body).not.toHaveProperty('temperature');
+      expect(beta).not.toContain(INTERLEAVED_THINKING_BETA);
+    },
+  );
+
+  test.each([
+    ['302ai', 'claude-opus-5-5'],
+    ['anthropic', 'claude-fable-5-2'],
+  ])('keeps the default Anthropic wire behavior for %s/%s', async (providerId, modelId) => {
+    const { body, beta, maxTokens } = await captureAnthropicRequest(providerId, modelId);
+    expect(body.thinking).toEqual({ type: 'adaptive', display: 'summarized' });
+    expect(body).not.toHaveProperty('output_config');
+    expect(body.max_tokens).toBe(maxTokens);
+    expect(body).not.toHaveProperty('temperature');
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
+  });
+
+  test('keeps budget thinking and its beta on legacy Claude', async () => {
+    const { body, beta, maxTokens } = await captureAnthropicRequest('302ai', 'claude-sonnet-4-5', {
+      reasoningEffort: 'high',
+    });
+    expect(body.thinking).toMatchObject({ type: 'enabled', budget_tokens: expect.any(Number) });
+    expect(body.max_tokens).toBe(maxTokens);
+    expect(body).not.toHaveProperty('temperature');
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
+  });
+
+  test('preserves an explicitly configured Anthropic beta header', async () => {
+    const { beta } = await captureAnthropicRequest('302ai', 'claude-fable-5-2', {
+      providerOverrides: {
+        settings: {
+          extraHeaders: { 'anthropic-beta': `${INTERLEAVED_THINKING_BETA},custom-beta-1` },
+        },
+      },
+    });
+    expect(beta).toEqual(expect.arrayContaining([INTERLEAVED_THINKING_BETA, 'custom-beta-1']));
+  });
+
+  test.each([
+    { format: 'budget', wire: REASONING_FORMAT_PROFILES.anthropic.budgetWire, thinking: 'enabled' },
+    {
+      format: 'disabled',
+      wire: { disabled: true } satisfies ReasoningWireProfile,
+      thinking: undefined,
+    },
+  ])('honors the $format Anthropic endpoint override on 302.AI', async ({ wire, thinking }) => {
+    const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+    const loader = getMobileRegistryLoader();
+    const provider = loader.findProvider('302ai');
+    if (!provider) throw new Error('Missing 302.AI provider preset');
+    // Synthetic endpoint-level catalog override. The real registry still resolves the final wire.
+    const findProvider = loader.findProvider.bind(loader);
+    jest.spyOn(loader, 'findProvider').mockImplementation((id) =>
+      id === '302ai'
+        ? {
+            ...provider,
+            endpointConfigs: {
+              ...provider.endpointConfigs,
+              [endpoint]: {
+                ...provider.endpointConfigs?.[endpoint],
+                reasoningFormat: { type: 'anthropic', wire },
+              },
+            },
+          }
+        : findProvider(id),
+    );
+
+    const { body, beta } = await captureAnthropicRequest('302ai', 'claude-fable-5-2', {
+      reasoningEffort: thinking ? 'high' : undefined,
+    });
+    if (thinking) {
+      expect(body.thinking).toMatchObject({ type: thinking, budget_tokens: expect.any(Number) });
+    } else {
+      expect(body).not.toHaveProperty('thinking');
+    }
+    expect(beta).toContain(INTERLEAVED_THINKING_BETA);
   });
 
   test.each([false, true, undefined])(
@@ -351,6 +542,7 @@ describe('Pi model resolver', () => {
     mockBoundStreamFn.mockReturnValueOnce(source);
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });
@@ -388,6 +580,7 @@ describe('Pi model resolver', () => {
     });
     const translator = createTranslationModule({
       ai: { generateText: (...args) => generatePiText(resolver, ...args) },
+      cloud: { getState: jest.fn(), refresh: jest.fn(async () => {}) },
       preference: { get: async () => 'test-provider::test-model' },
       models: { getById: mockGetModelById },
     });

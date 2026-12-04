@@ -1,12 +1,17 @@
 import { Spinner } from '@cherrystudio/ui/components';
+import { duration, easing } from '@cherrystudio/ui/motion';
 import { useTranslation } from 'react-i18next';
-import Animated, { Easing, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 type ChatInitialRenderCoverProps = {
   isVisible: boolean;
 };
+
+const coverExit = FadeOut.duration(duration.fast)
+  .easing(easing.settle)
+  .reduceMotion(ReduceMotion.System);
 
 export function ChatInitialRenderCover({ isVisible }: ChatInitialRenderCoverProps) {
   const { t } = useTranslation();
@@ -21,7 +26,7 @@ export function ChatInitialRenderCover({ isVisible }: ChatInitialRenderCoverProp
   return (
     <Animated.View
       className="absolute inset-0 items-center justify-center bg-chat-background"
-      exiting={FadeOut.duration(180).easing(Easing.out(Easing.cubic))}
+      exiting={coverExit}
       pointerEvents="none"
       style={{ zIndex: 5 }}
     >

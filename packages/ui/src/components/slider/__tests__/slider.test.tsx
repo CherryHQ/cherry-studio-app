@@ -13,7 +13,7 @@ jest.mock('../slider-control/slider-control', () => {
   };
 });
 
-jest.mock('heroui-native', () => {
+jest.mock('heroui-native/slider', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 

@@ -10,9 +10,7 @@ import { createDiagnosticLogWriter } from '../diagnosticRecording';
 const mockFiles = new Map<string, number>();
 const mockCreate = jest.fn();
 const mockList = jest.fn((): { name: string }[] => []);
-const mockAppend = jest.fn((file: { name: string }, bytes: Uint8Array) => {
-  mockFiles.set(file.name, (mockFiles.get(file.name) ?? 0) + bytes.length);
-});
+const mockAppend = jest.fn<void, [file: { name: string }, bytes: Uint8Array]>();
 
 jest.mock('expo-file-system', () => ({
   File: class {
@@ -59,7 +57,9 @@ beforeEach(() => {
   mockCreate.mockClear();
   mockList.mockReset();
   mockList.mockReturnValue([]);
-  mockAppend.mockClear();
+  mockAppend.mockReset().mockImplementation((file, bytes) => {
+    mockFiles.set(file.name, (mockFiles.get(file.name) ?? 0) + bytes.length);
+  });
 });
 
 test('captures context before buffering and keeps identity/version changes out of the same repeat group', () => {
@@ -102,8 +102,11 @@ test('batches a startup burst without file I/O at each milestone or losing indiv
   expect(mockCreate).not.toHaveBeenCalled();
   expect(mockList).not.toHaveBeenCalled();
 
-  jest.advanceTimersByTime(100);
+  jest.advanceTimersByTime(99);
+  expect(mockAppend).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
   expect(mockAppend).toHaveBeenCalledTimes(1);
+  expect(mockList).toHaveBeenCalledTimes(1);
   expect(persisted().map((record) => record.facts.durationMs)).toEqual(
     Array.from({ length: 60 }, (_, index) => index),
   );
@@ -152,6 +155,7 @@ test('bounds buffered bytes while preserving every event in a large burst', () =
   for (let index = 0; index < 1000; index += 1) writer(startup(index));
   expect(mockAppend).toHaveBeenCalled();
   writer.flush?.();
+  expect(mockList).toHaveBeenCalledTimes(1);
   expect(mockAppend.mock.calls.every(([, bytes]) => bytes.length <= 64 * 1024)).toBe(true);
   expect(persisted().map((record) => record.facts.durationMs)).toEqual(
     Array.from({ length: 1000 }, (_, index) => index),
@@ -164,6 +168,7 @@ test('keeps batches within the file size limit and the event UTC day', () => {
   writer(startup(1));
   jest.setSystemTime(new Date('2026-10-18T00:00:00Z'));
   writer(startup(2));
+  expect(mockAppend.mock.calls.map(([file]) => file.name)).toEqual(['app-error.2026-10-17.log.1']);
   writer.flush?.();
   expect(mockAppend.mock.calls.map(([file]) => file.name)).toEqual([
     'app-error.2026-10-17.log.1',
@@ -179,6 +184,7 @@ test('keeps a failed timer batch available to the next explicit flush', () => {
     throw new Error('disk unavailable');
   });
   expect(() => jest.advanceTimersByTime(100)).not.toThrow();
+  expect(mockAppend).toHaveBeenCalledTimes(1);
   mockAppend.mockClear();
   writer.flush?.();
   expect(persisted().map((record) => record.facts.durationMs)).toEqual([1]);

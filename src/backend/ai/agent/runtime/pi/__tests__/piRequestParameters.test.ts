@@ -291,13 +291,82 @@ describe('Pi registry request parameters', () => {
         selection,
         {
           reasoning: { effort: 'medium', summary: 'auto' },
+          include: ['reasoning.encrypted_content'],
         },
       );
       expect(result.reasoning).toEqual({ effort: selection });
+      expect(result.include).toEqual(['reasoning.encrypted_content']);
       expect(result).not.toHaveProperty('reasoningEffort');
       expect(result).not.toHaveProperty('reasoning_effort');
     },
   );
+
+  test.each(['openai-responses', 'azure-openai-responses'] as const)(
+    'preserves encrypted reasoning on %s when the provider owns the default',
+    (api) => {
+      const payload = {
+        store: false,
+        reasoning: { effort: 'medium', summary: 'auto' },
+        include: ['reasoning.encrypted_content'],
+      };
+
+      expect(
+        apply(api, REASONING_FORMAT_PROFILES['openai-responses'].wire, 'default', payload),
+      ).toEqual({ store: false, include: ['reasoning.encrypted_content'], temperature: 0.5 });
+    },
+  );
+
+  test.each(['openai-responses', 'azure-openai-responses'] as const)(
+    'omits include on %s when its only entry requests unsupported reasoning',
+    (api) => {
+      const payload = {
+        reasoning: { effort: 'medium', summary: 'auto' },
+        include: ['reasoning.encrypted_content'],
+      };
+
+      expect(
+        apply(api, REASONING_FORMAT_PROFILES['openai-responses'].wire, 'default', payload, {
+          model: { ...model, reasoning: undefined },
+        }),
+      ).toEqual({ temperature: 0.5 });
+      expect(payload.include).toEqual(['reasoning.encrypted_content']);
+    },
+  );
+
+  test.each(['none', 'off'] as const)(
+    'keeps unrelated includes when reasoning is set to %s without a wire field',
+    (selection) => {
+      const result = apply('openai-responses', {}, selection, {
+        include: [
+          'file_search_call.results',
+          'reasoning.encrypted_content',
+          'web_search_call.results',
+        ],
+      });
+
+      expect(result).toEqual({
+        include: ['file_search_call.results', 'web_search_call.results'],
+        temperature: 0.5,
+      });
+    },
+  );
+
+  test('keeps the encrypted reasoning include alongside an explicit off wire field', () => {
+    const result = apply(
+      'openai-responses',
+      REASONING_FORMAT_PROFILES['openai-responses'].wire,
+      'off',
+      {
+        include: ['reasoning.encrypted_content'],
+      },
+    );
+
+    expect(result).toEqual({
+      reasoning: { effort: 'none' },
+      include: ['reasoning.encrypted_content'],
+      temperature: 0.5,
+    });
+  });
 
   test('remaps unsupported effort without forcing a fixed reasoning model off', () => {
     const fixedModel = { ...model, reasoning: { selectableEfforts: ['high' as const] } };

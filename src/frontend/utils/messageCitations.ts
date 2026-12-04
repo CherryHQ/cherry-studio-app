@@ -1,4 +1,5 @@
-import MarkdownIt, { type Env } from 'markdown-it';
+import type MarkdownIt from 'markdown-it';
+import type { Env } from 'markdown-it';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryToolMetadata } from '@/shared/data/types/uiParts';
@@ -114,9 +115,18 @@ export function resolveMessageCitations(
           }),
       );
 
+    const text = part.text;
+    if (nativeByNumber.size === 0 && !hasCitationMarker(text)) {
+      textByPartIndex.set(index, { markdown: text, plainText: text });
+      return;
+    }
+    const markdown = replace(text, true);
+    let cachedPlainText: string | undefined;
     textByPartIndex.set(index, {
-      markdown: replace(part.text, true),
-      plainText: replace(part.text, false),
+      markdown,
+      get plainText() {
+        return (cachedPlainText ??= replace(text, false));
+      },
     });
   });
 
@@ -129,7 +139,17 @@ export function resolveMessageCitations(
   return { sourceNumberById, textByPartIndex };
 }
 
-const citationLinkParser = new MarkdownIt({ html: false, linkify: false });
+let citationLinkParser: InstanceType<typeof MarkdownIt> | undefined;
+
+function getCitationLinkParser() {
+  if (!citationLinkParser) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- only speech citation stripping needs the Markdown parser
+    const Parser = require('markdown-it') as typeof MarkdownIt;
+    citationLinkParser = new Parser({ html: false, linkify: false });
+  }
+  return citationLinkParser;
+}
+
 const CITATION_OR_LINK_LABEL = /\[(?:(\d{1,3})\]|cite:([^\]\r\n]+)\])?|cite([^]+)/g;
 
 function normalizeLineEndingsWithIndexMap(text: string): {
@@ -203,6 +223,7 @@ export function stripMessageCitations(
     const normalizedText = crlfMap ? crlfMap.normalizedText : text;
     const mapOffset = (offset: number) => (crlfMap ? crlfMap.toOriginalIndex[offset]! : offset);
 
+    const citationLinkParser = getCitationLinkParser();
     const env: Env = {};
     if (normalizedText.includes(']:'))
       citationLinkParser.block.parse(normalizedText, citationLinkParser, env, []);
@@ -281,7 +302,7 @@ export function stripMessageCitations(
 }
 
 function collectNativeCitationNumbers(parts: readonly CherryMessagePart[]) {
-  const toolIds = new Set(collectToolCitationSources(parts).map((source) => source.id));
+  const toolIds = new Set(getCachedToolCitationSources(parts).map((source) => source.id));
   const native = parts.filter(
     (part): part is Extract<CherryMessagePart, { type: 'source-url' }> =>
       part.type === 'source-url' && !toolIds.has(part.sourceId),
@@ -330,7 +351,9 @@ export function collectCitationSources(
       continue;
     }
 
-    for (const item of collectToolCitationSources([part])) {
+    const items = toolCitationSourcesForPart(part);
+    if (!items) continue;
+    for (const item of items) {
       const existing = item.url ? sourceByUrl.get(item.url) : undefined;
       const source = existing ?? item;
       sourceById.set(item.id, source);
@@ -341,29 +364,56 @@ export function collectCitationSources(
   return sourceById;
 }
 
-export function collectToolCitationSources(parts: readonly CherryMessagePart[]): CitationSource[] {
-  return parts.flatMap((part) => {
-    if (!('state' in part) || part.state !== 'output-available' || !('output' in part)) return [];
-    const toolName =
-      part.type === 'dynamic-tool'
-        ? citableToolName(
-            part.toolName,
-            part.input,
-            readCherryToolMetadata(part)?.tool?.type === 'builtin' ||
-              isCherryCitationOutput(part.output),
-          )
-        : part.type.startsWith('tool-')
-          ? citableToolName(part.type.slice(5), 'input' in part ? part.input : undefined, true)
-          : undefined;
-    return toolName ? toolCitationSources(toolName, part.output) : [];
-  });
+function toolCitationSourcesForPart(part: CherryMessagePart): CitationSource[] | undefined {
+  if (!('state' in part) || part.state !== 'output-available' || !('output' in part)) return;
+  const toolName =
+    part.type === 'dynamic-tool'
+      ? citableToolName(
+          part.toolName,
+          part.input,
+          readCherryToolMetadata(part)?.tool?.type === 'builtin' ||
+            isCherryCitationOutput(part.output),
+        )
+      : part.type.startsWith('tool-')
+        ? citableToolName(part.type.slice(5), 'input' in part ? part.input : undefined, true)
+        : undefined;
+  return toolName ? toolCitationSources(toolName, part.output) : undefined;
 }
 
-export function citationIds(parts: readonly CherryMessagePart[]): string[] {
+export function collectToolCitationSources(parts: readonly CherryMessagePart[]): CitationSource[] {
+  const sources: CitationSource[] = [];
+  for (const part of parts) {
+    const items = toolCitationSourcesForPart(part);
+    if (items) sources.push(...items);
+  }
+  return sources;
+}
+
+const toolCitationSourcesCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
+const citationIdsCache = new WeakMap<readonly CherryMessagePart[], readonly string[]>();
+
+function getCachedToolCitationSources(parts: readonly CherryMessagePart[]) {
+  let sources = toolCitationSourcesCache.get(parts);
+  if (!sources) {
+    sources = collectToolCitationSources(parts);
+    toolCitationSourcesCache.set(parts, sources);
+  }
+  return sources;
+}
+
+function hasCitationMarker(text: string): boolean {
+  return text.includes('[cite:') || text.includes('\uE200cite\uE202');
+}
+
+export function citationIds(parts: readonly CherryMessagePart[]): readonly string[] {
+  const cached = citationIdsCache.get(parts);
+  if (cached) return cached;
   const ids = new Set<string>();
   for (const part of parts) {
     if (part.type !== 'text') continue;
-    mapMarkdownOutsideCode(part.text, (text) => {
+    const { text } = part;
+    if (!hasCitationMarker(text)) continue;
+    mapMarkdownOutsideCode(text, (text) => {
       for (const match of text.matchAll(/\[cite:([^\]\n]+)\]/g))
         for (const id of match[1].split(/[\s,;]+/).map((item) => item.replace(/^cite:/, '')))
           if (/^[\w-]+$/.test(id)) ids.add(id);
@@ -372,7 +422,9 @@ export function citationIds(parts: readonly CherryMessagePart[]): string[] {
       return text;
     });
   }
-  return [...ids];
+  const extracted = [...ids];
+  citationIdsCache.set(parts, extracted);
+  return extracted;
 }
 
 /** Only earlier tool facts are eligible; native provider numbering never crosses a message. */
@@ -386,10 +438,20 @@ export function conversationCitationSources(
   const prior = new Map<string, CitationSource>();
   const result = new Map<string, CitationSource[]>();
   for (const message of messages) {
-    const own = [...collectToolCitationSources(message.parts), ...message.sources];
+    const tools = getCachedToolCitationSources(message.parts);
+    const ids = prior.size === 0 ? undefined : citationIds(message.parts);
+    if (tools.length === 0 && message.sources.length === 0 && !ids?.length) {
+      result.set(message.id, []);
+      continue;
+    }
+    const own = [...tools, ...message.sources];
     const sources = new Map(own.map((source) => [source.id, source]));
-    for (const id of citationIds(message.parts))
-      if (!sources.has(id) && prior.has(id)) sources.set(id, prior.get(id)!);
+    if (ids) {
+      for (const id of ids) {
+        const source = prior.get(id);
+        if (source && !sources.has(id)) sources.set(id, source);
+      }
+    }
     result.set(message.id, [...sources.values()]);
     for (const source of own) prior.set(source.id, source);
   }

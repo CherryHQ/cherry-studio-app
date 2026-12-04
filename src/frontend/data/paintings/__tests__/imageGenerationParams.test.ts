@@ -212,6 +212,44 @@ describe('image generation parameter drafts', () => {
       numImages: 3,
       size: '1024x768',
     });
+    expect(prepareImageParamRequest({ size: '1024x768' }, generateMode)).toEqual({
+      size: '1024x768',
+    });
+  });
+
+  it('round-trips a custom resolution as canonical size', () => {
+    const tierSupport = {
+      modes: {
+        generate: {
+          supports: {
+            imageResolution: { type: 'enum', options: ['1K', '1.5K', '2K'], default: '1K' },
+            customSize: {
+              type: 'size',
+              pairedEnumKey: 'imageResolution',
+              minSide: 240,
+              maxSide: 8601,
+            },
+          },
+        },
+      },
+    } satisfies ImageGenerationSupport;
+    const mode = resolveImageGenerationMode(tierSupport, 'generate');
+    const draft = {
+      imageResolution: 'custom',
+      customSize_width: '1200',
+      customSize_height: '800',
+    };
+
+    expect(reconcileImageParamDraft(draft, mode)).toEqual(draft);
+    expect(isImageParamDraftValid(draft, mode)).toBe(true);
+    const request = prepareImageParamValues(draft, tierSupport, mode);
+    expect(request).toEqual({ size: '1200x800' });
+    expect(prepareImageParamRequest(request, mode)).toEqual(request);
+    expect(prepareImageParamRequest({ imageResolution: '2K' }, mode)).toEqual({
+      imageResolution: '2K',
+    });
+    expect(prepareImageParamRequest({ ...request, imageResolution: '2K' }, mode)).toBeUndefined();
+    expect(prepareImageParamRequest({ size: 'auto' }, mode)).toBeUndefined();
   });
 
   it('rejects an invalid custom size and returns no params without a Registry mode', () => {

@@ -1,357 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fbafd3b8-633b-459a-8202-6b0a445362a0",
+  "id": "83faa22f-638e-4aa1-837e-cae79cc53ac3",
   "prevId": "143b3ebb-8090-4422-85bf-6f9eb0ddcecc",
   "tables": {
-    "app_state": {
-      "name": "app_state",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "file_entry": {
-      "name": "file_entry",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "library_file_id": {
-          "name": "library_file_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "trashed_with": {
-          "name": "trashed_with",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "filename": {
-          "name": "filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "media_type": {
-          "name": "media_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "size": {
-          "name": "size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "provenance": {
-          "name": "provenance",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'unknown'"
-        }
-      },
-      "indexes": {
-        "fe_created_at_idx": {
-          "name": "fe_created_at_idx",
-          "columns": ["created_at"],
-          "isUnique": false
-        },
-        "fe_deleted_at_idx": {
-          "name": "fe_deleted_at_idx",
-          "columns": ["deleted_at"],
-          "isUnique": false
-        },
-        "fe_library_file_idx": {
-          "name": "fe_library_file_idx",
-          "columns": ["library_file_id"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "file_entry_library_file_id_library_file_id_fk": {
-          "name": "file_entry_library_file_id_library_file_id_fk",
-          "tableFrom": "file_entry",
-          "tableTo": "library_file",
-          "columnsFrom": ["library_file_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "preference": {
-      "name": "preference",
-      "columns": {
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'default'"
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "preference_scope_key_pk": {
-          "columns": ["scope", "key"],
-          "name": "preference_scope_key_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "agent": {
-      "name": "agent",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "instructions": {
-          "name": "instructions",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "mode": {
-          "name": "mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'standard'"
-        },
-        "avatar": {
-          "name": "avatar",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "tool_approval_mode": {
-          "name": "tool_approval_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'auto'"
-        },
-        "disabled_capabilities": {
-          "name": "disabled_capabilities",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "managed_remote_id": {
-          "name": "managed_remote_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "default_model_id": {
-          "name": "default_model_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "allowed_model_ids": {
-          "name": "allowed_model_ids",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "order_key": {
-          "name": "order_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "agent_created_at_idx": {
-          "name": "agent_created_at_idx",
-          "columns": ["created_at"],
-          "isUnique": false
-        },
-        "agent_order_key_idx": {
-          "name": "agent_order_key_idx",
-          "columns": ["order_key"],
-          "isUnique": false
-        },
-        "agent_managed_remote_id_idx": {
-          "name": "agent_managed_remote_id_idx",
-          "columns": ["managed_remote_id"],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "agent_model_user_model_id_fk": {
-          "name": "agent_model_user_model_id_fk",
-          "tableFrom": "agent",
-          "tableTo": "user_model",
-          "columnsFrom": ["model"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "agent_global_skill": {
       "name": "agent_global_skill",
       "columns": {
@@ -505,89 +157,8 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "agent_skill": {
-      "name": "agent_skill",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "skill_id": {
-          "name": "skill_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "is_enabled": {
-          "name": "is_enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "agent_skill_agent_id_idx": {
-          "name": "agent_skill_agent_id_idx",
-          "columns": ["agent_id"],
-          "isUnique": false
-        },
-        "agent_skill_skill_id_idx": {
-          "name": "agent_skill_skill_id_idx",
-          "columns": ["skill_id"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "agent_skill_agent_id_agent_id_fk": {
-          "name": "agent_skill_agent_id_agent_id_fk",
-          "tableFrom": "agent_skill",
-          "tableTo": "agent",
-          "columnsFrom": ["agent_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_skill_skill_id_agent_global_skill_id_fk": {
-          "name": "agent_skill_skill_id_agent_global_skill_id_fk",
-          "tableFrom": "agent_skill",
-          "tableTo": "agent_global_skill",
-          "columnsFrom": ["skill_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_skill_agent_id_skill_id_pk": {
-          "columns": ["agent_id", "skill_id"],
-          "name": "agent_skill_agent_id_skill_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "agent_tool_binding": {
-      "name": "agent_tool_binding",
+    "agent_session_message_part": {
+      "name": "agent_session_message_part",
       "columns": {
         "id": {
           "name": "id",
@@ -596,53 +167,44 @@
           "notNull": true,
           "autoincrement": false
         },
-        "agent_id": {
-          "name": "agent_id",
+        "message_id": {
+          "name": "message_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "source": {
-          "name": "source",
+        "session_id": {
+          "name": "session_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "mcp_server_id": {
-          "name": "mcp_server_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "raw_tool_name": {
-          "name": "raw_tool_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "enabled": {
-          "name": "enabled",
+        "seq": {
+          "name": "seq",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false,
-          "default": true
+          "autoincrement": false
         },
-        "approval": {
-          "name": "approval",
+        "type": {
+          "name": "type",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false,
-          "default": "'ask'"
+          "autoincrement": false
         },
-        "display_name_snapshot": {
-          "name": "display_name_snapshot",
+        "payload": {
+          "name": "payload",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "pos": {
+          "name": "pos",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -663,35 +225,42 @@
         }
       },
       "indexes": {
-        "agent_tool_binding_agent_id_idx": {
-          "name": "agent_tool_binding_agent_id_idx",
-          "columns": ["agent_id"],
+        "agent_session_message_part_message_seq_uniq": {
+          "name": "agent_session_message_part_message_seq_uniq",
+          "columns": ["message_id", "seq"],
+          "isUnique": true
+        },
+        "agent_session_message_part_session_idx": {
+          "name": "agent_session_message_part_session_idx",
+          "columns": ["session_id"],
           "isUnique": false
         },
-        "agent_tool_binding_mcp_server_id_idx": {
-          "name": "agent_tool_binding_mcp_server_id_idx",
-          "columns": ["mcp_server_id"],
+        "agent_session_message_part_pos_uniq": {
+          "name": "agent_session_message_part_pos_uniq",
+          "columns": ["session_id", "pos"],
+          "isUnique": true
+        },
+        "agent_session_message_part_session_type_msg_idx": {
+          "name": "agent_session_message_part_session_type_msg_idx",
+          "columns": ["session_id", "type", "message_id"],
           "isUnique": false
-        },
-        "agent_tool_binding_mcp_server_default_uniq": {
-          "name": "agent_tool_binding_mcp_server_default_uniq",
-          "columns": ["agent_id", "mcp_server_id"],
-          "isUnique": true,
-          "where": "\"agent_tool_binding\".\"raw_tool_name\" IS NULL"
-        },
-        "agent_tool_binding_mcp_tool_uniq": {
-          "name": "agent_tool_binding_mcp_tool_uniq",
-          "columns": ["agent_id", "mcp_server_id", "raw_tool_name"],
-          "isUnique": true,
-          "where": "\"agent_tool_binding\".\"raw_tool_name\" IS NOT NULL"
         }
       },
       "foreignKeys": {
-        "agent_tool_binding_agent_id_agent_id_fk": {
-          "name": "agent_tool_binding_agent_id_agent_id_fk",
-          "tableFrom": "agent_tool_binding",
-          "tableTo": "agent",
-          "columnsFrom": ["agent_id"],
+        "agent_session_message_part_message_id_agent_session_message_id_fk": {
+          "name": "agent_session_message_part_message_id_agent_session_message_id_fk",
+          "tableFrom": "agent_session_message_part",
+          "tableTo": "agent_session_message",
+          "columnsFrom": ["message_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_session_message_part_session_id_agent_session_id_fk": {
+          "name": "agent_session_message_part_session_id_agent_session_id_fk",
+          "tableFrom": "agent_session_message_part",
+          "tableTo": "agent_session",
+          "columnsFrom": ["session_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -699,14 +268,209 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {
-        "agent_tool_binding_identity_check": {
-          "name": "agent_tool_binding_identity_check",
-          "value": "\"agent_tool_binding\".\"source\" = 'mcp' AND length(\"agent_tool_binding\".\"mcp_server_id\") > 0 AND (\"agent_tool_binding\".\"raw_tool_name\" IS NULL OR length(\"agent_tool_binding\".\"raw_tool_name\") > 0)"
+      "checkConstraints": {}
+    },
+    "agent_session_message": {
+      "name": "agent_session_message",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
         },
-        "agent_tool_binding_approval_check": {
-          "name": "agent_tool_binding_approval_check",
-          "value": "\"agent_tool_binding\".\"approval\" IN ('auto', 'ask', 'deny')"
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "siblings_group_id": {
+          "name": "siblings_group_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "data": {
+          "name": "data",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stats": {
+          "name": "stats",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "context_checkpoint": {
+          "name": "context_checkpoint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "inference_snapshot": {
+          "name": "inference_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "searchable_text": {
+          "name": "searchable_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "fts_rowid": {
+          "name": "fts_rowid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "agent_session_message_session_created_idx": {
+          "name": "agent_session_message_session_created_idx",
+          "columns": ["session_id", "created_at"],
+          "isUnique": false
+        },
+        "agent_session_message_model_id_idx": {
+          "name": "agent_session_message_model_id_idx",
+          "columns": ["model_id"],
+          "isUnique": false
+        },
+        "agent_session_message_created_id_idx": {
+          "name": "agent_session_message_created_id_idx",
+          "columns": ["created_at", "id"],
+          "isUnique": false
+        },
+        "agent_session_message_turn_id_idx": {
+          "name": "agent_session_message_turn_id_idx",
+          "columns": ["turn_id"],
+          "isUnique": false
+        },
+        "agent_session_message_parent_id_idx": {
+          "name": "agent_session_message_parent_id_idx",
+          "columns": ["parent_id", "session_id"],
+          "isUnique": false
+        },
+        "agent_session_message_status_idx": {
+          "name": "agent_session_message_status_idx",
+          "columns": ["status"],
+          "isUnique": false
+        },
+        "agent_session_message_fts_rowid_uniq": {
+          "name": "agent_session_message_fts_rowid_uniq",
+          "columns": ["fts_rowid"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "agent_session_message_session_id_agent_session_id_fk": {
+          "name": "agent_session_message_session_id_agent_session_id_fk",
+          "tableFrom": "agent_session_message",
+          "tableTo": "agent_session",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_session_message_parent_id_agent_session_message_id_fk": {
+          "name": "agent_session_message_parent_id_agent_session_message_id_fk",
+          "tableFrom": "agent_session_message",
+          "tableTo": "agent_session_message",
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_session_message_model_id_user_model_id_fk": {
+          "name": "agent_session_message_model_id_user_model_id_fk",
+          "tableFrom": "agent_session_message",
+          "tableTo": "user_model",
+          "columnsFrom": ["model_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "agent_session_message_role_check": {
+          "name": "agent_session_message_role_check",
+          "value": "\"agent_session_message\".\"role\" IN ('user', 'assistant', 'system')"
+        },
+        "agent_session_message_status_check": {
+          "name": "agent_session_message_status_check",
+          "value": "\"agent_session_message\".\"status\" IN ('pending', 'streaming', 'success', 'error', 'cancelled', 'interrupted')"
         }
       }
     },
@@ -867,15 +631,30 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "agent_session_message": {
-      "name": "agent_session_message",
+    "agent_session_tool_output": {
+      "name": "agent_session_tool_output",
       "columns": {
-        "id": {
-          "name": "id",
+        "message_id": {
+          "name": "message_id",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "tool_call_id": {
+          "name": "tool_call_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "part_id": {
+          "name": "part_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "session_id": {
           "name": "session_id",
@@ -884,95 +663,347 @@
           "notNull": true,
           "autoincrement": false
         },
-        "parent_id": {
-          "name": "parent_id",
+        "output": {
+          "name": "output",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
-        "siblings_group_id": {
-          "name": "siblings_group_id",
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "agent_session_tool_output_session_idx": {
+          "name": "agent_session_tool_output_session_idx",
+          "columns": ["session_id"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "agent_session_tool_output_message_id_agent_session_message_id_fk": {
+          "name": "agent_session_tool_output_message_id_agent_session_message_id_fk",
+          "tableFrom": "agent_session_tool_output",
+          "tableTo": "agent_session_message",
+          "columnsFrom": ["message_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_session_tool_output_session_id_agent_session_id_fk": {
+          "name": "agent_session_tool_output_session_id_agent_session_id_fk",
+          "tableFrom": "agent_session_tool_output",
+          "tableTo": "agent_session",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_session_tool_output_message_id_tool_call_id_part_id_pk": {
+          "columns": ["message_id", "tool_call_id", "part_id"],
+          "name": "agent_session_tool_output_message_id_tool_call_id_part_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "agent_skill": {
+      "name": "agent_skill",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_enabled": {
+          "name": "is_enabled",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": 0
+          "default": false
         },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "text",
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
-        "role": {
-          "name": "role",
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "agent_skill_agent_id_idx": {
+          "name": "agent_skill_agent_id_idx",
+          "columns": ["agent_id"],
+          "isUnique": false
+        },
+        "agent_skill_skill_id_idx": {
+          "name": "agent_skill_skill_id_idx",
+          "columns": ["skill_id"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "agent_skill_agent_id_agent_id_fk": {
+          "name": "agent_skill_agent_id_agent_id_fk",
+          "tableFrom": "agent_skill",
+          "tableTo": "agent",
+          "columnsFrom": ["agent_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_skill_skill_id_agent_global_skill_id_fk": {
+          "name": "agent_skill_skill_id_agent_global_skill_id_fk",
+          "tableFrom": "agent_skill",
+          "tableTo": "agent_global_skill",
+          "columnsFrom": ["skill_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_skill_agent_id_skill_id_pk": {
+          "columns": ["agent_id", "skill_id"],
+          "name": "agent_skill_agent_id_skill_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "agent": {
+      "name": "agent",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "data": {
-          "name": "data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "stats": {
-          "name": "stats",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "context_checkpoint": {
-          "name": "context_checkpoint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "model_id": {
-          "name": "model_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "inference_snapshot": {
-          "name": "inference_snapshot",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "searchable_text": {
-          "name": "searchable_text",
+        "instructions": {
+          "name": "instructions",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
           "default": "''"
         },
-        "fts_rowid": {
-          "name": "fts_rowid",
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'standard'"
+        },
+        "avatar": {
+          "name": "avatar",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "tool_approval_mode": {
+          "name": "tool_approval_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'auto'"
+        },
+        "disabled_capabilities": {
+          "name": "disabled_capabilities",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "managed_remote_id": {
+          "name": "managed_remote_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "default_model_id": {
+          "name": "default_model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "allowed_model_ids": {
+          "name": "allowed_model_ids",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "order_key": {
+          "name": "order_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "agent_created_at_idx": {
+          "name": "agent_created_at_idx",
+          "columns": ["created_at"],
+          "isUnique": false
+        },
+        "agent_order_key_idx": {
+          "name": "agent_order_key_idx",
+          "columns": ["order_key"],
+          "isUnique": false
+        },
+        "agent_managed_remote_id_idx": {
+          "name": "agent_managed_remote_id_idx",
+          "columns": ["managed_remote_id"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "agent_model_user_model_id_fk": {
+          "name": "agent_model_user_model_id_fk",
+          "tableFrom": "agent",
+          "tableTo": "user_model",
+          "columnsFrom": ["model"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "agent_tool_binding": {
+      "name": "agent_tool_binding",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mcp_server_id": {
+          "name": "mcp_server_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "raw_tool_name": {
+          "name": "raw_tool_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "approval": {
+          "name": "approval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ask'"
+        },
+        "display_name_snapshot": {
+          "name": "display_name_snapshot",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -993,82 +1024,50 @@
         }
       },
       "indexes": {
-        "agent_session_message_session_created_idx": {
-          "name": "agent_session_message_session_created_idx",
-          "columns": ["session_id", "created_at"],
+        "agent_tool_binding_agent_id_idx": {
+          "name": "agent_tool_binding_agent_id_idx",
+          "columns": ["agent_id"],
           "isUnique": false
         },
-        "agent_session_message_resource_idx": {
-          "name": "agent_session_message_resource_idx",
-          "columns": ["session_id", "id"],
-          "isUnique": false,
-          "where": "role = 'assistant' AND (\n  instr(data, '\"fileEntryId\"') > 0 OR\n  instr(data, '\"desktop_dispatch_task\"') > 0 OR\n  instr(data, char(92) || 'u') > 0\n)"
-        },
-        "agent_session_message_created_id_idx": {
-          "name": "agent_session_message_created_id_idx",
-          "columns": ["created_at", "id"],
+        "agent_tool_binding_mcp_server_id_idx": {
+          "name": "agent_tool_binding_mcp_server_id_idx",
+          "columns": ["mcp_server_id"],
           "isUnique": false
         },
-        "agent_session_message_turn_id_idx": {
-          "name": "agent_session_message_turn_id_idx",
-          "columns": ["turn_id"],
-          "isUnique": false
+        "agent_tool_binding_mcp_server_default_uniq": {
+          "name": "agent_tool_binding_mcp_server_default_uniq",
+          "columns": ["agent_id", "mcp_server_id"],
+          "isUnique": true,
+          "where": "\"agent_tool_binding\".\"raw_tool_name\" IS NULL"
         },
-        "agent_session_message_parent_id_idx": {
-          "name": "agent_session_message_parent_id_idx",
-          "columns": ["parent_id", "session_id"],
-          "isUnique": false
-        },
-        "agent_session_message_status_idx": {
-          "name": "agent_session_message_status_idx",
-          "columns": ["status"],
-          "isUnique": false
-        },
-        "agent_session_message_fts_rowid_uniq": {
-          "name": "agent_session_message_fts_rowid_uniq",
-          "columns": ["fts_rowid"],
-          "isUnique": true
+        "agent_tool_binding_mcp_tool_uniq": {
+          "name": "agent_tool_binding_mcp_tool_uniq",
+          "columns": ["agent_id", "mcp_server_id", "raw_tool_name"],
+          "isUnique": true,
+          "where": "\"agent_tool_binding\".\"raw_tool_name\" IS NOT NULL"
         }
       },
       "foreignKeys": {
-        "agent_session_message_session_id_agent_session_id_fk": {
-          "name": "agent_session_message_session_id_agent_session_id_fk",
-          "tableFrom": "agent_session_message",
-          "tableTo": "agent_session",
-          "columnsFrom": ["session_id"],
+        "agent_tool_binding_agent_id_agent_id_fk": {
+          "name": "agent_tool_binding_agent_id_agent_id_fk",
+          "tableFrom": "agent_tool_binding",
+          "tableTo": "agent",
+          "columnsFrom": ["agent_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_session_message_parent_id_agent_session_message_id_fk": {
-          "name": "agent_session_message_parent_id_agent_session_message_id_fk",
-          "tableFrom": "agent_session_message",
-          "tableTo": "agent_session_message",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_session_message_model_id_user_model_id_fk": {
-          "name": "agent_session_message_model_id_user_model_id_fk",
-          "tableFrom": "agent_session_message",
-          "tableTo": "user_model",
-          "columnsFrom": ["model_id"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "agent_session_message_role_check": {
-          "name": "agent_session_message_role_check",
-          "value": "\"agent_session_message\".\"role\" IN ('user', 'assistant', 'system')"
+        "agent_tool_binding_identity_check": {
+          "name": "agent_tool_binding_identity_check",
+          "value": "\"agent_tool_binding\".\"source\" = 'mcp' AND length(\"agent_tool_binding\".\"mcp_server_id\") > 0 AND (\"agent_tool_binding\".\"raw_tool_name\" IS NULL OR length(\"agent_tool_binding\".\"raw_tool_name\") > 0)"
         },
-        "agent_session_message_status_check": {
-          "name": "agent_session_message_status_check",
-          "value": "\"agent_session_message\".\"status\" IN ('pending', 'streaming', 'success', 'error', 'cancelled', 'interrupted')"
+        "agent_tool_binding_approval_check": {
+          "name": "agent_tool_binding_approval_check",
+          "value": "\"agent_tool_binding\".\"approval\" IN ('auto', 'ask', 'deny')"
         }
       }
     },
@@ -1446,6 +1445,51 @@
         }
       }
     },
+    "app_state": {
+      "name": "app_state",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "desktop_connection": {
       "name": "desktop_connection",
       "columns": {
@@ -1539,6 +1583,200 @@
       },
       "indexes": {},
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "file_entry": {
+      "name": "file_entry",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "library_file_id": {
+          "name": "library_file_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "trashed_with": {
+          "name": "trashed_with",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "media_type": {
+          "name": "media_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "provenance": {
+          "name": "provenance",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'unknown'"
+        }
+      },
+      "indexes": {
+        "fe_created_at_idx": {
+          "name": "fe_created_at_idx",
+          "columns": ["created_at"],
+          "isUnique": false
+        },
+        "fe_deleted_at_idx": {
+          "name": "fe_deleted_at_idx",
+          "columns": ["deleted_at"],
+          "isUnique": false
+        },
+        "fe_library_file_idx": {
+          "name": "fe_library_file_idx",
+          "columns": ["library_file_id"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "file_entry_library_file_id_library_file_id_fk": {
+          "name": "file_entry_library_file_id_library_file_id_fk",
+          "tableFrom": "file_entry",
+          "tableTo": "library_file",
+          "columnsFrom": ["library_file_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "file_folder": {
+      "name": "file_folder",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "trashed_with": {
+          "name": "trashed_with",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "file_folder_parent_idx": {
+          "name": "file_folder_parent_idx",
+          "columns": ["parent_id"],
+          "isUnique": false
+        },
+        "file_folder_trash_idx": {
+          "name": "file_folder_trash_idx",
+          "columns": ["trashed_with"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "file_folder_parent_id_file_folder_id_fk": {
+          "name": "file_folder_parent_id_file_folder_id_fk",
+          "tableFrom": "file_folder",
+          "tableTo": "file_folder",
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -1742,6 +1980,100 @@
         }
       }
     },
+    "library_file": {
+      "name": "library_file",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "folder_id": {
+          "name": "folder_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "current_entry_id": {
+          "name": "current_entry_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "trashed_with": {
+          "name": "trashed_with",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "library_file_folder_idx": {
+          "name": "library_file_folder_idx",
+          "columns": ["folder_id"],
+          "isUnique": false
+        },
+        "library_file_trash_idx": {
+          "name": "library_file_trash_idx",
+          "columns": ["trashed_with"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "library_file_folder_id_file_folder_id_fk": {
+          "name": "library_file_folder_id_file_folder_id_fk",
+          "tableFrom": "library_file",
+          "tableTo": "file_folder",
+          "columnsFrom": ["folder_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "mcp_server": {
       "name": "mcp_server",
       "columns": {
@@ -1877,8 +2209,53 @@
         }
       }
     },
-    "creation": {
-      "name": "creation",
+    "painting_board": {
+      "name": "painting_board",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "focus_painting_id": {
+          "name": "focus_painting_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "painting": {
+      "name": "painting",
       "columns": {
         "id": {
           "name": "id",
@@ -1894,14 +2271,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'image'"
-        },
         "provider_id": {
           "name": "provider_id",
           "type": "text",
@@ -1916,13 +2285,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "mode": {
-          "name": "mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "prompt": {
           "name": "prompt",
           "type": "text",
@@ -1932,64 +2294,6 @@
         },
         "brief": {
           "name": "brief",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "params": {
-          "name": "params",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "annotations": {
-          "name": "annotations",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "files": {
-          "name": "files",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{\"input\":[],\"output\":[]}'"
-        },
-        "canvas_x": {
-          "name": "canvas_x",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "canvas_y": {
-          "name": "canvas_y",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "canvas_w": {
-          "name": "canvas_w",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "group_id": {
-          "name": "group_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2015,81 +2319,39 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "files": {
+          "name": "files",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{\"input\":[],\"output\":[]}'"
         }
       },
       "indexes": {
-        "creation_order_key_idx": {
-          "name": "creation_order_key_idx",
+        "painting_order_key_idx": {
+          "name": "painting_order_key_idx",
           "columns": ["order_key"],
           "isUnique": false
         },
-        "creation_board_id_idx": {
-          "name": "creation_board_id_idx",
+        "painting_board_id_idx": {
+          "name": "painting_board_id_idx",
           "columns": ["board_id"],
-          "isUnique": false
-        },
-        "creation_board_kind_idx": {
-          "name": "creation_board_kind_idx",
-          "columns": ["board_id", "kind"],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "creation_board_id_creation_board_id_fk": {
-          "name": "creation_board_id_creation_board_id_fk",
-          "tableFrom": "creation",
-          "tableTo": "creation_board",
+        "painting_board_id_painting_board_id_fk": {
+          "name": "painting_board_id_painting_board_id_fk",
+          "tableFrom": "painting",
+          "tableTo": "painting_board",
           "columnsFrom": ["board_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "creation_board": {
-      "name": "creation_board",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "focus_creation_id": {
-          "name": "focus_creation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -2161,6 +2423,57 @@
           "value": "length(trim(\"plugin_authorization\".\"auth_method\")) > 0"
         }
       }
+    },
+    "preference": {
+      "name": "preference",
+      "columns": {
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'default'"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "preference_scope_key_pk": {
+          "columns": ["scope", "key"],
+          "name": "preference_scope_key_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "user_model": {
       "name": "user_model",
@@ -2516,187 +2829,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "file_folder": {
-      "name": "file_folder",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name_key": {
-          "name": "name_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "trashed_with": {
-          "name": "trashed_with",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "file_folder_parent_idx": {
-          "name": "file_folder_parent_idx",
-          "columns": ["parent_id"],
-          "isUnique": false
-        },
-        "file_folder_trash_idx": {
-          "name": "file_folder_trash_idx",
-          "columns": ["trashed_with"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "file_folder_parent_id_file_folder_id_fk": {
-          "name": "file_folder_parent_id_file_folder_id_fk",
-          "tableFrom": "file_folder",
-          "tableTo": "file_folder",
-          "columnsFrom": ["parent_id"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "library_file": {
-      "name": "library_file",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name_key": {
-          "name": "name_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "current_entry_id": {
-          "name": "current_entry_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "trashed_with": {
-          "name": "trashed_with",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "library_file_folder_idx": {
-          "name": "library_file_folder_idx",
-          "columns": ["folder_id"],
-          "isUnique": false
-        },
-        "library_file_trash_idx": {
-          "name": "library_file_trash_idx",
-          "columns": ["trashed_with"],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "library_file_folder_id_file_folder_id_fk": {
-          "name": "library_file_folder_id_file_folder_id_fk",
-          "tableFrom": "library_file",
-          "tableTo": "file_folder",
-          "columnsFrom": ["folder_id"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

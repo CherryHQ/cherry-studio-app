@@ -29,6 +29,7 @@ import { LockedMark } from '../locked/locked-mark';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { useTextFieldState } from '../text-field/text-field-context';
 import type { InputPasswordProps, InputProps, InputTextProps } from './input.types';
+import { useAutoFocus } from './use-auto-focus';
 import { useFieldText } from './use-field-text';
 
 const multilineVisibleLines = 4;
@@ -68,6 +69,7 @@ function NativeInput({
   multiline = false,
   maxFontSizeMultiplier,
   onChangeText,
+  onLayout,
   ref,
   returnKeyType,
   scrollEnabled,
@@ -79,6 +81,26 @@ function NativeInput({
   ...inputProps
 }: NativeInputProps) {
   const [text, changeText] = useFieldText(value, onChangeText);
+  const textField = useTextFieldState();
+  const inputRef = useRef<TextInputInstance>(null);
+  const handleInputRef = useCallback(
+    (node: TextInputInstance | null) => {
+      inputRef.current = node;
+
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref],
+  );
+  const autoFocusProps = useAutoFocus({
+    autoFocus,
+    disabled: disabled ?? textField?.disabled ?? false,
+    inputRef,
+    onLayout,
+  });
   const [selectionTint, selectionBackground] = useCSSVariable([
     '--color-muted-foreground',
     '--color-secondary',
@@ -108,12 +130,12 @@ function NativeInput({
 
   return (
     <HeroInput
-      ref={ref}
+      ref={handleInputRef}
       accessibilityLabel={accessibilityLabel}
       allowFontScaling={allowFontScaling}
       autoCapitalize={autoCapitalize}
       autoCorrect={autoCorrect}
-      autoFocus={autoFocus}
+      autoFocus={autoFocusProps.autoFocus}
       className={inputClassName}
       cursorColor={typeof selectionTint === 'string' ? selectionTint : undefined}
       selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
@@ -125,6 +147,7 @@ function NativeInput({
       maxFontSizeMultiplier={maxFontSizeMultiplier}
       multiline={multiline}
       onChangeText={changeText}
+      onLayout={autoFocusProps.onLayout}
       returnKeyType={returnKeyType}
       scrollEnabled={scrollEnabled ?? (multiline ? true : undefined)}
       secureTextEntry={secureTextEntry}

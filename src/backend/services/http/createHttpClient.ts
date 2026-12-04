@@ -20,6 +20,7 @@ import type {
 } from './HttpClient';
 import { HttpError, isHttpError } from './HttpError';
 import {
+  HTTP_CREDENTIALS,
   httpFetch,
   type HttpFetchOptions,
   HTTP_RESPONSE_LIMIT,
@@ -288,8 +289,15 @@ const dispatchRequestInterceptors = async (
     const fetchOptions: HttpFetchOptions = {
       redirect: request.redirect,
       // Pass this directly to Expo as well: RN's Request.prototype has no credentials property,
-      // so Axios can otherwise ignore withCredentials and restore native cookies.
-      credentials: request.credentials,
+      // so Axios ignores withCredentials and (since 1.20+) strips string `credentials` from
+      // fetchOptions before calling fetch. The symbol survives Axios's sanitization and is
+      // restored onto Expo's init at the httpFetch boundary.
+      ...(request.credentials === undefined
+        ? {}
+        : {
+            credentials: request.credentials,
+            [HTTP_CREDENTIALS]: request.credentials,
+          }),
     };
     const maxBytes = request.maxResponseBytes;
     const hasBoundedBody =

@@ -13,7 +13,7 @@ import { removeFeedbackScreenshot } from '../feedbackScreenshot';
 import { useShakeFeedback } from '../useShakeFeedback';
 
 const mockPrepare = jest.fn();
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useOverlayNavigation: () => ({
     prepareForNavigation: mockPrepare,
     canNavigate: () => true,
