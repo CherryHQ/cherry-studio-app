@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from 'react';
+import { createElement, memo, type ReactElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
@@ -254,6 +254,59 @@ describe('MarkdownText', () => {
     );
 
     expect(renderer.root.findByType('EnrichedMarkdownText').props.markdown).toBe(markdown);
+    act(() => renderer.unmount());
+  });
+
+  test('remounts mounted EnrichedMarkdownText with fresh colors when switching Light and Dark themes', () => {
+    const mockColorsByTheme: Record<string, Record<string, string>> = {
+      dark: {
+        '--color-foreground': '#ededed',
+        '--color-inline-code': 'rgba(255,255,255,0.07)',
+        '--color-inline-code-foreground': '#00c753',
+      },
+      light: {
+        '--color-foreground': '#171717',
+        '--color-inline-code': 'rgba(0,0,0,0.05)',
+        '--color-inline-code-foreground': '#008a3c',
+      },
+    };
+    jest
+      .mocked(useCSSVariable)
+      .mockImplementation((names) =>
+        (Array.isArray(names) ? names : [names]).map((name) =>
+          name === '--font-mono'
+            ? 'GeistMono-Regular'
+            : (mockColorsByTheme[mockTheme]?.[name] ?? name.replace('--color-', '')),
+        ),
+      );
+    const onLinkPress = jest.fn();
+    const MemoRow = memo(function MemoRow({ markdown }: { markdown: string }) {
+      return <MarkdownText fontSizeStep={0} markdown={markdown} onLinkPress={onLinkPress} />;
+    });
+    const tree = (markdown: string) => (
+      <MarkdownStyleProvider>
+        <MemoRow markdown={markdown} />
+      </MarkdownStyleProvider>
+    );
+
+    mockTheme = 'dark';
+    const renderer = render(tree('Hello `code`'));
+    const darkInstance = renderer.root.findByType('EnrichedMarkdownText');
+    expect(darkInstance.props.markdownStyle.paragraph.color).toBe('#ededed');
+    expect(darkInstance.props.markdownStyle.code.color).toBe('#00c753');
+
+    // Same-theme content updates keep the same native view instance.
+    act(() => renderer.update(tree('Hello `code` updated')));
+    expect(renderer.root.findByType('EnrichedMarkdownText')).toBe(darkInstance);
+
+    // Theme switch remounts the native view with fresh light-mode colors even across memo rows.
+    mockTheme = 'light';
+    act(() => renderer.update(tree('Hello `code` updated')));
+    const lightInstance = renderer.root.findByType('EnrichedMarkdownText');
+    expect(lightInstance).not.toBe(darkInstance);
+    expect(lightInstance.props.markdownStyle.paragraph.color).toBe('#171717');
+    expect(lightInstance.props.markdownStyle.code.color).toBe('#008a3c');
+
     act(() => renderer.unmount());
   });
 

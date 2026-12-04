@@ -408,9 +408,11 @@ function ThemedMarkdownContent({
     [isStreaming, normalizedMarkdown, renderMermaid],
   );
 
+  // Remount native markdown views when the active theme changes so already-mounted
+  // conversations never retain stale dark/light foreground colors in cached segments.
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
-      key={key}
+      key={`${sharedTheme.theme}:${key}`}
       allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
       flavor="github"
