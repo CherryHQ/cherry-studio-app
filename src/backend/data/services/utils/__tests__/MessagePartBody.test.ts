@@ -109,6 +109,55 @@ describe('transactional part and timeline writes', () => {
       writeAgentSessionMessagePartsByIdTx(tx, { ...owner, parts, timestampMs, replace }),
     );
 
+  test.each([{ seqs: [0] }, { seqs: [0, 0] }, { seqs: [0, -1] }, { seqs: [0, 1.5] }])(
+    'rejects invalid explicit part sequences $seqs',
+    ({ seqs }) =>
+      expect(
+        db.withWriteTx((tx) =>
+          writeAgentSessionMessagePartsByIdTx(tx, {
+            ...owner,
+            parts: [text('first', 'First'), text('second', 'Second')],
+            timestampMs: 10,
+            seqs,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(AgentSessionPartInvariantError),
+  );
+
+  test('rejects overwriting an untouched sparse slot and keeps the original row', async () => {
+    const writeAtTwo = (part: AgentMessagePart) =>
+      db.withWriteTx((tx) =>
+        writeAgentSessionMessagePartsByIdTx(tx, {
+          ...owner,
+          parts: [part],
+          seqs: [2],
+          replace: false,
+          timestampMs: 10,
+        }),
+      );
+    await writeAtTwo(text('first', 'First'));
+    await expect(writeAtTwo(text('other', 'Other'))).rejects.toThrow(/overlaps an untouched part/);
+    expect(raw.prepare('SELECT id, seq FROM agent_session_message_part').all()).toEqual([
+      { id: 'first', seq: 2 },
+    ]);
+  });
+
+  test('indexes explicit sequences in stored order when replacing parts', async () => {
+    await db.withWriteTx((tx) =>
+      writeAgentSessionMessagePartsByIdTx(tx, {
+        ...owner,
+        parts: [text('second', 'Second'), text('first', 'First')],
+        seqs: [2, 0],
+        timestampMs: 10,
+      }),
+    );
+    expect(
+      raw
+        .prepare('SELECT searchable_text FROM agent_session_message WHERE id = ?')
+        .get(owner.messageId),
+    ).toEqual({ searchable_text: 'First\nSecond' });
+  });
+
   test('upserts a prefix without touching later parts, and reconciles reordered or removed parts on settlement', async () => {
     const first = text('first', 'One');
     const large = receipt('large');

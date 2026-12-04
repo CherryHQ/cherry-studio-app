@@ -144,6 +144,14 @@ export type DeleteTurnResult =
   | { status: 'turn-not-found' }
   | { status: 'turn-unsettled' };
 
+export type SaveCompletedMessagePartsInput = {
+  sessionId: string;
+  messageId: string;
+  turnId: string;
+  entries: readonly { seq: number; part: AgentMessagePart }[];
+  updatedAt: number;
+};
+
 export type FinalizeAssistantMessageInput = {
   assistantMessageId: string;
   /** Refuse a late completion from an execution that a retry has replaced. */
@@ -360,6 +368,9 @@ export interface AgentSessionStore {
     turnId: string,
     checkpoint: RuntimeContextCheckpoint,
   ): Promise<void>;
+
+  /** Persist completed parts for the matching unsettled execution. */
+  saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void>;
 
   /**
    * Atomically settles the assistant message's terminal state before terminal
