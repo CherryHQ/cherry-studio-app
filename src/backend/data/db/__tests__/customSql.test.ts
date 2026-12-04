@@ -10,10 +10,12 @@ type MigrationJournal = { entries: { tag: string }[] };
 describe('searchable text backfill', () => {
   let database: DatabaseSync;
   const sqlite = {
-    execSync: (source: string) => database.exec(source),
-    getAllSync: (source: string, ...params: SQLInputValue[]) =>
+    execAsync: async (source: string) => {
+      database.exec(source);
+    },
+    getAllAsync: async (source: string, ...params: SQLInputValue[]) =>
       database.prepare(source).all(...params),
-    runSync: (source: string, ...params: SQLInputValue[]) =>
+    runAsync: async (source: string, ...params: SQLInputValue[]) =>
       database.prepare(source).run(...params),
   } as unknown as Parameters<typeof backfillSearchableText>[0];
 
@@ -76,7 +78,7 @@ describe('searchable text backfill', () => {
         .all(`%${pattern}%`) as { id: string }[]
     ).map((row) => row.id);
 
-  test('rewrites legacy Markdown as visible text and re-indexes it', () => {
+  test('rewrites legacy Markdown as visible text and re-indexes it', async () => {
     insertLegacyRow('formatted', textData('支持**多模态**输入'));
     insertLegacyRow('code', textData('Use `List<T>` here'));
     insertLegacyRow('plain', textData('nothing to strip'));
@@ -84,7 +86,7 @@ describe('searchable text backfill', () => {
     insertLegacyRow('corrupt', '{"version":1,"parts":"[broken"}');
     expect(search('支持多模态')).toEqual([]);
 
-    backfillSearchableText(sqlite);
+    await backfillSearchableText(sqlite);
 
     expect(readText('formatted')).toBe('支持多模态输入');
     expect(readText('code')).toBe('Use List<T> here');
@@ -99,7 +101,7 @@ describe('searchable text backfill', () => {
     ).not.toThrow();
 
     // A repeated run recomputes from the stored parts, so visible code keeps its markup characters.
-    backfillSearchableText(sqlite);
+    await backfillSearchableText(sqlite);
     expect(readText('code')).toBe('Use List<T> here');
     expect(search('List<T>')).toEqual(['code']);
   });

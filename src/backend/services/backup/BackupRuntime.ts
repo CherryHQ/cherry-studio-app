@@ -16,6 +16,7 @@ import {
   withBackupDatabase,
 } from '@/backend/data/db/backupDatabase';
 import type { DbService } from '@/backend/data/db/DbService';
+import { migrations } from '@/backend/data/db/migrations';
 import {
   backupStorageNative,
   databaseDirectory,
@@ -261,7 +262,9 @@ export class BackupRuntime extends BaseService implements BackupModule {
       const { manifest } = candidate;
       const extracted = new Directory(candidate.directory, 'extracted');
       // Payloads move into the new generation unchanged; only the database is rewritten.
-      requireDiskSpace(archiveFile(extracted, 'database/cherry.db').size);
+      const databaseSize = archiveFile(extracted, 'database/cherry.db').size;
+      const needsSchemaUpgrade = manifest.migrations.length < migrations.journal.entries.length;
+      requireDiskSpace(needsSchemaUpgrade ? databaseSize * 2 : databaseSize);
       const target = storageDirectory(randomUUID());
       target.create({ intermediates: true });
       let staged = false;
