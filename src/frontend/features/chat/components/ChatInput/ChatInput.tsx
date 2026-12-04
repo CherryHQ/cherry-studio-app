@@ -142,7 +142,9 @@ export const ChatInput = memo(function ChatInput({
   const { agent } = useAgentApiById(agentId);
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
-    mode === 'standard' ? readSkillMentions(draft).skillAction : undefined,
+    mode === 'standard' && /skill:\/\//i.test(draft)
+      ? readSkillMentions(draft).skillAction
+      : undefined,
   );
   const { data: session } = useAgentSession(sessionId);
   const { updateAgentSession } = useAgentSessionMutations(sessionId);
