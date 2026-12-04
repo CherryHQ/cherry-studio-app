@@ -117,7 +117,7 @@ export function ToolPartRenderer({
   }
 
   if (isAgentMutationToolPart(part)) {
-    return <AgentManagementToolPart part={part} />;
+    return <AgentManagementToolPart {...detailProps} />;
   }
 
   return <GenericToolPart {...detailProps} />;

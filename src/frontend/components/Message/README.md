@@ -449,14 +449,16 @@ history never submits responses. The chat feature owns the active question sheet
 correlation; it retains per-question drafts while navigating and submits the complete answer set.
 
 
-Successful `agent_create` and `agent_update` parts render compact saved-Agent capsules in the
-body. Each capsule shows the name and a short status, with a text-only chat action when a model is
-configured. The capsule fits its content up to the message width; beyond that, the name wraps while
-the status and action keep their width. Model metadata is not shown. The capsule uses persisted
-result metadata; navigation opens the current record, so a later-deleted Agent follows the
-destination's ordinary unavailable state. `ContextMenuExclusion` keeps name selection and the chat
-button separate from the message context menu; the shared button retains native press cancellation.
-Agent list/read calls remain in the execution disclosure.
+Successful `agent_create` and `agent_update` parts render summary delivery cards in the body. Each
+card shows a 36pt avatar (live-enriched from the current Agent record without retries, falling back
+to a monogram), the single-line name and saved status, up to two lines of plain-text instructions
+when non-empty, and a footer displaying the model label alongside Edit and Chat pill actions (or a
+single Edit action when no model is configured). The card uses persisted result metadata for text
+and actions; navigation opens the current record, so a later-deleted Agent follows the
+destination's ordinary unavailable state. `BackgroundPressExclusion` and `ContextMenuExclusion`
+keep text selection and footer buttons separate from message press and context-menu handling; the
+shared buttons retain native press cancellation. Agent list/read calls remain in the execution
+disclosure.
 
 The `desktopTaskPip` sub-entry exposes pure dispatch projections and part guards for callers
 that do not need the native message UI or subscriptions.
