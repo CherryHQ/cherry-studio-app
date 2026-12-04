@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statfsSync,
@@ -334,8 +335,32 @@ export function resolveRepoReleasesDir(
   return join(releaseRoot, repoNamespace);
 }
 
+function canonicalizePathForComparison(targetPath: string): string {
+  let current = resolve(targetPath);
+  const missingSegments: string[] = [];
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) break;
+    missingSegments.unshift(basename(current));
+    current = parent;
+  }
+  let canonicalBase = current;
+  if (existsSync(current)) {
+    try {
+      canonicalBase = realpathSync.native(current);
+    } catch {
+      canonicalBase = current;
+    }
+  }
+  const full = missingSegments.length > 0 ? join(canonicalBase, ...missingSegments) : canonicalBase;
+  return process.platform === 'darwin' || process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
 function isSameOrSubpath(candidatePath: string, basePath: string): boolean {
-  const rel = relative(resolve(basePath), resolve(candidatePath));
+  const rel = relative(
+    canonicalizePathForComparison(basePath),
+    canonicalizePathForComparison(candidatePath),
+  );
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
@@ -343,15 +368,23 @@ function assertIsolatedDryRunRoot(
   releaseRoot: string,
   baseEnv: Record<string, string | undefined>,
 ): void {
-  const defaultProductionRoot = resolveReleaseRoot(baseEnv);
-  const defaultHomeRoot = resolve(join(homedir(), 'releases'));
-  if (
-    isSameOrSubpath(releaseRoot, defaultProductionRoot) ||
-    isSameOrSubpath(releaseRoot, defaultHomeRoot)
-  ) {
-    throw new Error(
-      `Dry-run release root (${releaseRoot}) must be isolated outside production release roots (${defaultProductionRoot}, ${defaultHomeRoot}).`,
-    );
+  const protectedRoots = Array.from(
+    new Set(
+      [
+        baseEnv.RUNNER_RELEASE_ROOT?.trim(),
+        baseEnv.CHERRY_RELEASE_ROOT?.trim(),
+        join(homedir(), 'releases'),
+      ]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => resolve(value)),
+    ),
+  );
+  for (const protectedRoot of protectedRoots) {
+    if (isSameOrSubpath(releaseRoot, protectedRoot)) {
+      throw new Error(
+        `Dry-run release root (${releaseRoot}) must be isolated outside production release roots (${protectedRoots.join(', ')}).`,
+      );
+    }
   }
 }
 

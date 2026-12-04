@@ -10,6 +10,7 @@ import {
   readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -1927,15 +1928,22 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     const root = makeTempDir();
     const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
     const prodRoot = join(root, 'prod-releases');
+    const secondaryProdRoot = join(root, 'cherry-prod-releases');
     const dryRunRoot = join(root, 'dry-run-releases');
+    mkdirSync(prodRoot, { recursive: true });
+    mkdirSync(secondaryProdRoot, { recursive: true });
+    const symlinkToProd = join(root, 'prod-link');
+    symlinkSync(prodRoot, symlinkToProd);
     const envWithEmbeddedEnabled: NodeJS.ProcessEnv = {
       ...makeReleaseEnv(),
       RUNNER_RELEASE_ROOT: prodRoot,
+      CHERRY_RELEASE_ROOT: secondaryProdRoot,
       EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '1',
     };
     delete envWithEmbeddedEnabled.SENTRY_AUTH_TOKEN;
 
-    // Direct --dry-run without explicit isolated root or targeting production root must fail.
+    // Direct --dry-run without explicit isolated root or targeting any production root
+    // (including nested paths, symlinks, shadowed CHERRY_RELEASE_ROOT, and macOS case variants) must fail.
     await expect(
       runLocalReleaseBuild({
         target: 'android-public',
@@ -1951,21 +1959,29 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       }),
     ).rejects.toThrow('explicit isolated --root');
 
-    await expect(
-      runLocalReleaseBuild({
-        target: 'android-public',
-        tag: 'v0.6.2-dryrun.41',
-        commitSha,
-        runId: '41',
-        attempt: '1',
-        projectDir,
-        releaseRoot: join(prodRoot, 'nested-dryrun'),
-        easCliPath,
-        localPluginPath,
-        env: envWithEmbeddedEnabled,
-        dryRun: true,
-      }),
-    ).rejects.toThrow('isolated outside production release roots');
+    const disallowedRoots = [
+      join(prodRoot, 'nested-dryrun'),
+      join(symlinkToProd, 'nested-via-symlink'),
+      secondaryProdRoot,
+      ...(process.platform === 'darwin' ? [join(root, 'PROD-RELEASES', 'case-variant')] : []),
+    ];
+    for (const disallowedRoot of disallowedRoots) {
+      await expect(
+        runLocalReleaseBuild({
+          target: 'android-public',
+          tag: 'v0.6.2-dryrun.41',
+          commitSha,
+          runId: '41',
+          attempt: '1',
+          projectDir,
+          releaseRoot: disallowedRoot,
+          easCliPath,
+          localPluginPath,
+          env: envWithEmbeddedEnabled,
+          dryRun: true,
+        }),
+      ).rejects.toThrow('isolated outside production release roots');
+    }
 
     let capturedEasEnv: NodeJS.ProcessEnv | undefined;
     const run: RunLocalCommand = jest.fn(async (cmd, args, opts) => {
@@ -2275,6 +2291,8 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     expect(dryRunWorkflow.jobs['dry-run-cloud-await']?.['runs-on']).toBe('ubuntu-latest');
     expect(raw).toContain('git merge-base --is-ancestor');
     expect(raw).toContain('%{size_upload}');
+    expect(raw).toContain('-attempt-${{ github.run_attempt }}');
+    expect(raw).not.toContain('| grep -q');
     expect(raw).not.toContain("|| echo '[]'");
     expect(raw).not.toContain('dispatch-submit');
     expect(raw).not.toContain('publishGitcodeRelease');

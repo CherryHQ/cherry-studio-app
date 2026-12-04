@@ -87,17 +87,18 @@ jobs:
             exit 1
           fi
 
-          if ! git show "${target_sha}:scripts/releaseLocalBuild.ts" | grep -q "'await-submit'"; then
+          if ! release_script="$(git show "${target_sha}:scripts/releaseLocalBuild.ts" 2>/dev/null)" || \
+             [[ "$release_script" != *"'await-submit'"* ]]; then
             echo "::error::Target commit ${target_sha} does not include releaseLocalBuild.ts await-submit support required by Release Dry-Run." >&2
             exit 1
           fi
-          if ! git show "${target_sha}:scripts/release/iosSymbolShared.ts" | grep -q "resolveSentryCli"; then
+          if ! ios_symbol_shared="$(git show "${target_sha}:scripts/release/iosSymbolShared.ts" 2>/dev/null)" || \
+             [[ "$ios_symbol_shared" != *"resolveSentryCli"* ]]; then
             echo "::error::Target commit ${target_sha} does not include resolveSentryCli support required by Release Dry-Run." >&2
             exit 1
           fi
           if [[ "$MODE" != "preflight" ]]; then
-            if ! git show "${target_sha}:scripts/releaseLocalBuild.ts" | grep -q "'dry-run'" || \
-               ! git show "${target_sha}:scripts/releaseLocalBuild.ts" | grep -q "'with-sentry-upload'"; then
+            if [[ "$release_script" != *"'dry-run'"* || "$release_script" != *"'with-sentry-upload'"* ]]; then
               echo "::error::Target commit ${target_sha} predates releaseLocalBuild.ts --dry-run support. Select '${DEFAULT_BRANCH}' or a newer tag/commit for mode '${MODE}'." >&2
               exit 1
             fi
@@ -505,7 +506,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: release-dry-run-diagnostics-${{ inputs.mode }}-${{ github.run_id }}
+          name: release-dry-run-diagnostics-${{ inputs.mode }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dry-run-diagnostics
           if-no-files-found: ignore
           retention-days: 7
