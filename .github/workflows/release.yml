@@ -457,7 +457,7 @@ jobs:
           - Native versionCode: \`$NATIVE_BUILD_VERSION\`
           EOF
             gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "$RELEASE_TAG" --notes-file "$STAGING_NOTES_FILE" --prerelease="$prerelease"
+              --title "Cherry Studio ${RELEASE_TAG#v}" --notes-file "$STAGING_NOTES_FILE" --prerelease="$prerelease"
             rm -f "$STAGING_NOTES_FILE"
           fi
           gh release view "$RELEASE_TAG" --json assets,isDraft > "$RUNNER_TEMP/github-release.json"
