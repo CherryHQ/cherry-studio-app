@@ -1,4 +1,4 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { resolveScheme } from 'expo-linking';
 import { getPermissionsAsync } from 'expo-notifications';
 import { useRouter } from 'expo-router';

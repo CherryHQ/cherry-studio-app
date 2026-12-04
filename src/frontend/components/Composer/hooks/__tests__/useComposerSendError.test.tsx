@@ -1,5 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { AgentProtocolError } from '@/shared/contracts/agent';
+
 import { useComposerSendError } from '../useComposerSendError';
 
 const mockToastShow = jest.fn();
@@ -45,5 +47,20 @@ describe('useComposerSendError', () => {
       label: 'chat.input.sendFailed',
       variant: 'danger',
     });
+  });
+
+  test('explains a missing message without exposing diagnostic text', () => {
+    report?.(
+      new AgentProtocolError({
+        code: 'MESSAGE_NOT_FOUND',
+        message: 'The edited question is unavailable.',
+        retryable: false,
+      }),
+    );
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.history.messageUnavailable',
+      variant: 'danger',
+    });
+    expect(mockAlertShow).not.toHaveBeenCalled();
   });
 });

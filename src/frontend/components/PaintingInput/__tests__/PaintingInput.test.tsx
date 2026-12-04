@@ -77,7 +77,8 @@ jest.mock('@/frontend/components/Composer', () => ({
       .requireActual('react')
       .createElement('attachment-strip', { ...props, testID: 'painting-input-attachments' }),
   ComposerField: () => null,
-  ComposerMenu: () => null,
+  ComposerMenu: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('default-composer-menu', props),
   ComposerModelPill: () => null,
   ComposerSurface: (props: ComponentProps<typeof ComposerSurface>) => {
     mockSurfaceProps = props;
@@ -93,7 +94,9 @@ jest.mock('@/frontend/components/Composer', () => ({
 }));
 
 type HarnessProps = {
+  attachmentsEnabled?: boolean;
   canSend?: boolean;
+  menu?: ReactNode;
   outputs?: string[];
   status?: 'idle' | 'generating';
   showText?: boolean;
@@ -101,7 +104,9 @@ type HarnessProps = {
   onSubmissionSettled?: () => void;
 };
 function Probe({
+  attachmentsEnabled,
   canSend,
+  menu,
   status = 'idle',
   showText,
   preparePrompt,
@@ -113,7 +118,9 @@ function Probe({
   }, [session]);
   return showText ? null : (
     <PaintingInput
+      attachmentsEnabled={attachmentsEnabled}
       canSend={canSend}
+      menu={menu}
       onCancel={() => undefined}
       onGenerate={mockGenerate}
       preparePrompt={preparePrompt}
@@ -396,6 +403,19 @@ describe('capability-aware painting input', () => {
       'manual',
       expect.objectContaining({ fileEntryId: 'cropped-manual' }),
     );
+  });
+
+  it('keeps a caller menu while hiding the default menu when attachments are disabled', () => {
+    const customMenu = jest.requireActual('react').createElement('custom-menu', {
+      testID: 'caller-menu',
+    });
+    update({ attachmentsEnabled: false, menu: customMenu });
+    expect(renderer.root.findAllByProps({ testID: 'caller-menu' })).toHaveLength(1);
+    expect(renderer.root.findAllByType('default-composer-menu' as never)).toHaveLength(0);
+
+    update({ attachmentsEnabled: false, menu: undefined });
+    expect(renderer.root.findAllByProps({ testID: 'caller-menu' })).toHaveLength(0);
+    expect(renderer.root.findAllByType('default-composer-menu' as never)).toHaveLength(0);
   });
 });
 

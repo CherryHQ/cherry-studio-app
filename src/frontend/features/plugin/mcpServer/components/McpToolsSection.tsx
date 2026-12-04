@@ -29,7 +29,7 @@ function ToolsSection({
 }) {
   const { t } = useTranslation();
   const nested = useIsInLockedGroup();
-  const toolsQuery = useMcpServerTools(server);
+  const { toolsQuery, retry } = useMcpServerTools(server);
   const tools = toolsQuery.data ?? [];
   const disabledTools = useMemo(() => new Set(server.disabledTools), [server.disabledTools]);
   const enabledCount = tools.filter((tool) => !disabledTools.has(tool.name)).length;
@@ -70,7 +70,7 @@ function ToolsSection({
             layout="leading"
             primaryAction={{
               children: t('settings.mcp.tools.retry'),
-              onPress: () => void toolsQuery.refetch(),
+              onPress: () => void retry(),
             }}
             title={
               explainsFailure

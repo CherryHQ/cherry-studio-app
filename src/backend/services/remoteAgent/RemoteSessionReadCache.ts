@@ -13,6 +13,58 @@ type Window = {
   readAt: number;
 };
 type Value = { value: unknown; bytes: number };
+const MAX_ESTIMATION_DEPTH = 64;
+
+function estimateValueBytes(value: unknown, maxBytes: number): number {
+  let total = 0;
+  let ancestors: Set<object> | undefined;
+
+  function visit(current: unknown, depth: number): void {
+    if (typeof current === 'string') {
+      total += (current.length + 2) * 2;
+    } else if (current === null || typeof current !== 'object') {
+      total += 8;
+    } else if (ArrayBuffer.isView(current) || current instanceof ArrayBuffer) {
+      total += current.byteLength;
+    } else {
+      const isArray = Array.isArray(current);
+      const prototype = Object.getPrototypeOf(current);
+      ancestors ??= new Set();
+      if (
+        depth >= MAX_ESTIMATION_DEPTH ||
+        ancestors.has(current) ||
+        (!isArray && prototype !== Object.prototype && prototype !== null)
+      ) {
+        total = Infinity;
+        return;
+      }
+
+      ancestors.add(current);
+      total += 4; // Container delimiters.
+      if (isArray) {
+        for (let index = 0; index < current.length && total <= maxBytes; index++) {
+          total += 2;
+          if (total > maxBytes) break;
+          visit(current[index], depth + 1);
+        }
+      } else {
+        const record = current as Record<string, unknown>;
+        for (const key in record) {
+          if (total > maxBytes) break;
+          if (!Object.hasOwn(record, key)) continue;
+          total += (key.length + 4) * 2;
+          if (total > maxBytes) break;
+          visit(record[key], depth + 1);
+        }
+      }
+      ancestors.delete(current);
+    }
+  }
+
+  visit(value, 0);
+  return total;
+}
+
 export type ReadCacheEntry = {
   connectionId: string;
   binding: string;
@@ -32,17 +84,25 @@ export class RemoteSessionReadCache {
   private readonly entries = new Map<string, ReadCacheEntry>();
   private readonly listeners = new Map<string, Set<() => void>>();
   private bytes = 0;
+  private inactiveCount = 0;
+  private lastSweepAt: number;
   constructor(
     private readonly policy = REMOTE_READ_CACHE_POLICY,
     private readonly now = Date.now,
-  ) {}
+  ) {
+    this.lastSweepAt = this.now();
+  }
   private key(binding: string, sessionId: string) {
-    return JSON.stringify([binding, sessionId]);
+    return `${binding.length}:${binding}${sessionId}`;
   }
   entry(connectionId: string, binding: string, grantId: string, sessionId: string) {
-    this.prune();
     const key = this.key(binding, sessionId);
+    const now = this.now();
     let entry = this.entries.get(key);
+    if (entry && !entry.active && now - entry.touched >= this.policy.idleMs) {
+      this.remove(entry, false);
+      entry = this.entries.get(key);
+    }
     if (!entry) {
       entry = {
         connectionId,
@@ -53,12 +113,14 @@ export class RemoteSessionReadCache {
         epochGeneration: 0,
         invalidated: false,
         active: 0,
-        touched: this.now(),
+        touched: now,
         values: new Map(),
       };
       this.entries.set(key, entry);
+      this.inactiveCount++;
     }
-    entry.touched = this.now();
+    entry.touched = now;
+    this.prune(entry);
     return entry;
   }
   find(binding: string, sessionId: string) {
@@ -87,11 +149,11 @@ export class RemoteSessionReadCache {
   }
   put(entry: ReadCacheEntry, generation: number, key: string, value: unknown) {
     if (!this.valid(entry, generation)) return;
-    const bytes = value instanceof Uint8Array ? value.byteLength : JSON.stringify(value).length * 2;
+    const bytes = estimateValueBytes(value, this.policy.maxValueBytes);
     const previous = entry.values.get(key);
     if (previous) this.bytes -= previous.bytes;
     entry.values.delete(key);
-    if (bytes <= this.policy.maxValueBytes) {
+    if (Number.isFinite(bytes) && bytes <= this.policy.maxValueBytes) {
       entry.values.set(key, { value, bytes });
       this.bytes += bytes;
     }
@@ -133,6 +195,7 @@ export class RemoteSessionReadCache {
     entry.epoch = epoch;
   }
   retain(entry: ReadCacheEntry) {
+    if (!entry.active && this.valid(entry)) this.inactiveCount--;
     entry.active++;
     let released = false;
     return () => {
@@ -140,7 +203,10 @@ export class RemoteSessionReadCache {
       released = true;
       entry.active--;
       entry.touched = this.now();
-      this.prune();
+      if (!entry.active && this.valid(entry)) {
+        this.inactiveCount++;
+        this.prune();
+      }
     };
   }
   subscribe(binding: string, sessionId: string, listener: () => void) {
@@ -161,6 +227,7 @@ export class RemoteSessionReadCache {
     if (!this.valid(entry)) return;
     entry.invalidated = invalidated;
     this.entries.delete(this.key(entry.binding, entry.sessionId));
+    if (!entry.active) this.inactiveCount--;
     for (const value of entry.values.values()) this.bytes -= value.bytes;
     entry.values.clear();
     this.notify(entry);
@@ -172,23 +239,35 @@ export class RemoteSessionReadCache {
   }
   clear() {
     for (const entry of this.entries.values()) this.remove(entry);
+    this.lastSweepAt = this.now();
   }
-  private prune() {
+  private prune(protectedEntry?: ReadCacheEntry) {
+    const now = this.now();
+    const sweepDue = this.inactiveCount > 0 && now - this.lastSweepAt >= this.policy.idleMs;
+    if (
+      this.bytes <= this.policy.maxBytes &&
+      this.inactiveCount <= this.policy.maxInactiveSessions &&
+      !sweepDue
+    ) {
+      return;
+    }
+
+    this.lastSweepAt = now;
     const inactive = [...this.entries.values()]
-      .filter((entry) => !entry.active)
+      .filter((entry) => entry !== protectedEntry && !entry.active)
       .sort((a, b) => a.touched - b.touched);
-    let count = inactive.length;
     for (const entry of inactive) {
       if (
-        this.now() - entry.touched >= this.policy.idleMs ||
-        count > this.policy.maxInactiveSessions ||
-        this.bytes > this.policy.maxBytes
+        !entry.active &&
+        (now - entry.touched >= this.policy.idleMs ||
+          this.inactiveCount > this.policy.maxInactiveSessions ||
+          this.bytes > this.policy.maxBytes)
       ) {
         this.remove(entry, false);
-        count--;
       }
     }
     // Active views can hold values, but they cannot pin an unbounded cache.
+    if (this.bytes <= this.policy.maxBytes) return;
     for (const entry of this.entries.values()) {
       for (const [key, value] of entry.values) {
         if (this.bytes <= this.policy.maxBytes) return;

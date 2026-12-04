@@ -31,11 +31,15 @@ import {
   useAssistantMessageActionsState,
 } from '../context/AssistantMessageActionsProvider';
 import { useMessageTranslation } from '../translation/MessageTranslationProvider';
-import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import {
+  copyAssistantMessageText,
+  hasCopyableAssistantMessageText,
+} from '../utils/copyAssistantMessageText';
 import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
 } from '../utils/speechAssistantMessageText';
+import { ActionIconMorph } from './ActionIconMorph';
 
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
@@ -61,7 +65,11 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
   const { t } = useTranslation();
-  const [isTranslationLanguagePickerOpen, setIsTranslationLanguagePickerOpen] = useState(false);
+  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
+    null,
+  );
+  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
+  const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
   const {
     answerableMessageIds,
     copiedMessageId,
@@ -87,12 +95,9 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   } = useAssistantMessageActions();
   const translation = useMessageTranslation(message);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
-  const copyText = useMemo(
-    () =>
-      isSettled
-        ? copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources)
-        : '',
-    [isSettled, message],
+  const canCopy = useMemo(
+    () => isSettled && hasCopyableAssistantMessageText(message.data.parts ?? []),
+    [isSettled, message.data.parts],
   );
   const canReadAloud = useMemo(
     () =>
@@ -114,6 +119,13 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     return null;
   }
 
+  const copy = (notifySuccess?: true) =>
+    copyAssistantMessage({
+      messageId: message.id,
+      text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
+      ...(notifySuccess ? { notifySuccess } : {}),
+    });
+
   const hasTranslation = translation ? translation.state.status !== 'idle' : false;
   const actions: Partial<
     Record<
@@ -121,17 +133,21 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       Omit<MenuItem, 'icon'> & { icon?: ReactElement<{ className?: string }>; testID?: string }
     >
   > = {
-    ...(copyText
+    ...(canCopy
       ? {
           copy: {
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
-            icon: isCopied ? (
-              <CheckIcon className="text-success" size={15} />
-            ) : (
-              <CopyIcon className="text-muted-foreground" size={15} />
+            icon: (
+              <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+                {isCopied ? (
+                  <CheckIcon className="text-success" size={15} />
+                ) : (
+                  <CopyIcon className="text-muted-foreground" size={15} />
+                )}
+              </ActionIconMorph>
             ),
-            onPress: () => copyAssistantMessage({ messageId: message.id, text: copyText }),
+            onPress: () => copy(),
             testID: 'assistant-message-copy',
           },
         }
@@ -147,14 +163,19 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                   ? 'voice.speech.stop'
                   : 'voice.speech.start',
             ),
-            icon: isSpeechPreparing ? (
-              <PreparingSpeechSpinner />
-            ) : speech.phase === 'playing' ? (
-              <SquareIcon className="text-primary" size={15} />
-            ) : speech.phase === 'paused' || speech.isSpeaking ? (
-              <SquareIcon className="text-foreground" size={15} />
-            ) : (
-              <Volume2Icon className="text-muted-foreground" size={15} />
+            icon: (
+              <ActionIconMorph iconKey={speech.phase} key={message.id}>
+                {isSpeechPreparing ? (
+                  <PreparingSpeechSpinner />
+                ) : speech.isSpeaking ? (
+                  <SquareIcon
+                    className={speech.phase === 'playing' ? 'text-primary' : 'text-foreground'}
+                    size={15}
+                  />
+                ) : (
+                  <Volume2Icon className="text-muted-foreground" size={15} />
+                )}
+              </ActionIconMorph>
             ),
             onPress: speech.toggle,
             testID: 'assistant-message-read-aloud',
@@ -236,7 +257,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 translation.store.toggle(translation.source);
               } else {
                 Keyboard.dismiss();
-                setIsTranslationLanguagePickerOpen(true);
+                setLanguagePicker({ messageId: message.id, open: true });
               }
             },
             testID: 'assistant-message-translate',
@@ -270,11 +291,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       {
         ...item,
         group: 'actions',
-        onPress:
-          id === 'copy'
-            ? () =>
-                copyAssistantMessage({ messageId: message.id, text: copyText, notifySuccess: true })
-            : item.onPress,
+        onPress: id === 'copy' ? () => copy(true) : item.onPress,
       },
     ];
   });
@@ -315,13 +332,22 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           variant="ghost"
         />
       </ActionMenu>
-      {translation && isTranslationLanguagePickerOpen ? (
+      {translation && hasOpenedLanguagePicker ? (
         <OptionPickerBottomSheet<AppLanguage | ''>
-          onClose={() => setIsTranslationLanguagePickerOpen(false)}
+          onClose={() =>
+            setLanguagePicker((current) =>
+              current?.messageId === message.id ? { ...current, open: false } : current,
+            )
+          }
+          onClosed={() =>
+            setLanguagePicker((current) =>
+              current && !current.open && current.messageId === message.id ? null : current,
+            )
+          }
           onValueChange={(language) => {
             if (language) void translation.store.start(translation.source, language);
           }}
-          open
+          open={languagePicker.open}
           options={APP_LANGUAGES}
           selectedValue=""
           size="large"

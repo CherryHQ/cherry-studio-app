@@ -25,32 +25,18 @@ message list keeps its geometry and selection does not subscribe into the chat r
 - `components/ChatInput/` owns the narrow Agent Protocol wrapper around the shared composer. Agent settings are
   edited on the Agent screen; image attachment admission failures restore the managed draft and
   surface a user-facing reason.
-- `components/ConversationQuestionSheet.tsx` presents a pending question interaction from either
-  source in a non-dismissible sheet mounted beside `ConversationApprovals`. It reads the bound input
-  (inline for local `ask_user_question`, deferred for desktop question forms), maps both into one
-  presentation model, and returns the matching response: local answers keep option and question IDs
-  and may skip; desktop answers are keyed by question text, joined from selected labels and free
-  text, and require every question. An unreadable desktop form opens a retryable error sheet.
-  `UserQuestionSheet/` shows one question at a time: an optional header and the full question are
-  in the scrolling body, followed by radio options for a single choice or checkboxes for multiple
-  and option descriptions. A free-text field stays pinned below that body. The sheet avoids the
-  keyboard, so typing lifts the field and footer above it and shrinks only the scrolling body.
-  Choosing never navigates; the footer's action reads skip while the question is unanswered, next
-  once it is answered, and submit on the last question, where local requests skip whatever is still
-  unanswered. Tapping a selected option clears it, including a single choice, so the answer can
-  return to free text only or be skipped. Request identity resets the form; failed or unconfirmed
-  submissions keep the answers editable for resubmission. A leading approval or a source that is no
-  longer current closes the sheet without unmounting it, so drafts survive while navigation and
-  connection recovery remain reachable. Opening the sheet ends the ordinary composer's editing
-  session; its text and attachments stay intact.
-  The composer also reuses this sheet for MCP prompt parameters, with per-field requirements and a
-  cancel action. Conversation questions keep their existing skip policy and non-dismissible behavior.
-  A form containing only one single-choice question with reviewed text changes instead presents
-  the decisions directly as fixed footer buttons. The body contains only the explanation and
-  before/after text, without radio options, a free-text field or an extra submit step. Pressing a
-  footer action submits that decision immediately; both actions lock while it is being saved and
-  become available on failure. Multi-question requests retain ordinary choices, free text and skip
-  policies, and submit all answers together even when questions include reviewed text changes.
+- `components/ConversationInteractionDock/` presents a pending approval, question, or declarative
+  desktop form inside `ComposerDock` as a non-blocking bottom-sheet dock, replacing modal overlays so
+  the conversation transcript remains visible and scrollable behind it. A collapse control folds
+  the card into a compact pending banner above the composer while retaining active form and answer
+  drafts across collapse/expand transitions and temporary disconnections.
+  - Local `ask_user_question`, legacy desktop question forms, and declarative desktop question
+    forms render as numbered hairline option lists with an inline custom-answer row; `boolean`
+    fields render switches and short single-choice fields render compact segmented bars.
+  - Approval requests with a collapsible `reason` field place an inline reason input beside the
+    dismiss action; desktop content blocks and reviewed text diffs expand inline inside the dock card.
+  - `UserQuestionSheet/` remains in use by `ChatInputPromptSheet` for composer prompt parameters
+    and decision reviews with `textChanges`.
 - `components/ChatWorkspace/` presents the shared Conversation read model: a snapshot, the
   already-reconciled message rows and a history window. It preserves the shared `MessageList`,
   initial-render gating and pending first-send rows. Message actions and approvals use the bound
@@ -134,20 +120,19 @@ stable source identity/grant binding, separately from the ephemeral Query scope.
 `ConversationMessageContent` renders tool summaries in the shared process layout; a deferred
 resource read bound to the row is resolved by the sheet that opens it, and closing the sheet cancels
 the read. Attachments currently show metadata because the desktop does not provide file bytes.
-ConversationApprovals shows decisions only: it reads the interaction input (inline for local,
-deferred for desktop), uses the bound response action and cancels only the execution associated
-with the displayed approval. Pending questions never open the approval sheet; desktop question
-forms use the same `ConversationQuestionSheet` as local questions.
-Approval overlays, like question sheets, only open while their source is current, so a disconnected
-or refreshing source leaves recovery controls reachable. Known local tools use translated titles;
-Skill creation and installation show readable operation-specific content, with raw arguments behind
-an explicit details action.
+`ConversationInteractionDock` handles pending decisions and questions directly inside `ComposerDock`:
+it reads the interaction input (inline for local, deferred for desktop), uses the bound response
+action, and collapses into a single-line banner without discarding unsubmitted drafts. Pending
+questions wait behind leading approvals. Interaction docks, like composer controls, only open while
+their source is current, so a disconnected or refreshing source leaves recovery controls reachable.
+Known local tools use translated titles; skill creation, skill installation, and desktop dispatch
+show compact summaries with full payloads expandable inline inside the dock card.
 
-The matching desktop protocol supports question answers, attachments, and system-workspace creation.
-Question forms consume a bound resource; responses carry complete answers rather than a boolean
-approval. The default workspace is offered only when advertised; older desktops still require a
-registered workspace. Denial reasons are supported by the protocol but have no editor in the current
-sheet. Local model, plugin, skill, and SSH controls remain local.
+The matching desktop protocol supports question answers, denial reasons, attachments, and
+system-workspace creation. Question forms consume a bound resource; responses carry complete
+answers rather than a boolean approval. The default workspace is offered only when advertised; older
+desktops still require a registered workspace. Local model, plugin, skill, and SSH controls remain
+local.
 
 Both sources share selection preparation and export UI through a small share target (address plus
 selection read). See [Service Dependencies And Ownership](../../../../docs/references/remote-access/service-ownership.md)

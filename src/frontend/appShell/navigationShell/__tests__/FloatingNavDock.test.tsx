@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { NavDestinationId, NavTabId } from '../dockTabs';
@@ -45,8 +45,9 @@ let mockShellState = {
 };
 
 const mockHapticsSelection = jest.fn();
+const mockUseNavigationShell = jest.fn(() => mockShellState);
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
-let mockPlatformOS: 'ios' | 'android' = 'ios';
+let mockPlatformOS: 'ios' | 'android' | 'web' = 'android';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -57,7 +58,7 @@ jest.mock('react-native', () => {
         OS: { enumerable: true, get: () => mockPlatformOS },
         select: {
           enumerable: true,
-          value: <T,>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
+          value: <T,>(spec: Partial<Record<'ios' | 'android' | 'web' | 'default', T>>) =>
             spec[mockPlatformOS] ?? spec.default,
         },
       }),
@@ -66,6 +67,9 @@ jest.mock('react-native', () => {
 });
 
 function readAnimatedStyle(style: unknown): Record<string, unknown> {
+  if (Array.isArray(style)) {
+    return Object.assign({}, ...style.map(readAnimatedStyle));
+  }
   if (style && typeof style === 'object') {
     const updater = mockAnimatedStyles.get(style);
     if (updater) {
@@ -135,7 +139,7 @@ jest.mock('react-native-reanimated', () => {
       }
       return ref.current;
     },
-    withTiming: (value: number) => value,
+    withTiming: jest.fn((value: number) => value),
   };
 });
 
@@ -167,7 +171,7 @@ jest.mock('../usePinDragGesture', () => ({
 }));
 
 jest.mock('../state', () => ({
-  useNavigationShell: () => mockShellState,
+  useNavigationShell: () => mockUseNavigationShell(),
   useNavigationShellInteraction: () => ({
     dragPosition: { x: createMockSharedValue(0), y: createMockSharedValue(0) },
     dragState: mockShellState.dragState,
@@ -187,12 +191,12 @@ function renderedDockOrder(renderer: ReactTestRenderer): string[] {
     .map((node) => String(node.props.testID));
 }
 
-describe('FloatingNavDock drag preview', () => {
+describe('FloatingNavDock', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPlatformOS = 'ios';
+    mockPlatformOS = 'android';
     mockShellState = {
       activeDestination: 'more',
       activeDockTab: 'more',
@@ -211,6 +215,71 @@ describe('FloatingNavDock drag preview', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('keeps the borderless dock and toggles mounted surface backdrops without remounting LinearGradient', () => {
+    act(() => {
+      renderer = create(<FloatingNavDock />);
+    });
+    const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
+    expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
+    const gradient = dock.findByType('LinearGradient' as never);
+    const chatBackdrop = dock.findByProps({ className: 'absolute inset-0 bg-chat-background' });
+    expect(gradient.props.pointerEvents).toBe('none');
+    expect(gradient.props.style).toMatchObject({ opacity: 1 });
+    expect(chatBackdrop.props.pointerEvents).toBe('none');
+    expect(chatBackdrop.props.style).toEqual({ opacity: 0 });
+
+    mockShellState.activeDestination = 'chat';
+    mockShellState.activeDockTab = 'chat';
+    act(() => renderer!.update(<FloatingNavDock />));
+    expect(dock.findByType('LinearGradient' as never)).toBe(gradient);
+    expect(gradient.props.style).toMatchObject({ opacity: 0 });
+    expect(
+      dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.style,
+    ).toEqual({ opacity: 1 });
+  });
+
+  test('animates slot layouts only while dragging', () => {
+    act(() => {
+      renderer = create(<FloatingNavDock />);
+    });
+
+    const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
+    const slots = () =>
+      row.findAllByType(View).filter((view) => view.props.className?.includes('max-w-[100px]'));
+    expect(slots().length).toBeGreaterThan(0);
+    expect(slots().every((slot) => slot.props.layout === undefined)).toBe(true);
+
+    mockShellState.dragState = {
+      draggingOut: false,
+      id: 'drawings',
+      insertIndex: 0,
+      overDock: true,
+      source: 'more',
+    };
+    act(() => renderer!.update(<FloatingNavDock />));
+    expect(slots().every((slot) => slot.props.layout !== undefined)).toBe(true);
+  });
+
+  test('reports row height and measured dock bounds on layout', () => {
+    act(() => {
+      renderer = create(<FloatingNavDock />);
+    });
+
+    const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
+    jest
+      .spyOn(View.prototype as ViewInstance, 'measureInWindow')
+      .mockImplementationOnce((measure) => measure(20, 760, 360, 46));
+    act(() => row.props.onLayout({ nativeEvent: { layout: { height: 46 } } }));
+
+    expect(mockShellState.reportDockHeight).toHaveBeenCalledWith(46);
+    expect(mockShellState.registerDockRect).toHaveBeenCalledWith({
+      height: 46,
+      width: 360,
+      x: 20,
+      y: 760,
+    });
   });
 
   test('mounts no dock or controls while first-use admission is blocked', () => {
@@ -321,7 +390,7 @@ describe('FloatingNavDock drag preview', () => {
     );
   });
 
-  test('keeps active background pills uncollapsed while swapping state instantly on Android', () => {
+  test('toggles local selection pills on Android without dropping rounded clipping', () => {
     mockPlatformOS = 'android';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
@@ -386,47 +455,17 @@ describe('FloatingNavDock drag preview', () => {
     expect(reselectedChatPill.props.style).toEqual({ opacity: 1 });
   });
 
-  test('moves a single iOS selection pill between measured tabs while icons switch immediately', () => {
-    mockShellState.activeDestination = 'chat';
-    mockShellState.activeDockTab = 'chat';
+  test('leaves the compact bottom bar to the native navigator on iOS without subscribing to shell state', () => {
+    mockPlatformOS = 'ios';
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
-
-    const slots = renderer!.root
-      .findAllByType(View)
-      .filter((view) => view.props.className?.split(' ').includes('max-w-[100px]'));
-    act(() => {
-      slots[0].props.onLayout({ nativeEvent: { layout: { x: 43, width: 100 } } });
-      slots[2].props.onLayout({ nativeEvent: { layout: { x: 259, width: 100 } } });
-    });
-
-    const pill = renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' });
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 43 }],
-      width: 100,
-    });
-
-    mockShellState.activeDestination = 'more';
-    mockShellState.activeDockTab = 'more';
-    act(() => {
-      renderer!.update(<FloatingNavDock />);
-    });
-
-    expect(renderer!.root.findByProps({ testID: 'floating-nav-selection-pill' })).toBe(pill);
-    expect(readAnimatedStyle(pill.props.style)).toEqual({
-      transform: [{ translateX: 259 }],
-      width: 100,
-    });
-    expect(
-      renderer!.root.findByProps({ testID: 'floating-nav-active-pill-more' }).props.style,
-    ).toEqual({ opacity: 0 });
-    expect(
-      renderer!.root.findByProps({ testID: 'floating-nav-tab-more' }).findByType(NavIcon).props,
-    ).toMatchObject({ filled: true, size: 24 });
+    expect(renderer!.toJSON()).toBeNull();
+    expect(mockUseNavigationShell).not.toHaveBeenCalled();
   });
 
-  test('uses non-scaling press wash on iOS, selection haptics on inactive switches, and bounded ripple on Android', () => {
+  test('uses Web press wash, selection haptics on inactive switches, and bounded ripple on Android', () => {
+    mockPlatformOS = 'web';
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
 

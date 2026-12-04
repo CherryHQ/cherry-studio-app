@@ -10,12 +10,15 @@ import type { WebSearchService } from '@/backend/services/webSearch/WebSearchSer
 
 import { createBackendServices } from '../createBackendServices';
 
+const mockResolveFileEntry = jest.fn(() => ({ kind: 'file-entry' }));
 const mockDataServices = {
   aiUsageRecord: { kind: 'ai-usage-record' },
   contentSearch: { kind: 'content-search' },
   agentSessionMessage: { kind: 'agent-transcript' },
   dataOnly: { kind: 'data-only' },
-  fileEntry: { kind: 'file-entry' },
+  get fileEntry() {
+    return mockResolveFileEntry();
+  },
   mcpServer: { kind: 'mcp-server' },
   model: { kind: 'model' },
   preference: { kind: 'preference' },
@@ -49,17 +52,28 @@ describe('createBackendServices', () => {
     const preference = { kind: 'preference' } as unknown as PreferenceService;
     const webSearch = { kind: 'web-search' } as unknown as WebSearchService;
 
+    const resolveAgent = jest.fn(() => agent);
+    const resolveMcpRuntime = jest.fn(() => mcpRuntime);
     const services = createBackendServices({
-      agent,
+      get agent() {
+        return resolveAgent();
+      },
       ai,
       cache,
       jobRuntime,
-      mcpRuntime,
+      get mcpRuntime() {
+        return resolveMcpRuntime();
+      },
       preference,
       webSearch,
     });
 
     expect(mockCreateDataServices).toHaveBeenCalledWith({ cache, preference });
+    expect(resolveAgent).not.toHaveBeenCalled();
+    expect(resolveMcpRuntime).not.toHaveBeenCalled();
+    expect(mockResolveFileEntry).not.toHaveBeenCalled();
+    expect(services.agent).toBe(agent);
+    expect(services.mcpRuntime).toBe(mcpRuntime);
     // The platform adapters are module singletons rather than constructed
     // dependencies now, so the bundle must carry those exact instances.
     expect(services).toEqual({

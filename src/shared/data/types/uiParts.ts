@@ -7,4 +7,29 @@
  * rather than another import migration, and until then there is exactly one
  * declaration rather than two copies that can drift.
  */
-export * from '@cherrystudio/universal/data/types/uiParts';
+export {
+  CherryFileMetaSchema,
+  CherryReasoningMetaSchema,
+  CherryTextMetaSchema,
+  CherryToolMetaSchema,
+  readCherryMeta,
+  readCherryToolMetadata,
+  withCherryMeta,
+} from '@cherrystudio/universal/data/types/uiParts';
+export type {
+  CherryDataPartTypes,
+  CherryFileMeta,
+  CherryMetaForPartType,
+  CherryReasoningMeta,
+  CherryTextMeta,
+  CherryToolMeta,
+  CodePartData,
+  CompactPartData,
+  CompactionAnchorData,
+  CompactionAnchorPartData,
+  ErrorPartData,
+  Serializable,
+  SerializedError,
+  TranslationPartData,
+  VideoPartData,
+} from '@cherrystudio/universal/data/types/uiParts';

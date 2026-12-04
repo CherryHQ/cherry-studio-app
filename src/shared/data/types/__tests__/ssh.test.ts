@@ -1,4 +1,10 @@
-import { SshCommandInputSchema, SshFileRequestSchema, SshProfileFieldsSchema } from '../ssh';
+import {
+  SaveSshProfileSchema,
+  getSshCredentialSchema,
+  SshCommandInputSchema,
+  SshFileRequestSchema,
+  SshProfileFieldsSchema,
+} from '../ssh';
 
 const profile = {
   name: 'Project',
@@ -49,4 +55,20 @@ test('requires explicit replacement intent for remote text writes', () => {
     SshFileRequestSchema.safeParse({ ...input, overwrite: true, localPath: '/private/secret' })
       .success,
   ).toBe(false);
+});
+
+test('reuses the deferred credential schema and keeps omitted update permissions optional', () => {
+  const schema = SaveSshProfileSchema;
+  const credentialSchema = getSshCredentialSchema();
+  expect(getSshCredentialSchema()).toBe(credentialSchema);
+
+  const credential = { authMethod: 'password', password: 'secret' };
+  expect(schema.parse({ profile, credential })).toMatchObject({
+    profile: { isEnabled: true, remoteDirectory: '.' },
+    credential,
+  });
+  expect(schema.parse({ profile, credential }).profile.aiPermissions).toBeUndefined();
+  expect(schema.safeParse({ profile, credential: { ...credential, password: '' } }).success).toBe(
+    false,
+  );
 });

@@ -17,7 +17,6 @@ export function useSkillsApi(
     enabled: options.enabled,
     limit,
     query: filters,
-    staleTime: 0,
   });
   return {
     error: result.error,
@@ -47,7 +46,6 @@ export function useSkillInstructionsApi(skillId: string, enabled: boolean) {
   return useQuery('/skills/:skillId/instructions', {
     enabled,
     params: { skillId },
-    staleTime: 0,
   });
 }
 

@@ -19,12 +19,27 @@ diff --git a/dist/index.js b/dist/index.js
        headers: (0, import_provider_utils16.combineHeaders)(await (0, import_provider_utils16.resolve)(this.config.headers), headers),
        body,
        failedResponseHandler: googleFailedResponseHandler,
-@@ -3705,7 +3705,7 @@
+@@ -3676,6 +3676,14 @@
+         images.push((0, import_provider_utils16.convertToBase64)(part.data));
+       }
+     }
++    for (const candidate of result.response?.body?.candidates ?? []) {
++      for (const part of candidate?.content?.parts ?? []) {
++        const file = part?.fileData;
++        if (typeof file?.mimeType === "string" && file.mimeType.startsWith("image/") && typeof file.fileUri === "string" && /^https?:\/\//i.test(file.fileUri)) {
++          images.push(file.fileUri);
++        }
++      }
++    }
+     const languageModelGoogleMetadata = (_h = (_g = result.providerMetadata) == null ? void 0 : _g.google) != null ? _h : {};
+     return {
+       images,
+@@ -3705,7 +3713,7 @@
    }
  };
  function isGeminiModel(modelId) {
 -  return modelId.startsWith("gemini-");
-+  return modelId.replace(/^(google\/|models\/)/i, "").startsWith("gemini-");
++  return /^(?:google\/|models\/)?(?:gemini-|nano-banana(?:-|$))/i.test(modelId);
  }
  var googleImageResponseSchema = (0, import_provider_utils16.lazySchema)(
    () => (0, import_provider_utils16.zodSchema)(
@@ -49,12 +64,27 @@ diff --git a/dist/index.mjs b/dist/index.mjs
        headers: combineHeaders4(await resolve4(this.config.headers), headers),
        body,
        failedResponseHandler: googleFailedResponseHandler,
-@@ -3765,7 +3765,7 @@
+@@ -3735,6 +3735,14 @@
+         images.push(convertToBase643(part.data));
+       }
+     }
++    for (const candidate of result.response?.body?.candidates ?? []) {
++      for (const part of candidate?.content?.parts ?? []) {
++        const file = part?.fileData;
++        if (typeof file?.mimeType === "string" && file.mimeType.startsWith("image/") && typeof file.fileUri === "string" && /^https?:\/\//i.test(file.fileUri)) {
++          images.push(file.fileUri);
++        }
++      }
++    }
+     const languageModelGoogleMetadata = (_h = (_g = result.providerMetadata) == null ? void 0 : _g.google) != null ? _h : {};
+     return {
+       images,
+@@ -3765,7 +3773,7 @@
    }
  };
  function isGeminiModel(modelId) {
 -  return modelId.startsWith("gemini-");
-+  return modelId.replace(/^(google\/|models\/)/i, "").startsWith("gemini-");
++  return /^(?:google\/|models\/)?(?:gemini-|nano-banana(?:-|$))/i.test(modelId);
  }
  var googleImageResponseSchema = lazySchema11(
    () => zodSchema11(

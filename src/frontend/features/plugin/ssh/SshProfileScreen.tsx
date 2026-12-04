@@ -12,7 +12,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -79,7 +79,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [replaceCredential, setReplaceCredential] = useState(!profile);
-  const [pickAgent, setPickAgent] = useState(false);
+  const [agentPickerState, setAgentPickerState] = useState<'open' | 'closing'>();
+  const pendingAgentId = useRef<string | undefined>(undefined);
   const [hostProbe, setHostProbe] = useState<SshHostProbe | null>(null);
   const readPermissionLabel = t('ssh.permissions.read');
   const writePermissionLabel = t('ssh.permissions.writeAndExecute');
@@ -232,7 +233,10 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       id: 'use-with-ai',
                       label: t('ssh.useWithAi'),
                       disabled: !canConnect,
-                      onPress: () => setPickAgent(true),
+                      onPress: () => {
+                        pendingAgentId.current = undefined;
+                        setAgentPickerState('open');
+                      },
                     },
                     { id: 'remove', label: t('common.remove'), destructive: true, onPress: remove },
                   ],
@@ -463,11 +467,20 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             }}
           />
         ) : null}
-        {pickAgent && profile ? (
+        {agentPickerState && profile ? (
           <SshAgentPicker
             profile={profile}
-            onClose={() => setPickAgent(false)}
-            onSelect={(agentId) => void openWithAi(agentId)}
+            open={agentPickerState === 'open'}
+            onClose={() => setAgentPickerState('closing')}
+            onClosed={() => {
+              const selectedAgentId = pendingAgentId.current;
+              pendingAgentId.current = undefined;
+              setAgentPickerState((current) => (current === 'closing' ? undefined : current));
+              if (selectedAgentId) void openWithAi(selectedAgentId);
+            }}
+            onSelect={(agentId) => {
+              pendingAgentId.current = agentId;
+            }}
           />
         ) : null}
       </PluginPage>

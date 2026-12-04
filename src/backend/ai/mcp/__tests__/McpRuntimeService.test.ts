@@ -531,7 +531,7 @@ describe('listTools', () => {
     ).rejects.toMatchObject({ code: 'mcp_tool_unavailable', retryable: false });
     expect(incompleteDisabled).not.toHaveBeenCalled();
   });
-  it('retains connection failures even when tool preparation never admits a conversation turn', async () => {
+  it('backs off after one failed connection when tool preparation cannot admit a turn', async () => {
     const { traces, records } = createTraceRecorder();
     const failure = Object.assign(new Error('private endpoint and credential'), {
       statusCode: 401,
@@ -543,10 +543,13 @@ describe('listTools', () => {
     await expect(service.listExecutableToolDescriptors(server.id)).rejects.toMatchObject({
       code: 'mcp_tool_unavailable',
     });
+    await expect(service.getRuntimeSummaries([server])).resolves.toEqual({
+      [server.id]: { state: 'error', lastError: 'MCP connection failed.' },
+    });
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
     const failures = records.filter((record) => record.revision === 2);
-    expect(failures).toHaveLength(2);
-    for (const record of failures) {
-      expect(record).toMatchObject({
+    expect(failures).toMatchObject([
+      {
         name: 'mcp.connect',
         status: 'error',
         attributes: {
@@ -554,8 +557,8 @@ describe('listTools', () => {
           'http.status_code': 401,
           'error.category': 'http',
         },
-      });
-    }
+      },
+    ]);
     expect(JSON.stringify(records)).not.toMatch(/private|a\.example|credential/);
   });
 
@@ -578,26 +581,90 @@ describe('listTools', () => {
     expect(getById).toHaveBeenCalledWith('server-1');
   });
 
+  it('rethrows the cached discovery failure until tools are explicitly retried', async () => {
+    const failure = new Error('connection refused');
+    const fresh = makeClient(makeRawTools(['search']));
+    mockCreateMCPClient.mockRejectedValue(failure);
+    const server = makeServer();
+    const { service } = makeService([server]);
+
+    await expect(service.listTools(server.id)).rejects.toBe(failure);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+    mockCreateMCPClient.mockResolvedValue(fresh);
+
+    await expect(service.listTools(server.id)).rejects.toBe(failure);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+    await expect(service.listTools(server.id, { force: true })).resolves.toEqual([
+      { description: 'desc search', name: 'search' },
+    ]);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+    await expect(service.listTools(server.id)).resolves.toHaveLength(1);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts a failed handshake shared by runtime summaries and tools only once', async () => {
+    let now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const handshake = deferred<void>();
+    const failure = new Error('connection refused');
+    mockCreateMCPClient
+      .mockImplementationOnce(async () => {
+        await handshake.promise;
+        throw failure;
+      })
+      .mockRejectedValue(failure);
+    const server = makeServer();
+    const { service } = makeService([server]);
+
+    const summaries = service.getRuntimeSummaries([server]);
+    const tools = expect(service.listTools(server.id)).rejects.toBe(failure);
+    await flush();
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+    handshake.resolve(undefined);
+    await tools;
+    await expect(summaries).resolves.toMatchObject({ [server.id]: { state: 'error' } });
+
+    now += 29_999;
+    await expect(service.listTools(server.id)).rejects.toBe(failure);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+    now += 1;
+    await expect(service.listTools(server.id)).rejects.toBe(failure);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+
+    mockCreateMCPClient.mockResolvedValue(makeClient(makeRawTools(['search'])));
+    now += 59_999;
+    await expect(service.listTools(server.id)).rejects.toBe(failure);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+    now += 1;
+    await expect(service.listTools(server.id)).resolves.toEqual([
+      { description: 'desc search', name: 'search' },
+    ]);
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(3);
+  });
+
   it('reconnects once when a pooled client has gone stale', async () => {
     const { traces, records } = createTraceRecorder();
     const stale = makeClient(makeRawTools(['search']));
-    stale.listTools.mockRejectedValue(
-      Object.assign(new Error('session expired'), { statusCode: 503 }),
-    );
-    const fresh = makeClient(makeRawTools(['search']));
+    const fresh = makeClient(makeRawTools(['open']));
     mockCreateMCPClient.mockResolvedValueOnce(stale).mockResolvedValue(fresh);
     const server = makeServer();
     const { service } = makeService([server], traces);
 
+    await expect(service.listTools(server.id)).resolves.toHaveLength(1);
+    stale.listTools.mockRejectedValueOnce(
+      Object.assign(new Error('session expired'), { statusCode: 503 }),
+    );
+
     await expect(service.listTools(server.id)).resolves.toEqual([
-      { description: 'desc search', name: 'search' },
+      { description: 'desc open', name: 'open' },
     ]);
-    expect(stale.close).toHaveBeenCalled();
+    expect(stale.close).toHaveBeenCalledTimes(1);
     expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
     expect(
       records.filter((record) => record.revision === 2).map(({ name, status }) => [name, status]),
     ).toEqual([
       ['mcp.connect', 'ok'],
+      ['mcp.list_tools', 'ok'],
       ['mcp.list_tools', 'error'],
       ['mcp.connect', 'ok'],
       ['mcp.list_tools', 'ok'],
@@ -827,10 +894,9 @@ describe('Runtime tool adapter', () => {
 });
 
 describe('runtime lifecycle', () => {
-  it('preserves the safe combined fallback message in runtime summaries', async () => {
-    mockCreateMCPClient.mockRejectedValue(
-      new McpLegacyFallbackError(new Error('probe'), new Error('legacy')),
-    );
+  it('backs off without reconnecting after protocol fallback fails and keeps the safe summary', async () => {
+    const failure = new McpLegacyFallbackError(new Error('probe'), new Error('legacy'));
+    mockCreateMCPClient.mockRejectedValue(failure);
     const server = makeServer();
     const { service } = makeService([server]);
     try {
@@ -840,7 +906,8 @@ describe('runtime lifecycle', () => {
           lastError: 'MCP protocol negotiation and the legacy connection attempt both failed.',
         },
       });
-      expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+      await expect(service.listTools(server.id)).rejects.toBe(failure);
+      expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
     } finally {
       await service._doStop();
     }
@@ -875,13 +942,12 @@ describe('runtime lifecycle', () => {
     const { service } = makeService([server]);
     try {
       await expect(service.listTools(server.id)).rejects.toBe(failure);
-      expect(mockProtocolControls).toHaveLength(2);
+      expect(mockProtocolControls).toHaveLength(1);
       expect(mockProtocolControls[0]!.shouldUseLegacyProtocol).toBe(false);
-      expect(mockProtocolControls[1]!.shouldUseLegacyProtocol).toBe(false);
       mockCreateMCPClient.mockResolvedValue(makeClient([]));
-      await expect(service.listTools(server.id)).resolves.toEqual([]);
-      expect(mockProtocolControls).toHaveLength(3);
-      expect(mockProtocolControls[2]!.shouldUseLegacyProtocol).toBe(false);
+      await expect(service.listTools(server.id, { force: true })).resolves.toEqual([]);
+      expect(mockProtocolControls).toHaveLength(2);
+      expect(mockProtocolControls[1]!.shouldUseLegacyProtocol).toBe(false);
     } finally {
       await service._doStop();
     }
@@ -926,7 +992,7 @@ describe('runtime lifecycle', () => {
     try {
       await expect(service.listTools(server.id)).rejects.toBe(failure);
       expect(mockProtocolControls[1]!.shouldUseLegacyProtocol).toBe(true);
-      await expect(service.listTools(server.id)).resolves.toEqual([]);
+      await expect(service.listTools(server.id, { force: true })).resolves.toEqual([]);
       expect(mockProtocolControls).toHaveLength(3);
       expect(mockProtocolControls[2]!.shouldUseLegacyProtocol).toBe(false);
     } finally {
@@ -1424,6 +1490,141 @@ describe('catalog reuse', () => {
     expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
   });
 
+  it('skips summary discovery while a tool call is running after backoff expires', async () => {
+    let now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const warning = 'Tool discovery was incomplete.';
+    const client = { ...makeClient(makeRawTools(['search'])), discoveryWarnings: [warning] };
+    const result = deferred<unknown>();
+    client.callTool.mockImplementation(({ options }: { options: { abortSignal: AbortSignal } }) =>
+      abortable(result.promise, options.abortSignal, 'Request was aborted'),
+    );
+    mockCreateMCPClient.mockResolvedValue(client);
+    const server = makeServer();
+    const { service } = makeService([server]);
+    const [descriptor] = await service.listExecutableToolDescriptors(server.id);
+    const execution = executeFrozenTool(service, descriptor!).catch((error: unknown) => error);
+    await flush();
+    expect(client.callTool).toHaveBeenCalledTimes(1);
+
+    now += 30_000;
+    client.listTools.mockRejectedValueOnce(new Error('The listing failed'));
+    const summaries = await service.getRuntimeSummaries([server]);
+
+    result.resolve({ content: [] });
+    await expect(execution).resolves.toMatchObject({ value: { content: [] } });
+    expect(summaries[server.id]).toMatchObject({ lastError: warning, toolCount: 1 });
+    expect(client.listTools).toHaveBeenCalledTimes(1);
+    expect(client.close).not.toHaveBeenCalled();
+    expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['summary probe', 'manual tool listing'] as const)(
+    'keeps a tool call alive when a concurrent %s times out',
+    async (discovery) => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+      try {
+        const client = makeClient(makeRawTools(['search']));
+        const result = deferred<unknown>();
+        client.callTool.mockImplementation(
+          ({ options }: { options: { abortSignal: AbortSignal } }) =>
+            abortable(result.promise, options.abortSignal, 'Request was aborted'),
+        );
+        mockCreateMCPClient.mockResolvedValue(client);
+        const server = makeServer();
+        const { service } = makeService([server]);
+        const [descriptor] = await service.listExecutableToolDescriptors(server.id);
+        client.listTools.mockImplementationOnce((args?: { options?: { signal?: AbortSignal } }) =>
+          abortable(new Promise(() => undefined), args?.options?.signal, 'Request was aborted'),
+        );
+
+        const attempt =
+          discovery === 'summary probe'
+            ? service.getRuntimeSummaries([server], { force: true })
+            : service.listTools(server.id, { force: true }).catch((error: unknown) => error);
+        await flush();
+        expect(client.listTools).toHaveBeenCalledTimes(2);
+        const execution = executeFrozenTool(service, descriptor!).catch((error: unknown) => error);
+        await flush();
+        expect(client.callTool).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(15_000);
+        const discoveryResult = await attempt;
+        result.resolve({ content: [] });
+        await expect(execution).resolves.toMatchObject({ value: { content: [] } });
+        if (discovery === 'summary probe') {
+          expect(discoveryResult).toMatchObject({
+            [server.id]: { state: 'connected', toolCount: 1 },
+          });
+        } else {
+          expect(discoveryResult).toMatchObject({
+            message: expect.stringContaining('timed out after 15000ms'),
+          });
+        }
+        expect(client.close).not.toHaveBeenCalled();
+        expect(service.getCachedConnectionStates([server])).toEqual({ [server.id]: 'connected' });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('waits for an in-flight catalog refresh before returning settings summaries', async () => {
+    const client = { ...makeClient(makeRawTools(['search'])), catalogExpiresAt: 0 };
+    mockCreateMCPClient.mockResolvedValue(client);
+    const server = makeServer();
+    const { service } = makeService([server]);
+    await service.listExecutableToolDescriptors(server.id);
+
+    const refresh = deferred<ListToolsResult>();
+    client.listTools.mockReturnValueOnce(refresh.promise);
+    await service.listExecutableToolDescriptors(server.id);
+    await flush();
+    const onSummaries = jest.fn();
+    const summaries = service.getRuntimeSummaries([server]).then(onSummaries);
+    await flush();
+    const hasReturned = onSummaries.mock.calls.length > 0;
+
+    refresh.resolve({ tools: makeRawTools(['search', 'open']) });
+    await summaries;
+    expect(hasReturned).toBe(false);
+    expect(onSummaries).toHaveBeenCalledWith({
+      [server.id]: expect.objectContaining({ state: 'connected', toolCount: 2 }),
+    });
+    expect(client.listTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('backs off when the initial summary listing times out and keeps its client for manual retry', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      const client = makeClient(makeRawTools(['search']));
+      client.listTools.mockImplementationOnce((args?: { options?: { signal?: AbortSignal } }) =>
+        abortable(new Promise(() => undefined), args?.options?.signal, 'Request was aborted'),
+      );
+      mockCreateMCPClient.mockResolvedValue(client);
+      const server = makeServer();
+      const { service } = makeService([server]);
+
+      const summaries = service.getRuntimeSummaries([server]);
+      await flush();
+      expect(client.listTools).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(15_000);
+      const timedOut = { [server.id]: { state: 'error', lastError: 'MCP request timed out.' } };
+      await expect(summaries).resolves.toMatchObject(timedOut);
+      await expect(service.getRuntimeSummaries([server])).resolves.toMatchObject(timedOut);
+      expect(client.listTools).toHaveBeenCalledTimes(1);
+      expect(client.close).not.toHaveBeenCalled();
+
+      await expect(service.listTools(server.id, { force: true })).resolves.toEqual([
+        { description: 'desc search', name: 'search' },
+      ]);
+      expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+      expect(service.getCachedConnectionStates([server])).toEqual({ [server.id]: 'connected' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('serves a catalog past its freshness window and refreshes it only when a turn asks', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     try {
@@ -1638,7 +1839,7 @@ describe('catalog reuse', () => {
     expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
   });
 
-  it('does not reconnect after a discovery timeout and backs the server off on the send path', async () => {
+  it('shares discovery timeout backoff across sends and settings summaries', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     try {
       const stalled = makeClient(makeRawTools(['search']));
@@ -1664,16 +1865,23 @@ describe('catalog reuse', () => {
       expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
       expect(onUnavailable).toHaveBeenCalledTimes(2);
 
-      // The settings list is not subject to the backoff; its failure extends it.
-      const summaries = service.getRuntimeSummaries([server]);
+      const timedOutSummary = {
+        [server.id]: { state: 'error', lastError: 'MCP request timed out.' },
+      };
+      await expect(service.getRuntimeSummaries([server])).resolves.toMatchObject(timedOutSummary);
+      expect(mockCreateMCPClient).toHaveBeenCalledTimes(1);
+
+      mockCreateMCPClient.mockImplementationOnce(() => new Promise<FakeClient>(() => undefined));
+      const forced = service.getRuntimeSummaries([server], { force: true });
       await flush();
       expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
       jest.advanceTimersByTime(15_000);
-      await expect(summaries).resolves.toMatchObject({
-        [server.id]: { state: 'error', lastError: 'MCP request timed out.' },
-      });
+      await expect(forced).resolves.toMatchObject(timedOutSummary);
 
-      jest.advanceTimersByTime(60_000);
+      jest.advanceTimersByTime(59_999);
+      await expect(service.getRuntimeSummaries([server])).resolves.toMatchObject(timedOutSummary);
+      expect(mockCreateMCPClient).toHaveBeenCalledTimes(2);
+      jest.advanceTimersByTime(1);
       const third = service.listExecutableToolDescriptors(server.id, onUnavailable);
       await flush();
       expect(mockCreateMCPClient).toHaveBeenCalledTimes(3);

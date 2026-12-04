@@ -122,27 +122,19 @@ class AppUpdateModule : Module() {
     return JSONObject(headers).optString("expo-channel-name")
   }
 
-  @Suppress("DEPRECATION")
   private fun validateApk(file: File) {
     check(file.isFile && file.canonicalFile == File(context.cacheDir.canonicalFile, "app-updates/update.apk")) {
       "The downloaded APK is unavailable"
     }
-    val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-    val installed = context.packageManager.getPackageInfo(context.packageName, flags)
-    val archive = requireNotNull(context.packageManager.getPackageArchiveInfo(file.path, flags)) { "Invalid APK" }
+    val verifier = ApkSignatureVerifier(context.packageManager)
+    val installed = verifier.getInstalledPackage(context.packageName)
+    val archive = requireNotNull(verifier.getArchivePackage(file.path)) { "Invalid APK" }
     check(archive.packageName == context.packageName) { "APK package does not match" }
     check(versionCode(archive) > versionCode(installed)) { "APK is not a newer build" }
-    val installedSigners = signatures(installed)
-    val archiveSigners = signatures(archive)
-    check(installedSigners.isNotEmpty() && installedSigners == archiveSigners) { "APK signing certificate does not match" }
+    verifier.requireMatchingSigners(installed, archive)
   }
 
   @Suppress("DEPRECATION")
   private fun versionCode(info: PackageInfo): Long =
-    if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-
-  @Suppress("DEPRECATION")
-  private fun signatures(info: PackageInfo): Set<String> =
-    (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
-      ?.map { it.toCharsString() }?.toSet() ?: emptySet()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 }

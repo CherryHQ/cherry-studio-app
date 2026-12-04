@@ -1,9 +1,46 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { View } from 'react-native';
+import { useMemo } from 'react';
+import { type StyleProp, View, type ViewStyle } from 'react-native';
+import { useUniwind } from 'uniwind';
 
 import type { SurfaceFrameProps } from './surface-frame.types';
 
 const supportsGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
+
+function getShapeStyle(cornerRadius: number) {
+  let cached = shapeCache.get(cornerRadius);
+  if (!cached) {
+    cached = { borderRadius: cornerRadius, overflow: 'hidden' } as const;
+    shapeCache.set(cornerRadius, cached);
+  }
+  return cached;
+}
+
+function GlassSurfaceFrame({
+  children,
+  frameStyle,
+  interactive,
+  testID,
+  tintColor,
+}: Pick<SurfaceFrameProps, 'children' | 'interactive' | 'testID' | 'tintColor'> & {
+  frameStyle: StyleProp<ViewStyle>;
+}) {
+  const { theme } = useUniwind();
+
+  return (
+    <GlassView
+      colorScheme={theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto'}
+      glassEffectStyle="regular"
+      isInteractive={interactive}
+      style={frameStyle}
+      testID={testID}
+      tintColor={tintColor}
+    >
+      {children}
+    </GlassView>
+  );
+}
 
 export function SurfaceFrame({
   children,
@@ -14,24 +51,24 @@ export function SurfaceFrame({
   testID,
   tintColor,
 }: SurfaceFrameProps) {
-  const shape = { borderRadius: cornerRadius, overflow: 'hidden' } as const;
+  const shape = getShapeStyle(cornerRadius);
+  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
 
   if (supportsGlass) {
     return (
-      <GlassView
-        glassEffectStyle="regular"
-        isInteractive={interactive}
-        style={[shape, style]}
+      <GlassSurfaceFrame
+        frameStyle={frameStyle}
+        interactive={interactive}
         testID={testID}
         tintColor={tintColor}
       >
         {children}
-      </GlassView>
+      </GlassSurfaceFrame>
     );
   }
 
   return (
-    <View className={className} style={[shape, style]} testID={testID}>
+    <View className={className} style={frameStyle} testID={testID}>
       {children}
     </View>
   );

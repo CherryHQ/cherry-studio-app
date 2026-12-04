@@ -14,7 +14,8 @@ import {
 const repoRoot = path.resolve(__dirname, '../../../../..');
 const shellRouteDir = path.join(repoRoot, 'src/app/(drawer)');
 const mainRouteDir = path.join(shellRouteDir, '(content)/(main)');
-const getRouteDir = (id: string) => (id === 'settings' ? shellRouteDir : mainRouteDir);
+const mainTabsRouteDir = path.join(mainRouteDir, '(tabs)');
+const getRouteDir = (id: string) => (id === 'settings' ? shellRouteDir : mainTabsRouteDir);
 
 describe('NAV_ROUTE_MANIFEST contract', () => {
   it('covers chat, more, settings, and every pinnable module with unique stack routes and hrefs', () => {
@@ -28,7 +29,7 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     expect(new Set(hrefs).size).toBe(NAV_DESTINATION_IDS.length);
   });
 
-  it('points every manifest stackRoute to an existing entry in its owning Expo Router stack', () => {
+  it('points every manifest stackRoute to an existing entry in its owning Expo Router navigator', () => {
     for (const id of NAV_DESTINATION_IDS) {
       const stackRoute = getNavStackRoute(id);
       const asDirectory = path.join(getRouteDir(id), stackRoute);
@@ -37,10 +38,16 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     }
   });
 
-  it('mounts every manifest destination in its owning layout', () => {
-    for (const id of NAV_DESTINATION_IDS) {
-      const layoutSource = fs.readFileSync(path.join(getRouteDir(id), '_layout.tsx'), 'utf8');
-      expect(layoutSource).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
+  it('declares every manifest destination in both platform navigators or the Settings layout', () => {
+    const shell = fs.readFileSync(path.join(shellRouteDir, '_layout.tsx'), 'utf8');
+    const tabs = fs.readFileSync(path.join(mainTabsRouteDir, '_layout.tsx'), 'utf8');
+    expect(shell).toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
+    expect(tabs).toContain('<MainTabsNavigator />');
+    for (const variant of ['MainTabsNavigator.tsx', 'MainTabsNavigator.ios.tsx']) {
+      const source = fs.readFileSync(path.join(__dirname, '../MainTabsNavigator', variant), 'utf8');
+      for (const id of NAV_DESTINATION_IDS.filter((destination) => destination !== 'settings')) {
+        expect(source).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
+      }
     }
   });
 
@@ -50,6 +57,7 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     const main = fs.readFileSync(path.join(mainRouteDir, '_layout.tsx'), 'utf8');
     expect(shell).toContain("initialRouteName: '(content)'");
     expect(content).toContain('<Drawer.Screen name="(main)"');
+    expect(main).toContain('<Stack.Screen name="(tabs)"');
     expect(main).not.toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
   });
 

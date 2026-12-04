@@ -1,8 +1,11 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import type { ComponentPropsWithRef, ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { createAnimatedComponent, useAnimatedStyle } from 'react-native-reanimated';
 
+import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
+import { useTactilePressScale } from '../button/use-tactile-press';
 
 type ChipChildren = {
   children: ReactNode;
@@ -39,6 +42,7 @@ export type ChipRemovableProps = Omit<ComponentPropsWithRef<typeof View>, 'child
 const chipBaseClassName =
   'min-w-0 flex-row self-start items-center overflow-hidden rounded-full border border-border bg-secondary px-3 py-1.5';
 const chipSelectedClassName = 'border-border-selected bg-secondary-active';
+const AnimatedChipPressable = createAnimatedComponent(Pressable);
 
 function ChipLabel({ className, ref, ...props }: ChipLabelProps) {
   return (
@@ -76,28 +80,68 @@ function ChipSelectable({
   children,
   className,
   disabled = false,
+  onPressIn,
+  onPressOut,
   onSelectedChange,
   ref,
   selected,
+  style,
   ...props
 }: ChipSelectableProps) {
+  const [isFunctionPressed, setIsFunctionPressed] = useState(false);
+  if (disabled && isFunctionPressed) {
+    setIsFunctionPressed(false);
+  }
+  const { handlePressIn, handlePressOut, scale } = useTactilePressScale({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
+  const hasFunctionStyle = typeof style === 'function';
+  // Keep as a non-fresh object so it satisfies PressableStateCallbackType both with and without Expo's web augmentation (`expo-env.d.ts`).
+  const pressableState = {
+    hovered: false,
+    pressed: (!disabled && isFunctionPressed) || Boolean(props.testOnly_pressed),
+  };
+  const resolvedStyle = hasFunctionStyle ? style(pressableState) : style;
+  const transform = StyleSheet.flatten(resolvedStyle)?.transform;
+  const callerTransform = Array.isArray(transform) ? transform : undefined;
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [...(callerTransform ?? []), { scale: scale.get() }],
+  }));
+
   return (
-    <Pressable
+    <AnimatedChipPressable
       {...props}
       accessibilityRole={accessibilityRole}
       accessibilityState={{ ...accessibilityState, checked: selected, disabled }}
       className={cn(
         chipBaseClassName,
-        'active:bg-secondary-active disabled:opacity-disabled',
         selected && chipSelectedClassName,
+        !disabled && 'active:bg-secondary-active',
+        disabled && 'opacity-disabled',
         className,
       )}
       disabled={disabled}
       onPress={() => onSelectedChange(!selected)}
+      onPressIn={(event) => {
+        if (hasFunctionStyle && !disabled) {
+          setIsFunctionPressed(true);
+        }
+        handlePressIn();
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        if (hasFunctionStyle) {
+          setIsFunctionPressed(false);
+        }
+        handlePressOut();
+        onPressOut?.(event);
+      }}
       ref={ref}
+      style={[resolvedStyle, animatedStyle]}
     >
       <ChipContent>{children}</ChipContent>
-    </Pressable>
+    </AnimatedChipPressable>
   );
 }
 

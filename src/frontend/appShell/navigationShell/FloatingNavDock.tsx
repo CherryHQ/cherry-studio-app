@@ -1,8 +1,8 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Platform, View, type ViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
@@ -15,7 +15,7 @@ import {
   NavTabStrip,
   useMeasureNavBounds,
 } from './NavTabStrip';
-import { resolveFloatingDockBottomPadding } from './shellMode';
+import { resolveFloatingDockBottomPadding, usesNativeCompactTabBar } from './shellMode';
 import { useNavigationShell, useNavigationShellInteraction } from './state';
 
 const DOCK_FADE_START = { x: 0.5, y: 0 } as const;
@@ -28,6 +28,16 @@ const DOCK_FADE_STYLE = {
   right: 0,
   top: -18,
 } as const;
+const DOCK_FADE_VISIBLE_STYLE = {
+  ...DOCK_FADE_STYLE,
+  opacity: 1,
+} as const;
+const DOCK_FADE_HIDDEN_STYLE = {
+  ...DOCK_FADE_STYLE,
+  opacity: 0,
+} as const;
+const DOCK_CHAT_VISIBLE_STYLE = { opacity: 1 } as const;
+const DOCK_CHAT_HIDDEN_STYLE = { opacity: 0 } as const;
 const DOCK_TRAY_STYLE = {
   bottom: -6,
   left: 12,
@@ -40,8 +50,7 @@ function toColor(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
-/** Borderless ChatGPT-style bottom floating navigation dock for compact windows. */
-export function FloatingNavDock() {
+function FloatingNavDockContent() {
   const insets = useSafeAreaInsets();
   const {
     activeDestination,
@@ -79,10 +88,24 @@ export function FloatingNavDock() {
   );
   const isChatSurface = activeDestination === 'chat';
 
-  const animatedContainerStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(isDockVisible ? 1 : 0, navChromeTimingConfig),
-    transform: [{ translateY: withTiming(isDockVisible ? 0 : 20, navChromeTimingConfig) }],
-  }));
+  const dockVisibility = useSharedValue(isDockVisible ? 1 : 0);
+  const didMountVisibilityRef = useRef(false);
+
+  useEffect(() => {
+    if (!didMountVisibilityRef.current) {
+      didMountVisibilityRef.current = true;
+      return;
+    }
+    dockVisibility.set(withTiming(isDockVisible ? 1 : 0, navChromeTimingConfig));
+  }, [dockVisibility, isDockVisible]);
+
+  const animatedContainerStyle = useAnimatedStyle(() => {
+    const progress = dockVisibility.get();
+    return {
+      opacity: progress,
+      transform: [{ translateY: (1 - progress) * 20 }],
+    };
+  });
 
   const measureDockBounds = useMeasureNavBounds(
     rowRef,
@@ -105,16 +128,14 @@ export function FloatingNavDock() {
   }
 
   const bottomPadding = resolveFloatingDockBottomPadding(insets.bottom, Platform?.OS ?? 'ios');
-
-  const trayClassName = !dragState
-    ? null
-    : dragState.overDock && preview.canDrop
-      ? 'h-14 w-full rounded-full bg-secondary/25'
-      : dragState.overDock && preview.isFull
-        ? 'h-14 w-full rounded-full bg-secondary/50'
-        : dragState.source === 'more'
-          ? 'h-14 w-full rounded-full bg-secondary/10'
-          : 'h-14 w-full rounded-full';
+  const trayFillClassName =
+    dragState?.overDock && preview.canDrop
+      ? 'bg-secondary/25'
+      : dragState?.overDock && preview.isFull
+        ? 'bg-secondary/50'
+        : dragState?.source === 'more'
+          ? 'bg-secondary/10'
+          : '';
 
   return (
     <Animated.View
@@ -126,18 +147,19 @@ export function FloatingNavDock() {
       style={[animatedContainerStyle, { paddingBottom: bottomPadding }]}
       testID="floating-nav-dock"
     >
-      {isChatSurface ? (
-        <View className="absolute inset-0 bg-chat-background" pointerEvents="none" />
-      ) : (
-        <LinearGradient
-          colors={defaultFadeColors}
-          end={DOCK_FADE_END}
-          locations={DOCK_FADE_LOCATIONS}
-          pointerEvents="none"
-          start={DOCK_FADE_START}
-          style={DOCK_FADE_STYLE}
-        />
-      )}
+      <LinearGradient
+        colors={defaultFadeColors}
+        end={DOCK_FADE_END}
+        locations={DOCK_FADE_LOCATIONS}
+        pointerEvents="none"
+        start={DOCK_FADE_START}
+        style={isChatSurface ? DOCK_FADE_HIDDEN_STYLE : DOCK_FADE_VISIBLE_STYLE}
+      />
+      <View
+        className="absolute inset-0 bg-chat-background"
+        pointerEvents="none"
+        style={isChatSurface ? DOCK_CHAT_VISIBLE_STYLE : DOCK_CHAT_HIDDEN_STYLE}
+      />
       <NavDragStatusPill
         containerClassName="items-center"
         dragState={dragState}
@@ -146,10 +168,13 @@ export function FloatingNavDock() {
         style={{ bottom: 60 + bottomPadding, left: 16, position: 'absolute', right: 16 }}
       />
       <View className="relative" pointerEvents="box-none">
-        {trayClassName ? (
+        {dragState ? (
           <View pointerEvents="none" style={DOCK_TRAY_STYLE}>
             <Surface shape="pill">
-              <View className={trayClassName} testID="floating-dock-drop-tray" />
+              <View
+                className={`h-14 w-full rounded-full ${trayFillClassName}`}
+                testID="floating-dock-drop-tray"
+              />
             </Surface>
           </View>
         ) : null}
@@ -176,4 +201,12 @@ export function FloatingNavDock() {
       </View>
     </Animated.View>
   );
+}
+
+/** Bottom floating navigation dock for compact non-iOS windows (iOS uses native `UITabBar`). */
+export function FloatingNavDock() {
+  if (usesNativeCompactTabBar(Platform?.OS ?? 'ios')) {
+    return null;
+  }
+  return <FloatingNavDockContent />;
 }

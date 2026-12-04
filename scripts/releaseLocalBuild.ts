@@ -7,8 +7,10 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statfsSync,
@@ -17,12 +19,18 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 
 import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
+import {
+  formatDuration,
+  formatGradleProfileMarkdown,
+  preserveAndParseGradleProfile,
+  type GradleProfileSummary,
+} from './release/gradleProfile';
 import {
   SHA_RE,
   TAG_RE,
@@ -34,7 +42,13 @@ import {
   sanitizeReleaseResult,
   sanitizeSecrets,
 } from './release/shared';
-import { verifyIosSymbolPackage } from './verifyIosSymbolPackage';
+import {
+  awaitStoreSubmission,
+  dispatchStoreSubmission,
+  readSubmitReceipt,
+  recordSubmitReceipt,
+} from './release/storeSubmission';
+import { readMachOSlices, verifyIosSymbolPackage } from './verifyIosSymbolPackage';
 
 export {
   assertNoSecretLeak,
@@ -43,6 +57,14 @@ export {
   redactSecretsInStream,
   sanitizeSecrets,
 } from './release/shared';
+export {
+  awaitStoreSubmission,
+  dispatchStoreSubmission,
+  readSubmitReceipt,
+  recordSubmitReceipt,
+  type SubmitReceipt,
+  type SubmitReceiptStatus,
+} from './release/storeSubmission';
 
 export type ReleaseTargetId =
   | 'android-public'
@@ -118,7 +140,7 @@ export const REQUIRED_RELEASE_ENV_VARS = [
 ] as const;
 
 export const DEFAULT_ANDROID_GRADLE_OPTS =
-  '-Dorg.gradle.parallel=true -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=12';
+  '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2';
 export const DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH = '40';
 
 const INSTALL_PERMISSION = 'android.permission.REQUEST_INSTALL_PACKAGES';
@@ -313,18 +335,75 @@ export function resolveRepoReleasesDir(
   return join(releaseRoot, repoNamespace);
 }
 
+function canonicalizePathForComparison(targetPath: string): string {
+  let current = resolve(targetPath);
+  const missingSegments: string[] = [];
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) break;
+    missingSegments.unshift(basename(current));
+    current = parent;
+  }
+  let canonicalBase = current;
+  if (existsSync(current)) {
+    try {
+      canonicalBase = realpathSync.native(current);
+    } catch {
+      canonicalBase = current;
+    }
+  }
+  const full = missingSegments.length > 0 ? join(canonicalBase, ...missingSegments) : canonicalBase;
+  return process.platform === 'darwin' || process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
+function isSameOrSubpath(candidatePath: string, basePath: string): boolean {
+  const rel = relative(
+    canonicalizePathForComparison(basePath),
+    canonicalizePathForComparison(candidatePath),
+  );
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function assertIsolatedDryRunRoot(
+  releaseRoot: string,
+  baseEnv: Record<string, string | undefined>,
+): void {
+  const protectedRoots = Array.from(
+    new Set(
+      [
+        baseEnv.RUNNER_RELEASE_ROOT?.trim(),
+        baseEnv.CHERRY_RELEASE_ROOT?.trim(),
+        join(homedir(), 'releases'),
+      ]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => resolve(value)),
+    ),
+  );
+  for (const protectedRoot of protectedRoots) {
+    if (isSameOrSubpath(releaseRoot, protectedRoot)) {
+      throw new Error(
+        `Dry-run release root (${releaseRoot}) must be isolated outside production release roots (${protectedRoots.join(', ')}).`,
+      );
+    }
+  }
+}
+
 /**
  * Validates that all required release secrets and build configuration variables are present
  * in the process environment without echoing secret values.
  */
 export function assertReleaseEnv(
   env: Record<string, string | undefined> = process.env,
-): Record<(typeof REQUIRED_RELEASE_ENV_VARS)[number], string> {
+  { skipSentryUpload = false }: { skipSentryUpload?: boolean } = {},
+): Partial<Record<(typeof REQUIRED_RELEASE_ENV_VARS)[number], string>> {
   const missing: string[] = [];
-  const resolved = {} as Record<(typeof REQUIRED_RELEASE_ENV_VARS)[number], string>;
+  const resolved: Partial<Record<(typeof REQUIRED_RELEASE_ENV_VARS)[number], string>> = {};
   for (const key of REQUIRED_RELEASE_ENV_VARS) {
     const value = env[key]?.trim();
     if (!value) {
+      if (skipSentryUpload && key === 'SENTRY_AUTH_TOKEN') {
+        continue;
+      }
       missing.push(key);
     } else {
       resolved[key] = value;
@@ -574,6 +653,7 @@ async function inspectIpa({
   run,
   secrets,
   verifySymbols,
+  skipSentryUpload = false,
 }: {
   artifactPath: string;
   workdir: string;
@@ -584,6 +664,7 @@ async function inspectIpa({
   run: RunLocalCommand;
   secrets: string[];
   verifySymbols: typeof verifyIosSymbolPackage;
+  skipSentryUpload?: boolean;
 }): Promise<InspectedArtifact> {
   await runChecked(run, 'unzip', ['-tq', artifactPath], { env, secrets });
   const zipList = await runChecked(run, 'unzip', ['-Z1', artifactPath], { env, secrets });
@@ -638,6 +719,91 @@ async function inspectIpa({
     throw new Error(`Invalid CFBundleVersion in IPA Info.plist: ${buildNumber ?? 'missing'}.`);
   }
 
+  if (skipSentryUpload) {
+    const archiveDir = join(workdir, 'build', 'ios', 'build', 'CherryStudio.xcarchive');
+    const appsDir = join(archiveDir, 'Products', 'Applications');
+    if (!existsSync(appsDir) || !statSync(appsDir).isDirectory()) {
+      throw new Error(`Missing Xcode archive Applications directory at ${appsDir}`);
+    }
+    const appBundles = readdirSync(appsDir, { withFileTypes: true }).filter(
+      (entry) => entry.isDirectory() && entry.name.endsWith('.app'),
+    );
+    let mainAppSlices: Array<{ uuid: string; arch: string }> | null = null;
+    for (const appBundle of appBundles) {
+      const appPath = join(appsDir, appBundle.name);
+      const appPlistPath = join(appPath, 'Info.plist');
+      if (!existsSync(appPlistPath)) continue;
+      const appPlistJson = await runChecked(
+        run,
+        'plutil',
+        ['-convert', 'json', '-o', '-', appPlistPath],
+        { env, secrets },
+      );
+      const appPlist = JSON.parse(appPlistJson.stdout) as {
+        CFBundleIdentifier?: string;
+        CFBundleExecutable?: string;
+      };
+      if (appPlist.CFBundleIdentifier !== expectedBundleId) continue;
+      const executableName = appPlist.CFBundleExecutable?.trim();
+      if (
+        !executableName ||
+        basename(executableName) !== executableName ||
+        executableName === '.' ||
+        executableName === '..'
+      ) {
+        throw new Error(`Invalid CFBundleExecutable in archived app Info.plist: ${appPlistPath}`);
+      }
+      const executablePath = join(appPath, executableName);
+      if (!existsSync(executablePath) || !statSync(executablePath).isFile()) {
+        throw new Error(`Missing archived main app executable at ${executablePath}`);
+      }
+      mainAppSlices = readMachOSlices(readFileSync(executablePath));
+      break;
+    }
+    if (!mainAppSlices || mainAppSlices.length === 0) {
+      throw new Error(
+        `Could not locate archived app bundle (${expectedBundleId}) with Mach-O UUID slices in ${appsDir}`,
+      );
+    }
+
+    const archiveDsymsDir = join(archiveDir, 'dSYMs');
+    if (!existsSync(archiveDsymsDir) || !statSync(archiveDsymsDir).isDirectory()) {
+      throw new Error(`Missing Xcode archive dSYMs directory at ${archiveDsymsDir}`);
+    }
+    const dsymBundles = readdirSync(archiveDsymsDir, { withFileTypes: true }).filter(
+      (entry) => entry.isDirectory() && entry.name.endsWith('.dSYM'),
+    );
+    const dsymSliceKeys = new Set<string>();
+    for (const bundle of dsymBundles) {
+      const dwarfDir = join(archiveDsymsDir, bundle.name, 'Contents', 'Resources', 'DWARF');
+      if (!existsSync(dwarfDir) || !statSync(dwarfDir).isDirectory()) continue;
+      for (const dwarfEntry of readdirSync(dwarfDir, { withFileTypes: true })) {
+        if (!dwarfEntry.isFile()) continue;
+        const dwarfPath = join(dwarfDir, dwarfEntry.name);
+        if (statSync(dwarfPath).size === 0) continue;
+        try {
+          for (const slice of readMachOSlices(readFileSync(dwarfPath))) {
+            dsymSliceKeys.add(`${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`);
+          }
+        } catch {
+          // Ignore non-Mach-O or uninspectable vendor entries; required main-app slices are enforced below.
+        }
+      }
+    }
+    const missingSlices = mainAppSlices
+      .map((slice) => `${slice.uuid.toLowerCase()}/${slice.arch.toLowerCase()}`)
+      .filter((key) => !dsymSliceKeys.has(key));
+    if (missingSlices.length > 0) {
+      throw new Error(
+        `Missing matching .dSYM DWARF UUID slice(s) for ${expectedBundleId} in ${archiveDsymsDir}: ${missingSlices.join(', ')}`,
+      );
+    }
+    return {
+      nativeBuildVersion: buildNumber,
+      signingCertificateSha256: null,
+    };
+  }
+
   const sourceSymbolsDir = join(workdir, 'build', 'ios', 'build', 'ios-symbols');
   if (!existsSync(sourceSymbolsDir) || !statSync(sourceSymbolsDir).isDirectory()) {
     throw new Error(`Missing staged iOS symbols directory at ${sourceSymbolsDir}`);
@@ -668,6 +834,9 @@ async function inspectIpa({
   };
 }
 
+const ANDROID_SENTRY_JS_UPLOAD_TASK_RE =
+  /:app:createBundleReleaseJsAndAssets_SentryUpload_[A-Za-z0-9._@+-]+/;
+
 function selectBuiltArtifact(artifactsDir: string, ext: 'apk' | 'aab' | 'ipa'): string {
   const suffix = `.${ext}`;
   const candidates = existsSync(artifactsDir)
@@ -681,6 +850,40 @@ function selectBuiltArtifact(artifactsDir: string, ext: 'apk' | 'aab' | 'ipa'): 
     );
   }
   return join(artifactsDir, candidates[0]!);
+}
+
+function findRetainableAndroidArtifact(
+  artifactsDir: string,
+  workdir: string,
+  ext: 'apk' | 'aab',
+): string | null {
+  const suffix = `.${ext}`;
+  if (existsSync(artifactsDir)) {
+    const fromArtifacts = readdirSync(artifactsDir).filter(
+      (name) => name.endsWith(suffix) && statSync(join(artifactsDir, name)).isFile(),
+    );
+    if (fromArtifacts.length === 1) {
+      return join(artifactsDir, fromArtifacts[0]!);
+    }
+  }
+  const gradleOutDir =
+    ext === 'apk'
+      ? join(workdir, 'build', 'android', 'app', 'build', 'outputs', 'apk', 'release')
+      : join(workdir, 'build', 'android', 'app', 'build', 'outputs', 'bundle', 'release');
+  if (!existsSync(gradleOutDir) || !statSync(gradleOutDir).isDirectory()) {
+    return null;
+  }
+  const fromGradle = readdirSync(gradleOutDir).filter(
+    (name) => name.endsWith(suffix) && statSync(join(gradleOutDir, name)).isFile(),
+  );
+  if (fromGradle.length === 1) {
+    return join(gradleOutDir, fromGradle[0]!);
+  }
+  const releaseDefault = `app-release${suffix}`;
+  if (fromGradle.includes(releaseDefault)) {
+    return join(gradleOutDir, releaseDefault);
+  }
+  return null;
 }
 
 function compareVersionsDesc(a: string, b: string): number {
@@ -957,9 +1160,36 @@ export interface RunLocalReleaseBuildOptions {
   isolateGitRepo?: boolean;
   verifyGitHead?: boolean;
   skipStaleWorkdirCleanup?: boolean;
+  dryRun?: boolean;
+  skipSentryUpload?: boolean;
+}
+
+export class PendingRecoveryError extends Error {
+  constructor(
+    message: string,
+    readonly pendingDir: string,
+  ) {
+    super(message);
+    this.name = 'PendingRecoveryError';
+  }
+}
+
+export interface BuildTargetTimings {
+  schemaVersion: 1;
+  target: ReleaseTargetId;
+  easBuildMs: number;
+  inspectMs: number;
+  totalMs: number;
+  startedAt: string;
+  completedAt: string;
 }
 
 export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions) {
+  const dryRun = options.dryRun === true;
+  const skipSentryUpload = options.skipSentryUpload ?? dryRun;
+  if (skipSentryUpload && !dryRun) {
+    throw new Error('skipSentryUpload is only allowed when dryRun is true.');
+  }
   const target = resolveTargetConfig(options.target);
   const parsedTag = parseReleaseTag(options.tag);
   if (!SHA_RE.test(options.commitSha)) {
@@ -980,10 +1210,19 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
     );
   }
 
+  if (dryRun && !options.releaseRoot?.trim()) {
+    throw new Error(
+      'Dry-run builds require an explicit isolated --root directory outside the production release archive.',
+    );
+  }
   const releaseRoot = resolveReleaseRoot(baseEnv, options.releaseRoot);
-  const releaseSecrets = assertReleaseEnv(baseEnv);
+  if (dryRun) {
+    assertIsolatedDryRunRoot(releaseRoot, baseEnv);
+  }
+  const releaseSecrets = assertReleaseEnv(baseEnv, { skipSentryUpload });
   const secretValues = [
-    ...Object.values(releaseSecrets),
+    ...Object.values(releaseSecrets).filter((value): value is string => Boolean(value)),
+    baseEnv.SENTRY_AUTH_TOKEN ?? '',
     baseEnv.GH_TOKEN ?? '',
     baseEnv.GITHUB_TOKEN ?? '',
     baseEnv.GITCODE_TOKEN ?? '',
@@ -1025,6 +1264,8 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
     `.staging-run${options.runId}-attempt${options.attempt}-${randomBytes(4).toString('hex')}`,
   );
   mkdirSync(stagingDir, { recursive: true });
+  const startedAtDate = now();
+  const startedAtMs = startedAtDate.getTime();
 
   try {
     let buildProjectDir = projectDir;
@@ -1060,25 +1301,37 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         baseEnv.EAS_LOCAL_BUILD_PLUGIN_PATH ?? resolvedBins.localPluginPath,
       EAS_LOCAL_BUILD_WORKINGDIR: workdir,
       EAS_LOCAL_BUILD_ARTIFACTS_DIR: artifactsDir,
+      // Retain workdir until this script inspects/archives outputs (raw Gradle profile, iOS symbols,
+      // or Android post-packaging Sentry recovery). The finally block always cleans jobDir on exit.
+      EAS_LOCAL_BUILD_SKIP_CLEANUP: '1',
+      // Skip EAS eager JS pre-bundling; Gradle/Xcode produces the canonical release bundle and source maps.
+      EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP:
+        baseEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1',
+      // Move embedded OTA bsdiff uploads out of the build-native critical path (handled by upload-embedded).
+      // In dry-run mode, force disabled unconditionally so caller env cannot register production updates.
+      EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: dryRun
+        ? '0'
+        : (baseEnv.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE ?? '0'),
       SENTRY_ALLOW_FAILURE: 'false',
-      SENTRY_DISABLE_AUTO_UPLOAD: 'false',
-      SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'false',
+      SENTRY_DISABLE_AUTO_UPLOAD: skipSentryUpload ? 'true' : 'false',
+      SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: skipSentryUpload ? 'true' : 'false',
       ...(target.platform === 'ios'
-        ? {
-            // Retain workdir briefly so inspectIpa can stage and verify ios-symbols before finally cleans up.
-            EAS_LOCAL_BUILD_SKIP_CLEANUP: '1',
-            CHERRY_LOCAL_RELEASE_SYMBOL_GATE: 'true',
-            CHERRY_LOCAL_BUILD_ID: localBuildId,
-            CHERRY_SOURCE_SHA: commitSha,
-            SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'false',
-          }
+        ? skipSentryUpload
+          ? {
+              CHERRY_LOCAL_RELEASE_SYMBOL_GATE: 'false',
+              SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'true',
+            }
+          : {
+              CHERRY_LOCAL_RELEASE_SYMBOL_GATE: 'true',
+              CHERRY_LOCAL_BUILD_ID: localBuildId,
+              CHERRY_SOURCE_SHA: commitSha,
+              SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'false',
+            }
         : {}),
     };
     delete buildEnv.EAS_LOCAL_BUILD_ARTIFACT_PATH;
-    if (target.platform === 'android') {
-      delete buildEnv.EAS_LOCAL_BUILD_SKIP_CLEANUP;
-    }
 
+    const easBuildStartedAtMs = now().getTime();
     const buildResult = await run(
       process.execPath,
       [
@@ -1099,21 +1352,157 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         secrets: secretValues,
       },
     );
+    const easBuildEndedAtMs = now().getTime();
+    const easBuildMs = Math.max(0, easBuildEndedAtMs - easBuildStartedAtMs);
+
+    const artifactName = `cherry-studio-${parsedTag.releaseVersion}-${target.platform}.${target.ext}`;
+    const androidDirInWorkdir = join(workdir, 'build', 'android');
+    const captureGradleProfile = (): GradleProfileSummary | null => {
+      if (target.platform !== 'android') return null;
+      const summary = preserveAndParseGradleProfile({
+        androidDir: androidDirInWorkdir,
+        destinationHtmlPath: join(stagingDir, 'gradle-profile.html'),
+      });
+      if (summary) {
+        writeFileSync(
+          join(stagingDir, 'gradle-profile-summary.json'),
+          `${JSON.stringify(summary, null, 2)}\n`,
+        );
+      }
+      return summary;
+    };
+
     if (buildResult.exitCode !== 0) {
       const detail = sanitizeSecrets(
         buildResult.stderr || buildResult.stdout,
         secretValues,
         buildEnv,
       );
+      if (
+        !dryRun &&
+        target.platform === 'android' &&
+        (target.ext === 'apk' || target.ext === 'aab')
+      ) {
+        const candidatePath = findRetainableAndroidArtifact(artifactsDir, workdir, target.ext);
+        if (candidatePath) {
+          const stagedCandidatePath = join(stagingDir, artifactName);
+          copyFileSync(candidatePath, stagedCandidatePath);
+          let inspectedCandidate: InspectedArtifact | null = null;
+          try {
+            inspectedCandidate =
+              target.ext === 'apk'
+                ? await inspectApk({
+                    artifactPath: stagedCandidatePath,
+                    expectedPackage: androidPackage,
+                    expectInstallPermission: target.expectInstallPermission === true,
+                    env: buildEnv,
+                    run,
+                    secrets: secretValues,
+                  })
+                : await inspectAab({
+                    artifactPath: stagedCandidatePath,
+                    expectedPackage: androidPackage,
+                    env: buildEnv,
+                    run,
+                    secrets: secretValues,
+                  });
+          } catch {
+            inspectedCandidate = null;
+          }
+
+          if (inspectedCandidate) {
+            captureGradleProfile();
+            const candidateEvidence = await fileEvidence(stagedCandidatePath);
+            writeFileSync(
+              join(stagingDir, 'SHA256SUMS'),
+              `${candidateEvidence.sha256}  ${artifactName}\n`,
+            );
+            const builtAt = now().toISOString();
+            const pendingManifest = {
+              schemaVersion: 1,
+              releaseTag: parsedTag.tag,
+              version: parsedTag.releaseVersion,
+              baseVersion: appVersion,
+              commitSha,
+              target: target.id,
+              platform: target.platform,
+              profile: target.profile,
+              channel: target.channel,
+              bundleOrPackageId: androidPackage,
+              nativeBuildVersion: inspectedCandidate.nativeBuildVersion,
+              localBuildId,
+              artifact: {
+                filename: artifactName,
+                size: candidateEvidence.size,
+                sha256: candidateEvidence.sha256,
+              },
+              signing: {
+                certificateSha256: inspectedCandidate.signingCertificateSha256,
+              },
+              sentry: {
+                autoUpload: true,
+                verified: false,
+                symbolPackageComplete: false,
+                pendingUpload: true,
+              },
+              githubRun: {
+                runId: options.runId,
+                attempt: options.attempt,
+              },
+              builtAt,
+            };
+            const serializedPendingManifest = `${JSON.stringify(pendingManifest, null, 2)}\n`;
+            assertNoSecretLeak(serializedPendingManifest, secretValues);
+            writeFileSync(join(stagingDir, 'build-manifest.json'), serializedPendingManifest);
+
+            const combinedBuildLog = `${buildResult.stdout}\n${buildResult.stderr}`;
+            const jsUploadTaskMatch = ANDROID_SENTRY_JS_UPLOAD_TASK_RE.exec(combinedBuildLog);
+            const workdirBuild = join(workdir, 'build');
+            let retainedWorkdir = false;
+            if (existsSync(workdirBuild)) {
+              const recoveryWorkdirParent = join(stagingDir, 'recovery-workdir');
+              mkdirSync(recoveryWorkdirParent, { recursive: true, mode: 0o700 });
+              renameSync(workdirBuild, join(recoveryWorkdirParent, 'build'));
+              retainedWorkdir = true;
+            }
+            const recoveryMeta = {
+              schemaVersion: 1,
+              target: target.id,
+              profile: target.profile,
+              channel: target.channel,
+              nativeBuildVersion: inspectedCandidate.nativeBuildVersion,
+              jsUploadTaskName: jsUploadTaskMatch?.[0] ?? null,
+              retainedWorkdir,
+              failureSummary: detail || `eas build --local exited with ${buildResult.exitCode}`,
+              retainedAt: builtAt,
+            };
+            const serializedRecoveryMeta = `${JSON.stringify(recoveryMeta, null, 2)}\n`;
+            assertNoSecretLeak(serializedRecoveryMeta, secretValues);
+            writeFileSync(join(stagingDir, 'recovery-meta.json'), serializedRecoveryMeta);
+
+            const pendingDir = join(
+              channelDir,
+              `pending-android-${inspectedCandidate.nativeBuildVersion}-${commitSha.slice(0, 7)}-run${options.runId}-attempt${options.attempt}-${randomBytes(3).toString('hex')}`,
+            );
+            renameSync(stagingDir, pendingDir);
+            throw new PendingRecoveryError(
+              `Android build failed after signing (exit ${buildResult.exitCode}). Retained signed ${target.ext.toUpperCase()} and recovery workspace at ${pendingDir} (versionCode: ${inspectedCandidate.nativeBuildVersion}, buildId: ${localBuildId}). Retry Sentry uploads with \`node --import tsx scripts/releaseLocalBuild.ts recover-android --pending-dir ${pendingDir}\` without burning another versionCode.`,
+              pendingDir,
+            );
+          }
+        }
+      }
       throw new Error(
         `eas build --local exited with ${buildResult.exitCode}${detail ? `: ${detail}` : ''}`,
       );
     }
 
+    const inspectStartedAtMs = now().getTime();
     const builtArtifactPath = selectBuiltArtifact(artifactsDir, target.ext);
-    const artifactName = `cherry-studio-${parsedTag.releaseVersion}-${target.platform}.${target.ext}`;
     const stagedArtifactPath = join(stagingDir, artifactName);
     copyFileSync(builtArtifactPath, stagedArtifactPath);
+
+    const gradleProfile = captureGradleProfile();
 
     const inspected =
       target.ext === 'apk'
@@ -1143,7 +1532,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
               run,
               secrets: secretValues,
               verifySymbols,
+              skipSentryUpload,
             });
+    const inspectMs = Math.max(0, now().getTime() - inspectStartedAtMs);
 
     const evidence = await fileEvidence(stagedArtifactPath);
     writeFileSync(join(stagingDir, 'SHA256SUMS'), `${evidence.sha256}  ${artifactName}\n`);
@@ -1155,9 +1546,22 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       );
     }
 
-    const builtAt = now().toISOString();
+    const builtAtDate = now();
+    const builtAt = builtAtDate.toISOString();
+    const timings: BuildTargetTimings = {
+      schemaVersion: 1,
+      target: target.id,
+      easBuildMs,
+      inspectMs,
+      totalMs: Math.max(0, builtAtDate.getTime() - startedAtMs),
+      startedAt: startedAtDate.toISOString(),
+      completedAt: builtAt,
+    };
+    writeFileSync(join(stagingDir, 'timings.json'), `${JSON.stringify(timings, null, 2)}\n`);
+
     const manifest = {
       schemaVersion: 1,
+      ...(dryRun ? { dryRun: true } : {}),
       releaseTag: parsedTag.tag,
       version: parsedTag.releaseVersion,
       baseVersion: appVersion,
@@ -1178,10 +1582,17 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         certificateSha256: inspected.signingCertificateSha256,
       },
       sentry: {
-        autoUpload: true,
-        verified: target.platform === 'ios' && !inspected.symbolUploadPending,
-        symbolPackageComplete: target.platform === 'ios' && !inspected.symbolUploadPending,
+        autoUpload: !skipSentryUpload,
+        verified: !skipSentryUpload && target.platform === 'ios' && !inspected.symbolUploadPending,
+        symbolPackageComplete:
+          !skipSentryUpload && target.platform === 'ios' && !inspected.symbolUploadPending,
+        ...(skipSentryUpload ? { skippedForDryRun: true } : {}),
         ...(inspected.symbolUploadPending ? { pendingUpload: true } : {}),
+      },
+      timings: {
+        easBuildMs: timings.easBuildMs,
+        inspectMs: timings.inspectMs,
+        totalMs: timings.totalMs,
       },
       githubRun: {
         runId: options.runId,
@@ -1214,8 +1625,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         `pending-symbols-${inspected.nativeBuildVersion}-${commitSha.slice(0, 7)}-run${options.runId}-attempt${options.attempt}-${randomBytes(3).toString('hex')}`,
       );
       renameSync(stagingDir, pendingDir);
-      throw new Error(
+      throw new PendingRecoveryError(
         `iOS symbol upload to Sentry is pending verification. Retained signed IPA and original symbols at ${pendingDir} (symbols: ${join(pendingDir, 'ios-symbols')}, buildId: ${localBuildId}). Retry with \`node --import tsx scripts/releaseLocalBuild.ts recover-ios --pending-dir ${pendingDir}\` once Sentry is available, then re-run failed jobs.`,
+        pendingDir,
       );
     }
 
@@ -1231,16 +1643,19 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       join(finalDir, '.complete'),
       `${JSON.stringify({ buildId: localBuildId, completedAt: now().toISOString() }, null, 2)}\n`,
     );
-    updateLatestSymlink(channelDir, basename(finalDir));
+    if (!dryRun) {
+      updateLatestSymlink(channelDir, basename(finalDir));
+    }
 
-    const pruneResult = options.skipPrune
-      ? { kept: [], removed: [] }
-      : pruneReleases({
-          releaseRoot,
-          keepStable: options.keepStable ?? 5,
-          keepPrerelease: options.keepPrerelease ?? 1,
-          activeVersion: parsedTag.tag,
-        });
+    const pruneResult =
+      options.skipPrune || dryRun
+        ? { kept: [], removed: [] }
+        : pruneReleases({
+            releaseRoot,
+            keepStable: options.keepStable ?? 5,
+            keepPrerelease: options.keepPrerelease ?? 1,
+            activeVersion: parsedTag.tag,
+          });
 
     return {
       target: target.id,
@@ -1248,9 +1663,12 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       archiveDir: finalDir,
       artifactName,
       artifactPath: join(finalDir, artifactName),
-      symbolsDir: target.platform === 'ios' ? join(finalDir, 'ios-symbols') : '',
+      symbolsDir:
+        target.platform === 'ios' && !skipSentryUpload ? join(finalDir, 'ios-symbols') : '',
       nativeBuildVersion: inspected.nativeBuildVersion,
       sha256: evidence.sha256,
+      timings,
+      gradleProfile,
       pruned: pruneResult.removed,
     };
   } finally {
@@ -1292,6 +1710,7 @@ export async function findCompleteBuild({
   for (const dir of candidates) {
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'build-manifest.json'), 'utf8')) as {
+        dryRun?: boolean;
         releaseTag?: string;
         commitSha?: string;
         target?: string;
@@ -1300,6 +1719,7 @@ export async function findCompleteBuild({
         artifact?: { filename?: string; sha256?: string };
       };
       if (
+        manifest.dryRun === true ||
         manifest.releaseTag !== parsedTag.tag ||
         manifest.commitSha?.toLowerCase() !== normalizedSha ||
         manifest.target !== target.id ||
@@ -1336,70 +1756,484 @@ export async function findCompleteBuild({
   return { found: false as const };
 }
 
-export interface SubmitReceipt {
-  schemaVersion: number;
-  buildId: string | null;
-  status: 'succeeded' | 'failed';
+export async function findLatestPendingBuild({
+  target: targetId,
+  tag,
+  commitSha,
+  releaseRoot,
+}: {
+  target: ReleaseTargetId;
+  tag: string;
+  commitSha: string;
+  releaseRoot: string;
+}) {
+  const target = resolveTargetConfig(targetId);
+  const parsedTag = parseReleaseTag(tag);
+  if (!SHA_RE.test(commitSha)) {
+    throw new Error(`Invalid commit SHA: ${commitSha}`);
+  }
+  const normalizedSha = commitSha.toLowerCase();
+  const channelDir = join(resolveRepoReleasesDir(releaseRoot), parsedTag.tag, target.id);
+  if (!existsSync(channelDir)) return { found: false as const };
+
+  const prefix = target.platform === 'ios' ? 'pending-symbols-' : 'pending-android-';
+  const candidates = readdirSync(channelDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+    .map((entry) => join(channelDir, entry.name))
+    .filter((dir) => existsSync(join(dir, 'build-manifest.json')))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+
+  for (const dir of candidates) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'build-manifest.json'), 'utf8')) as {
+        dryRun?: boolean;
+        releaseTag?: string;
+        commitSha?: string;
+        target?: string;
+        localBuildId?: string;
+        nativeBuildVersion?: string;
+        artifact?: { filename?: string; sha256?: string };
+      };
+      if (
+        manifest.dryRun === true ||
+        manifest.releaseTag !== parsedTag.tag ||
+        manifest.commitSha?.toLowerCase() !== normalizedSha ||
+        manifest.target !== target.id ||
+        !manifest.artifact?.filename ||
+        !manifest.artifact?.sha256 ||
+        !manifest.localBuildId ||
+        !manifest.nativeBuildVersion
+      ) {
+        continue;
+      }
+      const artifactPath = join(dir, manifest.artifact.filename);
+      if (!existsSync(artifactPath) || !statSync(artifactPath).isFile()) continue;
+      const liveEvidence = await fileEvidence(artifactPath);
+      if (liveEvidence.sha256 !== manifest.artifact.sha256) continue;
+      return {
+        found: true as const,
+        pendingDir: dir,
+        buildId: manifest.localBuildId,
+        artifactName: manifest.artifact.filename,
+        artifactPath,
+        nativeBuildVersion: manifest.nativeBuildVersion,
+        sha256: liveEvidence.sha256,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return { found: false as const };
+}
+
+export async function recoverPendingAndroidBuild({
+  pendingDir,
+  env = process.env,
+  run = defaultRunLocalCommand,
+  now = () => new Date(),
+}: {
+  pendingDir: string;
+  env?: NodeJS.ProcessEnv;
+  run?: RunLocalCommand;
+  now?: () => Date;
+}) {
+  const resolvedPendingDir = resolve(pendingDir);
+  if (!existsSync(resolvedPendingDir) || !statSync(resolvedPendingDir).isDirectory()) {
+    throw new Error(`Pending Android build directory does not exist: ${resolvedPendingDir}`);
+  }
+  if (!basename(resolvedPendingDir).startsWith('pending-android-')) {
+    throw new Error(`Expected pending-android-* directory, got ${basename(resolvedPendingDir)}.`);
+  }
+
+  const manifestPath = join(resolvedPendingDir, 'build-manifest.json');
+  const checksumPath = join(resolvedPendingDir, 'SHA256SUMS');
+  const recoveryMetaPath = join(resolvedPendingDir, 'recovery-meta.json');
+  if (!existsSync(manifestPath) || !existsSync(checksumPath) || !existsSync(recoveryMetaPath)) {
+    throw new Error(
+      `Pending Android build directory ${resolvedPendingDir} is missing build-manifest.json, SHA256SUMS, or recovery-meta.json.`,
+    );
+  }
+
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    target?: string;
+    commitSha?: string;
+    localBuildId?: string;
+    nativeBuildVersion?: string;
+    artifact?: { filename?: string; sha256?: string };
+    sentry?: Record<string, unknown>;
+    githubRun?: { runId?: string; attempt?: string };
+  };
+  if (
+    !manifest.target ||
+    !(manifest.target in RELEASE_TARGETS) ||
+    RELEASE_TARGETS[manifest.target as ReleaseTargetId].platform !== 'android' ||
+    !manifest.localBuildId ||
+    !manifest.nativeBuildVersion ||
+    !manifest.commitSha ||
+    !manifest.artifact?.filename ||
+    !manifest.artifact?.sha256
+  ) {
+    throw new Error(`Invalid build-manifest.json in ${resolvedPendingDir}.`);
+  }
+
+  const target = resolveTargetConfig(manifest.target);
+  const pendingArtifactPath = join(resolvedPendingDir, manifest.artifact.filename);
+  if (!existsSync(pendingArtifactPath) || !statSync(pendingArtifactPath).isFile()) {
+    throw new Error(`Missing pending Android artifact at ${pendingArtifactPath}.`);
+  }
+  const liveEvidence = await fileEvidence(pendingArtifactPath);
+  if (liveEvidence.sha256 !== manifest.artifact.sha256) {
+    throw new Error(
+      `Pending Android artifact SHA-256 mismatch: expected ${manifest.artifact.sha256}, got ${liveEvidence.sha256}.`,
+    );
+  }
+
+  const recoveryMeta = JSON.parse(readFileSync(recoveryMetaPath, 'utf8')) as {
+    jsUploadTaskName?: string | null;
+    retainedWorkdir?: boolean;
+  };
+  const recoveryWorkdir = join(resolvedPendingDir, 'recovery-workdir');
+  const recoveryBuildDir = join(recoveryWorkdir, 'build');
+  const recoveryAndroidDir = join(recoveryBuildDir, 'android');
+  const gradlewPath = join(recoveryAndroidDir, 'gradlew');
+  if (!existsSync(gradlewPath) || !statSync(gradlewPath).isFile()) {
+    throw new Error(
+      `Missing retained Gradle wrapper at ${gradlewPath}; cannot rerun Sentry uploads without original build outputs.`,
+    );
+  }
+
+  const releaseSecrets = assertReleaseEnv(env);
+  const secretValues = [
+    ...Object.values(releaseSecrets),
+    env.GH_TOKEN ?? '',
+    env.GITHUB_TOKEN ?? '',
+    env.GITCODE_TOKEN ?? '',
+  ].filter(Boolean);
+
+  const gradleTasks = [
+    ':app:uploadSentryProguardMappingsRelease',
+    '--rerun',
+    ':app:sentryUploadSourceBundleRelease',
+    '--rerun',
+    ':app:uploadSentryNativeSymbolsForRelease',
+    '--rerun',
+  ];
+  if (
+    typeof recoveryMeta.jsUploadTaskName === 'string' &&
+    new RegExp(`^${ANDROID_SENTRY_JS_UPLOAD_TASK_RE.source}$`).test(recoveryMeta.jsUploadTaskName)
+  ) {
+    gradleTasks.push(recoveryMeta.jsUploadTaskName, '--rerun');
+  }
+  gradleTasks.push('-PreactNativeArchitectures=arm64-v8a', '-Dorg.gradle.jvmargs=-Xmx8192m');
+
+  const recoveryEnv: NodeJS.ProcessEnv = {
+    ...env,
+    ...releaseSecrets,
+    PROFILE: 'production',
+    NODE_ENV: 'production',
+    EAS_BUILD: '1',
+    EAS_BUILD_PROFILE: target.profile,
+    EAS_BUILD_WORKINGDIR: recoveryBuildDir,
+    APK_UPDATES_ENABLED: target.id === 'android-public' ? 'true' : 'false',
+    DOMESTIC_STORES_ENABLED: target.id === 'android-domestic-stores' ? 'true' : 'false',
+    ANDROID_COMPRESS_NATIVE_LIBS: target.id === 'android-google-play' ? 'false' : 'true',
+    SENTRY_URL: env.SENTRY_URL ?? 'https://sentry.io/',
+    SENTRY_ALLOW_FAILURE: 'false',
+    SENTRY_DISABLE_AUTO_UPLOAD: 'false',
+    SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'false',
+    GRADLE_OPTS: env.GRADLE_OPTS ?? DEFAULT_ANDROID_GRADLE_OPTS,
+  };
+
+  const result = await run(gradlewPath, gradleTasks, {
+    cwd: recoveryAndroidDir,
+    env: recoveryEnv,
+    streamOutput: true,
+    logPrefix: `recover-${target.id}`,
+    secrets: secretValues,
+  });
+  if (result.exitCode !== 0) {
+    const detail = sanitizeSecrets(result.stderr || result.stdout, secretValues, recoveryEnv);
+    throw new Error(
+      `Android Sentry upload recovery exited with ${result.exitCode}${detail ? `: ${detail}` : ''}`,
+    );
+  }
+
+  rmSync(recoveryWorkdir, { recursive: true, force: true });
+
+  const recoveredAt = now().toISOString();
+  const updatedManifest = {
+    ...manifest,
+    sentry: {
+      ...manifest.sentry,
+      autoUpload: true,
+      verified: true,
+      pendingUpload: false,
+    },
+    recoveredAt,
+  };
+  const serializedManifest = `${JSON.stringify(updatedManifest, null, 2)}\n`;
+  assertNoSecretLeak(serializedManifest, secretValues);
+  writeFileSync(manifestPath, serializedManifest);
+
+  const channelDir = dirname(resolvedPendingDir);
+  const finalDir = allocateFinalBuildDir(
+    channelDir,
+    manifest.nativeBuildVersion,
+    manifest.commitSha.slice(0, 7),
+    manifest.githubRun?.runId ?? 'recovery',
+    manifest.githubRun?.attempt ?? '1',
+  );
+  renameSync(resolvedPendingDir, finalDir);
+  writeFileSync(
+    join(finalDir, '.complete'),
+    `${JSON.stringify({ buildId: manifest.localBuildId, completedAt: recoveredAt }, null, 2)}\n`,
+  );
+  updateLatestSymlink(channelDir, basename(finalDir));
+
+  return {
+    target: target.id,
+    buildId: manifest.localBuildId,
+    archiveDir: finalDir,
+    artifactName: manifest.artifact.filename,
+    artifactPath: join(finalDir, manifest.artifact.filename),
+    nativeBuildVersion: manifest.nativeBuildVersion,
+    sha256: liveEvidence.sha256,
+  };
+}
+
+export interface EmbeddedUpdateReceipt {
+  schemaVersion: 1;
+  status: 'uploaded' | 'already-exists' | 'failed' | 'dry-run-verified';
+  channel: string;
+  platform: 'android' | 'ios';
+  artifactSha256: string;
+  durationMs: number;
   message: string | null;
   recordedAt: string;
 }
 
-export function readSubmitReceipt(buildDir: string): SubmitReceipt | null {
-  const receiptPath = join(buildDir, 'submit-receipt.json');
-  if (!existsSync(receiptPath)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(receiptPath, 'utf8')) as Partial<SubmitReceipt>;
-    if (parsed.status !== 'succeeded' && parsed.status !== 'failed') {
-      return null;
-    }
-    return {
-      schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1,
-      buildId: typeof parsed.buildId === 'string' ? parsed.buildId : null,
-      status: parsed.status,
-      message: typeof parsed.message === 'string' ? parsed.message : null,
-      recordedAt: typeof parsed.recordedAt === 'string' ? parsed.recordedAt : '',
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function recordSubmitReceipt({
-  buildDir,
-  buildId,
-  status,
-  message,
+export async function uploadEmbeddedBundleFromArchive({
+  archiveDir,
+  projectDir = process.cwd(),
+  easCliPath,
+  env = process.env,
+  run = defaultRunLocalCommand,
   now = () => new Date(),
+  dryRun = false,
 }: {
-  buildDir: string;
-  buildId?: string;
-  status: 'succeeded' | 'failed';
-  message?: string;
+  archiveDir: string;
+  projectDir?: string;
+  easCliPath?: string;
+  env?: NodeJS.ProcessEnv;
+  run?: RunLocalCommand;
   now?: () => Date;
-}) {
-  if (!existsSync(buildDir) || !statSync(buildDir).isDirectory()) {
-    throw new Error(`Archived build directory does not exist: ${buildDir}`);
+  dryRun?: boolean;
+}): Promise<{
+  status: 'already-uploaded' | 'uploaded' | 'already-exists' | 'dry-run-verified';
+  receipt: EmbeddedUpdateReceipt;
+}> {
+  const resolvedArchiveDir = resolve(archiveDir);
+  const manifestPath = join(resolvedArchiveDir, 'build-manifest.json');
+  if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
+    throw new Error(`Missing build-manifest.json in ${resolvedArchiveDir}`);
   }
-  const receipt: SubmitReceipt = {
-    schemaVersion: 1,
-    buildId: buildId ?? null,
-    status,
-    message: message ? sanitizeDiagnostic(message) : null,
-    recordedAt: now().toISOString(),
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    dryRun?: boolean;
+    platform?: 'android' | 'ios';
+    channel?: string;
+    artifact?: { filename?: string; sha256?: string };
   };
-  const receiptPath = join(buildDir, 'submit-receipt.json');
-  const tempPath = join(
-    buildDir,
-    `.submit-receipt-${process.pid}-${randomBytes(4).toString('hex')}.tmp`,
-  );
-  try {
-    writeFileSync(tempPath, `${JSON.stringify(receipt, null, 2)}\n`);
-    renameSync(tempPath, receiptPath);
-  } catch (error) {
-    rmSync(tempPath, { force: true });
-    throw error;
+  if (
+    (manifest.platform !== 'android' && manifest.platform !== 'ios') ||
+    !manifest.channel ||
+    !manifest.artifact?.filename ||
+    !manifest.artifact?.sha256
+  ) {
+    throw new Error(`Invalid build-manifest.json in ${resolvedArchiveDir}`);
   }
-  return receipt;
+  if (!dryRun && manifest.dryRun === true) {
+    throw new Error(
+      `Refusing to upload embedded bundle from a dry-run archive: ${resolvedArchiveDir}`,
+    );
+  }
+
+  const receiptPath = join(resolvedArchiveDir, 'embedded-update-receipt.json');
+  if (!dryRun && existsSync(receiptPath)) {
+    try {
+      const existing = JSON.parse(
+        readFileSync(receiptPath, 'utf8'),
+      ) as Partial<EmbeddedUpdateReceipt>;
+      if (
+        (existing.status === 'uploaded' || existing.status === 'already-exists') &&
+        existing.artifactSha256 === manifest.artifact.sha256 &&
+        existing.channel === manifest.channel
+      ) {
+        return {
+          status: 'already-uploaded',
+          receipt: existing as EmbeddedUpdateReceipt,
+        };
+      }
+    } catch {
+      // Rewrite corrupt receipt below.
+    }
+  }
+
+  const artifactPath = join(resolvedArchiveDir, manifest.artifact.filename);
+  if (!existsSync(artifactPath) || !statSync(artifactPath).isFile()) {
+    throw new Error(`Missing archived binary at ${artifactPath}`);
+  }
+  const liveEvidence = await fileEvidence(artifactPath);
+  if (liveEvidence.sha256 !== manifest.artifact.sha256) {
+    throw new Error(
+      `Archived binary SHA-256 mismatch: expected ${manifest.artifact.sha256}, got ${liveEvidence.sha256}.`,
+    );
+  }
+
+  const secrets = [env.EXPO_TOKEN ?? ''].filter(Boolean);
+  const resolvedEasCli = dryRun
+    ? ''
+    : (easCliPath ?? resolveProjectBinaries(resolve(projectDir)).easCliPath);
+  const listResult = await runChecked(run, 'unzip', ['-Z1', artifactPath], { env, secrets });
+  const entries = listResult.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const bundleEntry = entries.find((entry) =>
+    manifest.platform === 'ios'
+      ? entry.endsWith('/main.jsbundle')
+      : entry.endsWith('assets/index.android.bundle'),
+  );
+  const manifestEntry = entries.find((entry) =>
+    manifest.platform === 'ios'
+      ? entry.includes('EXUpdates.bundle/app.manifest')
+      : entry.endsWith('assets/app.manifest'),
+  );
+  if (!bundleEntry || !manifestEntry) {
+    throw new Error(
+      `Could not find embedded JS bundle or app.manifest inside ${manifest.artifact.filename}.`,
+    );
+  }
+
+  const scratchDir = mkdtempSync(join(tmpdir(), 'cherry-embedded-upload-'));
+  const startedAtMs = now().getTime();
+  try {
+    await runChecked(
+      run,
+      'unzip',
+      ['-q', '-o', '-j', artifactPath, bundleEntry, '-d', scratchDir],
+      {
+        env,
+        secrets,
+      },
+    );
+    await runChecked(
+      run,
+      'unzip',
+      ['-q', '-o', '-j', artifactPath, manifestEntry, '-d', scratchDir],
+      { env, secrets },
+    );
+
+    const bundlePath = join(
+      scratchDir,
+      manifest.platform === 'ios' ? 'main.jsbundle' : 'index.android.bundle',
+    );
+    const extractedManifestPath = join(scratchDir, 'app.manifest');
+    if (!existsSync(bundlePath) || !existsSync(extractedManifestPath)) {
+      throw new Error(`Failed to extract embedded bundle or manifest from ${artifactPath}`);
+    }
+    const bundleBytes = statSync(bundlePath).size;
+    const manifestBytes = statSync(extractedManifestPath).size;
+    if (bundleBytes <= 0 || manifestBytes <= 0) {
+      throw new Error(`Extracted embedded bundle or app.manifest is empty in ${artifactPath}`);
+    }
+    let parsedEmbeddedManifest: unknown;
+    try {
+      parsedEmbeddedManifest = JSON.parse(readFileSync(extractedManifestPath, 'utf8'));
+    } catch {
+      throw new Error(`Extracted embedded app.manifest is not valid JSON in ${artifactPath}`);
+    }
+    if (!parsedEmbeddedManifest || typeof parsedEmbeddedManifest !== 'object') {
+      throw new Error(`Extracted embedded app.manifest is not a JSON object in ${artifactPath}`);
+    }
+
+    if (dryRun) {
+      const durationMs = Math.max(0, now().getTime() - startedAtMs);
+      const receipt: EmbeddedUpdateReceipt = {
+        schemaVersion: 1,
+        status: 'dry-run-verified',
+        channel: manifest.channel,
+        platform: manifest.platform,
+        artifactSha256: liveEvidence.sha256,
+        durationMs,
+        message: `Verified extractable embedded JS bundle (${bundleBytes} bytes) and app.manifest (${manifestBytes} bytes) without uploading to EAS`,
+        recordedAt: now().toISOString(),
+      };
+      return { status: 'dry-run-verified', receipt };
+    }
+
+    const uploadResult = await run(
+      process.execPath,
+      [
+        resolvedEasCli,
+        'update:embedded:upload',
+        '--platform',
+        manifest.platform,
+        '--bundle',
+        bundlePath,
+        '--manifest',
+        extractedManifestPath,
+        '--channel',
+        manifest.channel,
+        '--non-interactive',
+      ],
+      {
+        cwd: resolve(projectDir),
+        env,
+        streamOutput: true,
+        logPrefix: `embedded-${manifest.channel}`,
+        secrets,
+      },
+    );
+    const durationMs = Math.max(0, now().getTime() - startedAtMs);
+    const combinedOutput = `${uploadResult.stdout}\n${uploadResult.stderr}`;
+    const alreadyExists = uploadResult.exitCode !== 0 && /already registered/i.test(combinedOutput);
+
+    if (uploadResult.exitCode !== 0 && !alreadyExists) {
+      const failedReceipt: EmbeddedUpdateReceipt = {
+        schemaVersion: 1,
+        status: 'failed',
+        channel: manifest.channel,
+        platform: manifest.platform,
+        artifactSha256: liveEvidence.sha256,
+        durationMs,
+        message: sanitizeDiagnostic(uploadResult.stderr || uploadResult.stdout, env, secrets),
+        recordedAt: now().toISOString(),
+      };
+      writeFileSync(receiptPath, `${JSON.stringify(failedReceipt, null, 2)}\n`);
+      throw new Error(
+        `eas update:embedded:upload (${manifest.channel}) exited with ${uploadResult.exitCode}: ${failedReceipt.message}`,
+      );
+    }
+
+    const finalStatus: 'uploaded' | 'already-exists' = alreadyExists
+      ? 'already-exists'
+      : 'uploaded';
+    const receipt: EmbeddedUpdateReceipt = {
+      schemaVersion: 1,
+      status: finalStatus,
+      channel: manifest.channel,
+      platform: manifest.platform,
+      artifactSha256: liveEvidence.sha256,
+      durationMs,
+      message: alreadyExists ? 'Embedded update ID already registered on EAS' : null,
+      recordedAt: now().toISOString(),
+    };
+    writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
+    return { status: finalStatus, receipt };
+  } finally {
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
 }
 
 export async function verifyArchivedIpa({
@@ -1633,11 +2467,14 @@ export type BatchTargetOutcome =
       symbolsDir: string;
       nativeBuildVersion: string;
       sha256: string;
+      timings?: BuildTargetTimings;
+      gradleProfile?: GradleProfileSummary | null;
     }
   | {
       target: ReleaseTargetId;
       status: 'failed';
       error: string;
+      pendingDir?: string;
     }
   | {
       target: ReleaseTargetId;
@@ -1664,6 +2501,8 @@ export interface RunLocalReleaseBatchOptions {
   includeDomesticStores?: boolean;
   reuseExisting?: boolean;
   verifyGitHead?: boolean;
+  dryRun?: boolean;
+  skipSentryUpload?: boolean;
 }
 
 export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions): Promise<{
@@ -1673,6 +2512,11 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
   targets: Record<ReleaseTargetId, BatchTargetOutcome>;
   pruned: string[];
 }> {
+  const dryRun = options.dryRun === true;
+  const skipSentryUpload = options.skipSentryUpload ?? dryRun;
+  if (skipSentryUpload && !dryRun) {
+    throw new Error('skipSentryUpload is only allowed when dryRun is true.');
+  }
   const parsedTag = parseReleaseTag(options.tag);
   if (!SHA_RE.test(options.commitSha)) {
     throw new Error(`Invalid commit SHA: ${options.commitSha}`);
@@ -1690,9 +2534,10 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
     );
   }
 
-  const releaseSecrets = assertReleaseEnv(baseEnv);
+  const releaseSecrets = assertReleaseEnv(baseEnv, { skipSentryUpload });
   const secretValues = [
-    ...Object.values(releaseSecrets),
+    ...Object.values(releaseSecrets).filter((value): value is string => Boolean(value)),
+    baseEnv.SENTRY_AUTH_TOKEN ?? '',
     baseEnv.GH_TOKEN ?? '',
     baseEnv.GITHUB_TOKEN ?? '',
     baseEnv.GITCODE_TOKEN ?? '',
@@ -1708,7 +2553,15 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
     });
   }
 
+  if (dryRun && !options.releaseRoot?.trim()) {
+    throw new Error(
+      'Dry-run builds require an explicit isolated --root directory outside the production release archive.',
+    );
+  }
   const releaseRoot = resolveReleaseRoot(baseEnv, options.releaseRoot);
+  if (dryRun) {
+    assertIsolatedDryRunRoot(releaseRoot, baseEnv);
+  }
   const workdirsRoot = join(releaseRoot, '_workdirs');
   mkdirSync(workdirsRoot, { recursive: true, mode: 0o700 });
   chmodSync(workdirsRoot, 0o700);
@@ -1728,7 +2581,7 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
     ReleaseTargetId,
     Extract<Awaited<ReturnType<typeof findCompleteBuild>>, { found: true }>
   >();
-  if (options.reuseExisting !== false) {
+  if (!dryRun && options.reuseExisting !== false) {
     for (const targetId of requestedTargets) {
       const existing = await findCompleteBuild({
         target: targetId,
@@ -1798,6 +2651,8 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
         isolateGitRepo: isolateGitRepo && targetId === 'ios-production',
         verifyGitHead: false,
         skipStaleWorkdirCleanup: true,
+        dryRun,
+        skipSentryUpload,
       });
       targets[targetId] = {
         target: targetId,
@@ -1809,6 +2664,8 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
         symbolsDir: built.symbolsDir,
         nativeBuildVersion: built.nativeBuildVersion,
         sha256: built.sha256,
+        timings: built.timings,
+        gradleProfile: built.gradleProfile,
       };
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : String(error);
@@ -1816,6 +2673,7 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
         target: targetId,
         status: 'failed',
         error: sanitizeSecrets(rawMessage, secretValues, baseEnv),
+        ...(error instanceof PendingRecoveryError ? { pendingDir: error.pendingDir } : {}),
       };
     }
   };
@@ -1837,14 +2695,15 @@ export async function runLocalReleaseBatch(options: RunLocalReleaseBatchOptions)
   const hasAnyReady = requestedTargets.some(
     (id) => targets[id].status === 'built' || targets[id].status === 'reused',
   );
-  const pruneResult = hasAnyReady
-    ? pruneReleases({
-        releaseRoot,
-        keepStable: options.keepStable ?? 5,
-        keepPrerelease: options.keepPrerelease ?? 1,
-        activeVersion: parsedTag.tag,
-      })
-    : { kept: [], removed: [] };
+  const pruneResult =
+    hasAnyReady && !dryRun
+      ? pruneReleases({
+          releaseRoot,
+          keepStable: options.keepStable ?? 5,
+          keepPrerelease: options.keepPrerelease ?? 1,
+          activeVersion: parsedTag.tag,
+        })
+      : { kept: [], removed: [] };
 
   const overallOk = requestedTargets.every(
     (id) => targets[id].status === 'built' || targets[id].status === 'reused',
@@ -1884,6 +2743,8 @@ function formatBatchOutputs(
     outputs[`${prefix}_artifact_path`] = isReady ? outcome.artifactPath : '';
     outputs[`${prefix}_native_build_version`] = isReady ? outcome.nativeBuildVersion : '';
     outputs[`${prefix}_sha256`] = isReady ? outcome.sha256 : '';
+    outputs[`${prefix}_pending_dir`] =
+      outcome.status === 'failed' ? (outcome.pendingDir ?? '') : '';
     if (targetId === 'ios-production') {
       outputs[`${prefix}_symbols_dir`] = isReady ? outcome.symbolsDir : '';
     }
@@ -1894,38 +2755,50 @@ function formatBatchOutputs(
 function formatBatchSummary(
   tag: string,
   targets: Record<ReleaseTargetId, BatchTargetOutcome>,
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): string {
   const lines: string[] = [
-    `### Native Build Summary (${tag})`,
+    dryRun ? `### Native Build Dry-Run Summary (${tag})` : `### Native Build Summary (${tag})`,
     '',
-    '| Target | Status | Native Build | SHA-256 | Archive |',
-    '| --- | --- | --- | --- | --- |',
+    '| Target | Status | Native Build | Duration | SHA-256 | Archive |',
+    '| --- | --- | --- | --- | --- | --- |',
   ];
   const failures: string[] = [];
+  const gradleSections: string[] = [];
 
   for (const targetId of BATCH_OUTPUT_TARGETS) {
     const outcome = targets[targetId];
     if (outcome.status === 'built' || outcome.status === 'reused') {
+      const duration = outcome.timings ? formatDuration(outcome.timings.totalMs) : 'reused';
       lines.push(
-        `| \`${targetId}\` | ${outcome.status} | \`${outcome.nativeBuildVersion}\` | \`${outcome.sha256}\` | \`${outcome.archiveDir}\` |`,
+        `| \`${targetId}\` | ${outcome.status} | \`${outcome.nativeBuildVersion}\` | ${duration} | \`${outcome.sha256}\` | \`${outcome.archiveDir}\` |`,
       );
+      if (outcome.gradleProfile) {
+        gradleSections.push(formatGradleProfileMarkdown(targetId, outcome.gradleProfile));
+      }
     } else if (outcome.status === 'failed') {
-      lines.push(`| \`${targetId}\` | failed | — | — | — |`);
+      lines.push(
+        `| \`${targetId}\` | failed | — | — | — | ${outcome.pendingDir ? `\`${outcome.pendingDir}\`` : '—'} |`,
+      );
       failures.push(`- \`${targetId}\`: ${outcome.error}`);
     } else {
-      lines.push(`| \`${targetId}\` | skipped | — | — | — |`);
+      lines.push(`| \`${targetId}\` | skipped | — | — | — | — |`);
     }
   }
 
   const playOutcome = targets['android-google-play'];
-  if (playOutcome.status === 'built' || playOutcome.status === 'reused') {
+  if (!dryRun && (playOutcome.status === 'built' || playOutcome.status === 'reused')) {
     lines.push(
       '',
       '### Google Play AAB',
       '',
-      `\`submit-google-play\` uploads the archived AAB to Google Play as a production draft. Signed AAB and \`SHA256SUMS\` remain archived at: \`${playOutcome.archiveDir}\``,
+      `\`submit-google-play\` dispatches the archived AAB to Google Play as a production draft (\`--no-wait\`) and \`await-google-play\` confirms transfer on \`ubuntu-latest\`. Signed AAB and \`SHA256SUMS\` remain archived at: \`${playOutcome.archiveDir}\``,
       'On the maintainer workstation, use the matching version code in Play Console to complete the draft and send it for review.',
     );
+  }
+
+  if (gradleSections.length > 0) {
+    lines.push('', ...gradleSections);
   }
 
   if (failures.length > 0) {
@@ -1951,6 +2824,8 @@ async function main() {
         'run-id': { type: 'string' },
         attempt: { type: 'string' },
         root: { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
+        'with-sentry-upload': { type: 'boolean', default: false },
         'github-output': { type: 'string' },
         summary: { type: 'string' },
       },
@@ -1965,6 +2840,9 @@ async function main() {
     if (!values.target || !values.tag || !values.commit) {
       throw new Error('Missing required flags: --target, --tag, --commit.');
     }
+    if (values['with-sentry-upload'] && !values['dry-run']) {
+      throw new Error('--with-sentry-upload is only valid together with --dry-run.');
+    }
     const result = await runLocalReleaseBuild({
       target: resolveTargetConfig(values.target).id,
       tag: values.tag,
@@ -1972,6 +2850,8 @@ async function main() {
       runId: requireSafeId(values['run-id'] ?? 'manual', '--run-id'),
       attempt: requireSafeId(values.attempt ?? '1', '--attempt'),
       releaseRoot: values.root === undefined ? undefined : validateCliPath(values.root, '--root'),
+      dryRun: values['dry-run'],
+      skipSentryUpload: values['dry-run'] ? !values['with-sentry-upload'] : false,
     });
     if (outputPath) {
       writeGitHubOutputs(outputPath, {
@@ -1981,13 +2861,20 @@ async function main() {
         artifact_path: result.artifactPath,
         symbols_dir: result.symbolsDir,
         native_build_version: result.nativeBuildVersion,
+        sha256: result.sha256,
       });
     }
     if (summaryPath) {
       appendFileSync(
         summaryPath,
-        `- \`${result.target}\` build \`${result.buildId}\` (native \`${result.nativeBuildVersion}\`) archived to \`${result.archiveDir}\`\n`,
+        `- \`${result.target}\` build \`${result.buildId}\` (native \`${result.nativeBuildVersion}\`, ${formatDuration(result.timings.totalMs)}) archived to \`${result.archiveDir}\`\n`,
       );
+      if (result.gradleProfile) {
+        appendFileSync(
+          summaryPath,
+          `\n${formatGradleProfileMarkdown(result.target, result.gradleProfile)}`,
+        );
+      }
     }
     console.log(JSON.stringify(result, null, 2));
     return;
@@ -2005,6 +2892,8 @@ async function main() {
         'google-play': { type: 'string', default: 'auto' },
         'no-reuse': { type: 'boolean', default: false },
         'allow-partial-failure': { type: 'boolean', default: false },
+        'dry-run': { type: 'boolean', default: false },
+        'with-sentry-upload': { type: 'boolean', default: false },
         'github-output': { type: 'string' },
         summary: { type: 'string' },
       },
@@ -2019,6 +2908,9 @@ async function main() {
     if (!values.tag || !values.commit) {
       throw new Error('Missing required flags: --tag, --commit.');
     }
+    if (values['with-sentry-upload'] && !values['dry-run']) {
+      throw new Error('--with-sentry-upload is only valid together with --dry-run.');
+    }
     const googlePlayMode = values['google-play'] ?? 'auto';
     if (googlePlayMode !== 'auto' && googlePlayMode !== 'true' && googlePlayMode !== 'false') {
       throw new Error(`Invalid --google-play value: ${googlePlayMode}. Expected auto|true|false.`);
@@ -2031,12 +2923,17 @@ async function main() {
       releaseRoot: values.root === undefined ? undefined : validateCliPath(values.root, '--root'),
       includeGooglePlay: googlePlayMode === 'auto' ? undefined : googlePlayMode === 'true',
       reuseExisting: !values['no-reuse'],
+      dryRun: values['dry-run'],
+      skipSentryUpload: values['dry-run'] ? !values['with-sentry-upload'] : false,
     });
     if (outputPath) {
       writeGitHubOutputs(outputPath, formatBatchOutputs(result.overallOk, result.targets));
     }
     if (summaryPath) {
-      appendFileSync(summaryPath, formatBatchSummary(result.tag, result.targets));
+      appendFileSync(
+        summaryPath,
+        formatBatchSummary(result.tag, result.targets, { dryRun: values['dry-run'] }),
+      );
     }
     console.log(JSON.stringify(result, null, 2));
     if (!result.overallOk && !values['allow-partial-failure']) {
@@ -2119,6 +3016,8 @@ async function main() {
     if (outputPath) {
       writeGitHubOutputs(outputPath, {
         already_submitted: alreadySubmitted ? 'true' : 'false',
+        receipt_status: receipt?.status ?? '',
+        submission_id: receipt?.submissionId ?? '',
       });
     }
     console.log(JSON.stringify(sanitizeReleaseResult({ alreadySubmitted, receipt }), null, 2));
@@ -2132,12 +3031,18 @@ async function main() {
         'build-dir': { type: 'string' },
         'build-id': { type: 'string' },
         status: { type: 'string' },
+        'submission-id': { type: 'string' },
         message: { type: 'string' },
       },
       strict: true,
     });
-    if (!values['build-dir'] || (values.status !== 'succeeded' && values.status !== 'failed')) {
-      throw new Error('Usage: record-submit --build-dir <dir> --status <succeeded|failed>');
+    if (
+      !values['build-dir'] ||
+      (values.status !== 'submitted' && values.status !== 'succeeded' && values.status !== 'failed')
+    ) {
+      throw new Error(
+        'Usage: record-submit --build-dir <dir> --status <submitted|succeeded|failed> [--submission-id <uuid>]',
+      );
     }
     const receipt = recordSubmitReceipt({
       buildDir: requireCliPath(values['build-dir'], '--build-dir'),
@@ -2146,9 +3051,213 @@ async function main() {
           ? undefined
           : requireSafeId(values['build-id'], '--build-id'),
       status: values.status,
+      submissionId: values['submission-id'],
       message: values.message,
     });
     console.log(JSON.stringify(receipt, null, 2));
+    return;
+  }
+
+  if (command === 'dispatch-submit') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        'build-dir': { type: 'string' },
+        'build-id': { type: 'string' },
+        platform: { type: 'string' },
+        profile: { type: 'string' },
+        'artifact-path': { type: 'string' },
+        'native-build-version': { type: 'string' },
+        'expected-sha256': { type: 'string' },
+        'github-output': { type: 'string' },
+        summary: { type: 'string' },
+      },
+      strict: true,
+    });
+    const outputPath =
+      values['github-output'] === undefined
+        ? undefined
+        : requireCliPath(values['github-output'], '--github-output');
+    const summaryPath =
+      values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
+    if (
+      !values['build-dir'] ||
+      !values['build-id'] ||
+      (values.platform !== 'android' && values.platform !== 'ios') ||
+      !values.profile ||
+      !values['artifact-path']
+    ) {
+      throw new Error(
+        'Usage: dispatch-submit --build-dir <dir> --build-id <id> --platform <android|ios> --profile <profile> --artifact-path <path>',
+      );
+    }
+    const resolvedBuildDir = requireCliPath(values['build-dir'], '--build-dir');
+    const projectDir = resolve(process.cwd());
+    const { easCliPath } = resolveProjectBinaries(projectDir);
+    const secrets = [process.env.EXPO_TOKEN ?? ''].filter(Boolean);
+    const result = await dispatchStoreSubmission({
+      buildDir: resolvedBuildDir,
+      buildId: requireSafeId(values['build-id'], '--build-id'),
+      platform: values.platform,
+      profile: values.profile,
+      artifactPath: requireCliPath(values['artifact-path'], '--artifact-path'),
+      nativeBuildVersion: values['native-build-version'],
+      artifactSha256: values['expected-sha256'],
+      projectDir,
+      easCliPath,
+      env: process.env,
+      run: defaultRunLocalCommand,
+      secrets,
+    });
+    if (outputPath) {
+      writeGitHubOutputs(outputPath, {
+        action: result.action,
+        submission_id: result.submissionId ?? '',
+        needs_await: result.needsAwait ? 'true' : 'false',
+        receipt_status: result.receipt.status,
+      });
+    }
+    if (summaryPath) {
+      const versionNote = values['native-build-version']
+        ? ` (native build \`${values['native-build-version']}\`)`
+        : '';
+      const idNote = result.submissionId ? ` — EAS submission \`${result.submissionId}\`` : '';
+      appendFileSync(
+        summaryPath,
+        `- \`${values.platform}\` (${values.profile})${versionNote}: \`${result.action}\` in ${formatDuration(result.dispatchDurationMs)}${idNote}\n`,
+      );
+    }
+    console.log(JSON.stringify(sanitizeReleaseResult(result), null, 2));
+    return;
+  }
+
+  if (command === 'await-submit') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        'submission-id': { type: 'string' },
+        platform: { type: 'string' },
+        'poll-seconds': { type: 'string' },
+        'timeout-minutes': { type: 'string' },
+        summary: { type: 'string' },
+      },
+      strict: true,
+    });
+    const summaryPath =
+      values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
+    if (!values['submission-id']) {
+      throw new Error('Usage: await-submit --submission-id <uuid> [--platform <android|ios>]');
+    }
+    const pollSeconds = values['poll-seconds'] ? Number.parseInt(values['poll-seconds'], 10) : 15;
+    const timeoutMinutes = values['timeout-minutes']
+      ? Number.parseInt(values['timeout-minutes'], 10)
+      : 45;
+    if (!Number.isInteger(pollSeconds) || pollSeconds < 1) {
+      throw new Error('--poll-seconds must be a positive integer.');
+    }
+    if (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1) {
+      throw new Error('--timeout-minutes must be a positive integer.');
+    }
+    const projectDir = resolve(process.cwd());
+    const { easCliPath } = resolveProjectBinaries(projectDir);
+    const secrets = [process.env.EXPO_TOKEN ?? ''].filter(Boolean);
+    const result = await awaitStoreSubmission({
+      submissionId: values['submission-id'],
+      projectDir,
+      easCliPath,
+      env: process.env,
+      run: defaultRunLocalCommand,
+      secrets,
+      pollIntervalMs: pollSeconds * 1000,
+      timeoutMs: timeoutMinutes * 60_000,
+    });
+    if (summaryPath) {
+      const label = values.platform ? `\`${values.platform}\`` : 'store';
+      appendFileSync(
+        summaryPath,
+        `- Confirmed ${label} EAS submission \`${result.submissionId}\` reached \`FINISHED\` in ${formatDuration(result.elapsedMs)} (${result.polls} poll(s)).\n`,
+      );
+    }
+    console.log(JSON.stringify(sanitizeReleaseResult(result), null, 2));
+    return;
+  }
+
+  if (command === 'upload-embedded') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        'archive-dir': { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
+        summary: { type: 'string' },
+      },
+      strict: true,
+    });
+    const summaryPath =
+      values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
+    if (!values['archive-dir']) {
+      throw new Error('Usage: upload-embedded --archive-dir <dir> [--dry-run] [--summary <path>]');
+    }
+    const result = await uploadEmbeddedBundleFromArchive({
+      archiveDir: requireCliPath(values['archive-dir'], '--archive-dir'),
+      projectDir: resolve(process.cwd()),
+      dryRun: values['dry-run'],
+    });
+    if (summaryPath) {
+      appendFileSync(
+        summaryPath,
+        `- Embedded bundle (\`${result.receipt.channel}\` / \`${result.receipt.platform}\`): \`${result.status}\` (${formatDuration(result.receipt.durationMs)})\n`,
+      );
+    }
+    console.log(JSON.stringify(sanitizeReleaseResult(result), null, 2));
+    return;
+  }
+
+  if (command === 'find-pending') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        target: { type: 'string' },
+        tag: { type: 'string' },
+        commit: { type: 'string' },
+        root: { type: 'string' },
+        'github-output': { type: 'string' },
+      },
+      strict: true,
+    });
+    const outputPath =
+      values['github-output'] === undefined
+        ? undefined
+        : requireCliPath(values['github-output'], '--github-output');
+    if (!values.target || !values.tag || !values.commit) {
+      throw new Error('Missing required flags: --target, --tag, --commit.');
+    }
+    const releaseRoot = resolveReleaseRoot(
+      process.env,
+      values.root === undefined ? undefined : validateCliPath(values.root, '--root'),
+    );
+    const result = await findLatestPendingBuild({
+      target: resolveTargetConfig(values.target).id,
+      tag: values.tag,
+      commitSha: values.commit,
+      releaseRoot,
+    });
+    if (outputPath) {
+      writeGitHubOutputs(
+        outputPath,
+        result.found
+          ? {
+              found: 'true',
+              pending_dir: result.pendingDir,
+              build_id: result.buildId,
+              artifact_name: result.artifactName,
+              artifact_path: result.artifactPath,
+              native_build_version: result.nativeBuildVersion,
+              sha256: result.sha256,
+            }
+          : { found: 'false' },
+      );
+    }
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
 
@@ -2181,15 +3290,133 @@ async function main() {
       args: rest,
       options: {
         'pending-dir': { type: 'string' },
+        tag: { type: 'string' },
+        commit: { type: 'string' },
+        root: { type: 'string' },
+        'github-output': { type: 'string' },
+        summary: { type: 'string' },
       },
       strict: true,
     });
-    if (!values['pending-dir']) {
-      throw new Error('Usage: recover-ios --pending-dir <dir>');
+    const outputPath =
+      values['github-output'] === undefined
+        ? undefined
+        : requireCliPath(values['github-output'], '--github-output');
+    const summaryPath =
+      values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
+    let pendingDir = values['pending-dir']
+      ? requireCliPath(values['pending-dir'], '--pending-dir')
+      : undefined;
+    if (!pendingDir) {
+      if (!values.tag || !values.commit) {
+        throw new Error('Usage: recover-ios (--pending-dir <dir> | --tag <tag> --commit <sha>)');
+      }
+      const releaseRoot = resolveReleaseRoot(
+        process.env,
+        values.root === undefined ? undefined : validateCliPath(values.root, '--root'),
+      );
+      const found = await findLatestPendingBuild({
+        target: 'ios-production',
+        tag: values.tag,
+        commitSha: values.commit,
+        releaseRoot,
+      });
+      if (!found.found) {
+        throw new Error(
+          `No pending-symbols-* archive found for ios-production ${values.tag} (${values.commit}).`,
+        );
+      }
+      pendingDir = found.pendingDir;
     }
-    const recovered = await recoverPendingIosBuild({
-      pendingDir: requireCliPath(values['pending-dir'], '--pending-dir'),
+    const recovered = await recoverPendingIosBuild({ pendingDir });
+    if (outputPath) {
+      writeGitHubOutputs(outputPath, {
+        build_id: recovered.buildId,
+        archive_dir: recovered.archiveDir,
+        artifact_name: recovered.artifactName,
+        artifact_path: recovered.artifactPath,
+        symbols_dir: recovered.symbolsDir,
+        native_build_version: recovered.nativeBuildVersion,
+        sha256: recovered.sha256,
+      });
+    }
+    if (summaryPath) {
+      appendFileSync(
+        summaryPath,
+        `- Recovered \`ios-production\` build \`${recovered.buildId}\` (native \`${recovered.nativeBuildVersion}\`) to \`${recovered.archiveDir}\`\n`,
+      );
+    }
+    console.log(JSON.stringify(sanitizeReleaseResult(recovered), null, 2));
+    return;
+  }
+
+  if (command === 'recover-android') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        'pending-dir': { type: 'string' },
+        target: { type: 'string' },
+        tag: { type: 'string' },
+        commit: { type: 'string' },
+        root: { type: 'string' },
+        'github-output': { type: 'string' },
+        summary: { type: 'string' },
+      },
+      strict: true,
     });
+    const outputPath =
+      values['github-output'] === undefined
+        ? undefined
+        : requireCliPath(values['github-output'], '--github-output');
+    const summaryPath =
+      values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
+    let pendingDir = values['pending-dir']
+      ? requireCliPath(values['pending-dir'], '--pending-dir')
+      : undefined;
+    if (!pendingDir) {
+      if (!values.target || !values.tag || !values.commit) {
+        throw new Error(
+          'Usage: recover-android (--pending-dir <dir> | --target <android-target> --tag <tag> --commit <sha>)',
+        );
+      }
+      const targetCfg = resolveTargetConfig(values.target);
+      if (targetCfg.platform !== 'android') {
+        throw new Error(`recover-android requires an Android target, got ${targetCfg.id}.`);
+      }
+      const releaseRoot = resolveReleaseRoot(
+        process.env,
+        values.root === undefined ? undefined : validateCliPath(values.root, '--root'),
+      );
+      const found = await findLatestPendingBuild({
+        target: targetCfg.id,
+        tag: values.tag,
+        commitSha: values.commit,
+        releaseRoot,
+      });
+      if (!found.found) {
+        throw new Error(
+          `No pending-android-* archive found for ${targetCfg.id} ${values.tag} (${values.commit}).`,
+        );
+      }
+      pendingDir = found.pendingDir;
+    }
+    const recovered = await recoverPendingAndroidBuild({ pendingDir });
+    if (outputPath) {
+      writeGitHubOutputs(outputPath, {
+        build_id: recovered.buildId,
+        archive_dir: recovered.archiveDir,
+        artifact_name: recovered.artifactName,
+        artifact_path: recovered.artifactPath,
+        native_build_version: recovered.nativeBuildVersion,
+        sha256: recovered.sha256,
+      });
+    }
+    if (summaryPath) {
+      appendFileSync(
+        summaryPath,
+        `- Recovered \`${recovered.target}\` build \`${recovered.buildId}\` (native \`${recovered.nativeBuildVersion}\`) to \`${recovered.archiveDir}\`\n`,
+      );
+    }
     console.log(JSON.stringify(sanitizeReleaseResult(recovered), null, 2));
     return;
   }
@@ -2229,7 +3456,7 @@ async function main() {
   }
 
   throw new Error(
-    'Usage: releaseLocalBuild.ts <build|build-all|find-complete|check-submit|record-submit|verify-ipa|recover-ios|prune> [options]',
+    'Usage: releaseLocalBuild.ts <build|build-all|find-complete|find-pending|check-submit|record-submit|dispatch-submit|await-submit|upload-embedded|verify-ipa|recover-ios|recover-android|prune> [options]',
   );
 }
 

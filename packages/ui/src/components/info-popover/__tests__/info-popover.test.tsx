@@ -1,10 +1,11 @@
 import { type ReactNode } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AnchoredInfoPopover } from '../info-popover';
 
 let mockOnClosed: (() => void) | undefined;
+let mockProgress: number | undefined;
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ fontScale: 1, height: 800, scale: 1, width: 400 }),
@@ -15,7 +16,10 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('../../menu/use-menu-motion', () => ({
-  useMenuMotion: (isOpen: boolean) => ({ isVisible: isOpen, progress: { value: isOpen ? 1 : 0 } }),
+  useMenuMotion: (isOpen: boolean) => ({
+    isVisible: isOpen,
+    progress: { value: mockProgress ?? (isOpen ? 1 : 0) },
+  }),
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -79,6 +83,47 @@ describe('AnchoredInfoPopover', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockOnClosed = undefined;
+    mockProgress = undefined;
+  });
+
+  it.each([
+    ['above', 3],
+    ['below', -3],
+  ] as const)('emerges from the anchor for a panel placed %s', (placement, translateY) => {
+    const popover = () => (
+      <AnchoredInfoPopover
+        anchor={anchor}
+        onClose={jest.fn()}
+        placement={placement}
+        testID="info-popover"
+        text="Context summary"
+      />
+    );
+    const style = () =>
+      StyleSheet.flatten(
+        renderer!.root.find((node) => node.type === View && node.props.testID === 'info-popover')
+          .props.style,
+      );
+
+    mockProgress = 0.5;
+    act(() => {
+      renderer = create(popover());
+    });
+    expect(style()).toMatchObject({
+      opacity: 0.5,
+      transform: [{ translateY }, { scale: 0.97 }],
+    });
+
+    mockProgress = 1.1;
+    act(() => renderer!.update(popover()));
+    expect(style().opacity).toBe(1);
+
+    mockProgress = 1;
+    act(() => renderer!.update(popover()));
+    expect(style()).toMatchObject({
+      opacity: 1,
+      transform: [{ translateY: expect.closeTo(0) }, { scale: 1 }],
+    });
   });
 
   test('renders footer outside the accessible readout container and retains it through close', () => {

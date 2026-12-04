@@ -92,10 +92,6 @@ class PdfTextExtractorModule : Module() {
             requests.clear()
         }
 
-        OnCreate {
-            initializePdfBox()
-        }
-
         // Plain AsyncFunctions share one serial thread with every Expo module.
         AsyncFunction("extractText") Coroutine { filePath: String, options: ExtractOptions?, requestId: String ->
             val cancelled = requests[requestId] ?: throw PdfExtractionCancelledException()
@@ -153,9 +149,12 @@ class PdfTextExtractorModule : Module() {
     }
 
     private fun initializePdfBox() {
-        if (!isInitialized) {
-            PDFBoxResourceLoader.init(context)
-            isInitialized = true
+        if (isInitialized) return
+        synchronized(this) {
+            if (!isInitialized) {
+                PDFBoxResourceLoader.init(context.applicationContext)
+                isInitialized = true
+            }
         }
     }
 
@@ -169,6 +168,7 @@ class PdfTextExtractorModule : Module() {
             if (cancelled.get()) throw PdfExtractionCancelledException()
         }
         checkCancelled()
+        initializePdfBox()
         val file = parseFilePath(filePath)
         val isTempFile = filePath.startsWith("content://")
         try {

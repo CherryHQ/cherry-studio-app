@@ -11,6 +11,15 @@ const source = {
   text: 'Original',
 };
 
+test('a remote cache with no reading aids skips even reading the source hash', () => {
+  const cache = new CacheService(createInMemoryKvStorage());
+  const readingAid = remoteMessageTranslationPersistence('desktop/a', cache);
+  const hash = jest.fn(() => source.contentHash);
+  const message = Object.defineProperty({ ...source }, 'contentHash', { get: hash });
+  expect(readingAid.read?.(message)).toBeUndefined();
+  expect(hash).not.toHaveBeenCalled();
+});
+
 test('remote reading aids survive reconstruction and isolate desktop, session, revision, text and language', async () => {
   const storage = createInMemoryKvStorage();
   const cache = new CacheService(storage);

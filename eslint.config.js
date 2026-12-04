@@ -235,12 +235,19 @@ const backendPublicSurfaceZones = [
 
 // Reuse the same layer declarations for resolved paths, so relative imports,
 // @src aliases, re-exports, require(), and dynamic imports cannot bypass them.
-const restrictedImportRules = (patterns, zones = []) => ({
+const eagerReExport = {
+  selector: 'ExportAllDeclaration',
+  message:
+    'Star re-exports eagerly load their modules during startup. Use named re-exports so Metro can load modules on first use.',
+};
+
+const restrictedImportRules = (patterns, zones = [], syntax = [eagerReExport]) => ({
   '@typescript-eslint/no-restricted-imports': ['error', { patterns }],
   // Package restrictions have no app-local target for no-restricted-paths.
   // Apply their same regex to literal import()/require() loads as well.
   'no-restricted-syntax': [
-    patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    syntax.length || patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    ...syntax,
     ...patterns
       .filter((pattern) => pattern.regex)
       .map(({ regex, message }) => {
@@ -279,9 +286,9 @@ const restrictedImportRules = (patterns, zones = []) => ({
   ],
 });
 
-const restrictedImports = (files, patterns, zones) => ({
+const restrictedImports = (files, patterns, zones, syntax) => ({
   files,
-  rules: restrictedImportRules(patterns, zones),
+  rules: restrictedImportRules(patterns, zones, syntax),
 });
 
 const layerPattern = (roots, message) => ({
@@ -517,6 +524,14 @@ module.exports = defineConfig([
     },
   },
   {
+    files: [
+      'src/**/*.{js,jsx,ts,tsx}',
+      'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+      'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+    ],
+    rules: { 'no-restricted-syntax': ['error', eagerReExport] },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { paths: retiredImports, patterns: tombstonePatterns }],
@@ -737,5 +752,6 @@ module.exports = defineConfig([
         message: 'Packages must not depend on app code.',
       },
     ],
+    [],
   ),
 ]);

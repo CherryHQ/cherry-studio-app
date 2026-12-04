@@ -71,5 +71,7 @@ export function isAiSupportedImageMediaType(mediaType: string | null | undefined
 }
 
 export function generatedImageExtension(mediaType: string): string {
-  return imageFileTypeByMediaType.get(mediaType.toLowerCase())?.outputExtension ?? 'png';
+  const normalized = mediaType.toLowerCase();
+  if (normalized === 'image/svg+xml') return 'svg';
+  return imageFileTypeByMediaType.get(normalized)?.outputExtension ?? 'png';
 }

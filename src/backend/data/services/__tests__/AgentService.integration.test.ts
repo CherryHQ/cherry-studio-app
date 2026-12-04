@@ -488,6 +488,18 @@ describe('AgentService persistence', () => {
     expect((await agentService.list()).items).toEqual([existing]);
   });
 
+  it('detects local Agents even after deletion and ignores managed Agents', async () => {
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+    const managed = await agentService.create({ name: 'Organization Agent' });
+    sqlite.prepare('UPDATE agent SET managed_remote_id = ? WHERE id = ?').run('7', managed.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+
+    const local = await agentService.create({ name: 'Researcher' });
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
+    await agentService.delete(local.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
+  });
+
   it('adds the initial Agent beside organization-managed Agents', async () => {
     const managed = await agentService.create({ name: 'Organization Agent' });
     sqlite.prepare('UPDATE agent SET managed_remote_id = ? WHERE id = ?').run('7', managed.id);

@@ -58,6 +58,25 @@ test('updates after background compaction without changing the persisted answer 
   expect(messages[0].display.stats?.contextTokens).toBe(25);
 });
 
+test('uses only the selected answer’s compaction status and action eligibility', () => {
+  const failedUsage = {
+    messageId: 'answer',
+    tokens: 90_000,
+    canCompact: true,
+    contextStatus: 'compaction-failed' as const,
+  };
+  const idleUsage = { messageId: 'other-branch', tokens: 5_000 };
+  const usages = [failedUsage, idleUsage];
+
+  expect(select([row('answer')], usages)).toMatchObject(failedUsage);
+  expect(select([row('other-branch')], usages)).not.toHaveProperty('contextStatus');
+  const compactingUsage = { ...idleUsage, contextStatus: 'compacting' as const };
+  expect(select([row('other-branch')], [failedUsage, compactingUsage])).toMatchObject({
+    contextStatus: 'compacting',
+  });
+  expect(select([row('answer')], usages, false)).toBeUndefined();
+});
+
 test('does not invent a context from old request statistics or another branch', () => {
   expect(select([row('answer')])).toBeUndefined();
   expect(select([row('old'), row('new')], [{ messageId: 'old', tokens: 900 }])).toBeUndefined();

@@ -1,15 +1,20 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, useWindowDimensions, View } from 'react-native';
-import Animated, { ReduceMotion, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getNavTitleKey, resolveDockDragPreview } from './dockTabs';
 import { NavIcon } from './NavIcon';
-import { useNavigationShell, useNavigationShellInteraction } from './state';
+import { useNavigationShellLayout, useNavigationShellInteraction } from './state';
 
 const PILL_WIDTH = 156;
 
@@ -17,7 +22,7 @@ const PILL_WIDTH = 156;
 export function FloatingDragOverlay() {
   const { t } = useTranslation();
   const { width: windowWidth } = useWindowDimensions();
-  const { pinnedTabs } = useNavigationShell();
+  const { pinnedTabs } = useNavigationShellLayout();
   const { dragPosition, dragState } = useNavigationShellInteraction();
   const foregroundColor = useThemeColor('foreground');
 
@@ -31,27 +36,24 @@ export function FloatingDragOverlay() {
   );
   const maxLeft = Math.max(12, windowWidth - PILL_WIDTH - 12);
 
+  const pillOpacity = useSharedValue(1);
+  const pillScale = useSharedValue(1.03);
+  useEffect(() => {
+    const config = {
+      duration: duration.fast,
+      easing: easing.settle,
+      reduceMotion: ReduceMotion.System,
+    };
+    pillOpacity.set(withTiming(shouldHideForDockPreview ? 0 : 1, config));
+    pillScale.set(withTiming(shouldHideForDockPreview ? 0.7 : 1.03, config));
+  }, [pillOpacity, pillScale, shouldHideForDockPreview]);
+
   const pillAnimatedStyle = useAnimatedStyle(() => {
     const left = Math.max(12, Math.min(maxLeft, dragPosition.x.get() - 78));
     const top = Math.max(56, dragPosition.y.get() - 76);
-
     return {
-      opacity: withTiming(shouldHideForDockPreview ? 0 : 1, {
-        duration: duration.fast,
-        easing: easing.settle,
-        reduceMotion: ReduceMotion.System,
-      }),
-      transform: [
-        { translateX: left },
-        { translateY: top },
-        {
-          scale: withTiming(shouldHideForDockPreview ? 0.7 : 1.03, {
-            duration: duration.fast,
-            easing: easing.settle,
-            reduceMotion: ReduceMotion.System,
-          }),
-        },
-      ],
+      opacity: pillOpacity.get(),
+      transform: [{ translateX: left }, { translateY: top }, { scale: pillScale.get() }],
     };
   });
 

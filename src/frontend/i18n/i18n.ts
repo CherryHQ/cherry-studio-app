@@ -1,4 +1,3 @@
-import 'intl-pluralrules';
 import { getLocales } from 'expo-localization';
 import { createInstance, type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -12,6 +11,11 @@ import {
 } from '@/shared/utils/languages';
 
 import { loadLocaleCatalog } from './resources';
+
+if (typeof Intl === 'undefined' || typeof Intl.PluralRules?.prototype?.select !== 'function') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- only runtimes without Intl plural selection need the polyfill
+  require('intl-pluralrules');
+}
 
 const i18n = createInstance();
 let updatePromise: Promise<void> = Promise.resolve();

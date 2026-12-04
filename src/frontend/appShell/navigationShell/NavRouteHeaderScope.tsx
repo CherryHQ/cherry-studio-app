@@ -3,7 +3,7 @@ import type { PropsWithChildren } from 'react';
 import { RouteHeaderProvider, type RouteHeaderRootAction } from '@/frontend/appShell/header';
 
 import type { NavDestinationId } from './navRouteManifest';
-import { useOptionalNavigationShell } from './state';
+import { useOptionalNavigationShellLayout } from './state';
 
 /** Resolves a top-level route stack's leading button from its own destination rather than global pathname. */
 export function resolveRouteHeaderRootAction(
@@ -28,7 +28,7 @@ export function NavRouteHeaderScope({
   children,
   destination,
 }: PropsWithChildren<{ destination: NavDestinationId }>) {
-  const shell = useOptionalNavigationShell();
+  const shell = useOptionalNavigationShellLayout();
   const rootAction = shell
     ? resolveRouteHeaderRootAction(destination, shell.shellMode, shell.pinnedTabs)
     : destination === 'chat'

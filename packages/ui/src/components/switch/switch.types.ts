@@ -8,6 +8,8 @@ export type SwitchProps = {
   /** The value belongs to someone else: shown in the locked style and explained when pressed. */
   locked?: boolean;
   onValueChange: (value: boolean) => void;
+  /** Resets the thumb immediately when a recycled list cell switches to a different item. */
+  recyclingKey?: string;
   size?: SwitchSize;
   style?: StyleProp<ViewStyle>;
   testID?: string;

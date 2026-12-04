@@ -1,18 +1,46 @@
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite';
 
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { SqliteExecutor } from '@earendil-works/chord/sqlite';
+import type { JsonValue } from '@earendil-works/chord/json';
+import type { SqliteExecutor, SqliteValue } from '@earendil-works/chord/sqlite';
 import { createModels } from '@earendil-works/pi-ai/models';
 import {
   createRegistry,
   defineDoc,
   Harness,
+  SessionFailed,
+  StorageRequestError,
   UserEntry,
   type ConversationId,
+  type Cursor,
+  type EntryId,
   type EntryRecord,
+  type StorageWrite,
   type StoredDocument,
+  type SubmissionId,
+  type TaskId,
 } from '@earendil-works/pi-durable';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { commitWrites, registerStorageConformance } from '@earendil-works/pi-durable/testing';
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { AgentSqlDatabase } from '@/backend/data/db/AgentSqlDatabase';
+
+import { isStorageOutOfMemoryError } from '../../durableTypes';
+
+registerStorageConformance(
+  { describe, expect: (actual) => expect(actual), it },
+  'SQLite with a 1 KiB read budget',
+  async (run) => {
+    const raw = new DatabaseSync(':memory:');
+    const storage = await SqliteStorage.open(createTrackedSqlite(raw, 1024).db);
+    try {
+      await run(storage);
+    } finally {
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+  },
+);
 
 type QueryRecord = {
   method: 'get' | 'all';
@@ -28,6 +56,7 @@ function payloadColumnBytes(row: Record<string, SQLOutputValue>): number {
 
 function createTrackedSqlite(raw: DatabaseSync, maxPayloadReadBytes?: number) {
   const queries: QueryRecord[] = [];
+  const writes: { sql: string; parameters: number; characters: number }[] = [];
   let closed = 0;
 
   const makeExecutor = (): SqliteExecutor => ({
@@ -35,6 +64,14 @@ function createTrackedSqlite(raw: DatabaseSync, maxPayloadReadBytes?: number) {
       raw.exec(sql);
     },
     async run(sql, ...params) {
+      writes.push({
+        sql,
+        parameters: params.length,
+        characters: params.reduce<number>(
+          (sum, value) => sum + (typeof value === 'string' ? value.length : 0),
+          0,
+        ),
+      });
       raw.prepare(sql).run(...(params as SQLInputValue[]));
     },
     async runCounted(sql, ...params) {
@@ -92,6 +129,7 @@ function createTrackedSqlite(raw: DatabaseSync, maxPayloadReadBytes?: number) {
   return {
     db,
     queries,
+    writes,
     clearQueries: () => {
       queries.length = 0;
     },
@@ -149,6 +187,341 @@ async function scanAllPages(
 }
 
 describe('SqliteStorage payload byte budget', () => {
+  test('isolates an oversized conversation read within a shared Harness', async () => {
+    const raw = new DatabaseSync(':memory:');
+    const { db } = createTrackedSqlite(raw, 1024);
+    const storage = await SqliteStorage.open(db);
+    const harness = await Harness.open(storage, harnessOptions(), BACKGROUND_CONTEXT);
+    try {
+      const ownerless = { ownership: { kind: 'ownerless' as const } };
+      const oversized = await harness.createConversation(ownerless, BACKGROUND_CONTEXT);
+      const healthy = await harness.createConversation(ownerless, BACKGROUND_CONTEXT);
+      for (const conversation of [oversized, healthy])
+        await conversation.commit(
+          (tx) => tx.appendEntry(conversation.id, makeUserEntry('First', 400, 1)),
+          BACKGROUND_CONTEXT,
+        );
+
+      const all = db.all.bind(db);
+      const error = new AggregateError([], 'NativeDatabase rejected the read');
+      error.errors.push(error, new Error('CursorWindowAllocationException'));
+      db.all = async (sql, ...params) => {
+        if (sql.includes('octet_length(record)') && params[0] === oversized.id) throw error;
+        return all(sql, ...params);
+      };
+
+      const read = oversized.entries({}, 16, undefined, BACKGROUND_CONTEXT);
+      await expect(read).rejects.toBeInstanceOf(StorageRequestError);
+      await expect(read).rejects.toMatchObject({ cause: error });
+      expect(await read.catch(isStorageOutOfMemoryError)).toBe(true);
+
+      expect((await healthy.entries({}, 16, undefined, BACKGROUND_CONTEXT)).items).toHaveLength(1);
+      const second = await healthy.commit(
+        (tx) => tx.appendEntry(healthy.id, makeUserEntry('Second', 400, 2)),
+        BACKGROUND_CONTEXT,
+      );
+      expect((await healthy.entries({}, 16, undefined, BACKGROUND_CONTEXT)).items[0]).toEqual(
+        second,
+      );
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
+  test.each(['auto-rollback', 'rollback failure'] as const)(
+    'handles a transactional conversation read OOM with %s',
+    async (rollback) => {
+      const raw = new DatabaseSync(':memory:');
+      const { db } = createTrackedSqlite(raw);
+      const oom = new Error('SQLITE_NOMEM');
+      const rollbackError = new Error('SQLITE_BUSY during rollback');
+      const execAsync = jest.fn(async (sql: string) => {
+        if (sql === 'ROLLBACK' && rollback === 'rollback failure') throw rollbackError;
+        await db.exec(sql);
+      });
+      const all = jest.fn(db.all);
+      const database = new AgentSqlDatabase({
+        execAsync,
+        getAllAsync: (sql: string, params: SqliteValue[]) => all(sql, ...params),
+        getFirstAsync: async (sql: string, params: SqliteValue[]) =>
+          (await db.get(sql, ...params)) ?? null,
+        runAsync: async (sql: string, params: SqliteValue[]) => ({
+          changes: await db.runCounted(sql, ...params),
+        }),
+        closeAsync: db.close,
+      } as unknown as SQLiteDatabase);
+      const budget = jest.spyOn(database, 'maxPayloadReadBytes', 'get').mockReturnValue(1024);
+      const storage = await SqliteStorage.open(database);
+      const harness = await Harness.open(storage, harnessOptions(), BACKGROUND_CONTEXT);
+      try {
+        const options = { ownership: { kind: 'ownerless' as const } };
+        const oversized = await harness.createConversation(options, BACKGROUND_CONTEXT);
+        const healthy = await harness.createConversation(options, BACKGROUND_CONTEXT);
+        all.mockImplementationOnce(async (sql, ...params) => {
+          expect(sql).toContain('octet_length(record)');
+          expect(params).toContain(oversized.id);
+          expect(raw.isTransaction).toBe(true);
+          if (rollback === 'auto-rollback') raw.exec('ROLLBACK');
+          throw oom;
+        });
+        const read = harness.commit(
+          (tx) => tx.scanTasks({ conversationId: oversized.id }, 16),
+          BACKGROUND_CONTEXT,
+        );
+        if (rollback === 'auto-rollback') {
+          await expect(read).rejects.toBeInstanceOf(StorageRequestError);
+          await expect(read).rejects.toMatchObject({ cause: oom });
+          await expect(database.get('SELECT 1 AS value')).resolves.toEqual({ value: 1 });
+          const entry = await healthy.commit(
+            (tx) => tx.appendEntry(healthy.id, makeUserEntry('Healthy', 0, 1)),
+            BACKGROUND_CONTEXT,
+          );
+          await expect(
+            healthy.entries({}, 16, undefined, BACKGROUND_CONTEXT),
+          ).resolves.toMatchObject({
+            items: [entry],
+          });
+        } else {
+          await expect(read).rejects.toBeInstanceOf(AggregateError);
+          await expect(read).rejects.toMatchObject({
+            errors: [oom, rollbackError],
+            durableConnectionFailed: true,
+          });
+          const failure = await read.catch((error: unknown) => error);
+          const next = healthy.entries({}, 16, undefined, BACKGROUND_CONTEXT);
+          await expect(next).rejects.toBeInstanceOf(SessionFailed);
+          await expect(next).rejects.toMatchObject({ cause: failure });
+        }
+        expect(execAsync).toHaveBeenLastCalledWith(
+          rollback === 'auto-rollback' ? 'COMMIT' : 'ROLLBACK',
+        );
+      } finally {
+        budget.mockRestore();
+        await harness.close(BACKGROUND_CONTEXT).catch(() => undefined);
+      }
+    },
+  );
+
+  test.each(['global task scan', 'commit'] as const)(
+    'a SQLite OOM during a %s still fails the shared Harness',
+    async (operation) => {
+      const { db } = createTrackedSqlite(new DatabaseSync(':memory:'), 1024);
+      const storage = await SqliteStorage.open(db);
+      const harness = await Harness.open(storage, harnessOptions(), BACKGROUND_CONTEXT);
+      try {
+        const conversation = await harness.createConversation(
+          { ownership: { kind: 'ownerless' } },
+          BACKGROUND_CONTEXT,
+        );
+        const error = new Error('SQLITE_NOMEM');
+        if (operation === 'global task scan') {
+          const transaction = db.transaction.bind(db);
+          jest.spyOn(db, 'transaction').mockImplementationOnce((read) => {
+            return transaction((tx) =>
+              read({
+                ...tx,
+                all: async () => {
+                  throw error;
+                },
+              }),
+            );
+          });
+          await expect(
+            harness.commit((tx) => tx.scanTasks({}, 16), BACKGROUND_CONTEXT),
+          ).rejects.toBe(error);
+        } else {
+          jest.spyOn(db, 'transaction').mockRejectedValueOnce(error);
+          await expect(
+            conversation.commit(
+              (tx) => tx.appendEntry(conversation.id, makeUserEntry('New', 0, 1)),
+              BACKGROUND_CONTEXT,
+            ),
+          ).rejects.toBe(error);
+        }
+        const read = conversation.entries({}, 16, undefined, BACKGROUND_CONTEXT);
+        await expect(read).rejects.toBeInstanceOf(SessionFailed);
+        await expect(read).rejects.toMatchObject({ cause: error });
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT).catch(() => undefined);
+      }
+    },
+  );
+
+  test.each(['tasks', 'submissions'] as const)(
+    'fills filtered %s pages across byte chunks in both cursor orders',
+    async (table) => {
+      const budget = 4000;
+      const raw = new DatabaseSync(':memory:');
+      const tracked = createTrackedSqlite(raw, budget);
+      const storage = await SqliteStorage.open(tracked.db);
+      const conversationId = 2 as ConversationId;
+      const otherConversationId = 3 as ConversationId;
+      const records: StorageWrite[] = Array.from({ length: 9 }, (_, index) => {
+        const owner = index === 1 ? otherConversationId : conversationId;
+        const payload = '界'.repeat(index === 5 ? 1800 : index === 4 ? 600 : 190);
+        if (table === 'tasks')
+          return {
+            type: 'task',
+            value: {
+              id: (index + 4) as TaskId<JsonValue>,
+              conversationId: owner,
+              kind: index === 2 ? 'other' : 'budget.test',
+              version: 1,
+              input: payload,
+              state: { status: index === 6 ? 'running' : 'pending', checkpoint: null },
+              abortRequested: index === 7,
+              background: index === 8,
+            },
+          };
+        return {
+          type: 'submission',
+          value:
+            index === 2 || index >= 6
+              ? {
+                  id: (index + 4) as SubmissionId,
+                  conversationId: owner,
+                  type: 'input',
+                  status: 'queued',
+                }
+              : {
+                  id: (index + 4) as SubmissionId,
+                  conversationId: owner,
+                  type: 'input',
+                  status: 'unanswered',
+                  reason: 'test',
+                  detail: payload,
+                },
+        };
+      });
+      const scan = (order?: 'ascending' | 'descending', cursor?: Cursor) =>
+        table === 'tasks'
+          ? storage.scanTasks(
+              {
+                conversationId,
+                kind: 'budget.test',
+                status: 'pending',
+                abortRequested: false,
+                background: false,
+                ...(order ? { order } : {}),
+              },
+              3,
+              cursor,
+              BACKGROUND_CONTEXT,
+            )
+          : storage.scanSubmissions(
+              { conversationId, status: 'unanswered', ...(order ? { order } : {}) },
+              3,
+              cursor,
+              BACKGROUND_CONTEXT,
+            );
+      try {
+        await commitWrites(
+          storage,
+          [
+            { type: 'conversation', value: { id: conversationId } },
+            { type: 'conversation', value: { id: otherConversationId } },
+            ...records,
+          ],
+          BACKGROUND_CONTEXT,
+        );
+        tracked.clearQueries();
+        for (const order of ['ascending', 'descending'] as const) {
+          const ids = order === 'ascending' ? [4, 7, 8, 9] : [9, 8, 7, 4];
+          const first = await scan(order);
+          expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 3));
+          expect(first.next).toEqual({ after: ids[2], order });
+          const last = await scan(undefined, first.next);
+          expect(last.items.map(({ id }) => id)).toEqual(ids.slice(3));
+          expect(last.next).toBeUndefined();
+        }
+        const legacy = await scan(undefined, { after: 4 });
+        expect(legacy.items.map(({ id }) => id)).toEqual([7, 8, 9]);
+        expect(legacy.next).toBeUndefined();
+        await expect(scan('descending', { after: 4, order: 'ascending' })).rejects.toThrow(
+          'the query asks for descending',
+        );
+        const reads = tracked.queries.filter(
+          ({ method, sql }) => method === 'all' && sql.includes(table),
+        );
+        expect(reads.some(({ rowCount }) => rowCount > 1)).toBe(true);
+        expect(
+          reads.some(({ rowCount, payloadBytes }) => rowCount === 1 && payloadBytes > budget),
+        ).toBe(true);
+        for (const { rowCount, payloadBytes } of reads)
+          if (rowCount > 1) expect(payloadBytes + rowCount * 512).toBeLessThanOrEqual(budget);
+
+        const transaction = tracked.db.transaction.bind(tracked.db);
+        let finishRead!: () => void;
+        const paused = new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        const snapshot = jest
+          .spyOn(tracked.db, 'transaction')
+          .mockImplementationOnce(async (read) => {
+            await paused;
+            return transaction(read);
+          });
+        const reading = scan('descending');
+        const closing = storage.close(BACKGROUND_CONTEXT);
+        try {
+          expect(snapshot).toHaveBeenCalledTimes(1);
+          expect(tracked.closeCount()).toBe(0);
+        } finally {
+          finishRead();
+          const [result] = await Promise.all([reading, closing]);
+          expect(result.items.map(({ id }) => id)).toEqual([9, 8, 7]);
+        }
+      } finally {
+        await storage.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
+
+  test('splits bound inserts by combined text and parameter count and persists oversized rows', async () => {
+    const raw = new DatabaseSync(':memory:');
+    const tracked = createTrackedSqlite(raw);
+    const storage = await SqliteStorage.open(tracked.db);
+    const conversationId = 2 as ConversationId;
+    const budget = 512 * 1024;
+    const entries = [
+      ...Array.from({ length: 33 }, () => 9000),
+      ...Array.from({ length: 7 }, () => 150_000),
+      budget + 1,
+    ].map(
+      (characters, index): EntryRecord => ({
+        id: (index + 3) as EntryId,
+        conversationId,
+        kind: 'test.large',
+        data: '界'.repeat(characters),
+      }),
+    );
+    try {
+      await commitWrites(
+        storage,
+        [
+          { type: 'conversation', value: { id: conversationId } },
+          ...entries.map((value) => ({ type: 'entry' as const, value })),
+        ],
+        BACKGROUND_CONTEXT,
+      );
+      const inserts = tracked.writes.filter(
+        ({ sql }) => sql.startsWith('INSERT INTO entries ') && sql.includes(' VALUES'),
+      );
+      const oversized = inserts.filter(({ characters }) => characters > budget);
+      expect(oversized).toHaveLength(1);
+      expect(oversized[0]?.parameters).toBe(5);
+      expect(inserts.reduce((total, { parameters }) => total + parameters, 0)).toBe(
+        entries.length * 5,
+      );
+      for (const { parameters } of inserts) expect(parameters).toBeLessThanOrEqual(100);
+      expect(await storage.entry(conversationId, entries.at(-1)!.id, BACKGROUND_CONTEXT)).toEqual(
+        expect.objectContaining({ entry: entries.at(-1) }),
+      );
+    } finally {
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('chunks descending and ascending entry scans in single-query CTEs across forks and matches unbounded reads', async () => {
     const raw = new DatabaseSync(':memory:');
     const writerDb = createTrackedSqlite(raw);

@@ -2,9 +2,26 @@ import {
   deriveContextUsage,
   formatContextCapacity,
   formatContextUsagePercent,
+  resolveContextInputBudget,
 } from '../contextUsage';
 
 describe('context usage', () => {
+  it('uses the input cap when available and bounds it by the context window', () => {
+    expect(resolveContextInputBudget({ contextWindow: 128_000, maxInputTokens: 100_000 })).toBe(
+      100_000,
+    );
+    expect(resolveContextInputBudget({ contextWindow: 128_000, maxInputTokens: 200_000 })).toBe(
+      128_000,
+    );
+    expect(resolveContextInputBudget({ contextWindow: 128_000 })).toBe(128_000);
+    expect(resolveContextInputBudget({ maxInputTokens: 100_000 })).toBe(100_000);
+  });
+
+  it('bounds a standalone input cap by the default runtime context window', () => {
+    expect(resolveContextInputBudget({ maxInputTokens: 200_000 })).toBe(128_000);
+    expect(resolveContextInputBudget({})).toBeUndefined();
+  });
+
   it('uses the current retained context and declared capacity', () => {
     expect(deriveContextUsage(1000, 796)).toMatchObject({
       used: 796,

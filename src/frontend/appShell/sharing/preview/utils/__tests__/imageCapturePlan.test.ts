@@ -23,10 +23,13 @@ test('long share cards retain fixed 3x density for the complete output and every
   ).toBe(true);
 });
 
-test('keeps fixed 3x output density beyond the former WebP dimension and pixel limits', () => {
-  const result = imageCapturePlan(800, 20000);
-  expect(result).toEqual({ width: 2400, height: 60000, scale: 3, layoutHeight: 20000 });
-  expect(result.width * result.height).toBeGreaterThan(24_000_000);
+test.each([
+  { width: 360, height: 5000 },
+  { width: 800, height: 3000 },
+])('rejects oversized output before planning tiles: %j', ({ width, height }) => {
+  const error = expect.objectContaining({ code: 'image-size-limit' });
+  expect(() => imageCapturePlan(width, height)).toThrow(error);
+  expect(() => imageCaptureTiles(width, height, { width: 320, height: 480 }, 3)).toThrow(error);
 });
 
 test.each([NaN, Infinity, 0, -1, Number.MAX_VALUE])(

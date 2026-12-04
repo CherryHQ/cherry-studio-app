@@ -1,6 +1,7 @@
 # CherryAI entry
 
-Settings and the chat model picker display the full server model directory and resolve actions against the current account.
+Provider settings display the full server model directory. Chat and default model pickers display
+offers compatible with their requested use. Each surface resolves actions against the current account.
 The catalog's `is_free` flag drives the Free badge and filter. Locked rows display an amber lock
 tag naming whether the model requires sign-in, a subscription, or AMD authorization / the next
 AMD setup step (AMD rows show AMD authorization even before sign-in). Guest models with anonymous access use signed

@@ -1,7 +1,9 @@
 import {
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
+  usesNativeCompactTabBar,
 } from '../shellMode';
 
 describe('resolveNavigationShellMode', () => {
@@ -142,10 +144,14 @@ describe('floating dock bottom padding and clearance', () => {
     expect(resolveFloatingDockClearance(46, 0, 'android')).toBe(70);
   });
 
-  test('preserves compact home-indicator offset on iOS', () => {
-    expect(resolveFloatingDockBottomPadding(34, 'ios')).toBe(18);
-    expect(resolveFloatingDockClearance(46, 34, 'ios')).toBe(42);
-    expect(resolveFloatingDockBottomPadding(0, 'ios')).toBe(12);
-    expect(resolveFloatingDockClearance(46, 0, 'ios')).toBe(70);
+  test('uses the measured height above the window safe area on iOS and keeps Web clearance', () => {
+    expect(usesNativeCompactTabBar('ios')).toBe(true);
+    expect(usesNativeCompactTabBar('android')).toBe(false);
+    expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios')).toBe(68);
+    expect(resolveFloatingDockClearance(56, 0, 'ios')).toBe(68);
+    expect(resolveFloatingDockClearance(44, 34, 'ios')).toBe(56);
+    expect(resolveFloatingDockClearance(-1, 34, 'ios')).toBe(12);
+    expect(resolveFloatingDockClearance(46, 34, 'web')).toBe(42);
+    expect(resolveFloatingDockClearance(46, 0, 'web')).toBe(70);
   });
 });

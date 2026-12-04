@@ -7,4 +7,34 @@
  * rather than another import migration, and until then there is exactly one
  * declaration rather than two copies that can drift.
  */
-export * from '@cherrystudio/universal/data/types/provider';
+export {
+  DEFAULT_API_FEATURES,
+  DEFAULT_PROVIDER_SETTINGS,
+  EndpointConfigOverrideSchema,
+  PROVIDER_TYPES,
+  ProviderTypeSchema,
+  resolveEndpointDialect,
+  resolveProviderType,
+} from '@cherrystudio/universal/data/types/provider';
+export type {
+  ApiFeatures,
+  ApiKeyEntry,
+  AuthConfig,
+  AuthType,
+  EndpointConfig,
+  EndpointConfigOverride,
+  EndpointConfigs,
+  EndpointDialect,
+  GroqServiceTier,
+  ModelsApiUrls,
+  OpenAIServiceTier,
+  Provider,
+  ProviderAuthMethod,
+  ProviderModelListSource,
+  ProviderSettings,
+  ProviderType,
+  ProviderWebsites,
+  RuntimeApiFeatures,
+  RuntimeApiKey,
+  ServiceTier,
+} from '@cherrystudio/universal/data/types/provider';

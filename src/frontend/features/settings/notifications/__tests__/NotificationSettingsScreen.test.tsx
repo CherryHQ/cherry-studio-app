@@ -1,0 +1,136 @@
+import type { PropsWithChildren } from 'react';
+import { Platform } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
+import type { PreferenceClient, PreferenceKeyType } from '@/shared/data/preference';
+
+import NotificationSettingsScreen from '../NotificationSettingsScreen';
+
+const preferenceKey = 'app.ios_continued_processing.enabled';
+const titleKey = 'settings.notifications.continuedProcessing.title';
+const originalVersion = Object.getOwnPropertyDescriptor(Platform, 'Version')!;
+const mockShowToast = jest.fn();
+
+jest.mock('@cherrystudio/ui/components', () => ({
+  Section: Object.assign(({ children }: PropsWithChildren) => children, {
+    Item: () => null,
+    SwitchItem: 'SwitchItem',
+  }),
+  useToast: () => ({ toast: { show: mockShowToast } }),
+}));
+jest.mock('../../components/SettingsScrollPage', () => ({
+  SettingsScrollPage: ({ children }: PropsWithChildren) => children,
+}));
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ openSettings: jest.fn() }),
+}));
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: jest.requireActual('@/frontend/data/hooks/usePreference').usePreference,
+  useBackgroundExecutionStatus: () => 'idle',
+  useNotificationSystemSettings: () => ({ settings: {} }),
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+let renderer: ReactTestRenderer;
+let saved: boolean | undefined;
+const listeners = new Set<() => void>();
+const setPreference = jest.fn<Promise<void>, Parameters<PreferenceClient['set']>>();
+const preference: PreferenceClient = {
+  getCachedValue: ((key: PreferenceKeyType) =>
+    key === preferenceKey ? saved : undefined) as PreferenceClient['getCachedValue'],
+  getMultipleCached: jest.fn(),
+  set: setPreference,
+  setMultiple: jest.fn(),
+  subscribeChange: (key) => (listener) => {
+    if (key !== preferenceKey) return () => {};
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+};
+
+function render(os: typeof Platform.OS, version: string | number) {
+  jest.replaceProperty(Platform, 'OS', os);
+  Object.defineProperty(Platform, 'Version', { configurable: true, value: version });
+  act(() => {
+    renderer = create(
+      <PreferenceProvider preference={preference}>
+        <NotificationSettingsScreen />
+      </PreferenceProvider>,
+    );
+  });
+}
+
+function continuedProcessingSwitches() {
+  return renderer.root
+    .findAllByType('SwitchItem' as never)
+    .filter((row) => row.props.label === titleKey);
+}
+
+beforeEach(() => {
+  saved = undefined;
+  jest.clearAllMocks();
+  setPreference.mockImplementation(async (key, value) => {
+    if (key !== preferenceKey) return;
+    saved = value as boolean;
+    for (const listener of listeners) listener();
+  });
+});
+
+afterEach(() => {
+  act(() => renderer.unmount());
+  jest.restoreAllMocks();
+  Object.defineProperty(Platform, 'Version', originalVersion);
+});
+
+test.each([
+  ['ios', '18.7'],
+  ['android', 36],
+  ['web', 26],
+] as const)('hides the switch on %s %s', (os, version) => {
+  render(os, version);
+  expect(continuedProcessingSwitches()).toHaveLength(0);
+  expect(listeners.size).toBe(0);
+});
+
+test.each(['26.0', '27.1'])('shows the switch and persists changes on iOS %s', async (version) => {
+  render('ios', version);
+  expect(continuedProcessingSwitches()).toHaveLength(1);
+  const row = continuedProcessingSwitches()[0]!;
+  expect(row.props.value).toBe(true);
+  expect(row.props.accessibilityLabel).toBe(titleKey);
+  expect(row.props.accessibilityHint).toBe(
+    'settings.notifications.continuedProcessing.description',
+  );
+
+  await act(async () => row.props.onValueChange(false));
+  expect(setPreference).toHaveBeenLastCalledWith(preferenceKey, false, { optimistic: false });
+  expect(row.props.value).toBe(false);
+
+  await act(async () => row.props.onValueChange(true));
+  expect(setPreference).toHaveBeenLastCalledWith(preferenceKey, true, { optimistic: false });
+  expect(row.props.value).toBe(true);
+});
+
+test('leaves the committed value visible and reports a failed write', async () => {
+  saved = true;
+  render('ios', '26.0');
+  const row = continuedProcessingSwitches()[0]!;
+  const write = Promise.withResolvers<void>();
+  setPreference.mockReturnValueOnce(write.promise);
+
+  act(() => row.props.onValueChange(false));
+  expect(setPreference).toHaveBeenLastCalledWith(preferenceKey, false, { optimistic: false });
+  expect(row.props.value).toBe(true);
+  expect(mockShowToast).not.toHaveBeenCalled();
+
+  await act(async () => write.reject(new Error('Write failed')));
+  expect(saved).toBe(true);
+  expect(row.props.value).toBe(true);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: 'backgroundRun.ios.saveFailed',
+    variant: 'danger',
+  });
+});

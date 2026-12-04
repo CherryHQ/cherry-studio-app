@@ -147,6 +147,32 @@ describe('useSelectedModelItem', () => {
     expect(delistedCloudResult?.hasResolved).toBe(true);
     expect(delistedCloudResult?.item).toBeUndefined();
   });
+
+  test('does not resolve a previously selected paid model from a stale enabled row', () => {
+    const id = `${CLOUD_PROVIDER_ID}::paid`;
+    mockProviders = [cloudProvider];
+    mockModels = [
+      {
+        id,
+        modelId: 'paid',
+        providerId: CLOUD_PROVIDER_ID,
+        name: 'Paid',
+        isEnabled: true,
+        isHidden: false,
+        capabilities: [],
+        supportsStreaming: true,
+      } as Model,
+    ];
+    mockCloudState = {
+      ...signedOut,
+      guestCatalog: 'ready',
+      models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
+    };
+
+    const [result] = renderHookTwice(() => useSelectedModelItem({ modelId: id }));
+    expect(result?.hasResolved).toBe(true);
+    expect(result?.item).toBeUndefined();
+  });
 });
 
 type HookResult = ReturnType<typeof useSelectedModelItem>;

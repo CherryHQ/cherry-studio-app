@@ -23,12 +23,40 @@ const REQUEST_PARAMETERS = new Set([
   'response_format',
   'reasoning_effort',
   'reasoning',
+  'include',
+  'text',
+  'truncation',
+  'service_tier',
   'thinking',
   'strict',
   'frequency_penalty',
   'presence_penalty',
   'seed',
 ]);
+
+const RESPONSES_REQUEST_PREFIX = 'gen_ai.request.';
+const RESPONSES_REQUEST_ENUMS = new Map<string, readonly string[]>([
+  ['reasoning.effort', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']],
+  ['reasoning.summary', ['auto', 'concise', 'detailed']],
+  ['text.verbosity', ['low', 'medium', 'high']],
+  ['text.format.type', ['text', 'json_object', 'json_schema']],
+  ['truncation', ['auto', 'disabled']],
+  ['service_tier', ['auto', 'default', 'flex', 'scale', 'priority']],
+]);
+const RESPONSES_INCLUDES = [
+  'reasoning.encrypted_content',
+  'file_search_call.results',
+  'web_search_call.results',
+  'web_search_call.action.sources',
+  'message.input_image.image_url',
+  'message.output_text.logprobs',
+  'computer_call_output.output.image_url',
+  'code_interpreter_call.outputs',
+];
+
+export const RESPONSES_REQUEST_OPTION_ATTRIBUTES = new Set(
+  ['include', ...RESPONSES_REQUEST_ENUMS.keys()].map((field) => RESPONSES_REQUEST_PREFIX + field),
+);
 
 const MESSAGE_ROLES = new Set([
   'system',
@@ -64,14 +92,57 @@ export function diagnosticMessageRoles(value: unknown): string | undefined {
 }
 
 export function diagnosticProviderCode(value: unknown): string | undefined {
-  const code = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value;
-  return typeof code === 'string' && /^[\w.-]{1,80}$/.test(code)
-    ? diagnosticIdentifier(code)
-    : undefined;
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) ? String(value) : undefined;
+  }
+  if (typeof value !== 'string' || !/^[\w.-]{1,80}$/.test(value)) return undefined;
+  if (/^-?[1-9]\d*$/.test(value)) {
+    return Number.isSafeInteger(Number(value)) ? value : undefined;
+  }
+  return diagnosticIdentifier(value);
 }
 
 export function diagnosticRequestParameter(value: unknown): string | undefined {
   return typeof value === 'string' && REQUEST_PARAMETERS.has(value) ? value : undefined;
+}
+
+function summarizeResponsesIncludes(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const requested = new Set(value);
+  // Keep the encrypted reasoning flag first and fit within the trace identifier limit.
+  return (
+    RESPONSES_INCLUDES.filter((item) => requested.has(item))
+      .slice(0, 4)
+      .join('|') || undefined
+  );
+}
+
+export function diagnosticResponsesRequestOption(key: string, value: unknown): string | undefined {
+  if (typeof value !== 'string' || !RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key)) return undefined;
+  const field = key.slice(RESPONSES_REQUEST_PREFIX.length);
+  if (field === 'include') return summarizeResponsesIncludes(value.split('|'));
+  return RESPONSES_REQUEST_ENUMS.get(field)?.includes(value) ? value : undefined;
+}
+
+/** Project the final request without copying user-authored values from any payload object. */
+export function summarizeResponsesRequestParameters(payload: unknown) {
+  const body = record(payload);
+  const maxTokens = body?.max_output_tokens;
+  const attributes: Record<string, string | number | undefined> = {
+    'gen_ai.request.include': summarizeResponsesIncludes(body?.include),
+    'gen_ai.request.max_tokens':
+      typeof maxTokens === 'number' && Number.isSafeInteger(maxTokens) && maxTokens >= 0
+        ? maxTokens
+        : undefined,
+  };
+  for (const field of RESPONSES_REQUEST_ENUMS.keys()) {
+    const key = RESPONSES_REQUEST_PREFIX + field;
+    const value = field
+      .split('.')
+      .reduce<unknown>((parent, segment) => record(parent)?.[segment], body);
+    attributes[key] = diagnosticResponsesRequestOption(key, value);
+  }
+  return attributes;
 }
 
 export function diagnosticGatewayRequestId(value: unknown): string | undefined {
@@ -133,7 +204,10 @@ export function readProviderErrorDiagnostics(
   const detail = record(root?.detail);
   const nestedError = record(root?.error) ?? record(detail?.error);
   const error = nestedError ?? detail ?? root;
-  const providerCode = diagnosticProviderCode(error?.code);
+  const providerCode =
+    diagnosticProviderCode(error?.code) ??
+    diagnosticProviderCode(error?.err_code) ??
+    diagnosticProviderCode(root?.err_code);
   const providerType = diagnosticProviderCode(
     error?.type ??
       (nestedError && typeof nestedError.status === 'string' ? nestedError.status : undefined),

@@ -274,12 +274,24 @@ export async function loadTurnContext(
   /** A retry skips the answer it replaces: that summary describes discarded content. */
   excludeCheckpointMessageId?: string,
   through?: string | null,
+  options?: { includeReferencedFiles?: boolean },
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
 }> {
   const storedContextCandidate = await raceAbort(
-    dependencies.store.getLatestContextCheckpoint(sessionId, excludeCheckpointMessageId, through),
+    options
+      ? dependencies.store.getLatestContextCheckpoint(
+          sessionId,
+          excludeCheckpointMessageId,
+          through,
+          signal,
+        )
+      : dependencies.store.getLatestContextCheckpoint(
+          sessionId,
+          excludeCheckpointMessageId,
+          through,
+        ),
     signal,
   );
   const checkpointValidation = storedContextCandidate
@@ -287,11 +299,18 @@ export async function loadTurnContext(
     : null;
   const requestedCheckpoint = checkpointValidation?.checkpoint ?? null;
   const storedTurnContext = await raceAbort(
-    dependencies.store.loadRuntimeTurnContext(
-      sessionId,
-      requestedCheckpoint?.anchorTurnId ?? null,
-      through,
-    ),
+    options
+      ? dependencies.store.loadRuntimeTurnContext(
+          sessionId,
+          requestedCheckpoint?.anchorTurnId ?? null,
+          through,
+          { ...options, signal },
+        )
+      : dependencies.store.loadRuntimeTurnContext(
+          sessionId,
+          requestedCheckpoint?.anchorTurnId ?? null,
+          through,
+        ),
     signal,
   );
   const runtimeContextIssue =

@@ -26,6 +26,7 @@ type MockLegendListProps = {
   contentInsetEndAdjustment?: SharedValue<number>;
   data?: readonly MessageListItem[];
   dataKey?: string;
+  drawDistance?: number;
   extraData?: unknown;
   freeze?: unknown;
   getItemType?: (item: MessageListItem) => string;
@@ -77,6 +78,11 @@ let mockListState = {
   scrollLength: 400,
   start: 2,
 };
+
+function scrollEvent() {
+  return { nativeEvent: { contentOffset: { x: 0, y: mockListState.scroll } } } as never;
+}
+
 const mockLegendListRef = {
   getState: () => {
     const data = mockLatestListProps?.data ?? [];
@@ -161,6 +167,7 @@ jest.mock('@legendapp/list/keyboard', () => {
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
+  MarkdownStyleProvider: ({ children }: { children?: React.ReactNode }) => children,
   ScrollInteractionBoundary: ({
     children,
     ...handlers
@@ -343,6 +350,7 @@ describe('MessageList scroll-controller ownership', () => {
 
     expect(mockLatestListProps).toMatchObject({
       dataKey: 'session-1',
+      drawDistance: 80,
       keyboardLiftBehavior: 'never',
       maintainVisibleContentPosition: { data: true },
       recycleItems: false,
@@ -357,6 +365,75 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  test('clears an existing anchor once and skips following scroll events without reading the clock or list', async () => {
+    const key = 'chat.scroll_anchor.session-1';
+    cacheService.set(key, { key: 'assistant-1', offset: 24 });
+    const set = jest.spyOn(cacheService, 'set');
+    const getState = jest.spyOn(mockLegendListRef, 'getState');
+    try {
+      act(() => {
+        renderer = create(
+          <MessageList
+            {...listProps([createMessage('assistant-1', 'assistant')], {
+              initialScrollTarget: 'end',
+            })}
+          />,
+        );
+      });
+      await loadList();
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith(key, null);
+      expect(cacheService.get(key)).toBeNull();
+
+      getState.mockClear();
+      dateNowSpy = jest.spyOn(Date, 'now');
+      for (let i = 0; i < 3; i++) mockLatestListProps?.onScroll?.(scrollEvent());
+      expect(dateNowSpy).not.toHaveBeenCalled();
+      expect(getState).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledTimes(1);
+    } finally {
+      getState.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  test('does not reread duplicate offsets or rewrite an unchanged reading anchor', async () => {
+    const key = 'chat.scroll_anchor.session-1';
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    mockListState = { ...mockListState, scroll: 36, start: 0 };
+    dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    const set = jest.spyOn(cacheService, 'set');
+    const getState = jest.spyOn(mockLegendListRef, 'getState');
+    try {
+      const scroll = () => mockLatestListProps?.onScroll?.(scrollEvent());
+      act(() => {
+        mockLatestListProps?.onScrollBeginDrag?.();
+        scroll();
+      });
+      expect(set).toHaveBeenCalledWith(key, { key: 'user-1', offset: 36 });
+      dateNowSpy.mockReturnValue(2_000);
+      scroll();
+      expect(getState).toHaveBeenCalledTimes(1);
+      // The item and viewport both move one point, leaving the same reading anchor.
+      const { positionAtIndex } = mockListState;
+      mockListState = {
+        ...mockListState,
+        scroll: 37,
+        positionAtIndex: (i) => positionAtIndex(i) + 1,
+      };
+      scroll();
+      expect(getState).toHaveBeenCalledTimes(2);
+      act(() => mockLatestListProps?.onScrollEndDrag?.());
+      expect(set).toHaveBeenCalledTimes(1);
+    } finally {
+      getState.mockRestore();
+      set.mockRestore();
+    }
   });
 
   test('waits for history readiness before restoring the viewport', async () => {
@@ -794,7 +871,7 @@ describe('MessageList scroll-controller ownership', () => {
       mockLatestListProps?.onLayout?.(layoutEvent(600, 800));
       // Native reflow updates must not replace the anchor captured before the resize.
       mockListState = { ...mockListState, start: 0, scroll: 0 };
-      mockLatestListProps?.onScroll?.({} as never);
+      mockLatestListProps?.onScroll?.(scrollEvent());
       flushAnimationFrames();
       await Promise.resolve();
     });
@@ -911,8 +988,8 @@ describe('MessageList scroll-controller ownership', () => {
       act(() => {
         mockLatestListProps?.onScrollBeginDrag?.();
         mockKeyboardHandlers.onStart?.({} as never);
-        mockLatestListProps?.onScroll?.({} as never);
-        mockLatestListProps?.onScroll?.({} as never);
+        mockLatestListProps?.onScroll?.(scrollEvent());
+        mockLatestListProps?.onScroll?.(scrollEvent());
       });
       expect(getState).not.toHaveBeenCalled();
 
@@ -1243,7 +1320,7 @@ describe('MessageList scroll-controller ownership', () => {
     };
     act(() => {
       mockLatestListProps?.onScrollBeginDrag?.();
-      mockLatestListProps?.onScroll?.({} as never);
+      mockLatestListProps?.onScroll?.(scrollEvent());
       mockLatestListProps?.onMomentumScrollBegin?.();
     });
     expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({
@@ -1252,7 +1329,7 @@ describe('MessageList scroll-controller ownership', () => {
     });
 
     mockListState = { ...mockListState, scroll: 380 };
-    act(() => mockLatestListProps?.onScroll?.({} as never));
+    act(() => mockLatestListProps?.onScroll?.(scrollEvent()));
     expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({
       key: 'assistant-1',
       offset: 100,
@@ -1584,7 +1661,7 @@ describe('MessageList scroll-controller ownership', () => {
     mockListState.scroll = 32;
     act(() => {
       mockLatestListProps?.onScrollBeginDrag?.();
-      mockLatestListProps?.onScroll?.({} as never);
+      mockLatestListProps?.onScroll?.(scrollEvent());
     });
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
     expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({ key: 'user-1', offset: 32 });

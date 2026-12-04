@@ -3,7 +3,12 @@ import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { PolicyScope } from '@/frontend/components/Policy';
-import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME, type CloudState } from '@/shared/contracts/cloud';
+import {
+  CLOUD_PROVIDER_ID,
+  CLOUD_PROVIDER_NAME,
+  CloudModelSchema,
+  type CloudState,
+} from '@/shared/contracts/cloud';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -40,6 +45,7 @@ const cloudWithLockedAmd: CloudState = {
       requires_plan: false,
       standalone: false,
       is_free: true,
+      is_default: false,
       activation_endpoint: '/api/v1/amd/desktop/entry',
       activation_required: true,
       available_features: ['agent'],
@@ -54,6 +60,11 @@ const cloudWithLockedAmd: CloudState = {
   ],
   phase: 'ready',
 };
+const paidModel = CloudModelSchema.parse({
+  id: 'paid-model',
+  display_name: 'Paid Chat Model',
+  available_features: ['chat'],
+});
 let mockCloudState = signedOutCloud;
 const mockCloudPress = jest.fn();
 let mockListProps:
@@ -174,7 +185,8 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/appShell/cloud', () => ({
-  ...jest.requireActual('@/frontend/appShell/cloud'),
+  toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
+    .toCloudModelPreview,
   useCloudModelBrowser: (_enabled: boolean, use: 'agent' | 'general') => ({
     state: mockCloudState,
     accountState: { isRestoringSession: false },
@@ -307,6 +319,64 @@ describe('ModelPickerDrawer', () => {
     expect(mockListProps?.listItems).toEqual([]);
     mockEnabledProviders = [];
     render('chat');
+    expect(mockListProps?.listItems).toEqual([]);
+  });
+
+  test.each([
+    ['chat', 'signed_out', 'account.login.signIn'],
+    ['chat', 'ready', 'cloud.subscription'],
+    ['default', 'signed_out', 'account.login.signIn'],
+    ['default', 'ready', 'cloud.subscription'],
+  ] as const)('shows a browse-only paid offer in %s when %s', (variant, phase, label) => {
+    mockCloudState = {
+      ...(phase === 'ready' ? cloudWithLockedAmd : { ...signedOutCloud, guestCatalog: 'ready' }),
+      models: [paidModel],
+    };
+    const onSelect = jest.fn();
+    const loginReturnTo = variant === 'default' ? '/settings/model' : undefined;
+    const selectedModelId = createUniqueModelId(CLOUD_PROVIDER_ID, paidModel.id);
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          loginReturnTo={loginReturnTo}
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={onSelect}
+          open
+          selectedModelId={selectedModelId}
+          variant={variant}
+        />,
+      );
+    });
+
+    const row = mockListProps?.listItems.find((item) => item.type === 'model');
+    expect(row).toMatchObject({ name: paidModel.display_name, trailing: { label } });
+    expect(row?.selectionId).toBeUndefined();
+    expect(row?.disabled).toBeFalsy();
+    act(() => mockListProps?.onPressRow(row!.key));
+    expect(mockCloudPress).toHaveBeenCalledWith(
+      paidModel.id,
+      loginReturnTo ?? '/',
+      expect.any(Function),
+      false,
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  test('excludes a paid chat-only offer from translation settings', () => {
+    mockCloudState = { ...cloudWithLockedAmd, models: [paidModel] };
+    act(() => {
+      renderer.update(
+        <ModelPickerDrawer
+          cloudUse="general"
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={jest.fn()}
+          open
+          selectedModelId={null}
+        />,
+      );
+    });
     expect(mockListProps?.listItems).toEqual([]);
   });
 

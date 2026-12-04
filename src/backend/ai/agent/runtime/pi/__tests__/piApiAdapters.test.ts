@@ -628,6 +628,29 @@ describe('Pi API adapters', () => {
     expect(JSON.stringify(records.at(-1))).not.toContain('private');
   });
 
+  test('projects safe Responses request options without leaking user-authored values', () => {
+    const attributes = piModelPayloadAttributes(
+      {
+        input: [{ role: 'user', content: 'private input' }],
+        reasoning: { effort: 'high', summary: 'concise' },
+        include: ['reasoning.encrypted_content', 'private-include'],
+        max_output_tokens: 1024,
+        text: { format: { type: 'json_schema', description: 'private schema description' } },
+      },
+      'openai-responses',
+    );
+    expect(attributes).toEqual({
+      'gen_ai.request.message_roles': 'user',
+      'gen_ai.request.reasoning.effort': 'high',
+      'gen_ai.request.reasoning.summary': 'concise',
+      'gen_ai.request.include': 'reasoning.encrypted_content',
+      'gen_ai.request.max_tokens': 1024,
+      'gen_ai.request.max_tokens_field': 'max_output_tokens',
+      'gen_ai.request.text.format.type': 'json_schema',
+    });
+    expect(JSON.stringify(attributes)).not.toContain('private');
+  });
+
   test('applies Gemini tool compatibility after an existing payload hook without registry parameters', async () => {
     const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS);
     jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockOpenAiCompletionsStreamSimple);

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
+import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
+
 import { backfillSearchableText, customSqlStatements } from '../customSql';
 
 type MigrationJournal = { entries: { tag: string }[] };
@@ -44,8 +46,10 @@ describe('searchable text backfill', () => {
         `INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
          VALUES (?, 'session', 'assistant', ?, ?, 1, 1)`,
       )
-      .run(id, data, status);
-    const source = (JSON.parse(data) as { parts?: { text: string }[] }).parts?.[0]?.text;
+      .run(id, '{}', status);
+    const { parts } = JSON.parse(data) as { parts?: { text: string }[] };
+    if (Array.isArray(parts)) replaceMessageParts(database, id, parts);
+    const source = parts?.[0]?.text;
     if (source) {
       database
         .prepare('UPDATE agent_session_message SET searchable_text = ? WHERE id = ?')
@@ -94,7 +98,7 @@ describe('searchable text backfill', () => {
         VALUES ('integrity-check', 1)`),
     ).not.toThrow();
 
-    // A repeated run recomputes from data, so visible code keeps its markup characters.
+    // A repeated run recomputes from the stored parts, so visible code keeps its markup characters.
     backfillSearchableText(sqlite);
     expect(readText('code')).toBe('Use List<T> here');
     expect(search('List<T>')).toEqual(['code']);

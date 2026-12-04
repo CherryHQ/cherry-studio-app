@@ -1,21 +1,27 @@
-import MaskedView from '@react-native-masked-view/masked-view';
+import { LinearGradient } from 'expo-linear-gradient';
 import { type PropsWithChildren } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatShareSelectionRow } from '../ChatShareControls';
 
-jest.mock('@react-native-masked-view/masked-view', () => ({
-  __esModule: true,
-  default: ({ children }: PropsWithChildren) => children,
-}));
+let mockSelected = false;
+
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children }: PropsWithChildren) => children,
   BackgroundPressExclusion: ({ children }: PropsWithChildren) => children,
   SelectionIndicator: () => null,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
+jest.mock('@/frontend/hooks/useThemeColor', () => ({
+  useThemeColor: () => ['white', 'rgba(0, 0, 0, 0.05)'],
+}));
+jest.mock('uniwind', () => ({
+  useResolveClassNames: (className: string) => ({
+    backgroundColor: className === 'bg-secondary/0' ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 255, 255, 0)',
+  }),
+}));
 jest.mock('../../components/ChatWorkspace/context/ChatMessageRowContext', () => ({
   useChatMessageRow: () => ({}),
 }));
@@ -23,11 +29,16 @@ jest.mock('../ChatShareDragSelection', () => ({ useChatShareDragRow: () => undef
 jest.mock('../chatShareSelection', () => ({
   useChatShareSelectionActions: () => ({}),
   useChatShareSelectionState: () => ({}),
-  useIsChatMessageSelected: () => false,
+  useIsChatMessageSelected: (id?: string) => id === 'long' && mockSelected,
   useIsChatShareSelecting: () => true,
 }));
 
-test.each(['user', 'assistant'] as const)('bounds selection masks for a long %s row', (role) => {
+test.each([
+  ['user', false],
+  ['assistant', false],
+  ['assistant', true],
+] as const)('clips and fades only long assistant excerpts (%s, selected: %s)', (role, selected) => {
+  mockSelected = selected;
   let row!: ReactTestRenderer;
   act(() => {
     row = create(
@@ -37,29 +48,33 @@ test.each(['user', 'assistant'] as const)('bounds selection masks for a long %s 
     );
   });
   try {
-    const masks = row.root.findAllByType(MaskedView);
+    const excerpt = row.root
+      .findAllByType(View)
+      .find((view) => StyleSheet.flatten(view.props.style)?.maxHeight === 234);
     if (role === 'user') {
-      expect(masks).toHaveLength(0);
-    } else {
-      expect(masks).toHaveLength(1);
-      const mask = masks[0]!;
-      const expectCappedMask = () =>
-        expect(StyleSheet.flatten(mask.props.style).maxHeight).toBe(234);
-      const resize = (height: number) =>
-        act(() => {
-          mask.props.children.props.onLayout({ nativeEvent: { layout: { height } } });
-        });
-
-      expectCappedMask();
-      resize(235);
-      expect(mask.props.maskElement.props.style.experimental_backgroundImage).toContain(
-        'linear-gradient',
-      );
-      expectCappedMask();
-      resize(234);
-      expect(mask.props.maskElement.props.style).toEqual({ backgroundColor: 'black' });
-      expectCappedMask();
+      expect(excerpt).toBeUndefined();
+      return;
     }
+
+    expect(excerpt?.props.style).toMatchObject({ maxHeight: 234, overflow: 'hidden' });
+    const content = excerpt!.findAllByType(View).find((view) => view.props.onLayout)!;
+    const fadeColors = () =>
+      excerpt!.findAllByType(LinearGradient).map((gradient) => gradient.props.colors);
+    const resize = (height: number) =>
+      act(() => content.props.onLayout({ nativeEvent: { layout: { height } } }));
+
+    expect(fadeColors()).toEqual([]);
+    resize(235);
+    expect(fadeColors()).toEqual(
+      selected
+        ? [
+            ['rgba(255, 255, 255, 0)', 'white'],
+            ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.05)'],
+          ]
+        : [['rgba(255, 255, 255, 0)', 'white']],
+    );
+    resize(234);
+    expect(fadeColors()).toEqual([]);
   } finally {
     act(() => row.unmount());
   }

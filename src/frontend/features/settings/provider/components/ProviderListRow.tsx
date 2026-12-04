@@ -84,6 +84,7 @@ const ProviderListRowView = memo(function ProviderListRow({
               )}
               disabled={isPending}
               onValueChange={(value) => onToggle(provider, value)}
+              recyclingKey={provider.id}
               testID={`provider-enabled-switch-${provider.id}`}
               value={isEnabled}
             />

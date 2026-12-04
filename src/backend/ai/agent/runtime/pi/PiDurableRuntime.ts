@@ -1,6 +1,10 @@
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import {
+  calculateContextTokens,
+  estimateMessageTokens,
+} from '@earendil-works/pi-ai/utils/estimate';
+import {
   configure,
   defineDoc,
   defineDocFamily,
@@ -36,6 +40,49 @@ import { estimatePiContextUsage } from './modelMessages';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { PI_REPLY_EDIT_KIND } from './piReplyEditing';
 import { ToolInstructions } from './piToolInstructions';
+
+function estimateEntryTail(entry: EntryRecord, tokens: number, toolResults: Map<string, number>) {
+  // Edits and compaction can change messages that precede the measurement.
+  if (entry.edits?.length || (entry.head !== undefined && entry.head !== entry.id))
+    return undefined;
+  const messages = entry.model ?? [];
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (message.role === 'assistant') {
+      if (
+        message.stopReason === 'aborted' ||
+        message.stopReason === 'error' ||
+        message.stopReason === 'deferred'
+      )
+        continue;
+      for (const part of message.content) {
+        if (part.type !== 'toolCall') continue;
+        const result = toolResults.get(part.id);
+        // Pi synthesizes a result when the call is still open.
+        if (result === undefined) return undefined;
+        tokens += result;
+      }
+      toolResults.clear();
+      const usage = message.api === 'cherry' ? 0 : calculateContextTokens(message.usage);
+      if (usage > 0)
+        return {
+          tokens: tokens + usage,
+          measured: true as const,
+          timestamp: message.timestamp,
+          estimated: tokens > 0,
+        };
+    } else if (message.role === 'toolResult') {
+      // In reverse order, the earliest result before the next assistant wins.
+      toolResults.set(message.toolCallId, estimateMessageTokens(message));
+      continue;
+    } else if (message.role === 'system') {
+      // The first system message can move ahead of a measured response.
+      return undefined;
+    }
+    tokens += estimateMessageTokens(message);
+  }
+  return { tokens, measured: false as const };
+}
 
 type PiSessionBinding = {
   conversationId: ConversationId | null;
@@ -924,6 +971,8 @@ export class PiDurableRuntime {
   /** Read the effective context, including compaction, reset and reply edits, at a watch frame. */
   async contextUsageEstimate(sessionId: string, at: EntryId) {
     const conversation = await this.requireSession(sessionId, BACKGROUND_CONTEXT);
+    const recent = await this.estimateContextTail(conversation, at);
+    if (recent) return recent;
     const view = await conversation.context(BACKGROUND_CONTEXT, { at });
     const estimate = estimatePiContextUsage(view.messages);
     return {
@@ -932,6 +981,62 @@ export class PiDurableRuntime {
         ? { estimated: true }
         : {}),
     };
+  }
+
+  private async estimateContextTail(
+    conversation: Conversation,
+    at: EntryId,
+  ): Promise<{ tokens: number; estimated?: true } | undefined> {
+    const context = BACKGROUND_CONTEXT;
+    const head = await conversation.commit(async (tx) => {
+      await tx.waitForEntryPublication(conversation.id);
+      return this.storage.findLatestHeadMarker(conversation.id, at, context);
+    }, context);
+    const query = {
+      order: 'descending',
+      maxEntryId: at,
+      ...(head ? { minEntryId: head.id } : {}),
+    } as const;
+    let tokens = 0;
+    const toolResults = new Map<string, number>();
+    let cursor: Cursor | undefined;
+    do {
+      const page = await conversation.entries(query, 16, cursor, context);
+      if (!cursor && page.items[0]?.id !== at)
+        throw new Error(`Entry ${at} is not visible from conversation ${conversation.id}`);
+      for (const entry of page.items) {
+        const result = estimateEntryTail(entry, tokens, toolResults);
+        if (result === undefined) return undefined;
+        if (result.measured) {
+          // A newer compaction summary can invalidate a retained usage measurement.
+          if (head?.model?.some((message) => message.timestamp > result.timestamp))
+            return undefined;
+          // A rebuilt checkpoint places its summary immediately after an empty reset.
+          if (head && !head.model?.length && entry.id > head.id) {
+            const prefix = await conversation.entries(
+              {
+                order: 'ascending',
+                minEntryId: (head.id + 1) as EntryId,
+                maxEntryId: (entry.id - 1) as EntryId,
+              },
+              2,
+              undefined,
+              context,
+            );
+            if (
+              prefix.items.some((item) =>
+                item.model?.some((message) => message.timestamp > result.timestamp),
+              )
+            )
+              return undefined;
+          }
+          return { tokens: result.tokens, ...(result.estimated ? { estimated: true } : {}) };
+        }
+        tokens = result.tokens;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return { tokens, estimated: true };
   }
 
   /** Restore an idle observer's branch anchor, even when compaction removed the input from context. */
@@ -1018,6 +1123,23 @@ export class PiDurableRuntime {
               change.conversationId === conversationId &&
               (change.record.kind === PiPendingApprovalsDoc.definition.kind ||
                 change.record.kind === PiPendingQuestionsDoc.definition.kind),
+          )
+        )
+          listener();
+      },
+      end: () => {},
+    });
+    return () => observation.detach();
+  }
+
+  observeSubmissionMetadata(listener: () => void) {
+    const observation = this.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          changes.some(
+            (change) =>
+              change.type === 'document' &&
+              change.record.kind === SubmissionMetadata.definition.kind,
           )
         )
           listener();
