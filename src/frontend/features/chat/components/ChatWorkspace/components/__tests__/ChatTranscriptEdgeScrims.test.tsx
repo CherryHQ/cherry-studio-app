@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatTranscriptEdgeScrims } from '../ChatTranscriptEdgeScrims';
 
 let mockBackground = '#f9f9f9';
+let mockMidBackground = 'rgba(249, 249, 249, 0.75)';
 let mockClearBackground = 'rgba(249, 249, 249, 0)';
 let mockIsLiquidGlassAvailable = true;
 
@@ -27,7 +28,9 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
 }));
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ backgroundColor: mockClearBackground }),
+  useResolveClassNames: (className: string) => ({
+    backgroundColor: className.endsWith('/75') ? mockMidBackground : mockClearBackground,
+  }),
 }));
 
 jest.mock('@/frontend/utils/constants', () => ({
@@ -58,6 +61,7 @@ describe('ChatTranscriptEdgeScrims', () => {
 
   beforeEach(() => {
     mockBackground = '#f9f9f9';
+    mockMidBackground = 'rgba(249, 249, 249, 0.75)';
     mockClearBackground = 'rgba(249, 249, 249, 0)';
     mockIsLiquidGlassAvailable = true;
   });
@@ -81,7 +85,7 @@ describe('ChatTranscriptEdgeScrims', () => {
     const topScrim = renderer!.root.findByProps({ testID: 'chat-transcript-top-scrim' });
     expect(topScrim.props.pointerEvents).toBe('none');
     expect(StyleSheet.flatten(topScrim.props.style)).toMatchObject({
-      height: 112,
+      height: 130,
       position: 'absolute',
       top: 0,
     });
@@ -99,12 +103,24 @@ describe('ChatTranscriptEdgeScrims', () => {
 
     const gradients = renderer!.root.findAllByType('LinearGradient' as never);
     expect(gradients).toHaveLength(2);
-    expect(gradients[0].props.colors).toEqual(['#f9f9f9', '#f9f9f9', 'rgba(249, 249, 249, 0)']);
+    expect(gradients[0].props.colors).toEqual([
+      '#f9f9f9',
+      '#f9f9f9',
+      'rgba(249, 249, 249, 0.75)',
+      'rgba(249, 249, 249, 0)',
+    ]);
+    const [s0, s1, s2, s3] = gradients[0].props.locations as number[];
+    expect(s0).toBe(0);
+    expect(s1).toBeGreaterThanOrEqual(0.7);
+    expect(s2).toBeGreaterThan(s1);
+    expect(s2).toBeLessThan(1);
+    expect(s3).toBe(1);
     expect(gradients[1].props.colors).toEqual(['rgba(249, 249, 249, 0)', '#f9f9f9']);
   });
 
   test('updates gradient tokens on theme change and hides bottom scrim when height is zero', () => {
     mockBackground = '#000000';
+    mockMidBackground = 'rgba(0, 0, 0, 0.75)';
     mockClearBackground = 'rgba(0, 0, 0, 0)';
     mockIsLiquidGlassAvailable = false;
 
@@ -126,6 +142,11 @@ describe('ChatTranscriptEdgeScrims', () => {
     });
 
     const gradients = renderer!.root.findAllByType('LinearGradient' as never);
-    expect(gradients[0].props.colors).toEqual(['#000000', '#000000', 'rgba(0, 0, 0, 0)']);
+    expect(gradients[0].props.colors).toEqual([
+      '#000000',
+      '#000000',
+      'rgba(0, 0, 0, 0.75)',
+      'rgba(0, 0, 0, 0)',
+    ]);
   });
 });

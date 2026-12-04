@@ -10,6 +10,7 @@ import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 const TOP_SCRIM_GRADIENT_START = { x: 0.5, y: 0 } as const;
 const TOP_SCRIM_GRADIENT_END = { x: 0.5, y: 1 } as const;
+const TOP_SCRIM_FADE_TAIL = 18;
 const BOTTOM_FADE_HEIGHT = 28;
 const BOTTOM_COMPOSER_TOP_OVERLAP = 8;
 
@@ -33,19 +34,30 @@ export function ChatTranscriptEdgeScrims({
   statusBarInset,
 }: ChatTranscriptEdgeScrimsProps) {
   const background = useThemeColor('chat-background');
+  const { backgroundColor: resolvedMid } = useResolveClassNames('bg-chat-background/75');
   const { backgroundColor: resolvedClear } = useResolveClassNames('bg-chat-background/0');
+  const midBackground = typeof resolvedMid === 'string' ? resolvedMid : background;
   const clearBackground = typeof resolvedClear === 'string' ? resolvedClear : 'transparent';
   const useIosProgressiveBlur = Platform.OS === 'ios' && isLiquidGlassAvailable;
 
+  // Keep the status bar and floating header pill row solidly veiled, then dissolve
+  // across the breathing room above the first message so no hard horizontal edge appears.
+  const topScrimHeight = contentTopInset > 0 ? contentTopInset + TOP_SCRIM_FADE_TAIL : 0;
+  const topSolidEndPx = Math.max(statusBarInset + 6, contentTopInset - 16);
   const topSolidStop =
-    contentTopInset > 0
-      ? Math.min(0.62, Math.max(0.32, (statusBarInset + 6) / contentTopInset))
-      : 0.45;
+    topScrimHeight > 0 ? Math.min(0.78, Math.max(0.45, topSolidEndPx / topScrimHeight)) : 0.65;
+  const topMidStop =
+    topScrimHeight > 0
+      ? Math.min(0.9, Math.max(topSolidStop + 0.08, (contentTopInset - 2) / topScrimHeight))
+      : 0.84;
   const topColors = useMemo(
-    () => [background, background, clearBackground] as const,
-    [background, clearBackground],
+    () => [background, background, midBackground, clearBackground] as const,
+    [background, midBackground, clearBackground],
   );
-  const topLocations = useMemo(() => [0, topSolidStop, 1] as const, [topSolidStop]);
+  const topLocations = useMemo(
+    () => [0, topSolidStop, topMidStop, 1] as const,
+    [topSolidStop, topMidStop],
+  );
   const bottomColors = useMemo(
     () => [clearBackground, background] as const,
     [background, clearBackground],
@@ -62,10 +74,10 @@ export function ChatTranscriptEdgeScrims({
 
   return (
     <>
-      {contentTopInset > 0 ? (
+      {topScrimHeight > 0 ? (
         <View
           pointerEvents="none"
-          style={[styles.topScrim, { height: contentTopInset }]}
+          style={[styles.topScrim, { height: topScrimHeight }]}
           testID="chat-transcript-top-scrim"
         >
           {useIosProgressiveBlur ? <ProgressiveBlur edge="top" /> : null}
