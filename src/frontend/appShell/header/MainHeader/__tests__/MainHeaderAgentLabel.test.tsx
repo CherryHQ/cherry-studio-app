@@ -186,9 +186,53 @@ describe('MainHeaderAgentLabel', () => {
     expect(label?.props.onPress).toBeUndefined();
   });
 
-  it('edits the current Agent directly from its name', async () => {
+  it('opens the Agent picker on narrow mobile layouts and edits via full-screen route after closing', async () => {
     await act(async () => {
-      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'compact-dock' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    const root = renderer!.root;
+    await act(async () => root.findByProps({ testID: 'current-agent-label' }).props.onPress());
+
+    expect(root.findByType(AgentPickerSheet).props.open).toBe(true);
+    expect(root.findAllByType('AgentEditor')).toHaveLength(0);
+
+    // 1-tap switching to another agent updates chat route params.
+    await act(async () =>
+      root
+        .findByProps({ accessibilityRole: 'radio', accessibilityLabel: 'Cherry' })
+        .props.onPress(),
+    );
+    expect(mockSetParams).toHaveBeenCalledWith({ agentId: 'agent-2', sessionId: undefined });
+    expect(root.findByType(AgentPickerSheet).props.open).toBe(false);
+
+    // Reopen and tap edit on the current agent: closes sheet before pushing full-screen edit route.
+    await act(async () => root.findByType(BottomSheet).props.onClosed());
+    await act(async () => root.findByProps({ testID: 'current-agent-label' }).props.onPress());
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: 'common.edit: Peanut' }).props.onPress(),
+    );
+    expect(root.findByType(AgentPickerSheet).props.open).toBe(false);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    await act(async () => root.findByType(BottomSheet).props.onClosed());
+    expect(mockPush).toHaveBeenCalledWith({
+      params: { agentId: 'agent-1' },
+      pathname: '/agents/[agentId]/edit',
+    });
+    expect(root.findAllByType('AgentEditor')).toHaveLength(0);
+  });
+
+  it('edits the current Agent directly from its name in wide-rail mode', async () => {
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
     });
     await act(async () =>
       renderer!.root.findByProps({ testID: 'current-agent-label' }).props.onPress(),
@@ -201,10 +245,14 @@ describe('MainHeaderAgentLabel', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('preserves the current session for sign-in from the Agent editor', async () => {
+  it('preserves the current session for sign-in from the Agent editor in wide-rail mode', async () => {
     mockSessionId = 'session / 1';
     await act(async () => {
-      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
     });
     await act(async () =>
       renderer!.root.findByProps({ testID: 'current-agent-label' }).props.onPress(),

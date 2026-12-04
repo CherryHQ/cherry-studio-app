@@ -49,7 +49,11 @@ export function MainHeader({
         onNewChat={openNewSession}
         onAgentPress={() => {
           Keyboard.dismiss();
-          setEditingAgentId(agent?.id);
+          if (showAgentSwitch) {
+            setEditingAgentId(agent?.id);
+          } else {
+            setPicker('open');
+          }
         }}
         onAgentSwitch={
           showAgentSwitch
