@@ -46,4 +46,14 @@ describe('Storybook entry wiring', () => {
     expect(generated).toContain('../packages/ui/stories');
     expect(generated).toContain('./.rnstorybook/stories');
   });
+
+  test('preview exposes a Light/Dark theme switcher backed by ScopedTheme', () => {
+    const preview = read('.rnstorybook/preview.tsx');
+
+    expect(preview).toContain('ScopedTheme');
+    expect(preview).toContain('globalTypes');
+    expect(preview).toContain('initialGlobals');
+    expect(preview).toContain("value: 'light'");
+    expect(preview).toContain("value: 'dark'");
+  });
 });
