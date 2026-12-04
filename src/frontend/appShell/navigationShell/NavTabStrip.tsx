@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  type EntryExitAnimationFunction,
   FadeIn,
   FadeOut,
   LinearTransition,
@@ -21,7 +22,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
-  ZoomIn,
 } from 'react-native-reanimated';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
@@ -45,9 +45,17 @@ export const navChromeTimingConfig = {
 export const navTabLayout = LinearTransition.duration(duration.fast)
   .easing(easing.settle)
   .reduceMotion(ReduceMotion.System);
-export const navPreviewEnter = ZoomIn.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
+// Motion: drop preview enters from subtle scale (0.94 -> 1) + fade rather than scale(0).
+export const navPreviewEnter: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 0.94 }] },
+    animations: {
+      opacity: withTiming(1, navChromeTimingConfig),
+      transform: [{ scale: withTiming(1, navChromeTimingConfig) }],
+    },
+  };
+};
 const navPillEnter = FadeIn.duration(duration.fast)
   .easing(easing.settle)
   .reduceMotion(ReduceMotion.System);
@@ -317,6 +325,64 @@ function NavHorizontalTabButton({
   return gesture ? <GestureDetector gesture={gesture}>{pill}</GestureDetector> : pill;
 }
 
+type NavVerticalTabButtonProps = {
+  accessibilityLabel: string;
+  buttonSizeClass: string;
+  foregroundColor: string;
+  gesture?: ReturnType<typeof usePinDragGesture>;
+  isActive: boolean;
+  isDragPreview: boolean;
+  isDraggingOut: boolean;
+  mutedForegroundColor: string;
+  onPress: () => void;
+  tabId: NavTabId;
+  testIDPrefix: 'floating-nav' | 'vertical-rail';
+};
+
+function NavVerticalTabButton({
+  accessibilityLabel,
+  buttonSizeClass,
+  foregroundColor,
+  gesture,
+  isActive,
+  isDragPreview,
+  isDraggingOut,
+  mutedForegroundColor,
+  onPress,
+  tabId,
+  testIDPrefix,
+}: NavVerticalTabButtonProps) {
+  const handlePress = useCallback(() => {
+    if (!isActive && !isDraggingOut) {
+      haptics.selection();
+    }
+    onPress();
+  }, [isActive, isDraggingOut, onPress]);
+
+  const button = (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isActive }}
+      className={`${buttonSizeClass} items-center justify-center rounded-full active:scale-[0.97] active:bg-secondary/60 ${
+        isDraggingOut ? 'opacity-35' : ''
+      }`}
+      onPress={handlePress}
+      testID={`${testIDPrefix}-tab-${tabId}`}
+    >
+      <NavTabCapsule
+        color={isActive || isDragPreview ? foregroundColor : mutedForegroundColor}
+        filled={isActive || isDragPreview}
+        id={tabId}
+        isActive={isActive}
+        isDragPreview={isDragPreview}
+      />
+    </Pressable>
+  );
+
+  return gesture ? <GestureDetector gesture={gesture}>{button}</GestureDetector> : button;
+}
+
 type NavMiddleTabButtonProps = {
   accessibilityLabel: string;
   buttonSizeClass: string;
@@ -367,26 +433,19 @@ function NavMiddleTabButton({
   }
 
   return (
-    <GestureDetector gesture={panGesture}>
-      <Pressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: isActive }}
-        className={`${buttonSizeClass} items-center justify-center rounded-full ${
-          isDraggingOut ? 'opacity-35' : ''
-        }`}
-        onPress={onPress}
-        testID={`${testIDPrefix}-tab-${tabId}`}
-      >
-        <NavTabCapsule
-          color={isActive || isDragPreview ? foregroundColor : mutedForegroundColor}
-          filled={isActive || isDragPreview}
-          id={tabId}
-          isActive={isActive}
-          isDragPreview={isDragPreview}
-        />
-      </Pressable>
-    </GestureDetector>
+    <NavVerticalTabButton
+      accessibilityLabel={accessibilityLabel}
+      buttonSizeClass={buttonSizeClass}
+      foregroundColor={foregroundColor}
+      gesture={panGesture}
+      isActive={isActive}
+      isDragPreview={isDragPreview}
+      isDraggingOut={isDraggingOut}
+      mutedForegroundColor={mutedForegroundColor}
+      onPress={onPress}
+      tabId={tabId}
+      testIDPrefix={testIDPrefix}
+    />
   );
 }
 
@@ -497,21 +556,18 @@ export function NavTabStrip({
                   testIDPrefix={testIDPrefix}
                 />
               ) : (
-                <Pressable
+                <NavVerticalTabButton
                   accessibilityLabel={label}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  className={`${buttonSizeClass} items-center justify-center rounded-full`}
+                  buttonSizeClass={buttonSizeClass}
+                  foregroundColor={foregroundColor}
+                  isActive={isActive}
+                  isDragPreview={false}
+                  isDraggingOut={false}
+                  mutedForegroundColor={mutedForegroundColor}
                   onPress={handlePress}
-                  testID={`${testIDPrefix}-tab-${tabId}`}
-                >
-                  <NavTabCapsule
-                    color={isActive ? foregroundColor : mutedForegroundColor}
-                    filled={isActive}
-                    id={tabId}
-                    isActive={isActive}
-                  />
-                </Pressable>
+                  tabId={tabId}
+                  testIDPrefix={testIDPrefix}
+                />
               )}
             </Animated.View>
           );
