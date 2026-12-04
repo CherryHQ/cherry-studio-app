@@ -1310,6 +1310,7 @@
   "navigation.moreEmpty": "All modules are already pinned to the bottom bar",
   "navigation.moreHint": "Press and hold to pin or drag to the bottom bar",
   "navigation.moreHintFull": "Bottom bar is full — press and hold a bottom icon to unpin or reorder",
+  "navigation.moreHintNative": "Press and hold a module to pin it to the bottom bar.",
   "navigation.moveLeft": "Move left",
   "navigation.moveRight": "Move right",
   "navigation.new": "Create new",

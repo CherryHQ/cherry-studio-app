@@ -1310,6 +1310,7 @@
   "navigation.moreEmpty": "Tüm modüller zaten alt çubuğa sabitlendi",
   "navigation.moreHint": "Sabitlemek için basılı tutun veya alt çubuğa sürükleyin",
   "navigation.moreHintFull": "Alt çubuk dolu — kaldırmak veya sıralamak için alt simgeye basılı tutun",
+  "navigation.moreHintNative": "Bir modülü alt çubuğa sabitlemek için basılı tutun.",
   "navigation.moveLeft": "Sola taşı",
   "navigation.moveRight": "Sağa taşı",
   "navigation.new": "Yeni oluştur",

@@ -6,10 +6,15 @@ export const WIDE_RAIL_WIDTH = 60;
 export const VERTICAL_RAIL_WIDTH = 64;
 export const FILES_MASTER_WIDTH = 288;
 export const DEFAULT_FLOATING_DOCK_ROW_HEIGHT = 46;
+export const DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT = 56;
 export const FLOATING_DOCK_CLEARANCE_GAP = 12;
-export const FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
+const FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
 export const FLOATING_DOCK_ANDROID_BOTTOM_GAP = 8;
 export const FLOATING_DOCK_MIN_BOTTOM_PADDING = 12;
+
+export function usesNativeCompactTabBar(platform: string = 'ios'): boolean {
+  return platform === 'ios';
+}
 
 export function resolveFloatingDockBottomPadding(
   bottomInset: number,
@@ -30,6 +35,9 @@ export function resolveFloatingDockClearance(
   bottomInset: number,
   platform: string = 'ios',
 ): number {
+  if (usesNativeCompactTabBar(platform)) {
+    return Math.max(0, rowHeight) + FLOATING_DOCK_CLEARANCE_GAP;
+  }
   return (
     Math.max(0, resolveFloatingDockBottomPadding(bottomInset, platform) + rowHeight - bottomInset) +
     FLOATING_DOCK_CLEARANCE_GAP

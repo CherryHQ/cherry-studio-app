@@ -1295,6 +1295,7 @@
   "navigation.moreEmpty": "所有常用模块已固定至底部标签栏",
   "navigation.moreHint": "长按卡片固定或拖入底部标签栏",
   "navigation.moreHintFull": "底部标签栏已满，长按底部中间图标可取消置顶或调整顺序",
+  "navigation.moreHintNative": "长按模块卡片可固定到底部标签栏。",
   "navigation.moveLeft": "左移",
   "navigation.moveRight": "右移",
   "navigation.new": "新建",

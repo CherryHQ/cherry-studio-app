@@ -154,11 +154,16 @@ export class DbService extends BaseService {
    * Run async read-only queries with reader-writer isolation from `withWriteTx`.
    * Never call this from inside `withWriteTx` or another `withRead`; use `getSqlite()` directly there.
    */
-  async withRead<TValue>(fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>): Promise<TValue> {
+  async withRead<TValue>(
+    fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
+    signal?.throwIfAborted();
     this.assertOpen();
     while (this.pendingWrites > 0) {
       // react-doctor-disable-next-line async-await-in-loop -- wait until queued write transactions drain
-      await new Promise<void>((resolve) => this.readGateResolvers.push(resolve));
+      await this.waitForReadGate(signal);
+      signal?.throwIfAborted();
       this.assertOpen();
     }
     this.activeReads += 1;
@@ -168,6 +173,27 @@ export class DbService extends BaseService {
       this.activeReads -= 1;
       if (this.activeReads === 0) this.flushResolvers(this.readIdleResolvers);
     }
+  }
+
+  private waitForReadGate(signal?: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const index = this.readGateResolvers.indexOf(wake);
+        if (index !== -1) this.readGateResolvers.splice(index, 1);
+        try {
+          signal?.throwIfAborted();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      this.readGateResolvers.push(wake);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {

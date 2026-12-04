@@ -1333,6 +1333,61 @@ describe('AgentSessionMessageService persistence', () => {
       getDb.mockRestore();
     }
   });
+
+  test('gates every async read through a single non-nested DbService.withRead boundary', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'q1', text: 'Question', role: 'user' });
+    insertMessage(sqlite, { createdAt: 110, id: 'a1', text: 'Answer' });
+    replaceMessageParts(sqlite, 'a1', [
+      { id: 'thought', type: 'reasoning', text: 'Thinking', state: 'done' },
+      {
+        id: 'tool-part',
+        type: 'dynamic-tool',
+        toolCallId: 'call-1',
+        toolRef: { source: 'builtin', capabilityId: 'run_js' },
+        toolName: 'run_js',
+        state: 'output-available',
+        output: { value: { status: 'ok', output: 'X'.repeat(50_000) } },
+      },
+      { id: 'answer-text', type: 'text', text: 'Answer', state: 'done' },
+    ]);
+
+    const directGetSqlite = jest.spyOn(testDb.dbService, 'getSqlite');
+    const originalWithRead = testDb.dbService.withRead;
+    let depth = 0;
+    const withRead = jest
+      .spyOn(testDb.dbService, 'withRead')
+      .mockImplementation(async (callback) => {
+        depth += 1;
+        if (depth > 1) throw new Error('Nested DbService.withRead call');
+        try {
+          return await originalWithRead(callback);
+        } finally {
+          depth -= 1;
+        }
+      });
+
+    try {
+      await agentSessionMessageService.listByCursor('session-1', { limit: 10 });
+      await agentSessionMessageService.listByCursor('session-1', { ids: ['a1'] });
+      await agentSessionMessageService.listByCursor('session-1', { aroundMessageId: 'a1' });
+      await agentSessionMessageService.readResources('session-1');
+      await agentSessionMessageService.readTurns('session-1');
+      await agentSessionMessageService.readSelection('session-1', ['q1', 'a1']);
+      await agentSessionMessageService.readTranscript('session-1');
+      await agentSessionMessageService.readToolOutput({
+        sessionId: 'session-1',
+        messageId: 'a1',
+        toolCallId: 'call-1',
+      });
+
+      expect(withRead).toHaveBeenCalledTimes(8);
+      // testDb.dbService.withRead delegates via getSqlite() once per call; direct bypasses would double it.
+      expect(directGetSqlite).toHaveBeenCalledTimes(8);
+    } finally {
+      withRead.mockRestore();
+      directGetSqlite.mockRestore();
+    }
+  });
 });
 
 function insertSession(database: DatabaseSync, id: string): void {

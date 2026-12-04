@@ -1325,6 +1325,7 @@
   "navigation.moreEmpty": "Toate modulele sunt deja fixate în bara de jos",
   "navigation.moreHint": "Apasă lung pentru a fixa sau trage în bara de jos",
   "navigation.moreHintFull": "Bara de jos este plină — apasă lung o pictogramă de jos pentru a anula fixarea sau a reordona",
+  "navigation.moreHintNative": "Apasă lung pe un modul pentru a-l fixa în bara de jos.",
   "navigation.moveLeft": "Mută la stânga",
   "navigation.moveRight": "Mută la dreapta",
   "navigation.new": "Creați un nou",

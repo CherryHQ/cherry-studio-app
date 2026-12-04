@@ -1,8 +1,9 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
+import { ContextMenu, type MenuItem } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,10 +16,12 @@ import {
   type MoreModuleId,
   NavCardBadge,
   resolveMoreModules,
-  useNavigationShellLayout,
+  useNavigationShellActions,
   useNavigationShellInteraction,
+  useNavigationShellLayout,
   usePinDragGesture,
   useRootNavigationDockClearance,
+  usesNativeCompactTabBar,
 } from '@/frontend/appShell/navigationShell';
 
 function chunkItems<T>(items: readonly T[], columns: number): T[][] {
@@ -29,16 +32,73 @@ function chunkItems<T>(items: readonly T[], columns: number): T[][] {
   return rows;
 }
 
-type MoreModuleCardProps = {
+function getMoreCardClassName(isArmed?: boolean, isDragged?: boolean): string {
+  const stateClass = isDragged
+    ? 'bg-secondary/40 border-border-strong border-dashed opacity-35'
+    : isArmed
+      ? 'bg-popover border-border-selected scale-[0.98] shadow-md'
+      : 'bg-card border-border-subtle active:opacity-80';
+  return `min-h-16 grow flex-row items-center gap-3 rounded-3xl border py-3 pr-4 pl-3 ${stateClass}`;
+}
+
+function MoreModuleCardBody({ id, label }: { id: MoreModuleId; label: string }) {
+  return (
+    <>
+      <NavCardBadge id={id} />
+      <Text className="text-foreground min-w-0 flex-1 text-base font-medium" numberOfLines={1}>
+        {label}
+      </Text>
+    </>
+  );
+}
+
+function NativeMoreModuleCard({ id, onPress }: { id: MoreModuleId; onPress: () => void }) {
+  const { t } = useTranslation();
+  const label = t(getNavTitleKey(id));
+  const { pinTabToDock } = useNavigationShellActions();
+  const menuItems = useMemo<MenuItem[]>(
+    () => [
+      {
+        id: 'pin',
+        label: t('navigation.pinToDock'),
+        onPress: () => {
+          pinTabToDock(id);
+        },
+      },
+    ],
+    [id, pinTabToDock, t],
+  );
+
+  return (
+    <ContextMenu items={menuItems}>
+      <Pressable
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        className={getMoreCardClassName()}
+        onPress={onPress}
+        testID={`more-module-card-${id}`}
+      >
+        <MoreModuleCardBody id={id} label={label} />
+      </Pressable>
+    </ContextMenu>
+  );
+}
+
+function DraggableMoreModuleCard({
+  id,
+  isArmed,
+  isDragged,
+  onArmedChange,
+  onPress,
+}: {
   id: MoreModuleId;
   isArmed: boolean;
   isDragged: boolean;
   onArmedChange: (id: MoreModuleId, armed: boolean) => void;
   onPress: () => void;
-};
-
-function MoreModuleCard({ id, isArmed, isDragged, onArmedChange, onPress }: MoreModuleCardProps) {
+}) {
   const { t } = useTranslation();
+  const label = t(getNavTitleKey(id));
   const handleArmedChange = useCallback(
     (armed: boolean) => onArmedChange(id, armed),
     [id, onArmedChange],
@@ -48,22 +108,13 @@ function MoreModuleCard({ id, isArmed, isDragged, onArmedChange, onPress }: More
   return (
     <GestureDetector gesture={gesture}>
       <Pressable
-        accessibilityLabel={t(getNavTitleKey(id))}
+        accessibilityLabel={label}
         accessibilityRole="button"
-        className={`min-h-16 grow flex-row items-center gap-3 rounded-3xl border py-3 pr-4 pl-3 ${
-          isDragged
-            ? 'bg-secondary/40 border-border-strong border-dashed opacity-35'
-            : isArmed
-              ? 'bg-popover border-border-selected scale-[0.98] shadow-md'
-              : 'bg-card border-border-subtle active:opacity-80'
-        }`}
+        className={getMoreCardClassName(isArmed, isDragged)}
         onPress={onPress}
         testID={`more-module-card-${id}`}
       >
-        <NavCardBadge id={id} />
-        <Text className="text-foreground min-w-0 flex-1 text-base font-medium" numberOfLines={1}>
-          {t(getNavTitleKey(id))}
-        </Text>
+        <MoreModuleCardBody id={id} label={label} />
       </Pressable>
     </GestureDetector>
   );
@@ -77,7 +128,9 @@ export function MoreScreen() {
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const dockClearance = useRootNavigationDockClearance();
-  const { pinnedTabs } = useNavigationShellLayout();
+  const { pinnedTabs, shellMode } = useNavigationShellLayout();
+  const isNativeCompactTabBar =
+    usesNativeCompactTabBar(Platform.OS) && shellMode === 'compact-dock';
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
 
@@ -88,6 +141,10 @@ export function MoreScreen() {
   const modules = useMemo(() => resolveMoreModules(pinnedTabs), [pinnedTabs]);
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
+  const isDockFull = pinnedTabs.length >= MAX_MIDDLE_TABS;
+  const hint = isDockFull
+    ? t('navigation.moreHintFull')
+    : t(isNativeCompactTabBar ? 'navigation.moreHintNative' : 'navigation.moreHint');
   const rows = useMemo(() => chunkItems(modules, columns), [columns, modules]);
 
   const rightActions = useMemo(
@@ -110,13 +167,13 @@ export function MoreScreen() {
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          paddingBottom: insets.bottom + dockClearance + 24,
+          paddingBottom: isNativeCompactTabBar ? 24 : insets.bottom + dockClearance + 24,
           paddingLeft: insets.left + 16,
           paddingRight: insets.right + 16,
           paddingTop: 12,
         }}
         contentInsetAdjustmentBehavior="automatic"
-        scrollEnabled={!dragState && !armedCardId}
+        scrollEnabled={isNativeCompactTabBar || (!dragState && !armedCardId)}
         showsVerticalScrollIndicator={false}
       >
         <View className="mx-auto w-full max-w-[720px] pb-2">
@@ -130,17 +187,24 @@ export function MoreScreen() {
             <View className="gap-3">
               {rows.map((row) => (
                 <View key={row.join('-')} className="flex-row gap-3">
-                  {row.map((id) => (
-                    <View key={id} className="flex-1">
-                      <MoreModuleCard
-                        id={id}
-                        isArmed={armedCardId === id}
-                        isDragged={dragState?.source === 'more' && dragState.id === id}
-                        onArmedChange={handleCardArmedChange}
-                        onPress={() => router.push(getNavHref(id) as Href)}
-                      />
-                    </View>
-                  ))}
+                  {row.map((id) => {
+                    const openModule = () => router.push(getNavHref(id) as Href);
+                    return (
+                      <View key={id} className="flex-1">
+                        {isNativeCompactTabBar ? (
+                          <NativeMoreModuleCard id={id} onPress={openModule} />
+                        ) : (
+                          <DraggableMoreModuleCard
+                            id={id}
+                            isArmed={armedCardId === id}
+                            isDragged={dragState?.source === 'more' && dragState.id === id}
+                            onArmedChange={handleCardArmedChange}
+                            onPress={openModule}
+                          />
+                        )}
+                      </View>
+                    );
+                  })}
                   {row.length < columns
                     ? ([0, 1] as const)
                         .slice(0, columns - row.length)
@@ -157,9 +221,7 @@ export function MoreScreen() {
             className="text-muted-foreground mt-6 text-center text-xs leading-5"
             testID="more-pin-hint"
           >
-            {pinnedTabs.length >= MAX_MIDDLE_TABS
-              ? t('navigation.moreHintFull')
-              : t('navigation.moreHint')}
+            {hint}
           </Text>
         </View>
       </ScrollView>

@@ -34,12 +34,16 @@ export class TrashService {
       tie: 'desc',
     });
     const condition = cursor ? ordering.where(cursor) : undefined;
-    const rows = await readSqliteRows<TrashItem>(
-      this.dbService.getSqlite(),
-      sql`
+    const rows = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<TrashItem>(
+          sqlite,
+          sql`
       SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows}
       WHERE ${condition ?? sql`1 = 1`} ORDER BY ${sql.join(ordering.orderBy, sql`, `)} LIMIT ${query.limit + 1}
     `,
+          signal,
+        ),
       signal,
     );
     const items = rows.slice(0, query.limit);
@@ -53,22 +57,26 @@ export class TrashService {
   }
 
   async summary(): Promise<TrashSummary> {
-    const [row] = await readSqliteRows<TrashSummary>(
-      this.dbService.getSqlite(),
-      sql`
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<TrashSummary>(
+        sqlite,
+        sql`
       SELECT count(*) AS files,
         coalesce(sum(size), 0) AS "fileBytes" FROM ${trashRows}
     `,
+      ),
     );
     return row;
   }
 
   async get(kind: TrashKind, id: string): Promise<TrashItem> {
-    const [row] = await readSqliteRows<TrashItem>(
-      this.dbService.getSqlite(),
-      sql`
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<TrashItem>(
+        sqlite,
+        sql`
       SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows} WHERE kind = ${kind} AND id = ${id}
     `,
+      ),
     );
     if (!row) throw DataApiErrorFactory.notFound('TrashItem', id);
     return row;
@@ -77,11 +85,13 @@ export class TrashService {
   /** Snapshot the exact deletion time so a concurrent restore/re-delete cannot be purged. */
   async candidates(before?: number) {
     const condition = before === undefined ? undefined : sql`deleted_at < ${before}`;
-    return readSqliteRows<TrashItem>(
-      this.dbService.getSqlite(),
-      sql`
+    return this.dbService.withRead((sqlite) =>
+      readSqliteRows<TrashItem>(
+        sqlite,
+        sql`
       SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows} WHERE ${condition ?? sql`1 = 1`}
     `,
+      ),
     );
   }
 }
