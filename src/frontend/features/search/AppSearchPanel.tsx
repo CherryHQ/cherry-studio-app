@@ -1,7 +1,11 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, ContentState, SearchField, Spinner, Surface } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import {
+  LegendList,
+  type LegendListRef,
+  type LegendListRenderItemProps,
+} from '@legendapp/list/react-native';
 import { createContext, use, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View, Text } from 'react-native';
@@ -14,6 +18,7 @@ import {
   type AppSearchRequest,
   useAppSearchResults,
 } from '@/frontend/appShell/search';
+import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 
 const SEARCH_RESULT_ESTIMATED_HEIGHT = 72;
 
@@ -56,6 +61,7 @@ export function AppSearchPanel<TItem>({
     resultVersion,
     retry,
   } = useAppSearchResults(request);
+  const listRef = useResetScrollOnChange<LegendListRef>(resultVersion);
   const canLoadMore = phase === 'ready';
   const pagination = useMemo(
     () => ({ canLoadMore, loadingGroupKey, loadMore }),
@@ -163,7 +169,7 @@ export function AppSearchPanel<TItem>({
                 extraData={listExtraData}
                 getItemType={getListItemType}
                 importantForAccessibility={isRefreshing ? 'no-hide-descendants' : 'auto'}
-                key={resultVersion}
+                ref={listRef}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={listKeyExtractor}
