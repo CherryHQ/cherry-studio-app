@@ -2,10 +2,13 @@ import * as SecureStore from 'expo-secure-store';
 import * as z from 'zod';
 
 import { UuRemoteError } from '@/shared/contracts/uuRemote';
+import { profileScopedName } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 const OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
-const PENDING_KEY = 'uu-remote.pending';
+const pendingKey = () => profileScopedName('uu-remote.pending');
+const bindingKey = (connectionId: string) =>
+  profileScopedName(`uu-remote.binding.${sha256HexOfText(connectionId)}`);
 const IdentifierSchema = z.string().min(1).max(8192);
 const TargetSchema = z.discriminatedUnion('page', [
   z.object({
@@ -48,10 +51,9 @@ async function write(key: string, value: unknown): Promise<void> {
 
 /** Device-local bindings and one pending handoff survive a process restart in the other app. */
 export const uuRemoteStorage = {
-  readBinding: (connectionId: string) =>
-    read(`uu-remote.binding.${sha256HexOfText(connectionId)}`, IdentifierSchema),
+  readBinding: (connectionId: string) => read(bindingKey(connectionId), IdentifierSchema),
   writeBinding: (connectionId: string, deviceId: string | null) =>
-    write(`uu-remote.binding.${sha256HexOfText(connectionId)}`, deviceId),
-  readPending: () => read(PENDING_KEY, PendingSchema),
-  writePending: (pending: UuRemotePending | null) => write(PENDING_KEY, pending),
+    write(bindingKey(connectionId), deviceId),
+  readPending: () => read(pendingKey(), PendingSchema),
+  writePending: (pending: UuRemotePending | null) => write(pendingKey(), pending),
 };

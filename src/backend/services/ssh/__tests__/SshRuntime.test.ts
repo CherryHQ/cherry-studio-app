@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import type { DbService } from '@/backend/data/db/DbService';
 import { SshProfileService } from '@/backend/data/services/SshProfileService';
+import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import type { SaveSshProfile, SshProfile } from '@/shared/data/types/ssh';
 
 import { getSshNative, type SshNative } from '../../../../../modules/ssh';
@@ -889,4 +890,45 @@ test('forgetSession clears in-memory target, MMKV binding, and 64-slot capacity'
   complete(outcome('completed'));
   await expect(pendingTransfer).rejects.toThrow();
   expect(importSshDownload).not.toHaveBeenCalled();
+});
+
+test('scopes SSH SecureStore keys by active profile while preserving local profile compatibility', async () => {
+  try {
+    setActiveProfile(LOCAL_PROFILE);
+    const localProfile = await trusted();
+    const localKey = jest.mocked(SecureStore.setItemAsync).mock.lastCall![0];
+    expect(localKey).toMatch(/^ssh-secret\./);
+    expect(localKey).not.toContain('profile.');
+
+    await runtime.execute(localProfile, { command: 'pwd' }, new AbortController().signal);
+    expect(SecureStore.getItemAsync).toHaveBeenLastCalledWith(localKey, {
+      keychainAccessible: 'device-only',
+    });
+
+    await runtime.remove(localProfile);
+    expect(SecureStore.deleteItemAsync).toHaveBeenLastCalledWith(localKey, {
+      keychainAccessible: 'device-only',
+    });
+
+    setActiveProfile({
+      id: 'enterprise-acme',
+      identity: { deployment: 'srv-1', subject: 'user-1', authentication: 'password' },
+      address: 'https://acme.example.com',
+    });
+    const enterpriseProfile = await trusted();
+    const enterpriseKey = jest.mocked(SecureStore.setItemAsync).mock.lastCall![0];
+    expect(enterpriseKey).toMatch(/^profile\.enterprise-acme\.ssh-secret\./);
+
+    await runtime.execute(enterpriseProfile, { command: 'pwd' }, new AbortController().signal);
+    expect(SecureStore.getItemAsync).toHaveBeenLastCalledWith(enterpriseKey, {
+      keychainAccessible: 'device-only',
+    });
+
+    await runtime.remove(enterpriseProfile);
+    expect(SecureStore.deleteItemAsync).toHaveBeenLastCalledWith(enterpriseKey, {
+      keychainAccessible: 'device-only',
+    });
+  } finally {
+    setActiveProfile(LOCAL_PROFILE);
+  }
 });
