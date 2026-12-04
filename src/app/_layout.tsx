@@ -163,6 +163,7 @@ function DeferredPostReadyTrigger() {
 type PostSplashOverlayComponents = {
   BackupDialog: typeof import('@/frontend/appShell/backup').BackupDialog;
   CloudAmdReturnBridge: typeof import('@/frontend/appShell/cloud').CloudAmdReturnBridge;
+  CloudSubscriptionSheetHost: typeof import('@/frontend/appShell/cloud').CloudSubscriptionSheetHost;
   McpInteractionDialog: typeof import('@/frontend/appShell/mcp').McpInteractionDialog;
   RestoreOutcomeNotice: typeof import('@/frontend/appShell/backup').RestoreOutcomeNotice;
   SshAuthenticationDialog: typeof import('@/frontend/appShell/ssh').SshAuthenticationDialog;
@@ -183,6 +184,7 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
     cachedPostSplashOverlays = {
       BackupDialog: backup.BackupDialog,
       CloudAmdReturnBridge: cloud.CloudAmdReturnBridge,
+      CloudSubscriptionSheetHost: cloud.CloudSubscriptionSheetHost,
       McpInteractionDialog: mcp.McpInteractionDialog,
       RestoreOutcomeNotice: backup.RestoreOutcomeNotice,
       SshAuthenticationDialog: ssh.SshAuthenticationDialog,
@@ -197,6 +199,7 @@ function PostSplashOverlays() {
   const {
     BackupDialog,
     CloudAmdReturnBridge,
+    CloudSubscriptionSheetHost,
     McpInteractionDialog,
     RestoreOutcomeNotice,
     SshAuthenticationDialog,
@@ -204,6 +207,7 @@ function PostSplashOverlays() {
   return (
     <>
       <CloudAmdReturnBridge />
+      <CloudSubscriptionSheetHost />
       <RestoreOutcomeNotice />
       <BackupDialog />
       <McpInteractionDialog />
