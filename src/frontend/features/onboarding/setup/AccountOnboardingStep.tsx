@@ -93,7 +93,13 @@ export function AccountOnboardingStep({ progress }: { progress: OnboardingProgre
   );
   return (
     <OnboardingPage
-      description={t(isPrivate ? 'account.login.privateDescription' : 'account.login.description')}
+      description={
+        !isPrivate
+          ? t('account.login.description')
+          : server
+            ? undefined
+            : t('account.login.privateDescription')
+      }
       footer={footer}
       headerAction={
         !restored ? (
