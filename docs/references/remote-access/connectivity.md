@@ -19,11 +19,13 @@ participate in the binding fingerprint or Agent scope. The location implementati
   interface scope. Configured WSS uses normal system certificate validation. All routes use the
   fixed `/v1/remote/connect` path; credentials, arbitrary paths, queries and fragments are rejected.
 
-QR v2 IP lists become WS endpoints using their shared port. QR v3 endpoints preserve each
+QR v2 IP lists become WS endpoints using their shared port. QR v3 and v4 endpoints preserve each
 hostname, port, and WS/WSS scheme through initial pairing, re-pairing, and temporary reconnect
-hints. Multiple endpoints are tried in order; a failed WSS route is not rewritten to WS.
-The QR parser and workflow validation consume the published protocol schema. QR endpoint
-hints stay in memory until an authenticated desktop supplies a durable address snapshot.
+hints; Relay metadata in QR v4 and `connection.endpoints` is not yet consumed, and Relay-only v4
+codes without direct endpoints fail with `no-location`. Multiple endpoints are tried in order; a
+failed WSS route is not rewritten to WS. The QR parser and workflow validation consume the published
+protocol schema. QR endpoint hints stay in memory until an authenticated desktop supplies a durable
+address snapshot.
 
 ## Connection lifetime
 
@@ -78,9 +80,11 @@ attempt. The phone authenticates its existing device ID first: valid authorizati
 binding and automatically syncs addresses without claiming a new invitation. Only an explicit
 `UNAUTHENTICATED` response requests pairing again; network failures leave the binding intact.
 
-Version 2 invitations retain their IP list and shared port. Version 3 invitations carry full direct
-endpoints, so domain names, IPv6, custom ports and `wss` survive both pairing and subsequent location
-hints. These QR hints remain temporary; only authenticated address synchronization persists routes.
+Version 2 invitations retain their IP list and shared port. Version 3 and 4 invitations carry full
+direct endpoints, so domain names, IPv6, custom ports and `wss` survive both pairing and subsequent
+location hints (v4 Relay metadata is ignored for now, and Relay-only v4 invitations fail with
+`no-location`). These QR hints remain temporary; only authenticated address synchronization persists
+routes.
 
 Initial or renewed pairing shows the desktop verification code and waits for approval before saving.
 `DesktopSession` adopts authorization from the approved pairing response, so address synchronization
@@ -139,6 +143,6 @@ opens a manager-owned channel against exactly the selected endpoint, authenticat
 pairing, and saves the manual route only after a successful capability-scoped query. It does not
 fall back to a different address or claim that other networks have been tested.
 
-Mobile consumes the published `@cherrystudio/remote-protocol@0.10.0` and
-`@cherrystudio/remote-transport@0.2.8` packages. Physical-device, light/dark UI, and real VPN
+Mobile consumes the published `@cherrystudio/remote-protocol@0.13.0` and
+`@cherrystudio/remote-transport@0.3.0` packages. Physical-device, light/dark UI, and real VPN
 switching acceptance of this Mobile build remain pending.

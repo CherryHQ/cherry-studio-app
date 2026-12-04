@@ -119,9 +119,9 @@ export class DesktopConnectionRuntime extends BaseService implements DesktopConn
     return this.run('pair', signal, async (store, signal) => {
       const qr = PairDesktopConnectionSchema.parse(input);
       const endpoints =
-        qr.v === 3
-          ? qr.endpoints
-          : qr.ips.map((host) => ({ host, port: qr.port, security: 'ws' as const }));
+        qr.v === 2
+          ? qr.ips.map((host) => ({ host, port: qr.port, security: 'ws' as const }))
+          : qr.endpoints;
       const id = qr.connectionId ?? Crypto.randomUUID();
       const existing = qr.connectionId
         ? await store.getRow(id).catch((error: unknown) => {
@@ -130,6 +130,8 @@ export class DesktopConnectionRuntime extends BaseService implements DesktopConn
         : undefined;
       if (existing && existing.desktopIdentity !== qr.desktopIdentity)
         throw desktopError('identity-mismatch', 'This code belongs to a different desktop');
+      if (endpoints.length === 0)
+        throw desktopError('no-location', 'This pairing code has no direct desktop address');
       onProgress?.({ stage: 'connecting' });
       const session = await this.connections!.connectTemporary(
         { desktopIdentity: qr.desktopIdentity, endpoints },

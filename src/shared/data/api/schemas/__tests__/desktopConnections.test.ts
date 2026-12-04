@@ -135,6 +135,73 @@ describe('desktop connection api schemas', () => {
     );
   });
 
+  test('validates v4 invitations with optional Relay metadata and canonicalizes Relay origins', () => {
+    const endpoints = [{ host: 'desktop.example.com', port: 24443, security: 'wss' as const }];
+    const targetId = 'a'.repeat(64);
+    const base = {
+      t: 'cherry-studio-pair' as const,
+      v: 4 as const,
+      name: 'Desktop',
+      desktopIdentity: '12D3KooWDesktop',
+      invitationId: 'invitation',
+      invitationSecret: 'secret',
+      protocolVersions: [1],
+    };
+
+    const withDirectAndRelay = {
+      ...base,
+      endpoints,
+      relay: { origin: 'https://RELAY.Example.com:443/', targetId },
+      connectionId: '0ad227b7-d202-4e30-a17d-6f6e22fbf1ef',
+      capabilities: ['agent'],
+    };
+    const parsedQr = DesktopPairingQrSchema.parse(withDirectAndRelay);
+    expect(parsedQr).toEqual({
+      ...base,
+      endpoints,
+      relay: { origin: 'https://relay.example.com', targetId },
+    });
+    expect(parsedQr).not.toHaveProperty('connectionId');
+    expect(parsedQr).not.toHaveProperty('capabilities');
+    expect(
+      PairDesktopConnectionSchema.parse({
+        ...withDirectAndRelay,
+        capabilities: ['configuration', 'agent'],
+      }),
+    ).toEqual({
+      ...base,
+      endpoints,
+      relay: { origin: 'https://relay.example.com', targetId },
+      connectionId: '0ad227b7-d202-4e30-a17d-6f6e22fbf1ef',
+      capabilities: ['configuration', 'agent'],
+    });
+
+    const relayOnly = {
+      ...base,
+      endpoints: [],
+      relay: { origin: 'https://relay.example.com', targetId },
+    };
+    expect(DesktopPairingQrSchema.parse(relayOnly)).toEqual(relayOnly);
+
+    for (const invalid of [
+      { ...base, endpoints: [] },
+      { ...base, endpoints: [], relay: { origin: 'http://relay.example.com', targetId } },
+      {
+        ...base,
+        endpoints: [],
+        relay: { origin: 'https://user:secret@relay.example.com', targetId },
+      },
+      { ...base, endpoints: [], relay: { origin: 'https://relay.example.com/v1', targetId } },
+      {
+        ...base,
+        endpoints: [],
+        relay: { origin: 'https://relay.example.com', targetId, hostKey: 'b'.repeat(64) },
+      },
+    ]) {
+      expect(DesktopPairingQrSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   test('preserves desktop provider and model registry metadata', () => {
     const snapshot = DesktopProvidersSnapshotSchema.parse({
       providers: [
