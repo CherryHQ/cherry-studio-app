@@ -16,15 +16,24 @@ const tx = { sentinel: 'tx' } as unknown as Database;
 
 function painting(id: string, outputs: FileEntryId[] = []): Painting {
   return {
+    annotations: null,
     boardId: 'board-1',
     brief: null,
+    canvasW: null,
+    canvasX: null,
+    canvasY: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     files: { input: [inputFileId], output: outputs },
+    groupId: null,
     id,
+    kind: 'image',
+    mode: 'edit',
     modelId,
     orderKey: id,
+    params: {},
     prompt: 'draw',
     providerId: 'openai',
+    status: outputs.length > 0 ? 'succeeded' : null,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -113,7 +122,9 @@ describe('createPaintingsModule', () => {
 
     expect(dependencies.paintings.createTx).toHaveBeenCalledWith(tx, {
       inputFileIds: [inputFileId],
+      mode: 'edit',
       modelId,
+      params: {},
       prompt: 'draw',
       providerId: 'openai',
     });
@@ -174,7 +185,9 @@ describe('createPaintingsModule', () => {
     expect(dependencies.paintings.createTx).not.toHaveBeenCalled();
     expect(dependencies.paintings.resetForRetryTx).toHaveBeenCalledWith(tx, 'painting-7', {
       inputFileIds: [inputFileId],
+      mode: 'edit',
       modelId,
+      params: {},
       prompt: 'draw',
       providerId: 'openai',
     });
@@ -198,7 +211,9 @@ describe('createPaintingsModule', () => {
       boardId: 'board-1',
       brief: 'Make the hat red',
       inputFileIds: [inputFileId],
+      mode: 'edit',
       modelId,
+      params: {},
       prompt: 'draw',
       providerId: 'openai',
     });

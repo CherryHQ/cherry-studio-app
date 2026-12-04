@@ -3,17 +3,20 @@ import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, or, sql } from '
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
 import {
+  type CreationBoardRow,
+  creationBoardTable,
+  type CreationRow,
+  creationTable,
   fileEntryTable,
-  type PaintingBoardRow,
-  paintingBoardTable,
-  type PaintingRow,
-  paintingTable,
 } from '@/backend/data/db/schemas';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId, isUniqueModelId } from '@/shared/data/types/model';
 import {
+  type CreationAnnotationSnapshot,
+  type CreationKind,
+  type CreationMediaSlots,
   PAINTING_BOARD_RECENT_LIMIT,
   type Painting,
   type PaintingBoard,
@@ -31,13 +34,22 @@ const boardTitleLength = 40;
 type BoardCursor = { id: string; updatedAt: number };
 
 export interface CreatePaintingInput {
+  annotations?: CreationAnnotationSnapshot | null;
   /** Grows this board; a new board titled after the request is created when omitted. */
   boardId?: string;
   brief?: string | null;
+  canvasW?: number | null;
+  canvasX?: number | null;
+  canvasY?: number | null;
+  groupId?: string | null;
   inputFileIds?: readonly FileEntryId[];
+  kind?: CreationKind;
+  mode?: string | null;
   modelId?: string | null;
+  params?: Record<string, unknown>;
   prompt: string;
   providerId: string;
+  slots?: CreationMediaSlots;
 }
 
 export class PaintingService {
@@ -66,19 +78,19 @@ export class PaintingService {
     const cursor = params.cursor ? decodeBoardCursor(params.cursor) : undefined;
     const afterCursor = cursor
       ? or(
-          lt(paintingBoardTable.updatedAt, cursor.updatedAt),
+          lt(creationBoardTable.updatedAt, cursor.updatedAt),
           and(
-            eq(paintingBoardTable.updatedAt, cursor.updatedAt),
-            lt(paintingBoardTable.id, cursor.id),
+            eq(creationBoardTable.updatedAt, cursor.updatedAt),
+            lt(creationBoardTable.id, cursor.id),
           ),
         )
       : undefined;
 
     const rows = await this.db
       .select()
-      .from(paintingBoardTable)
+      .from(creationBoardTable)
       .where(afterCursor)
-      .orderBy(desc(paintingBoardTable.updatedAt), desc(paintingBoardTable.id))
+      .orderBy(desc(creationBoardTable.updatedAt), desc(creationBoardTable.id))
       .limit(limit + 1);
     const pageRows = rows.slice(0, limit);
     const last = pageRows.at(-1);
@@ -89,26 +101,26 @@ export class PaintingService {
     if (boardIds.length > 0) {
       const countRows = await this.db
         .select({
-          boardId: paintingTable.boardId,
-          images: sql<number>`coalesce(sum(json_array_length(${paintingTable.files}, '$.output')), 0)`,
+          boardId: creationTable.boardId,
+          images: sql<number>`coalesce(sum(json_array_length(${creationTable.files}, '$.output')), 0)`,
           paintings: sql<number>`count(*)`,
         })
-        .from(paintingTable)
-        .where(inArray(paintingTable.boardId, boardIds))
-        .groupBy(paintingTable.boardId);
+        .from(creationTable)
+        .where(inArray(creationTable.boardId, boardIds))
+        .groupBy(creationTable.boardId);
       for (const row of countRows) {
         counts.set(row.boardId, { images: Number(row.images), paintings: Number(row.paintings) });
       }
 
       const ranked = this.db
         .select({
-          ...getTableColumns(paintingTable),
-          rank: sql<number>`row_number() over (partition by ${paintingTable.boardId} order by ${paintingTable.createdAt} desc, ${paintingTable.id} desc)`.as(
+          ...getTableColumns(creationTable),
+          rank: sql<number>`row_number() over (partition by ${creationTable.boardId} order by ${creationTable.createdAt} desc, ${creationTable.id} desc)`.as(
             'rank',
           ),
         })
-        .from(paintingTable)
-        .where(inArray(paintingTable.boardId, boardIds))
+        .from(creationTable)
+        .where(inArray(creationTable.boardId, boardIds))
         .as('ranked');
       const recentRows = await this.db
         .select()
@@ -138,8 +150,8 @@ export class PaintingService {
   async getById(id: string): Promise<Painting> {
     const [row] = await this.db
       .select()
-      .from(paintingTable)
-      .where(eq(paintingTable.id, id))
+      .from(creationTable)
+      .where(eq(creationTable.id, id))
       .limit(1);
     if (!row) {
       throw DataApiErrorFactory.notFound('Painting', id);
@@ -158,26 +170,39 @@ export class PaintingService {
    * new node. Rides the caller's write transaction (`withWriteTx` is not reentrant).
    */
   async createTx(tx: Database, input: CreatePaintingInput): Promise<Painting> {
-    const inputFileIds = await assertFileEntriesExistTx(tx, input.inputFileIds ?? []);
+    const { inputFileIds, slots } = await validateFilesAndSlotsTx(
+      tx,
+      input.inputFileIds ?? [],
+      input.slots,
+    );
     const boardId = input.boardId ?? (await createBoardTx(tx, input.brief || input.prompt)).id;
     const inserted = (await insertWithOrderKey(
       tx,
-      paintingTable,
+      creationTable,
       {
+        annotations: input.annotations ?? null,
         boardId,
         brief: normalizeBrief(input.brief, input.prompt),
-        files: { input: inputFileIds, output: [] },
+        canvasW: input.canvasW ?? null,
+        canvasX: input.canvasX ?? null,
+        canvasY: input.canvasY ?? null,
+        files: { input: inputFileIds, output: [], ...(slots ? { slots } : {}) },
+        groupId: input.groupId ?? null,
+        kind: input.kind ?? 'image',
+        mode: input.mode ?? null,
         modelId: normalizeModelId(input.providerId, input.modelId),
+        params: input.params ?? {},
         prompt: input.prompt,
         providerId: input.providerId,
+        status: null,
       },
-      { pkColumn: paintingTable.id, position: 'first' },
-    )) as PaintingRow;
+      { pkColumn: creationTable.id, position: 'first' },
+    )) as CreationRow;
     const [board] = await tx
-      .update(paintingBoardTable)
-      .set({ focusPaintingId: inserted.id, updatedAt: Date.now() })
-      .where(eq(paintingBoardTable.id, boardId))
-      .returning({ id: paintingBoardTable.id });
+      .update(creationBoardTable)
+      .set({ focusCreationId: inserted.id, updatedAt: Date.now() })
+      .where(eq(creationBoardTable.id, boardId))
+      .returning({ id: creationBoardTable.id });
     if (!board) {
       throw DataApiErrorFactory.notFound('PaintingBoard', boardId);
     }
@@ -186,18 +211,22 @@ export class PaintingService {
   }
 
   /**
-   * Re-points an interrupted receipt at a fresh attempt: new prompt/model, new
-   * input refs, back to the head of the list. A retry is another attempt at the
-   * same painting rather than a new one, so reusing the row keeps its gallery
-   * tile in place instead of stranding the interrupted one beside it.
+   * Re-points an interrupted receipt at a fresh attempt: new prompt/model/params,
+   * new input refs, back to the head of the list. A retry is another attempt at
+   * the same creation rather than a new one, so reusing the row keeps its
+   * gallery tile in place instead of stranding the interrupted one beside it.
    *
    * Rides the caller's write transaction (`withWriteTx` is not reentrant).
    */
   async resetForRetryTx(tx: Database, id: string, input: CreatePaintingInput): Promise<Painting> {
     const [row] = await tx
-      .select({ files: paintingTable.files, id: paintingTable.id })
-      .from(paintingTable)
-      .where(eq(paintingTable.id, id))
+      .select({
+        boardId: creationTable.boardId,
+        files: creationTable.files,
+        id: creationTable.id,
+      })
+      .from(creationTable)
+      .where(eq(creationTable.id, id))
       .limit(1);
     if (!row) {
       throw DataApiErrorFactory.notFound('Painting', id);
@@ -213,28 +242,42 @@ export class PaintingService {
       );
     }
 
-    const inputFileIds = await assertFileEntriesExistTx(tx, input.inputFileIds ?? []);
+    const { inputFileIds, slots } = await validateFilesAndSlotsTx(
+      tx,
+      input.inputFileIds ?? [],
+      input.slots,
+    );
     const orderKey = await computeNewOrderKey(
       tx,
-      paintingTable,
+      creationTable,
       { position: 'first' },
-      { excludePkValue: id, pkColumn: paintingTable.id },
+      { excludePkValue: id, pkColumn: creationTable.id },
     );
+    const now = Date.now();
     const [updated] = await tx
-      .update(paintingTable)
+      .update(creationTable)
       .set({
+        annotations: input.annotations ?? null,
         brief: normalizeBrief(input.brief, input.prompt),
-        files: { input: inputFileIds, output: [] },
+        files: { input: inputFileIds, output: [], ...(slots ? { slots } : {}) },
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        mode: input.mode ?? null,
         modelId: normalizeModelId(input.providerId, input.modelId),
         orderKey,
+        params: input.params ?? {},
         prompt: input.prompt,
         providerId: input.providerId,
-        updatedAt: Date.now(),
+        status: null,
+        updatedAt: now,
       })
-      .where(eq(paintingTable.id, id))
+      .where(eq(creationTable.id, id))
       .returning();
+    await tx
+      .update(creationBoardTable)
+      .set({ updatedAt: now })
+      .where(eq(creationBoardTable.id, row.boardId));
 
-    return rowToPainting(updated as PaintingRow);
+    return rowToPainting(updated as CreationRow);
   }
 
   async replaceOutputs(
@@ -245,9 +288,9 @@ export class PaintingService {
     return this.dbService.withWriteTx(async (tx) => {
       signal?.throwIfAborted();
       const [painting] = await tx
-        .select({ files: paintingTable.files, id: paintingTable.id })
-        .from(paintingTable)
-        .where(eq(paintingTable.id, id))
+        .select({ files: creationTable.files, id: creationTable.id })
+        .from(creationTable)
+        .where(eq(creationTable.id, id))
         .limit(1);
       if (!painting) {
         throw DataApiErrorFactory.notFound('Painting', id);
@@ -256,13 +299,35 @@ export class PaintingService {
       const outputs = await assertFileEntriesExistTx(tx, outputFileIds);
       signal?.throwIfAborted();
       const [updated] = await tx
-        .update(paintingTable)
-        .set({ files: { ...painting.files, output: outputs }, updatedAt: Date.now() })
-        .where(eq(paintingTable.id, id))
+        .update(creationTable)
+        .set({
+          files: { ...painting.files, output: outputs },
+          status: 'succeeded',
+          updatedAt: Date.now(),
+        })
+        .where(eq(creationTable.id, id))
         .returning();
       // Roll back if cancellation arrived while SQLite was writing the references.
       signal?.throwIfAborted();
-      return rowToPainting(updated as PaintingRow);
+      return rowToPainting(updated as CreationRow);
+    });
+  }
+
+  /**
+   * Records a terminal outcome (`failed` or `canceled`) when an attempt ends
+   * without outputs. Leaves already-succeeded or missing rows untouched.
+   */
+  async markTerminalStatus(id: string, status: 'failed' | 'canceled'): Promise<void> {
+    await this.dbService.withWriteTx(async (tx) => {
+      await tx
+        .update(creationTable)
+        .set({ status, updatedAt: Date.now() })
+        .where(
+          and(
+            eq(creationTable.id, id),
+            sql`json_array_length(${creationTable.files}, '$.output') = 0`,
+          ),
+        );
     });
   }
 
@@ -278,34 +343,34 @@ export class PaintingService {
 
     await this.dbService.withWriteTx(async (tx) => {
       const deleted = await tx
-        .delete(paintingTable)
-        .where(inArray(paintingTable.id, uniqueIds))
-        .returning({ boardId: paintingTable.boardId, id: paintingTable.id });
+        .delete(creationTable)
+        .where(inArray(creationTable.id, uniqueIds))
+        .returning({ boardId: creationTable.boardId, id: creationTable.id });
       if (deleted.length !== uniqueIds.length) {
         throw DataApiErrorFactory.notFound(
           'Painting',
           uniqueIds.length === 1 ? uniqueIds[0] : 'one or more selected paintings',
         );
       }
-      // A board exists to hold paintings; one left without any is unreachable.
+      // A board exists to hold creations; one left without any is unreachable.
       await tx
-        .delete(paintingBoardTable)
+        .delete(creationBoardTable)
         .where(
           and(
-            inArray(paintingBoardTable.id, [...new Set(deleted.map((row) => row.boardId))]),
-            sql`NOT EXISTS (SELECT 1 FROM ${paintingTable} WHERE ${paintingTable.boardId} = ${paintingBoardTable.id})`,
+            inArray(creationBoardTable.id, [...new Set(deleted.map((row) => row.boardId))]),
+            sql`NOT EXISTS (SELECT 1 FROM ${creationTable} WHERE ${creationTable.boardId} = ${creationBoardTable.id})`,
           ),
         );
     });
   }
 
-  /** The painting whose outputs include this file; null when no painting produced it. */
+  /** The creation whose outputs include this file; null when none produced it. */
   async findByOutputFile(fileEntryId: string): Promise<Painting | null> {
     const [row] = await this.db
       .select()
-      .from(paintingTable)
+      .from(creationTable)
       .where(
-        sql`EXISTS (SELECT 1 FROM json_each(${paintingTable.files}, '$.output') WHERE value = ${fileEntryId})`,
+        sql`EXISTS (SELECT 1 FROM json_each(${creationTable.files}, '$.output') WHERE value = ${fileEntryId})`,
       )
       .limit(1);
     return row ? rowToPainting(row) : null;
@@ -314,8 +379,8 @@ export class PaintingService {
   async getBoard(id: string): Promise<PaintingBoard> {
     const [row] = await this.db
       .select()
-      .from(paintingBoardTable)
-      .where(eq(paintingBoardTable.id, id))
+      .from(creationBoardTable)
+      .where(eq(creationBoardTable.id, id))
       .limit(1);
     if (!row) {
       throw DataApiErrorFactory.notFound('PaintingBoard', id);
@@ -327,9 +392,9 @@ export class PaintingService {
   async listByBoard(boardId: string): Promise<Painting[]> {
     const rows = await this.db
       .select()
-      .from(paintingTable)
-      .where(eq(paintingTable.boardId, boardId))
-      .orderBy(asc(paintingTable.createdAt), asc(paintingTable.id));
+      .from(creationTable)
+      .where(eq(creationTable.boardId, boardId))
+      .orderBy(asc(creationTable.createdAt), asc(creationTable.id));
     return rows.map(rowToPainting);
   }
 
@@ -339,16 +404,18 @@ export class PaintingService {
       throw DataApiErrorFactory.validation({ title: ['Board title is required'] });
     }
     return this.dbService.withWriteTx(async (tx) => {
+      // Moving focus alone must not reorder the gallery, so preserve updatedAt
+      // unless title is changing (Drizzle's $onUpdateFn would otherwise bump it).
       const [row] = await tx
-        .update(paintingBoardTable)
+        .update(creationBoardTable)
         .set({
           ...(title ? { title } : {}),
           ...(update.focusPaintingId !== undefined
-            ? { focusPaintingId: update.focusPaintingId }
+            ? { focusCreationId: update.focusPaintingId }
             : {}),
-          updatedAt: Date.now(),
+          updatedAt: title ? Date.now() : creationBoardTable.updatedAt,
         })
-        .where(eq(paintingBoardTable.id, id))
+        .where(eq(creationBoardTable.id, id))
         .returning();
       if (!row) {
         throw DataApiErrorFactory.notFound('PaintingBoard', id);
@@ -357,13 +424,13 @@ export class PaintingService {
     });
   }
 
-  /** Deleting the board cascades to its paintings; their image files stay in the library. */
+  /** Deleting the board cascades to its creations; their image files stay in the library. */
   async deleteBoard(id: string): Promise<void> {
     await this.dbService.withWriteTx(async (tx) => {
       const deleted = await tx
-        .delete(paintingBoardTable)
-        .where(eq(paintingBoardTable.id, id))
-        .returning({ id: paintingBoardTable.id });
+        .delete(creationBoardTable)
+        .where(eq(creationBoardTable.id, id))
+        .returning({ id: creationBoardTable.id });
       if (deleted.length === 0) {
         throw DataApiErrorFactory.notFound('PaintingBoard', id);
       }
@@ -371,12 +438,12 @@ export class PaintingService {
   }
 }
 
-async function createBoardTx(tx: Database, request: string): Promise<PaintingBoardRow> {
+async function createBoardTx(tx: Database, request: string): Promise<CreationBoardRow> {
   const [board] = await tx
-    .insert(paintingBoardTable)
+    .insert(creationBoardTable)
     .values({ title: boardTitle(request) })
     .returning();
-  return board as PaintingBoardRow;
+  return board as CreationBoardRow;
 }
 
 /** First line of the request, shortened; the user can rename the board later. */
@@ -389,6 +456,31 @@ function boardTitle(request: string): string {
 function normalizeBrief(brief: string | null | undefined, prompt: string): string | null {
   const trimmed = brief?.trim();
   return trimmed && trimmed !== prompt.trim() ? trimmed : null;
+}
+
+function normalizeMediaSlots(slots?: CreationMediaSlots): CreationMediaSlots | undefined {
+  if (!slots) {
+    return undefined;
+  }
+  const normalized: CreationMediaSlots = {
+    ...(slots.firstFrame ? { firstFrame: slots.firstFrame } : {}),
+    ...(slots.lastFrame ? { lastFrame: slots.lastFrame } : {}),
+  };
+  return normalized.firstFrame || normalized.lastFrame ? normalized : undefined;
+}
+
+async function validateFilesAndSlotsTx(
+  tx: Database,
+  rawInputFileIds: readonly FileEntryId[],
+  rawSlots?: CreationMediaSlots,
+): Promise<{ inputFileIds: FileEntryId[]; slots?: CreationMediaSlots }> {
+  const inputFileIds = [...new Set(rawInputFileIds)];
+  const slots = normalizeMediaSlots(rawSlots);
+  const slotFileIds = [slots?.firstFrame, slots?.lastFrame].filter(
+    (id): id is FileEntryId => typeof id === 'string' && id.length > 0,
+  );
+  await assertFileEntriesExistTx(tx, [...inputFileIds, ...slotFileIds]);
+  return { inputFileIds, ...(slots ? { slots } : {}) };
 }
 
 /** Deduplicates the ids and fails the write if any of them has no `file_entry` row. */
@@ -419,27 +511,36 @@ function normalizeModelId(providerId: string, modelId: string | null | undefined
   return isUniqueModelId(modelId) ? modelId : createUniqueModelId(providerId, modelId);
 }
 
-function rowToBoard(row: PaintingBoardRow): PaintingBoard {
+function rowToBoard(row: CreationBoardRow): PaintingBoard {
   return {
     createdAt: timestampToISO(row.createdAt),
-    focusPaintingId: row.focusPaintingId,
+    focusPaintingId: row.focusCreationId,
     id: row.id,
     title: row.title,
     updatedAt: timestampToISO(row.updatedAt),
   };
 }
 
-function rowToPainting(row: PaintingRow): Painting {
+function rowToPainting(row: CreationRow): Painting {
   return {
+    annotations: row.annotations ?? null,
     boardId: row.boardId,
     brief: row.brief,
+    canvasW: row.canvasW ?? null,
+    canvasX: row.canvasX ?? null,
+    canvasY: row.canvasY ?? null,
     createdAt: timestampToISO(row.createdAt),
     files: row.files,
+    groupId: row.groupId ?? null,
     id: row.id,
+    kind: row.kind,
+    mode: row.mode ?? null,
     modelId: row.modelId,
     orderKey: row.orderKey,
+    params: row.params ?? {},
     prompt: row.prompt,
     providerId: row.providerId,
+    status: row.status ?? null,
     updatedAt: timestampToISO(row.updatedAt),
   };
 }

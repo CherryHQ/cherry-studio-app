@@ -31,7 +31,7 @@ export type PaintingSchemas = {
       response: Painting | null;
     };
   };
-  /** Most recently touched first: a generation, a rename, or moving the focus all count. */
+  /** Most recently touched first: generations and renames count, while moving focus does not. */
   '/painting-boards': {
     GET: {
       query?: PaintingBoardListQuery;

@@ -1,3 +1,5 @@
+import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-registry';
+
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import type { OperationHandle } from '@/backend/core/resources/types';
 import type { Database } from '@/backend/data/db/DbService';
@@ -12,7 +14,12 @@ import type {
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
-import type { Painting } from '@/shared/data/types/painting';
+import type {
+  CreationAnnotationSnapshot,
+  CreationKind,
+  CreationMediaSlots,
+  Painting,
+} from '@/shared/data/types/painting';
 import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
 
 import type {
@@ -21,12 +28,17 @@ import type {
 } from './tasks/paintingGenerateJobHandler';
 
 type PaintingReceiptInput = {
+  annotations?: CreationAnnotationSnapshot;
   boardId?: string;
   brief?: string;
   inputFileIds: readonly FileEntryId[];
+  kind?: CreationKind;
+  mode: ImageGenerationMode;
   modelId: string;
+  params: ParamValues;
   prompt: string;
   providerId: string;
+  slots?: CreationMediaSlots;
 };
 
 type PaintingGenerationPersistence = {
@@ -127,12 +139,17 @@ async function startGeneration(
         };
       }
       const receiptInput = {
+        ...(input.annotations ? { annotations: input.annotations } : {}),
         ...(input.boardId ? { boardId: input.boardId } : {}),
         ...(input.brief ? { brief: input.brief } : {}),
         inputFileIds: images.map((image) => image.fileEntryId),
+        ...(input.kind ? { kind: input.kind } : {}),
+        mode: request.mode,
         modelId: input.modelId,
+        params: request.paramValues,
         prompt,
         providerId,
+        ...(input.slots ? { slots: input.slots } : {}),
       };
       const receipt = input.paintingId
         ? await dependencies.paintings.resetForRetryTx(tx, input.paintingId, receiptInput)
