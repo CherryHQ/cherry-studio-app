@@ -7,22 +7,21 @@ import {
   p2pStun,
   type P2pPeer,
 } from '@cherrystudio/remote-transport/p2p';
-import { ZodError } from 'zod';
 
 import { raceAbort } from '@/backend/utils/raceAbort';
 
 import { DesktopSession, RemoteFailureError } from './DesktopSession';
 import { transportLogger } from './transportLogger';
 
-function isProtocolFailure(error: unknown): boolean {
+function isAuthorizationFailure(error: unknown): boolean {
   return (
-    error instanceof P2pSignalError ||
-    error instanceof ZodError ||
     (error instanceof Error &&
       (error.name === 'UnexpectedPeerError' || error.name === 'InvalidCryptoExchangeError')) ||
     (error instanceof RemoteFailureError &&
-      error.reason !== 'TARGET_UNAVAILABLE' &&
-      error.reason !== 'RESOURCE_EXHAUSTED')
+      (error.reason === 'UNAUTHENTICATED' ||
+        error.reason === 'TOKEN_EXPIRED' ||
+        error.reason === 'GRANT_REVOKED' ||
+        error.reason === 'FORBIDDEN'))
   );
 }
 
@@ -103,7 +102,7 @@ export async function preferP2p(
     }
   } catch (error) {
     signal.throwIfAborted();
-    if (committing || !relay.isOpen || isProtocolFailure(error)) {
+    if (committing || !relay.isOpen || isAuthorizationFailure(error)) {
       relay.close();
       throw error;
     }
@@ -111,6 +110,8 @@ export async function preferP2p(
   } finally {
     clearTimeout(timeout);
     if (!committed) {
+      // Native disposal need not emit a DataChannel close event.
+      attempt.abort();
       candidate?.close();
       if (!candidate) peer?.close();
     }

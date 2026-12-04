@@ -35,11 +35,15 @@ never authorization. Desktop host keys and one-time attach tickets are not store
 
 The two official Cherry Relay origins require a short-lived grant from the signed-in account's
 regional Cloud service. The phone puts the grant in the WebSocket subprotocol list and refreshes it
-once if admission rejects it. Sign-in, region and entitlement errors appear in device settings.
-Capacity and service failures use the existing reconnect backoff. Self-hosted Relay uses its
-existing handshake and direct connections can open before any Relay grant request.
+once after an HTTP 401. Network failures without an HTTP response retain the grant and use the
+existing reconnect backoff, as do capacity and service failures. Sign-in, region and entitlement
+errors appear in device settings. Startup and account restoration remain retryable; missing Cloud
+service metadata is rediscovered before admission. A Cloud identity, region or readiness change
+wakes connections blocked on admission, including when the change occurs during LAN discovery.
+Manual disconnects and healthy sessions retain their existing lifetime. Self-hosted Relay uses
+its existing handshake and direct connections can open before any Relay grant request.
 
-A nullable `relay` column is added by migration `0018_rich_sugar_man`, preserving existing
+A nullable `relay` column is added by migration `0021_desktop_connection_relay`, preserving existing
 pairings and addresses. Initial approval atomically saves the QR target with the pairing.
 Authenticated endpoint synchronization can refresh it under the existing binding/grant guard:
 an absent field from an older desktop preserves it, while explicit null removes it.
@@ -63,8 +67,9 @@ seconds and leaves one second of the existing connection budget for cleanup.
 
 An open DataChannel requires fresh pinned Noise and device authorization. The phone releases
 the Relay stream only after the desktop confirms the switch. A connectivity failure before
-commit preserves the authenticated Relay. Identity and authorization failures or an
-unconfirmed commit end the connection round.
+commit preserves the authenticated Relay, including platform ICE rejection and desktop P2P
+initialization failures. Failed upgrades abort pending DataChannel opening before disposing the
+native peer. Identity and authorization failures or an unconfirmed commit end the connection round.
 
 A native build must include `react-native-webrtc`. The default STUN URL is
 `stun:stun.cloudflare.com:3478`. At build time, set `EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN`

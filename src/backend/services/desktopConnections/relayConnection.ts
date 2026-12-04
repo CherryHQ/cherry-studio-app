@@ -48,9 +48,16 @@ export async function openDesktopRelayStream(
     } catch (error) {
       signal.throwIfAborted();
       if (grant.signal.aborted) throw new RelayAdmissionError('relay-sign-in-required');
+      if (error instanceof RelayAccessGrantError && error.reason !== 'upgrade_refused')
+        throw new RelayAdmissionError('relay-unavailable');
       const status = socket?.upgradeStatus;
-      if (error instanceof RelayAccessGrantError && status !== undefined && status !== 401)
-        throw new RelayAdmissionError('relay-unavailable', status === 429 || status >= 500);
+      // The client also wraps DNS/TCP/TLS failures as upgrade_refused. Only an HTTP 401
+      // proves the grant was refused; transport failures must retain it and retry.
+      if (error instanceof RelayAccessGrantError && status !== 401)
+        throw new RelayAdmissionError(
+          'relay-unavailable',
+          status === undefined || status === 429 || status >= 500,
+        );
       throw error;
     } finally {
       linked.dispose();

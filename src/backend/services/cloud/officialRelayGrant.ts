@@ -1,6 +1,8 @@
 import * as z from 'zod';
 
 import { isHttpError } from '@/backend/services/http';
+import { AccountError } from '@/shared/contracts/account';
+import { CloudAccessError } from '@/shared/contracts/cloud';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 
 const cloudOrigins = new Map([
@@ -41,6 +43,15 @@ export function readOfficialRelayGrant(response: unknown, audience: string) {
 
 export function relayGrantFailure(error: unknown): RelayAdmissionError {
   if (error instanceof RelayAdmissionError) return error;
+  if (
+    (error instanceof AccountError && error.code === 'rejected') ||
+    (error instanceof CloudAccessError && error.reason === 'signed_out') ||
+    (error instanceof Error &&
+      error.name === 'AccountsPortalError' &&
+      (('code' in error && error.code === 'signed_out') ||
+        ('status' in error && (error.status === 401 || error.status === 403))))
+  )
+    return new RelayAdmissionError('relay-sign-in-required');
   if (isHttpError(error)) {
     if (error.status === 401) return new RelayAdmissionError('relay-sign-in-required');
     if (error.status === 403 && error.code === 'ENTITLEMENT_INACTIVE')

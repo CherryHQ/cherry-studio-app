@@ -1,3 +1,6 @@
+import { AccountError } from '@/shared/contracts/account';
+import { CloudAccessError } from '@/shared/contracts/cloud';
+
 import { CloudSession, type CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
 
@@ -358,5 +361,35 @@ test('rejects wrong-region and invalid grant responses before exposing a credent
   await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
     reason: 'relay-entitlement-required',
     retryable: false,
+  });
+});
+
+test.each([
+  new AccountError('rejected'),
+  new CloudAccessError('signed_out'),
+  Object.assign(new Error('Signed out'), { name: 'AccountsPortalError', code: 'signed_out' }),
+  Object.assign(new Error('Unauthorized'), { name: 'AccountsPortalError', status: 401 }),
+  Object.assign(new Error('Forbidden'), { name: 'AccountsPortalError', status: 403 }),
+])('requires sign-in when portal token retrieval rejects with %s', async (error) => {
+  const { session, source } = setup(cloudOrigin);
+  source.getTokens.mockRejectedValueOnce(error);
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-sign-in-required',
+    retryable: false,
+  });
+  expect(mockRequest).not.toHaveBeenCalled();
+});
+
+test('keeps portal transport failures retryable', async () => {
+  const { session, source } = setup(cloudOrigin);
+  source.getTokens.mockRejectedValueOnce(
+    Object.assign(new Error('Offline'), {
+      name: 'AccountsPortalError',
+      code: 'network_error',
+    }),
+  );
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-unavailable',
+    retryable: true,
   });
 });

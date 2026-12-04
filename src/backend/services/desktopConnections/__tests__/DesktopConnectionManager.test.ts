@@ -14,6 +14,16 @@ import { openWebSocketStream } from '../remoteSocket';
 
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
 const mockDiscoverySetActive = jest.fn();
+const relayAccessListeners = new Set<() => void>();
+const subscribeRelayAccess = (listener: () => void) => {
+  relayAccessListeners.add(listener);
+  return () => {
+    relayAccessListeners.delete(listener);
+  };
+};
+const changeRelayAccess = () => {
+  for (const listener of relayAccessListeners) listener();
+};
 
 jest.mock('@cherrystudio/relay-client', () => ({ connectRelayStream: jest.fn() }));
 jest.mock('../relaySocket', () => ({ createRelaySocket: jest.fn() }));
@@ -99,6 +109,7 @@ describe('DesktopConnectionManager ownership', () => {
   let store: { getRow: jest.Mock; updateStatus: jest.Mock; updateLearnedEndpoints: jest.Mock };
   beforeEach(async () => {
     jest.resetAllMocks();
+    relayAccessListeners.clear();
     jest.mocked(openWebSocketStream).mockImplementation(async () => ({ abort() {} }) as never);
     jest.useFakeTimers();
     AppState.currentState = 'active';
@@ -213,7 +224,7 @@ describe('DesktopConnectionManager ownership', () => {
       const getGrant = jest
         .fn()
         .mockRejectedValue(new RelayAdmissionError('relay-sign-in-required'));
-      manager.configureRelayGrantProvider(getGrant);
+      manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
       const lease = await manager.retain(row.id, 'agent', signal());
       await jest.advanceTimersByTimeAsync(directDelay);
       expect(getGrant).toHaveBeenCalledTimes(1);
@@ -250,7 +261,7 @@ describe('DesktopConnectionManager ownership', () => {
     row.configuredEndpoints = [];
     row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
     const getGrant = jest.fn().mockRejectedValue(new RelayAdmissionError('relay-sign-in-required'));
-    manager.configureRelayGrantProvider(getGrant);
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
     const lease = await manager.retain(row.id, 'configuration', signal());
     await jest.advanceTimersByTimeAsync(0);
     expect(lease.getSnapshot().status).toBe('connecting');
@@ -262,6 +273,53 @@ describe('DesktopConnectionManager ownership', () => {
     lease.release();
   });
 
+  it.each([0, 20_000])(
+    'retries blocked Relay admission when Cloud changes at %i ms',
+    async (changeAfterMs) => {
+      row.configuredEndpoints = [];
+      row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+      const getGrant = jest
+        .fn()
+        .mockRejectedValueOnce(new RelayAdmissionError('relay-sign-in-required'))
+        .mockResolvedValueOnce({ value: 'granted.signature', signal: signal() });
+      manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+      expect(relayAccessListeners.size).toBe(0);
+      const lease = await manager.retain(row.id, 'agent', signal());
+      await jest.advanceTimersByTimeAsync(changeAfterMs);
+      expect(getGrant).toHaveBeenCalledTimes(1);
+      expect(relayAccessListeners.size).toBe(1);
+      const connected = session();
+      jest.mocked(connectRelayStream).mockResolvedValue({ abort() {} } as never);
+      connect.mockResolvedValueOnce(connected as never);
+      changeRelayAccess();
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(lease.ready(signal())).resolves.toBe(connected);
+      expect(getGrant).toHaveBeenCalledTimes(2);
+      changeRelayAccess();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(connected.close).not.toHaveBeenCalled();
+      expect(getGrant).toHaveBeenCalledTimes(2);
+      lease.release();
+      await manager._doStop();
+      expect(relayAccessListeners.size).toBe(0);
+    },
+  );
+
+  it('does not undo manual disconnect when Cloud access changes', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest.fn().mockRejectedValue(new RelayAdmissionError('relay-region-mismatch'));
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    await jest.advanceTimersByTimeAsync(15_000);
+    manager.disconnect(row.id);
+    changeRelayAccess();
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(lease.getSnapshot()).toEqual({ status: 'suspended', reason: 'disconnected' });
+    lease.release();
+  });
+
   it('reports an official Relay entitlement denial after the discovery deadline and waits for a manual retry', async () => {
     row.configuredEndpoints = [];
     row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
@@ -269,7 +327,7 @@ describe('DesktopConnectionManager ownership', () => {
       .fn()
       .mockRejectedValueOnce(new RelayAdmissionError('relay-entitlement-required'))
       .mockResolvedValueOnce({ value: 'granted.signature', signal: signal() });
-    manager.configureRelayGrantProvider(getGrant);
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
     const lease = await manager.retain(row.id, 'agent', signal());
 
     const ready = expect(lease.ready(signal())).rejects.toMatchObject({

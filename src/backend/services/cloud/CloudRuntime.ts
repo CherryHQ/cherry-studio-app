@@ -87,6 +87,7 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
+  private readonly relayAccessChanges = new Emitter<void>();
   private source: CloudIdentitySource | undefined;
   private configuration: CloudServiceConfig | undefined;
   private version = '';
@@ -128,6 +129,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return () => subscription.dispose();
   };
 
+  readonly subscribeRelayAccess = (listener: () => void): (() => void) => {
+    const subscription = this.relayAccessChanges.event(listener);
+    return () => subscription.dispose();
+  };
+
   protected override onAllReady(): void {
     if (isEnterpriseProfile() || !this.source) return;
     this.started = true;
@@ -138,6 +144,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.project([], this.lifetime.signal);
       void this.refreshState('background').catch(() => {});
     }
+    this.relayAccessChanges.fire();
   }
 
   private changeIdentity(): void {
@@ -170,6 +177,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     // Restore once when the cold-start account becomes available; repeated identity notifications
     // keep the same key. A newly signed-in account must load its own state as well.
     void this.refreshState('background').catch(() => {});
+    this.relayAccessChanges.fire();
   }
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
@@ -379,21 +387,32 @@ export class CloudRuntime extends BaseService implements CloudModule {
   }
 
   readonly getRelayGrant: RelayGrantProvider = async (audience, rejectedGrant) => {
+    if (this.stopped || isEnterpriseProfile()) throw new RelayAdmissionError('relay-unavailable');
+    if (!this.started) throw new RelayAdmissionError('relay-unavailable', true);
     const source = this.source;
     const identity = source?.getIdentity();
+    if (source?.isRestoring?.() && !identity)
+      throw new RelayAdmissionError('relay-unavailable', true);
     if (!source || !identity) throw new RelayAdmissionError('relay-sign-in-required');
-    const origin = this.configuration?.apiOrigin;
-    if (!this.started || this.stopped || !origin)
-      throw new RelayAdmissionError('relay-unavailable');
-    if (officialRelayCloudOrigin(audience) !== origin)
-      throw new RelayAdmissionError('relay-region-mismatch');
 
     const { signal } = this.lifetime;
     try {
+      if (!this.configuration) await source.refreshServices?.(identity.key, signal);
+      signal.throwIfAborted();
+      const origin = this.configuration?.apiOrigin;
+      if (!origin) throw new RelayAdmissionError('relay-unavailable', true);
+      if (officialRelayCloudOrigin(audience) !== origin)
+        throw new RelayAdmissionError('relay-region-mismatch');
       const session = await this.getSession(source, identity, origin, signal);
       return await session.getRelayGrant(audience, rejectedGrant);
     } catch (error) {
-      if (signal.aborted) throw new RelayAdmissionError('relay-sign-in-required');
+      // Service discovery can replace the identity generation too. Never use its old
+      // credentials, but let the next attempt use the newly selected account/services.
+      if (signal.aborted) {
+        if (!this.stopped && (source.getIdentity() || source.isRestoring?.()))
+          throw new RelayAdmissionError('relay-unavailable', true);
+        throw new RelayAdmissionError('relay-sign-in-required');
+      }
       throw relayGrantFailure(error);
     }
   };
@@ -818,8 +837,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
   }
 
   private publish(state: CloudState): void {
+    const becameReady = state.phase === 'ready' && this.snapshot.phase !== 'ready';
     this.snapshot = state;
     this.changes.fire();
+    if (becameReady) this.relayAccessChanges.fire();
   }
 
   protected override async onStop(): Promise<void> {

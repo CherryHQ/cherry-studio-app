@@ -68,6 +68,7 @@ type ConnectionEntry = {
   revoked: Set<string>;
   connectionToken?: string;
   disconnected?: boolean;
+  relayAdmissionBlocked?: boolean;
 };
 
 class DesktopAuthorizationError extends RemoteFailureError {}
@@ -101,6 +102,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private readonly discovery = new DesktopDiscovery((event) => this.resolver.accept(event));
   private store?: DesktopConnectionStore;
   private getRelayGrant?: RelayGrantProvider;
+  private stopRelayAccess?: () => void;
+  private relayAccessRevision = 0;
   private readonly entries = new Map<string, ConnectionEntry>();
   private readonly work = new Set<Promise<unknown>>();
   private readonly temporary = new Map<DesktopSession, AbortController>();
@@ -116,8 +119,19 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     this.intents = intents;
   }
 
-  configureRelayGrantProvider(provider: RelayGrantProvider): void {
-    this.getRelayGrant = provider;
+  configureRelayGrantProvider(
+    provider: RelayGrantProvider,
+    subscribe: (listener: () => void) => () => void,
+  ): void {
+    this.getRelayGrant = (audience, rejectedGrant) => {
+      // Keep Cloud lazy for direct-only connections, including startup at Phase.Gate.
+      this.stopRelayAccess ??= subscribe(() => {
+        this.relayAccessRevision++;
+        for (const [id, entry] of this.entries)
+          if (entry.relayAdmissionBlocked) this.ensureConnected(id, entry);
+      });
+      return provider(audience, rejectedGrant);
+    };
   }
 
   /** Android's connection notification owns this demand independently of page/task leases. */
@@ -705,6 +719,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     clearTimeout(entry.retryTimer);
     const controller = new AbortController();
     entry.dial = controller;
+    entry.relayAdmissionBlocked = false;
+    const relayAccessRevision = this.relayAccessRevision;
     for (const lease of entry.leases)
       this.update(lease, { status: 'connecting', reason: lease.state.reason });
     const promise = this.track(
@@ -795,6 +811,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
                 error instanceof DesktopUnreachableError || error instanceof RelayAdmissionError
                   ? error.reason
                   : 'unreachable';
+              entry.relayAdmissionBlocked = error instanceof RelayAdmissionError;
               retry = !(error instanceof RelayAdmissionError) || error.retryable;
               logger.debug('Desktop connection unavailable', {
                 connectionId: id,
@@ -809,7 +826,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           }
         } finally {
           if (entry.pending === promise) entry.pending = undefined;
-          if (retry) this.scheduleReconnect(id, entry);
+          // A sign-in may finish while this round is still waiting for LAN discovery.
+          if (entry.relayAdmissionBlocked && relayAccessRevision !== this.relayAccessRevision)
+            this.ensureConnected(id, entry);
+          else if (retry) this.scheduleReconnect(id, entry);
           this.publishConnections();
         }
       }),
@@ -1117,6 +1137,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
   protected override async onStop() {
     this.stopped = true;
+    this.stopRelayAccess?.();
+    this.stopRelayAccess = undefined;
     this.discovery.setActive(false);
     for (const id of this.entries.keys()) this.invalidate(id);
     for (const controller of this.temporaryDials) controller.abort();

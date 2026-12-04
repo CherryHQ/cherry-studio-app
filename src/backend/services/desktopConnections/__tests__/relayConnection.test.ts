@@ -42,9 +42,11 @@ it('refreshes a refused official grant once and never opens an ungated socket', 
     .fn()
     .mockResolvedValueOnce(credential('first.signature'))
     .mockResolvedValueOnce(credential('second.signature'));
-  dial
-    .mockRejectedValueOnce(new RelayAccessGrantError('upgrade_refused'))
-    .mockRejectedValueOnce(new RelayAccessGrantError('upgrade_refused'));
+  jest.mocked(createRelaySocket).mockReturnValue({ upgradeStatus: 401 } as never);
+  dial.mockImplementation(async (_id, options) => {
+    options.createSocket('wss://example.com/v1/relay');
+    throw new RelayAccessGrantError('upgrade_refused');
+  });
 
   await expect(openDesktopRelayStream(official, signal(), getGrant)).rejects.toMatchObject({
     reason: 'relay-unavailable',
@@ -71,20 +73,28 @@ it('does not open an official socket when Cloud denies admission', async () => {
   expect(dial).not.toHaveBeenCalled();
 });
 
-it('honors Relay capacity refusal without refreshing the grant', async () => {
-  const getGrant = jest.fn().mockResolvedValue(credential('first.signature'));
-  jest.mocked(createRelaySocket).mockReturnValue({ upgradeStatus: 503 } as never);
-  dial.mockImplementation(async (_id, options) => {
-    options.createSocket('wss://example.com/v1/relay');
-    throw new RelayAccessGrantError('upgrade_refused');
-  });
-  await expect(openDesktopRelayStream(official, signal(), getGrant)).rejects.toMatchObject({
-    reason: 'relay-unavailable',
-    retryable: true,
-  });
-  expect(dial).toHaveBeenCalledTimes(1);
-  expect(getGrant).toHaveBeenCalledTimes(1);
-});
+it.each([
+  { status: undefined, retryable: true },
+  { status: 403, retryable: false },
+  { status: 429, retryable: true },
+  { status: 503, retryable: true },
+])(
+  'preserves the grant after a socket failure with HTTP $status',
+  async ({ status, retryable }) => {
+    const getGrant = jest.fn().mockResolvedValue(credential('first.signature'));
+    jest.mocked(createRelaySocket).mockReturnValue({ upgradeStatus: status } as never);
+    dial.mockImplementation(async (_id, options) => {
+      options.createSocket('wss://example.com/v1/relay');
+      throw new RelayAccessGrantError('upgrade_refused');
+    });
+    await expect(openDesktopRelayStream(official, signal(), getGrant)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable,
+    });
+    expect(dial).toHaveBeenCalledTimes(1);
+    expect(getGrant).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('rejects a handshake completed after its account session was revoked', async () => {
   const account = new AbortController();
@@ -100,4 +110,36 @@ it('rejects a handshake completed after its account session was revoked', async 
     reason: 'relay-sign-in-required',
   });
   expect(getGrant).toHaveBeenCalledTimes(1);
+});
+
+it('keeps transport failures retryable after a legitimate grant replacement', async () => {
+  const getGrant = jest
+    .fn()
+    .mockResolvedValueOnce(credential('first.signature'))
+    .mockResolvedValueOnce(credential('second.signature'));
+  jest
+    .mocked(createRelaySocket)
+    .mockReturnValueOnce({ upgradeStatus: 401 } as never)
+    .mockReturnValueOnce({ upgradeStatus: undefined } as never);
+  dial.mockImplementation(async (_id, options) => {
+    options.createSocket('wss://example.com/v1/relay');
+    throw new RelayAccessGrantError('upgrade_refused');
+  });
+  await expect(openDesktopRelayStream(official, signal(), getGrant)).rejects.toMatchObject({
+    reason: 'relay-unavailable',
+    retryable: true,
+  });
+  expect(getGrant).toHaveBeenCalledTimes(2);
+  expect(dial).toHaveBeenCalledTimes(2);
+});
+
+it('stops when the native adapter does not forward grant protocols', async () => {
+  const getGrant = jest.fn().mockResolvedValue(credential('first.signature'));
+  dial.mockRejectedValueOnce(new RelayAccessGrantError('protocols_not_forwarded'));
+  await expect(openDesktopRelayStream(official, signal(), getGrant)).rejects.toMatchObject({
+    reason: 'relay-unavailable',
+    retryable: false,
+  });
+  expect(getGrant).toHaveBeenCalledTimes(1);
+  expect(dial).toHaveBeenCalledTimes(1);
 });

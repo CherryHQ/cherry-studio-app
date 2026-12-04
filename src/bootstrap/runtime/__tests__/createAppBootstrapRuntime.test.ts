@@ -5,6 +5,7 @@ import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { RelayGrantProvider } from '@/backend/services/cloud';
+import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
@@ -88,7 +89,10 @@ const mockPreference = {
 const mockDesktopConnectionManager = {
   kind: 'desktop-connection-manager',
   configure: jest.fn(),
-  configureRelayGrantProvider: jest.fn<void, [RelayGrantProvider]>(),
+  configureRelayGrantProvider: jest.fn<
+    void,
+    Parameters<DesktopConnectionManager['configureRelayGrantProvider']>
+  >(),
 };
 const mockProviderAccounts = { kind: 'provider-accounts', configure: jest.fn() };
 const mockProviderRegistryUpdater = { kind: 'provider-registry-updater' };
@@ -873,6 +877,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockCloud.configure).toHaveBeenCalledWith(
       {
         getIdentity: mockEnterpriseAccount.getCommunityIdentity,
+        isRestoring: expect.any(Function),
         getGuestCatalogOrigin: expect.any(Function),
         getTokens: mockEnterpriseAccount.getCommunityTokens,
         refreshServices: mockEnterpriseAccount.refreshCommunityServices,
