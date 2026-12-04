@@ -925,6 +925,30 @@ describe('AccountRuntime', () => {
     });
 
     it.each([
+      ['a forged', 'cb://auth/private-callback/forged?token=attacker-token'],
+      ['an earlier attempt’s', 'cb://auth/private-callback/state-0?token=old-token'],
+    ])('rejects %s callback without failing the open attempt', async (_case, stray) => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      let deliver!: (url: string) => void;
+      options.openBrowser.mockImplementation(
+        () => new Promise<string | null>((resolve) => (deliver = resolve)),
+      );
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
+      await Promise.resolve();
+      await expect(runtime.receiveRedirect(stray)).rejects.toMatchObject({ code: 'rejected' });
+      deliver(callbackUrl);
+
+      await expect(signIn).resolves.toBe(false);
+      const session = options.createApi.mock.calls.at(-1)![1]!;
+      await expect(session.getProductToken()).resolves.toBe('sso-token');
+      expect(options.credentials.write).toHaveBeenCalledTimes(1);
+      expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
+    });
+
+    it.each([
       ['another attempt', 'cb://auth/private-callback/state-2?token=sso-token'],
       ['no token', 'cb://auth/private-callback/state-1'],
     ])('rejects a callback with %s and keeps the current data', async (_case, url) => {

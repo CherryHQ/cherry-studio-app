@@ -290,6 +290,13 @@ export class AccountRuntime implements AccountModule {
     routed = false,
   ): Promise<boolean> {
     if (redirects !== this.redirects) throw new AccountError('rejected');
+    // A private callback of another attempt, or a forged one, never takes this attempt's place.
+    if (
+      this.isPrivateSsoCallback(url) &&
+      redirects.callback?.url !== url &&
+      this.parsePrivateSsoCallback(url).state !== redirects.privateSso?.state
+    )
+      throw new AccountError('rejected');
     while (redirects.callback && redirects.callback.url !== url) {
       const previous = redirects.callback;
       // The SDK leaves the pending sign-in intact when a different attempt's state arrives.
@@ -767,10 +774,14 @@ export class AccountRuntime implements AccountModule {
     return callback !== undefined && url.startsWith(`${callback}/`);
   }
 
+  private parsePrivateSsoCallback(url: string): { state: string; token: string | null } {
+    const [state, query = ''] = url.slice(this.options.privateSsoCallback!.length + 1).split('?');
+    return { state, token: new URLSearchParams(query).get('token') };
+  }
+
   private async completePrivateSso(redirects: SignInRedirects, url: string): Promise<boolean> {
     const pending = redirects.privateSso;
-    const [state, query = ''] = url.slice(this.options.privateSsoCallback!.length + 1).split('?');
-    const token = new URLSearchParams(query).get('token');
+    const { state, token } = this.parsePrivateSsoCallback(url);
     if (!pending || state !== pending.state || !token) throw new AccountError('rejected');
     delete redirects.privateSso;
     return this.admitPrivateSession(
