@@ -1669,4 +1669,29 @@ describe('AgentSessionChatClient', () => {
       status: 'error',
     });
   });
+
+  test('getState returns a shared frozen idle snapshot without creating a session entry', () => {
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: snapshot(),
+      unsubscribe: jest.fn(),
+    }));
+    const client = new AgentSessionChatClient(protocol);
+
+    const first = client.getState('unobserved-session');
+    const second = client.getState('unobserved-session');
+    const other = client.getState('another-unobserved-session');
+
+    expect(first).toBe(second);
+    expect(first).toBe(other);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(first).toMatchObject({
+      activeTurn: null,
+      liveMessages: [],
+      pendingApprovals: [],
+      pendingQuestion: null,
+      queuedInputs: [],
+      status: 'idle',
+    });
+    expect(client['sessions'].size).toBe(0);
+  });
 });

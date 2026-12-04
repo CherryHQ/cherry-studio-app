@@ -41,6 +41,7 @@ export function createServiceTestDatabase(): {
     }),
     withRead: async <TValue>(callback: (reader: unknown) => Promise<TValue>) =>
       callback(dbService.getSqlite()),
+    withReadDb: async <TValue>(callback: (db: Database) => Promise<TValue>) => callback(database),
     withWriteTx: async <TValue>(callback: (tx: Database) => Promise<TValue>) => {
       sqlite.exec('BEGIN IMMEDIATE');
       try {

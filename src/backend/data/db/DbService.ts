@@ -32,13 +32,17 @@ const openDatabaseOptions: SQLite.SQLiteOpenOptions = {
 };
 
 const logger = loggerService.withContext('DbService');
+const DEFAULT_STOP_DRAIN_TIMEOUT_MS = 1000;
 
 export type Database = ExpoSQLiteDatabase<DatabaseSchema>;
+type DbConnection = { db: Database; sqlite: SQLite.SQLiteDatabase };
 
 @Injectable('DbService')
 export class DbService extends BaseService {
-  private connection: { db: Database; sqlite: SQLite.SQLiteDatabase } | null = null;
+  private connection: DbConnection | null = null;
+  private stopping = false;
   private disposed = false;
+  private failure: Error | null = null;
   private writeTail: Promise<void> = Promise.resolve();
   private activeReads = 0;
   private pendingWrites = 0;
@@ -47,6 +51,10 @@ export class DbService extends BaseService {
   private readonly migrationProgressListeners = new Set<
     (progress: DatabaseMigrationProgress) => void
   >();
+
+  constructor(private readonly stopDrainTimeoutMs = DEFAULT_STOP_DRAIN_TIMEOUT_MS) {
+    super();
+  }
 
   subscribeMigrationProgress(listener: (progress: DatabaseMigrationProgress) => void): () => void {
     this.migrationProgressListeners.add(listener);
@@ -75,7 +83,7 @@ export class DbService extends BaseService {
    * serializes disposal ahead of `start()`, and this hook runs inside `start()`.
    */
   protected override async onInit(): Promise<void> {
-    this.assertOpen();
+    this.assertAcceptingWork();
 
     let finish = startStartupStage('startup.database.open');
     try {
@@ -129,9 +137,19 @@ export class DbService extends BaseService {
     }
   }
 
-  protected override onStop(): void {
-    if (this.disposed) {
+  protected override async onStop(): Promise<void> {
+    if (this.stopping || this.disposed) {
       return;
+    }
+
+    // Seal new admission immediately so parked readers and queued writes reject
+    // instead of starting work after stop begins, while already-running queries
+    // get a brief window to settle before closing SQLite.
+    this.stopping = true;
+    this.flushResolvers(this.readGateResolvers);
+
+    if (this.activeReads > 0 || this.pendingWrites > 0) {
+      await this.waitForInFlightDrain();
     }
 
     const connection = this.connection;
@@ -153,6 +171,30 @@ export class DbService extends BaseService {
     }
   }
 
+  private async waitForInFlightDrain(): Promise<void> {
+    const drainReads =
+      this.activeReads > 0
+        ? new Promise<void>((resolve) => this.readIdleResolvers.push(resolve))
+        : Promise.resolve();
+    const drain = Promise.all([drainReads, this.writeTail]).then(() => undefined);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(
+          `Timed out draining database operations during stop (activeReads=${this.activeReads}, pendingWrites=${this.pendingWrites})`,
+        );
+        resolve();
+      }, this.stopDrainTimeoutMs);
+    });
+
+    try {
+      await Promise.race([drain, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   getDb(): Database {
     return this.db;
   }
@@ -169,7 +211,7 @@ export class DbService extends BaseService {
     return this.openConnection.sqlite;
   }
 
-  private get openConnection(): { db: Database; sqlite: SQLite.SQLiteDatabase } {
+  private get openConnection(): DbConnection {
     this.assertOpen();
 
     if (!this.connection) {
@@ -181,23 +223,43 @@ export class DbService extends BaseService {
 
   /**
    * Run async read-only queries with reader-writer isolation from `withWriteTx`.
-   * Never call this from inside `withWriteTx` or another `withRead`; use `getSqlite()` directly there.
+   * Never call this from inside `withWriteTx` or another `withRead`/`withReadDb`; use `getSqlite()` directly there.
    */
   async withRead<TValue>(
     fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>,
     signal?: AbortSignal,
   ): Promise<TValue> {
+    return this.withReadConnection(({ sqlite }) => fn(sqlite), signal);
+  }
+
+  /**
+   * Run async Drizzle read-only queries with reader-writer isolation from `withWriteTx`.
+   * Never call this from inside `withWriteTx` or another `withRead`/`withReadDb`; use the
+   * transaction or `db` parameter directly there.
+   */
+  async withReadDb<TValue>(
+    fn: (db: Database) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
+    return this.withReadConnection(({ db }) => fn(db), signal);
+  }
+
+  private async withReadConnection<TValue>(
+    fn: (connection: DbConnection) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
     signal?.throwIfAborted();
-    this.assertOpen();
+    this.assertAcceptingWork();
     while (this.pendingWrites > 0) {
       // react-doctor-disable-next-line async-await-in-loop -- wait until queued write transactions drain
       await this.waitForReadGate(signal);
       signal?.throwIfAborted();
-      this.assertOpen();
+      this.assertAcceptingWork();
     }
+    const connection = this.openConnection;
     this.activeReads += 1;
     try {
-      return await fn(this.sqlite);
+      return await fn(connection);
     } finally {
       this.activeReads -= 1;
       if (this.activeReads === 0) this.flushResolvers(this.readIdleResolvers);
@@ -226,7 +288,7 @@ export class DbService extends BaseService {
   }
 
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
-    this.assertOpen();
+    this.assertAcceptingWork();
     this.pendingWrites += 1;
 
     const previous = this.writeTail;
@@ -241,7 +303,7 @@ export class DbService extends BaseService {
         // react-doctor-disable-next-line async-await-in-loop -- wait until active async reads drain before BEGIN IMMEDIATE
         await new Promise<void>((resolve) => this.readIdleResolvers.push(resolve));
       }
-      this.assertOpen();
+      this.assertAcceptingWork();
       return await this.runExclusiveWriteTx(fn);
     } finally {
       this.pendingWrites -= 1;
@@ -259,20 +321,39 @@ export class DbService extends BaseService {
   private async runExclusiveWriteTx<TValue>(
     fn: (tx: Database) => Promise<TValue>,
   ): Promise<TValue> {
+    const { db, sqlite } = this.openConnection;
     // Keep write transactions on the long-lived connection. Expo's
     // withExclusiveTransactionAsync opens and closes a temporary connection,
     // which can crash on physical iOS devices when FTS5 tables are present.
-    await this.sqlite.execAsync('BEGIN IMMEDIATE');
+    await sqlite.execAsync('BEGIN IMMEDIATE');
 
     try {
-      const result = await fn(this.db);
-      await this.sqlite.execAsync('COMMIT');
+      const result = await fn(db);
+      this.assertOpen();
+      await sqlite.execAsync('COMMIT');
       return result;
     } catch (error) {
+      if (this.disposed) {
+        throw error;
+      }
       try {
-        await this.sqlite.execAsync('ROLLBACK');
+        await sqlite.execAsync('ROLLBACK');
       } catch (rollbackError) {
-        logger.warn('Failed to roll back database transaction', rollbackError as Error);
+        // SQLite can auto-roll back a transaction (e.g. on SQLITE_NOMEM); only poison
+        // when the transaction may still be active on this connection.
+        if (isNoActiveTransactionRollbackError(rollbackError)) {
+          throw error;
+        }
+        const failure = new AggregateError(
+          [error, rollbackError],
+          'Database transaction failed and could not be rolled back',
+        );
+        this.failure = failure;
+        logger.warn(
+          'Failed to roll back database transaction; poisoning connection',
+          rollbackError as Error,
+        );
+        throw failure;
       }
       throw error;
     }
@@ -343,11 +424,36 @@ export class DbService extends BaseService {
     }
   }
 
+  private assertAcceptingWork(): void {
+    if (this.stopping || this.disposed) {
+      throw new Error('Database service has been disposed');
+    }
+    if (this.failure) {
+      throw this.failure;
+    }
+  }
+
   private assertOpen(): void {
     if (this.disposed) {
       throw new Error('Database service has been disposed');
     }
+    if (this.failure) {
+      throw this.failure;
+    }
   }
+}
+
+function isNoActiveTransactionRollbackError(error: unknown): boolean {
+  const pattern = /cannot rollback\s*-\s*no transaction is active/i;
+  const seen = new Set<object>();
+  let current = error;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const { message, cause } = current as { message?: unknown; cause?: unknown };
+    if (typeof message === 'string' && pattern.test(message)) return true;
+    current = cause;
+  }
+  return typeof current === 'string' && pattern.test(current);
 }
 
 function createDrizzleDatabase(sqlite: SQLite.SQLiteDatabase): Database {
