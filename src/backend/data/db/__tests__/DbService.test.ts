@@ -1,8 +1,7 @@
-import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
-
 import { LifecycleState } from '@/backend/core/lifecycle';
 
 import { DbService } from '../DbService';
+import { applyDatabaseMigrations } from '../migrationRunner';
 import { migrations } from '../migrations';
 import { hashObject } from '../seeding/hashObject';
 
@@ -12,10 +11,14 @@ const mockCloseSync = jest.fn();
 jest.mock('expo-sqlite', () => ({
   openDatabaseSync: (...args: unknown[]) => mockOpenDatabaseSync(...args),
 }));
-jest.mock('drizzle-orm/expo-sqlite/migrator', () => ({ migrate: jest.fn() }));
+jest.mock('../migrationRunner', () => ({ applyDatabaseMigrations: jest.fn() }));
 jest.mock('../seeding/hashObject', () => ({ hashObject: jest.fn(() => 'ddl-hash') }));
 jest.mock('../seeding', () => ({ seedDatabase: jest.fn() }));
-jest.mock('../customSql', () => ({ backfillSearchableText: jest.fn(), customSqlStatements: [] }));
+jest.mock('../customSql', () => ({
+  CUSTOM_SQL_JOURNAL_KEY: 'custom-sql:agent-session-message-fts',
+  backfillSearchableText: jest.fn(),
+  customSqlStatements: [],
+}));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   assertStorageDatabaseExists: jest.fn(),
   databaseDirectory: () => 'file:///test/SQLite',
@@ -23,11 +26,13 @@ jest.mock('@/backend/data/storage/storagePaths', () => ({
 
 describe('DbService connection lifecycle', () => {
   beforeEach(() => {
-    jest.mocked(migrate).mockClear();
+    jest.mocked(applyDatabaseMigrations).mockReset().mockResolvedValue(undefined);
     mockOpenDatabaseSync.mockReset().mockReturnValue({
       closeSync: mockCloseSync,
+      execAsync: jest.fn(async () => {}),
       execSync: jest.fn(),
       getFirstSync: jest.fn(() => ({ value: JSON.stringify({ version: 'unused' }) })),
+      runAsync: jest.fn(async () => ({ changes: 0, lastInsertRowId: 0 })),
       runSync: jest.fn(),
     });
     mockCloseSync.mockReset();
@@ -40,7 +45,7 @@ describe('DbService connection lifecycle', () => {
     expect(hashObject).toHaveBeenCalledTimes(1);
   });
 
-  test('skips the Drizzle migrator when the on-disk journal covers the bundled migrations', async () => {
+  test('skips the migration runner when the on-disk journal covers the bundled migrations', async () => {
     const getFirstSync = jest.fn().mockReturnValueOnce({
       created_at: migrations.journal.entries.at(-1)!.when,
     });
@@ -48,11 +53,11 @@ describe('DbService connection lifecycle', () => {
 
     await new DbService()._doInit();
 
-    expect(migrate).not.toHaveBeenCalled();
+    expect(applyDatabaseMigrations).not.toHaveBeenCalled();
   });
 
   test.each(['stale', 'missing', 'unreadable'] as const)(
-    'runs the Drizzle migrator when the on-disk journal is %s',
+    'runs the async migration runner when the on-disk journal is %s',
     async (journal) => {
       const getFirstSync = jest.fn().mockImplementationOnce(() => {
         if (journal === 'unreadable') throw new Error('no such table: __drizzle_migrations');
@@ -60,11 +65,54 @@ describe('DbService connection lifecycle', () => {
       });
       mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstSync });
 
-      await new DbService()._doInit();
+      const service = new DbService();
+      const events: { completed: number; total: number }[] = [];
+      const unsubscribe = service.subscribeMigrationProgress((progress) => events.push(progress));
+      jest.mocked(applyDatabaseMigrations).mockImplementationOnce(async (_db, _bundle, options) => {
+        options?.onProgress?.({ completed: 1, total: 2 });
+        unsubscribe();
+        options?.onProgress?.({ completed: 2, total: 2 });
+      });
 
-      expect(migrate).toHaveBeenCalledWith(expect.anything(), migrations);
+      await service._doInit();
+
+      expect(applyDatabaseMigrations).toHaveBeenCalledWith(expect.anything(), migrations, {
+        onProgress: expect.any(Function),
+      });
+      expect(events).toEqual([{ completed: 1, total: 2 }]);
     },
   );
+
+  test('emits a done migration progress signal when migrations finish or throw', async () => {
+    const getFirstSync = jest.fn().mockReturnValueOnce({ created_at: 1 });
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), getFirstSync });
+
+    const service = new DbService();
+    const events: { completed: number; total: number; done?: boolean }[] = [];
+    service.subscribeMigrationProgress((progress) => events.push(progress));
+    jest.mocked(applyDatabaseMigrations).mockImplementationOnce(async (_db, _bundle, options) => {
+      options?.onProgress?.({ completed: 0, total: 0 });
+    });
+
+    await service._doInit();
+    expect(events).toEqual([
+      { completed: 0, total: 0 },
+      { completed: 1, total: 1, done: true },
+    ]);
+
+    const getFirstSyncFail = jest.fn().mockReturnValueOnce({ created_at: 1 });
+    mockOpenDatabaseSync.mockReturnValue({
+      ...mockOpenDatabaseSync(),
+      getFirstSync: getFirstSyncFail,
+    });
+    const failingService = new DbService();
+    const failEvents: { completed: number; total: number; done?: boolean }[] = [];
+    failingService.subscribeMigrationProgress((progress) => failEvents.push(progress));
+    jest.mocked(applyDatabaseMigrations).mockRejectedValueOnce(new Error('SQLITE_FULL'));
+
+    await expect(failingService._doInit()).rejects.toThrow('SQLITE_FULL');
+    expect(failEvents).toEqual([{ completed: 1, total: 1, done: true }]);
+  });
 
   test('opens without the pre-close finalize walk that double-frees FTS5 statements', async () => {
     const service = new DbService();

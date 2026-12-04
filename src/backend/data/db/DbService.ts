@@ -1,6 +1,5 @@
 import { loggerService } from '@logger';
 import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
-import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import * as SQLite from 'expo-sqlite';
 
 import { BaseService, Injectable } from '@/backend/core/lifecycle';
@@ -10,7 +9,8 @@ import {
 } from '@/backend/data/storage/storagePaths';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
-import { backfillSearchableText, customSqlStatements } from './customSql';
+import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } from './customSql';
+import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { type DatabaseSchema, schema } from './schemas';
 import { seedDatabase } from './seeding';
@@ -18,7 +18,6 @@ import { hashObject } from './seeding/hashObject';
 
 const databaseName = 'cherry.db';
 // app_state journal key for the custom (FTS) DDL; mirrors SeedRunner's `seed:` journal.
-const customSqlJournalKey = 'custom-sql:agent-session-message-fts';
 let customSqlVersion: string | undefined;
 
 /**
@@ -45,6 +44,26 @@ export class DbService extends BaseService {
   private pendingWrites = 0;
   private readIdleResolvers: (() => void)[] = [];
   private readGateResolvers: (() => void)[] = [];
+  private readonly migrationProgressListeners = new Set<
+    (progress: DatabaseMigrationProgress) => void
+  >();
+
+  subscribeMigrationProgress(listener: (progress: DatabaseMigrationProgress) => void): () => void {
+    this.migrationProgressListeners.add(listener);
+    return () => {
+      this.migrationProgressListeners.delete(listener);
+    };
+  }
+
+  private emitMigrationProgress(progress: DatabaseMigrationProgress): void {
+    for (const listener of this.migrationProgressListeners) {
+      try {
+        listener(progress);
+      } catch {
+        // Progress observers must not interrupt database initialization.
+      }
+    }
+  }
 
   /**
    * The connection is opened here, not in the constructor.
@@ -73,10 +92,18 @@ export class DbService extends BaseService {
       await this.configurePragmas();
       finish();
       finish = startStartupStage('startup.database.migrate');
-      if (!this.hasCurrentMigrations()) await migrate(this.db, migrations);
+      if (!this.hasCurrentMigrations()) {
+        try {
+          await applyDatabaseMigrations(this.sqlite, migrations, {
+            onProgress: (progress) => this.emitMigrationProgress(progress),
+          });
+        } finally {
+          this.emitMigrationProgress({ completed: 1, total: 1, done: true });
+        }
+      }
       finish();
       finish = startStartupStage('startup.database.custom_migrate');
-      this.runCustomMigrations();
+      await this.runCustomMigrations();
       finish();
       finish = startStartupStage('startup.database.seed');
       await seedDatabase(this);
@@ -91,10 +118,11 @@ export class DbService extends BaseService {
     const latest = migrations.journal.entries.at(-1);
     if (!latest) return false;
     try {
-      const row = this.sqlite.getFirstSync<{ created_at: number }>(
+      const row = this.sqlite.getFirstSync<{ created_at: number | string }>(
         'SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1',
       );
-      return row !== null && Number.isFinite(row?.created_at) && row.created_at >= latest.when;
+      const createdAt = row !== null ? Number(row.created_at) : Number.NaN;
+      return Number.isFinite(createdAt) && createdAt >= latest.when;
     } catch {
       // A new database has no migration journal yet.
       return false;
@@ -111,6 +139,7 @@ export class DbService extends BaseService {
     this.disposed = true;
     this.flushResolvers(this.readGateResolvers);
     this.flushResolvers(this.readIdleResolvers);
+    this.migrationProgressListeners.clear();
 
     try {
       connection?.sqlite.closeSync();
@@ -261,7 +290,7 @@ export class DbService extends BaseService {
     }
   }
 
-  private runCustomMigrations(): void {
+  private async runCustomMigrations(): Promise<void> {
     // The statements DROP + CREATE triggers, i.e. they write sqlite_master on the
     // startup critical path. Journal a content hash so unchanged DDL is skipped;
     // an unreadable journal falls through to running them (today's behavior).
@@ -271,24 +300,25 @@ export class DbService extends BaseService {
     }
 
     for (const statement of customSqlStatements) {
-      this.sqlite.execSync(statement);
+      // react-doctor-disable-next-line async-await-in-loop -- FTS statements must apply in order
+      await this.sqlite.execAsync(statement);
     }
     // Rows indexed by an older trigger body, including restored backups, may
     // still hold source Markdown. A failure only degrades search, so startup
     // continues and the unjournaled run repeats on the next launch.
     try {
-      backfillSearchableText(this.sqlite);
+      await backfillSearchableText(this.sqlite);
     } catch (error) {
       logger.warn('Failed to backfill searchable message text', error as Error);
       return;
     }
 
     const now = Date.now();
-    this.sqlite.runSync(
+    await this.sqlite.runAsync(
       `INSERT INTO app_state (key, value, description, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      customSqlJournalKey,
+      CUSTOM_SQL_JOURNAL_KEY,
       JSON.stringify({ version }),
       'Journal for the custom FTS DDL run by DbService',
       now,
@@ -300,7 +330,7 @@ export class DbService extends BaseService {
     try {
       const row = this.sqlite.getFirstSync<{ value: string }>(
         'SELECT value FROM app_state WHERE key = ?',
-        customSqlJournalKey,
+        CUSTOM_SQL_JOURNAL_KEY,
       );
       if (!row) {
         return null;

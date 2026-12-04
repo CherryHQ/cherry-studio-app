@@ -12,6 +12,7 @@ import {
 import { EnterpriseIdentitySchema } from '../profile';
 import { customSqlStatements } from './customSql';
 import { validateFileLibraryDatabase } from './fileLibraryValidation';
+import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { BACKUP_PROFILE_KEY, ENTERPRISE_SYNC_STATE_KEY } from './schemas/appState';
 
@@ -142,29 +143,15 @@ export function assertNoSidecars(file: File): void {
   }
 }
 
-async function applyMigrations(db: SQLiteDatabase, count: number): Promise<void> {
-  await db.execAsync(`CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
-    id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric
-  )`);
-  const applied = await db.getAllAsync<{ created_at: number }>(
-    'SELECT created_at FROM __drizzle_migrations ORDER BY created_at',
-  );
-  for (const entry of migrations.journal.entries.slice(applied.length, count)) {
-    await db.execAsync('BEGIN IMMEDIATE');
-    try {
-      for (const sql of migrationSql(entry.idx).split('--> statement-breakpoint'))
-        await db.execAsync(sql);
-      await db.runAsync(
-        'INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)',
-        '',
-        entry.when,
-      );
-      await db.execAsync('COMMIT');
-    } catch (error) {
-      await db.execAsync('ROLLBACK');
-      throw error;
-    }
+async function applyMigrations(
+  db: SQLiteDatabase,
+  count: number,
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
+): Promise<void> {
+  for (const entry of migrations.journal.entries.slice(0, count)) {
+    migrationSql(entry.idx);
   }
+  await applyDatabaseMigrations(db, migrations, { onProgress, targetCount: count });
 }
 
 async function validateBackupVersion(version: BackupDatabaseVersion): Promise<void> {
@@ -363,9 +350,10 @@ export function readDevicePreferences(db: SQLiteDatabase): Promise<DevicePrefere
 export async function prepareRestoredDatabase(
   file: File,
   preferences: DevicePreferenceRow[],
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
 ): Promise<void> {
   await withBackupDatabase(file, async (db) => {
-    await applyMigrations(db, migrations.journal.entries.length);
+    await applyMigrations(db, migrations.journal.entries.length, onProgress);
     for (const sql of customSqlStatements) await db.execAsync(sql);
     await restoreDeviceState(db, preferences);
     await sealDatabase(db);
