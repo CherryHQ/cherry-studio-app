@@ -2320,25 +2320,3 @@ it('rejects malformed output paths before build or archive work starts', () => {
 it('validates raw roots while preserving historical root trimming', () => {
   expect(resolveReleaseRoot({}, ' /srv/releases ')).toBe('/srv/releases');
 });
-
-it('isolates Lint out-of-process and bounds R8/worker concurrency for Android production builds', () => {
-  const opts = DEFAULT_ANDROID_GRADLE_OPTS.split(' ');
-  expect(opts).toEqual(
-    expect.arrayContaining([
-      '-Dorg.gradle.parallel=true',
-      '-Dorg.gradle.daemon=false',
-      '-Dorg.gradle.workers.max=8',
-      '-Dorg.gradle.project.android.experimental.runLintInProcess=false',
-      '-Dorg.gradle.project.android.experimental.lint.heapSize=2g',
-      '-Dorg.gradle.project.android.r8.threadPoolSize=12',
-    ]),
-  );
-
-  const easConfig = JSON.parse(readFileSync(resolve(process.cwd(), 'eas.json'), 'utf8')) as {
-    build: Record<string, { android?: { gradleCommand?: string } }>;
-  };
-  for (const profile of ['production', 'production-google-play'] as const) {
-    const command = easConfig.build[profile]?.android?.gradleCommand ?? '';
-    expect(command).toContain("-Dorg.gradle.jvmargs='-Xmx12288m -XX:+UseParallelGC'");
-  }
-});

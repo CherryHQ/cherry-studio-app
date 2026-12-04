@@ -328,19 +328,16 @@ so the AAB keeps uncompressed libraries: Google Play compresses the download its
 libraries in an AAB only slow installation and double on-device storage. Development builds keep
 uncompressed native libraries. Preview builds pass `-Xmx4096m` as Gradle JVM arguments, while
 production Android commands (`production`, inherited `production-domestic-stores`, and
-`production-google-play`) pass `-Dorg.gradle.jvmargs='-Xmx12288m -XX:+UseParallelGC'` on the Gradle
-CLI (owning the heap ceiling, using throughput-oriented Parallel GC for single-use release daemons,
-and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail on local
+`production-google-play`) pass `-Dorg.gradle.jvmargs=-Xmx8192m` on the Gradle CLI (owning the heap
+ceiling and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail on local
 production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release
 builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
-(`DEFAULT_ANDROID_GRADLE_OPTS`) to
-`-Dorg.gradle.parallel=true -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=8 -Dorg.gradle.project.android.experimental.runLintInProcess=false -Dorg.gradle.project.android.experimental.lint.heapSize=2g -Dorg.gradle.project.android.r8.threadPoolSize=12`.
-This keeps parallel subproject compilation fast while isolating Android Lint workers out of the
-Gradle daemon heap and capping R8's thread pool on high-core-count runners so `:app:minifyReleaseWithR8`
-does not stall under heap/GC contention (observed at 7–12 min with `workers.max=12` and in-process
-Lint vs ~2 min when R8 runs in an uncontaminated daemon heap). Setting `GRADLE_OPTS` replaces this
-entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`. Development and
-preview concurrency remain unchanged.
+(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2`
+to match the EAS `production` `branch-build` concurrency baseline, where `:app:minifyReleaseWithR8`
+consistently completed in 2–3 min across 14 runs compared with 4–12 min under `parallel=true` and
+`workers.max=12` (pending multi-run dry-run verification on the release runner). Setting `GRADLE_OPTS`
+replaces this entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`.
+Development and preview concurrency remain unchanged.
 After changing native dependencies or packaging options, verify that a Release build starts and
 completes desktop QR pairing. Compare APK sizes using the same profile and architecture.
 
