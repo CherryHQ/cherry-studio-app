@@ -1265,7 +1265,6 @@
   "modelPicker.multiSelect.label": "Chọn nhiều",
   "modelPicker.multiSelect.title": "Đã chọn {{selected}} / {{max}}",
   "modelPicker.providerMarker": "Nhà cung cấp",
-  "modelPicker.recent": "Gần đây",
   "modelPicker.searchPlaceholder": "Tìm kiếm mô hình",
   "modelPicker.title": "Chọn mẫu",
   "models.all": "Tất cả",

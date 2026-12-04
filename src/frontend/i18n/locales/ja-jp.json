@@ -1265,7 +1265,6 @@
   "modelPicker.multiSelect.label": "複数選択",
   "modelPicker.multiSelect.title": "複数選択 {{selected}} / {{max}}",
   "modelPicker.providerMarker": "プロバイダー",
-  "modelPicker.recent": "最近使用",
   "modelPicker.searchPlaceholder": "検索モデル",
   "modelPicker.title": "モデルを選択してください",
   "models.all": "すべて",

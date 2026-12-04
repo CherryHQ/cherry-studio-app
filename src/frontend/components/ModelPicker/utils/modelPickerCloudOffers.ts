@@ -18,7 +18,6 @@ type ModelPickerOfferItem = {
 };
 
 export type LocalModelPickerGroup = Omit<ModelPickerGroup, 'items'> & {
-  excludeFromFastScroll?: boolean;
   items: readonly (ModelPickerModelItem | ModelPickerOfferItem)[];
 };
 

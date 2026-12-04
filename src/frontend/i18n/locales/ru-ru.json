@@ -1310,7 +1310,6 @@
   "modelPicker.multiSelect.label": "Множественный выбор",
   "modelPicker.multiSelect.title": "Выбрано {{selected}} / {{max}}",
   "modelPicker.providerMarker": "Поставщик",
-  "modelPicker.recent": "Недавние",
   "modelPicker.searchPlaceholder": "Поиск моделей",
   "modelPicker.title": "Выберите модель",
   "models.all": "Все",

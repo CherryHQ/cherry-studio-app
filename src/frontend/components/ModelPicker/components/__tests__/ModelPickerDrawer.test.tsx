@@ -24,7 +24,6 @@ import {
 
 import type { ModelPickerGroup, ModelPickerModelItem } from '../../utils/modelPickerData';
 import type { ModelPickerListItem } from '../../utils/modelPickerListItems';
-import { clearRecentModelIds } from '../../utils/recentModels';
 import { ModelPickerDrawer } from '../ModelPickerDrawer';
 
 let mockEnabledProviders = [{ id: CLOUD_PROVIDER_ID }];
@@ -232,7 +231,6 @@ describe('ModelPickerDrawer', () => {
   let renderer: ReactTestRenderer;
 
   beforeEach(() => {
-    clearRecentModelIds();
     mockCloudState = signedOutCloud;
     mockCloudPress.mockClear();
     mockGroups = [];
@@ -256,7 +254,6 @@ describe('ModelPickerDrawer', () => {
 
   afterEach(() => {
     act(() => renderer.unmount());
-    clearRecentModelIds();
   });
 
   test('shows the empty CherryAI group only while the provider is enabled', () => {
@@ -796,60 +793,6 @@ describe('ModelPickerDrawer', () => {
 
     act(() => mockFilterItems.find((item) => item.id === 'webSearch')?.onPress());
     expect(visibleModelNames()).toEqual(['Perplexity Sonar']);
-  });
-
-  test('shows a Recent section at the top after selecting a model and hides it while filtering', () => {
-    const onSelect = jest.fn();
-    mockGroups = [
-      {
-        items: [localModel('deepseek', 'DeepSeek V4'), localModel('claude', 'Claude Sonnet')],
-        key: 'provider',
-        provider: localProvider,
-        title: 'Provider',
-      },
-    ];
-
-    act(() => {
-      renderer.update(
-        <ModelPickerDrawer
-          modelType="text"
-          onClose={jest.fn()}
-          onSelect={onSelect}
-          open
-          selectedModelId="provider::deepseek"
-          variant="chat"
-        />,
-      );
-    });
-
-    // No Recent section before any selection has been recorded.
-    expect(
-      mockListProps?.listItems.some(
-        (item) => item.type === 'groupHeader' && item.title === 'modelPicker.recent',
-      ),
-    ).toBe(false);
-
-    // Select Claude while DeepSeek was active: both are placed into Recent for 1-tap switching.
-    act(() => mockListProps?.onPressRow('claude'));
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'provider::claude' }));
-
-    expect(mockListProps?.listItems.slice(0, 3)).toMatchObject([
-      { type: 'groupHeader', title: 'modelPicker.recent', excludeFromFastScroll: true },
-      { type: 'model', key: 'provider::claude:recent', name: 'Claude Sonnet' },
-      { type: 'model', key: 'provider::deepseek:recent', name: 'DeepSeek V4' },
-    ]);
-
-    // Filtering hides the Recent section so search/filter results stay clean.
-    act(() => {
-      renderer.root
-        .findByProps({ testID: 'model-picker-search-input' })
-        .props.onChangeText('claude');
-    });
-    expect(
-      mockListProps?.listItems.some(
-        (item) => item.type === 'groupHeader' && item.title === 'modelPicker.recent',
-      ),
-    ).toBe(false);
   });
 });
 

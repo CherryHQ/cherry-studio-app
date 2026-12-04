@@ -32,11 +32,6 @@ import {
 import { addCloudOffers, EMPTY_CHERRY_AI_GROUP } from '../utils/modelPickerCloudOffers';
 import type { ModelPickerModelItem } from '../utils/modelPickerData';
 import { isImageOnlyModel, type ModelTypeFilter } from '../utils/modelTypeFilter';
-import {
-  buildRecentModelPickerGroup,
-  recordRecentModelSelection,
-  useRecentModelIds,
-} from '../utils/recentModels';
 import { ModelPickerBadge as ModelBadge } from './ModelPickerBadge';
 import { ModelPickerCherryAiEntry } from './ModelPickerCherryAiEntry';
 import { ModelPickerFilterIcon } from './ModelPickerFilterIcon';
@@ -219,7 +214,6 @@ function ModelPickerDrawerContent({
   setSelectedBadge: (badge: ModelPickerCapabilityFilter | null) => void;
 }) {
   const { t } = useTranslation();
-  const recentModelIds = useRecentModelIds();
   const { error, groups, hasLoadedCatalog, isLoading, providers, refresh } = useModelPickerData({
     cloudUse,
     modelType,
@@ -312,15 +306,6 @@ function ModelPickerDrawerContent({
       visibleGroups,
     ],
   );
-  const handleSelectModel = useCallback(
-    (item: ModelPickerModelItem) => {
-      if (variant !== 'usage') {
-        recordRecentModelSelection(item.modelId, selectedModelId);
-      }
-      onSelect(item);
-    },
-    [onSelect, selectedModelId, variant],
-  );
   useReturnedCloudModel({
     pathname: '/',
     destination: returnTo,
@@ -334,7 +319,7 @@ function ModelPickerDrawerContent({
       const offer = offers.get(id);
       if (offer && !offer.reason && !item && canOfferCherryAi) return undefined;
       return () => {
-        if (item && canOfferCherryAi && offer && !offer.reason) handleSelectModel(item);
+        if (item && canOfferCherryAi && offer && !offer.reason) onSelect(item);
         else if (canOfferCherryAi) pressCloudOffer(id);
       };
     },
@@ -375,35 +360,26 @@ function ModelPickerDrawerContent({
       signInAgain,
     ],
   );
-  const recentGroup = useMemo(
-    () =>
-      !hasConditions && variant !== 'usage'
-        ? buildRecentModelPickerGroup(displayGroups, recentModelIds, t('modelPicker.recent'))
-        : null,
-    [displayGroups, hasConditions, recentModelIds, t, variant],
-  );
-  const listGroups = useMemo(() => {
-    const providerGroups = showCherryAiEntry
-      ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups]
-      : displayGroups;
-    return recentGroup ? [recentGroup, ...providerGroups] : providerGroups;
-  }, [displayGroups, recentGroup, showCherryAiEntry]);
   const picker = useMemo(
     () =>
-      buildLocalModelPickerList(listGroups, {
-        onSelect: handleSelectModel,
-        onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
-        cloudHeader: cherryAiEntry,
-        showBadges,
-        t,
-      }),
+      buildLocalModelPickerList(
+        showCherryAiEntry ? [EMPTY_CHERRY_AI_GROUP, ...displayGroups] : displayGroups,
+        {
+          onSelect,
+          onCloudOffer: canOfferCherryAi ? pressCloudOffer : undefined,
+          cloudHeader: cherryAiEntry,
+          showBadges,
+          t,
+        },
+      ),
     [
       canOfferCherryAi,
       cherryAiEntry,
-      handleSelectModel,
-      listGroups,
+      displayGroups,
+      onSelect,
       pressCloudOffer,
       showBadges,
+      showCherryAiEntry,
       t,
     ],
   );

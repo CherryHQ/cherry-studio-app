@@ -1280,7 +1280,6 @@
   "modelPicker.multiSelect.label": "Çoklu seçim",
   "modelPicker.multiSelect.title": "{{selected}} / {{max}} seçili",
   "modelPicker.providerMarker": "Sağlayıcı",
-  "modelPicker.recent": "Son kullanılanlar",
   "modelPicker.searchPlaceholder": "Modelleri ara",
   "modelPicker.title": "Modeli seçin",
   "models.all": "Tümü",

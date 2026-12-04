@@ -1265,7 +1265,6 @@
   "modelPicker.multiSelect.label": "多選",
   "modelPicker.multiSelect.title": "多選模型 {{selected}} / {{max}}",
   "modelPicker.providerMarker": "供應商",
-  "modelPicker.recent": "最近使用",
   "modelPicker.searchPlaceholder": "搜索模型",
   "modelPicker.title": "選擇模型",
   "models.all": "全部",

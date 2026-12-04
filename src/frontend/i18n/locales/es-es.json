@@ -1295,7 +1295,6 @@
   "modelPicker.multiSelect.label": "Selección múltiple",
   "modelPicker.multiSelect.title": "{{selected}} / {{max}} seleccionados",
   "modelPicker.providerMarker": "Proveedor",
-  "modelPicker.recent": "Recientes",
   "modelPicker.searchPlaceholder": "Modelos de búsqueda",
   "modelPicker.title": "Seleccionar modelo",
   "models.all": "Todo",

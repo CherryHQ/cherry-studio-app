@@ -1280,7 +1280,6 @@
   "modelPicker.multiSelect.label": "Mehrfachauswahl",
   "modelPicker.multiSelect.title": "{{selected}} / {{max}} ausgewählt",
   "modelPicker.providerMarker": "Anbieter",
-  "modelPicker.recent": "Zuletzt verwendet",
   "modelPicker.searchPlaceholder": "Modelle suchen",
   "modelPicker.title": "Modell auswählen",
   "models.all": "Alle",

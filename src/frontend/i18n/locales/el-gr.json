@@ -1280,7 +1280,6 @@
   "modelPicker.multiSelect.label": "Πολλαπλή επιλογή",
   "modelPicker.multiSelect.title": "{{selected}} / {{max}} επιλεγμένα",
   "modelPicker.providerMarker": "Πάροχος",
-  "modelPicker.recent": "Πρόσφατα",
   "modelPicker.searchPlaceholder": "Αναζήτηση μοντέλων",
   "modelPicker.title": "Επιλέξτε μοντέλο",
   "models.all": "Όλα",

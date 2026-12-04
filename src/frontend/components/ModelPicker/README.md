@@ -71,8 +71,7 @@ This module owns the model selection surface, model metadata UI, and model setti
   model capability filters (`Free`, `Vision`, `Reasoning`, `Tool calling`, `Web search`) as row
   icons and a compact filter menu, while the default variant keeps the picker neutral. Chat and
   Agent pickers exclude pure image-generation models (keeping them in `image` Painting pickers and
-  `usage` filters) and show a lightweight `Recent` section backed by frontend `CacheService` at
-  the top when unfiltered.
+  `usage` filters).
 - `useModelSettingSelections` reads model selection preferences and saves partial updates. The
   settings screen persists each selection immediately.
 - Model setting and model type helpers are exported from `index.ts`.

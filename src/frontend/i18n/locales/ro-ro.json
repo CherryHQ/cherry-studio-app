@@ -1295,7 +1295,6 @@
   "modelPicker.multiSelect.label": "Selecție multiplă",
   "modelPicker.multiSelect.title": "{{selected}} / {{max}} selectate",
   "modelPicker.providerMarker": "Furnizor",
-  "modelPicker.recent": "Recente",
   "modelPicker.searchPlaceholder": "Căutați modele",
   "modelPicker.title": "Selectați modelul",
   "models.all": "Toate",

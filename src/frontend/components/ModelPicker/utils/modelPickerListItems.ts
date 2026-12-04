@@ -17,7 +17,6 @@ export type ModelPickerOption = {
 };
 
 export type ModelPickerListGroup = {
-  excludeFromFastScroll?: boolean;
   key: string;
   title: string;
   provider: { id: string; name: string; presetProviderId?: string; builtinOnly?: boolean };
