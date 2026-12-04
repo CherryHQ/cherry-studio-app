@@ -13,6 +13,9 @@ import {
   type AgentMessageView,
   AgentMessagePartSchema,
   AgentToolResultSchema,
+  AgentToolOutputDetailSchema,
+  type AgentToolOutputDetail,
+  type AgentReadToolOutputInput,
 } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
@@ -52,6 +55,7 @@ import {
 import {
   attachAgentSessionMessagePartsAsync,
   FULL_MESSAGE_PARTS,
+  readAgentSessionToolOutputAsync,
   validMessagePartPayload,
 } from './utils/agentSessionMessageParts';
 import {
@@ -89,8 +93,6 @@ function sqlList(values: readonly string[]): SQL {
     sql`, `,
   );
 }
-
-const DISPLAY_MESSAGE_PARTS = { deferToolOutputs: false, omitReasoningText: true };
 
 function toSessionRow(row: TranscriptSqlRow): AgentSessionRow {
   return {
@@ -205,6 +207,10 @@ export class AgentSessionMessageService {
       throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     }
 
+    const partOptions = {
+      deferToolOutputs: query.deferToolOutputs ?? true,
+      omitReasoningText: true,
+    };
     if (query.ids) {
       const rows = await readSqliteRows<AgentMessageViewSqlRow>(
         sqlite,
@@ -224,7 +230,7 @@ export class AgentSessionMessageService {
             await attachAgentSessionMessagePartsAsync(
               sqlite,
               rows.map(fromAgentMessageViewSqlRow),
-              DISPLAY_MESSAGE_PARTS,
+              partOptions,
               signal,
             ),
           ),
@@ -239,8 +245,9 @@ export class AgentSessionMessageService {
         sessionId,
         query.aroundMessageId,
         limit,
-        query.settledOnly,
+        query.settledOnly ?? false,
         query.aroundMode,
+        partOptions,
         signal,
       );
     }
@@ -266,12 +273,7 @@ export class AgentSessionMessageService {
       items: await this.withSiblings(
         sessionId,
         toReadableAgentMessageViews(
-          await attachAgentSessionMessagePartsAsync(
-            sqlite,
-            pageRows,
-            DISPLAY_MESSAGE_PARTS,
-            signal,
-          ),
+          await attachAgentSessionMessagePartsAsync(sqlite, pageRows, partOptions, signal),
         ),
         signal,
       ),
@@ -282,6 +284,17 @@ export class AgentSessionMessageService {
         ? { previousCursor: encodeCursor(head.createdAt, head.id) }
         : {}),
     };
+  }
+
+  async readToolOutput(
+    lookup: AgentReadToolOutputInput,
+    signal?: AbortSignal,
+  ): Promise<AgentToolOutputDetail> {
+    const output = await readAgentSessionToolOutputAsync(this.sqlite, lookup, signal);
+    if (output === undefined) {
+      throw DataApiErrorFactory.notFound('AgentToolOutput', lookup.toolCallId);
+    }
+    return AgentToolOutputDetailSchema.parse({ output });
   }
 
   /** Read selection membership and session metadata together, then load complete parts. */
@@ -491,8 +504,9 @@ export class AgentSessionMessageService {
     sessionId: string,
     messageId: string,
     limit: number,
-    settledOnly = false,
-    aroundMode?: 'exact',
+    settledOnly: boolean,
+    aroundMode: 'exact' | undefined,
+    partOptions: Parameters<typeof attachAgentSessionMessagePartsAsync>[2],
     signal?: AbortSignal,
   ) {
     const sqlite = this.sqlite;
@@ -547,7 +561,7 @@ export class AgentSessionMessageService {
       items: await this.withSiblings(
         sessionId,
         toReadableAgentMessageViews(
-          await attachAgentSessionMessagePartsAsync(sqlite, rows, DISPLAY_MESSAGE_PARTS, signal),
+          await attachAgentSessionMessagePartsAsync(sqlite, rows, partOptions, signal),
         ),
         signal,
       ),

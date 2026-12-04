@@ -1,6 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import {
+  DeferredToolOutputSchema,
+  type AgentMessagePart,
+  type JsonValue,
+} from '@/shared/contracts/agent';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -434,42 +439,251 @@ describe('AgentSessionMessageService persistence', () => {
     expect(resources.files).toEqual([]);
   });
 
-  test('keeps complete offloaded tool output in all public transcript reads', async () => {
+  test('defers page and around outputs while preserving complete transcript, selection and edit reads', async () => {
+    insertMessage(sqlite, { createdAt: 90, id: 'question', text: 'Question', role: 'user' });
     insertMessage(sqlite, { createdAt: 100, id: 'answer', text: '' });
-    sqlite.exec('DELETE FROM agent_session_message_part');
-    const output = { value: { stdout: '大'.repeat(12_000), exitCode: 0 }, artifacts: [] };
+    const mcpSource = { serverId: 'server', connectionKey: `remote:${'a'.repeat(64)}` };
+    const mcpApp = { ...mcpSource, toolName: 'report', resourceUri: 'ui://report' };
+    const value = {
+      content: [{ type: 'text', text: '大'.repeat(12_000) }],
+      isError: true,
+      exitCode: 7,
+    };
+    const output = { value, artifacts: [], mcpSource, mcpApp };
+    const tool = {
+      id: 'tool',
+      type: 'dynamic-tool',
+      toolCallId: 'call',
+      toolName: 'report',
+      title: 'Report',
+      toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'report' },
+      state: 'output-available',
+      output,
+    } as const;
+    const inline = {
+      ...tool,
+      id: 'inline',
+      toolCallId: 'inline-call',
+      output: { value: null, artifacts: [] },
+    };
     await testDb.dbService.withWriteTx((tx) =>
       writeAgentSessionMessagePartsTx(tx, {
         sessionId: 'session-1',
         messageId: 'answer',
         timestampMs: 100,
-        parts: [
-          {
-            id: 'tool',
-            type: 'dynamic-tool',
-            toolCallId: 'call',
-            toolName: 'run_js',
-            title: 'Run JS',
-            toolRef: { source: 'builtin', capabilityId: 'run_js' },
-            state: 'output-available',
-            output,
-          },
-        ],
+        parts: [tool, inline],
       }),
     );
-    expect(sqlite.prepare('SELECT output FROM agent_session_tool_output').get()).toEqual({
-      output: JSON.stringify(output),
-    });
-    const page = await agentSessionMessageService.listByCursor('session-1');
-    const selection = await agentSessionMessageService.readSelection('session-1', ['answer']);
-    const transcript = await agentSessionMessageService.readTranscript('session-1');
-    for (const messages of [page.items, selection.messages, transcript.messages]) {
-      expect(messages[0].parts).toMatchObject([{ id: 'tool', output }]);
+    const { partId } = sqlite
+      .prepare('SELECT part_id AS partId FROM agent_session_tool_output')
+      .get() as { partId: string };
+    const lookup = { sessionId: 'session-1', messageId: 'answer', toolCallId: 'call', partId };
+    const deferred = {
+      $deferredToolResult: { ...lookup, byteLength: expect.any(Number) },
+      artifacts: [],
+      mcpSource,
+      mcpApp,
+      summary: { isError: true, exitCode: 7 },
+    };
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    try {
+      for (const query of [{}, { aroundMessageId: 'answer' }, { ids: ['answer'] }]) {
+        const page = await agentSessionMessageService.listByCursor('session-1', query);
+        expect(page.items[0].parts).toEqual([{ ...tool, output: deferred }, inline]);
+      }
+      expect(
+        prepare.mock.calls.some(([sql]) => sql.includes('FROM agent_session_tool_output')),
+      ).toBe(false);
+    } finally {
+      prepare.mockRestore();
     }
+    for (const query of [
+      { deferToolOutputs: false },
+      { aroundMessageId: 'answer', deferToolOutputs: false },
+      { ids: ['answer'], deferToolOutputs: false },
+    ]) {
+      const page = await agentSessionMessageService.listByCursor('session-1', query);
+      expect(page.items[0].parts).toEqual([tool, inline]);
+    }
+    const selection = await agentSessionMessageService.readSelection('session-1', ['answer']);
+    expect(selection.messages[0].parts).toEqual([tool, inline]);
+    const transcript = await agentSessionMessageService.readTranscript('session-1');
+    expect(transcript.messages.find(({ id }) => id === 'answer')?.parts).toEqual([tool, inline]);
+    await expect(agentSessionMessageService.readTurns('session-1')).resolves.toEqual({
+      activeNodeId: 'answer',
+      items: [{ id: 'question', preview: 'Question' }],
+    });
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [],
+      files: [],
+    });
+
+    await expect(agentSessionMessageService.readToolOutput(lookup)).resolves.toEqual({ output });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        toolCallId: 'inline-call',
+        partId: 'inline',
+      }),
+    ).resolves.toEqual({ output: inline.output });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        sessionId: 'other-session',
+      }),
+    ).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(
+      agentSessionMessageService.readToolOutput({
+        ...lookup,
+        partId: 'other-part',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
 
     // Older output rows may have a message/tool key without the storage part ID.
     sqlite.exec("UPDATE agent_session_tool_output SET part_id = ''");
-    await expect(agentSessionMessageService.listByCursor('session-1')).resolves.toEqual(page);
+    await expect(agentSessionMessageService.readToolOutput(lookup)).resolves.toEqual({ output });
+    const fullPage = await agentSessionMessageService.listByCursor('session-1', {
+      deferToolOutputs: false,
+    });
+    expect(fullPage.items[0].parts).toEqual([tool, inline]);
+  });
+
+  test('supplies tool-specific header data for new and migrated deferred outputs', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'answer', text: '' });
+    const examples: { toolName: string; value: JsonValue; summary: object }[] = [
+      {
+        toolName: 'tool_search',
+        value: {
+          matchedNamespaces: [
+            'invalid group',
+            {
+              namespace: 'test',
+              tools: ['invalid tool', { name: '\u2003' }, { name: 'available' }],
+            },
+          ],
+          catalogTotal: 1,
+          extra: 'x'.repeat(40_000),
+        },
+        summary: { toolSearchResultCount: 1, catalogTotal: 1 },
+      },
+      {
+        toolName: 'tool_search',
+        value: { loaded: ['valid', 'also valid', '  '], extra: 'x'.repeat(40_000) },
+        summary: { toolSearchResultCount: 2 },
+      },
+      {
+        toolName: 'codemode',
+        value: { output: '', details: { log: 'x'.repeat(40_000) } },
+        summary: { hasScriptOutput: true },
+      },
+      {
+        toolName: 'run_js',
+        value: { status: 'error', message: 'Script failed', logs: 'x'.repeat(40_000) },
+        summary: { status: 'error', hasErrorMessage: true },
+      },
+    ];
+    await testDb.dbService.withWriteTx((tx) =>
+      writeAgentSessionMessagePartsTx(tx, {
+        sessionId: 'session-1',
+        messageId: 'answer',
+        timestampMs: 100,
+        parts: examples.map(({ toolName, value }, index) => ({
+          id: `part-${index}`,
+          toolCallId: `call-${index}`,
+          type: 'dynamic-tool',
+          state: 'output-available',
+          toolName,
+          title: toolName,
+          toolRef:
+            toolName === 'codemode'
+              ? { source: 'builtin', capabilityId: 'run_js' }
+              : { source: 'meta', name: toolName },
+          output: { value, artifacts: [] },
+        })),
+      }),
+    );
+    const checkSummaries = async () => {
+      const list = await agentSessionMessageService.listByCursor('session-1');
+      list.items[0].parts.forEach((part, index) => {
+        expect(part.type).toBe('dynamic-tool');
+        const deferred = DeferredToolOutputSchema.parse('output' in part ? part.output : undefined);
+        expect(deferred.summary).toMatchObject(examples[index].summary);
+      });
+      expect(list.items[0].parts).toHaveLength(examples.length);
+    };
+    await checkSummaries();
+    sqlite.exec(`UPDATE agent_session_message_part SET payload = json_remove(payload,
+      '$.output.summary.toolSearchResultCount', '$.output.summary.catalogTotal',
+      '$.output.summary.hasScriptOutput', '$.output.summary.hasErrorMessage')`);
+    await checkSummaries();
+  });
+
+  test('keeps inline activity receipts complete when browsing history or resources', async () => {
+    insertMessage(sqlite, { createdAt: 100, id: 'assistant', text: '' });
+    const dispatch = {
+      ...resourceDispatch('dispatch', { sessionId: 'remote-session', title: 'title'.repeat(7000) }),
+      title: 'Dispatch',
+      toolName: 'desktop_dispatch_task',
+      toolRef: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+      type: 'dynamic-tool',
+      state: 'output-available',
+    } as const;
+    const skill: Extract<AgentMessagePart, { type: 'dynamic-tool' }> = {
+      id: 'adapt',
+      type: 'dynamic-tool',
+      toolCallId: 'adapt',
+      toolName: 'adapt_skill',
+      title: 'Adapt Skill',
+      toolRef: { source: 'builtin', capabilityId: 'adapt_skill' },
+      state: 'output-available',
+      output: {
+        value: {
+          status: 'adapted',
+          name: 'Skill',
+          instructionsLoaded: true,
+          changes: [{ before: 'old', after: 'changed'.repeat(5000), reason: 'clarity' }],
+        },
+        artifacts: [],
+      },
+    };
+    const write = (parts: Parameters<typeof writeAgentSessionMessagePartsTx>[1]['parts']) =>
+      testDb.dbService.withWriteTx((tx) =>
+        writeAgentSessionMessagePartsTx(tx, {
+          sessionId: 'session-1',
+          messageId: 'assistant',
+          timestampMs: 100,
+          parts,
+        }),
+      );
+    await write([dispatch, skill]);
+    expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get()).toEqual(
+      { count: 0 },
+    );
+    const checkPage = async () => {
+      const page = await agentSessionMessageService.listByCursor('session-1');
+      expect(page.items[0].parts).toEqual([dispatch, skill]);
+    };
+    await checkPage();
+    await expect(agentSessionMessageService.readResources('session-1')).resolves.toEqual({
+      dispatches: [
+        {
+          messageId: 'assistant',
+          toolCallId: 'dispatch',
+          input: dispatch.input,
+          output: dispatch.output.value,
+        },
+      ],
+      files: [],
+    });
+
+    // Simulate a migrated adaptation that was offloaded before this inline receipt was exempted.
+    await write([dispatch, { ...skill, toolRef: { source: 'builtin', capabilityId: 'legacy' } }]);
+    sqlite.exec(`UPDATE agent_session_message_part SET payload = json_set(payload, '$.toolRef.capabilityId', 'adapt_skill')
+      WHERE json_extract(payload, '$.toolCallId') = 'adapt'`);
+    expect(sqlite.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get()).toEqual(
+      { count: 1 },
+    );
+    await checkPage();
   });
 
   test('distinguishes an empty resource list from a missing session', async () => {

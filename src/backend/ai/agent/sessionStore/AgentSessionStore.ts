@@ -5,6 +5,7 @@ import type {
   AgentMessagePart,
   AgentMessageSibling,
   AgentMessageView,
+  AgentReadToolOutputInput,
   AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
@@ -293,6 +294,8 @@ export interface AgentSessionStore {
     messageId: string,
     options?: { tolerateInvalidParts?: boolean },
   ): Promise<AgentMessageView | null>;
+
+  readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal): Promise<unknown>;
 
   /** Full reasoning and sequence positions without loading the rest of the message. */
   readReasoningParts(

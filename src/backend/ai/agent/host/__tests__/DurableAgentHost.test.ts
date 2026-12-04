@@ -1503,6 +1503,63 @@ describe('durable context usage', () => {
 });
 
 describe('durable tool diagnostics', () => {
+  test.each(['completed', 'running'] as const)(
+    'reads full tool output from the authoritative %s turn',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      const output = { value: { stdout: 'result'.repeat(6_000), exitCode: 0 }, artifacts: [] };
+      turn.parts = [
+        {
+          id: 'tool',
+          type: 'tool',
+          toolCallId: 'call',
+          providerName: 'ssh_execute',
+          displayName: 'SSH',
+          toolRef: { source: 'builtin', capabilityId: 'ssh_execute' },
+          state: 'output-available',
+          output,
+        },
+      ];
+      await f.host.initialize();
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      try {
+        const lookup = {
+          sessionId: f.sessionId,
+          messageId: turn.assistantMessageId,
+          toolCallId: 'call',
+        };
+        if (status === 'running') {
+          expect(
+            f.raw.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get(),
+          ).toEqual({ count: 0 });
+          await expect(f.host.readToolOutput({ ...lookup, partId: 'tool' })).resolves.toEqual({
+            output,
+          });
+          await expect(f.host.readToolOutput({ ...lookup, partId: 'storage-id' })).resolves.toEqual(
+            { output },
+          );
+        } else {
+          f.copies.clear();
+          const stored = f.raw
+            .prepare('SELECT part_id AS partId FROM agent_session_tool_output')
+            .get() as { partId: string };
+          await expect(
+            f.host.readToolOutput({ ...lookup, partId: stored.partId }),
+          ).resolves.toEqual({ output });
+        }
+        await expect(
+          f.host.readToolOutput({ ...lookup, toolCallId: 'missing' }),
+        ).rejects.toMatchObject({
+          view: { code: 'MESSAGE_NOT_FOUND', message: 'The tool output no longer exists.' },
+        });
+      } finally {
+        observation.unsubscribe();
+        await f.host.close();
+      }
+    },
+  );
+
   test('reads valid saved reasoning around an unsupported part without relaxing execution reads', async () => {
     const f = fixture();
     const turn = await f.reserve();

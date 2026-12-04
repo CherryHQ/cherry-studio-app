@@ -2030,6 +2030,18 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     await expect(
       readAgentSessionToolOutputAsync(sqlite, { ...lookup, toolCallId: 'small', partId: 'small' }),
     ).resolves.toEqual(smallReceipt.output);
+    await expect(store.readToolOutput({ ...lookup, partId: stored[1].partId })).resolves.toEqual(
+      otherReceipt.output,
+    );
+    await expect(store.readToolOutput({ ...lookup, toolCallId: 'small' })).resolves.toEqual(
+      smallReceipt.output,
+    );
+    await expect(
+      store.readToolOutput({ ...lookup, toolCallId: 'missing' }),
+    ).resolves.toBeUndefined();
+    await expect(store.readToolOutput(lookup, AbortSignal.abort())).rejects.toMatchObject({
+      name: 'AbortError',
+    });
     await expect(store.readReasoningParts(session.id, messageId)).resolves.toEqual([
       { storageId: expect.any(String), seq: 1, part: planning },
     ]);

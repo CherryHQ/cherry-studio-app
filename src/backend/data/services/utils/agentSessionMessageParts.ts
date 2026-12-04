@@ -17,6 +17,7 @@ import {
   DeferredToolOutputSummarySchema,
   isDeferredToolOutput,
   type AgentMessagePart,
+  type AgentReadToolOutputInput,
   type DeferredToolOutput,
   type DeferredToolResultRef,
 } from '@/shared/contracts/agent';
@@ -27,6 +28,7 @@ import { toSearchableText } from './searchSnippet';
 export const DEFER_TOOL_OUTPUT_BYTES = 32 * 1024;
 const EXEMPT_TOOL_NAMES = new Set([
   'load_skill',
+  'adapt_skill',
   'load_workflow',
   'desktop_dispatch_task',
   'agent_create',
@@ -66,6 +68,40 @@ function parseJson(value: string): unknown {
   }
 }
 
+function needsInlineToolOutput(part: unknown): boolean {
+  const fields = record(part);
+  const name = record(fields.toolRef).capabilityId ?? fields.toolName;
+  return typeof name === 'string' && EXEMPT_TOOL_NAMES.has(name);
+}
+
+function isToolSearchName(value: unknown) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function toolPresentationFields(name: unknown, value: Record<string, unknown>) {
+  if (name === 'codemode') return { hasScriptOutput: typeof value.output === 'string' };
+  if (
+    (name === 'read_file' || name === 'run_js' || name === 'run_office_script') &&
+    value.status === 'error'
+  )
+    return { hasErrorMessage: typeof value.message === 'string' };
+  if (name !== 'tool_search') return {};
+  const count = Array.isArray(value.loaded)
+    ? value.loaded.filter(isToolSearchName).length
+    : Array.isArray(value.matchedNamespaces)
+      ? value.matchedNamespaces.reduce<number>((total, group) => {
+          const { namespace, tools } = record(group);
+          return (
+            total +
+            (typeof namespace === 'string' && Array.isArray(tools)
+              ? tools.filter((tool) => isToolSearchName(record(tool).name)).length
+              : 0)
+          );
+        }, 0)
+      : 0;
+  return { toolSearchResultCount: count };
+}
+
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -94,16 +130,19 @@ export function extractToolOutputForStorage(
   const output = record(part.output);
   const value = record(output.value);
   const error = record(value.error);
-  const summary = Object.fromEntries(
-    Object.entries(DeferredToolOutputSummarySchema.shape).flatMap(([key, schema]) => {
-      const field =
-        key === 'error'
-          ? (error.message ?? value.error ?? output.error)
-          : (value[key] ?? output[key]);
-      const compact = typeof field === 'string' ? field.slice(0, PREVIEW_LENGTH) : field;
-      return compact !== undefined && schema.safeParse(compact).success ? [[key, compact]] : [];
-    }),
-  );
+  const summary = {
+    ...Object.fromEntries(
+      Object.entries(DeferredToolOutputSummarySchema.shape).flatMap(([key, schema]) => {
+        const field =
+          key === 'error'
+            ? (error.message ?? value.error ?? output.error)
+            : (value[key] ?? output[key]);
+        const compact = typeof field === 'string' ? field.slice(0, PREVIEW_LENGTH) : field;
+        return compact !== undefined && schema.safeParse(compact).success ? [[key, compact]] : [];
+      }),
+    ),
+    ...toolPresentationFields(part.toolName, value),
+  };
   const excerpt = [output.value, value.output, value.stdout, value.text, error.message, value.error]
     .find((field): field is string => typeof field === 'string' && field.length > 0)
     ?.slice(0, PREVIEW_LENGTH);
@@ -430,7 +469,7 @@ function outputKey(row: {
   return JSON.stringify([row.sessionId, row.messageId, row.toolCallId, row.partId]);
 }
 
-function toolOutputFilter({ sessionId, messageId, toolCallId, partId }: ToolOutputLookup) {
+function toolOutputFilter({ sessionId, messageId, toolCallId, partId }: AgentReadToolOutputInput) {
   return sql`message_id = ${messageId} AND tool_call_id = ${toolCallId} AND session_id = ${sessionId}
     ${partId === undefined ? sql`` : sql`AND part_id IN (${partId}, '')`}`;
 }
@@ -439,6 +478,7 @@ function assembleParts(
   rows: readonly PartSqlRow[],
   outputs: readonly ToolOutputSqlRow[],
   { deferToolOutputs }: PartOptions,
+  legacySummaries?: ReadonlyMap<string, DeferredToolOutput['summary']>,
 ) {
   const parts = new Map<string, unknown[]>();
   const byKey = new Map(outputs.map((row) => [outputKey(row), row.payload]));
@@ -448,10 +488,19 @@ function assembleParts(
     if (isDeferredToolOutput(output)) {
       const ref = deferredRef(row, part);
       if (!ref) part = undefined;
-      else if (!deferToolOutputs) {
+      else if (!deferToolOutputs || needsInlineToolOutput(part)) {
         const payload = byKey.get(outputKey(ref)) ?? byKey.get(outputKey({ ...ref, partId: '' }));
         const hydrated = payload === undefined ? undefined : parseJson(payload);
         part = hydrated === undefined ? undefined : { ...record(part), output: hydrated };
+      } else {
+        const summary =
+          legacySummaries?.get(outputKey(ref)) ??
+          legacySummaries?.get(outputKey({ ...ref, partId: '' }));
+        if (summary)
+          part = {
+            ...record(part),
+            output: { ...output, summary: { ...output.summary, ...summary } },
+          };
       }
     } else if (deferToolOutputs && record(part).type === 'dynamic-tool') {
       const parsed = AgentMessagePartSchema.safeParse(part);
@@ -465,11 +514,13 @@ function assembleParts(
   return parts;
 }
 
-function outputLookups(parts: readonly PartSqlRow[]) {
+function outputLookups(parts: readonly PartSqlRow[], deferToolOutputs = false) {
   return parts.flatMap((row) => {
     // A small substring check avoids decoding text, reasoning and ordinary receipts twice.
     if (!row.payload.includes('$deferredToolResult')) return [];
-    const ref = deferredRef(row, parseJson(row.payload));
+    const part = parseJson(row.payload);
+    if (deferToolOutputs && !needsInlineToolOutput(part)) return [];
+    const ref = deferredRef(row, part);
     return ref ? [ref] : [];
   });
 }
@@ -488,7 +539,7 @@ export async function attachAgentSessionMessagePartsTx(
       WHERE part.message_id IN (${bindList(batch.map((row) => row.id))}) ORDER BY part.message_id, part.seq
     `);
     const outputs: ToolOutputSqlRow[] = [];
-    const lookups = options.deferToolOutputs ? [] : outputLookups(partRows);
+    const lookups = outputLookups(partRows, options.deferToolOutputs);
     for (let start = 0; start < lookups.length; start += RUNTIME_HISTORY_BATCH_MAX_ROWS) {
       outputs.push(
         ...(await db.all<ToolOutputSqlRow>(sql`
@@ -607,6 +658,82 @@ async function readToolOutputsAsync(
   );
 }
 
+/** Migration 0018 stored summaries before these tool-specific header fields were added. */
+async function readLegacyToolSummaries(
+  sqlite: SqliteReader,
+  rows: readonly PartSqlRow[],
+  signal?: AbortSignal,
+) {
+  const refs = rows.flatMap((row) => {
+    if (!row.payload.includes('$deferredToolResult')) return [];
+    const part = record(parseJson(row.payload));
+    const output = part.output;
+    if (!isDeferredToolOutput(output)) return [];
+    const { summary } = output;
+    const name = part.toolName;
+    const needsFields =
+      (name === 'tool_search' && summary?.toolSearchResultCount === undefined) ||
+      (name === 'codemode' && summary?.hasScriptOutput === undefined) ||
+      ((name === 'read_file' || name === 'run_js' || name === 'run_office_script') &&
+        summary?.status === 'error' &&
+        summary.hasErrorMessage === undefined);
+    const ref = needsFields ? deferredRef(row, part) : undefined;
+    return ref ? [ref] : [];
+  });
+  const summaries = new Map<string, DeferredToolOutput['summary']>();
+  // Match the tool search view's JavaScript trim for both historical result shapes.
+  const whitespace =
+    '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+  for (let start = 0; start < refs.length; start += RUNTIME_HISTORY_BATCH_MAX_ROWS) {
+    const where = sql.join(
+      refs
+        .slice(start, start + RUNTIME_HISTORY_BATCH_MAX_ROWS)
+        .map((ref) => sql`(${toolOutputFilter(ref)})`),
+      sql` OR `,
+    );
+    const fields = await readSqliteRows<
+      Omit<ToolOutputSqlRow, 'payload'> & {
+        hasErrorMessage: number;
+        hasScriptOutput: number;
+        toolSearchResultCount: number;
+        catalogTotal: unknown;
+      }
+    >(
+      sqlite,
+      sql`
+      SELECT ${outputColumns},
+        coalesce(json_type(output, '$.value.message') = 'text', 0) AS "hasErrorMessage",
+        coalesce(json_type(output, '$.value.output') = 'text', 0) AS "hasScriptOutput",
+        CASE WHEN json_type(output, '$.value.loaded') = 'array' THEN (
+          SELECT count(*) FROM json_each(output, '$.value.loaded')
+          WHERE type = 'text' AND trim(value, ${whitespace}) <> ''
+        ) WHEN json_type(output, '$.value.matchedNamespaces') = 'array' THEN (
+          SELECT count(*)
+          FROM json_each(output, '$.value.matchedNamespaces') AS group_item
+          CROSS JOIN json_each(CASE WHEN group_item.type = 'object' THEN group_item.value END, '$.tools') AS tool
+          WHERE json_type(CASE WHEN group_item.type = 'object' THEN group_item.value END, '$.namespace') = 'text'
+            AND json_type(CASE WHEN group_item.type = 'object' THEN group_item.value END, '$.tools') = 'array'
+            AND json_type(CASE WHEN tool.type = 'object' THEN tool.value END, '$.name') = 'text'
+            AND trim(CASE WHEN tool.type = 'object' THEN tool.value ->> '$.name' END, ${whitespace}) <> ''
+        ) ELSE 0 END AS "toolSearchResultCount",
+        CASE WHEN json_type(output, '$.value.catalogTotal') IN ('integer', 'real')
+          THEN output ->> '$.value.catalogTotal' END AS "catalogTotal"
+      FROM agent_session_tool_output WHERE (${where}) AND json_valid(output)
+    `,
+      signal,
+    );
+    for (const row of fields) {
+      summaries.set(outputKey(row), {
+        hasScriptOutput: Boolean(row.hasScriptOutput),
+        toolSearchResultCount: row.toolSearchResultCount,
+        hasErrorMessage: Boolean(row.hasErrorMessage),
+        ...(typeof row.catalogTotal === 'number' ? { catalogTotal: row.catalogTotal } : {}),
+      });
+    }
+  }
+  return summaries;
+}
+
 export async function attachAgentSessionMessagePartsAsync(
   sqlite: SqliteReader,
   rows: readonly StoredAgentMessageViewRow[],
@@ -624,7 +751,7 @@ export async function attachAgentSessionMessagePartsAsync(
       signal,
     );
     const outputs: ToolOutputSqlRow[] = [];
-    const lookups = options.deferToolOutputs ? [] : outputLookups(partRows);
+    const lookups = outputLookups(partRows, options.deferToolOutputs);
     for (let start = 0; start < lookups.length; start += RUNTIME_HISTORY_BATCH_MAX_ROWS) {
       outputs.push(
         ...(await readToolOutputsAsync(
@@ -639,7 +766,10 @@ export async function attachAgentSessionMessagePartsAsync(
         )),
       );
     }
-    const byMessage = assembleParts(partRows, outputs, options);
+    const summaries = options.deferToolOutputs
+      ? await readLegacyToolSummaries(sqlite, partRows, signal)
+      : undefined;
+    const byMessage = assembleParts(partRows, outputs, options, summaries);
     messages.push(...batch.map((row) => ({ ...row, parts: byMessage.get(row.id) ?? [] })));
   }
   return messages;
@@ -669,16 +799,9 @@ export async function readReasoningPartsAsync(
   });
 }
 
-type ToolOutputLookup = {
-  sessionId: string;
-  messageId: string;
-  toolCallId: string;
-  partId?: string;
-};
-
 export async function readAgentSessionToolOutputAsync(
   sqlite: SqliteReader,
-  lookup: ToolOutputLookup,
+  lookup: AgentReadToolOutputInput,
   signal?: AbortSignal,
 ): Promise<unknown> {
   const { sessionId, messageId, toolCallId, partId } = lookup;

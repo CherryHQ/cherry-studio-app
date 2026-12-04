@@ -35,6 +35,7 @@ import {
   copyAgentSessionMessagePartsTx,
   FULL_MESSAGE_PARTS,
   messageHistoryBatches,
+  readAgentSessionToolOutputAsync,
   readReasoningPartsAsync,
   RUNTIME_HISTORY_ROW_OVERHEAD_BYTES,
   validMessagePartPayload,
@@ -57,6 +58,7 @@ import {
   AgentProtocolError,
   type AgentMessageSibling,
   type AgentMessageView,
+  type AgentReadToolOutputInput,
   type AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
@@ -1109,6 +1111,10 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return toReadableAgentMessageViews([assembled!])[0] ?? null;
     }
     return toRuntimeMessageView(assembled!);
+  }
+
+  readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal) {
+    return readAgentSessionToolOutputAsync(this.dbService.getSqlite(), lookup, signal);
   }
 
   readReasoningParts(sessionId: string, messageId: string, signal?: AbortSignal) {
