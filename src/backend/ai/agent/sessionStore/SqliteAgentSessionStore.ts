@@ -1126,14 +1126,16 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal) {
-    return this.dbService.withRead((sqlite) =>
-      readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+    return this.dbService.withRead(
+      (sqlite) => readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+      signal,
     );
   }
 
   readReasoningParts(sessionId: string, messageId: string, signal?: AbortSignal) {
-    return this.dbService.withRead((sqlite) =>
-      readReasoningPartsAsync(sqlite, sessionId, messageId, signal),
+    return this.dbService.withRead(
+      (sqlite) => readReasoningPartsAsync(sqlite, sessionId, messageId, signal),
+      signal,
     );
   }
 
@@ -1281,7 +1283,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           ? await this.listReferencedFileEntryIdsWithSqlite(sqlite, sessionId, through, signal)
           : [],
       };
-    });
+    }, options?.signal);
   }
 
   async listReferencedFileEntryIds(
@@ -1289,8 +1291,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     through?: string | null,
     signal?: AbortSignal,
   ) {
-    return this.dbService.withRead((sqlite) =>
-      this.listReferencedFileEntryIdsWithSqlite(sqlite, sessionId, through, signal),
+    return this.dbService.withRead(
+      (sqlite) => this.listReferencedFileEntryIdsWithSqlite(sqlite, sessionId, through, signal),
+      signal,
     );
   }
 
@@ -1444,10 +1447,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     through?: string | null,
     signal?: AbortSignal,
   ) {
-    const [row] = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
-        sqlite,
-        sql`
+    const [row] = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
+          sqlite,
+          sql`
         WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
         SELECT message.id AS "assistantMessageId", message.context_checkpoint AS "checkpointJson"
         FROM path
@@ -1460,8 +1464,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         ORDER BY path.distance ASC, message.id DESC
         LIMIT 1
       `,
-        signal,
-      ),
+          signal,
+        ),
+      signal,
     );
     if (!row) {
       return null;

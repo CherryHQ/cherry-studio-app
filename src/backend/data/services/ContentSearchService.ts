@@ -98,10 +98,11 @@ export class ContentSearchService {
           createdAtFromMs !== undefined
             ? sql`message.created_at >= ${createdAtFromMs}`
             : sql`1 = 1`;
-        return dbService.withRead((sqlite) =>
-          readSqliteRows<SessionMessageSearchRow>(
-            sqlite,
-            sql`
+        return dbService.withRead(
+          (sqlite) =>
+            readSqliteRows<SessionMessageSearchRow>(
+              sqlite,
+              sql`
           SELECT
             message.id,
             message.session_id AS "sessionId",
@@ -131,8 +132,9 @@ export class ContentSearchService {
           ORDER BY message.created_at DESC, message.id DESC
           LIMIT ${chunkSize}
         `,
-            signal,
-          ),
+              signal,
+            ),
+          signal,
         );
       },
       getCursor: (row) => ({ createdAt: Number(row.createdAt), id: row.id }),

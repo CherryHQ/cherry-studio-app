@@ -301,15 +301,16 @@ export class AgentSessionMessageService {
           ? { previousCursor: encodeCursor(head.createdAt, head.id) }
           : {}),
       };
-    });
+    }, signal);
   }
 
   async readToolOutput(
     lookup: AgentReadToolOutputInput,
     signal?: AbortSignal,
   ): Promise<AgentToolOutputDetail> {
-    const output = await this.dbService.withRead((sqlite) =>
-      readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+    const output = await this.dbService.withRead(
+      (sqlite) => readAgentSessionToolOutputAsync(sqlite, lookup, signal),
+      signal,
     );
     if (output === undefined) {
       throw DataApiErrorFactory.notFound('AgentToolOutput', lookup.toolCallId);
@@ -324,13 +325,15 @@ export class AgentSessionMessageService {
     signal?: AbortSignal,
   ): Promise<AgentTranscriptSelection> {
     const input = AgentTranscriptSelectionSchema.parse({ ids });
-    const rows = await this.dbService.withRead((sqlite) =>
-      this.readTranscriptRows(
-        sqlite,
-        sessionId,
-        sql`message.id IN (${sqlList(input.ids)})`,
-        signal,
-      ),
+    const rows = await this.dbService.withRead(
+      (sqlite) =>
+        this.readTranscriptRows(
+          sqlite,
+          sessionId,
+          sql`message.id IN (${sqlList(input.ids)})`,
+          signal,
+        ),
+      signal,
     );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     const messages = rows.flatMap(({ message }) => (message ? [message] : []));
@@ -349,8 +352,9 @@ export class AgentSessionMessageService {
 
   /** Read the selected path without the sharing selection limit. */
   async readTranscript(sessionId: string, signal?: AbortSignal): Promise<AgentTranscriptSelection> {
-    const rows = await this.dbService.withRead((sqlite) =>
-      this.readTranscriptRows(sqlite, sessionId, undefined, signal),
+    const rows = await this.dbService.withRead(
+      (sqlite) => this.readTranscriptRows(sqlite, sessionId, undefined, signal),
+      signal,
     );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
@@ -364,16 +368,17 @@ export class AgentSessionMessageService {
 
   /** Read the selected path and all its resources in one SQLite snapshot. */
   async readResources(sessionId: string, signal?: AbortSignal): Promise<AgentSessionResources> {
-    const rows = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<{
-        messageId: string | null;
-        toolCallId: string | null;
-        input: string | null;
-        output: string | null;
-        fileEntryId: string | null;
-      }>(
-        sqlite,
-        sql`
+    const rows = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{
+          messageId: string | null;
+          toolCallId: string | null;
+          input: string | null;
+          output: string | null;
+          fileEntryId: string | null;
+        }>(
+          sqlite,
+          sql`
         WITH assistant_parts AS MATERIALIZED (
           SELECT message.id AS message_id, path.distance, part.seq AS part_index,
             ${validMessagePartPayload} AS body
@@ -410,8 +415,9 @@ export class AgentSessionMessageService {
         WHERE session.id = ${sessionId}
         ORDER BY resource.distance ASC, resource.part_index DESC, resource.message_id DESC
       `,
-        signal,
-      ),
+          signal,
+        ),
+      signal,
     );
     if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
 
@@ -443,14 +449,15 @@ export class AgentSessionMessageService {
   async readTurns(sessionId: string, signal?: AbortSignal): Promise<AgentSessionTurns> {
     // The leaf and all previews come from the same database snapshot. Return only the first
     // readable text part's bounded prefix, without materializing message bodies in JavaScript.
-    const rows = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<{
-        activeNodeId: string | null;
-        id: string | null;
-        preview: string | null;
-      }>(
-        sqlite,
-        sql`
+    const rows = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{
+          activeNodeId: string | null;
+          id: string | null;
+          preview: string | null;
+        }>(
+          sqlite,
+          sql`
         SELECT session.active_node_id AS "activeNodeId", turn.id AS "id", turn.preview AS "preview"
         FROM agent_session AS session
         LEFT JOIN (
@@ -469,8 +476,9 @@ export class AgentSessionMessageService {
         WHERE session.id = ${sessionId}
         ORDER BY turn.distance
       `,
-        signal,
-      ),
+          signal,
+        ),
+      signal,
     );
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {

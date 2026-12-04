@@ -34,15 +34,17 @@ export class TrashService {
       tie: 'desc',
     });
     const condition = cursor ? ordering.where(cursor) : undefined;
-    const rows = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<TrashItem>(
-        sqlite,
-        sql`
+    const rows = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<TrashItem>(
+          sqlite,
+          sql`
       SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows}
       WHERE ${condition ?? sql`1 = 1`} ORDER BY ${sql.join(ordering.orderBy, sql`, `)} LIMIT ${query.limit + 1}
     `,
-        signal,
-      ),
+          signal,
+        ),
+      signal,
     );
     const items = rows.slice(0, query.limit);
     const tail = items.at(-1);

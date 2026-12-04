@@ -191,4 +191,41 @@ describe('DbService connection lifecycle', () => {
 
     await Promise.all([writeOutcome, parkedRead]);
   });
+
+  test('rejects pre-aborted and parked reads immediately without waiting for pending writes or disposal', async () => {
+    mockOpenDatabaseSync.mockReturnValue({
+      ...mockOpenDatabaseSync(),
+      execAsync: jest.fn(async () => {}),
+    });
+    const service = new DbService();
+    await service._doInit();
+
+    const writeEntered = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const write = service.withWriteTx(async () => {
+      writeEntered.resolve();
+      await releaseWrite.promise;
+    });
+    await writeEntered.promise;
+
+    const readFn = jest.fn(async () => 'unreachable');
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(service.withRead(readFn, preAborted.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+
+    const controller = new AbortController();
+    const parked = service.withRead(readFn, controller.signal);
+    const parkedOutcome = expect(parked).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
+    controller.abort();
+    await parkedOutcome;
+
+    await service._doStop();
+    releaseWrite.resolve();
+    await expect(write).rejects.toThrow('Database service has been disposed');
+    await expect(parked).rejects.toMatchObject({ name: 'AbortError' });
+    expect(readFn).not.toHaveBeenCalled();
+  });
 });
