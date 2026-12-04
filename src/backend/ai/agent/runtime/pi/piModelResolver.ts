@@ -292,7 +292,8 @@ export function createPiModelResolver(
           ? {
               compat: {
                 supportsDeveloperRole: false,
-                ...(isProviderHost(connection.baseUrl, 'api.deepseek.com')
+                ...(isProviderHost(connection.baseUrl, 'api.deepseek.com') &&
+                (modelId === 'deepseek-flash' || modelId === 'deepseek-v4-flash')
                   ? { supportsMidConvoSystemMessages: true }
                   : {}),
                 ...(adapter.api === 'openai-completions'

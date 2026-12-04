@@ -376,6 +376,53 @@ test('preserves reasoning_details alongside array thinking', async () => {
   });
 });
 
+test.each([
+  {
+    label: 'signature-only text',
+    details: [{ type: 'reasoning.text', signature: 'sig-1' }],
+    expected: [{ type: 'reasoning.text', text: '', signature: 'sig-1' }],
+  },
+  {
+    label: 'consecutive text entries with distinct indexes',
+    details: [
+      { type: 'reasoning.text', index: 0, text: 'First.' },
+      { type: 'reasoning.text', index: 1, text: 'Second.' },
+    ],
+    expected: [
+      { type: 'reasoning.text', index: 0, text: 'First.' },
+      { type: 'reasoning.text', index: 1, text: 'Second.' },
+    ],
+  },
+  {
+    label: 'separate text chunks followed by per-index signature-only deltas',
+    details: [
+      { type: 'reasoning.text', index: 0, text: 'First ' },
+      { type: 'reasoning.text', index: 0, text: 'thought.' },
+      { type: 'reasoning.text', index: 0, signature: 'sig-0' },
+      { type: 'reasoning.text', index: 1, text: 'Second thought.' },
+      { type: 'reasoning.text', index: 1, signature: 'sig-1' },
+    ],
+    expected: [
+      { type: 'reasoning.text', index: 0, text: 'First thought.', signature: 'sig-0' },
+      { type: 'reasoning.text', index: 1, text: 'Second thought.', signature: 'sig-1' },
+    ],
+  },
+])(
+  'preserves OpenRouter reasoning_details with $label on replay',
+  async ({ details, expected }) => {
+    const { result } = await run(
+      [...details.map((detail) => ({ reasoning_details: [detail] })), { content: 'answer' }],
+      'openrouter',
+    );
+    const messages = await replay(result, undefined, { ...model, provider: 'openrouter' });
+    expect(messages.find((message) => message.role === 'assistant')).toEqual({
+      role: 'assistant',
+      content: 'answer',
+      reasoning_details: expected,
+    });
+  },
+);
+
 test('reasoning followed by streamed signed tool arguments keeps tool lifecycle and toolUse finish', async () => {
   const test = harness();
   test.send({ content: [think('lookup')] });
