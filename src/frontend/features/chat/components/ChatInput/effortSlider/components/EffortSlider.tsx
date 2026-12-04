@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useCallback, useState } from 'react';
 import { type AccessibilityActionEvent, type LayoutChangeEvent, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -65,8 +65,8 @@ export function EffortSlider({
     (index: number) => {
       // Fires on every stop the drag crosses (not only on final value change),
       // so a light selection tick lands on each detent — the tactile half of
-      // the snapping. Fire-and-forget; unsupported devices just no-op.
-      void Haptics.selectionAsync().catch(() => undefined);
+      // the snapping.
+      haptics.selection();
       const option = options[index];
       if (option && option.value !== value) {
         onChange(option.value);
