@@ -20,6 +20,9 @@ import {
   AgentInputPartSchema,
   AgentProtocolError,
   AgentReadReasoningInputSchema,
+  AgentReadToolOutputInputSchema,
+  isDeferredToolOutput,
+  AgentToolOutputDetailSchema,
   AgentReasoningDetailSchema,
   AgentRenameSessionInputSchema,
   AgentRespondApprovalInputSchema,
@@ -36,6 +39,7 @@ import {
   type AgentErrorView,
   type AgentEvent,
   type AgentInputPart,
+  type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
   type AgentPendingQuestion,
@@ -63,6 +67,7 @@ import type { SshTextReference } from '@/shared/data/types/ssh';
 import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
@@ -128,6 +133,11 @@ import {
 import { TurnUserQuestions } from './TurnUserQuestions';
 
 const logger = loggerService.withContext('DurableAgentHost');
+type TrustedMessageDelta = Extract<
+  Extract<AgentEvent, { type: 'message.delta' }>['delta'],
+  { op: 'text.append' | 'part.add' | 'part.replace' }
+>;
+
 type Admission = {
   kind: 'turn' | 'compaction' | 'command';
   controller: AbortController;
@@ -139,6 +149,7 @@ type SessionExecution = {
   completed: boolean;
 };
 type ApprovalWait = NonNullable<RuntimeTurnTiming['approvals']>[number];
+type CommittedCompletedPart = { seq: number; part: AgentMessagePart };
 /** Presentation state of one observed working copy. */
 type LiveSession = {
   lane: RuntimeLane;
@@ -261,11 +272,17 @@ export class DurableAgentHost implements AgentProtocol {
   /** Null awaits the fork's first input; an id identifies its leading answer for naming. */
   private readonly forksToName = new Map<string, string | null>();
   private readonly pendingWrites = new Set<Promise<unknown>>();
+  private readonly completedPartWrites = new Map<
+    string,
+    { committedParts: Map<string, CommittedCompletedPart>; writeChain: Promise<void> }
+  >();
   private readonly parentWrites = new Map<string, Promise<void>>();
   private readonly settlements = new Map<string, Promise<void>>();
   private readonly controller = new AbortController();
   private readonly naming: MobileAgentHostNaming;
   private accepting = false;
+  private publishedAccepting = false;
+  private readonly acceptingListeners = new Set<() => void>();
   private closing: Promise<void> | undefined;
   private suspension: Promise<void> | undefined;
   private resuming: Promise<void> | undefined;
@@ -297,6 +314,31 @@ export class DurableAgentHost implements AgentProtocol {
   get isReady() {
     return this.accepting;
   }
+
+  isAccepting(): boolean {
+    return !this.controller.signal.aborted && (this.accepting || this.suspended);
+  }
+
+  subscribeAccepting(listener: () => void): () => void {
+    this.acceptingListeners.add(listener);
+    return () => {
+      this.acceptingListeners.delete(listener);
+    };
+  }
+
+  private publishAccepting() {
+    const accepting = this.isAccepting();
+    if (accepting === this.publishedAccepting) return;
+    this.publishedAccepting = accepting;
+    for (const listener of this.acceptingListeners) {
+      try {
+        listener();
+      } catch (error) {
+        logger.warn('Agent listener failed', error as Error, { operation: 'agent.accepting' });
+      }
+    }
+  }
+
   hasPendingStorageWork() {
     return (
       !this.accepting ||
@@ -364,7 +406,10 @@ export class DurableAgentHost implements AgentProtocol {
 
   async initialize(signal?: AbortSignal) {
     signal?.throwIfAborted();
-    const cancel = () => this.controller.abort(signal?.reason);
+    const cancel = () => {
+      this.controller.abort(signal?.reason);
+      this.publishAccepting();
+    };
     signal?.addEventListener('abort', cancel, { once: true });
     try {
       await this.initializeGeneration();
@@ -617,6 +662,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.conversations.resume();
       this.reconcileScreenAwake();
       recovery?.end('ok');
+      this.publishAccepting();
     } catch (error) {
       recovery?.end('error', traceErrorAttributes(error));
       if (!this.controller.signal.aborted) {
@@ -645,6 +691,7 @@ export class DurableAgentHost implements AgentProtocol {
   private async closeGeneration() {
     this.accepting = false;
     this.controller.abort(new Error('The Agent Host generation is closing.'));
+    this.publishAccepting();
     if (this.autoReopen) this.autoReopen.cancelled = true;
     this.reconcileScreenAwake();
     for (const admission of this.admissions.values())
@@ -669,6 +716,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.storedContextUsageRefreshes.clear();
       this.storedContextUsageEpochs.clear();
       this.prepared.clear();
+      this.completedPartWrites.clear();
       this.admittedArtifactFiles.clear();
       this.preparing.clear();
       this.listeners.clear();
@@ -910,6 +958,7 @@ export class DurableAgentHost implements AgentProtocol {
     return (this.suspension ??= this.traceOperation('ai.suspend', {}, async () => {
       this.accepting = false;
       this.suspended = true;
+      this.publishAccepting();
       this.reconcileScreenAwake();
       for (const admission of this.admissions.values()) admission.controller.abort(reason);
       await Promise.allSettled([...this.admissions.values()].map((entry) => entry.promise));
@@ -925,6 +974,7 @@ export class DurableAgentHost implements AgentProtocol {
         for (const state of this.live.values()) state.background?.retire();
         this.live.clear();
         this.prepared.clear();
+        this.completedPartWrites.clear();
         this.admittedArtifactFiles.clear();
         this.preparing.clear();
         this.executionLease?.release();
@@ -1042,11 +1092,13 @@ export class DurableAgentHost implements AgentProtocol {
       if (this.controller.signal.aborted) return;
       this.suspended = false;
       this.suspension = undefined;
+      this.publishAccepting();
       try {
         await this.initialize();
         if (resetStorageRecovery && this.accepting) this.storageRecovery = 'idle';
       } catch (error) {
         this.suspended = true;
+        this.publishAccepting();
         throw error;
       }
     })().finally(() => {
@@ -2211,6 +2263,14 @@ export class DurableAgentHost implements AgentProtocol {
         if (await this.conversations.hasConversation(lane)) await this.conversations.abort(lane);
       for (const lane of lanes) await this.live.get(laneKey(lane))?.unsubscribe();
       await this.settlements.get(sessionId);
+      const lanePrefixes = sessionExecutionPrefixes(sessionId);
+      const sessionPartWrites: Promise<void>[] = [];
+      for (const [key, entry] of this.completedPartWrites) {
+        if (!lanePrefixes.some((prefix) => key.startsWith(prefix))) continue;
+        this.completedPartWrites.delete(key);
+        sessionPartWrites.push(entry.writeChain);
+      }
+      if (sessionPartWrites.length) await Promise.allSettled(sessionPartWrites);
       await this.conversations.drainUsage();
       if (!(await this.store.deleteSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
@@ -2476,25 +2536,51 @@ export class DurableAgentHost implements AgentProtocol {
     const runtimeMessage = live
       ? await this.conversations.message(live.lane, parsed.messageId, { fullReasoning: true })
       : undefined;
-    const message = runtimeMessage
-      ? projectDurableHostTurn(runtimeMessage.turn).assistant
-      : await this.store.getMessage(parsed.sessionId, parsed.messageId, {
-          tolerateInvalidParts: true,
-        });
-    if (!message || message.role !== 'assistant')
-      fail('MESSAGE_NOT_FOUND', 'The reasoning message no longer exists.');
-    const index = message.parts.findIndex((part) => part.id === parsed.partId);
-    const first = message.parts[index];
-    if (first?.type !== 'reasoning')
-      fail('MESSAGE_NOT_FOUND', 'The reasoning phase no longer exists.');
-    let text = first.text;
-    let state = first.state;
-    for (const part of message.parts.slice(index + 1)) {
-      if (part.type !== 'reasoning') break;
+    const phases = runtimeMessage
+      ? (projectDurableHostTurn(runtimeMessage.turn).assistant?.parts ?? []).flatMap((part, seq) =>
+          part.type === 'reasoning' ? [{ storageId: part.id, seq, part }] : [],
+        )
+      : await this.store.readReasoningParts(parsed.sessionId, parsed.messageId);
+    const index = phases.findIndex(
+      ({ part, storageId }) => part.id === parsed.partId || storageId === parsed.partId,
+    );
+    const first = phases[index];
+    if (!first) fail('MESSAGE_NOT_FOUND', 'The reasoning phase no longer exists.');
+    let text = first.part.text;
+    let state = first.part.state;
+    let nextSeq = first.seq + 1;
+    for (const { part, seq } of phases.slice(index + 1)) {
+      if (seq !== nextSeq++) break;
       if (part.text.trim()) text = text ? `${text}\n\n${part.text}` : part.text;
       state = part.state;
     }
     return AgentReasoningDetailSchema.parse({ text, state });
+  }
+
+  async readToolOutput(input: Parameters<AgentProtocol['readToolOutput']>[0]) {
+    const parsed = AgentReadToolOutputInputSchema.parse(input);
+    await this.requireSession(parsed.sessionId);
+    const live = this.liveStates(parsed.sessionId).find(
+      (state) => state.active?.assistantMessageId === parsed.messageId,
+    );
+    const runtimeMessage = live
+      ? await this.conversations.message(live.lane, parsed.messageId)
+      : undefined;
+    const tools = runtimeMessage
+      ? projectDurableHostTurn(runtimeMessage.turn).assistant?.parts.filter(
+          (part) => part.type === 'dynamic-tool',
+        )
+      : undefined;
+    const liveOutput = (
+      tools?.find((part) => part.id === parsed.partId && part.output !== undefined) ??
+      tools?.find((part) => part.toolCallId === parsed.toolCallId && part.output !== undefined)
+    )?.output;
+    const output =
+      liveOutput === undefined || isDeferredToolOutput(liveOutput)
+        ? await this.store.readToolOutput(parsed)
+        : liveOutput;
+    if (output === undefined) fail('MESSAGE_NOT_FOUND', 'The tool output no longer exists.');
+    return AgentToolOutputDetailSchema.parse({ output });
   }
 
   async observeSession(
@@ -3107,6 +3193,13 @@ export class DurableAgentHost implements AgentProtocol {
   private async persistTurn(turn: RuntimeDurableTurn, signal?: AbortSignal) {
     signal?.throwIfAborted();
     this.assertSessionRecovered(turn.identity.sessionId);
+    const key = executionKey(turn.identity, turn.identity.requestId);
+    const completedParts = this.completedPartWrites.get(key);
+    if (completedParts) {
+      await completedParts.writeChain;
+      signal?.throwIfAborted();
+      this.assertSessionRecovered(turn.identity.sessionId);
+    }
     await this.syncInputParents([turn, ...(this.live.get(laneKey(turn.identity))?.queue ?? [])]);
     this.assertSessionRecovered(turn.identity.sessionId);
     if (turn.status === 'cancelled' && turn.inputBoundary === null) {
@@ -3129,7 +3222,7 @@ export class DurableAgentHost implements AgentProtocol {
         signal?.throwIfAborted();
         if (session) this.publish(sessionId, { type: 'session.updated', session });
       }
-      this.clearPrepared(executionKey(turn.identity, turn.identity.requestId));
+      this.clearPrepared(key);
       return;
     }
     const { assistant, turn: view } = projectDurableHostTurn(turn);
@@ -3223,6 +3316,7 @@ export class DurableAgentHost implements AgentProtocol {
 
   private clearSettledTurn(turn: RuntimeDurableTurn): void {
     const key = executionKey(turn.identity, turn.identity.requestId);
+    this.completedPartWrites.delete(key);
     this.clearPrepared(key);
     this.approvalWaits.delete(key);
   }
@@ -3330,9 +3424,9 @@ export class DurableAgentHost implements AgentProtocol {
     this.admissions.get(lane.sessionId)?.controller.abort(recoveryFailureError());
     for (const [key, input] of this.prepared)
       if (input.sessionId === lane.sessionId) this.clearPrepared(key);
-    const approvalPrefixes = Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
-      executionKey(runtimeLane(lane.sessionId, slot), ''),
-    );
+    const approvalPrefixes = sessionExecutionPrefixes(lane.sessionId);
+    for (const [key, entry] of this.completedPartWrites)
+      if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) entry.committedParts.clear();
     for (const key of this.approvalWaits.keys())
       if (approvalPrefixes.some((prefix) => key.startsWith(prefix))) this.approvalWaits.delete(key);
     this.releaseSessionExecution(lane.sessionId, true);
@@ -3530,14 +3624,17 @@ export class DurableAgentHost implements AgentProtocol {
       this.settle(turn, state);
       return;
     }
-    if (!this.isCurrentPresentation(state)) return;
     if (turn.status === 'queued') {
-      if (turn.metadata.steer === true) this.publishRows(turn);
+      if (this.isCurrentPresentation(state) && turn.metadata.steer === true) this.publishRows(turn);
       return;
     }
 
     const { sessionId, requestId } = turn.identity;
+    if (this.controller.signal.aborted || this.recoveryFailures.has(sessionId)) return;
     const view = projectDurableHostTurn(turn);
+    if (view.assistant) this.saveCompletedParts(turn, view.assistant);
+    if (!this.isCurrentPresentation(state)) return;
+
     this.publishRows(turn, view);
     this.publishTurn(sessionId, state, this.turnStatus(view.turn, state), true);
     if (state.background && state.backgroundRequestId !== requestId) {
@@ -3545,10 +3642,88 @@ export class DurableAgentHost implements AgentProtocol {
       state.background = null;
       state.backgroundRequestId = null;
     }
-    if (state.background && view.assistant) state.background.update(view.assistant);
+    if (state.background && view.assistant)
+      state.background.update(view.assistant, { deferPreview: true });
     // One background reply per Session, even while several answers run.
     if (!this.liveStates(sessionId).some((candidate) => candidate.background))
       this.track(this.startBackgroundReply(state, requestId));
+  }
+
+  private saveCompletedParts(turn: RuntimeDurableTurn, assistant: AgentMessageView): void {
+    const { sessionId, turnId, requestId } = turn.identity;
+    const key = executionKey(turn.identity, requestId);
+    const previous = this.completedPartWrites.get(key);
+    const { parts } = assistant;
+    let changed = false;
+    for (let seq = 0; seq < parts.length; seq++) {
+      const part = parts[seq]!;
+      if (!isCompletedAgentMessagePart(part)) continue;
+      const committed = previous?.committedParts.get(part.id);
+      if (!committed || committed.seq !== seq || !deepEqual(committed.part, part)) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+
+    const entries: CommittedCompletedPart[] = [];
+    const committedParts = new Map<string, CommittedCompletedPart>();
+    for (let seq = 0; seq < parts.length; seq++) {
+      const part = parts[seq]!;
+      if (!isCompletedAgentMessagePart(part)) continue;
+      const entry = { seq, part };
+      entries.push(entry);
+      committedParts.set(part.id, entry);
+    }
+    const writeChain = (previous?.writeChain ?? Promise.resolve())
+      .then(async () => {
+        if (this.recoveryFailures.has(sessionId) || this.deleting.has(sessionId)) return;
+        let resolvedEntries = entries;
+        if (entries.some(({ part }) => isRedactedReasoningPart(part))) {
+          const runtimeMessage = await this.conversations
+            .message(turn.identity, assistant.id, { fullReasoning: true })
+            .catch(() => undefined);
+          if (this.recoveryFailures.has(sessionId) || this.deleting.has(sessionId)) return;
+          const hydratedById = new Map(
+            (runtimeMessage
+              ? (projectDurableHostTurn(runtimeMessage.turn).assistant?.parts ?? [])
+              : []
+            ).map((part) => [part.id, part] as const),
+          );
+          resolvedEntries = entries.flatMap(({ seq, part }) => {
+            if (!isRedactedReasoningPart(part)) return [{ seq, part }];
+            const hydrated = hydratedById.get(part.id);
+            if (hydrated?.type === 'reasoning' && hydrated.text.length > 0) {
+              return [{ seq, part: hydrated }];
+            }
+            if (this.completedPartWrites.get(key)?.committedParts === committedParts) {
+              committedParts.delete(part.id);
+            }
+            return [];
+          });
+          if (resolvedEntries.length === 0) return;
+        }
+        return this.store.saveCompletedMessageParts({
+          sessionId,
+          messageId: assistant.id,
+          turnId,
+          entries: resolvedEntries,
+          updatedAt: turn.updatedAt,
+        });
+      })
+      .catch((error: unknown) => {
+        // A newer queued snapshot already carries forward its completed parts.
+        if (this.completedPartWrites.get(key)?.committedParts === committedParts)
+          committedParts.clear();
+        logger.warn('Could not save completed Agent message parts', error as Error, {
+          sessionId,
+          turnId,
+          messageId: assistant.id,
+        });
+      })
+      .finally(() => this.pendingWrites.delete(writeChain));
+    this.completedPartWrites.set(key, { committedParts, writeChain });
+    this.pendingWrites.add(writeChain);
   }
 
   private async startBackgroundReply(state: LiveSession, requestId: string): Promise<void> {
@@ -3749,11 +3924,7 @@ export class DurableAgentHost implements AgentProtocol {
       for (const [index, part] of assistant.parts.entries()) {
         const old = previous.parts[index];
         if (!old)
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.add', index, part },
-          });
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.add', index, part });
         else if (
           (part.type === 'text' || part.type === 'reasoning') &&
           old.type === part.type &&
@@ -3763,17 +3934,13 @@ export class DurableAgentHost implements AgentProtocol {
         ) {
           const text = part.text.slice(old.text.length);
           if (text)
-            this.publish(sessionId, {
-              type: 'message.delta',
-              messageId: assistant.id,
-              delta: { op: 'text.append', partId: part.id, text },
+            this.publishTrustedDelta(sessionId, assistant.id, {
+              op: 'text.append',
+              partId: part.id,
+              text,
             });
-        } else if (JSON.stringify(old) !== JSON.stringify(part))
-          this.publish(sessionId, {
-            type: 'message.delta',
-            messageId: assistant.id,
-            delta: { op: 'part.replace', part },
-          });
+        } else if (!sameJsonValue(old, part))
+          this.publishTrustedDelta(sessionId, assistant.id, { op: 'part.replace', part });
       }
     if (state) {
       // Queue placeholders do not replace the current active assistant presentation.
@@ -3847,6 +4014,26 @@ export class DurableAgentHost implements AgentProtocol {
     const listeners = this.listeners.get(sessionId);
     if (!listeners?.size) return;
     const value = AgentEventSchema.parse(JSON.parse(JSON.stringify(event)));
+    this.deliver(listeners, value, sessionId);
+  }
+  private publishTrustedDelta(sessionId: string, messageId: string, delta: TrustedMessageDelta) {
+    const listeners = this.listeners.get(sessionId);
+    if (!listeners?.size) return;
+    this.deliver(
+      listeners,
+      {
+        type: 'message.delta',
+        messageId,
+        delta: delta.op === 'text.append' ? { ...delta } : cloneJsonValue(delta),
+      },
+      sessionId,
+    );
+  }
+  private deliver(
+    listeners: ReadonlySet<(event: AgentEvent) => void>,
+    value: AgentEvent,
+    sessionId: string,
+  ) {
     for (const listener of listeners)
       try {
         listener(value);
@@ -3943,7 +4130,7 @@ export class DurableAgentHost implements AgentProtocol {
     // session on screen to carry the retry action.
     if (this.suspended && !this.controller.signal.aborted)
       return this.resumeSuspended().then(() => this.admit(sessionId, kind, operation));
-    if (!this.accepting)
+    if (!this.isAccepting())
       fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not accepting submissions.');
     this.assertSessionRecovered(sessionId);
     storageMutationGate.assertWritable();
@@ -4172,6 +4359,41 @@ function executionKey(lane: RuntimeLane, requestId: string) {
   return `${laneKey(lane)}:${requestId}`;
 }
 
+function sessionExecutionPrefixes(sessionId: string): string[] {
+  return Array.from({ length: LANES_PER_SESSION }, (_, slot) =>
+    executionKey(runtimeLane(sessionId, slot), ''),
+  );
+}
+
+function isRedactedReasoningPart(part: AgentMessagePart): boolean {
+  return part.type === 'reasoning' && part.text === '' && part.hasText === true;
+}
+
+function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
+  // Uncommitted Pi partials use temporary `pi:live:...` IDs that switch to `pi:<entryId>:...`
+  // on entry commit; wait for the durable entry ID to avoid same-seq write conflicts.
+  if (part.id.startsWith('pi:live:')) return false;
+  switch (part.type) {
+    case 'text':
+    case 'reasoning':
+      return part.state === 'done';
+    case 'dynamic-tool':
+      return (
+        part.state === 'output-available' ||
+        part.state === 'denied' ||
+        part.state === 'error' ||
+        part.state === 'interrupted'
+      );
+    case 'data-compaction-anchor':
+      return part.data.status === 'done';
+    case 'file':
+    case 'source-url':
+    case 'data-search-suggestions':
+    case 'data-error':
+      return true;
+  }
+}
+
 /**
  * Runs one step of every answer together. The first failure stops the others and
  * is rethrown once all have settled, so no step outlives the admission.
@@ -4261,6 +4483,18 @@ const TOOL_BLUEPRINT_COMPARATORS: Record<
   deferred: (left, right) => left.deferred === right.deferred,
 };
 const TOOL_BLUEPRINT_CHECKS = Object.values(TOOL_BLUEPRINT_COMPARATORS);
+
+/** Detach a validated JSON-shaped value before handing it to listeners. */
+function cloneJsonValue<T>(value: T): T {
+  if (Array.isArray(value)) return Array.from(value, (item) => cloneJsonValue(item ?? null)) as T;
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([key, item]) =>
+        item === undefined ? [] : [[key, cloneJsonValue(item)]],
+      ),
+    ) as T;
+  return value;
+}
 
 /** Structural JSON equality matching JSON.stringify semantics (omitting undefined object keys). */
 function sameJsonValue(left: unknown, right: unknown): boolean {

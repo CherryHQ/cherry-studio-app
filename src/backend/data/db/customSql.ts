@@ -12,7 +12,7 @@ const SEARCHABLE_TEXT_BACKFILL_BATCH_SIZE = 200;
  * Rewrites settled rows whose `searchable_text` may still hold source Markdown
  * as visible plain text; the update trigger re-indexes each changed row. Text
  * without any Markdown marker is already plain, so only marked rows are read.
- * The value is recomputed from `data`, so running again changes nothing.
+ * The value is recomputed from the stored text parts, so running again changes nothing.
  */
 export function backfillSearchableText(
   sqlite: Pick<SQLiteDatabase, 'execSync' | 'getAllSync' | 'runSync'>,
@@ -24,8 +24,8 @@ export function backfillSearchableText(
   try {
     let afterRowid = 0;
     for (;;) {
-      const rows = sqlite.getAllSync<{ data: string; rowid: number; searchableText: string }>(
-        `SELECT rowid, data, searchable_text AS searchableText FROM agent_session_message
+      const rows = sqlite.getAllSync<{ id: string; rowid: number; searchableText: string }>(
+        `SELECT rowid, id, searchable_text AS searchableText FROM agent_session_message
          WHERE rowid > ? AND status NOT IN ('pending', 'streaming') AND (${markerCondition})
          ORDER BY rowid LIMIT ?`,
         afterRowid,
@@ -39,7 +39,11 @@ export function backfillSearchableText(
         SEARCHABLE_TEXT_BACKFILL_BATCH_SIZE,
       );
       for (const row of rows) {
-        const searchableText = readSearchableText(row.data);
+        const parts = sqlite.getAllSync<{ payload: string }>(
+          "SELECT payload FROM agent_session_message_part WHERE message_id = ? AND type = 'text' ORDER BY seq",
+          row.id,
+        );
+        const searchableText = readSearchableText(parts);
         if (searchableText !== undefined && searchableText !== row.searchableText) {
           sqlite.runSync(
             'UPDATE agent_session_message SET searchable_text = ? WHERE rowid = ?',
@@ -59,18 +63,12 @@ export function backfillSearchableText(
 }
 
 /** Unreadable data keeps its current value instead of failing startup. */
-function readSearchableText(data: string): string | undefined {
+function readSearchableText(rows: { payload: string }[]): string | undefined {
+  if (rows.length === 0) return undefined;
   try {
-    const parts = (JSON.parse(data) as { parts?: unknown }).parts;
-    if (!Array.isArray(parts)) return undefined;
+    const parts = rows.map(({ payload }) => JSON.parse(payload));
     return toSearchableText(
-      parts.filter(
-        (part) =>
-          typeof part === 'object' &&
-          part !== null &&
-          (part as { type?: unknown }).type === 'text' &&
-          typeof (part as { text?: unknown }).text === 'string',
-      ),
+      parts.filter((part) => part?.type === 'text' && typeof part.text === 'string'),
     );
   } catch {
     return undefined;

@@ -1,5 +1,4 @@
 import { loggerService } from '@logger';
-import * as Sentry from '@sentry/react-native';
 
 import { getCrashReporting, type CrashReportingStatus } from '../../../../modules/crash-reporting';
 import policy from '../../../../modules/crash-reporting/reportingPolicy.json';
@@ -26,16 +25,22 @@ let nativeReporting: ReturnType<typeof getCrashReporting> = null;
 let runtime: SentryRuntime = { dsn: undefined, environment: '', isProduction: false };
 let removeErrorReporter: (() => void) | undefined;
 let javaScriptReportingInitialized = false;
+let javaScriptReportingAttempted = false;
 let configureGeneration = 0;
 // A JS runtime sends each error once: the quota counts every event, and repeats from loops,
 // list rows, or retries add no signal.
 const reportedEvents = new Set<string>();
 
+function getSentry(): typeof import('@sentry/react-native') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- evaluate the SDK only after crash reporting is authorized
+  return require('@sentry/react-native');
+}
+
 export function recordSentryBreadcrumb(code: string): void {
   if (!status.active || !policy.breadcrumbCodes.includes(code)) return;
   try {
     // RN SDK 7.11 synchronizes isolation-scope breadcrumbs to native during init.
-    Sentry.addBreadcrumb({ category: 'app.diagnostic', message: code, level: 'info' });
+    getSentry().addBreadcrumb({ category: 'app.diagnostic', message: code, level: 'info' });
   } catch {
     // Diagnostics must not interrupt startup or navigation.
   }
@@ -64,10 +69,12 @@ function publishStatus(next: SentryConsentStatus) {
 }
 
 function pauseJavaScriptReporting() {
-  const client = Sentry.getClient();
-  if (client) client.getOptions().enabled = false;
   removeErrorReporter?.();
   removeErrorReporter = undefined;
+  if (!javaScriptReportingInitialized && !javaScriptReportingAttempted) return;
+  const Sentry = getSentry();
+  const client = Sentry.getClient();
+  if (client) client.getOptions().enabled = false;
   Sentry.getCurrentScope().clearBreadcrumbs();
   Sentry.getIsolationScope().clearBreadcrumbs();
 }
@@ -175,11 +182,13 @@ function resumeJavaScriptReporting() {
 }
 
 function initializeJavaScriptReporting() {
+  const Sentry = getSentry();
   if (javaScriptReportingInitialized) {
     const client = Sentry.getClient();
     if (!client) throw new Error('Sentry client unavailable');
     client.getOptions().enabled = true;
   } else {
+    javaScriptReportingAttempted = true;
     Sentry.init({
       dsn: runtime.dsn,
       enabled: true,

@@ -33,6 +33,7 @@ function ExistingPrivacyConsentGate() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { accept, decline, isPending, isSaving } = usePrivacyConsent();
+  if (!isPending) return null;
 
   const record = (choose: () => Promise<boolean>) => {
     void choose().then((saved) => {

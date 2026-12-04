@@ -40,7 +40,7 @@ export function EditReplyScreen() {
   const { data, isLoading, isError, refetch } = useQuery('/agent-sessions/:sessionId/messages', {
     enabled: Boolean(sessionId && messageId),
     params: { sessionId: sessionId ?? '' },
-    query: { ids: messageId ? [messageId] : undefined },
+    query: { ids: messageId ? [messageId] : undefined, deferToolOutputs: false },
   });
   const [message, setMessage] = useState<AgentMessageView>();
   const loaded = data?.items[0];

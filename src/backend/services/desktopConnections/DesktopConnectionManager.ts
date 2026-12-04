@@ -137,6 +137,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         this.reconcileVisibility(id, entry);
       }
     }
+    this.refreshDiscoveryActivity();
     this.publishConnections();
   }
 
@@ -198,10 +199,11 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private hasDemand(entry: ConnectionEntry): boolean {
-    return (
-      Boolean(entry.connectionToken) ||
-      [...entry.leases].some((lease) => !lease.controller.signal.aborted)
-    );
+    if (entry.connectionToken) return true;
+    for (const lease of entry.leases) {
+      if (!lease.controller.signal.aborted) return true;
+    }
+    return false;
   }
   protected override onInit() {
     // iOS reports `inactive` for Control Center, system alerts and Face ID; only `background` hides the app.
@@ -343,6 +345,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           if (!this.hasDemand(retained) && this.entries.get(id) === retained) {
             this.entries.delete(id);
             this.close(retained);
+            this.refreshDiscoveryActivity();
             this.publishConnections();
           }
         }, IDLE_GRACE_MS);
@@ -350,6 +353,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     };
     signal.addEventListener('abort', release, { once: true });
     if (signal.aborted) release();
+    this.refreshDiscoveryActivity();
     this.ensureConnected(id, retained);
     this.publishConnections();
     return {
@@ -602,6 +606,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     for (const lease of entry.leases)
       if (lease.domain === domain && lease.grantId === grantId)
         this.retire(lease, 'not-authorized');
+    this.refreshDiscoveryActivity();
     if (!this.hasDemand(entry)) this.close(entry);
     this.publishConnections();
     await this.updateAuthorization(entry, async () => {
@@ -776,6 +781,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               entry.connectionToken = undefined;
               for (const listener of this.invalidations) listener({ connectionId: id });
               for (const lease of entry.leases) this.retire(lease, 'needs-repair');
+              this.refreshDiscoveryActivity();
               await this.store!.updateStatus(
                 id,
                 { status: 'needs-repair' },
@@ -835,6 +841,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       if (!grants.some((grant) => grant.domain === lease.domain && grant.grantId === lease.grantId))
         this.retire(lease, 'not-authorized');
     }
+    this.refreshDiscoveryActivity();
     await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
     signal.throwIfAborted();
     if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
@@ -923,10 +930,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
 
   private refreshDiscoveryActivity() {
-    this.discovery.setActive(
-      !this.stopped &&
-        (this.foreground || [...this.entries.values()].some((entry) => this.canConnect(entry))),
-    );
+    this.discovery.setActive(!this.stopped && this.hasDiscoveryDemand());
+  }
+
+  private hasDiscoveryDemand(): boolean {
+    if (this.temporaryDials.size > 0) return true;
+    for (const entry of this.entries.values()) {
+      if (this.hasDemand(entry) && this.canConnect(entry)) return true;
+    }
+    return false;
   }
 
   private async connectCandidates(
@@ -951,6 +963,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     );
     const directDeadline = Date.now() + 5000;
     let relayAttempted = false;
+    let relayAdmissionError: RelayAdmissionError | undefined;
     const attempted = new Set<string>();
     const failures: string[] = [];
     const connectionFailures: DesktopConnectionFailure[] = [];
@@ -959,13 +972,13 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       for (;;) {
         round.signal.throwIfAborted();
         const endpoint =
-          attempted.size < 32 && (!relay || Date.now() < directDeadline)
+          attempted.size < 32 && (!relay || relayAttempted || Date.now() < directDeadline)
             ? candidates().find((endpoint) => !attempted.has(directEndpointUrl(endpoint)))
             : undefined;
         const useRelay = !endpoint && relay && !relayAttempted ? relay : undefined;
         if (useRelay) relayAttempted = true;
         if (!endpoint && !useRelay) {
-          if (relayAttempted || attempted.size >= 32 || !id || !this.resolver.discoveryAvailable)
+          if (attempted.size >= 32 || !id || !this.resolver.discoveryAvailable)
             throw new DesktopUnreachableError(failures);
           await new Promise<void>((resolve, reject) => {
             const cleanup = () => {
@@ -1000,7 +1013,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         };
         attempt.signal.addEventListener('abort', dispose, { once: true });
         try {
-          if (relay && endpoint)
+          if (relay && endpoint && !relayAttempted)
             timer = setTimeout(
               () => attempt.abort(new Error('Direct connection phase timed out')),
               Math.max(1, directDeadline - Date.now()),
@@ -1012,7 +1025,9 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           clearTimeout(timer);
           timer = setTimeout(
             () => attempt.abort(new Error('Desktop handshake timed out')),
-            relay && endpoint ? Math.max(1, Math.min(6000, directDeadline - Date.now())) : 6000,
+            relay && endpoint && !relayAttempted
+              ? Math.max(1, Math.min(6000, directDeadline - Date.now()))
+              : 6000,
           );
           session = await DesktopSession.connect({
             stream,
@@ -1049,8 +1064,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           success = true;
           return session;
         } catch (error) {
-          if (error instanceof DesktopAuthorizationError || error instanceof RelayAdmissionError)
-            throw error;
+          if (error instanceof DesktopAuthorizationError) throw error;
+          if (error instanceof RelayAdmissionError) relayAdmissionError = error;
           if (!round.signal.aborted) {
             if (id && endpoint) this.resolver.failed(id, endpoint);
             logger.debug('Desktop endpoint failed', {
@@ -1059,7 +1074,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               port: endpoint?.port,
               security: endpoint?.security,
               reason:
-                error instanceof RemoteFailureError
+                error instanceof RemoteFailureError || error instanceof RelayAdmissionError
                   ? error.reason
                   : error instanceof Error
                     ? error.name
@@ -1082,8 +1097,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       }
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof DesktopAuthorizationError || error instanceof RelayAdmissionError)
-        throw error;
+      if (error instanceof DesktopAuthorizationError) throw error;
+      if (relayAdmissionError) throw relayAdmissionError;
       throw new DesktopUnreachableError(
         failures,
         incompatible

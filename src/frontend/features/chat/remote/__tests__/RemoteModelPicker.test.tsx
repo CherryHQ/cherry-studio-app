@@ -3,19 +3,33 @@ import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
-import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
-import { ComposerModelPillButton } from '@/frontend/components/Composer';
+import {
+  useRemoteDraftPersistence,
+  useRemoteModels,
+} from '@/frontend/appShell/conversation/remote';
+import { ComposerModelPillButton, ComposerSurface } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
 
 import { RemoteComposer } from '../RemoteComposer';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
+const mockText = createComposerValue('');
+const mockAttachments: readonly never[] = [];
 jest.mock('@/frontend/components/Composer', () => ({
-  ComposerSurface: ({ children }: { children: ReactNode }) => children,
+  ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
   ComposerModelPillButton: jest.fn(() => null),
   ComposerAttachments: () => null,
-  useComposerState: () => ({ draft: '', attachments: [] }),
+  useComposerAttachments: () => mockAttachments,
+  useComposerDraftSelector: (select: (text: string) => unknown) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.useSyncExternalStore(mockText.subscribe, () => select(mockText.get()));
+  },
+  useComposerHasSendableContent: () => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.useSyncExternalStore(mockText.subscribe, () => Boolean(mockText.get().trim()));
+  },
   useComposerActions: () => ({}),
   useComposerEvents: () => undefined,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
@@ -30,7 +44,7 @@ jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined
 jest.mock('@/frontend/appShell/conversation/remote', () => ({
   useRemoteModels: jest.fn(),
   useRemoteDraftAttachmentRecovery: () => undefined,
-  useRemoteDraftPersistence: () => undefined,
+  useRemoteDraftPersistence: jest.fn(),
   useRemoteDraftPromotion: () => undefined,
 }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
@@ -88,6 +102,7 @@ function list() {
   return screen.root.findByType(ModelPickerList).props as ComponentProps<typeof ModelPickerList>;
 }
 beforeEach(() => {
+  mockText.set('');
   jest.clearAllMocks();
   jest.mocked(useRemoteModels).mockReturnValue({
     data: { pages: [{ items: [first] }, { items: [first, second] }] },
@@ -150,6 +165,40 @@ test('recovery keeps selection provisional until Resend and drops it on close', 
   act(() => list().onPressRow(key));
   act(() => screen.root.findByType(Button).props.onPress());
   expect(select).toHaveBeenCalledWith(second);
+});
+
+test('remote draft persistence receives each edit while sendability updates only across empty and non-empty', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  const ready = {
+    sessionModelSelection: true,
+    start: { availability: { state: 'enabled' } },
+  } as NonNullable<Props['draft']['state']>;
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        draftId={'d' as Props['draftId']}
+        draftKey="draft:d"
+        modelSelection={{ model: undefined, setModel: jest.fn() }}
+        draft={{ draft: undefined, state: ready, error: undefined }}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+  act(() => mockText.set('D'));
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(true);
+  jest.mocked(ComposerSurface).mockClear();
+
+  act(() => mockText.set('Draft'));
+  expect(useRemoteDraftPersistence).toHaveBeenLastCalledWith('draft:d', 'Draft');
+  expect(ComposerSurface).not.toHaveBeenCalled();
+
+  act(() => mockText.set(''));
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
 });
 
 test('remote composer retains the full-height picker through closing while its new model draft is unresolved', async () => {

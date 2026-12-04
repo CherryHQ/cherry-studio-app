@@ -10,12 +10,15 @@ import type { WebSearchService } from '@/backend/services/webSearch/WebSearchSer
 
 import { createBackendServices } from '../createBackendServices';
 
+const mockResolveFileEntry = jest.fn(() => ({ kind: 'file-entry' }));
 const mockDataServices = {
   aiUsageRecord: { kind: 'ai-usage-record' },
   contentSearch: { kind: 'content-search' },
   agentSessionMessage: { kind: 'agent-transcript' },
   dataOnly: { kind: 'data-only' },
-  fileEntry: { kind: 'file-entry' },
+  get fileEntry() {
+    return mockResolveFileEntry();
+  },
   mcpServer: { kind: 'mcp-server' },
   model: { kind: 'model' },
   preference: { kind: 'preference' },
@@ -68,6 +71,7 @@ describe('createBackendServices', () => {
     expect(mockCreateDataServices).toHaveBeenCalledWith({ cache, preference });
     expect(resolveAgent).not.toHaveBeenCalled();
     expect(resolveMcpRuntime).not.toHaveBeenCalled();
+    expect(mockResolveFileEntry).not.toHaveBeenCalled();
     expect(services.agent).toBe(agent);
     expect(services.mcpRuntime).toBe(mcpRuntime);
     // The platform adapters are module singletons rather than constructed

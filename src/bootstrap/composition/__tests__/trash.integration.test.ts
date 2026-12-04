@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { File } from 'expo-file-system';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
@@ -31,7 +32,7 @@ jest.mock('expo-file-system', () => {
       mockFiles.delete(this.uri);
       mockContents.delete(this.uri);
     }
-    writeSync(content: string) {
+    async write(content: string) {
       mockFiles.add(this.uri);
       mockContents.set(this.uri, content);
     }
@@ -39,7 +40,7 @@ jest.mock('expo-file-system', () => {
       const content = mockContents.get(this.uri);
       if (content === undefined) throw new Error('File does not exist');
       if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
-      destination.writeSync(content);
+      await destination.write(content);
     }
     get size() {
       return new TextEncoder().encode(mockContents.get(this.uri) ?? '').byteLength;
@@ -78,7 +79,7 @@ beforeEach(() => {
     INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, active_node_id)
     VALUES ('${sourceId}', 'agent', 'Source', 1, 1, 1, 'message');
     INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
-    VALUES ('message', '${sourceId}', 'user', '{"parts":[]}', 'success', 1, 1);
+    VALUES ('message', '${sourceId}', 'user', '{}', 'success', 1, 1);
     INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, forked_from_session_id, fork_boundary_message_id)
     VALUES ('${forkId}', 'agent', 'Fork', 1, 1, 1, '${sourceId}', 'boundary');
     INSERT INTO library_file (id, name, name_key, current_entry_id, created_at, updated_at)
@@ -256,8 +257,18 @@ test('a queued deletion prevents a later draft edit from changing the recoverabl
 
 test('an admitted draft edit commits matching metadata before the queued deletion', async () => {
   sqlite.prepare("UPDATE file_entry SET provenance = 'generated' WHERE id = ?").run(fileId);
+  const copying = Promise.withResolvers<void>();
+  const finishCopy = Promise.withResolvers<void>();
+  const copy = File.prototype.copy;
+  jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (this: File, ...args) {
+    copying.resolve();
+    await finishCopy.promise;
+    await copy.call(this, ...args);
+  });
   const editing = rewriteInternalTextEntry(files, { id: fileId, data: 'changed' });
+  await copying.promise;
   const deleting = runtime.trashFile(fileId);
+  finishCopy.resolve();
   await Promise.all([editing, deleting]);
   await runtime.restore('file', fileId);
   expect(mockContents.get(bytes)).toBe('changed');
@@ -325,4 +336,17 @@ test('sweeps at startup and on foreground entry, and releases its app-state subs
   expect(sweep).toHaveBeenCalledTimes(2);
   await runtime._doStop();
   expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('routes TrashService reads through DbService.withRead', async () => {
+  const getSqlite = jest.spyOn(db.dbService, 'getSqlite');
+  const withRead = jest.spyOn(db.dbService, 'withRead');
+
+  await runtime.entries.list();
+  await runtime.entries.summary();
+  await runtime.entries.candidates();
+  await expect(runtime.entries.get('file', 'missing')).rejects.toThrow();
+
+  expect(withRead).toHaveBeenCalledTimes(4);
+  expect(getSqlite).toHaveBeenCalledTimes(4);
 });

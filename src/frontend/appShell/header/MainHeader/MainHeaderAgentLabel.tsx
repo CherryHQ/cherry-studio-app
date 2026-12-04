@@ -13,6 +13,7 @@ import {
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { usePersistCache } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -20,8 +21,14 @@ export function useMainHeaderAgent() {
   const router = useRouter();
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
   const routeTarget = route.status === 'ready' ? route.target : undefined;
-  const routeAgentId = routeTarget?.kind === 'draft' ? routeTarget.agentId : undefined;
+  const routeAgentId =
+    routeTarget?.kind === 'draft'
+      ? routeTarget.agentId
+      : route.status === 'empty'
+        ? (lastAgentId ?? undefined)
+        : undefined;
   const sessionId = routeTarget?.kind === 'session' ? routeTarget.sessionId : undefined;
   const session = useAgentSession(sessionId);
   const currentAgentId = session.data?.agentId ?? routeAgentId;

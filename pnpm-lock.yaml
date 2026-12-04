@@ -107,7 +107,6 @@ settings:
 
 overrides:
   '@siteed/sherpa-onnx.rn>@expo/config-plugins': 58.0.11
-  '@cherrystudio/web-search>zod': 4.6.6
   '@storybook/react': 10.6.9
   '@storybook/react-native-theming': 10.7.3
   '@storybook/react-native-ui': 10.7.3
@@ -284,8 +283,8 @@ importers:
         specifier: workspace:*
         version: link:packages/universal
       '@cherrystudio/web-search':
-        specifier: 0.9.0
-        version: 0.9.0
+        specifier: 0.9.1
+        version: 0.9.1
       '@e965/xlsx':
         specifier: 0.20.3
         version: 0.20.3
@@ -895,8 +894,8 @@ importers:
         version: 4.6.6
     devDependencies:
       '@cherrystudio/file-preview':
-        specifier: 0.5.3
-        version: 0.5.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 0.5.5
+        version: 0.5.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@types/node':
         specifier: ^25.7.0
         version: 25.9.5
@@ -1894,8 +1893,8 @@ packages:
       typescript:
         optional: true
 
-  '@cherrystudio/file-preview@0.5.3':
-    resolution: {integrity: sha512-1HEm6OtgjNh5+Sz/A25Gp2yruMg447S0UVYAyODdxON4lDojXfSF9f9zT64WUUA7Xvqapin2Ia864HZR7a2Shg==}
+  '@cherrystudio/file-preview@0.5.5':
+    resolution: {integrity: sha512-q5L+940GsJ9hfFOPYEVM6rQ9DJ+OPF9cTcevM32d8dWiZbgKqz4P7nrXEoXT16StoX0i4oWJkX1t4gZGch6Vsg==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1919,8 +1918,8 @@ packages:
   '@cherrystudio/remote-transport@0.3.0':
     resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
 
-  '@cherrystudio/web-search@0.9.0':
-    resolution: {integrity: sha512-iP0M5d7/c34dja11BBNotdrEzN6/POFrxgn6HSesYYqOYiajCSG8sCp7nls2XQ9qj1POzq6zxNEgOFOIMgi8Tg==}
+  '@cherrystudio/web-search@0.9.1':
+    resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
 
   '@chevrotain/cst-dts-gen@13.2.0':
     resolution: {integrity: sha512-bA9dvWlhAUcHkNwU+8w9yiUxJPlj/Lm3VqS7MD+NbIR/7LmpNLuK/AWNFdCo/T3SK5ND0/UHf3IJvl/Jn/i6yg==}
@@ -12995,7 +12994,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@cherrystudio/file-preview@0.5.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@cherrystudio/file-preview@0.5.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       katex: 0.16.22
       react: 19.3.0
@@ -13033,7 +13032,7 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@cherrystudio/web-search@0.9.0':
+  '@cherrystudio/web-search@0.9.1':
     dependencies:
       eventsource-parser: 3.1.1
       js-base64: 3.7.7

@@ -70,7 +70,7 @@ type SessionEntry = {
 // content grows. Deltas remain lossless; terminal events still flush immediately.
 const MIN_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 100;
 const MAX_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 3000;
-const LIVE_MESSAGE_CHARS_PER_MS = 2000;
+const LIVE_MESSAGE_CHARS_PER_MS = 150;
 
 const TERMINAL_TURN_STATUSES = new Set<AgentTurnView['status']>([
   'completed',
@@ -172,6 +172,11 @@ export class AgentSessionChatClient {
     private readonly protocol: AgentProtocol,
     private readonly options: AgentSessionChatClientOptions = {},
   ) {}
+
+  isHostAccepting = (): boolean => this.protocol.isAccepting?.() ?? true;
+
+  subscribeHostAccepting = (listener: () => void): (() => void) =>
+    this.protocol.subscribeAccepting?.(listener) ?? (() => {});
 
   getState(sessionId: string): AgentSessionChatState {
     return this.getEntry(sessionId).state;

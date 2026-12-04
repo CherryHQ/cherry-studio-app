@@ -1,11 +1,20 @@
-import MarkdownIt from 'markdown-it';
-
 import { splitMermaidBlocks } from '../split-mermaid-blocks';
 
 describe('splitMermaidBlocks', () => {
-  test('preserves ordinary Markdown verbatim', () => {
+  test('preserves ordinary Markdown verbatim without loading markdown-it', () => {
     const markdown = 'Text with `mermaid` and $x$.\r\n\r\n```ts\r\nconst x = 1;\r\n```';
-    expect(splitMermaidBlocks(markdown, false)).toEqual([{ kind: 'markdown', key: '0', markdown }]);
+    const loadParser = jest.fn(() => jest.requireActual('markdown-it'));
+    jest.doMock('markdown-it', loadParser);
+    try {
+      jest.isolateModules(() => {
+        const { splitMermaidBlocks: split } =
+          jest.requireActual<typeof import('../split-mermaid-blocks')>('../split-mermaid-blocks');
+        expect(split(markdown, false)).toEqual([{ kind: 'markdown', key: '0', markdown }]);
+      });
+      expect(loadParser).not.toHaveBeenCalled();
+    } finally {
+      jest.dontMock('markdown-it');
+    }
   });
 
   test('extracts complete diagrams in order and preserves their source fallback', () => {
@@ -38,6 +47,13 @@ describe('splitMermaidBlocks', () => {
     '<pre>\n```mermaid\nflowchart LR\nA --> B\n```\n</pre>',
     '```mermaid-example\nflowchart LR\nA --> B\n```',
   ])('keeps nested containers and code examples intact: %s', (markdown) => {
+    expect(splitMermaidBlocks(markdown, false)).toEqual([{ kind: 'markdown', key: '0', markdown }]);
+  });
+
+  test('keeps a Mermaid fence inside an ordered list immediately after a GFM table', () => {
+    const markdown =
+      '| Name | Value |\n| --- | --- |\n| A | B |\n' +
+      '2. Details\n\n   ```mermaid\n   flowchart LR\n   A --> B\n   ```';
     expect(splitMermaidBlocks(markdown, false)).toEqual([{ kind: 'markdown', key: '0', markdown }]);
   });
 
@@ -75,6 +91,7 @@ describe('splitMermaidBlocks', () => {
       '[Before][docs]\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n' +
       '[After][docs]\n\n[docs]: https://example.com/guide "A guide"\n\n```ts\nconst value =';
     const parts = splitMermaidBlocks(markdown, true);
+    const MarkdownIt = jest.requireActual<typeof import('markdown-it').default>('markdown-it');
     const parser = new MarkdownIt();
     for (const part of parts.filter((item) => item.kind === 'markdown')) {
       const links = parser

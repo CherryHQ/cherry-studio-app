@@ -264,7 +264,7 @@ export function createAppUpdateModule(dependencies: {
       assertApkRelease(release, Application.nativeApplicationVersion?.trim() ?? '');
       await download.download(release);
     },
-    releaseNotes: readReleaseNotes,
+    releaseNotes: (...args) => readReleaseNotes(...args),
     cancelDownload: download.cancelDownload,
     getDownload: download.getDownload,
     subscribeDownload: download.subscribeDownload,

@@ -1,4 +1,13 @@
-import { Fragment, type ReactElement, type ReactNode, useMemo, useState } from 'react';
+import {
+  createContext,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useMemo,
+  useState,
+} from 'react';
 import { Platform, View } from 'react-native';
 import {
   EnrichedMarkdownText,
@@ -12,6 +21,8 @@ import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
+
+const MD4C_FLAGS = { latexMath: true, superscript: true, underline: false } as const;
 
 const markdownThemeVariables = [
   '--color-foreground',
@@ -143,19 +154,7 @@ export function MarkdownText(props: MarkdownTextProps) {
   return <MarkdownContent {...props} />;
 }
 
-/** Private shared renderer. Standalone CodeBlock owns its header and exact-source copy. */
-export function MarkdownContent({
-  citationLinkPrefix,
-  externalCodeBlockControls = false,
-  fontSizeStep,
-  isStreaming = false,
-  markdown,
-  onLinkPress,
-  renderMermaid,
-  selectable = true,
-  selectionAction,
-  selectionMenuLabels,
-}: MarkdownTextProps & { externalCodeBlockControls?: boolean }) {
+function useMarkdownTheme() {
   const { theme } = useUniwind();
   const [
     foregroundValue,
@@ -183,6 +182,185 @@ export function MarkdownContent({
   const inlineCode = resolveCSSString(inlineCodeValue);
   const inlineCodeForeground = resolveCSSString(inlineCodeForegroundValue);
   const monoFontFamily = resolveCSSString(monoFontFamilyValue, 'GeistMono-Regular');
+  return useMemo(
+    () => ({
+      background,
+      border,
+      codeBlock,
+      foreground,
+      foregroundTertiary,
+      inlineCode,
+      inlineCodeForeground,
+      link,
+      monoFontFamily,
+      mutedForeground,
+      primary,
+      secondary,
+      theme,
+      styleCache: new Map<string, MarkdownStyle>(),
+    }),
+    [
+      background,
+      border,
+      codeBlock,
+      foreground,
+      foregroundTertiary,
+      inlineCode,
+      inlineCodeForeground,
+      link,
+      monoFontFamily,
+      mutedForeground,
+      primary,
+      secondary,
+      theme,
+    ],
+  );
+}
+
+type MarkdownTheme = ReturnType<typeof useMarkdownTheme>;
+const MarkdownThemeContext = createContext<MarkdownTheme | null>(null);
+
+export function MarkdownStyleProvider({ children }: PropsWithChildren) {
+  const theme = useMarkdownTheme();
+  return <MarkdownThemeContext value={theme}>{children}</MarkdownThemeContext>;
+}
+
+function getMarkdownStyle(
+  sharedTheme: MarkdownTheme,
+  fontSizeStep: TypographySizeStep,
+  citationLinkPrefix: string | undefined,
+  externalCodeBlockControls: boolean,
+): MarkdownStyle {
+  const {
+    background,
+    border,
+    codeBlock,
+    foreground,
+    foregroundTertiary,
+    inlineCode,
+    inlineCodeForeground,
+    link,
+    monoFontFamily,
+    mutedForeground,
+    primary,
+    secondary,
+    theme,
+    styleCache,
+  } = sharedTheme;
+  const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}|${externalCodeBlockControls ? '1' : '0'}`;
+  const cached = styleCache.get(key);
+  if (cached) return cached;
+
+  const typography = createMarkdownTypographyStyle(fontSizeStep, monoFontFamily);
+
+  const style: MarkdownStyle = {
+    ...typography,
+    paragraph: { ...typography.paragraph, color: foreground },
+    h1: { ...typography.h1, color: foreground },
+    h2: { ...typography.h2, color: foreground },
+    h3: { ...typography.h3, color: foreground },
+    h4: { ...typography.h4, color: foreground },
+    h5: { ...typography.h5, color: foreground },
+    h6: { ...typography.h6, color: foreground },
+    blockquote: {
+      ...typography.blockquote,
+      backgroundColor: 'transparent',
+      borderColor: border,
+      color: mutedForeground,
+    },
+    list: {
+      ...typography.list,
+      bulletColor: foreground,
+      color: foreground,
+      markerColor: foreground,
+    },
+    code: {
+      ...typography.code,
+      backgroundColor: inlineCode,
+      borderColor: inlineCode,
+      color: inlineCodeForeground,
+    },
+    codeBlock: {
+      ...typography.codeBlock,
+      externalControls: externalCodeBlockControls,
+      backgroundColor: codeBlock,
+      borderColor: border,
+      color: foreground,
+      syntaxColors: resolveSyntaxColors(theme, mutedForeground),
+    },
+    link: { color: link, underline: false },
+    linkVariants: citationLinkPrefix
+      ? { [`^${escapeRegExp(citationLinkPrefix)}`]: { color: foregroundTertiary } }
+      : undefined,
+    strong: { color: foreground },
+    em: { color: foreground },
+    strikethrough: { color: mutedForeground },
+    underline: { color: foreground },
+    image: {
+      borderRadius: 12,
+      marginBottom: 12,
+      marginTop: 0,
+      maxHeight: 320,
+      resizeMode: 'contain',
+    },
+    thematicBreak: { color: border, height: 1, marginBottom: 12, marginTop: 0 },
+    table: {
+      ...typography.table,
+      borderColor: border,
+      color: foreground,
+      headerBackgroundColor: secondary,
+      headerTextColor: foreground,
+      rowEvenBackgroundColor: background,
+      rowOddBackgroundColor: background,
+    },
+    taskList: {
+      borderColor: mutedForeground,
+      checkedColor: primary,
+      checkedTextColor: mutedForeground,
+      checkmarkColor: background,
+      checkboxBorderRadius: 4,
+      checkboxSize: 16,
+    },
+    math: { ...typography.math, backgroundColor: 'transparent', color: foreground },
+    inlineMath: { color: foreground },
+    highlight: { backgroundColor: secondary, color: foreground },
+    spoiler: { color: mutedForeground, solid: { borderRadius: 4 } },
+    superscript: { baselineOffsetScale: 0.3, fontScale: 0.75 },
+  };
+  styleCache.set(key, style);
+  return style;
+}
+
+type MarkdownContentProps = MarkdownTextProps & { externalCodeBlockControls?: boolean };
+
+/** Private shared renderer. Standalone CodeBlock owns its header and exact-source copy. */
+export function MarkdownContent(props: MarkdownContentProps) {
+  const sharedTheme = use(MarkdownThemeContext);
+  return sharedTheme ? (
+    <ThemedMarkdownContent {...props} sharedTheme={sharedTheme} />
+  ) : (
+    <StandaloneMarkdownContent {...props} />
+  );
+}
+
+function StandaloneMarkdownContent(props: MarkdownContentProps) {
+  const theme = useMarkdownTheme();
+  return <ThemedMarkdownContent {...props} sharedTheme={theme} />;
+}
+
+function ThemedMarkdownContent({
+  citationLinkPrefix,
+  externalCodeBlockControls = false,
+  fontSizeStep,
+  isStreaming = false,
+  markdown,
+  onLinkPress,
+  renderMermaid,
+  selectable = true,
+  selectionAction,
+  selectionMenuLabels,
+  sharedTheme,
+}: MarkdownContentProps & { sharedTheme: MarkdownTheme }) {
   const [hasStreamed, setHasStreamed] = useState(isStreaming);
   if (isStreaming && !hasStreamed) {
     setHasStreamed(true);
@@ -212,101 +390,13 @@ export function MarkdownContent({
       ],
     [selectionAction],
   );
-  const markdownStyle = useMemo<MarkdownStyle>(() => {
-    const typography = createMarkdownTypographyStyle(fontSizeStep, monoFontFamily);
-
-    return {
-      ...typography,
-      paragraph: { ...typography.paragraph, color: foreground },
-      h1: { ...typography.h1, color: foreground },
-      h2: { ...typography.h2, color: foreground },
-      h3: { ...typography.h3, color: foreground },
-      h4: { ...typography.h4, color: foreground },
-      h5: { ...typography.h5, color: foreground },
-      h6: { ...typography.h6, color: foreground },
-      blockquote: {
-        ...typography.blockquote,
-        backgroundColor: 'transparent',
-        borderColor: border,
-        color: mutedForeground,
-      },
-      list: {
-        ...typography.list,
-        bulletColor: foreground,
-        color: foreground,
-        markerColor: foreground,
-      },
-      code: {
-        ...typography.code,
-        backgroundColor: inlineCode,
-        borderColor: inlineCode,
-        color: inlineCodeForeground,
-      },
-      codeBlock: {
-        ...typography.codeBlock,
-        externalControls: externalCodeBlockControls,
-        backgroundColor: codeBlock,
-        borderColor: border,
-        color: foreground,
-        syntaxColors: resolveSyntaxColors(theme, mutedForeground),
-      },
-      link: { color: link, underline: false },
-      linkVariants: citationLinkPrefix
-        ? { [`^${escapeRegExp(citationLinkPrefix)}`]: { color: foregroundTertiary } }
-        : undefined,
-      strong: { color: foreground },
-      em: { color: foreground },
-      strikethrough: { color: mutedForeground },
-      underline: { color: foreground },
-      image: {
-        borderRadius: 12,
-        marginBottom: 12,
-        marginTop: 0,
-        maxHeight: 320,
-        resizeMode: 'contain',
-      },
-      thematicBreak: { color: border, height: 1, marginBottom: 12, marginTop: 0 },
-      table: {
-        ...typography.table,
-        borderColor: border,
-        color: foreground,
-        headerBackgroundColor: secondary,
-        headerTextColor: foreground,
-        rowEvenBackgroundColor: background,
-        rowOddBackgroundColor: background,
-      },
-      taskList: {
-        borderColor: mutedForeground,
-        checkedColor: primary,
-        checkedTextColor: mutedForeground,
-        checkmarkColor: background,
-        checkboxBorderRadius: 4,
-        checkboxSize: 16,
-      },
-      math: { ...typography.math, backgroundColor: 'transparent', color: foreground },
-      inlineMath: { color: foreground },
-      highlight: { backgroundColor: secondary, color: foreground },
-      spoiler: { color: mutedForeground, solid: { borderRadius: 4 } },
-      superscript: { baselineOffsetScale: 0.3, fontScale: 0.75 },
-    };
-  }, [
-    background,
-    border,
-    citationLinkPrefix,
-    codeBlock,
-    externalCodeBlockControls,
+  const markdownStyle = getMarkdownStyle(
+    sharedTheme,
     fontSizeStep,
-    foreground,
-    foregroundTertiary,
-    inlineCode,
-    inlineCodeForeground,
-    link,
-    monoFontFamily,
-    mutedForeground,
-    primary,
-    secondary,
-    theme,
-  ]);
+    citationLinkPrefix,
+    externalCodeBlockControls,
+  );
+  const { mutedForeground, secondary } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
     () => normalizeLatexDelimiters(markdown, isStreaming),
@@ -326,7 +416,7 @@ export function MarkdownContent({
       flavor="github"
       markdown={markdown}
       markdownStyle={markdownStyle}
-      md4cFlags={{ latexMath: true, superscript: true, underline: false }}
+      md4cFlags={MD4C_FLAGS}
       onLinkPress={handleLinkPress}
       selectable={selectable}
       // iOS derives the translucent highlight and handles from one opaque tint.

@@ -145,20 +145,14 @@ describe('AgentSessionService persistence', () => {
   });
 
   test('paginates root families by their latest activity and loads only direct children', async () => {
-    for (const [id, lastActivityAt] of [
-      ['main', 100],
-      ['other', 200],
-      ['fork', 300],
-      ['nested', 400],
+    for (const [id, lastActivityAt, forkedFromSessionId] of [
+      ['main', 100, null],
+      ['other', 200, null],
+      ['fork', 300, 'main'],
+      ['nested', 400, 'fork'],
     ] as const)
-      insertSession(sqlite, { id, lastActivityAt, agentId: 'agent-1' });
+      insertSession(sqlite, { id, lastActivityAt, agentId: 'agent-1', forkedFromSessionId });
     insertSession(sqlite, { id: 'another-agent', lastActivityAt: 500, agentId: 'agent-2' });
-    sqlite
-      .prepare('UPDATE agent_session SET forked_from_session_id = ? WHERE id = ?')
-      .run('main', 'fork');
-    sqlite
-      .prepare('UPDATE agent_session SET forked_from_session_id = ? WHERE id = ?')
-      .run('fork', 'nested');
 
     const first = await agentSessionService.listByCursor({
       groupBy: 'root',
@@ -193,13 +187,51 @@ describe('AgentSessionService persistence', () => {
     expect((await agentSessionService.listByCursor()).items).toHaveLength(5);
   });
 
+  test('reads indexed root recency after rewinds and after middle and root deletions', async () => {
+    for (const [id, lastActivityAt, forkedFromSessionId] of [
+      ['main', 10, null],
+      ['other', 40, null],
+      ['middle', 15, 'main'],
+      ['leaf', 60, 'middle'],
+      ['sibling', 20, 'main'],
+      ['grandchild', 30, 'sibling'],
+    ] as const)
+      insertSession(sqlite, { id, lastActivityAt, agentId: 'agent-1', forkedFromSessionId });
+    const prepare = jest.spyOn(sqlite, 'prepare');
+    const listRoots = async (agentId?: string) => {
+      const { items } = await agentSessionService.listByCursor({ groupBy: 'root', agentId });
+      return items.map(({ id }) => id);
+    };
+    try {
+      expect(await listRoots()).toEqual(['main', 'other']);
+      sqlite.exec("UPDATE agent_session SET last_activity_at = 35 WHERE id = 'leaf'");
+      expect(await listRoots('agent-1')).toEqual(['other', 'main']);
+      sqlite.exec("DELETE FROM agent_session WHERE id = 'middle'");
+      expect(await listRoots()).toEqual(['other', 'leaf', 'main']);
+      sqlite.exec("DELETE FROM agent_session WHERE id = 'main'");
+      expect(await listRoots()).toEqual(['other', 'leaf', 'sibling']);
+      sqlite.exec("UPDATE agent_session SET last_activity_at = 45 WHERE id = 'grandchild'");
+      expect(await listRoots()).toEqual(['sibling', 'other', 'leaf']);
+      const statements = prepare.mock.calls.map(([statement]) => statement);
+      expect(statements).toHaveLength(5);
+      for (const statement of statements) {
+        expect(statement).toContain('family_last_activity_at');
+        expect(statement).not.toMatch(/session_roots|WITH RECURSIVE/);
+      }
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
   test('keeps sibling pagination stable when replies change activity ordering', async () => {
     insertSession(sqlite, { agentId: 'agent-1', id: 'root', lastActivityAt: 1 });
     for (const id of ['child-a', 'child-b', 'child-c']) {
-      insertSession(sqlite, { agentId: 'agent-1', id, lastActivityAt: 2 });
-      sqlite
-        .prepare('UPDATE agent_session SET forked_from_session_id = ? WHERE id = ?')
-        .run('root', id);
+      insertSession(sqlite, {
+        agentId: 'agent-1',
+        id,
+        lastActivityAt: 2,
+        forkedFromSessionId: 'root',
+      });
     }
     const first = await agentSessionService.listByCursor({ parentSessionId: 'root', limit: 1 });
     expect(first.items.map(({ id }) => id)).toEqual(['child-a']);
@@ -220,17 +252,12 @@ describe('AgentSessionService persistence', () => {
   });
 
   test('reads the complete selected path in root-first order and handles a deleted origin', async () => {
-    for (const [id, parent] of [
+    for (const [id, forkedFromSessionId] of [
       ['root', null],
       ['child', 'root'],
       ['leaf', 'child'],
-    ] as const) {
-      insertSession(sqlite, { agentId: 'agent-1', id, lastActivityAt: 1 });
-      if (parent)
-        sqlite
-          .prepare('UPDATE agent_session SET forked_from_session_id = ? WHERE id = ?')
-          .run(parent, id);
-    }
+    ] as const)
+      insertSession(sqlite, { agentId: 'agent-1', id, lastActivityAt: 1, forkedFromSessionId });
     expect(
       (await agentSessionService.getPath('leaf')).map(
         ({ id, hasChildren, forkedFromSessionId }) => ({ id, hasChildren, forkedFromSessionId }),
@@ -267,6 +294,29 @@ describe('AgentSessionService persistence', () => {
     expect(second.items.map((session) => session.id)).toEqual(['计划 100%_a']);
     expect(second.nextCursor).toBeUndefined();
   });
+
+  test('routes async catalog and path reads through DbService.withRead', async () => {
+    insertSession(sqlite, { agentId: 'agent-1', id: 'root', lastActivityAt: 100 });
+    insertSession(sqlite, {
+      agentId: 'agent-1',
+      id: 'child',
+      lastActivityAt: 200,
+      forkedFromSessionId: 'root',
+    });
+
+    const getSqlite = jest.spyOn(testDb.dbService, 'getSqlite');
+    const withRead = jest.spyOn(testDb.dbService, 'withRead');
+    try {
+      await agentSessionService.listByCursor({ limit: 10 });
+      await agentSessionService.getPath('child');
+
+      expect(withRead).toHaveBeenCalledTimes(2);
+      expect(getSqlite).toHaveBeenCalledTimes(2);
+    } finally {
+      withRead.mockRestore();
+      getSqlite.mockRestore();
+    }
+  });
 });
 
 function insertAgent(database: DatabaseSync, id: string): void {
@@ -280,14 +330,19 @@ function insertAgent(database: DatabaseSync, id: string): void {
 
 function insertSession(
   database: DatabaseSync,
-  values: { agentId: string; id: string; lastActivityAt: number },
+  values: {
+    agentId: string;
+    id: string;
+    lastActivityAt: number;
+    forkedFromSessionId?: string | null;
+  },
 ): void {
   database
     .prepare(
       `INSERT INTO agent_session (
         id, agent_id, name, is_name_manually_edited,
-        last_activity_at, created_at, updated_at
-      ) VALUES (?, ?, ?, 0, ?, ?, ?)`,
+        last_activity_at, created_at, updated_at, forked_from_session_id
+      ) VALUES (?, ?, ?, 0, ?, ?, ?, ?)`,
     )
     .run(
       values.id,
@@ -296,5 +351,6 @@ function insertSession(
       values.lastActivityAt,
       values.lastActivityAt,
       values.lastActivityAt,
+      values.forkedFromSessionId ?? null,
     );
 }

@@ -13,7 +13,7 @@ import { fromByteArray } from 'base64-js';
 import { resolveScheme } from 'expo-linking';
 import { getLocales } from 'expo-localization';
 import { AppState, Platform } from 'react-native';
-import { createMMKV } from 'react-native-mmkv';
+import { deleteMMKV, existsMMKV } from 'react-native-mmkv';
 
 import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
@@ -254,7 +254,9 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
 
   /** Releases before Pi Durable cached per-turn model replay in MMKV; nothing reads it now. */
   protected override onReady() {
-    createMMKV({ id: LEGACY_REPLAY_CACHE_ID }).clearAll();
+    if (existsMMKV(LEGACY_REPLAY_CACHE_ID)) {
+      deleteMMKV(LEGACY_REPLAY_CACHE_ID);
+    }
   }
 
   // Resolved on first use: both sources read the database, which is not a

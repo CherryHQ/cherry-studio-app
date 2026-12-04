@@ -15,6 +15,10 @@ const mockClient = {
 };
 const mockClearBreadcrumbs = jest.fn();
 const mockInit = jest.fn();
+const mockLoadSentry = jest.fn();
+const mockGetClient = jest.fn(() => mockClient);
+const mockGetCurrentScope = jest.fn(() => ({ clearBreadcrumbs: mockClearBreadcrumbs }));
+const mockGetIsolationScope = jest.fn(() => ({ clearBreadcrumbs: mockClearBreadcrumbs }));
 const mockRemoveReporter = jest.fn();
 const mockSetReporter = jest.fn(() => mockRemoveReporter);
 const mockWarn = jest.fn();
@@ -35,27 +39,30 @@ jest.mock('expo-constants', () => ({
     expoConfig: { extra: { reporting: { environment: 'production', services: { sentry: true } } } },
   },
 }));
-jest.mock('@sentry/react-native', () => ({
-  init: (options: { beforeSend: typeof mockBeforeSend; enabled: boolean }) => {
-    mockBeforeSend = options.beforeSend;
-    mockInit(options);
-    mockOptions.enabled = options.enabled;
-  },
-  getClient: () => mockClient,
-  getCurrentScope: () => ({ clearBreadcrumbs: mockClearBreadcrumbs }),
-  getIsolationScope: () => ({ clearBreadcrumbs: mockClearBreadcrumbs }),
-  addBreadcrumb: jest.fn(),
-  captureException: jest.fn(),
-  reactNativeErrorHandlersIntegration: jest.fn(),
-  nativeLinkedErrorsIntegration: jest.fn(),
-  inboundFiltersIntegration: jest.fn(),
-  functionToStringIntegration: jest.fn(),
-  nativeReleaseIntegration: jest.fn(),
-  deviceContextIntegration: jest.fn(),
-  expoContextIntegration: jest.fn(),
-  sdkInfoIntegration: jest.fn(),
-  createReactNativeRewriteFrames: jest.fn(),
-}));
+jest.mock('@sentry/react-native', () => {
+  mockLoadSentry();
+  return {
+    init: (options: { beforeSend: typeof mockBeforeSend; enabled: boolean }) => {
+      mockBeforeSend = options.beforeSend;
+      mockInit(options);
+      mockOptions.enabled = options.enabled;
+    },
+    getClient: mockGetClient,
+    getCurrentScope: mockGetCurrentScope,
+    getIsolationScope: mockGetIsolationScope,
+    addBreadcrumb: jest.fn(),
+    captureException: jest.fn(),
+    reactNativeErrorHandlersIntegration: jest.fn(),
+    nativeLinkedErrorsIntegration: jest.fn(),
+    inboundFiltersIntegration: jest.fn(),
+    functionToStringIntegration: jest.fn(),
+    nativeReleaseIntegration: jest.fn(),
+    deviceContextIntegration: jest.fn(),
+    expoContextIntegration: jest.fn(),
+    sdkInfoIntegration: jest.fn(),
+    createReactNativeRewriteFrames: jest.fn(),
+  };
+});
 
 // Each test needs fresh module state; the repository's Jest runs CommonJS, so reload via require.
 function loadReporting(): Reporting {
@@ -95,6 +102,19 @@ describe('Sentry consent lifecycle', () => {
     if (originalDsn === undefined) delete process.env.EXPO_PUBLIC_SENTRY_DSN;
     else process.env.EXPO_PUBLIC_SENTRY_DSN = originalDsn;
   });
+
+  test.each([false, true])(
+    'does not load the SDK without an active grant (disabled: %s)',
+    async (disabled) => {
+      if (disabled) delete process.env.EXPO_PUBLIC_SENTRY_DSN;
+      await loadReporting().configureSentry();
+
+      expect(mockLoadSentry).not.toHaveBeenCalled();
+      expect(mockGetClient).not.toHaveBeenCalled();
+      expect(mockGetCurrentScope).not.toHaveBeenCalled();
+      expect(mockGetIsolationScope).not.toHaveBeenCalled();
+    },
+  );
 
   test('starts JavaScript reporting as soon as a production grant is active', async () => {
     const reporting = loadReporting();
@@ -252,7 +272,7 @@ describe('Sentry consent lifecycle', () => {
     const reporting = loadReporting();
     await reporting.configureSentry();
     expect(mockInit).not.toHaveBeenCalled();
-    expect(mockOptions.enabled).toBe(false);
+    expect(mockGetClient).not.toHaveBeenCalled();
     expect(reporting.getSentryConsentStatus()).toEqual({
       enabled: true,
       active: false,

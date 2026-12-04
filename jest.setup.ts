@@ -194,7 +194,7 @@ jest.mock('react-native-mmkv', () => {
     };
   };
 
-  return { createMMKV };
+  return { createMMKV, deleteMMKV: () => true, existsMMKV: () => false };
 });
 
 // react-native-nitro-theme-transition is another Nitro HybridObject. The library

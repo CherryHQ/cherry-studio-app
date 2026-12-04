@@ -11,7 +11,8 @@ import SidebarExpandIcon from '@/frontend/appShell/icons/SidebarExpandIcon';
 import { isAcross, PaneChromeProvider, useFoldRegion } from '@/frontend/appShell/layout';
 import {
   FILES_MASTER_WIDTH,
-  useNavigationShell,
+  useNavigationShellActions,
+  useNavigationShellLayout,
   useReportMiddleColumnWidth,
   WIDE_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell/state';
@@ -46,7 +47,8 @@ export function LibraryMasterDetailHost({
     'sidebar',
     'sidebar-border',
   ]);
-  const { isFileListCollapsed, shellMode, toggleFileListCollapsed } = useNavigationShell();
+  const { isFileListCollapsed, shellMode } = useNavigationShellLayout();
+  const { toggleFileListCollapsed } = useNavigationShellActions();
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
 
   const isMasterDetail = shellMode === 'wide-rail';
