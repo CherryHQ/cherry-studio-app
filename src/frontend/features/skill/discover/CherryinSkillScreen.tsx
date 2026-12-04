@@ -29,6 +29,7 @@ import {
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
 import { SkillPage } from '../SkillPage';
+import { planCherryinSkillAction } from './cherryinInstallPlan';
 
 const errorCode = (error: unknown): SkillsErrorCode =>
   isSkillsError(error) ? error.code : 'source-unreachable';
@@ -162,24 +163,29 @@ function CherryinSkill({ id }: { id: string }) {
   async function act() {
     const outcome = await runSkillAction(async ({ signal }) => {
       setOperationError(null);
+      const hadInspections = inspections !== null;
       const checked = inspections ?? (await prepare(signal));
       signal.throwIfAborted();
-      if (checked.length === 1 && !isCollection) {
-        const item = checked[0]!;
-        const installedId = isInstalled(item);
-        if (installedId) {
-          router.push({ pathname: '/skills/[skillId]', params: { skillId: installedId } });
-        } else if (item.package) {
-          await install([item], signal);
-        }
-      } else if (inspections) {
-        await install(
-          checked.filter(
-            (item) =>
-              selected.has(item.candidate.candidateId) && item.package && !isInstalled(item),
-          ),
-          signal,
-        );
+      const plan = planCherryinSkillAction({
+        checked,
+        hadInspections,
+        isCollection: Boolean(isCollection),
+        isInstalled,
+        selected,
+      });
+      switch (plan.kind) {
+        case 'open':
+          router.push({ pathname: '/skills/[skillId]', params: { skillId: plan.skillId } });
+          return;
+        case 'install':
+          await install(plan.items, signal);
+          return;
+        case 'feedback':
+          if (checked.length === 0) setOperationError('package-invalid');
+          toast.show({ label: t(plan.messageKey), variant: plan.variant });
+          return;
+        case 'reveal_collection':
+          return;
       }
     });
     if (outcome.status === 'failed') {

@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 
+import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import {
   type AppBootstrapRuntime,
   createAppBootstrapRuntime,
@@ -39,6 +40,11 @@ type AppBootstrapState =
     }
   | {
       error?: never;
+      migrationProgress: DatabaseMigrationProgress;
+      status: 'migrating';
+    }
+  | {
+      error?: never;
       status: 'ready';
     }
   | {
@@ -51,6 +57,8 @@ type AppBootstrapState =
 const AppBootstrapContext = createContext<AppBootstrapState | null>(null);
 const AppBootstrapPostReadyContext = createContext<(() => void) | null>(null);
 const LAST_CHAT_AGENT_PREFETCH_TIMEOUT_MS = 40;
+const MIGRATION_SCREEN_DELAY_MS = 300;
+const MIGRATION_KEEP_AWAKE_TAG = 'cherry.databaseMigration';
 const logger = loggerService.withContext('AppBootstrap');
 
 function startPostReadyOnce(runtime: AppBootstrapRuntime, started: WeakSet<AppBootstrapRuntime>) {
@@ -130,6 +138,7 @@ export function AppBootstrapProvider({
 
   useEffect(() => {
     let disposed = false;
+    let stopMigrationTracking: (() => void) | undefined;
     activeRuntimeRef.current = runtime;
     readyRuntimeRef.current = null;
 
@@ -142,10 +151,14 @@ export function AppBootstrapProvider({
         }
       },
       queryClient,
+      registerMigrationCleanup: (fn) => {
+        stopMigrationTracking = fn;
+      },
       retry: () => {
         // Ignore repeated taps before the next attempt commits.
         if (disposed) return;
         disposed = true;
+        stopMigrationTracking?.();
         setState({ status: 'loading' });
         setAttempt({ createRuntime, runtime: (createRuntime ?? createAppBootstrapRuntime)() });
       },
@@ -155,6 +168,7 @@ export function AppBootstrapProvider({
 
     return () => {
       disposed = true;
+      stopMigrationTracking?.();
       if (activeRuntimeRef.current === runtime) activeRuntimeRef.current = null;
       if (readyRuntimeRef.current === runtime) readyRuntimeRef.current = null;
       void runtime.dispose();
@@ -204,6 +218,7 @@ async function initializeApp({
   isDisposed,
   onReady,
   queryClient,
+  registerMigrationCleanup,
   retry,
   runtime,
   setState,
@@ -211,19 +226,100 @@ async function initializeApp({
   isDisposed: () => boolean;
   onReady: () => void;
   queryClient: QueryClient;
+  registerMigrationCleanup: (fn: () => void) => void;
   retry: () => void;
   runtime: AppBootstrapRuntime;
   setState: (state: AppBootstrapState) => void;
 }) {
   const finish = startStartupStage('startup.bootstrap');
+  let migrationTimer: ReturnType<typeof setTimeout> | undefined;
+  let migrationVisible = false;
+  let migrationEnded = false;
+  let latestProgress: DatabaseMigrationProgress = { completed: 0, total: 0 };
+  let lastDisplayedKey: string | undefined;
+  let keepAwakeActivated = false;
+
+  const progressKey = (progress: DatabaseMigrationProgress) =>
+    progress.total > 0
+      ? `pct:${Math.min(100, Math.max(0, Math.floor((progress.completed / progress.total) * 100)))}`
+      : 'indeterminate';
+
+  const showMigrationState = (progress: DatabaseMigrationProgress) => {
+    const nextKey = progressKey(progress);
+    if (nextKey === lastDisplayedKey) return;
+    lastDisplayedKey = nextKey;
+    setState({ migrationProgress: progress, status: 'migrating' });
+  };
+
+  const endMigrationTracking = () => {
+    migrationEnded = true;
+    if (migrationTimer !== undefined) {
+      clearTimeout(migrationTimer);
+      migrationTimer = undefined;
+    }
+    if (keepAwakeActivated) {
+      keepAwakeActivated = false;
+      try {
+        const { deactivateKeepAwake } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- deactivate only if migration activated keep-awake
+          require('expo-keep-awake') as typeof import('expo-keep-awake');
+        void deactivateKeepAwake(MIGRATION_KEEP_AWAKE_TAG).catch(() => undefined);
+      } catch {
+        // Ignore teardown failures in non-native environments.
+      }
+    }
+  };
+  registerMigrationCleanup(endMigrationTracking);
+
+  const onMigrationProgress = (progress: DatabaseMigrationProgress) => {
+    if (isDisposed() || migrationEnded) return;
+    if (progress.done) {
+      endMigrationTracking();
+      return;
+    }
+    latestProgress = progress;
+
+    if (!keepAwakeActivated) {
+      keepAwakeActivated = true;
+      try {
+        const { activateKeepAwakeAsync } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep-awake is needed only while a database migration runs
+          require('expo-keep-awake') as typeof import('expo-keep-awake');
+        void activateKeepAwakeAsync(MIGRATION_KEEP_AWAKE_TAG).catch(() => undefined);
+      } catch {
+        // Native module may be unavailable in non-native test environments.
+      }
+    }
+
+    if (migrationVisible) {
+      showMigrationState(progress);
+      return;
+    }
+
+    if (migrationTimer === undefined) {
+      migrationTimer = setTimeout(() => {
+        void (async () => {
+          if (isDisposed() || migrationEnded) return;
+          if (!i18n.isInitialized) await initI18n().catch(() => undefined);
+          if (isDisposed() || migrationEnded) return;
+          migrationVisible = true;
+          showMigrationState(latestProgress);
+        })();
+      }, MIGRATION_SCREEN_DELAY_MS);
+    }
+  };
+
   try {
     recordSentryBreadcrumb('startup.bootstrap');
     let prefetch: Promise<void> | undefined;
     await runtime.initialize({
       onGateReady: () => {
+        endMigrationTracking();
         if (!isDisposed()) prefetch ??= prefetchLastChatAgent(queryClient, runtime.dataApi);
       },
+      onMigrationProgress,
     });
+    endMigrationTracking();
     finish(isDisposed() ? 'cancelled' : 'completed');
 
     if (isDisposed()) return;
@@ -233,6 +329,7 @@ async function initializeApp({
     setState({ status: 'ready' });
     onReady();
   } catch (error) {
+    endMigrationTracking();
     finish('failed');
     if (!isDisposed()) {
       recordSentryBreadcrumb('startup.failed');
@@ -243,6 +340,8 @@ async function initializeApp({
       if (!i18n.isInitialized) await initI18n().catch(() => undefined);
       if (!isDisposed()) setState({ error: toError(error), retry, status: 'error' });
     }
+  } finally {
+    endMigrationTracking();
   }
 }
 

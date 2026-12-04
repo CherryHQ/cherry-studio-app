@@ -108,3 +108,71 @@ test.each(['scan', 'paste'] as const)('accepts a v3 custom endpoint through %s',
   expect(latest.scanInvalid).toBe(false);
   expect(onInvitation).toHaveBeenCalledWith(custom);
 });
+
+test('removes the AppState listener and cancels submission if unmounted while inactive', async () => {
+  mockGetStringAsync.mockImplementation(async () => {
+    setAppState('inactive');
+    return JSON.stringify(invitation);
+  });
+  let pasted: Promise<void> | undefined;
+  await act(async () => {
+    pasted = latest.paste();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(listeners.size).toBe(1);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+  await pasted;
+  expect(listeners.size).toBe(0);
+
+  setAppState('active');
+  expect(onInvitation).not.toHaveBeenCalled();
+});
+
+test('aborts an earlier pending AppState listener when paste is triggered again', async () => {
+  mockGetStringAsync.mockImplementation(async () => {
+    setAppState('inactive');
+    return JSON.stringify(invitation);
+  });
+  let firstPaste: Promise<void> | undefined;
+  await act(async () => {
+    firstPaste = latest.paste();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(listeners.size).toBe(1);
+
+  let secondPaste: Promise<void> | undefined;
+  await act(async () => {
+    secondPaste = latest.paste();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(listeners.size).toBe(1);
+
+  await act(async () => {
+    setAppState('active');
+    await Promise.all([firstPaste, secondPaste]);
+  });
+  expect(onInvitation).toHaveBeenCalledTimes(1);
+  expect(listeners.size).toBe(0);
+});
+
+test('handles an AppState transition to active that occurs synchronously during listener registration', async () => {
+  mockGetStringAsync.mockImplementation(async () => {
+    setAppState('inactive');
+    return JSON.stringify(invitation);
+  });
+  jest.spyOn(AppState, 'addEventListener').mockImplementationOnce((_type, listener) => {
+    listeners.add(listener);
+    Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+    return { remove: () => listeners.delete(listener) };
+  });
+
+  await act(async () => latest.paste());
+  expect(onInvitation).toHaveBeenCalledTimes(1);
+  expect(listeners.size).toBe(0);
+});

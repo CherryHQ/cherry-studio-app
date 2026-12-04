@@ -26,9 +26,28 @@ jest.mock('react-native', () => {
   });
 });
 
-jest.mock('@cherrystudio/ui/components', () => ({
-  ContextMenu: 'ContextMenu',
-}));
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    ContextMenu: 'ContextMenu',
+    ScrollInteractionBoundary: ({
+      children,
+    }: {
+      children: (handlers: Record<string, jest.Mock>) => unknown;
+    }) =>
+      createElement(
+        'ScrollInteractionBoundary',
+        null,
+        children({
+          onMomentumScrollBegin: jest.fn(),
+          onMomentumScrollEnd: jest.fn(),
+          onScrollBeginDrag: jest.fn(),
+          onScrollEndDrag: jest.fn(),
+          onTouchStart: jest.fn(),
+        }),
+      ),
+  };
+});
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -95,9 +114,11 @@ describe('MoreScreen tab customization', () => {
     });
     expect(mockPush).toHaveBeenCalledWith('/plugins');
     expect(mockPinTabToDock).toHaveBeenCalledWith('plugins');
+    expect(screen.findAllByType('ScrollInteractionBoundary' as never)).toHaveLength(1);
     expect(screen.findByType(ScrollView).props).toMatchObject({
       contentInsetAdjustmentBehavior: 'automatic',
       contentContainerStyle: { paddingBottom: 24 },
+      onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
     });
     expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
@@ -105,12 +126,17 @@ describe('MoreScreen tab customization', () => {
     );
   });
 
-  test('uses the standard bottom-icon hint when the iOS bottom bar is full', () => {
+  test('hides the Pin to Dock context menu action and shows the full hint when the iOS bottom bar is full', () => {
     mockPinnedTabs = ['agents', 'plugins', 'files'];
     const screen = render();
     expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
       'navigation.moreHintFull',
     );
+    const menus = screen.findAllByType(ContextMenu);
+    expect(menus.length).toBeGreaterThan(0);
+    for (const menu of menus) {
+      expect(menu.props.items).toEqual([]);
+    }
   });
 
   test.each([

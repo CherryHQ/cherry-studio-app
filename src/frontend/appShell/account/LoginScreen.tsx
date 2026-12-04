@@ -1,3 +1,4 @@
+import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, Image } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/lay
 
 import { AccountSignInFields } from './AccountSignInFields';
 import { organizationLabel } from './organizationLabel';
+import { PasswordSignInDivider, PrivateServerChip, PrivateSsoButton } from './PrivateServerSignIn';
 import { useAccount } from './useAccount';
 import { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -27,7 +29,10 @@ type LoginScreenProps = {
   onSignedIn?: () => void;
 };
 
-/** Cloud sign-in opens Accounts Portal; private deployments use their own password endpoint. */
+/**
+ * Cloud sign-in opens Accounts Portal. A private deployment is reached by its address first, then
+ * offers single sign-on when it has one, and its own username and password.
+ */
 export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScreenProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -37,11 +42,10 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
   const isWide = windowClass === 'wide';
   const { state } = useAccount();
   const isExpired = purpose === 'expired';
-  // An expired private session signs in again to the same server and, when known, the same user.
-  const lockedAddress = isExpired ? state.privateAddress : undefined;
-  const lockedUsername = lockedAddress ? state.privateUsername : undefined;
   const form = useAccountSignInForm({ expired: isExpired, returnTo });
-  const { isPrivate, canSignIn } = form;
+  const { isPrivate, canSignIn, server } = form;
+  const offersSso = Boolean(server?.sso);
+  const canChangeServer = isPrivate && server !== null && !form.isAddressLocked;
   const organization = organizationLabel(state);
   const signIn = () => {
     void form.signIn().then((signedIn) => {
@@ -52,18 +56,22 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
   const title = isExpired
     ? t('account.login.expiredTitle')
     : isPrivate
-      ? t('account.login.private')
+      ? t(server ? 'account.login.serverTitle' : 'account.login.private')
       : purpose === 'switch'
         ? t('account.switch')
         : t('account.login.title');
   const description = isExpired
-    ? lockedUsername
-      ? t('account.login.expiredPrivateDescription')
-      : organization?.kind === 'organization'
-        ? t('account.login.expiredOrganizationDescription', { organization: organization.label })
-        : t('account.login.expiredDescription')
+    ? offersSso
+      ? t('account.login.expiredSsoDescription')
+      : form.isUsernameLocked
+        ? t('account.login.expiredPrivateDescription')
+        : organization?.kind === 'organization'
+          ? t('account.login.expiredOrganizationDescription', { organization: organization.label })
+          : t('account.login.expiredDescription')
     : isPrivate
-      ? t('account.login.privateDescription')
+      ? server
+        ? undefined
+        : t('account.login.privateDescription')
       : purpose === 'switch'
         ? t('account.login.switchDescription')
         : t('account.login.description');
@@ -75,14 +83,25 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
     >
       {purpose === 'sign-in' || purpose === 'switch' ? (
         <View className="flex-row px-4 py-2">
-          <Button
-            accessibilityLabel={t('common.close')}
-            disabled={state.isBusy}
-            icon={<XIcon />}
-            onPress={onLeave}
-            shape="pill"
-            variant="tonal"
-          />
+          {canChangeServer ? (
+            <Button
+              accessibilityLabel={t('common.back')}
+              disabled={form.isBusy}
+              icon={<ChevronLeftIcon />}
+              onPress={form.changeServer}
+              shape="pill"
+              variant="tonal"
+            />
+          ) : (
+            <Button
+              accessibilityLabel={t('common.close')}
+              disabled={state.isBusy}
+              icon={<XIcon />}
+              onPress={onLeave}
+              shape="pill"
+              variant="tonal"
+            />
+          )}
         </View>
       ) : null}
       <ScrollView
@@ -114,7 +133,10 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
             >
               {title}
             </Text>
-            <Text className="text-center text-base text-muted-foreground">{description}</Text>
+            {description ? (
+              <Text className="text-center text-base text-muted-foreground">{description}</Text>
+            ) : null}
+            {isPrivate ? <PrivateServerChip className="self-center" form={form} /> : null}
           </View>
         </View>
         <View
@@ -126,13 +148,37 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
                 : 'gap-4 px-6'
           }
         >
+          {offersSso ? (
+            <>
+              <PrivateSsoButton form={form} onSignedIn={onSignedIn} />
+              <PasswordSignInDivider />
+            </>
+          ) : null}
           {isPrivate ? <AccountSignInFields form={form} onSubmit={signIn} /> : null}
           <View className="gap-2">
-            <Button disabled={!canSignIn} loading={state.isBusy} onPress={signIn} size="lg">
-              {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
-            </Button>
-            {!isExpired ? (
-              <Button disabled={state.isBusy} onPress={form.switchMethod} variant="ghost">
+            {isPrivate && !server ? (
+              <Button
+                disabled={!form.canContinue}
+                loading={form.isInspecting}
+                onPress={() => void form.inspect()}
+                size="lg"
+                testID="account-private-continue"
+              >
+                {t('account.login.continue')}
+              </Button>
+            ) : (
+              <Button
+                disabled={!canSignIn}
+                loading={form.submitting === 'password'}
+                onPress={signIn}
+                size="lg"
+                variant={offersSso ? 'tonal' : 'default'}
+              >
+                {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
+              </Button>
+            )}
+            {!isExpired && !server ? (
+              <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
                 {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
               </Button>
             ) : null}

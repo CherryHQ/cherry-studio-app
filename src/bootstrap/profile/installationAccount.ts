@@ -11,7 +11,7 @@ import { AccountRuntime } from '@/backend/services/enterprise/account/AccountRun
 import { createPrivateAccountApi } from '@/backend/services/enterprise/account/privateAccountApi';
 import { createEnterpriseApi } from '@/backend/services/enterprise/enterpriseApi';
 import { createFetchBridge } from '@/backend/services/http';
-import { nativeCallbackUrl } from '@/backend/utils/oauth';
+import { nativeCallbackUrl, randomOauthValue } from '@/backend/utils/oauth';
 import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
 import { getActiveProfile } from '@/shared/data/activeProfile';
@@ -188,6 +188,8 @@ function createAccount(): AccountRuntime {
       const result = await openAuthBrowserSession(url, callbackUrl);
       return result.type === 'success' ? result.url : null;
     },
+    privateSsoCallback: nativeCallbackUrl('auth/private-callback'),
+    createSsoState: randomOauthValue,
     reload: () => reloadAppAsync('Switch data profile'),
   });
   setDiagnosticAccountReader(() => {

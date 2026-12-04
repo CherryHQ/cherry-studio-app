@@ -1,9 +1,14 @@
 import { readInternalHref } from '@/frontend/utils/internalHref';
 
-const ACCOUNT_ROUTES = new Set(['/login', '/auth/callback']);
+const PRIVATE_SSO_CALLBACK = /^\/auth\/private-callback\/[^/]+$/;
+
+/** Cloud and private single sign-on callbacks; each redeems its credentials once. */
+export function isAccountCallbackRoute(pathname: string): boolean {
+  return pathname === '/auth/callback' || PRIVATE_SSO_CALLBACK.test(pathname);
+}
 
 export function isAccountRoute(pathname: string): boolean {
-  return ACCOUNT_ROUTES.has(pathname);
+  return pathname === '/login' || isAccountCallbackRoute(pathname);
 }
 
 /** Login and one-use callback routes cannot be replayed as completion destinations. */

@@ -1,3 +1,4 @@
+import { isRelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 import type {
   RemoteCommand,
   RemoteMessagePart,
@@ -133,6 +134,7 @@ export function remoteAvailability(source: RemoteSourceState, disposed: boolean)
   if (source.status === 'suspended' && source.reason === 'disconnected')
     return { state: 'disabled', reason: 'disconnected' };
   if (source.status === 'offline' || source.status === 'connecting') {
+    if (isRelayAdmissionReason(source.reason)) return { state: 'disabled', reason: source.reason };
     switch (source.reason) {
       case 'no-location':
       case 'discovery-unavailable':

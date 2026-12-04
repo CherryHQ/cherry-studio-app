@@ -1,0 +1,130 @@
+import type { ReactNode } from 'react';
+import { act, create } from 'react-test-renderer';
+
+import ProviderDetailSettingsScreen from '../ProviderDetailScreen';
+
+const mockRefetch = jest.fn();
+const mockRequestClose = jest.fn();
+
+jest.mock('expo-router', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    Redirect: (props: object) => createElement('Redirect', props),
+    useLocalSearchParams: () => ({ providerId: 'openai', providerName: 'OpenAI' }),
+    useNavigation: () => ({ isFocused: () => true }),
+    useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }),
+  };
+});
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('@cherrystudio/app-icons/icons/plus', () => jest.requireActual('react-native').View);
+jest.mock(
+  '@cherrystudio/app-icons/icons/refresh-cw',
+  () => jest.requireActual('react-native').View,
+);
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    ContentState: {
+      Error: (props: object) => createElement('ContentStateError', props),
+    },
+    Section: Object.assign((props: object) => createElement('Section', props), {
+      Item: (props: object) => createElement('SectionItem', props),
+    }),
+    useToast: () => ({ toast: { show: jest.fn() } }),
+  };
+});
+jest.mock('@/frontend/appShell/header', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    RouteHeader: (props: object) => createElement('RouteHeader', props),
+  };
+});
+jest.mock('@/frontend/components/InlineSearch', () => ({
+  InlineSearch: () => null,
+  useInlineSearch: () => ({ isFiltering: false, query: '', results: [], setQuery: jest.fn() }),
+}));
+jest.mock('@/frontend/components/ModelRegistry', () => ({
+  ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('@/frontend/components/Policy', () => ({
+  withCapability: (_cap: string, Component: React.ComponentType<object>) => Component,
+}));
+jest.mock('@/frontend/components/Selection', () => ({
+  SelectionToolbar: () => null,
+}));
+jest.mock('@/frontend/data', () => ({
+  useQuery: () => ({ data: [], isError: false, isPending: false, refetch: jest.fn() }),
+}));
+jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
+  useProviderRegistryRefresh: jest.fn(),
+}));
+jest.mock('../../apiService', () => ({
+  useProviderApiServiceSheetClose: () => ({
+    allowNavigation: jest.fn(),
+    requestClose: mockRequestClose,
+  }),
+}));
+jest.mock('../../components/ProviderConfiguration', () => ({
+  ProviderConfiguration: () => null,
+  useSavedProviderConfiguration: () => ({
+    isSaving: false,
+    provider: undefined,
+    providerQuery: { isError: true, refetch: mockRefetch },
+    value: undefined,
+  }),
+}));
+jest.mock('../../hooks/useProviderDeletion', () => ({
+  useProviderDeletion: () => ({ isDeleting: false, requestDelete: jest.fn() }),
+}));
+jest.mock('../../hooks/useProviderSetup', () => ({
+  useProviderSetup: () => ({ isPreparing: false, openSetup: jest.fn() }),
+}));
+jest.mock('../../models/hooks/useProviderModelManagement', () => ({
+  useProviderModelManagement: () => ({
+    allSelected: false,
+    finishSelection: jest.fn(),
+    isDeleting: false,
+    isSelecting: false,
+    requestDelete: jest.fn(),
+    selectableCount: 0,
+    selectedIds: new Set(),
+    toggleAll: jest.fn(),
+  }),
+}));
+jest.mock('../hooks/useProviderDetailSettings', () => ({
+  useProviderDetailSettings: () => ({ models: [], modelsQuery: { data: [] } }),
+}));
+jest.mock('../components/CloudProviderDetail', () => ({ CloudProviderDetail: () => null }));
+jest.mock('../components/DeepseekSafetySetting', () => ({ DeepseekSafetySetting: () => null }));
+jest.mock('../components/ManagedProviderDetail', () => ({ ManagedProviderDetail: () => null }));
+jest.mock('../components/ProviderDetailTabs/ProviderDetailTabs', () => ({
+  ProviderDetailTabs: () => null,
+}));
+jest.mock('../components/ProviderModelList', () => ({ ProviderModelList: () => null }));
+
+describe('ProviderDetailScreen error recovery', () => {
+  test('renders a recoverable ContentState.Error with Retry instead of redirecting when loading fails', () => {
+    mockRefetch.mockClear();
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(<ProviderDetailSettingsScreen />);
+    });
+
+    expect(renderer.root.findAllByType('Redirect')).toHaveLength(0);
+    const errorState = renderer.root.findByType('ContentStateError');
+    expect(errorState.props.title).toBe('settings.provider.detail.loadFailed');
+    expect(errorState.props.description).toBe('settings.provider.detail.loadFailedDescription');
+    expect(errorState.props.primaryAction.children).toBe('common.retry');
+
+    act(() => errorState.props.primaryAction.onPress());
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+    const header = renderer.root.findByType('RouteHeader');
+    expect(header.props.title).toBe('OpenAI');
+    expect(header.props.onBack).toBe(mockRequestClose);
+
+    act(() => renderer.unmount());
+  });
+});

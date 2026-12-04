@@ -1,5 +1,5 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index e54a4db..bf3a1b3 100644
+index e54a4db070..bf3a1b3578 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
 @@ -2,8 +2,8 @@ import Anthropic, {} from "@anthropic-ai/sdk";
@@ -44,7 +44,7 @@ index e54a4db..bf3a1b3 100644
              stream.end();
          }
 diff --git a/dist/api/azure-openai-responses.js b/dist/api/azure-openai-responses.js
-index 295c45f..fdc29a7 100644
+index 295c45fd08..fdc29a7712 100644
 --- a/dist/api/azure-openai-responses.js
 +++ b/dist/api/azure-openai-responses.js
 @@ -1,5 +1,6 @@
@@ -69,7 +69,7 @@ index 295c45f..fdc29a7 100644
              stream.end();
          }
 diff --git a/dist/api/google-generative-ai.js b/dist/api/google-generative-ai.js
-index 47af0d3..4f67a31 100644
+index 47af0d3639..4f67a31aae 100644
 --- a/dist/api/google-generative-ai.js
 +++ b/dist/api/google-generative-ai.js
 @@ -1,5 +1,6 @@
@@ -94,8 +94,21 @@ index 47af0d3..4f67a31 100644
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
+diff --git a/dist/api/google-shared.d.ts b/dist/api/google-shared.d.ts
+index 58d29c4bcf..c6a400a251 100644
+--- a/dist/api/google-shared.d.ts
++++ b/dist/api/google-shared.d.ts
+@@ -9,7 +9,7 @@ type GoogleApiType = "google-generative-ai" | "google-vertex";
+  * Mirrors Google's ThinkingLevel enum values.
+  */
+ export type GoogleApiThinkingLevel = "THINKING_LEVEL_UNSPECIFIED" | "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | "XHIGH";
+-export type ResolvedGoogleThinkingLevel = Exclude<ThinkingLevel, "max">;
++export type ResolvedGoogleThinkingLevel = Exclude<ThinkingLevel, "max" | "ultra">;
+ /** Resolve a supported pi level or model-specific Google mapping to a standard Google level. */
+ export declare function resolveGoogleThinkingLevel<T extends GoogleApiType>(model: Model<T>, level: ThinkingLevel): ResolvedGoogleThinkingLevel;
+ /**
 diff --git a/dist/api/google-vertex.d.ts b/dist/api/google-vertex.d.ts
-index 9ef58ca..abb5434 100644
+index 9ef58caf6a..abb5434896 100644
 --- a/dist/api/google-vertex.d.ts
 +++ b/dist/api/google-vertex.d.ts
 @@ -1,6 +1,8 @@
@@ -116,7 +129,7 @@ index 9ef58ca..abb5434 100644
  //# sourceMappingURL=google-vertex.d.ts.map
 \ No newline at end of file
 diff --git a/dist/api/google-vertex.js b/dist/api/google-vertex.js
-index 2247e82..c5e03b8 100644
+index 2247e82b89..c5e03b8d40 100644
 --- a/dist/api/google-vertex.js
 +++ b/dist/api/google-vertex.js
 @@ -1,5 +1,6 @@
@@ -186,8 +199,21 @@ index 2247e82..c5e03b8 100644
  function createClient(model, project, location, optionsHeaders, env, identity, fetch) {
      const googleAuthOptions = buildGoogleAuthOptions(env);
      return new GoogleGenAI({
+diff --git a/dist/api/openai-codex-responses.d.ts b/dist/api/openai-codex-responses.d.ts
+index 704476da08..3f755ff886 100644
+--- a/dist/api/openai-codex-responses.d.ts
++++ b/dist/api/openai-codex-responses.d.ts
+@@ -1,7 +1,7 @@
+ import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
+ import type { SimpleStreamOptions, StreamFunction, StreamOptions } from "../types.ts";
+ export interface OpenAICodexResponsesOptions extends StreamOptions {
+-    reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
++    reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
+     reasoningSummary?: "auto" | "concise" | "detailed" | "off" | "on" | null;
+     serviceTier?: ResponseCreateParamsStreaming["service_tier"];
+     textVerbosity?: "low" | "medium" | "high";
 diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
-index 255f14d..625d500 100644
+index 0f4e1a03ac..3e82e9e78b 100644
 --- a/dist/api/openai-codex-responses.js
 +++ b/dist/api/openai-codex-responses.js
 @@ -310,7 +310,12 @@ export const stream = (model, context, options) => {
@@ -219,7 +245,7 @@ index 255f14d..625d500 100644
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
-@@ -1241,12 +1252,13 @@ async function parseErrorResponse(response) {
+@@ -1243,12 +1254,13 @@ async function parseErrorResponse(response) {
      const raw = await response.text();
      let message = raw || response.statusText || "Request failed";
      let friendlyMessage;
@@ -235,7 +261,7 @@ index 255f14d..625d500 100644
                  const plan = err.plan_type ? ` (${err.plan_type.toLowerCase()} plan)` : "";
                  const mins = err.resets_at
                      ? Math.max(0, Math.round((err.resets_at * 1000 - Date.now()) / 60000))
-@@ -1258,7 +1270,7 @@ async function parseErrorResponse(response) {
+@@ -1260,7 +1272,7 @@ async function parseErrorResponse(response) {
          }
      }
      catch { }
@@ -244,8 +270,62 @@ index 255f14d..625d500 100644
  }
  // ============================================================================
  // Auth & Headers
+diff --git a/dist/api/openai-completions-reasoning.d.ts b/dist/api/openai-completions-reasoning.d.ts
+index f3a8b0a33c..e49c5638ae 100644
+--- a/dist/api/openai-completions-reasoning.d.ts
++++ b/dist/api/openai-completions-reasoning.d.ts
+@@ -36,6 +36,10 @@ export type CompletionsThinkingSignature = {
+ } | {
+     kind: "details";
+     details: OpenAIReasoningDetail[];
++} | {
++    kind: "encrypted";
++    encryptedContent: string;
++    details?: OpenAIReasoningDetail[];
+ } | {
+     kind: "opaque";
+     field?: OpenAICompletionsReasoningField;
+diff --git a/dist/api/openai-completions-reasoning.js b/dist/api/openai-completions-reasoning.js
+index 9892987cfb..c747359e33 100644
+--- a/dist/api/openai-completions-reasoning.js
++++ b/dist/api/openai-completions-reasoning.js
+@@ -12,7 +12,7 @@ export function decodeThinkingSignature(signature) {
+         case "[":
+             return decodeDetailsSignature(signature);
+         case "{":
+-            return decodeOpaqueSignature(signature);
++            return decodeObjectSignature(signature);
+         default:
+             return undefined;
+     }
+@@ -24,6 +24,8 @@ export function encodeThinkingSignature(signature) {
+             return signature.field;
+         case "details":
+             return JSON.stringify(signature.details);
++        case "encrypted":
++            return JSON.stringify({ encrypted_content: signature.encryptedContent, reasoning_details: signature.details });
+         case "opaque":
+             return JSON.stringify({ field: signature.field, reasoning_opaque: signature.opaque });
+     }
+@@ -37,11 +39,14 @@ function decodeDetailsSignature(signature) {
+         ? { kind: "details", details: parsed }
+         : undefined;
+ }
+-function decodeOpaqueSignature(signature) {
++function decodeObjectSignature(signature) {
+     const parsed = parseJson(signature);
+     if (!isJsonObject(parsed))
+         return undefined;
+-    const { field, reasoning_opaque: opaque } = parsed;
++    const { encrypted_content: encryptedContent, reasoning_details: details, field, reasoning_opaque: opaque } = parsed;
++    if (typeof encryptedContent === "string" && encryptedContent.length > 0) {
++        return { kind: "encrypted", encryptedContent, details: Array.isArray(details) && details.length > 0 && details.every(isOpenAIReasoningDetail) ? details : undefined };
++    }
+     if (typeof opaque !== "string" || opaque.length === 0)
+         return undefined;
+     if (field === undefined)
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index 433aa30..fb710fb 100644
+index add29251fd..686d9ca171 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
 @@ -1,5 +1,6 @@
@@ -278,7 +358,79 @@ index 433aa30..fb710fb 100644
  function resolveCacheRetention(cacheRetention, env) {
      if (cacheRetention) {
          return cacheRetention;
-@@ -364,8 +381,7 @@ export const stream = (model, context, options) => {
+@@ -96,16 +113,22 @@ export const stream = (model, context, options) => {
+             stopReason: "pending",
+             timestamp: Date.now(),
+         };
+-        // `reasoning_details` and `reasoning_opaque` are replay metadata, not user-visible stream deltas.
+-        // Keep them in memory during streaming and serialize once when the block is finalized.
++        // Keep replay metadata in memory during streaming. It may arrive after the thinking block ends.
+         let streamedReasoningDetails;
+         let streamedReasoningField;
+         // Copilot sends one opaque value per reasoning segment; like its VS Code client, the latest one is
+         // replayed with the concatenated reasoning text.
+         let streamedReasoningOpaque;
+-        // Without either, the block keeps the reasoning field name it was created with.
++        let encryptedContent;
++        let reasoningReplayBlock;
++        // Without replay metadata, each block keeps the format it was created with.
+         const applyStreamedReplayData = (block) => {
+-            if (streamedReasoningDetails !== undefined) {
++            if (!block || block !== reasoningReplayBlock)
++                return;
++            if (encryptedContent) {
++                block.thinkingSignature = encodeThinkingSignature({ kind: "encrypted", encryptedContent, details: streamedReasoningDetails });
++            }
++            else if (streamedReasoningDetails !== undefined) {
+                 block.thinkingSignature = encodeThinkingSignature({ kind: "details", details: streamedReasoningDetails });
+             }
+             else if (streamedReasoningOpaque !== undefined) {
+@@ -206,6 +229,12 @@ export const stream = (model, context, options) => {
+                     });
+                 }
+             };
++            const endThinkingBlock = () => {
++                if (thinkingBlock) {
++                    finishBlock(thinkingBlock);
++                    thinkingBlock = null;
++                }
++            };
+             const ensureTextBlock = () => {
+                 if (!textBlock) {
+                     textBlock = { type: "text", text: "" };
+@@ -226,6 +255,11 @@ export const stream = (model, context, options) => {
+                 }
+                 return thinkingBlock;
+             };
++            const retainReasoningReplayBlock = () => {
++                reasoningReplayBlock ??= thinkingBlock ??
++                    blocks.find((block) => block.type === "thinking" && !parseMistralThinkingSignature(block.thinkingSignature)) ??
++                    ensureThinkingBlock("");
++            };
+             const ensureToolCallBlock = (toolCall) => {
+                 const streamIndex = typeof toolCall.index === "number" ? toolCall.index : undefined;
+                 const name = toolCall.function?.name ?? toolCall.custom?.name ?? "";
+@@ -351,23 +385,27 @@ export const stream = (model, context, options) => {
+                     }
+                     const reasoningOpaque = deltaFields.reasoning_opaque;
+                     if (typeof reasoningOpaque === "string" && reasoningOpaque.length > 0) {
+-                        ensureThinkingBlock("");
++                        retainReasoningReplayBlock();
+                         streamedReasoningOpaque = reasoningOpaque;
+                     }
++                    if (typeof deltaFields.encrypted_content === "string" && deltaFields.encrypted_content.length > 0) {
++                        retainReasoningReplayBlock();
++                        encryptedContent = deltaFields.encrypted_content;
++                    }
+                     const reasoningDetails = choice.delta.reasoning_details;
+                     if (Array.isArray(reasoningDetails)) {
+                         for (const rawDetail of reasoningDetails) {
+                             const detail = parseOpenAIReasoningDetail(rawDetail);
+                             if (!detail)
+                                 continue;
+-                            ensureThinkingBlock("");
++                            retainReasoningReplayBlock();
+                             streamedReasoningDetails ??= [];
                              appendOpenAIReasoningDetail(streamedReasoningDetails, detail);
                          }
                      }
@@ -286,9 +438,11 @@ index 433aa30..fb710fb 100644
 -                        choice.delta.content !== undefined &&
 +                    if (typeof choice.delta.content === "string" &&
                          choice.delta.content.length > 0) {
++                        endThinkingBlock();
                          const block = ensureTextBlock();
                          block.text += choice.delta.content;
-@@ -376,9 +392,60 @@ export const stream = (model, context, options) => {
+                         stream.push({
+@@ -377,9 +415,62 @@ export const stream = (model, context, options) => {
                              partial: output,
                          });
                      }
@@ -297,6 +451,7 @@ index 433aa30..fb710fb 100644
 +                            if (!chunk || typeof chunk !== "object" || Array.isArray(chunk))
 +                                continue;
 +                            if (chunk.type === "text" && typeof chunk.text === "string" && chunk.text.length > 0) {
++                                endThinkingBlock();
 +                                const block = ensureTextBlock();
 +                                block.text += chunk.text;
 +                                stream.push({
@@ -317,7 +472,7 @@ index 433aa30..fb710fb 100644
 +                                const hasSignature = typeof chunk.signature === "string" && chunk.signature.length > 0;
 +                                if (delta.length > 0 || hasSignature || thinkingBlock) {
 +                                    // Reuse Pi's persisted signature slot for the source format and replay metadata.
-+                                    const block = ensureThinkingBlock(JSON.stringify({ type: "mistral-thinking" }));
++                                    const block = ensureThinkingBlock(streamedReasoningField ?? JSON.stringify({ type: "mistral-thinking" }));
 +                                    const replay = parseMistralThinkingSignature(block.thinkingSignature);
 +                                    if (replay) {
 +                                        if (hasSignature)
@@ -341,6 +496,7 @@ index 433aa30..fb710fb 100644
 +                    }
                      if (choice?.delta?.tool_calls) {
                          for (const toolCall of choice.delta.tool_calls) {
++                            endThinkingBlock();
                              const { block, state } = ensureToolCallBlock(toolCall);
 +                            const thoughtSignature = toolCall.extra_content?.google?.thought_signature;
 +                            if (typeof thoughtSignature === "string" && thoughtSignature.length > 0) {
@@ -349,9 +505,29 @@ index 433aa30..fb710fb 100644
                              if (!block.id && toolCall.id) {
                                  block.id = toolCall.id;
                                  toolCallBlocksById.set(toolCall.id, block);
-@@ -439,7 +506,13 @@ export const stream = (model, context, options) => {
+@@ -409,8 +500,11 @@ export const stream = (model, context, options) => {
+                     }
                  }
              }
++            applyStreamedReplayData(reasoningReplayBlock);
+             for (const block of blocks) {
+-                finishBlock(block);
++                if (block.type !== "thinking" || block === thinkingBlock) {
++                    finishBlock(block);
++                }
+             }
+             if (options?.signal?.aborted) {
+                 throw new Error("Request was aborted");
+@@ -434,13 +528,15 @@ export const stream = (model, context, options) => {
+             stream.end();
+         }
+         catch (error) {
+-            for (const block of output.content) {
+-                if (block.type === "thinking") {
+-                    applyStreamedReplayData(block);
+-                }
+-            }
++            applyStreamedReplayData(reasoningReplayBlock);
              output.stopReason = options?.signal?.aborted ? "aborted" : "error";
 -            output.errorMessage = formatProviderError(normalizeProviderError(error));
 +            const normalizedError = normalizeProviderError(error);
@@ -364,11 +540,16 @@ index 433aa30..fb710fb 100644
              // Some providers via OpenRouter give additional information in this field.
              // normalizeProviderError already stringifies the parsed body (error.error)
              // into errorMessage, so only append the raw metadata when it is not already
-@@ -916,7 +989,19 @@ export function convertMessages(model, context, compat, options) {
+@@ -916,9 +1012,24 @@ export function convertMessages(model, context, compat, options) {
+             const thinkingBlocks = msg.content.filter(isThinkingContentBlock);
              const toolCalls = msg.content.filter(isToolCallBlock);
              const reasoningReplay = resolveReasoningReplay(thinkingBlocks, toolCalls);
++            const encryptedContent = reasoningReplay?.kind === "encrypted" ? reasoningReplay.encryptedContent : undefined;
++            if (encryptedContent)
++                assistantMsg.encrypted_content = encryptedContent;
              const nonEmptyThinkingBlocks = thinkingBlocks.filter((block) => block.thinking.trim().length > 0);
 -            if (nonEmptyThinkingBlocks.length > 0) {
+-                if (compat.requiresThinkingAsText) {
 +            const mistralThinkingChunks = thinkingBlocks.flatMap((block) => {
 +                const replay = parseMistralThinkingSignature(block.thinkingSignature);
 +                return replay ? [{
@@ -382,10 +563,23 @@ index 433aa30..fb710fb 100644
 +                assistantMsg.content = [...mistralThinkingChunks, ...assistantTextParts];
 +            }
 +            else if (nonEmptyThinkingBlocks.length > 0) {
-                 if (compat.requiresThinkingAsText) {
++                if (compat.requiresThinkingAsText && !encryptedContent) {
                      // Convert thinking blocks to plain text (no tags to avoid model mimicking them)
                      const thinkingText = nonEmptyThinkingBlocks
-@@ -966,6 +1051,9 @@ export function convertMessages(model, context, compat, options) {
+                         .map((block) => sanitizeSurrogates(block.thinking))
+@@ -934,9 +1045,9 @@ export function convertMessages(model, context, compat, options) {
+                     if (assistantText.length > 0) {
+                         assistantMsg.content = assistantText;
+                     }
+-                    // reasoning_details is the structured alternative to a raw reasoning field.
++                    // Encrypted replay can carry both reasoning_details and a raw reasoning field.
+                     if (reasoningReplay?.kind !== "details") {
+-                        let field = reasoningReplay?.field;
++                        let field = reasoningReplay?.kind === "encrypted" ? "reasoning_content" : reasoningReplay?.field;
+                         if (model.provider === "opencode-go" && field === "reasoning") {
+                             field = "reasoning_content";
+                         }
+@@ -967,6 +1078,9 @@ export function convertMessages(model, context, compat, options) {
                              },
                          };
                      }
@@ -395,7 +589,7 @@ index 433aa30..fb710fb 100644
                      return {
                          id: tc.id,
                          type: "function",
-@@ -973,6 +1061,9 @@ export function convertMessages(model, context, compat, options) {
+@@ -974,10 +1088,13 @@ export function convertMessages(model, context, compat, options) {
                              name: tc.name,
                              arguments: JSON.stringify(tc.arguments),
                          },
@@ -405,8 +599,38 @@ index 433aa30..fb710fb 100644
                      };
                  });
              }
+-            if (reasoningReplay?.kind === "details") {
++            if (reasoningReplay?.kind === "details" || (reasoningReplay?.kind === "encrypted" && reasoningReplay.details !== undefined)) {
+                 assistantMsg.reasoning_details = reasoningReplay.details;
+             }
+             else if (reasoningReplay?.kind === "opaque") {
+@@ -1068,12 +1185,14 @@ export function convertMessages(model, context, compat, options) {
+     return params;
+ }
+ /**
+- * The reasoning replay data of one assistant message: the first `reasoning_details` (or, for older sessions, the
+- * encrypted details on its tool calls), else the latest Copilot `reasoning_opaque`, else the reasoning field of
+- * the first thinking block with text.
++ * Prefer `encrypted_content` with optional details, then `reasoning_details` (including legacy tool-call
++ * details), then the latest Copilot `reasoning_opaque`, then the field of the first thinking block with text.
+  */
+ function resolveReasoningReplay(thinkingBlocks, toolCalls) {
+     const signatures = thinkingBlocks.map((block) => decodeThinkingSignature(block.thinkingSignature));
++    const encrypted = signatures.find((signature) => signature?.kind === "encrypted");
++    if (encrypted)
++        return encrypted;
+     const details = signatures.find((signature) => signature?.kind === "details");
+     if (details)
+         return details;
+@@ -1315,4 +1434,4 @@ function getCompat(model) {
+         vllmPriority: model.compat.vllmPriority,
+     };
+ }
+-//# sourceMappingURL=openai-completions.js.map
+\ No newline at end of file
++//# sourceMappingURL=openai-completions.js.map
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
-index 7b58756..b46a7e8 100644
+index 7b58756cfe..b46a7e89b3 100644
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
 @@ -712,7 +712,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
@@ -430,8 +654,21 @@ index 7b58756..b46a7e8 100644
          }
      }
      if (!sawTerminalResponseEvent) {
+diff --git a/dist/api/openai-responses.d.ts b/dist/api/openai-responses.d.ts
+index 41267bd509..f29497be20 100644
+--- a/dist/api/openai-responses.d.ts
++++ b/dist/api/openai-responses.d.ts
+@@ -1,7 +1,7 @@
+ import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
+ import type { SimpleStreamOptions, StreamFunction, StreamOptions } from "../types.ts";
+ export interface OpenAIResponsesOptions extends StreamOptions {
+-    reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
++    reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
+     reasoningSummary?: "auto" | "detailed" | "concise" | null;
+     serviceTier?: ResponseCreateParamsStreaming["service_tier"];
+     toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 diff --git a/dist/api/openai-responses.js b/dist/api/openai-responses.js
-index 78abc6e..83248df 100644
+index 78abc6efa0..83248df1db 100644
 --- a/dist/api/openai-responses.js
 +++ b/dist/api/openai-responses.js
 @@ -1,6 +1,7 @@
@@ -464,9 +701,35 @@ index 78abc6e..83248df 100644
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
+diff --git a/dist/api/simple-options.d.ts b/dist/api/simple-options.d.ts
+index 0000000000..0000000000 100644
+--- a/dist/api/simple-options.d.ts
++++ b/dist/api/simple-options.d.ts
+@@ -6,7 +6,7 @@ export declare function buildBaseOptions(model: Model<Api>, context: TranscriptC
+ /** Tokens always left for the answer when a thinking budget shares the response ceiling. */
+ export declare const MIN_ANSWER_TOKENS = 1024;
+ export declare const DEFAULT_THINKING_BUDGETS: ThinkingBudgets;
+-export declare function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max"> | undefined;
++export declare function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max" | "ultra"> | undefined;
+ export declare function thinkingBudgetForLevel(reasoningLevel: ThinkingLevel, customBudgets?: ThinkingBudgets): number;
+ /** Cap a thinking budget so at least MIN_ANSWER_TOKENS remain under a shared response ceiling. */
+ export declare function clampThinkingBudgetToAnswerRoom(thinkingBudget: number, ceiling: number): number;
+diff --git a/dist/api/simple-options.js b/dist/api/simple-options.js
+index 0000000000..0000000000 100644
+--- a/dist/api/simple-options.js
++++ b/dist/api/simple-options.js
+@@ -64,7 +64,7 @@ export const DEFAULT_THINKING_BUDGETS = {
+     high: 16384,
+ };
+ export function clampReasoning(effort) {
+-    return effort === "xhigh" || effort === "max" ? "high" : effort;
++    return effort === "xhigh" || effort === "max" || effort === "ultra" ? "high" : effort;
+ }
+ export function thinkingBudgetForLevel(reasoningLevel, customBudgets) {
+     const budgets = { ...DEFAULT_THINKING_BUDGETS, ...customBudgets };
 diff --git a/dist/auth/context.native.js b/dist/auth/context.native.js
 new file mode 100644
-index 0000000..d6566eb
+index 0000000000..d6566ebc67
 --- /dev/null
 +++ b/dist/auth/context.native.js
 @@ -0,0 +1,7 @@
@@ -479,7 +742,7 @@ index 0000000..d6566eb
 +}
 diff --git a/dist/auth/oauth/callback-server.native.js b/dist/auth/oauth/callback-server.native.js
 new file mode 100644
-index 0000000..c19117c
+index 0000000000..c19117c951
 --- /dev/null
 +++ b/dist/auth/oauth/callback-server.native.js
 @@ -0,0 +1,50 @@
@@ -534,7 +797,7 @@ index 0000000..c19117c
 +    }
 +}
 diff --git a/dist/auth/oauth/github-copilot.js b/dist/auth/oauth/github-copilot.js
-index d1880cf..6582943 100644
+index d1880cfec9..6582943255 100644
 --- a/dist/auth/oauth/github-copilot.js
 +++ b/dist/auth/oauth/github-copilot.js
 @@ -1,6 +1,7 @@
@@ -546,7 +809,7 @@ index d1880cf..6582943 100644
  import { sleep } from "../../utils/sleep.js";
  import { pollOAuthDeviceCodeFlow } from "./device-code.js";
 diff --git a/dist/auth/oauth/kimi-coding.js b/dist/auth/oauth/kimi-coding.js
-index 6e99a8c..f9b5c23 100644
+index 6e99a8c61f..f9b5c23c16 100644
 --- a/dist/auth/oauth/kimi-coding.js
 +++ b/dist/auth/oauth/kimi-coding.js
 @@ -5,6 +5,7 @@
@@ -568,7 +831,7 @@ index 6e99a8c..f9b5c23 100644
              continue;
          }
 diff --git a/dist/auth/oauth/openai-codex.js b/dist/auth/oauth/openai-codex.js
-index b543b93..b87d3f5 100644
+index b543b93813..b87d3f5724 100644
 --- a/dist/auth/oauth/openai-codex.js
 +++ b/dist/auth/oauth/openai-codex.js
 @@ -1,16 +1,10 @@
@@ -611,7 +874,7 @@ index b543b93..b87d3f5 100644
      return readTokenResponse(response, "refresh");
  }
 diff --git a/dist/auth/oauth/openrouter.js b/dist/auth/oauth/openrouter.js
-index b9587c2..e18bba5 100644
+index b9587c2464..e18bba567d 100644
 --- a/dist/auth/oauth/openrouter.js
 +++ b/dist/auth/oauth/openrouter.js
 @@ -10,6 +10,7 @@
@@ -623,7 +886,7 @@ index b9587c2..e18bba5 100644
  import { startOAuthCallbackServer, waitForCallbackOrManualInput } from "./callback-server.js";
  import { generatePKCE } from "./pkce.js";
 diff --git a/dist/auth/oauth/pkce.js b/dist/auth/oauth/pkce.js
-index d69bf46..bf24d3e 100644
+index d69bf462df..bf24d3e5bc 100644
 --- a/dist/auth/oauth/pkce.js
 +++ b/dist/auth/oauth/pkce.js
 @@ -1,3 +1,4 @@
@@ -642,7 +905,7 @@ index d69bf46..bf24d3e 100644
      crypto.getRandomValues(verifierBytes);
 diff --git a/dist/auth/oauth/platform.d.ts b/dist/auth/oauth/platform.d.ts
 new file mode 100644
-index 0000000..5693ef4
+index 0000000000..5693ef4231
 --- /dev/null
 +++ b/dist/auth/oauth/platform.d.ts
 @@ -0,0 +1,6 @@
@@ -654,7 +917,7 @@ index 0000000..5693ef4
 +export declare function platformPKCE(): Promise<{ verifier: string; challenge: string }> | undefined;
 diff --git a/dist/auth/oauth/platform.js b/dist/auth/oauth/platform.js
 new file mode 100644
-index 0000000..01e9e24
+index 0000000000..01e9e24a04
 --- /dev/null
 +++ b/dist/auth/oauth/platform.js
 @@ -0,0 +1,4 @@
@@ -663,7 +926,7 @@ index 0000000..01e9e24
 +export function oauthFetch(input, init) { return (platform?.fetch ?? globalThis.fetch)(input, init); }
 +export function platformPKCE() { return platform?.generatePKCE?.(); }
 diff --git a/dist/auth/oauth/xai.js b/dist/auth/oauth/xai.js
-index f70a3be..29bab79 100644
+index f70a3beaf5..29bab79ba6 100644
 --- a/dist/auth/oauth/xai.js
 +++ b/dist/auth/oauth/xai.js
 @@ -1,6 +1,7 @@
@@ -675,7 +938,7 @@ index f70a3be..29bab79 100644
  const XAI_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
  const XAI_SCOPE = "openid profile email offline_access grok-cli:access api:access";
 diff --git a/dist/env-api-keys.js b/dist/env-api-keys.js
-index cf5c45f..54eb9a0 100644
+index cf5c45f435..54eb9a0eab 100644
 --- a/dist/env-api-keys.js
 +++ b/dist/env-api-keys.js
 @@ -10,7 +10,8 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
@@ -688,9 +951,31 @@ index cf5c45f..54eb9a0 100644
  const NODE_FS_SPECIFIER = "node:" + "fs";
  const NODE_OS_SPECIFIER = "node:" + "os";
  const NODE_PATH_SPECIFIER = "node:" + "path";
+diff --git a/dist/models.js b/dist/models.js
+index 47387260b0..7406e06e1b 100644
+--- a/dist/models.js
++++ b/dist/models.js
+@@ -713,7 +713,7 @@ export function calculateCost(model, usage) {
+     usage.cost.totalFromProvider = false;
+     return usage.cost;
+ }
+-const EXTENDED_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
++const EXTENDED_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+ export function getSupportedThinkingLevels(model) {
+     if (!model.reasoning)
+         return ["off"];
+@@ -721,7 +721,7 @@ export function getSupportedThinkingLevels(model) {
+         const mapped = model.thinkingLevelMap?.[level];
+         if (mapped === null)
+             return false;
+-        if (level === "xhigh" || level === "max")
++        if (level === "xhigh" || level === "max" || level === "ultra")
+             return mapped !== undefined;
+         return true;
+     });
 diff --git a/dist/native-oauth.d.ts b/dist/native-oauth.d.ts
 new file mode 100644
-index 0000000..99aab2e
+index 0000000000..99aab2e569
 --- /dev/null
 +++ b/dist/native-oauth.d.ts
 @@ -0,0 +1,9 @@
@@ -705,7 +990,7 @@ index 0000000..99aab2e
 +export type * from "./auth/types.ts";
 diff --git a/dist/native-oauth.js b/dist/native-oauth.js
 new file mode 100644
-index 0000000..84dd2cc
+index 0000000000..84dd2ccd02
 --- /dev/null
 +++ b/dist/native-oauth.js
 @@ -0,0 +1,8 @@
@@ -717,8 +1002,59 @@ index 0000000..84dd2cc
 +export { xaiOAuth } from "./auth/oauth/xai.js";
 +export { openaiCodexOAuth } from "./auth/oauth/openai-codex.js";
 +export { openRouterOAuth } from "./auth/oauth/openrouter.js";
+diff --git a/dist/providers/model-schema.d.ts b/dist/providers/model-schema.d.ts
+index c40837fcc0..d8839465e0 100644
+--- a/dist/providers/model-schema.d.ts
++++ b/dist/providers/model-schema.d.ts
+@@ -1,11 +1,11 @@
+ import { type Static } from "@earendil-works/pi-schema";
+-export declare const THINKING_LEVELS: readonly ["minimal", "low", "medium", "high", "xhigh", "max"];
+-export declare const MODEL_THINKING_LEVELS: readonly ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
++export declare const THINKING_LEVELS: readonly ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
++export declare const MODEL_THINKING_LEVELS: readonly ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+ export declare const MODEL_INPUT_MODALITIES: readonly ["text", "image"];
+ export declare const CACHE_RETENTIONS: readonly ["none", "short", "long"];
+ export declare const MODEL_PROMPT_CACHE_RETENTIONS: readonly ["short", "long"];
+-export declare const ThinkingLevelSchema: import("@earendil-works/pi-schema").Schema<"high" | "low" | "max" | "medium" | "minimal" | "xhigh">;
+-export declare const ModelThinkingLevelSchema: import("@earendil-works/pi-schema").Schema<"high" | "low" | "max" | "medium" | "minimal" | "off" | "xhigh">;
++export declare const ThinkingLevelSchema: import("@earendil-works/pi-schema").Schema<"high" | "low" | "max" | "medium" | "minimal" | "xhigh" | "ultra">;
++export declare const ModelThinkingLevelSchema: import("@earendil-works/pi-schema").Schema<"high" | "low" | "max" | "medium" | "minimal" | "off" | "xhigh" | "ultra">;
+ export declare const ModelInputModalitySchema: import("@earendil-works/pi-schema").Schema<"image" | "text">;
+ export declare const CacheRetentionSchema: import("@earendil-works/pi-schema").Schema<"long" | "none" | "short">;
+ export declare const ThinkingLevelMapSchema: import("@earendil-works/pi-schema").Schema<{
+@@ -16,6 +16,7 @@ export declare const ThinkingLevelMapSchema: import("@earendil-works/pi-schema")
+     high?: string | null | undefined;
+     xhigh?: string | null | undefined;
+     max?: string | null | undefined;
++    ultra?: string | null | undefined;
+ }>;
+ export declare const ModelPromptCacheSchema: import("@earendil-works/pi-schema").Schema<{
+     short?: number | undefined;
+diff --git a/dist/providers/model-schema.js b/dist/providers/model-schema.js
+index f83eee5a9e..f00558be6d 100644
+--- a/dist/providers/model-schema.js
++++ b/dist/providers/model-schema.js
+@@ -1,6 +1,6 @@
+ import { arr, int, nul, num, oneOf, opt, str, union, } from "@earendil-works/pi-schema";
+ import { openObject as object } from "./schema-builders.js";
+-export const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
++export const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+ export const MODEL_THINKING_LEVELS = ["off", ...THINKING_LEVELS];
+ export const MODEL_INPUT_MODALITIES = ["text", "image"];
+ export const CACHE_RETENTIONS = ["none", "short", "long"];
+@@ -18,8 +18,9 @@ export const ThinkingLevelMapSchema = object({
+     high: opt(ThinkingLevelMapValueSchema),
+     xhigh: opt(ThinkingLevelMapValueSchema),
+     max: opt(ThinkingLevelMapValueSchema),
++    ultra: opt(ThinkingLevelMapValueSchema),
+ }, {
+-    description: "Provider value sent for each thinking level. A string is sent to the provider; null hides the level. Levels left out use the provider's default value for off through high; xhigh and max are opt-in and only offered when mapped to a string.",
++    description: "Provider value sent for each thinking level. A string is sent to the provider; null hides the level. Levels left out use the provider's default value for off through high; xhigh, max and ultra are opt-in and only offered when mapped to a string.",
+ });
+ const PromptCacheLifetimeSchema = num({ exclusiveMinimum: 0 });
+ export const ModelPromptCacheSchema = object({ short: opt(PromptCacheLifetimeSchema), long: opt(PromptCacheLifetimeSchema) }, {
 diff --git a/dist/utils/diagnostics.js b/dist/utils/diagnostics.js
-index 4c207b2..743e40b 100644
+index 4c207b2784..743e40b637 100644
 --- a/dist/utils/diagnostics.js
 +++ b/dist/utils/diagnostics.js
 @@ -8,7 +8,7 @@ export function formatThrownValue(value) {
@@ -731,7 +1067,7 @@ index 4c207b2..743e40b 100644
          name: error.name || undefined,
          message: error.message || error.name,
 diff --git a/dist/utils/error-body.js b/dist/utils/error-body.js
-index bfe17c5..9b5d5d1 100644
+index bfe17c5a33..9b5d5d16e8 100644
 --- a/dist/utils/error-body.js
 +++ b/dist/utils/error-body.js
 @@ -21,11 +21,13 @@ export function normalizeProviderError(error) {
@@ -763,10 +1099,10 @@ index bfe17c5..9b5d5d1 100644
   * Probe the HTTP status, first numeric hit wins, in SDK-field order:
   * `statusCode` (Mistral) → `status` (`openai`, `@google/genai`) →
 diff --git a/dist/utils/retry.js b/dist/utils/retry.js
-index a2b1fd3..5865d2b 100644
+index 10ac5feffd..fbdffdc5b4 100644
 --- a/dist/utils/retry.js
 +++ b/dist/utils/retry.js
-@@ -252,11 +252,21 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
+@@ -259,11 +259,21 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
   * before restarting the assistant turn.
   */
  export function isRetryableAssistantError(message) {
@@ -792,7 +1128,7 @@ index a2b1fd3..5865d2b 100644
  //# sourceMappingURL=retry.js.map
 \ No newline at end of file
 diff --git a/package.json b/package.json
-index 6939378..cc69a10 100644
+index f4166109bd..d86658f148 100644
 --- a/package.json
 +++ b/package.json
 @@ -58,6 +58,10 @@
