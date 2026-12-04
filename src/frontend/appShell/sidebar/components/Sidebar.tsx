@@ -206,10 +206,20 @@ function SidebarContent({
     connectionId,
     isOverlay,
     router,
+    source,
   });
   useLayoutEffect(() => {
-    route.current = { page, params, isOnSettings, pageIdentity, connectionId, isOverlay, router };
-  }, [page, params, isOnSettings, pageIdentity, connectionId, isOverlay, router]);
+    route.current = {
+      page,
+      params,
+      isOnSettings,
+      pageIdentity,
+      connectionId,
+      isOverlay,
+      router,
+      source,
+    };
+  }, [page, params, isOnSettings, pageIdentity, connectionId, isOverlay, router, source]);
   const settingsOrigin = useRef<{ identity: string; covered: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!drawer) return;
@@ -286,14 +296,15 @@ function SidebarContent({
 
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
-      const { isOnSettings, router } = route.current;
+      const { isOnSettings, router, source } = route.current;
       Keyboard.dismiss();
       const href = sessionSearchResultHref(result);
       if (isOnSettings) {
         router.dismissTo(href);
       } else {
         returnToChat();
-        router.navigate(href);
+        if (source === 'team') router.replace(href);
+        else router.navigate(href);
       }
     },
     [returnToChat],
@@ -311,14 +322,15 @@ function SidebarContent({
   }, [drawer, returnToChat]);
 
   const navigateToSession = useCallback<SidebarActions['navigateToSession']>(
-    (href, event) => {
+    (href, event, options) => {
       const { isOverlay, router } = route.current;
       if (isOverlay) {
         event?.preventDefault?.();
         drawer?.closeDrawer();
         startTransition(() => {
           returnToChat();
-          router.navigate(href);
+          if (options?.replace) router.replace(href);
+          else router.navigate(href);
         });
       } else {
         closeDrawer();
@@ -342,7 +354,7 @@ function SidebarContent({
       navigateToSession,
       prepareExternalNavigation: waitForClose,
       returnToChat,
-      openSearch: source === 'local' ? openSearch : undefined,
+      openSearch: source !== 'remote' ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
     }),
@@ -421,7 +433,9 @@ function SidebarContent({
 
   return (
     <SidebarActionsContext value={actions}>
-      <SidebarSelectionProvider scope={`${source}:${remoteTarget.connectionId ?? ''}:${viewMode}`}>
+      <SidebarSelectionProvider
+        scope={`${source === 'remote' ? `remote:${remoteTarget.connectionId ?? ''}` : 'phone'}:${viewMode}`}
+      >
         {/* A fold at the column's trailing edge stays empty. */}
         <View
           accessibilityElementsHidden={isColumnHidden}

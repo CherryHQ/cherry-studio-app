@@ -4,12 +4,17 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatSourceProvider, useChatSource, useLocalChat } from '../ChatSourceProvider';
 
 let mockPathname = '/';
-let mockParams: Record<string, string> = {};
+let mockParams: Record<string, string | undefined> = {};
+let mockLocalViewMode: 'sessions' | 'agents' = 'sessions';
 let mockConnections: { id: string; status: string }[] = [];
 const mockReplace = jest.fn();
-const mockSetParams = jest.fn();
+const mockSetParams = jest.fn((params: Record<string, string | undefined>) => {
+  mockParams = { ...mockParams, ...params };
+});
+const mockSetLocalViewMode = jest.fn(async (mode: 'sessions' | 'agents') => {
+  mockLocalViewMode = mode;
+});
 const mockRouter = { replace: mockReplace, setParams: mockSetParams };
-const mockSetPreference = jest.fn();
 const localTargets: ReturnType<typeof useLocalChat>[] = [];
 const sourceRenders = jest.fn();
 let snapshot: ReturnType<typeof useChatSource>;
@@ -20,7 +25,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
 }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: () => ['sessions', mockSetPreference],
+  usePreference: () => [mockLocalViewMode, mockSetLocalViewMode] as const,
 }));
 jest.mock('@/frontend/hooks/useDesktopConnections', () => ({
   useDesktopConnections: () => ({ connections: mockConnections }),
@@ -49,6 +54,10 @@ describe('ChatSourceProvider', () => {
   let renderer: ReactTestRenderer;
 
   beforeEach(() => {
+    jest.clearAllMocks();
+    mockPathname = '/';
+    mockParams = {};
+    mockLocalViewMode = 'sessions';
     mockConnections = [];
     localTargets.length = 0;
     sourceRenders.mockClear();
@@ -134,6 +143,98 @@ describe('ChatSourceProvider', () => {
     expect(snapshot.source).toBe('remote');
     expect(snapshot.remoteTarget).toMatchObject({ connectionId: 'pc', sessionId: 'r1' });
     expect(localTargets.at(-1)).toBeUndefined();
+  });
+
+  test('keeps a team source while settings fill the content region', () => {
+    navigate('/team', { bindingId: 'ent-1', agentId: 'a1', sessionId: 't1' });
+    render();
+    navigate('/settings', {});
+    rerender();
+
+    expect(snapshot.source).toBe('team');
+    expect(snapshot.teamTarget).toMatchObject({
+      bindingId: 'ent-1',
+      agentId: 'a1',
+      sessionId: 't1',
+    });
+    expect(localTargets.at(-1)).toBeUndefined();
+  });
+
+  test('clears the prior session when opening an agent draft on the team route', () => {
+    navigate('/team', { bindingId: 'ent-1', sessionId: 't1' });
+    render();
+    expect(snapshot.teamTarget.sessionId).toBe('t1');
+
+    act(() => snapshot.openTeam({ bindingId: 'ent-1', agentId: 'a1' }));
+    rerender();
+
+    expect(snapshot.teamTarget).toEqual({
+      bindingId: 'ent-1',
+      agentId: 'a1',
+      sessionId: undefined,
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('shares ui.sidebar.recent_view_mode across local and team while keeping remoteViewMode separate', async () => {
+    navigate('/', {});
+    render();
+    expect(snapshot.viewMode).toBe('sessions');
+
+    await act(async () => {
+      await snapshot.setViewMode('agents');
+    });
+    expect(mockSetLocalViewMode).toHaveBeenCalledWith('agents');
+
+    rerender();
+    expect(snapshot.viewMode).toBe('agents');
+
+    navigate('/team', { bindingId: 'ent-1', agentId: 'a1' });
+    rerender();
+    expect(snapshot.viewMode).toBe('agents');
+
+    navigate('/remote', { connectionId: 'pc', sessionId: 'r1' });
+    rerender();
+    expect(snapshot.remoteViewMode).toBe('agents');
+    await act(async () => {
+      await snapshot.setViewMode('sessions');
+    });
+    expect(snapshot.remoteViewMode).toBe('sessions');
+    expect(mockLocalViewMode).toBe('agents');
+  });
+
+  test('restores the most recent phone source when leaving remote via selectDevice()', () => {
+    mockConnections = [{ id: 'pc', status: 'paired' }];
+    navigate('/team', { bindingId: 'ent-1', sessionId: 't1' });
+    render();
+
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    act(() => snapshot.selectDevice('pc'));
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc' },
+    });
+
+    navigate('/remote', { connectionId: 'pc', sessionId: 'r1' });
+    rerender();
+
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/team',
+      params: { bindingId: 'ent-1', agentId: undefined, sessionId: 't1' },
+    });
+
+    act(() => snapshot.openLocal({ kind: 'session', sessionId: 'l1' }));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: '/', params: { sessionId: 'l1' } });
+    navigate('/', { sessionId: 'l1' });
+    rerender();
+
+    navigate('/remote', { connectionId: 'pc', sessionId: 'r1' });
+    rerender();
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: '/', params: { sessionId: 'l1' } });
   });
 
   test('replaces the /remote route cleanly without calling router.setParams when switching desktops', () => {

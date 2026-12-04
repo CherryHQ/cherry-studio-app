@@ -7,6 +7,7 @@ import type {
   ConversationSummary,
   OperationOutcome,
 } from '@/frontend/appShell/conversation';
+import type { ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 
 import type {
   useSidebarSelection,
@@ -44,37 +45,104 @@ const mockDrawerSelection = jest.fn((): { registerList: (...args: unknown[]) => 
   throw new Error('The destination list must not require drawer selection');
 });
 
-jest.mock('@/frontend/appShell/conversation', () => ({
-  useConversationAgents: () => ({
-    data: {},
-    items: [mockAgent],
-    isPending: false,
-    isSuccess: true,
-  }),
-  useConversationSessions: (...args: unknown[]) => mockSessions(...args),
-  useConversationSessionChildren: (...args: unknown[]) => mockChildren(...args),
-  useConversationSessionPath: (...args: unknown[]) => mockPath(...args),
-  useConversationSource: () =>
-    mockSource ?? {
-      scope: 'local-scope',
-      ref: { kind: 'local' },
-      catalog: { listSessionChildren: jest.fn() },
-    },
-  useConversationPreview: (ref: ConversationSummary['ref']) => mockPreview(ref),
-  useConversationAgentStatus: () => undefined,
-  useConversationSourceState: () => ({ availability: { state: 'enabled' } }),
-}));
+const mockCloseDrawer = jest.fn();
+const mockOpenLocal = jest.fn();
+const mockOpenTeam = jest.fn();
+let mockTeamOverlay: {
+  source: ConversationSource;
+  agents: readonly AgentSummary[];
+  sessions: readonly ConversationSummary[];
+  selectedSessionId?: string;
+  isAgentsError?: boolean;
+  refetchAgents?: () => void;
+} | null = null;
+let mockChatSource: {
+  source: 'local' | 'remote' | 'team';
+  openLocal: jest.Mock;
+  openTeam: jest.Mock;
+} = {
+  source: 'local',
+  openLocal: mockOpenLocal,
+  openTeam: mockOpenTeam,
+};
+
+jest.mock('@/frontend/appShell/conversation', () => {
+  const {
+    createContext,
+    createElement: h,
+    useContext,
+  } = jest.requireActual<typeof import('react')>('react');
+  const ScopeContext = createContext<ConversationSource | null>(null);
+  return {
+    ConversationSourceScope: ({
+      value,
+      children,
+    }: {
+      value: ConversationSource;
+      children: ReactNode;
+    }) => h(ScopeContext.Provider, { value }, children),
+    useConversationAgents: () => ({
+      data: {},
+      items: [mockAgent],
+      isPending: false,
+      isSuccess: true,
+    }),
+    useConversationSessions: (...args: unknown[]) => mockSessions(...args),
+    useConversationSessionChildren: (...args: unknown[]) => mockChildren(...args),
+    useConversationSessionPath: (...args: unknown[]) => mockPath(...args),
+    useConversationSource: () =>
+      useContext(ScopeContext) ??
+      mockSource ?? {
+        scope: 'local-scope',
+        ref: { kind: 'local' },
+        catalog: { listSessionChildren: jest.fn() },
+      },
+    useConversationPreview: (ref: ConversationSummary['ref']) => mockPreview(ref),
+    useConversationAgentStatus: () => undefined,
+    useConversationSourceState: () => ({ availability: { state: 'enabled' } }),
+  };
+});
+jest.mock('@/frontend/appShell/conversation/team', () => {
+  const { createElement: h } = jest.requireActual<typeof import('react')>('react');
+  return {
+    TeamCatalogErrorNotice: ({ onRetry }: { onRetry: () => void }) =>
+      h(jest.requireActual('react-native').Pressable, {
+        onPress: onRetry,
+        testID: 'team-catalog-retry',
+      }),
+    useOptionalTeamCatalogOverlay: () => mockTeamOverlay,
+  };
+});
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useConversationTarget: () => ({ sessionId: mockSelectedSessionId }),
+  useOptionalChatSource: () => mockChatSource,
   conversationHref: (ref: ConversationSummary['ref']) => ({
-    pathname: '/',
-    params: { sessionId: ref.sessionId },
+    pathname: ref.source.kind === 'team' ? '/team' : '/',
+    params:
+      ref.source.kind === 'team'
+        ? { bindingId: ref.source.bindingId, sessionId: ref.sessionId }
+        : { sessionId: ref.sessionId },
   }),
 }));
-jest.mock('@/frontend/appShell/navigation', () => ({
-  ContextMenuLink: ({ children }: { children: ReactNode }) => children,
-  useFocusedBackPress: jest.fn(),
-}));
+jest.mock('@/frontend/appShell/navigation', () => {
+  const { createElement: h } = jest.requireActual<typeof import('react')>('react');
+  return {
+    ContextMenuLink: ({
+      children,
+      href,
+      items,
+      onPress,
+      replace,
+    }: {
+      children: ReactNode;
+      href?: unknown;
+      items?: readonly ContextMenuLinkItem[];
+      onPress?: unknown;
+      replace?: boolean;
+    }) => h('ContextMenuLink', { href, items, onPress, replace }, children),
+    useFocusedBackPress: jest.fn(),
+  };
+});
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockIsSessionTreeEnabled, jest.fn()],
@@ -87,7 +155,7 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
 }));
 jest.mock('../../context', () => ({
-  useSidebarActions: () => ({ navigateToSession: jest.fn() }),
+  useSidebarActions: () => ({ closeDrawer: mockCloseDrawer, navigateToSession: jest.fn() }),
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
@@ -116,6 +184,9 @@ jest.mock('@cherrystudio/ui/components', () => ({
   ContextMenu: { Trigger: jest.requireActual('react-native').Pressable },
   SelectionIndicator: () => null,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
+  useToast: () => ({ toast: { show: mockToast } }),
+}));
+jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -177,10 +248,13 @@ const onSelect = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPreview.mockReset().mockReturnValue({});
   mockSelectedSessionId = undefined;
   mockSidebarPresence = 'open';
   mockIsSessionTreeEnabled = true;
   mockSource = undefined;
+  mockTeamOverlay = null;
+  mockChatSource = { source: 'local', openLocal: mockOpenLocal, openTeam: mockOpenTeam };
   mockUseSelectionProvider = false;
   mockRetainDisclosureContent = false;
   mockSelectionStore = undefined;
@@ -323,7 +397,7 @@ it.each(['sessions', 'agents'] as const)(
       <SidebarConversationList mode={mode} showLoading registerEndReachedHandler={jest.fn()} />
     );
     act(() => renderer.update(sidebar()));
-    if (mode === 'agents') press('sidebar-agent-agent-1');
+    if (mode === 'agents') press('sidebar-agent-expand-agent-1');
 
     expect(mockSessions).toHaveBeenLastCalledWith(
       mode === 'agents' ? mockAgent.ref : undefined,
@@ -478,22 +552,22 @@ it('releases auto-expanded roots on family changes and retains manually expanded
     renderer.root.findAllByProps({ testID: `sidebar-session-${id}` });
 
   selectFork('fork-a');
-  expect(alwaysRenderKeys).toEqual(['root-a']);
+  expect(alwaysRenderKeys).toEqual(['local:root-a']);
   expect(forkRows('fork-a')).not.toHaveLength(0);
 
   selectFork('fork-b');
-  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(alwaysRenderKeys).toEqual(['local:root-b']);
   expect(forkRows('fork-a')).toHaveLength(0);
   expect(forkRows('fork-b')).not.toHaveLength(0);
 
   press('sidebar-session-expand-root-a');
   selectFork('fork-a');
   selectFork('fork-b');
-  expect(alwaysRenderKeys).toEqual(['root-a', 'root-b']);
+  expect(alwaysRenderKeys).toEqual(['local:root-a', 'local:root-b']);
   expect(forkRows('fork-a')).not.toHaveLength(0);
 
   press('sidebar-session-expand-root-a');
-  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(alwaysRenderKeys).toEqual(['local:root-b']);
   expect(forkRows('fork-a')).toHaveLength(0);
 });
 
@@ -540,18 +614,181 @@ it('retains the existing per-Agent pagination in the destination list', () => {
   expect(onSelect).not.toHaveBeenCalled();
 });
 
-it('keeps the ordinary sidebar Agent row as full-row expansion', () => {
+it('splits phone Agent row into navigation on tap and expansion on chevron tap, while keeping desktop full-row expansion', () => {
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
   act(() => {
     renderer.update(
       <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
     );
   });
-  expect(renderer.root.findAllByProps({ testID: 'share-agent-expand-agent-1' })).toHaveLength(0);
   press('sidebar-agent-agent-1');
+  expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+  expect(mockOpenLocal).toHaveBeenCalledWith({ kind: 'draft', agentId: 'agent-1' });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).toHaveLength(0);
+
+  press('sidebar-agent-expand-agent-1');
   expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
   expect(onSelect).not.toHaveBeenCalled();
+
+  mockSource = {
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    catalog: {
+      listAgents: jest.fn(),
+      listSessions: jest.fn(),
+    },
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+      subscribe: () => () => {},
+    },
+    dispose() {},
+  };
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-expand-agent-1' })).toHaveLength(0);
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
 });
+
+it('merges overlaid team agents and sessions with CloudMark, local-only selection, and cross-route replace', () => {
+  const registerList = jest.fn(() => () => {});
+  mockDrawerSelection.mockReturnValue({ registerList });
+  const teamSource = {
+    scope: 'team-scope' as ConversationSource['scope'],
+    ref: { kind: 'team', bindingId: 'binding-1' } as const,
+    catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+      subscribe: () => () => {},
+    },
+    dispose() {},
+  };
+  const teamAgent: AgentSummary = {
+    id: 'team-agent-1',
+    ref: 'team:team-agent-1' as AgentSummary['ref'],
+    source: { kind: 'team', bindingId: 'binding-1' },
+    name: 'Cloud Researcher',
+    configuration: 'unknown',
+  };
+  const teamSession: ConversationSummary = {
+    ref: { source: { kind: 'team', bindingId: 'binding-1' }, sessionId: 'team-session-1' },
+    agentId: 'team-agent-1',
+    title: 'Quarterly research',
+    updatedAt: '2026-11-27T12:00:00Z',
+  };
+  mockTeamOverlay = {
+    source: teamSource,
+    agents: [teamAgent],
+    sessions: [teamSession],
+  };
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(
+    renderer.root.findAllByProps({ testID: 'cloud-execution-mark' }, { deep: false }),
+  ).toHaveLength(1);
+  press('sidebar-agent-team-agent-1');
+  expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+  expect(mockOpenTeam).toHaveBeenCalledWith({ bindingId: 'binding-1', agentId: 'team-agent-1' });
+  press('sidebar-agent-expand-team-agent-1');
+  expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, true, { includeBranches: false });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-team-session-1' })).toBeDefined();
+  expect(registerList).toHaveBeenLastCalledWith('local-scope:', expect.anything(), [mockSession]);
+  const links = renderer.root.findAllByType('ContextMenuLink' as never);
+  expect(links).toHaveLength(2);
+  expect(links[0].props.replace).toBe(true);
+  expect(links[1].props.replace).toBe(false);
+});
+
+it('keeps local agents available beside a failed Team catalog and retries that catalog', () => {
+  const refetchAgents = jest.fn();
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockTeamOverlay = {
+    source: {} as ConversationSource,
+    agents: [],
+    sessions: [],
+    isAgentsError: true,
+    refetchAgents,
+  };
+  act(() =>
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    ),
+  );
+  press('team-catalog-retry');
+  press('sidebar-agent-agent-1');
+  expect(refetchAgents).toHaveBeenCalledTimes(1);
+  expect(mockOpenLocal).toHaveBeenCalledWith({ kind: 'draft', agentId: 'agent-1' });
+  act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
+  expect(renderer.root.findAllByProps({ testID: 'team-catalog-retry' })).toHaveLength(0);
+});
+
+it.each(['applied', 'rejected', 'unselected'] as const)(
+  'renders the Team session status and routes to draft after deletion only when selected and applied (%s)',
+  async (outcome) => {
+    mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+    const ref = { kind: 'team', bindingId: 'binding-1' } as const;
+    const session = {
+      ref: { source: ref, sessionId: 'team-session' },
+      agentId: 'team-agent',
+      title: 'Team session',
+    };
+    mockTeamOverlay = {
+      source: { ref, scope: 'team-scope' as ConversationSource['scope'] } as ConversationSource,
+      agents: [],
+      sessions: [session],
+      selectedSessionId: outcome === 'unselected' ? undefined : session.ref.sessionId,
+    };
+    mockChatSource = { ...mockChatSource, source: 'team' };
+    const execute = jest.fn(
+      async (): Promise<OperationOutcome<void>> =>
+        outcome === 'rejected'
+          ? { state: 'rejected', failure: { code: 'target-unavailable', retry: 'read-again' } }
+          : { state: 'applied', value: undefined },
+    );
+    mockPreview.mockImplementation((address) =>
+      address.source.kind === 'team'
+        ? { status: 'awaiting-approval', remove: { availability: { state: 'enabled' }, execute } }
+        : {},
+    );
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={jest.fn()}
+        />,
+      ),
+    );
+    const row = renderer.root.findByProps({ testID: 'sidebar-session-team-session' });
+    expect(row.props.accessibilityValue).toEqual({ text: 'session.status.awaitingApproval' });
+    const link = renderer.root
+      .findAllByType('ContextMenuLink' as never)
+      .find(({ props }) => props.href.params.sessionId === session.ref.sessionId);
+    const items: readonly ContextMenuLinkItem[] = link?.props.items;
+    const action = items.find((item) => item.id === 'delete');
+    act(() => {
+      if (action && 'onPress' in action) action.onPress?.();
+    });
+    await act(async () => mockConfirm.mock.calls.at(-1)![0].onConfirm());
+    expect(execute).toHaveBeenCalledTimes(1);
+    if (outcome === 'applied')
+      expect(mockOpenTeam).toHaveBeenCalledWith({ bindingId: 'binding-1', agentId: 'team-agent' });
+    else expect(mockOpenTeam).not.toHaveBeenCalled();
+  },
+);
 
 it('updates a registered list without unregistering it until the list unmounts', () => {
   const unregisterFirst = jest.fn();

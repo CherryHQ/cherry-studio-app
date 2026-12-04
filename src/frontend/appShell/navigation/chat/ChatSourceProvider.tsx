@@ -15,20 +15,29 @@ import { Keyboard } from 'react-native';
 import { usePreference } from '@/frontend/data/hooks';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
-import { chatHref, type ChatTarget, parseChatRoute } from './chatRoute';
+import { chatHref, chatRouteParams, type ChatTarget, parseChatRoute } from './chatRoute';
 import {
   parseRemoteChatRoute,
   remoteChatHref,
   type RemoteChatRouteParams,
   type RemoteChatTarget,
 } from './remoteChatRoute';
+import {
+  parseTeamChatRoute,
+  teamChatHref,
+  type TeamChatTarget,
+  type TeamChatRouteParams,
+} from './teamChatRoute';
 
-type ChatSource = 'local' | 'remote';
+type ChatSource = 'local' | 'remote' | 'team';
 type ChatSourceNavigation = {
   source: ChatSource;
   /** Whether a chat, rather than another page beside the sidebar, fills the content region. */
   isChatFocused: boolean;
   remoteTarget: RemoteChatTarget;
+  teamTarget: TeamChatTarget;
+  openLocal(target: ChatTarget): void;
+  openTeam(target: TeamChatTarget): void;
   viewMode: 'sessions' | 'agents';
   remoteViewMode: 'sessions' | 'agents';
   setViewMode(mode: 'sessions' | 'agents'): Promise<void>;
@@ -46,9 +55,12 @@ const LocalChatContext = createContext<ChatTarget | undefined>(undefined);
 export function ChatSourceProvider({ children }: PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<RemoteChatRouteParams>();
-  const isChatFocused = pathname === '/' || pathname === '/remote';
-  const coveredChat = useRef<{ params: RemoteChatRouteParams; pathname: string }>({
+  const params = useGlobalSearchParams<RemoteChatRouteParams & TeamChatRouteParams>();
+  const isChatFocused = pathname === '/' || pathname === '/remote' || pathname === '/team';
+  const coveredChat = useRef<{
+    params: RemoteChatRouteParams & TeamChatRouteParams;
+    pathname: string;
+  }>({
     params: {},
     pathname: '/',
   });
@@ -59,7 +71,8 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   // Updates to the snapshot are committed only while this render uses the live route.
   // eslint-disable-next-line react-hooks/refs
   const chat = isChatFocused ? { params, pathname } : coveredChat.current;
-  const source: ChatSource = chat.pathname === '/remote' ? 'remote' : 'local';
+  const source: ChatSource =
+    chat.pathname === '/team' ? 'team' : chat.pathname === '/remote' ? 'remote' : 'local';
   const { agentId, connectionId, draftId, sessionId } = parseRemoteChatRoute(
     source === 'remote' ? chat.params : {},
   );
@@ -67,18 +80,62 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     () => ({ agentId, connectionId, draftId, sessionId }),
     [agentId, connectionId, draftId, sessionId],
   );
+  const {
+    bindingId: teamBindingId,
+    agentId: teamAgentId,
+    sessionId: teamSessionId,
+  } = parseTeamChatRoute(source === 'team' ? chat.params : {});
+  const teamTarget = useMemo(
+    () => ({ bindingId: teamBindingId, agentId: teamAgentId, sessionId: teamSessionId }),
+    [teamBindingId, teamAgentId, teamSessionId],
+  );
   const localRoute = useMemo(() => parseChatRoute(chat.params), [chat.params]);
   const localChat =
     source === 'local' && localRoute.status === 'ready' ? localRoute.target : undefined;
-  const deviceSelection = useRef({ localRoute, remoteTarget, source });
+  const deviceSelection = useRef({ localRoute, pathname, remoteTarget, source, teamTarget });
   useLayoutEffect(() => {
-    deviceSelection.current = { localRoute, remoteTarget, source };
-  }, [localRoute, remoteTarget, source]);
+    deviceSelection.current = { localRoute, pathname, remoteTarget, source, teamTarget };
+  }, [localRoute, pathname, remoteTarget, source, teamTarget]);
   const { connections } = useDesktopConnections();
   const lastLocal = useRef<ChatTarget | undefined>(undefined);
   const lastRemote = useRef<RemoteChatTarget | undefined>(undefined);
+  const lastTeam = useRef<TeamChatTarget | undefined>(undefined);
+  const lastPhoneKind = useRef<'local' | 'team'>('local');
   const [localViewMode, setLocalViewMode] = usePreference('ui.sidebar.recent_view_mode');
   const [remoteViewMode, setRemoteViewMode] = useState<'sessions' | 'agents'>('agents');
+  const openLocal = useCallback(
+    (target: ChatTarget) => {
+      const { pathname, remoteTarget, source, teamTarget } = deviceSelection.current;
+      Keyboard.dismiss();
+      if (source === 'team') lastTeam.current = teamTarget;
+      if (source === 'remote') lastRemote.current = remoteTarget;
+      lastLocal.current = target;
+      lastPhoneKind.current = 'local';
+      if (pathname === '/') router.setParams(chatRouteParams(target));
+      else router.replace(chatHref(target));
+    },
+    [router],
+  );
+  const openTeam = useCallback(
+    (target: TeamChatTarget) => {
+      const { localRoute, pathname, remoteTarget, source } = deviceSelection.current;
+      Keyboard.dismiss();
+      if (source === 'local' && localRoute.status === 'ready')
+        lastLocal.current = localRoute.target;
+      if (source === 'remote') lastRemote.current = remoteTarget;
+      lastTeam.current = target;
+      lastPhoneKind.current = 'team';
+      // Expo Router merges params. An explicit undefined sessionId replaces the previous one.
+      if (pathname === '/team')
+        router.setParams({
+          bindingId: target.bindingId,
+          agentId: target.agentId,
+          sessionId: target.sessionId,
+        });
+      else router.replace(teamChatHref(target));
+    },
+    [router],
+  );
 
   const openRemote = useCallback(
     (target: RemoteChatTarget) => {
@@ -90,17 +147,29 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   );
   const selectDevice = useCallback(
     (connectionId?: string) => {
-      const { localRoute, remoteTarget, source } = deviceSelection.current;
+      const { localRoute, remoteTarget, source, teamTarget } = deviceSelection.current;
       if (!connectionId) {
-        if (source === 'local') return;
+        if (source !== 'remote') return;
         Keyboard.dismiss();
         lastRemote.current = remoteTarget;
-        router.replace(lastLocal.current ? chatHref(lastLocal.current) : '/');
+        router.replace(
+          lastPhoneKind.current === 'team' && lastTeam.current
+            ? teamChatHref(lastTeam.current)
+            : lastLocal.current
+              ? chatHref(lastLocal.current)
+              : '/',
+        );
         return;
       }
       if (source === 'remote' && connectionId === remoteTarget.connectionId) return;
       if (source === 'local' && localRoute.status === 'ready')
         lastLocal.current = localRoute.target;
+      if (source === 'team') {
+        lastTeam.current = teamTarget;
+        lastPhoneKind.current = 'team';
+      } else if (source === 'local') {
+        lastPhoneKind.current = 'local';
+      }
       const previous = lastRemote.current;
       // Returning to the last desktop resumes its chat; another desktop starts at its catalog.
       openRemote(
@@ -117,8 +186,8 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   }, [connections, openRemote, remoteTarget.connectionId, source]);
   const setViewMode = useCallback(
     async (mode: 'sessions' | 'agents') => {
-      if (source === 'local') await setLocalViewMode(mode);
-      else setRemoteViewMode(mode);
+      if (source === 'remote') setRemoteViewMode(mode);
+      else await setLocalViewMode(mode);
     },
     [source, setLocalViewMode],
   );
@@ -127,18 +196,36 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       source,
       isChatFocused,
       remoteTarget,
+      teamTarget,
+      openLocal,
+      openTeam,
       selectDevice,
-      viewMode: source === 'local' ? localViewMode : remoteViewMode,
+      viewMode: source === 'remote' ? remoteViewMode : localViewMode,
       remoteViewMode,
       setViewMode,
     }),
-    [source, isChatFocused, remoteTarget, selectDevice, localViewMode, remoteViewMode, setViewMode],
+    [
+      source,
+      isChatFocused,
+      remoteTarget,
+      teamTarget,
+      openLocal,
+      openTeam,
+      selectDevice,
+      localViewMode,
+      remoteViewMode,
+      setViewMode,
+    ],
   );
   return (
     <Context value={value}>
       <LocalChatContext value={localChat}>{children}</LocalChatContext>
     </Context>
   );
+}
+
+export function useOptionalChatSource() {
+  return use(Context);
 }
 
 export function useChatSource() {

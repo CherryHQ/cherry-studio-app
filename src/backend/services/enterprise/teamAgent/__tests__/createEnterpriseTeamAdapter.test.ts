@@ -1,0 +1,707 @@
+import { fetch as expoFetch } from 'expo/fetch';
+
+import { TeamAgentError, type TeamAgent, type TeamChatView } from '@/shared/contracts/teamAgent';
+
+import { createEnterpriseTeamAdapter } from '../createEnterpriseTeamAdapter';
+
+const employeeId = '11111111-1111-4111-8111-111111111111';
+const agentId = '22222222-2222-4222-8222-222222222222';
+const sessionId = '33333333-3333-4333-8333-333333333333';
+const id = JSON.stringify([employeeId, agentId]);
+const target = { agentId: id, sessionId };
+const submission = { requestId: '44444444-4444-4444-8444-444444444444', input: 'hello' };
+const mockRequest = jest.fn<
+  Promise<{ data: unknown }>,
+  [{ method: string; path: string; body?: unknown; signal?: AbortSignal }]
+>();
+jest.mock('../../enterpriseApi', () => ({ createEnterpriseRequest: () => mockRequest }));
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
+
+async function fixture(
+  runtimeKind: string,
+  idempotentSubmit: boolean,
+  messages: unknown[] = [],
+  options: {
+    token?: () => Promise<string>;
+    refuse?: (token: string) => Promise<void>;
+    isCurrent?: () => boolean;
+    portraitId?: number | null;
+    employeeStatus?: TeamAgent['status'];
+    agentStatus?: TeamAgent['status'];
+    runtimeStopped?: boolean;
+    channel?: boolean;
+    pending?: TeamChatView['pending'];
+    run?: { requestId: string; state: 'running' };
+  } = {},
+) {
+  let submits = 0;
+  mockRequest.mockReset();
+  jest.mocked(expoFetch).mockReset();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (path === '/ai-employees')
+      return {
+        data: [
+          {
+            id: employeeId,
+            name: 'Employee',
+            runtimeKind,
+            status: options.employeeStatus ?? 'ready',
+            runtimeStatus: options.runtimeStopped ? 'stopped' : 'running',
+            agents: [
+              {
+                id: agentId,
+                name: 'Agent',
+                description: '',
+                status: options.agentStatus ?? 'ready',
+                kind: 'main',
+                portraitId: options.portraitId ?? null,
+              },
+            ],
+          },
+        ],
+      };
+    if (path.endsWith('/sessions'))
+      return {
+        data: { sessions: [{ id: sessionId, channel: options.channel ?? false, canDelete: true }] },
+      };
+    if (path.endsWith('/inputs') && method === 'POST') {
+      if (++submits === 1) throw new TeamAgentError('offline');
+      return { data: { requestId: submission.requestId, state: 'running' } };
+    }
+    if (path.includes('/inputs/'))
+      return { data: { requestId: submission.requestId, state: 'missing' } };
+    return {
+      data: {
+        messages,
+        pending: options.pending ?? [],
+        run: options.run ?? null,
+        canApprove: true,
+        idempotentSubmit,
+      },
+    };
+  });
+  const adapter = createEnterpriseTeamAdapter({
+    getEnterpriseContext: () =>
+      options.isCurrent?.() === false
+        ? null
+        : {
+            key: 'context',
+            profileId: 'profile',
+            address: 'https://example.com',
+            name: undefined,
+          },
+    createEnterpriseSession: () => ({
+      getProductToken: options.token ?? (async () => 'token'),
+      refuseProductToken: options.refuse ?? (async () => {}),
+      reportRejected: () => {},
+    }),
+    subscribe: () => () => {},
+  });
+  const connection = adapter.current()!;
+  await connection.listAgents(new AbortController().signal);
+  return connection;
+}
+
+it('retries an absent Astra input with exactly the original id only when idempotency is declared', async () => {
+  const connection = await fixture('astra', true);
+  mockRequest.mockClear();
+  const { signal } = new AbortController();
+  await expect(connection.submit(target, submission, signal)).resolves.toBe('accepted');
+  expect(mockRequest).toHaveBeenCalledTimes(5);
+  expect(mockRequest.mock.calls.every(([request]) => request.signal === signal)).toBe(true);
+  const writes = mockRequest.mock.calls.filter(([request]) => request.method === 'POST');
+  expect(writes.map(([request]) => request.body)).toEqual([submission, submission]);
+});
+
+it.each([
+  ['hermes', true],
+  ['astra', false],
+])(
+  'keeps uncertain %s submissions without automatically sending another POST',
+  async (kind, idempotent) => {
+    const connection = await fixture(kind as string, idempotent as boolean);
+    await expect(connection.submit(target, submission, new AbortController().signal)).resolves.toBe(
+      'unknown',
+    );
+    expect(mockRequest.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(1);
+  },
+);
+
+it.each(['preflight', 'post', 'recovery'] as const)(
+  'retires an aborted submission during %s without any further requests',
+  async (phase) => {
+    const connection = await fixture('astra', true);
+    const controller = new AbortController();
+    const original = mockRequest.getMockImplementation()!;
+    mockRequest.mockClear();
+    mockRequest.mockImplementation(async (request) => {
+      const { method, path, signal } = request;
+      const abort =
+        phase === 'preflight'
+          ? path.startsWith(`/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}?`)
+          : phase === 'post'
+            ? method === 'POST'
+            : path.endsWith(`/inputs/${submission.requestId}`);
+      if (abort) {
+        controller.abort();
+        signal?.throwIfAborted();
+      }
+      return original(request);
+    });
+
+    await expect(connection.submit(target, submission, controller.signal)).rejects.toMatchObject({
+      code: 'retired',
+    });
+    expect(mockRequest).toHaveBeenCalledTimes({ preflight: 2, post: 3, recovery: 4 }[phase]);
+  },
+);
+
+it('refreshes cached session metadata once for a newly visible session', async () => {
+  const connection = await fixture('astra', true);
+  const { signal } = new AbortController();
+  await connection.listSessions(id, signal);
+  const nextId = '55555555-5555-4555-8555-555555555555';
+  mockRequest.mockClear();
+  mockRequest.mockResolvedValueOnce({ data: { sessions: [{ id: nextId, channel: false }] } });
+
+  await expect(
+    connection.readView({ ...target, sessionId: nextId }, signal),
+  ).resolves.toMatchObject({
+    canSend: true,
+  });
+  expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
+    `/ai-employees/${employeeId}/agents/${agentId}/sessions`,
+    `/ai-employees/${employeeId}/agents/${agentId}/sessions/${nextId}?protocol=v2`,
+  ]);
+});
+
+it('aborts the native fetch before cancelling the reader on a terminal snapshot', async () => {
+  const connection = await fixture('astra', true);
+  const run = { requestId: submission.requestId, state: 'done' };
+  const frame = `data: ${JSON.stringify({
+    type: 'snapshot',
+    snapshot: { messages: [], pending: [], run, canApprove: false, idempotentSubmit: true },
+  })}\n\n`;
+  const read = jest.fn(async () => ({ done: false, value: new TextEncoder().encode(frame) }));
+  const cancel = jest.fn(async () => {});
+  let abortedAtCancel: boolean | undefined;
+  jest.mocked(expoFetch).mockImplementationOnce(async (_url, options) => {
+    cancel.mockImplementationOnce(async () => {
+      abortedAtCancel = options?.signal?.aborted;
+    });
+    return {
+      ok: true,
+      headers: { get: () => 'text/event-stream' },
+      body: { getReader: () => ({ read, cancel }) },
+    } as unknown as Awaited<ReturnType<typeof expoFetch>>;
+  });
+  const snapshot = jest.fn();
+  const { signal } = new AbortController();
+  await connection.watch(target, signal, snapshot);
+
+  expect(snapshot).toHaveBeenCalledWith(
+    expect.objectContaining({
+      run: { id: submission.requestId, state: 'done' },
+    }),
+  );
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(abortedAtCancel).toBe(true);
+  expect(signal.aborted).toBe(false);
+});
+
+it('does not grant actions to an unrecognized runtime', async () => {
+  const connection = await fixture('future-runtime', true);
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view).toMatchObject({ canSend: false, canStop: false, canRespond: false });
+});
+
+it('keeps the text history and input available alongside Astra attachments and artifacts', async () => {
+  const connection = await fixture('astra', true, [
+    {
+      id: 'question',
+      role: 'user',
+      parts: [
+        { type: 'text', text: 'Compare these files.' },
+        { type: 'data-image', data: { id: 1 } },
+        { type: 'data-file', data: { id: 2, name: 'reference.csv' } },
+      ],
+    },
+    {
+      id: 'answer',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'The report is ready.' },
+        {
+          type: 'data-artifact',
+          data: { requestId: submission.requestId, id: sessionId, name: 'report.csv' },
+        },
+      ],
+    },
+  ]);
+
+  const view = await connection.readView(target, new AbortController().signal);
+
+  expect(view.messages.map(({ parts }) => parts)).toEqual([
+    [
+      { id: 'question:0', type: 'text', text: 'Compare these files.', state: 'done' },
+      { id: 'question:1', type: 'attachment-placeholder', kind: 'image' },
+      { id: 'question:2', type: 'attachment-placeholder', kind: 'file', name: 'reference.csv' },
+    ],
+    [
+      { id: 'answer:0', type: 'text', text: 'The report is ready.', state: 'done' },
+      { id: 'answer:1', type: 'attachment-placeholder', kind: 'artifact', name: 'report.csv' },
+    ],
+  ]);
+  expect(view.canSend).toBe(true);
+});
+
+it('ignores an unknown server part without losing adjacent text or changing its ids', async () => {
+  const connection = await fixture('astra', true, [
+    {
+      id: 'message',
+      role: 'assistant',
+      parts: [
+        { type: 'data-future', data: { secret: 'unused' } },
+        { type: 'text', text: 'Still readable' },
+      ],
+    },
+  ]);
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view.messages[0].parts).toEqual([
+    { id: 'message:1', type: 'text', text: 'Still readable', state: 'done' },
+  ]);
+});
+
+const pending = [
+  { id: 'pending', requestId: submission.requestId, kind: 'approval', text: 'Approve?' },
+] as const;
+it.each([
+  ['channel', { channel: true, pending }],
+  ['agent-not-ready', { agentStatus: 'preparing', channel: true }],
+  ['awaiting-response', { pending }],
+] as const)('reports %s as the reason an Astra session is read-only', async (reason, options) => {
+  const connection = await fixture('astra', true, [], options);
+  await expect(connection.readView(target, new AbortController().signal)).resolves.toMatchObject({
+    canSend: false,
+    readOnlyReason: reason,
+  });
+});
+
+it('keeps running and answerable approval states quiet', async () => {
+  const connection = await fixture('hermes', false, [], {
+    pending,
+    run: { requestId: submission.requestId, state: 'running' },
+  });
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view).toMatchObject({ canSend: false, canRespond: true, canStop: true });
+  expect(view.readOnlyReason).toBeUndefined();
+});
+
+it.each([
+  ['ready', {}],
+  ['failed', { employeeStatus: 'failed', runtimeStopped: true }],
+  ['failed', { agentStatus: 'failed' }],
+  ['stopped', { runtimeStopped: true }],
+  ['preparing', { agentStatus: 'preparing' }],
+] as const)('projects %s from employee, runtime and agent readiness', async (status, options) => {
+  const connection = await fixture('astra', true, [], options);
+  await expect(connection.listAgents(new AbortController().signal)).resolves.toEqual([
+    expect.objectContaining({ status, canCreateSession: status === 'ready' }),
+  ]);
+});
+
+function unauthorizedStream() {
+  const cancel = jest.fn(async () => {});
+  const response = { ok: false, status: 401, body: { cancel } };
+  jest
+    .mocked(expoFetch)
+    .mockResolvedValueOnce(response as unknown as Awaited<ReturnType<typeof expoFetch>>);
+  return cancel;
+}
+
+it('rotates the refused private token and retries SSE immediately with the new token', async () => {
+  let token = 'old';
+  const refuse = jest.fn(async () => {
+    token = 'rotated';
+  });
+  const connection = await fixture('astra', true, [], { token: async () => token, refuse });
+  const cancel = unauthorizedStream();
+  const view = { messages: [], pending: [], run: null, canApprove: false, idempotentSubmit: true };
+  const frame = new TextEncoder().encode(
+    `data: ${JSON.stringify({ type: 'snapshot', snapshot: view })}\n\n`,
+  );
+  jest.mocked(expoFetch).mockResolvedValueOnce({
+    ok: true,
+    headers: { get: () => 'text/event-stream' },
+    body: {
+      getReader: () => ({
+        read: async () => ({ done: false, value: frame }),
+        cancel: async () => {},
+      }),
+    },
+  } as unknown as Awaited<ReturnType<typeof expoFetch>>);
+  const snapshot = jest.fn();
+  await connection.watch(target, new AbortController().signal, snapshot);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledWith('old');
+  expect(jest.mocked(expoFetch).mock.calls.map(([, init]) => init?.headers)).toEqual([
+    { Authorization: 'Bearer old', Accept: 'text/event-stream' },
+    { Authorization: 'Bearer rotated', Accept: 'text/event-stream' },
+  ]);
+  expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ run: null, canSend: true }));
+});
+
+it('reports a second SSE 401 as signed-out and ends the retry', async () => {
+  const refuse = jest.fn(async () => {});
+  const connection = await fixture('astra', true, [], { refuse });
+  const first = unauthorizedStream();
+  const second = unauthorizedStream();
+  await expect(
+    connection.watch(target, new AbortController().signal, jest.fn()),
+  ).rejects.toMatchObject({
+    code: 'signed-out',
+    status: 401,
+  });
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledTimes(1);
+  expect(expoFetch).toHaveBeenCalledTimes(2);
+});
+
+it('does not reopen SSE after refusing a cloud SaaS token retires the login', async () => {
+  let current = true;
+  const refuse = jest.fn(async () => {
+    current = false;
+  });
+  const connection = await fixture('astra', true, [], { refuse, isCurrent: () => current });
+  const cancel = unauthorizedStream();
+  await expect(
+    connection.watch(target, new AbortController().signal, jest.fn()),
+  ).rejects.toMatchObject({
+    code: 'retired',
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(refuse).toHaveBeenCalledWith('token');
+  expect(expoFetch).toHaveBeenCalledTimes(1);
+});
+
+it('skips null portraits, deduplicates reads, and reloads only when portraitId changes', async () => {
+  const options = { portraitId: null as number | null };
+  const connection = await fixture('astra', true, [], options);
+  const { signal } = new AbortController();
+  const original = mockRequest.getMockImplementation()!;
+  const first = new TextEncoder().encode('RIFF0000WEBP1');
+  const second = new TextEncoder().encode('RIFF0000WEBP2');
+  const load = jest.fn(async () => ({ data: (options.portraitId === 1 ? first : second).buffer }));
+  mockRequest.mockImplementation((request) =>
+    request.path.endsWith('/portrait') ? load() : original(request),
+  );
+  await expect(connection.readPortrait(id, signal)).resolves.toBeUndefined();
+  expect(load).not.toHaveBeenCalled();
+
+  options.portraitId = 1;
+  await expect(connection.listAgents(signal)).resolves.toEqual([
+    expect.objectContaining({ portraitKey: '1' }),
+  ]);
+  const uri = `data:image/webp;base64,${btoa('RIFF0000WEBP1')}`;
+  await expect(
+    Promise.all([connection.readPortrait(id, signal), connection.readPortrait(id, signal)]),
+  ).resolves.toEqual([uri, uri]);
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBe(uri);
+  expect(load).toHaveBeenCalledTimes(1);
+
+  options.portraitId = 2;
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBe(
+    `data:image/webp;base64,${btoa('RIFF0000WEBP2')}`,
+  );
+  expect(load).toHaveBeenCalledTimes(2);
+  options.portraitId = null;
+  await connection.listAgents(signal);
+  await expect(connection.readPortrait(id, signal)).resolves.toBeUndefined();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('streams protocol=v2 deltas, patches, deduplicates queued messages, and closes on streamDone', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  const inputRef = {
+    entryId: '11',
+    partIndex: 0,
+    truncated: true as const,
+    totalBytes: 120,
+    encoding: 'json' as const,
+  };
+  const outputRef = {
+    entryId: '12',
+    partIndex: 0,
+    truncated: true as const,
+    totalBytes: 240,
+    encoding: 'text' as const,
+  };
+  mockRequest.mockImplementation(async (request) => {
+    if (request.path.includes(`/sessions/${sessionId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [{ id: 'u0', role: 'user', parts: [{ type: 'text', text: 'first' }] }],
+          queued: [
+            {
+              id: `queued-${submission.requestId}`,
+              requestId: submission.requestId,
+              role: 'user',
+              parts: [{ type: 'text', text: 'queued question' }],
+            },
+          ],
+          pending: [],
+          run: { requestId: submission.requestId, state: 'running' },
+          canApprove: true,
+          idempotentSubmit: false,
+          before: '5',
+          cursor: '10',
+          live: null,
+        },
+      };
+    }
+    return original(request);
+  });
+
+  const initial = await connection.readView(target, new AbortController().signal);
+  expect(initial.hasOlderMessages).toBe(true);
+  expect(initial.messages.map(({ id }) => id)).toEqual(['u0', `queued-${submission.requestId}`]);
+
+  const frames = [
+    {
+      type: 'live',
+      live: {
+        messageId: 'a1',
+        turnId: 't1',
+        stepId: 's1',
+        parts: [{ partId: 'p1', type: 'text', text: 'Hel' }],
+      },
+    },
+    {
+      type: 'live-delta',
+      stepId: 's1',
+      deltas: [{ partIndex: 0, type: 'text', textDelta: 'lo' }],
+    },
+    {
+      type: 'message',
+      entryId: '11',
+      messages: [
+        {
+          id: 'u1',
+          requestId: submission.requestId,
+          role: 'user',
+          parts: [{ type: 'text', text: 'queued question' }],
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          parts: [
+            { partId: 'p1', type: 'text', text: 'Hello' },
+            {
+              partId: 't1',
+              type: 'dynamic-tool',
+              toolCallId: 'call-1',
+              toolName: 'read_file',
+              state: 'input-available',
+              input: '',
+              inputRef,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'patch',
+      entryId: '12',
+      messageId: 'a1',
+      patches: [{ toolCallId: 'call-1', state: 'output-available', output: '', outputRef }],
+    },
+    {
+      type: 'finalize',
+      streamDone: true,
+      run: { requestId: submission.requestId, state: 'done' },
+      replies: [{ messageId: 'a1', meta: { model: 'claude' } }],
+    },
+  ];
+  const encoder = new TextEncoder();
+  let chunkIndex = 0;
+  const cancel = jest.fn(async () => {});
+  jest.mocked(expoFetch).mockResolvedValueOnce({
+    ok: true,
+    headers: { get: () => 'text/event-stream' },
+    body: {
+      getReader: () => ({
+        read: async () =>
+          chunkIndex < frames.length
+            ? {
+                done: false,
+                value: encoder.encode(`data: ${JSON.stringify(frames[chunkIndex++])}\n\n`),
+              }
+            : { done: true, value: undefined },
+        cancel,
+      }),
+    },
+  } as unknown as Awaited<ReturnType<typeof expoFetch>>);
+
+  const snapshots: TeamChatView[] = [];
+  await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
+
+  expect(jest.mocked(expoFetch).mock.calls[0][0]).toBe(
+    `https://example.com/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/events?protocol=v2&after=10`,
+  );
+  expect(snapshots[1].messages.map(({ id }) => id)).toEqual([
+    'u0',
+    'a1',
+    `queued-${submission.requestId}`,
+  ]);
+  expect(snapshots[1].messages[1]).toMatchObject({
+    id: 'a1',
+    status: 'streaming',
+    parts: [{ type: 'text', text: 'Hello' }],
+  });
+  expect(snapshots[2].messages.map(({ id }) => id)).toEqual(['u0', 'u1', 'a1']);
+  expect(snapshots.at(-1)?.messages.at(-1)).toMatchObject({
+    id: 'a1',
+    status: 'success',
+    modelName: 'claude',
+    tools: [
+      {
+        id: 'call-1',
+        state: 'completed',
+        inputRef: { key: '["11",0]', totalBytes: 120, encoding: 'json' },
+        outputRef: { key: '["12",0]', totalBytes: 240, encoding: 'text' },
+      },
+    ],
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it('loads older history pages once per cursor and aborts cleanly on generation reset', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  let resetBefore = false;
+  mockRequest.mockImplementation(async (request) => {
+    if (request.path.endsWith(`?protocol=v2`)) {
+      return {
+        data: {
+          messages: [{ id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'newer' }] }],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: false,
+          before: '100',
+          cursor: '200',
+        },
+      };
+    }
+    if (request.path.endsWith(`?protocol=v2&before=100`)) {
+      if (resetBefore) {
+        await connection.readView(target, new AbortController().signal);
+      }
+      return {
+        data: {
+          messages: [
+            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'older' }] },
+            { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'newer' }] },
+          ],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: false,
+        },
+      };
+    }
+    return original(request);
+  });
+
+  await connection.readView(target, new AbortController().signal);
+  const older = await connection.loadOlder!(target, new AbortController().signal);
+  expect(older?.messages.map(({ id }) => id)).toEqual(['m1', 'm2']);
+  expect(older?.hasOlderMessages).toBe(false);
+  expect(await connection.loadOlder!(target, new AbortController().signal)).toBeNull();
+
+  await connection.readView(target, new AbortController().signal);
+  resetBefore = true;
+  expect(await connection.loadOlder!(target, new AbortController().signal)).toBeNull();
+});
+
+it('reads multi-chunk UTF-8 deferred tool part content and rejects corrupted chunks or refs', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  const chunkA = '你好';
+  const chunkB = '世界';
+  const totalBytes = new TextEncoder().encode(chunkA + chunkB).length;
+  mockRequest.mockImplementation(async (request) => {
+    if (
+      request.path ===
+      `/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/entries/42/parts/1`
+    ) {
+      return {
+        data: {
+          entryId: '42',
+          partIndex: 1,
+          chunk: chunkA,
+          nextCursor: String(new TextEncoder().encode(chunkA).length),
+          done: false,
+          totalBytes,
+          encoding: 'text',
+        },
+      };
+    }
+    if (
+      request.path.endsWith(`/entries/42/parts/1?cursor=${new TextEncoder().encode(chunkA).length}`)
+    ) {
+      return {
+        data: {
+          entryId: '42',
+          partIndex: 1,
+          chunk: chunkB,
+          done: true,
+          totalBytes,
+          encoding: 'text',
+        },
+      };
+    }
+    if (request.path.endsWith('/entries/43/parts/0')) {
+      return {
+        data: {
+          entryId: '43',
+          partIndex: 0,
+          chunk: 'bad',
+          nextCursor: '999',
+          done: false,
+          totalBytes: 10,
+          encoding: 'text',
+        },
+      };
+    }
+    return original(request);
+  });
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: '["42",1]', totalBytes, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).resolves.toBe('你好世界');
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: 'not-valid-ref', totalBytes: 1, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'invalid-input' });
+
+  await expect(
+    connection.readPartContent!(
+      target,
+      { key: '["43",0]', totalBytes: 10, encoding: 'text' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'unsupported' });
+});

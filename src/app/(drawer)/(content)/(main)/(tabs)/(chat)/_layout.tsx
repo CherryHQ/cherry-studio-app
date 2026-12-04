@@ -8,7 +8,7 @@ import {
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
-const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote'] as const;
+const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
 
 /**
  * Native-stack host for the chat surface. The drawer scene itself renders no

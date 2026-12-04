@@ -9,4 +9,5 @@ export type ContextMenuLinkProps = {
   href: Href;
   items: readonly ContextMenuLinkItem[];
   onPress?: LinkProps['onPress'];
+  replace?: boolean;
 };

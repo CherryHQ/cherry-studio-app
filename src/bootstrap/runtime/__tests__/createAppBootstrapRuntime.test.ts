@@ -4,6 +4,7 @@ import { application } from '@/backend/core/application/Application';
 import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
+import { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
@@ -49,6 +50,7 @@ const mockAccountState = { isEnterprise: true, needsSignIn: false };
 const mockAccountListeners = new Set<() => void>();
 const mockEnterpriseAccount = {
   kind: 'enterprise-account',
+  getEnterpriseContext: () => null,
   verify: jest.fn(async () => {}),
   admit: jest.fn(async () => {}),
   createEnterpriseSession: jest.fn(),
@@ -831,6 +833,7 @@ describe('createAppBootstrapRuntime', () => {
       diagnostics: mockDiagnostics,
       documentExport: mockDocumentExport,
       account: mockEnterpriseAccount,
+      teamAgent: expect.any(TeamAgentRuntime),
       cloud: mockCloud,
       languageServing: mockAgentRuntime,
       supportsLanguageModel: expect.any(Function),
