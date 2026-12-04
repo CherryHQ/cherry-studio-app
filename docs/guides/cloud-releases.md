@@ -73,8 +73,9 @@ workstation's `release-status.md`.
    [Publish Release](../../.github/workflows/publish-release.yml) on GitHub-hosted `ubuntu-latest`
    runners using repository secrets (the workstation needs `gh` auth, not `GITCODE_TOKEN`). The
    workflow verifies that both staged releases already contain `cherry-studio-<version>-android.apk`
-   and valid `SHA256SUMS`, writes the English notes and publishes the GitHub draft, and writes the
-   Chinese notes and promotes stable GitCode releases to `latest`. Pass `--target github` or
+   and valid `SHA256SUMS`, titles both GitHub and GitCode releases `Cherry Studio <version>`,
+   writes the English notes and publishes the GitHub draft, and writes the Chinese notes and
+   promotes stable GitCode releases to `latest`. Pass `--target github` or
    `--target gitcode` (or run **Actions → Publish Release** in the browser) to publish one site or
    revise published notes later without rebuilding.
 2. **Complete Apple distribution:** Once Apple finishes processing the uploaded build, match the
@@ -171,7 +172,8 @@ APK and `SHA256SUMS` for its update path to work.
 
 ### Release Notes And Channel Coverage
 
-Start each file with the version title. Use `## Download and Installation` (English) or
+Use `Cherry Studio <version>` for both the GitHub/GitCode release titles and the top-level heading
+at the start of each release-notes file. Use `## Download and Installation` (English) or
 `## 下载安装` (Simplified Chinese) as its final section heading. The in-app update dialog strips the
 title and download section, so put all user-facing changes before that heading. Describe the same
 user-facing changes and upgrade guidance in both languages. Review the net diff since the previous

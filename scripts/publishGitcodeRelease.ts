@@ -293,7 +293,7 @@ function resolveGitcodeContext(options: GitcodeConnectionOptions) {
   const owner = options.owner?.trim() || env.GITCODE_OWNER?.trim() || DEFAULT_OWNER;
   const repo = options.repo?.trim() || env.GITCODE_REPO?.trim() || DEFAULT_REPO;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const releaseName = options.releaseName?.trim() || parsedTag.tag;
+  const releaseName = options.releaseName?.trim() || `Cherry Studio ${parsedTag.releaseVersion}`;
   const repoBaseUrl = `${apiUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const releasesBaseUrl = `${repoBaseUrl}/releases`;
   const tagReleaseUrl = `${releasesBaseUrl}/tags/${encodeURIComponent(parsedTag.tag)}`;
