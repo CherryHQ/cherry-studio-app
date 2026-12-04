@@ -267,11 +267,11 @@ importers:
         specifier: 0.9.0
         version: 0.9.0(zod@4.6.6)
       '@cherrystudio/remote-protocol':
-        specifier: 0.13.0
-        version: 0.13.0(zod@4.6.6)
+        specifier: 0.12.0
+        version: 0.12.0(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.3.0
-        version: 0.3.0(zod@4.6.6)
+        specifier: 0.2.9
+        version: 0.2.9(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -1897,13 +1897,13 @@ packages:
     peerDependencies:
       zod: ^4.4.3
 
-  '@cherrystudio/remote-protocol@0.13.0':
-    resolution: {integrity: sha512-52y716DoLNKXur3XxhbNlCpWg1CJyE8bIzlyiI3dz/Zyvw9ZFdzaf5CZF36hjqNJbJAtCrCzF6yKpLkVKiYZ+Q==}
+  '@cherrystudio/remote-protocol@0.12.0':
+    resolution: {integrity: sha512-VCTKd7rhY2YMOz/dyFIw6cz2Dn6bGqVaTondO8vyH0C8jbFwraNfxFK4glzLEcSI/3keDneI9G6EY+ch3fE3jw==}
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-transport@0.3.0':
-    resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
+  '@cherrystudio/remote-transport@0.2.9':
+    resolution: {integrity: sha512-lacSPOqwTHHMbuCXxDgRys/pqTYzIKYLvRNOTITdthXZqhkEjnQLoSpGQ+FrK4mgqdmkxKjdWxFzJ5Kb811CVg==}
 
   '@cherrystudio/web-search@0.9.1':
     resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
@@ -12977,14 +12977,14 @@ snapshots:
       semver: 7.8.5
       zod: 4.6.6
 
-  '@cherrystudio/remote-protocol@0.13.0(zod@4.6.6)':
+  '@cherrystudio/remote-protocol@0.12.0(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-transport@0.3.0(zod@4.6.6)':
+  '@cherrystudio/remote-transport@0.2.9(zod@4.6.6)':
     dependencies:
-      '@cherrystudio/remote-protocol': 0.13.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': 0.12.0(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2

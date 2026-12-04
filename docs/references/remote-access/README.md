@@ -35,14 +35,12 @@ native module ownership and the network-independent pairing migration.
 
 ## Desktop contract
 
-- **Invitation QR** (`t: 'cherry-studio-pair'`): all versions carry `name`, `invitationId`,
+- **Invitation QR** (`t: 'cherry-studio-pair'`): both versions carry `name`, `invitationId`,
   `invitationSecret`, `desktopIdentity` (Ed25519 peer id), and `protocolVersions`. Valid two minutes.
   Version 2 carries `ips` and a shared `port`; version 3 carries up to 32 ordered
-  `endpoints`, each with `host`, `port`, and `security` (`ws` or `wss`); version 4 carries 0–32
-  `endpoints` plus optional `relay` metadata (`origin`, `targetId`). Mobile connects using direct
-  `endpoints` and fails fast with `no-location` for Relay-only v4 codes until Relay transport is
-  adopted. Camera and clipboard inputs use the published `pairingQrSchema`; local connection IDs and
-  capabilities are supplied separately by the mobile workflow.
+  `endpoints`, each with `host`, `port`, and `security` (`ws` or `wss`). Camera and clipboard
+  inputs use the published `pairingQrSchema`; local connection IDs and capabilities are supplied
+  separately by the mobile workflow.
 - **Endpoint**: `ws://<host>:<port>/v1/remote/connect` or `wss://<host>:<port>/v1/remote/connect`, binary frames; native clients may include an `Origin` header. Every other
   HTTP route on that listener answers `403` to a LAN peer.
 - **Handshake**: length-prefixed plaintext prelude (`{ protocolVersions }` → `{ protocolVersion }`),
@@ -66,17 +64,15 @@ native module ownership and the network-independent pairing migration.
 
 ## Shared packages
 
-- `@cherrystudio/remote-protocol@0.13.0` comes from npm. Its published exports include the Agent,
-  read-only Task, configuration, failure, connection, Relay/P2P, and v2/v3/v4 pairing QR contracts;
-  Mobile consumes v4 direct endpoints and ignores Relay/P2P fields until Mobile adds Relay
-  transport, owning only its consumers and adapters.
-- `@cherrystudio/remote-transport@0.3.0` comes from npm and depends on the matching protocol
-  version. The app loads the root entry through dynamic `import()` so the ESM `@libp2p/*` chain
-  never rides along with the service registry, and does not yet consume
-  `@cherrystudio/remote-transport/p2p`. Metro applies the libp2p legacy browser maps so native
-  bundles use the pure-JS entries. Android pairing and configuration sync were verified against the
-  former source-direct packages on 2026-09-22; the published artifacts, iOS interoperability, and
-  Agent execution still require device acceptance.
+- `@cherrystudio/remote-protocol@0.10.0` comes from npm. Its published exports include the Agent,
+  read-only Task, configuration, failure, connection, and v2/v3 pairing QR contracts; Mobile owns only
+  its consumers and adapters.
+- `@cherrystudio/remote-transport@0.2.8` comes from npm and depends on the matching protocol
+  version. The app loads it through dynamic `import()` so the ESM `@libp2p/*` chain never rides
+  along with the service registry. Metro applies the libp2p legacy browser maps so native bundles
+  use the pure-JS entries. Android pairing and configuration sync were verified against the former
+  source-direct packages on 2026-09-22; the published artifacts, iOS interoperability, and Agent
+  execution still require device acceptance.
 - RN `WebSocket` is wrapped into the transport's `RemoteSocket` shape (`binaryType = 'arraybuffer'`,
   `bufferedAmount` reported as 0, `close(code)`).
 
