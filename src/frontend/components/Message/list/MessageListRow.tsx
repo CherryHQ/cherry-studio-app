@@ -5,7 +5,7 @@ import { StyleSheet, type StyleProp, View, type ViewStyle } from 'react-native';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 
-import type { MessageListItem, MessageListRowInsets, MessageRenderer } from '../types';
+import type { MessageListItem, MessageRenderer } from '../types';
 import { MESSAGE_ROW_HORIZONTAL_PADDING, MESSAGE_ROW_VERTICAL_PADDING } from './messageListLayout';
 
 type MessageListRowProps = {
@@ -13,7 +13,7 @@ type MessageListRowProps = {
   extraData?: unknown;
   message: MessageListItem;
   renderMessage: MessageRenderer;
-  insets?: MessageListRowInsets;
+  insets?: { horizontal: number; user: number; assistant: number };
 };
 
 export const MessageListRow = memo(function MessageListRow({
@@ -26,11 +26,7 @@ export const MessageListRow = memo(function MessageListRow({
     <View
       style={
         insets && message.role !== 'system'
-          ? {
-              paddingLeft: insets.left ?? insets.horizontal ?? MESSAGE_ROW_HORIZONTAL_PADDING,
-              paddingRight: insets.right ?? insets.horizontal ?? MESSAGE_ROW_HORIZONTAL_PADDING,
-              paddingVertical: insets[message.role] ?? MESSAGE_ROW_VERTICAL_PADDING[message.role],
-            }
+          ? { paddingHorizontal: insets.horizontal, paddingVertical: insets[message.role] }
           : messageRowStyles[message.role]
       }
     >

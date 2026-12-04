@@ -8,9 +8,7 @@ let mockSpeechPlaybackInset = 0;
 let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
-const mockList = jest.fn(
-  (_props: { contentTopInset: number; rowInsets?: Record<string, number> }) => null,
-);
+const mockList = jest.fn((_props: { contentTopInset: number }) => null);
 const mockEdgeScrims = jest.fn(
   (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
     null,
@@ -222,7 +220,6 @@ describe('ChatTranscript', () => {
         turnCount: 2,
       }),
     );
-    expect(mockList.mock.lastCall?.[0].rowInsets).toEqual({ right: 26 });
   });
 
   test('renders top and bottom edge scrims only on default surface when composer is not presented', () => {

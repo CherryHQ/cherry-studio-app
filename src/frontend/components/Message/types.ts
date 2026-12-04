@@ -65,18 +65,10 @@ export type MessageListItem = Readonly<{
   turnId?: string;
 }>;
 
-export type MessageListRowInsets = Readonly<{
-  horizontal?: number;
-  left?: number;
-  right?: number;
-  user?: number;
-  assistant?: number;
-}>;
-
 export type MessageListProps = {
   ref?: Ref<MessageListHandle>;
   /** The list frame owns row gutters and spacing, including selection layouts. */
-  rowInsets?: MessageListRowInsets;
+  rowInsets?: { horizontal: number; user: number; assistant: number };
   /** Floating content reserved through the keyboard adapter without resizing the viewport. */
   bottomAccessoryHeight?: SharedValue<number>;
   /** Live visual position for floating controls when it differs from the scroll inset. */

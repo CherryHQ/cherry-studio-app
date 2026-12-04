@@ -18,7 +18,6 @@ import {
   type MessageProcessItem,
 } from './partitionMessageParts';
 import { ToolGroupPart } from './tools/ToolGroupPart';
-import { deriveToolGroupSummary } from './tools/toolPartState';
 import { useMessageProcessElapsed } from './useMessageProcessElapsed';
 
 type ProcessGroupItem = MessageProcessItem & { key: string };
@@ -84,20 +83,15 @@ export function ProcessGroupPart({
       resolvedText={citationText.get(index)}
     />
   );
-  const content = groups.flatMap((group) => {
-    if (group.kind === 'part') return [renderItem(group.item)];
-    // Once settled, ProcessGroupPart is already a collapsible disclosure. Unwrapping a
-    // single-tool group avoids a redundant third layer and duplicated tool title rows.
-    if (!isStreaming && group.tools.length === 1) {
-      return group.items.map(renderItem);
-    }
+  const content = groups.map((group) => {
+    if (group.kind === 'part') return renderItem(group.item);
     const key = group.items[0].key;
     const lastPart = group.items.at(-1)?.part;
     const isThinking =
       lastPart === latestActivityPart &&
       lastPart?.type === 'reasoning' &&
       lastPart.state === 'streaming';
-    return [
+    return (
       <ToolGroupPart
         key={key}
         expanded={expandedGroups[key] ?? false}
@@ -109,8 +103,8 @@ export function ProcessGroupPart({
         tools={group.tools}
       >
         {group.items.map(renderItem)}
-      </ToolGroupPart>,
-    ];
+      </ToolGroupPart>
+    );
   });
 
   if (isStreaming) {
@@ -133,30 +127,14 @@ export function ProcessGroupPart({
     );
   }
 
-  const allTools = groups.flatMap((group) => (group.kind === 'tools' ? group.tools : []));
-  const count = allTools.length;
-  const toolSummary = count > 0 ? deriveToolGroupSummary(allTools) : undefined;
+  const count = groups.reduce(
+    (total, group) => total + (group.kind === 'tools' ? group.tools.length : 0),
+    0,
+  );
   const durationMs = getProcessDuration(
     message.stats,
     items.map(({ part }) => part),
   );
-  const elapsedText =
-    durationMs === undefined
-      ? undefined
-      : t('chat.process.elapsed', { seconds: Math.max(1, Math.round(durationMs / 1000)) });
-  const outcomeText = toolSummary?.approvalCount
-    ? t('chat.toolGroup.approvalCount', { count: toolSummary.approvalCount })
-    : toolSummary?.dangerCount
-      ? count === 1
-        ? t('chat.tool.callError')
-        : t('chat.toolGroup.failedCount', { count: toolSummary.dangerCount })
-      : undefined;
-  const statusText = [outcomeText, elapsedText].filter(Boolean).join(' · ') || undefined;
-  const statusTone = toolSummary?.approvalCount
-    ? 'warning'
-    : toolSummary?.dangerCount
-      ? 'danger'
-      : undefined;
 
   return (
     <MessagePart.Process
@@ -168,8 +146,11 @@ export function ProcessGroupPart({
       }
       onDisclosureToggle={handleDisclosureToggle}
       state="complete"
-      statusText={statusText}
-      statusTone={statusTone}
+      statusText={
+        durationMs === undefined
+          ? undefined
+          : t('chat.process.elapsed', { seconds: Math.max(1, Math.round(durationMs / 1000)) })
+      }
       title={count > 0 ? t('chat.process.toolCalls', { count }) : t('chat.process.processed')}
     >
       {content}

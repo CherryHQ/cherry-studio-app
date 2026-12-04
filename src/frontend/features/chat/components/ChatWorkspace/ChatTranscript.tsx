@@ -43,9 +43,7 @@ type ChatTranscriptProps = Omit<
   turnNavigator?: ChatTurnNavigator;
 };
 
-const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 } as const;
-// Reserve trailing gutter beyond the 17pt turn-directory rail so right-aligned status labels never collide.
-const TURN_DIRECTORY_ROW_INSETS = { right: 26 } as const;
+const SELECTION_ROW_INSETS = { horizontal: 8, user: 0, assistant: 0 };
 
 export function ChatTranscript({
   artifactsMessages,
@@ -139,13 +137,7 @@ export function ChatTranscript({
           visualBottomAccessoryHeight={
             composer && !isSelecting ? visualBottomAccessoryHeight : undefined
           }
-          rowInsets={
-            isSelecting
-              ? SELECTION_ROW_INSETS
-              : showTurnDirectory
-                ? TURN_DIRECTORY_ROW_INSETS
-                : undefined
-          }
+          rowInsets={isSelecting ? SELECTION_ROW_INSETS : undefined}
           scrollProgress={scrollProgress}
           onReady={() => {
             markListLoaded();

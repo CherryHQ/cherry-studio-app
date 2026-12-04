@@ -23,7 +23,6 @@ const visibilityMotion = {
 
 export type ScrollToBottomButtonProps = {
   accessibilityLabel: string;
-  alignment?: 'center' | 'end';
   bottomAccessoryHeight?: SharedValue<number>;
   gap: number;
   isAtBottom: boolean;
@@ -32,7 +31,6 @@ export type ScrollToBottomButtonProps = {
 
 export function ScrollToBottomButton({
   accessibilityLabel,
-  alignment = 'center',
   bottomAccessoryHeight,
   gap,
   isAtBottom,
@@ -60,10 +58,7 @@ export function ScrollToBottomButton({
   );
 
   return (
-    <Animated.View
-      pointerEvents="box-none"
-      style={[alignment === 'end' ? styles.wrapEnd : styles.wrap, wrapStyle]}
-    >
+    <Animated.View pointerEvents="box-none" style={[styles.wrap, wrapStyle]}>
       <Animated.View
         accessibilityElementsHidden={isAtBottom}
         importantForAccessibility={isAtBottom ? 'no-hide-descendants' : 'auto'}
@@ -108,14 +103,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     bottom: 0,
     left: 0,
-    position: 'absolute',
-    right: 0,
-  },
-  wrapEnd: {
-    alignItems: 'flex-end',
-    bottom: 0,
-    left: 0,
-    paddingHorizontal: 16,
     position: 'absolute',
     right: 0,
   },

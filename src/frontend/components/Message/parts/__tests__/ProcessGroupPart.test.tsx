@@ -1,7 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
-import { withCherryMeta } from '@/shared/data/types/uiParts';
 
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
@@ -191,7 +190,7 @@ describe('ProcessGroupPart', () => {
     expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
   });
 
-  test('shows a neutral operation count on settled multi-tool groups and unwraps settled single-tool groups', () => {
+  test('shows a neutral operation count on multi-tool groups without mutating tool titles and omits count on single-tool groups', () => {
     const getToolTitle = jest.fn((name: string) => `title:${name}`);
     const commands = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
       type: 'dynamic-tool',
@@ -226,38 +225,31 @@ describe('ProcessGroupPart', () => {
     expect(repeatedGroup.props.expanded).toBe(false);
     expect(getToolTitle).toHaveBeenCalledWith('bash');
 
-    // A settled single-tool group unwraps directly under MessagePart.Process without a duplicate wrapper.
     const singleCommand = commands.slice(0, 1);
-    const singleParts: CherryMessagePart[] = [
-      { type: 'reasoning', state: 'done', text: 'Thinking' },
-      singleCommand[0],
-    ];
     act(() => {
       renderer!.update(
         <ToolRendererProvider getToolTitle={getToolTitle} renderTool={() => null}>
           <ProcessGroupPart
             citationText={new Map()}
-            items={singleParts.map((part, index) => ({ part, index, key: `single-${index}` }))}
+            items={singleCommand.map((part, index) => ({ part, index, key: part.toolCallId }))}
             message={{
               id: 'remote-reply',
               role: 'assistant',
               status: 'success',
-              data: { parts: singleParts },
+              data: { parts: singleCommand },
             }}
-            messageParts={singleParts}
+            messageParts={singleCommand}
             renderMode="markdown"
           />
         </ToolRendererProvider>,
       );
     });
-    expect(renderer!.root.findAllByType('MessagePartToolGroup')).toHaveLength(0);
-    expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(2);
-    expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
-      'chat.process.toolCalls:1',
-    );
+    const singleGroup = renderer!.root.findByType('MessagePartToolGroup');
+    expect(singleGroup.props.title).toBe('title:bash');
+    expect(singleGroup.props.statusText).toBeUndefined();
   });
 
-  test('surfaces pending approvals and failed tool outcomes at collapsed process and tool-group levels', () => {
+  test('keeps process and tool summaries neutral while preserving pending approvals', () => {
     const base = { type: 'dynamic-tool' as const, toolName: 'read_file', input: {} };
     const parts: ToolMessagePart[] = [
       {
@@ -289,99 +281,34 @@ describe('ProcessGroupPart', () => {
     expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
     const process = renderer!.root.findByType('MessagePartProcess');
     const group = renderer!.root.findByType('MessagePartToolGroup');
-    // Pending approvals take precedence over failures with warning tone.
-    expect(process.props.statusText).toBe('chat.toolGroup.approvalCount:1');
-    expect(process.props.statusTone).toBe('warning');
+    expect(process.props.statusText).toBeUndefined();
+    expect(process.props.statusTone).toBeUndefined();
     expect(group.props.title).toBe('chat.builtinTool.file.read');
     expect(group.props.statusText).toBe('chat.toolGroup.approvalCount:1');
     expect(group.props.statusTone).toBe('warning');
 
-    // Multi-tool settled run with failures surfaces danger tone and failed count on both summaries.
-    const multiFailedParts = parts.slice(1);
+    const failedParts = parts.slice(1, 2);
     act(() => {
       renderer!.update(
         <ProcessGroupPart
           citationText={new Map()}
-          items={multiFailedParts.map((part, index) => ({ part, index, key: part.toolCallId }))}
+          items={failedParts.map((part, index) => ({ part, index, key: part.toolCallId }))}
           message={{
             id: 'reply',
             role: 'assistant',
             status: 'success',
-            stats: { runtimeTiming: { startedAt: 0, completedAt: 7_000, spans: [] } },
-            data: { parts: multiFailedParts },
+            data: { parts: failedParts },
           }}
-          messageParts={multiFailedParts}
+          messageParts={failedParts}
           renderMode="markdown"
         />,
       );
-    });
-    expect(renderer!.root.findByType('MessagePartProcess').props).toMatchObject({
-      statusText: 'chat.toolGroup.failedCount:2 · 7 秒',
-      statusTone: 'danger',
-      title: 'chat.process.toolCalls:3',
     });
     expect(renderer!.root.findByType('MessagePartToolGroup').props).toMatchObject({
-      statusText: 'chat.toolGroup.failedCount:2',
-      statusTone: 'danger',
+      statusTone: 'default',
+      title: 'chat.builtinTool.file.read',
     });
-
-    // Single failed tool surfaces callError directly on collapsed process and unwraps the inner ToolGroup.
-    const singleFailed = parts.slice(1, 2);
-    act(() => {
-      renderer!.update(
-        <ProcessGroupPart
-          citationText={new Map()}
-          items={singleFailed.map((part, index) => ({ part, index, key: part.toolCallId }))}
-          message={{
-            id: 'reply',
-            role: 'assistant',
-            status: 'success',
-            stats: { runtimeTiming: { startedAt: 0, completedAt: 7_000, spans: [] } },
-            data: { parts: singleFailed },
-          }}
-          messageParts={singleFailed}
-          renderMode="markdown"
-        />,
-      );
-    });
-    expect(renderer!.root.findByType('MessagePartProcess').props).toMatchObject({
-      statusText: 'chat.tool.callError · 7 秒',
-      statusTone: 'danger',
-      title: 'chat.process.toolCalls:1',
-    });
-    expect(renderer!.root.findAllByType('MessagePartToolGroup')).toHaveLength(0);
-    expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(1);
-
-    // App-settled unfinished calls are not flagged as tool failures.
-    const appSettled: CherryMessagePart[] = [
-      withCherryMeta(
-        {
-          ...base,
-          toolCallId: 'unfinished',
-          state: 'output-error',
-          errorText: '',
-        },
-        { settledByApp: true },
-      ),
-    ];
-    act(() => {
-      renderer!.update(
-        <ProcessGroupPart
-          citationText={new Map()}
-          items={[{ part: appSettled[0], index: 0, key: 'unfinished' }]}
-          message={{
-            id: 'reply',
-            role: 'assistant',
-            status: 'paused',
-            data: { parts: appSettled },
-          }}
-          messageParts={appSettled}
-          renderMode="markdown"
-        />,
-      );
-    });
-    expect(renderer!.root.findByType('MessagePartProcess').props.statusTone).toBeUndefined();
-    expect(renderer!.root.findByType('MessagePartProcess').props.statusText).toBeUndefined();
+    expect(renderer!.root.findByType('MessagePartToolGroup').props.statusText).toBeUndefined();
   });
 
   test('uses a neutral activity title for a run with several different tools', () => {

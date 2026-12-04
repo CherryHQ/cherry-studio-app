@@ -7,7 +7,6 @@ import type {
   DeferredToolResultRef,
 } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
-import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 export type ToolMessagePart = Extract<
   CherryMessagePart,
@@ -135,12 +134,12 @@ export type ToolGroupSummary = {
   state: 'complete' | 'running';
 };
 
-/** Derives process state, pending approvals, and tool failures for collapsed summaries. */
+/** Derives process state and pending approvals without promoting tool failures to group failures. */
 export function deriveToolGroupSummary(parts: readonly ToolMessagePart[]): ToolGroupSummary {
   const approvalCount = parts.filter((part) => part.state === 'approval-requested').length;
   const dangerCount = parts.filter(
     (part) =>
-      (part.state === 'output-error' && readCherryMeta(part)?.settledByApp !== true) ||
+      part.state === 'output-error' ||
       (part.state === 'output-available' && isRecord(part.output) && part.output.isError === true),
   ).length;
   return {
