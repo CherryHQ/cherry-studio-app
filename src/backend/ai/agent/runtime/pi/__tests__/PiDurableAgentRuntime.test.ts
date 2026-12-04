@@ -226,6 +226,7 @@ function fixture() {
 function durableHostFixture(
   state: ReturnType<typeof fixture>,
   runtimeTools: MobileAgentHostPorts['runtimeTools'],
+  skills?: MobileAgentHostPorts['skills'],
 ) {
   const harness = createSqliteStoreHarness();
   harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
@@ -262,6 +263,7 @@ function durableHostFixture(
       uniqueModelId: createUniqueModelId(model.providerId, model.modelId),
     }),
     runtimeTools,
+    skills,
     tools: { getTools: async () => [] },
     usage: { record: jest.fn(), drain: async () => {} },
     naming: () => ({
@@ -3240,6 +3242,125 @@ describe('Persistent Agent facade', () => {
       );
     } finally {
       finishFirstStream();
+      await observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('queues a follow-up behind an explicit Skill while configured tool discovery is unavailable', async () => {
+    const state = fixture();
+    const firstStarted = deferred<void>();
+    const releaseFirst = deferred<void>();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, context) => {
+        state.requests.push(context);
+        const call = state.requests.length;
+        const stream = new AssistantMessageEventStream();
+        const finish = () => {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...emptyAssistantMessage(wire),
+              stopReason: 'stop',
+              content: [{ type: 'text', text: `Answer ${call}` }],
+            },
+          });
+          stream.end();
+        };
+        if (call === 1) {
+          firstStarted.resolve();
+          void releaseFirst.promise.then(finish);
+        } else finish();
+        return stream;
+      },
+    });
+
+    const skill: SkillTurnEntry = {
+      id: '00000000-0000-4000-8000-000000000124',
+      name: 'outline',
+      description: 'Outline a document.',
+      invocation: { modelInvocable: true, userInvocable: true },
+      contentHash: 'directory-sha256:abc',
+      folderName: 'outline',
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const instructions = 'Use a concise numbered outline.';
+    const resolve = jest.fn(async () => ({ tools: [], pluginGuides: [] }));
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(
+      state,
+      { resolve },
+      {
+        resolve: async () => ({
+          entries: [skill],
+          readInstructions: async () => instructions,
+          readFile: async () => null,
+        }),
+      },
+    );
+    const firstId = uuid();
+    const followUpId = uuid();
+    const configure = jest.spyOn(runtime, 'configure');
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstId,
+        skillIds: [skill.id],
+        parts: [
+          {
+            type: 'text',
+            text: 'outline this.',
+            skillReferences: [{ type: 'skill', skillId: skill.id, label: skill.name, offset: 0 }],
+          },
+        ],
+      });
+      await firstStarted.promise;
+      expect(resolve).toHaveBeenCalledTimes(1);
+      resolve.mockClear().mockRejectedValue(new Error('Temporary configured-tool outage'));
+
+      const completed = deferred<void>();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized' && event.message.id === followUpId)
+          completed.resolve();
+      });
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: followUpId,
+        parts: [{ type: 'text', text: 'Add a section.' }],
+      });
+      expect(host.pendingTurns(sessionId).map((turn) => turn.assistantMessageId)).toEqual([
+        followUpId,
+      ]);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(configure).not.toHaveBeenCalled();
+      expect(state.requests).toHaveLength(1);
+
+      releaseFirst.resolve();
+      await completed.promise;
+      const transcript = await harness.store.listMessages(sessionId);
+      expect(
+        transcript
+          .filter((message) => message.role === 'assistant')
+          .map(({ id, status }) => [id, status]),
+      ).toEqual([
+        [firstId, 'success'],
+        [followUpId, 'success'],
+      ]);
+      expect(state.requests).toHaveLength(2);
+      for (const request of state.requests)
+        expect(getCurrentSystemPrompt(request.messages)).toContain(instructions);
+      expect(resolve).not.toHaveBeenCalled();
+    } finally {
+      releaseFirst.resolve();
       await observation?.unsubscribe();
       await host.close();
       harness.cleanup();

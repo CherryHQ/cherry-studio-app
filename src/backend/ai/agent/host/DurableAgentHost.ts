@@ -86,7 +86,6 @@ import {
   type RuntimeConversationSeed,
   type RuntimeContextUsage,
   type RuntimeDurableTurn,
-  type RuntimeDurableToolBlueprint,
   type RuntimeExecutionIdentity,
   type RuntimeExecutionPorts,
   type RuntimeJsonValue,
@@ -119,6 +118,7 @@ import {
   prepareDurableTurn,
   loadTurnContext,
   prepareInitialTurn,
+  prepareQueuedTurn,
   prepareTurn,
   type TurnPlan,
   type TurnScope,
@@ -221,6 +221,7 @@ function hasPlanToolDiscoveryFailure(plan: TurnPlan): boolean {
 type ReplyTarget = LaneChoice & {
   plan: TurnPlan;
   input: Pick<AgentSubmitMessageInput, 'assistantMessageId'>;
+  reuseActiveConfiguration?: boolean;
 };
 
 /** Runtime options use Pi's `off`; a resubmitted input uses the protocol's `none`. */
@@ -1230,8 +1231,7 @@ export class DurableAgentHost implements AgentProtocol {
       signal,
       async (answer, index, signal): Promise<ReplyTarget> => {
         const input = { ...parsed, ...answer };
-        const choice = choices[index]!;
-        return { ...choice, plan: await this.planAnswer(choice, input, signal, scope), input };
+        return this.planAnswer(choices[index]!, input, signal, scope);
       },
     );
     return this.submitTargets(parsed, parent, targets, signal);
@@ -1243,18 +1243,32 @@ export class DurableAgentHost implements AgentProtocol {
     input: AgentSubmitMessageInput,
     signal: AbortSignal,
     scope: TurnScope,
-  ) {
-    return choice.mode === 'rebuild'
-      ? prepareTurn(this.preparation, input, signal, undefined, scope)
-      : prepareDurableTurn(
-          this.preparation,
-          input,
-          choice.mode === 'fork'
-            ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
-            : await this.conversations.resourceFileEntryIds(choice.lane),
-          signal,
-          scope,
-        );
+  ): Promise<ReplyTarget> {
+    if (choice.mode === 'native' && this.isBusy(choice.lane)) {
+      const activeConfiguration = await this.conversations.configuration(choice.lane);
+      const referencedFileEntryIds = await this.conversations.resourceFileEntryIds(choice.lane);
+      const plan = await prepareQueuedTurn(
+        this.preparation,
+        input,
+        referencedFileEntryIds,
+        activeConfiguration,
+        signal,
+      );
+      return { ...choice, reuseActiveConfiguration: true, plan, input };
+    }
+    const plan =
+      choice.mode === 'rebuild'
+        ? await prepareTurn(this.preparation, input, signal, undefined, scope)
+        : await prepareDurableTurn(
+            this.preparation,
+            input,
+            choice.mode === 'fork'
+              ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
+              : await this.conversations.resourceFileEntryIds(choice.lane),
+            signal,
+            scope,
+          );
+    return { ...choice, plan, input };
   }
 
   private chooseLanes(
@@ -1718,7 +1732,7 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
-        if (!hasPlanToolDiscoveryFailure(plan)) {
+        if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
         } else {
           this.prepared.delete(key);
@@ -1846,6 +1860,7 @@ export class DurableAgentHost implements AgentProtocol {
     attachments: RuntimeAttachmentContents,
     signal: AbortSignal,
   ): Promise<string | undefined> {
+    if (target.mode === 'native' && target.reuseActiveConfiguration) return;
     const { plan } = target;
     const configuration = this.configuration(plan);
     const revision = (await this.store.getRuntimeRevision(sessionId)) ?? 0;
@@ -1883,18 +1898,9 @@ export class DurableAgentHost implements AgentProtocol {
         signal,
       );
     } else {
-      if (this.isBusy(target.lane)) {
-        const current = await this.conversations.configuration(target.lane);
-        const mismatch = conversationConfigurationDiff(current, configuration);
-        if (mismatch !== null) {
-          logger.warn('Refused busy-turn submission due to configuration change', {
-            sessionId,
-            slot: target.lane.slot,
-            field: mismatch,
-          });
-          fail('SESSION_BUSY', 'Wait for the current turn before changing its configuration.');
-        }
-      } else await this.conversations.configure(target.lane, configuration);
+      if (this.isBusy(target.lane))
+        fail('SESSION_BUSY', 'Wait for the current turn before changing its configuration.');
+      await this.conversations.configure(target.lane, configuration);
     }
   }
 
@@ -2026,21 +2032,15 @@ export class DurableAgentHost implements AgentProtocol {
           ...answer,
         };
         const [choice] = await this.chooseLanes(source.id, parent, 1, current);
-        const plan = await this.planAnswer(choice, regenerate, signal, { through: parent });
-        await this.submitTargets(
-          regenerate,
-          parent,
-          [{ ...choice, plan, input: answer }],
-          signal,
-          undefined,
-          () =>
-            this.store.reserveAnswer({
-              sessionId: source.id,
-              userMessageId: user.id,
-              assistantMessageId: answer.assistantMessageId,
-              modelId: plan.inferenceSnapshot.model.uniqueModelId,
-              inferenceSnapshot: plan.inferenceSnapshot,
-            }),
+        const target = await this.planAnswer(choice, regenerate, signal, { through: parent });
+        await this.submitTargets(regenerate, parent, [target], signal, undefined, () =>
+          this.store.reserveAnswer({
+            sessionId: source.id,
+            userMessageId: user.id,
+            assistantMessageId: answer.assistantMessageId,
+            modelId: target.plan.inferenceSnapshot.model.uniqueModelId,
+            inferenceSnapshot: target.plan.inferenceSnapshot,
+          }),
         );
         return;
       }
@@ -2829,6 +2829,12 @@ export class DurableAgentHost implements AgentProtocol {
       'ai.prepare',
       identity,
       async () => {
+        const pendingSettlement = this.settlements.get(identity.sessionId);
+        if (pendingSettlement) {
+          await raceAbort(pendingSettlement, signal);
+          signal.throwIfAborted();
+          this.assertSessionRecovered(identity.sessionId);
+        }
         const turn = await this.loadOwningTurn(identity);
         const facts = DurableTurnMetadataSchema.parse(turn.metadata);
         const configuration = await this.conversations.configuration(identity);
@@ -4624,25 +4630,6 @@ function replyTargets(input: AgentSubmitMessageInput | AgentStartSessionInput) {
   return answers;
 }
 
-const TOOL_BLUEPRINT_COMPARATORS: Record<
-  keyof RuntimeDurableToolBlueprint,
-  (left: RuntimeDurableToolBlueprint, right: RuntimeDurableToolBlueprint) => boolean
-> = {
-  ref: (left, right) => sameRef(left.ref, right.ref),
-  providerName: (left, right) => left.providerName === right.providerName,
-  displayName: (left, right) => left.displayName === right.displayName,
-  description: (left, right) => left.description === right.description,
-  inputSchema: (left, right) => sameJsonValue(left.inputSchema, right.inputSchema),
-  outputSchema: (left, right) => sameJsonValue(left.outputSchema, right.outputSchema),
-  inputPreview: (left, right) => sameJsonValue(left.inputPreview, right.inputPreview),
-  executionSettingsKey: (left, right) => left.executionSettingsKey === right.executionSettingsKey,
-  approval: (left, right) => left.approval === right.approval,
-  effect: (left, right) => left.effect === right.effect,
-  failureGroup: (left, right) => left.failureGroup === right.failureGroup,
-  autoApprovalEligible: (left, right) => left.autoApprovalEligible === right.autoApprovalEligible,
-  deferred: (left, right) => left.deferred === right.deferred,
-};
-
 /** Detach a validated JSON-shaped value before handing it to listeners. */
 function cloneJsonValue<T>(value: T): T {
   if (Array.isArray(value)) return Array.from(value, (item) => cloneJsonValue(item ?? null)) as T;
@@ -4685,32 +4672,6 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
   return leftKeys === rightKeys;
 }
 
-function conversationConfigurationDiff(
-  current: RuntimeConversationSeed['configuration'],
-  next: RuntimeConversationSeed['configuration'],
-): string | null {
-  if ((current.kind ?? 'language') !== (next.kind ?? 'language')) return 'kind';
-  if (current.instructions !== next.instructions) return 'instructions';
-  if (current.tools.length !== next.tools.length) return 'tools.length';
-  if (!sameJsonValue(current.initialInstructions ?? [], next.initialInstructions ?? []))
-    return 'initialInstructions';
-  if (!sameJsonValue(current.model, next.model)) return 'model';
-  if (!sameJsonValue(current.options, next.options)) return 'options';
-  if (!sameJsonValue(current.webTools, next.webTools)) return 'webTools';
-  if (!sameJsonValue(current.compaction, next.compaction)) return 'compaction';
-  // Pre-1.6 snapshots omitted mcpNamespaces even when MCP servers (including zero-tool ones)
-  // were active; 1.6 always persists mcpNamespaces ([] or populated) on new configurations.
-  if (
-    current.mcpNamespaces !== undefined &&
-    !sameJsonValue(current.mcpNamespaces, next.mcpNamespaces ?? [])
-  )
-    return 'mcpNamespaces';
-  const comparators = Object.entries(TOOL_BLUEPRINT_COMPARATORS);
-  for (const [index, tool] of current.tools.entries())
-    for (const [field, compare] of comparators)
-      if (!compare(tool, next.tools[index]!)) return `tools:${tool.providerName}:${field}`;
-  return null;
-}
 function sameRef(left: RuntimeToolRef, right: RuntimeToolRef) {
   return (
     left.source === right.source &&
