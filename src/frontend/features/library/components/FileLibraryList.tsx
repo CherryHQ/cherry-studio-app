@@ -1,6 +1,10 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ActionMenu, Button, ContentState, type MenuItem } from '@cherrystudio/ui/components';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import {
+  LegendList,
+  type LegendListRef,
+  type LegendListRenderItemProps,
+} from '@legendapp/list/react-native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -17,6 +21,7 @@ import {
 } from '@/frontend/components/Selection';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoSelectMasterFile } from '@/frontend/hooks/file';
+import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
@@ -70,6 +75,9 @@ export function FileLibraryList({
   filter,
 }: FileLibraryListProps) {
   const { t, i18n } = useTranslation();
+  const listRef = useResetScrollOnChange<LegendListRef>(
+    JSON.stringify([Boolean(directory), folderId]),
+  );
   const file = useBackendModule('file');
   // Keep the edit request above recycled rows so refreshing the library cannot cancel it.
   const openLibraryFile = useOpenLibraryFile();
@@ -221,6 +229,7 @@ export function FileLibraryList({
   return (
     <>
       <LegendList
+        ref={listRef}
         contentContainerStyle={contentContainerStyle}
         contentInsetAdjustmentBehavior="never"
         data={listItems}

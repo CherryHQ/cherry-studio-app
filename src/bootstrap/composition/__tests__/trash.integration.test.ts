@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { File } from 'expo-file-system';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
@@ -31,7 +32,7 @@ jest.mock('expo-file-system', () => {
       mockFiles.delete(this.uri);
       mockContents.delete(this.uri);
     }
-    writeSync(content: string) {
+    async write(content: string) {
       mockFiles.add(this.uri);
       mockContents.set(this.uri, content);
     }
@@ -39,7 +40,7 @@ jest.mock('expo-file-system', () => {
       const content = mockContents.get(this.uri);
       if (content === undefined) throw new Error('File does not exist');
       if (destination.exists && !options?.overwrite) throw new Error('Destination already exists');
-      destination.writeSync(content);
+      await destination.write(content);
     }
     get size() {
       return new TextEncoder().encode(mockContents.get(this.uri) ?? '').byteLength;
@@ -256,8 +257,18 @@ test('a queued deletion prevents a later draft edit from changing the recoverabl
 
 test('an admitted draft edit commits matching metadata before the queued deletion', async () => {
   sqlite.prepare("UPDATE file_entry SET provenance = 'generated' WHERE id = ?").run(fileId);
+  const copying = Promise.withResolvers<void>();
+  const finishCopy = Promise.withResolvers<void>();
+  const copy = File.prototype.copy;
+  jest.spyOn(File.prototype, 'copy').mockImplementationOnce(async function (this: File, ...args) {
+    copying.resolve();
+    await finishCopy.promise;
+    await copy.call(this, ...args);
+  });
   const editing = rewriteInternalTextEntry(files, { id: fileId, data: 'changed' });
+  await copying.promise;
   const deleting = runtime.trashFile(fileId);
+  finishCopy.resolve();
   await Promise.all([editing, deleting]);
   await runtime.restore('file', fileId);
   expect(mockContents.get(bytes)).toBe('changed');

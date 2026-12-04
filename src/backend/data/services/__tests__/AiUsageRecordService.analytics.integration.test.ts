@@ -1,6 +1,6 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
@@ -29,8 +29,12 @@ type MigrationJournal = { entries: { tag: string }[] };
 describe('AI usage analytics', () => {
   let sqlite: DatabaseSync;
   let service: AiUsageRecordService;
+  const getAllAsync = jest.fn(async (query: string, params: SQLInputValue[]) =>
+    sqlite.prepare(query).all(...params),
+  );
 
   beforeEach(async () => {
+    getAllAsync.mockClear();
     sqlite = new DatabaseSync(':memory:');
     applyMigrations(sqlite);
     const database = drizzle(
@@ -52,8 +56,12 @@ describe('AI usage analytics', () => {
       undefined as never,
       { casing: 'snake_case', schema },
     ) as unknown as Database;
+    const sqliteReader = { getAllAsync };
     const dbService = {
       getDb: () => database,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -75,6 +83,41 @@ describe('AI usage analytics', () => {
   afterEach(async () => {
     await uninstallTestHost();
     sqlite.close();
+  });
+
+  test('executes analytics, list, stats and timeline through async SQLite', async () => {
+    const range = { from: 0, to: 1000 };
+    const pricingSnapshot = {
+      currency: 'USD' as const,
+      inputPerMillionTokens: 2,
+      capturedAt: '2026-01-01T00:00:00.000Z',
+    };
+    await service.recordInvocation(
+      invocation('priced', 10, { inputTokens: 1 }, { ...context('a'), pricingSnapshot }),
+    );
+    await service.recordInvocation(
+      invocation('unpriced', 20, {}, context('a', { pricingSnapshot: null })),
+    );
+
+    await service.analytics({ ...range, groupBy: 'provider', includePerformance: true });
+    expect(getAllAsync).toHaveBeenCalled();
+    getAllAsync.mockClear();
+
+    await expect(service.list()).resolves.toMatchObject({
+      items: [
+        { pricingSnapshot: null, costBreakdown: null },
+        { pricingSnapshot, costBreakdown: { input: 0.000002 } },
+      ],
+    });
+    expect(getAllAsync).toHaveBeenCalled();
+    getAllAsync.mockClear();
+
+    await service.stats({ ...range, groupBy: 'provider' });
+    expect(getAllAsync).toHaveBeenCalled();
+    getAllAsync.mockClear();
+
+    await service.timeline(range);
+    expect(getAllAsync).toHaveBeenCalled();
   });
 
   test('aggregates full history without combining currencies or inventing missing metrics', async () => {

@@ -253,6 +253,7 @@ export function useManagedComposerAttachments(
       addAttachments,
       attachments,
       clearAttachments,
+      getAttachments: buffer.attachments.get,
       removeAttachment,
       replaceAttachment,
       restoreAttachments,
@@ -262,6 +263,7 @@ export function useManagedComposerAttachments(
     [
       addAttachments,
       attachments,
+      buffer.attachments.get,
       clearAttachments,
       removeAttachment,
       replaceAttachment,

@@ -26,15 +26,18 @@ import {
   DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
   defaultRunLocalCommand,
   findCompleteBuild,
+  findLatestPendingBuild,
   parseReleaseTag,
   pruneReleases,
   readSubmitReceipt,
   recordSubmitReceipt,
+  recoverPendingAndroidBuild,
   recoverPendingIosBuild,
   REQUIRED_RELEASE_ENV_VARS,
   resolveReleaseRoot,
   runLocalReleaseBatch,
   runLocalReleaseBuild,
+  uploadEmbeddedBundleFromArchive,
   verifyArchivedIpa,
   type RunLocalCommand,
   type RunLocalReleaseBuildOptions,
@@ -277,7 +280,14 @@ describe('runLocalReleaseBuild', () => {
         capturedEasArgs = args;
         capturedBuildEnv = opts?.env;
         const artifactsDir = opts!.env!.EAS_LOCAL_BUILD_ARTIFACTS_DIR!;
+        const workdir = opts!.env!.EAS_LOCAL_BUILD_WORKINGDIR!;
         writeFileSync(join(artifactsDir, 'build-123.apk'), apkBytes);
+        const profileDir = join(workdir, 'build/android/build/reports/profile');
+        mkdirSync(profileDir, { recursive: true });
+        writeFileSync(
+          join(profileDir, 'profile-2026-12-03-10-00-00.html'),
+          '<h2>Summary</h2><table><tr><td>Total Build Time</td><td>9m48.0s</td></tr></table><h2>Task Execution</h2><table><tr><td>:app:minifyReleaseWithR8</td><td>1m30.0s</td><td></td></tr></table>',
+        );
         return { stdout: '', stderr: '', exitCode: 0 };
       }
       if (args[0] === '-tq') return { stdout: '', stderr: '', exitCode: 0 };
@@ -334,7 +344,9 @@ describe('runLocalReleaseBuild', () => {
     ]);
     expect(capturedEasArgs).not.toContain('--output');
     expect(capturedBuildEnv?.EAS_LOCAL_BUILD_ARTIFACT_PATH).toBeUndefined();
-    expect(capturedBuildEnv?.EAS_LOCAL_BUILD_SKIP_CLEANUP).toBeUndefined();
+    expect(capturedBuildEnv?.EAS_LOCAL_BUILD_SKIP_CLEANUP).toBe('1');
+    expect(capturedBuildEnv?.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP).toBe('1');
+    expect(capturedBuildEnv?.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE).toBe('0');
     expect(statSync(join(releaseRoot, '_workdirs')).mode & 0o777).toBe(0o700);
     expect(capturedBuildEnv?.SENTRY_ALLOW_FAILURE).toBe('false');
     expect(capturedBuildEnv?.PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH).toBe(
@@ -348,6 +360,15 @@ describe('runLocalReleaseBuild', () => {
       join(releaseRoot, 'cherry-studio-app/v0.6.2/android-public/build-128-1e1bc7a-run9001'),
     );
     expect(existsSync(join(result.archiveDir, '.complete'))).toBe(true);
+    expect(existsSync(join(result.archiveDir, 'timings.json'))).toBe(true);
+    expect(existsSync(join(result.archiveDir, 'gradle-profile.html'))).toBe(true);
+    expect(
+      JSON.parse(readFileSync(join(result.archiveDir, 'gradle-profile-summary.json'), 'utf8'))
+        .topTasks[0],
+    ).toMatchObject({
+      path: ':app:minifyReleaseWithR8',
+      durationMs: 90_000,
+    });
     expect(readFileSync(join(result.archiveDir, 'SHA256SUMS'), 'utf8')).toBe(
       `${createHash('sha256').update(apkBytes).digest('hex')}  cherry-studio-0.6.2-android.apk\n`,
     );
@@ -1481,20 +1502,34 @@ describe('release hardening & integrity guards', () => {
       const summaryPath = join(root, 'summary');
       const githubOutputPath = join(root, 'github-output');
       writeFileSync(githubOutputPath, '');
-      const stubBin = join(root, 'bin');
-      mkdirSync(stubBin, { recursive: true });
+      const submissionId = '9effb99f-8aa1-4485-92fd-2670a2037a15';
+      const fakeEasCli = join(root, 'fake-eas.js');
       writeFileSync(
-        join(stubBin, 'pnpm'),
-        `#!/bin/bash
-set -eu
-[[ "$#" -eq 11 ]] || exit 2
-[[ "$1 $2 $3 $4 $5 $6 $7 $8" == "exec eas submit --platform android --profile production-google-play --path" ]] || exit 2
-[[ "$9" == "$GOOGLE_PLAY_ARTIFACT_PATH" ]] || exit 2
-[[ "\${10} \${11}" == "--non-interactive --wait" ]] || exit 2
-echo submit >> "$CALLS"
-if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
+        fakeEasCli,
+        `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'submit') {
+  if (!args.includes('--no-wait') || !args.includes('--non-interactive')) process.exit(2);
+  fs.appendFileSync(process.env.CALLS, 'submit\\n');
+  if (process.env.SCENARIO === 'submit-failed') process.exit(1);
+  console.log('https://expo.dev/accounts/cherry-ai/projects/cherry-studio/submissions/${submissionId}');
+  process.exit(0);
+}
+process.exit(2);
 `,
         { mode: 0o700 },
+      );
+      const resolverPreload = join(root, 'stub-eas-resolver.cjs');
+      writeFileSync(
+        resolverPreload,
+        `const Module = require('node:module');
+const orig = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain, options) {
+  if (request === 'eas-cli/bin/run') return ${JSON.stringify(fakeEasCli)};
+  return orig.call(this, request, parent, isMain, options);
+};
+`,
       );
 
       const repo = resolve(__dirname, '../..');
@@ -1504,9 +1539,10 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
           {
             needs?: string[];
             environment?: string;
-            'runs-on'?: string[];
+            'runs-on'?: string | string[];
             if?: string;
             outputs?: Record<string, string>;
+            'continue-on-error'?: boolean;
             steps: Array<{ name: string; if?: string; run?: string }>;
           }
         >;
@@ -1525,10 +1561,29 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
         "needs.build-native.outputs.android_google_play_ready == 'true'",
       );
 
+      // Single-runner delivery guarantees: store dispatch runs before APK staging, and cloud polling runs on ubuntu-latest.
+      expect(workflow.jobs['await-google-play']?.['runs-on']).toBe('ubuntu-latest');
+      expect(workflow.jobs['await-ios']?.['runs-on']).toBe('ubuntu-latest');
+      expect(workflow.jobs['stage-github']?.needs).toEqual([
+        'validate',
+        'build-native',
+        'submit-google-play',
+        'submit-ios',
+      ]);
+      expect(workflow.jobs['stage-gitcode']?.needs).toEqual([
+        'validate',
+        'build-native',
+        'submit-google-play',
+        'submit-ios',
+      ]);
+      expect(workflow.jobs['upload-embedded-updates']?.['continue-on-error']).toBe(true);
+
       const stepNames = playJob.steps.map((step) => step.name);
+      const installStep = playJob.steps.find((step) => step.name === 'Install dependencies');
+      expect(installStep?.run).toContain('--ignore-scripts');
       const checkIdx = stepNames.indexOf('Check existing Google Play submit receipt');
       const verifyIdx = stepNames.indexOf('Verify archived Google Play AAB integrity');
-      const submitIdx = stepNames.indexOf('Submit AAB as Google Play production draft');
+      const submitIdx = stepNames.indexOf('Dispatch AAB as Google Play production draft');
       expect(checkIdx).toBeGreaterThan(-1);
       expect(verifyIdx).toBeGreaterThan(checkIdx);
       expect(submitIdx).toBeGreaterThan(verifyIdx);
@@ -1541,7 +1596,7 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
 
       const sharedEnv = {
         ...process.env,
-        PATH: `${stubBin}:${process.env.PATH ?? ''}`,
+        NODE_OPTIONS: `--require=${resolverPreload}`,
         GOOGLE_PLAY_ARCHIVE_DIR: archiveDir,
         GOOGLE_PLAY_ARTIFACT_NAME: artifactName,
         GOOGLE_PLAY_ARTIFACT_PATH: aabPath,
@@ -1587,10 +1642,10 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
         expect(receipt).toMatchObject({ status: 'succeeded', buildId });
       } else if (scenario === 'success') {
         expect(calls).toEqual(['submit']);
-        expect(receipt).toMatchObject({ status: 'succeeded', buildId });
-        expect(readFileSync(summaryPath, 'utf8')).toContain(
-          `Uploaded Google Play build ${buildId} (versionCode 277)`,
-        );
+        expect(receipt).toMatchObject({ status: 'submitted', buildId, submissionId });
+        expect(readFileSync(githubOutputPath, 'utf8')).toContain(`submission_id=${submissionId}`);
+        expect(readFileSync(githubOutputPath, 'utf8')).toContain('needs_await=true');
+        expect(readFileSync(summaryPath, 'utf8')).toContain(submissionId);
       } else if (scenario === 'tampered-aab' || scenario === 'tampered-archive') {
         expect(calls).toEqual([]);
         expect(receipt).toBeNull();
@@ -1599,11 +1654,229 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
         expect(receipt).toMatchObject({
           status: 'failed',
           buildId,
-          message: 'eas submit exited nonzero',
+          message: 'eas submit --no-wait exited with 1',
         });
       }
     },
   );
+
+  it('retains pending-android-* when Sentry fails after signing, discovers it via findLatestPendingBuild, and promotes via recoverPendingAndroidBuild', async () => {
+    const root = makeTempDir();
+    const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
+    const releaseRoot = join(root, 'releases');
+    const aabBytes = Buffer.from('signed-play-aab-after-sentry-failure');
+
+    const buildRun: RunLocalCommand = jest.fn(async (_cmd, args, opts) => {
+      if (args[0] === easCliPath) {
+        const workdir = opts!.env!.EAS_LOCAL_BUILD_WORKINGDIR!;
+        const bundleDir = join(workdir, 'build/android/app/build/outputs/bundle/release');
+        mkdirSync(bundleDir, { recursive: true });
+        writeFileSync(join(bundleDir, 'app-release.aab'), aabBytes);
+        writeFileSync(join(workdir, 'build/android/gradlew'), '#!/bin/sh\nexit 0\n', {
+          mode: 0o700,
+        });
+        return {
+          stdout:
+            '> Task :app:createBundleReleaseJsAndAssets_SentryUpload_com.cherryai.cherrystudio_app@0.6.2+310_310\n',
+          stderr: 'Sentry upload timed out',
+          exitCode: 1,
+        };
+      }
+      if (args[0] === '-tq') return { stdout: '', stderr: '', exitCode: 0 };
+      if (args[0] === '-Z1') {
+        return { stdout: 'base/manifest/AndroidManifest.xml\n', stderr: '', exitCode: 0 };
+      }
+      if (args.includes('-verify')) return { stdout: 'jar verified.\n', stderr: '', exitCode: 0 };
+      if (args[0] === 'dump' && args[1] === 'manifest') {
+        return {
+          stdout: '<manifest package="com.cherryai.cherrystudio_app" android:versionCode="310"/>',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      throw new Error(`Unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      runLocalReleaseBuild({
+        target: 'android-google-play',
+        tag: 'v0.6.2',
+        commitSha,
+        runId: '9601',
+        attempt: '1',
+        projectDir,
+        releaseRoot,
+        easCliPath,
+        localPluginPath,
+        env: makeReleaseEnv(),
+        statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
+        run: buildRun,
+      }),
+    ).rejects.toThrow('pending-android-310-');
+
+    const pending = await findLatestPendingBuild({
+      target: 'android-google-play',
+      tag: 'v0.6.2',
+      commitSha,
+      releaseRoot,
+    });
+    expect(pending.found).toBe(true);
+    if (!pending.found) throw new Error('expected pending Android build');
+    expect(existsSync(join(pending.pendingDir, 'recovery-workdir/build/android/gradlew'))).toBe(
+      true,
+    );
+    expect(readdirSync(join(releaseRoot, '_workdirs'))).toEqual([]);
+
+    let capturedGradleArgs: string[] = [];
+    let capturedGradleEnv: NodeJS.ProcessEnv | undefined;
+    const recoverRun: RunLocalCommand = jest.fn(async (_cmd, args, opts) => {
+      capturedGradleArgs = args;
+      capturedGradleEnv = opts?.env;
+      return { stdout: 'UPLOADED\n', stderr: '', exitCode: 0 };
+    });
+
+    const recovered = await recoverPendingAndroidBuild({
+      pendingDir: pending.pendingDir,
+      env: makeReleaseEnv(),
+      run: recoverRun,
+      now: () => new Date('2026-12-03T22:00:00.000Z'),
+    });
+    expect(capturedGradleArgs).toEqual([
+      ':app:uploadSentryProguardMappingsRelease',
+      '--rerun',
+      ':app:sentryUploadSourceBundleRelease',
+      '--rerun',
+      ':app:uploadSentryNativeSymbolsForRelease',
+      '--rerun',
+      ':app:createBundleReleaseJsAndAssets_SentryUpload_com.cherryai.cherrystudio_app@0.6.2+310_310',
+      '--rerun',
+      '-PreactNativeArchitectures=arm64-v8a',
+      '-Dorg.gradle.jvmargs=-Xmx8192m',
+    ]);
+    expect(capturedGradleEnv?.ANDROID_COMPRESS_NATIVE_LIBS).toBe('false');
+    expect(capturedGradleEnv?.APK_UPDATES_ENABLED).toBe('false');
+    expect(existsSync(pending.pendingDir)).toBe(false);
+    expect(existsSync(join(recovered.archiveDir, '.complete'))).toBe(true);
+    expect(existsSync(join(recovered.archiveDir, 'recovery-workdir'))).toBe(false);
+    expect(readFileSync(recovered.artifactPath)).toEqual(aabBytes);
+
+    const complete = await findCompleteBuild({
+      target: 'android-google-play',
+      tag: 'v0.6.2',
+      commitSha,
+      releaseRoot,
+    });
+    expect(complete).toMatchObject({
+      found: true,
+      archiveDir: recovered.archiveDir,
+      nativeBuildVersion: '310',
+    });
+  });
+
+  it('uploads embedded OTA bundle from archived binary idempotently and handles already-registered errors', async () => {
+    const root = makeTempDir();
+    const archiveDir = join(root, 'archive');
+    mkdirSync(archiveDir, { recursive: true });
+    const apkBytes = Buffer.from('archived-apk-with-bundle');
+    const sha256 = createHash('sha256').update(apkBytes).digest('hex');
+    const apkPath = join(archiveDir, 'cherry-studio-0.6.2-android.apk');
+    writeFileSync(apkPath, apkBytes);
+    writeFileSync(
+      join(archiveDir, 'build-manifest.json'),
+      JSON.stringify({
+        platform: 'android',
+        channel: 'production-apk',
+        artifact: { filename: 'cherry-studio-0.6.2-android.apk', sha256 },
+      }),
+    );
+
+    let easCalls = 0;
+    const run: RunLocalCommand = jest.fn(async (cmd, args) => {
+      if (cmd === 'unzip' && args[0] === '-Z1') {
+        return {
+          stdout: 'assets/index.android.bundle\nassets/app.manifest\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (cmd === 'unzip' && args.includes('-j')) {
+        const destDir = args[args.indexOf('-d') + 1]!;
+        const entry = args[args.length - 3]!;
+        writeFileSync(
+          join(destDir, entry.endsWith('.bundle') ? 'index.android.bundle' : 'app.manifest'),
+          'content',
+        );
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }
+      if (args[1] === 'update:embedded:upload') {
+        easCalls++;
+        expect(args).toContain('--channel');
+        expect(args).toContain('production-apk');
+        return { stdout: 'Registered android embedded update\n', stderr: '', exitCode: 0 };
+      }
+      throw new Error(`Unexpected command ${cmd} ${args.join(' ')}`);
+    });
+
+    const first = await uploadEmbeddedBundleFromArchive({
+      archiveDir,
+      easCliPath: '/fake/eas-cli/bin/run',
+      run,
+    });
+    expect(first.status).toBe('uploaded');
+    expect(easCalls).toBe(1);
+
+    // Second invocation reuses embedded-update-receipt.json without invoking EAS CLI again.
+    const second = await uploadEmbeddedBundleFromArchive({
+      archiveDir,
+      easCliPath: '/fake/eas-cli/bin/run',
+      run,
+    });
+    expect(second.status).toBe('already-uploaded');
+    expect(easCalls).toBe(1);
+  });
+
+  it('release-retry.yml restricts execution to default branch, protects local-release, and chains cloud await', () => {
+    const repo = resolve(__dirname, '../..');
+    const retryWorkflow = parse(
+      readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8'),
+    ) as {
+      on: { workflow_dispatch: { inputs: { action: { options: string[] } } } };
+      jobs: Record<
+        string,
+        {
+          if?: string;
+          environment?: string;
+          'runs-on'?: string | string[];
+          needs?: string[];
+        }
+      >;
+    };
+
+    expect(retryWorkflow.on.workflow_dispatch.inputs.action.options).toEqual(
+      expect.arrayContaining([
+        'recover-ios-symbols',
+        'recover-android-public-sentry',
+        'recover-android-google-play-sentry',
+        'stage-github',
+        'stage-gitcode',
+        'resume-google-play',
+        'resume-ios',
+        'upload-embedded-updates',
+        'rebuild-apk',
+        'rebuild-aab',
+        'rebuild-ios',
+      ]),
+    );
+    expect(retryWorkflow.jobs.validate?.if).toContain('default_branch');
+    expect(retryWorkflow.jobs.execute?.environment).toBe('local-release');
+    expect(retryWorkflow.jobs.execute?.['runs-on']).toEqual([
+      'self-hosted',
+      'macOS',
+      'ARM64',
+      'release',
+    ]);
+    expect(retryWorkflow.jobs['await-store-submission']?.['runs-on']).toBe('ubuntu-latest');
+  });
 });
 
 it('rejects malformed output paths before build or archive work starts', () => {

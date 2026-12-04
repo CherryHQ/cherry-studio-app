@@ -494,7 +494,7 @@ export interface DurableAgentRuntime {
   message(
     lane: RuntimeLane,
     messageId: string,
-    options?: { fullReasoning?: boolean },
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
   ): Promise<{ turn: RuntimeDurableTurn; role: 'user' | 'assistant' } | undefined>;
   exportTurn(
     lane: RuntimeLane,

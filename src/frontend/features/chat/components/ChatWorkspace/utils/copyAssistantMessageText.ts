@@ -3,6 +3,24 @@ import { createCodeBlockMarkdown } from '@cherrystudio/ui/markdown';
 import { resolveMessageCitations, type CitationSource } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+export function hasCopyableAssistantMessageText(parts: readonly CherryMessagePart[]): boolean {
+  return parts.some((part) => {
+    switch (part.type) {
+      case 'text':
+        return /\S/.test(part.text);
+      case 'data-code':
+        return true;
+      case 'data-compact':
+      case 'data-translation':
+        return /\S/.test(part.data.content);
+      case 'data-error':
+        return /\S/.test(part.data.message ?? '');
+      default:
+        return false;
+    }
+  });
+}
+
 export function copyAssistantMessageText(
   parts: readonly CherryMessagePart[],
   sources?: readonly CitationSource[],

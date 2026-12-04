@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
@@ -35,6 +35,12 @@ export function createServiceTestDatabase(): {
   ) as unknown as Database;
   const dbService = {
     getDb: () => database,
+    getSqlite: () => ({
+      getAllAsync: async (query: string, params: SQLInputValue[]) =>
+        sqlite.prepare(query).all(...params),
+    }),
+    withRead: async <TValue>(callback: (reader: unknown) => Promise<TValue>) =>
+      callback(dbService.getSqlite()),
     withWriteTx: async <TValue>(callback: (tx: Database) => Promise<TValue>) => {
       sqlite.exec('BEGIN IMMEDIATE');
       try {

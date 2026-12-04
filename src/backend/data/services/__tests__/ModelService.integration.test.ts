@@ -55,12 +55,16 @@ function installCatalog(inputPrice = 0.9) {
 describe('ModelService copied provider metadata', () => {
   let sqlite: DatabaseSync;
   let models: ModelService;
+  let getAllAsync: jest.SpyInstance;
 
   beforeEach(async () => {
     installProviderRegistryTestSnapshot();
     installCatalog();
     sqlite = new DatabaseSync(':memory:');
     const db = createTestDb(sqlite);
+    const sqliteReader = db.dbService.getSqlite();
+    getAllAsync = jest.spyOn(sqliteReader, 'getAllAsync');
+    jest.spyOn(db.dbService, 'getSqlite').mockReturnValue(sqliteReader);
     await installTestHost({
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
@@ -94,9 +98,18 @@ describe('ModelService copied provider metadata', () => {
       };
       await expect(models.getByKey(providerId, modelId)).resolves.toMatchObject(expected);
       await expect(models.getById(expected.id)).resolves.toMatchObject(expected);
+      getAllAsync.mockClear();
       await expect(models.list({ providerId })).resolves.toEqual([
         expect.objectContaining(expected),
       ]);
+      expect(getAllAsync).toHaveBeenNthCalledWith(1, expect.stringContaining('FROM "user_model"'), [
+        providerId,
+      ]);
+      expect(getAllAsync).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('FROM "user_provider"'),
+        [providerId],
+      );
       await expect(models.getNamesByUniqueIds([expected.id])).resolves.toEqual(
         new Map([[expected.id, 'Provider model']]),
       );

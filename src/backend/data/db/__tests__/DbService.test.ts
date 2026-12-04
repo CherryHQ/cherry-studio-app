@@ -72,4 +72,84 @@ describe('DbService connection lifecycle', () => {
     expect(service.state).toBe(LifecycleState.Stopped);
     expect(() => service.getSqlite()).toThrow('Database service has been disposed');
   });
+
+  test('runs async reads concurrently while isolating them from write transactions', async () => {
+    const execAsync = jest.fn(async () => {});
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });
+    const service = new DbService();
+    await service._doInit();
+
+    const firstRead = Promise.withResolvers<void>();
+    const secondRead = Promise.withResolvers<void>();
+    const events: string[] = [];
+
+    const r1 = service.withRead(async () => {
+      events.push('r1:start');
+      await firstRead.promise;
+      events.push('r1:end');
+    });
+    const r2 = service.withRead(async () => {
+      events.push('r2:start');
+      await secondRead.promise;
+      events.push('r2:end');
+    });
+
+    await Promise.resolve();
+    expect(events).toEqual(['r1:start', 'r2:start']);
+
+    const writeEntered = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const write = service.withWriteTx(async () => {
+      events.push('write:body');
+      writeEntered.resolve();
+      await releaseWrite.promise;
+    });
+
+    await Promise.resolve();
+    expect(execAsync).not.toHaveBeenCalled();
+
+    const queuedRead = service.withRead(async () => {
+      events.push('r3:run');
+    });
+    await Promise.resolve();
+    expect(events).not.toContain('r3:run');
+
+    firstRead.resolve();
+    secondRead.resolve();
+    await Promise.all([r1, r2]);
+    await writeEntered.promise;
+    expect(execAsync).toHaveBeenCalledWith('BEGIN IMMEDIATE');
+    expect(events).not.toContain('r3:run');
+
+    releaseWrite.resolve();
+    await Promise.all([write, queuedRead]);
+    expect(execAsync).toHaveBeenCalledWith('COMMIT');
+    expect(events.indexOf('write:body')).toBeLessThan(events.indexOf('r3:run'));
+  });
+
+  test('rejects parked readers cleanly when stopped during an active write transaction', async () => {
+    mockOpenDatabaseSync.mockReturnValue({
+      ...mockOpenDatabaseSync(),
+      execAsync: jest.fn(async () => {}),
+    });
+    const service = new DbService();
+    await service._doInit();
+
+    const writeEntered = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const write = service.withWriteTx(async () => {
+      writeEntered.resolve();
+      await releaseWrite.promise;
+    });
+    await writeEntered.promise;
+
+    const parkedRead = expect(service.withRead(async () => 'unreachable')).rejects.toThrow(
+      'Database service has been disposed',
+    );
+    const writeOutcome = expect(write).rejects.toThrow('Database service has been disposed');
+    await service._doStop();
+    releaseWrite.resolve();
+
+    await Promise.all([writeOutcome, parkedRead]);
+  });
 });

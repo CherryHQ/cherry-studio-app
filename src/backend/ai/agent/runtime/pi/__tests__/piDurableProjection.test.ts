@@ -7,16 +7,20 @@ import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
 import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProjection';
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
+import { RuntimeJsonValueSchema } from '../../runtimeSchemas';
 import type { RuntimeError } from '../../types';
 import {
   PiConfigurationSchema,
   piSubmissionMetadata,
   piToolBlueprint,
   projectPiTurn,
+  readPiSubmission,
   serializePiConfiguration,
 } from '../piDurableProjection';
 import { piDurableSetupError } from '../piDurableStream';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
+import * as modelError from '../piModelError';
+import * as webResponse from '../PiWebResponse';
 
 const writeFile = {
   ref: { source: 'builtin' as const, capabilityId: 'write_file' },
@@ -935,7 +939,13 @@ describe('Pi turn projection', () => {
   });
 
   test('keeps an empty streaming reasoning phase after a completed tool result', () => {
-    const turn = projectPiTurn({
+    const readDetails = jest.fn(() => ({
+      kind: 'cherry.meta-tool-result',
+      providerName: 'write_file',
+      displayName: 'Write file',
+      output: { value: 'Saved', artifacts: [] },
+    }));
+    const options: Parameters<typeof projectPiTurn>[0] = {
       lane: { sessionId: 'session', slot: 0 },
       record: placed,
       metadata,
@@ -952,6 +962,9 @@ describe('Pi turn projection', () => {
               role: 'toolResult',
               toolCallId: 'call',
               toolName: 'write_file',
+              get details() {
+                return readDetails();
+              },
               content: [{ type: 'text', text: 'Saved' }],
               isError: false,
               timestamp: 2_100,
@@ -960,12 +973,23 @@ describe('Pi turn projection', () => {
         },
       ] as unknown as EntryRecord[],
       partial: { ...call('body', 2_200), content: [{ type: 'thinking', thinking: '' }] },
-    });
+    };
 
+    const turn = projectPiTurn(options);
     expect(turn.parts).toEqual([
       expect.objectContaining({ type: 'tool', state: 'output-available' }),
       expect.objectContaining({ type: 'reasoning', state: 'streaming', text: '' }),
     ]);
+    expect(turn.parts[0]).toHaveProperty('output.value', 'Saved');
+
+    expect(readDetails).toHaveBeenCalled();
+    readDetails.mockClear();
+    const next = projectPiTurn({
+      ...options,
+      partial: { ...call('', 2_300), content: [{ type: 'text', text: 'Continuing' }] },
+    });
+    expect(next.parts[0]).toEqual(turn.parts[0]);
+    expect(readDetails).not.toHaveBeenCalled();
   });
 
   test.each([true, false])(
@@ -1604,6 +1628,109 @@ describe('terminal provider reason parity', () => {
     expect(normalized).not.toHaveProperty('reasonCode');
     expect(toAgentErrorView(normalized).failure?.reasonCode).toBe('unknown');
   });
+});
+
+test('reuses committed projection across partial frames without retaining merged reasoning or tool state', () => {
+  const committed: AssistantMessage = {
+    ...call('Saved content', 2_000),
+    content: [
+      ...call('Saved content', 2_000).content,
+      { type: 'thinking', thinking: 'Saved phase' },
+    ],
+    usage: { ...usage, input: 10 },
+  };
+  const options = {
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    stored: readPiSubmission(metadata),
+    record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+    entries: [{ id: 2, kind: 'pi.assistant', model: [committed] }] as unknown as EntryRecord[],
+    active: true,
+    fullReasoning: true,
+  };
+  const readWeb = jest.spyOn(webResponse, 'readPiWebResult');
+  const readError = jest.spyOn(modelError, 'readPiTerminalError');
+  const parseInput = jest.spyOn(RuntimeJsonValueSchema, 'parse');
+  try {
+    const settled = projectPiTurn({ ...options, active: false });
+    expect(settled.parts[0]).toMatchObject({ state: 'interrupted' });
+    for (const text of ['First partial', 'Second partial']) {
+      const partial: AssistantMessage = {
+        ...call('', 3_000),
+        content: [{ type: 'thinking', thinking: text }],
+      };
+      const turn = projectPiTurn({ ...options, entries: [...options.entries], partial });
+      expect(turn.parts[0]).toMatchObject({ state: 'input-available' });
+      expect(turn.parts[0]).not.toHaveProperty('output');
+      expect(turn.parts[1]).toMatchObject({ text: `Saved phase\n\n${text}`, state: 'streaming' });
+      expect(turn.usage?.inputTokens).toBe(10);
+    }
+    expect(parseInput).toHaveBeenCalledTimes(1);
+    expect(readWeb.mock.calls.filter(([message]) => message === committed)).toHaveLength(1);
+    expect(readError.mock.calls.filter(([message]) => message === committed)).toHaveLength(1);
+    expect(settled.parts[1]).toMatchObject({ text: 'Saved phase', state: 'done' });
+
+    const updated = {
+      ...committed,
+      content: [{ type: 'text', text: 'Replacement' }],
+    } satisfies AssistantMessage;
+    const replaced = projectPiTurn({
+      ...options,
+      entries: [{ ...options.entries[0]!, model: [updated] }],
+    });
+    expect(replaced.parts).toEqual([
+      { id: 'pi:2:block:0', type: 'text', text: 'Replacement', state: 'done' },
+    ]);
+    expect(readWeb).toHaveBeenCalledWith(updated);
+  } finally {
+    readWeb.mockRestore();
+    readError.mockRestore();
+    parseInput.mockRestore();
+  }
+});
+
+test('merges adjacent Anthropic text within each assistant message across partial frames', () => {
+  const committed: AssistantMessage = {
+    ...call('', 2_000),
+    api: 'anthropic-messages',
+    content: [
+      { type: 'text', text: 'Saved' },
+      { type: 'text', text: ' answer' },
+    ],
+  };
+  const partial: AssistantMessage = {
+    ...committed,
+    timestamp: 3_000,
+    content: [
+      { type: 'text', text: 'Live' },
+      { type: 'text', text: ' answer' },
+      { type: 'thinking', thinking: '' },
+      { type: 'text', text: 'Next phase' },
+    ],
+  };
+  const options = {
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+    entries: [{ id: 2, kind: 'pi.assistant', model: [committed] }] as unknown as EntryRecord[],
+    partial,
+    active: true,
+  };
+  const first = projectPiTurn(options);
+  expect(first.parts).toEqual([
+    { id: 'pi:2:block:0', type: 'text', text: 'Saved answer', state: 'done' },
+    { id: 'pi:live:1:block:0', type: 'text', text: 'Live answer', state: 'streaming' },
+    { id: 'pi:live:1:block:3', type: 'text', text: 'Next phase', state: 'streaming' },
+  ]);
+
+  partial.content.push({ type: 'text', text: ' continues' });
+  const latest = projectPiTurn(options);
+  expect(latest.parts.map((part) => (part.type === 'text' ? part.text : undefined))).toEqual([
+    'Saved answer',
+    'Live answer',
+    'Next phase continues',
+  ]);
+  expect(first.parts[2]).toHaveProperty('text', 'Next phase');
 });
 
 test('live reasoning carries no text while live and settled tool inputs remain complete', () => {

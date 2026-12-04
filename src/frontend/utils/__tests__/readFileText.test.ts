@@ -10,22 +10,23 @@ jest.mock('expo-file-system', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockOpen.mockReturnValue({ close: mockClose, readBytesSync: mockRead });
+  mockOpen.mockReturnValue({ close: mockClose, readBytes: mockRead });
 });
 
-it('reads bounded bytes with a read-only handle and always closes it', () => {
-  mockRead.mockReturnValue(new TextEncoder().encode('hello'));
-  expect(readFileText('file:///note.txt')).toEqual({ isTruncated: false, text: 'hello' });
+it('reads bounded bytes asynchronously and closes the read-only handle', async () => {
+  mockRead.mockResolvedValue(new TextEncoder().encode('hello'));
+  await expect(readFileText('file:///note.txt')).resolves.toEqual({
+    isTruncated: false,
+    text: 'hello',
+  });
   expect(mockOpen).toHaveBeenCalledWith('r');
   expect(mockRead).toHaveBeenCalledWith(FILE_VIEWER_MAX_BYTES + 1);
   expect(mockClose).toHaveBeenCalledTimes(1);
 });
 
-it('closes the handle if the read fails', () => {
-  mockRead.mockImplementationOnce(() => {
-    throw new Error('unreadable');
-  });
-  expect(() => readFileText('file:///note.txt')).toThrow('unreadable');
+it('closes the handle if the asynchronous read fails', async () => {
+  mockRead.mockRejectedValueOnce(new Error('unreadable'));
+  await expect(readFileText('file:///note.txt')).rejects.toThrow('unreadable');
   expect(mockClose).toHaveBeenCalledTimes(1);
 });
 

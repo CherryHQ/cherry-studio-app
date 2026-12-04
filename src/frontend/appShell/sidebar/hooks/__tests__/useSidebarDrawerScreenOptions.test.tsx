@@ -35,9 +35,9 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useNavigationShellInteraction: () => ({ dragState: null }),
   useNavigationShellLayout: () => ({
     isCompactDrawerLeading: mockIsCompactDrawerLeading,
-    isShellNavVisible: mockIsShellNavVisible,
     shellMode: mockShellMode,
   }),
+  useNavigationShellVisibility: () => ({ isShellNavVisible: mockIsShellNavVisible }),
 }));
 
 jest.mock('../../SidebarColumn', () => ({

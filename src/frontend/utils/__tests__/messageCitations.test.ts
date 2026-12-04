@@ -9,6 +9,79 @@ import {
   type CitationSource,
 } from '../messageCitations';
 
+test('shares tool and citation extraction across history snapshots, scanning only after a prior source exists', () => {
+  const source = { id: 'earlier', title: 'Earlier source', url: 'https://example.com' };
+  const readToolOutput = jest.fn(() => [source]);
+  const readText = jest.fn(() => 'Answer [cite:earlier]');
+  const tool = {
+    type: 'tool-web_search',
+    toolCallId: 'search',
+    state: 'output-available',
+    input: {},
+    get output() {
+      return readToolOutput();
+    },
+  } satisfies CherryMessagePart;
+  const answer = {
+    id: 'answer',
+    parts: [
+      {
+        type: 'text',
+        get text() {
+          return readText();
+        },
+      },
+    ] satisfies CherryMessagePart[],
+    sources: [],
+  };
+
+  expect(conversationCitationSources([answer]).get('answer')).toEqual([]);
+  expect(readText).not.toHaveBeenCalled();
+  const earlier = { id: 'first', parts: [tool], sources: [] };
+  expect(conversationCitationSources([earlier, answer]).get('answer')).toEqual([
+    expect.objectContaining(source),
+  ]);
+  const firstReadCount = readText.mock.calls.length;
+  expect(firstReadCount).toBeGreaterThan(0);
+  expect(conversationCitationSources([{ ...earlier }, { ...answer }]).get('answer')).toEqual([
+    expect.objectContaining(source),
+  ]);
+  expect(readText).toHaveBeenCalledTimes(firstReadCount);
+  expect(readToolOutput).toHaveBeenCalledTimes(1);
+});
+
+test('reuses the same citation IDs without reading unchanged message parts again', () => {
+  const readText = jest.fn(() => 'Answer [cite:lookup-1]');
+  const parts: readonly CherryMessagePart[] = [
+    {
+      type: 'text',
+      get text() {
+        return readText();
+      },
+    },
+  ];
+  const ids = citationIds(parts);
+  expect(ids).toEqual(['lookup-1']);
+  expect(citationIds(parts)).toBe(ids);
+  expect(readText).toHaveBeenCalledTimes(1);
+});
+
+test('citation IDs skip Markdown scanning for text without a citation marker', () => {
+  const prose = 'Ordinary prose with `inline code` and [link](target).';
+  const split = jest.spyOn(String.prototype, 'split');
+  let ids: readonly string[];
+  let scanned: boolean;
+  try {
+    ids = citationIds([{ type: 'text', text: prose }]);
+    scanned = split.mock.contexts.some((context) => String(context) === prose);
+  } finally {
+    split.mockRestore();
+  }
+  expect(ids).toEqual([]);
+  expect(scanned).toBe(false);
+  expect(citationIds([{ type: 'text', text: '\uE200cite\uE202tool-1\uE201' }])).toEqual(['tool-1']);
+});
+
 test('initializes one Markdown parser only when stripping citation markers for speech', () => {
   const loadParser = jest.fn(() =>
     jest.fn(jest.requireActual<typeof import('markdown-it').default>('markdown-it')),
@@ -36,6 +109,37 @@ test('initializes one Markdown parser only when stripping citation markers for s
 });
 
 describe('resolveMessageCitations', () => {
+  test('numbers Markdown eagerly and memoizes the enumerable plain-text projection on first use', () => {
+    const text = 'Answer [cite:two] [cite:one]';
+    const split = jest.spyOn(String.prototype, 'split');
+    const scanCount = () =>
+      split.mock.contexts.filter((context) => String(context) === text).length;
+    try {
+      const citations = resolveMessageCitations(
+        [{ type: 'text', text }],
+        [
+          { id: 'one', title: 'One' },
+          { id: 'two', title: 'Two' },
+        ],
+      );
+      const resolved = citations.textByPartIndex.get(0)!;
+      expect(resolved.markdown).toBe('Answer ❶ ❷');
+      expect(citations.sourceNumberById).toEqual(
+        new Map([
+          ['one', 2],
+          ['two', 1],
+        ]),
+      );
+      expect(scanCount()).toBe(1);
+      expect(resolved.plainText).toBe('Answer [1] [2]');
+      expect({ ...resolved }).toEqual({ markdown: 'Answer ❶ ❷', plainText: 'Answer [1] [2]' });
+      expect(resolved).toEqual({ markdown: 'Answer ❶ ❷', plainText: 'Answer [1] [2]' });
+      expect(scanCount()).toBe(2);
+    } finally {
+      split.mockRestore();
+    }
+  });
+
   test('makes native provider citations clickable while retaining plain-text numbering', () => {
     const parts: CherryMessagePart[] = [
       { type: 'text', text: 'Answer [cite:native-1]' },

@@ -1132,6 +1132,23 @@ export class PiDurableRuntime {
     return () => observation.detach();
   }
 
+  observeSubmissionMetadata(listener: () => void) {
+    const observation = this.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          changes.some(
+            (change) =>
+              change.type === 'document' &&
+              change.record.kind === SubmissionMetadata.definition.kind,
+          )
+        )
+          listener();
+      },
+      end: () => {},
+    });
+    return () => observation.detach();
+  }
+
   snapshotDocument<T extends JsonObject>(
     token: ConversationDocToken<T>,
     conversationId: ConversationId,

@@ -8,6 +8,7 @@ import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import {
   useNavigationShellInteraction,
   useNavigationShellLayout,
+  useNavigationShellVisibility,
 } from '@/frontend/appShell/navigationShell/state';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
@@ -33,7 +34,8 @@ export function useSidebarDrawerScreenOptions() {
   const canDock = useCanDockSidebar();
   const { theme } = useUniwind();
   const { column } = useSidebarColumn();
-  const { isCompactDrawerLeading, isShellNavVisible, shellMode } = useNavigationShellLayout();
+  const { isCompactDrawerLeading, shellMode } = useNavigationShellLayout();
+  const { isShellNavVisible } = useNavigationShellVisibility();
   const { dragState } = useNavigationShellInteraction();
   const [backgroundColor, sidebarColor, sidebarBorderColor, overlayColor] = useThemeColor([
     'background',

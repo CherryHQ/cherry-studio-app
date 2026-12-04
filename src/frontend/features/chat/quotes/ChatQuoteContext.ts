@@ -7,6 +7,8 @@ import type { QuoteNavigationOutcome } from './useChatQuoteNavigation';
 export type QuoteAttempt = { fields: QuoteFields; finish: (accepted: boolean) => void };
 export type ChatQuoteActions = {
   clearQuote: () => void;
+  /** Non-subscribing read of the current composer quote fields for event handlers. */
+  getFields: () => QuoteFields;
   /** Puts a taken-back message's quote, or none, in the composer. */
   restoreQuote: (fields: QuoteFields) => void;
   openQuote: (input: {
