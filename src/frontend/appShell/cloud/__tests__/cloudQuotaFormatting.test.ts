@@ -1,0 +1,173 @@
+import { createInstance } from 'i18next';
+
+import en from '@/frontend/i18n/locales/en-us.json';
+import zh from '@/frontend/i18n/locales/zh-cn.json';
+import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
+
+import {
+  formatQuotaPercent,
+  formatQuotaResetLabel,
+  formatSubscriptionPrice,
+  getQuotaRemainingRatio,
+} from '../cloudQuotaFormatting';
+
+const i18n = createInstance();
+const now = Date.parse('2026-12-02T12:00:00Z');
+const window: CloudQuotaWindow = {
+  window_type: 'rolling',
+  duration_seconds: 3600,
+  limit_units: 100,
+  remaining_units: 25,
+  used_units: 70,
+  active_reserved_units: 5,
+};
+
+beforeAll(async () => {
+  await i18n.init({
+    lng: 'en-US',
+    keySeparator: false,
+    resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
+  });
+});
+
+test.each([
+  [100, 25, 0.25],
+  [100, -5, 0],
+  [100, 125, 1],
+  [0, 25, 0],
+  [-100, 25, 0],
+])('clamps quota with limit %i and remaining %i to %f', (limit, remaining, expected) => {
+  expect(
+    getQuotaRemainingRatio({ ...window, limit_units: limit, remaining_units: remaining }),
+  ).toBe(expected);
+});
+
+test('formats and rounds a whole percent with locale-specific spacing', () => {
+  expect(formatQuotaPercent(0.256, 'en-US')).toBe('26%');
+  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('26\u00a0%');
+});
+
+const minute = 60_000;
+const hour = 60 * minute;
+const atOffset = (offset: number) => new Date(now + offset).toISOString();
+
+test.each<[number, string]>([
+  [-minute, 'Resets soon'],
+  [minute, 'Resets soon'],
+  [minute + 1, 'Resets in 2 mins'],
+  [hour - 1, 'Resets in 60 mins'],
+  [hour, 'Resets in 1 hr'],
+  [hour + 1, 'Resets in 2 hrs'],
+  [48 * hour - 1, 'Resets in 48 hrs'],
+])('formats a reset %i ms away as %s', (offset, expected) => {
+  const quota = { ...window, next_recovery_at: atOffset(offset) };
+  expect(formatQuotaResetLabel(quota, 'en-US', i18n.t, now)).toBe(expected);
+});
+
+test('formats resets at least 48 hours away as a localized calendar date', () => {
+  const timestamp = atOffset(48 * hour);
+  const date = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(
+    new Date(timestamp),
+  );
+  expect(
+    formatQuotaResetLabel(
+      { ...window, next_recovery_at: timestamp },
+      'zh-CN',
+      i18n.getFixedT('zh-CN'),
+      now,
+    ),
+  ).toBe(`${date} 重置`);
+});
+
+test.each<[CloudQuotaWindow['window_type'], string]>([
+  ['rolling', 'Resets in 3 mins'],
+  ['calendar_day', 'Resets in 2 hrs'],
+  ['subscription_month', 'Resets in 2 hrs'],
+])('uses the preferred timestamp for %s windows', (windowType, expected) => {
+  const quota = {
+    ...window,
+    window_type: windowType,
+    next_recovery_at: atOffset(3 * minute),
+    period_end: atOffset(2 * hour),
+  };
+  expect(formatQuotaResetLabel(quota, 'en-US', i18n.t, now)).toBe(expected);
+});
+
+test('falls back to the alternate timestamp only when the preferred one is missing', () => {
+  const timestamp = atOffset(2 * hour);
+  expect(formatQuotaResetLabel({ ...window, period_end: timestamp }, 'en-US', i18n.t, now)).toBe(
+    'Resets in 2 hrs',
+  );
+  expect(
+    formatQuotaResetLabel(
+      { ...window, window_type: 'calendar_day', next_recovery_at: timestamp },
+      'en-US',
+      i18n.t,
+      now,
+    ),
+  ).toBe('Resets in 2 hrs');
+  expect(
+    formatQuotaResetLabel(
+      { ...window, next_recovery_at: 'invalid', period_end: timestamp },
+      'en-US',
+      i18n.t,
+      now,
+    ),
+  ).toBeUndefined();
+  expect(formatQuotaResetLabel(window, 'en-US', i18n.t, now)).toBeUndefined();
+});
+
+test.each(['month', 'MONTHLY'])('formats whole USD prices for %s billing', (interval) => {
+  expect(
+    formatSubscriptionPrice(
+      { product_name: 'Plus', currency: 'usd', unit_amount: 1000, interval },
+      'en-US',
+      i18n.t,
+    ),
+  ).toEqual({ formattedAmount: '$10', intervalLabel: 'Monthly', combinedLabel: '$10/mo' });
+});
+
+test.each(['year', 'yearly', 'Annual'])(
+  'formats fractional CNY prices for %s billing',
+  (interval) => {
+    expect(
+      formatSubscriptionPrice(
+        { product_name: 'Plus', currency: 'cny', unit_amount: 12850, interval },
+        'zh-CN',
+        i18n.getFixedT('zh-CN'),
+      ),
+    ).toEqual({
+      formattedAmount: '¥128.50',
+      intervalLabel: '按年订阅',
+      combinedLabel: '¥128.50/年',
+    });
+  },
+);
+
+test('preserves the supplied custom interval', () => {
+  expect(
+    formatSubscriptionPrice(
+      { product_name: 'Plus', currency: 'USD', unit_amount: 1250, interval: 'Quarter' },
+      'en-US',
+      i18n.t,
+    ),
+  ).toEqual({
+    formattedAmount: '$12.50',
+    intervalLabel: 'Quarter',
+    combinedLabel: '$12.50/Quarter',
+  });
+});
+
+test('falls back to the uppercase currency code when Intl rejects it', () => {
+  expect(
+    formatSubscriptionPrice(
+      { product_name: 'Plus', currency: 'usd!', unit_amount: 1250, interval: 'month' },
+      'en-US',
+      i18n.t,
+    ),
+  ).toEqual({
+    formattedAmount: 'USD! 12.50',
+    intervalLabel: 'Monthly',
+    combinedLabel: 'USD! 12.50/mo',
+  });
+});
