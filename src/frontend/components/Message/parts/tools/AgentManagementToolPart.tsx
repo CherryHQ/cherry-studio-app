@@ -13,6 +13,7 @@ import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { AgentMutationToolResultSchema } from '@/shared/data/types/agentManagementTool';
+import { parseUniqueModelId } from '@/shared/data/types/model';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
 import { GenericToolPart } from './GenericToolPart';
@@ -49,7 +50,9 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
   const statusKey = status === 'created' ? 'chat.agentTool.created' : 'chat.agentTool.updated';
   const statusLabel = t(statusKey);
   const summary = summarizeInstructions(agent.instructions);
-  const modelLabel = agent.modelName?.trim() || t('agent.model.none');
+  const modelLabel = agent.model
+    ? agent.modelName?.trim() || parseUniqueModelId(agent.model).modelId
+    : t('agent.model.none');
   const openEdit = () =>
     router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } });
   const openChat = () => router.push(chatHref({ kind: 'draft', agentId: agent.id }));

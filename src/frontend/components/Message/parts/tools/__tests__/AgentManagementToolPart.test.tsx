@@ -119,7 +119,8 @@ describe('AgentManagementToolPart', () => {
   }
 
   it.each([
-    ['streaming input', makePart({ output: undefined, state: 'input-available' })],
+    ['streaming input', makePart({ output: undefined, state: 'input-streaming' })],
+    ['pending input', makePart({ output: undefined, state: 'input-available' })],
     ['malformed output', makePart({ output: { status: 'created', agent: { id: 'bad' } } })],
   ])('falls back to GenericToolPart with detail props for %s', (_label, part) => {
     const root = renderPart({
@@ -224,6 +225,21 @@ describe('AgentManagementToolPart', () => {
       pathname: '/agents/[agentId]/edit',
       params: { agentId: AGENT_ID },
     });
+  });
+
+  it('falls back to the parsed model id when model is set without a display name', () => {
+    const root = renderPart({
+      part: makePart({
+        output: makeAgentOutput({
+          model: 'openai::gpt-4o',
+          modelName: '   ',
+        }),
+      }),
+    });
+
+    const texts = root.findAllByType(Text).map((node) => node.props.children);
+    expect(texts).toEqual(['Writer', 'chat.agentTool.created', 'Write clearly.', 'gpt-4o']);
+    expect(root.findByProps({ testID: 'agent-tool-chat-button' })).toBeDefined();
   });
 
   it('enriches the 36pt avatar from the live agent query when available', () => {
