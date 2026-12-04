@@ -16,9 +16,13 @@ import { gzipSync, strToU8, zipSync } from 'fflate';
 import { parse } from 'yaml';
 
 import {
+  HOOK_DEADLINE_MS,
   REQUIRED_IDENTIFIERS,
-  runCommand,
+  UPLOAD_TIMEOUT_MS,
+  resolveHookDeadlineMs,
   resolveSentryCli,
+  resolveUploadTimeoutMs,
+  runCommand,
   sentryTargetFingerprint,
   sentryTargetFromEnv,
   type CommandResult,
@@ -284,17 +288,13 @@ it.each(['success', 'missing-symbols', 'verify-failed', 'submit-failed'])(
   echo '{"slices":3,"thirdPartySymbols":[]}'
   exit 0
 fi
-if [[ "$1 $2" == "--import tsx" && "$3" == "scripts/releaseLocalBuild.ts" && "$4" == "record-submit" ]]; then
-  echo "record-\${10}" >> "$CALLS"
+if [[ "$1 $2" == "--import tsx" && "$3" == "scripts/releaseLocalBuild.ts" && "$4" == "dispatch-submit" ]]; then
+  echo "dispatch" >> "$CALLS"
+  [[ "$*" == *"--platform ios"* && "$*" == *"--profile production"* && "$*" == *"--artifact-path $IOS_IPA_PATH"* ]] || exit 2
+  if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
   exit 0
 fi
 exit 2`,
-    );
-    stub(
-      'pnpm',
-      `[[ "$1 $2 $3 $4 $5 $6 $7 $8" == "exec eas submit --platform ios --profile production --path" && "$9" == "$IOS_IPA_PATH" ]] || exit 2
-echo submit >> "$CALLS"
-if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi`,
     );
     const repo = resolve(__dirname, '../..');
     const workflow = parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8'));
@@ -306,12 +306,11 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi`,
     );
     const steps = workflow.jobs['submit-ios'].steps.filter(
       (step: { run?: string }) =>
-        step.run?.includes('verifyIosSymbolPackage.ts') ||
-        step.run?.includes('eas submit --platform ios'),
+        step.run?.includes('verifyIosSymbolPackage.ts') || step.run?.includes('dispatch-submit'),
     );
     expect(steps.map((step: { name: string }) => step.name)).toEqual([
       'Verify local iOS symbols',
-      'Submit this build and wait for upload',
+      'Dispatch iOS build to App Store Connect',
     ]);
     const result = spawnSync(
       'bash',
@@ -327,6 +326,9 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi`,
           IOS_SYMBOLS_DIR: symbolsDir,
           IOS_ARCHIVE_DIR: archiveDir,
           IOS_IPA_PATH: ipaPath,
+          IOS_EXPECTED_SHA256: 'a'.repeat(64),
+          NATIVE_BUILD_VERSION: '70',
+          GITHUB_OUTPUT: join(root, 'github-output'),
           GITHUB_STEP_SUMMARY: join(root, 'summary'),
           CALLS: log,
           SCENARIO: scenario,
@@ -336,14 +338,25 @@ if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi`,
     expect(result.status === 0).toBe(scenario === 'success');
     const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
     expect(calls).toEqual(
-      scenario === 'success'
-        ? ['verify', 'submit', 'record-succeeded']
-        : scenario === 'submit-failed'
-          ? ['verify', 'submit', 'record-failed']
-          : ['verify'],
+      scenario === 'success' || scenario === 'submit-failed' ? ['verify', 'dispatch'] : ['verify'],
     );
   },
 );
+
+it('resolves configurable iOS symbol upload timeout and scales hook deadline safely', () => {
+  expect(resolveUploadTimeoutMs({})).toBe(UPLOAD_TIMEOUT_MS);
+  expect(resolveUploadTimeoutMs({ CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '300000' })).toBe(300_000);
+  expect(resolveHookDeadlineMs({ CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '300000' })).toBe(
+    HOOK_DEADLINE_MS,
+  );
+  expect(resolveHookDeadlineMs({ CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '600000' })).toBe(900_000);
+  expect(() => resolveUploadTimeoutMs({ CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '1000' })).toThrow(
+    'must be between',
+  );
+  expect(() => resolveUploadTimeoutMs({ CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: 'abc' })).toThrow(
+    'Invalid CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS',
+  );
+});
 
 it('reads a literal MH_MAGIC_64/LC_UUID fixture with an independently known UUID', () => {
   const bytes = Buffer.from(
