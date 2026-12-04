@@ -16,7 +16,7 @@ participate in the binding fingerprint or Agent scope. The location implementati
   revalidated after sixty seconds at most. Network changes discard automatic hints and successful
   route preferences, without deleting configuration or authorization.
 - The phone skips scoped/link-local IPv6 discoveries because RN WebSocket cannot portably use the
-  interface scope. Configured WSS uses normal system certificate validation. All routes use the
+  interface scope. Configured WSS uses normal system certificate validation. Direct routes use the
   fixed `/v1/remote/connect` path; credentials, arbitrary paths, queries and fragments are rejected.
 
 QR v2 IP lists become WS endpoints using their shared port. QR v3 endpoints preserve each
@@ -24,6 +24,62 @@ hostname, port, and WS/WSS scheme through initial pairing, re-pairing, and tempo
 hints. Multiple endpoints are tried in order; a failed WSS route is not rewritten to WS.
 The QR parser and workflow validation consume the published protocol schema. QR endpoint
 hints stay in memory until an authenticated desktop supplies a durable address snapshot.
+
+## Relay routes
+
+QR v4 accepts direct endpoints and/or `{ origin, targetId }` for Cherry Relay or a self-hosted Relay.
+The origin must be HTTPS without credentials, path, query or fragment. The manager opens
+`wss://<origin>/v1/relay`, then passes the admitted stream to the same `DesktopSession`.
+Noise identity pinning, desktop approval and grants remain unchanged; Relay availability is
+never authorization. Desktop host keys and one-time attach tickets are not stored on the phone.
+
+The two official Cherry Relay origins require a short-lived grant from the signed-in account's
+regional Cloud service. The phone puts the grant in the WebSocket subprotocol list and refreshes it
+once after an HTTP 401. Network failures without an HTTP response retain the grant and use the
+existing reconnect backoff, as do capacity and service failures. Sign-in, region and entitlement
+errors appear in device settings. Startup and account restoration remain retryable; missing Cloud
+service metadata is rediscovered before admission. A Cloud identity, region or readiness change
+wakes connections blocked on admission, including when the change occurs during LAN discovery.
+Manual disconnects and healthy sessions retain their existing lifetime. Self-hosted Relay uses
+its existing handshake and direct connections can open before any Relay grant request.
+
+A nullable `relay` column is added by migration `0021_desktop_connection_relay`, preserving existing
+pairings and addresses. Initial approval atomically saves the QR target with the pairing.
+Authenticated endpoint synchronization can refresh it under the existing binding/grant guard:
+an absent field from an older desktop preserves it, while explicit null removes it.
+
+With a saved Relay route, the first five seconds of the existing fifteen-second round are
+available to direct candidates. No direct candidate, or exhausting that phase, attempts Relay
+immediately instead of waiting for mDNS. Relay admission gets at most eight seconds and shares
+the remaining round deadline with Noise/authentication. Only the existing manager owns retries,
+foreground/background cancellation and leases. An authenticated revocation is terminal.
+
+`modules/relay-socket` and `relaySocket.ts` provide bounded native send and bridge delivery.
+A new native client is required; direct-only connections load neither the Relay package nor its
+native adapter. See the [native transport contract](../../../modules/relay-socket/README.md).
+
+## P2P over an authenticated Relay
+
+Direct connections and initial pairing use the route selected by the manager. On a later
+Relay connection, a desktop advertising `connectionP2PVersion: 1` can exchange SDP and ICE
+with the phone inside the authenticated Noise session. The phone tries P2P for up to three
+seconds and leaves one second of the existing connection budget for cleanup.
+
+An open DataChannel requires fresh pinned Noise and device authorization. The phone releases
+the Relay stream only after the desktop confirms the switch. A connectivity failure before
+commit preserves the authenticated Relay, including platform ICE rejection and desktop P2P
+initialization failures. Failed upgrades abort pending DataChannel opening before disposing the
+native peer. Identity and authorization failures or an unconfirmed commit end the connection round.
+
+A native build must include `react-native-webrtc`. The default STUN URL is
+`stun:stun.cloudflare.com:3478`. At build time, set `EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN`
+to a replacement STUN URL or to an empty string to disable P2P. Each peer learns the addresses
+offered by the other peer for direct connectivity.
+
+Android registers the WebRTC native module lazily through `BaseReactPackage`, so package discovery
+does not initialize the WebRTC peer factory or audio/video machinery. The P2P attempt loads the
+JavaScript package and requests the native module when needed. See the
+[native package patch](../../guides/development.md#webrtc-android-package-patch).
 
 ## Connection lifetime
 
@@ -139,6 +195,6 @@ opens a manager-owned channel against exactly the selected endpoint, authenticat
 pairing, and saves the manual route only after a successful capability-scoped query. It does not
 fall back to a different address or claim that other networks have been tested.
 
-Mobile consumes the published `@cherrystudio/remote-protocol@0.10.0` and
-`@cherrystudio/remote-transport@0.2.8` packages. Physical-device, light/dark UI, and real VPN
+This local integration uses the shared protocol and transport packages built from the
+matching desktop worktree. Physical-device, light/dark UI, and real VPN
 switching acceptance of this Mobile build remain pending.

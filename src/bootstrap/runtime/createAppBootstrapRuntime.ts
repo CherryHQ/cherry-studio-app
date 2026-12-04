@@ -248,6 +248,10 @@ export function createAppBootstrapRuntime(
         else connectionIntents.remove(id);
       },
     });
+    manager.configureRelayGrantProvider(
+      (audience, rejectedGrant) => getCloud().getRelayGrant(audience, rejectedGrant),
+      (listener) => getCloud().subscribeRelayAccess(listener),
+    );
     return (configuredDesktopConnectionManager = manager);
   }
   let configuredRemoteAgent: RemoteAgentRuntime | undefined;
@@ -287,6 +291,10 @@ export function createAppBootstrapRuntime(
     cloud.configure(
       {
         getIdentity: account.getCommunityIdentity,
+        isRestoring: () => {
+          const state = account.getState();
+          return state.isRestoringCommunitySession || state.isBusy;
+        },
         getGuestCatalogOrigin: (signal) =>
           resolvePublicCatalogOrigin(
             Constants.expoConfig?.extra?.configServiceOrigin,

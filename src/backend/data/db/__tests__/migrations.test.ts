@@ -56,7 +56,7 @@ describe('bundled SQLite migrations', () => {
     }
   });
 
-  test('adds local device aliases without changing existing pairing data', () => {
+  test('adds local aliases and Relay addresses while preserving existing pairing data', () => {
     const database = new DatabaseSync(':memory:');
     try {
       const files = readMigrationSqlFiles();
@@ -78,6 +78,7 @@ describe('bundled SQLite migrations', () => {
       expect(database.prepare('SELECT * FROM desktop_connection').get()).toEqual({
         ...previous,
         alias: null,
+        relay: null,
       });
       database
         .prepare('UPDATE desktop_connection SET alias = ? WHERE id = ?')
@@ -915,6 +916,7 @@ describe('bundled SQLite migrations', () => {
         'updated_at',
         'learned_endpoints',
         'alias',
+        'relay',
       ]);
       expect(columnNames(database, 'preference')).toEqual([
         'scope',

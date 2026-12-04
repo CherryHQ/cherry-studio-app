@@ -157,6 +157,7 @@
         }
       ],
       "./scripts/withAndroidBackgroundGeneration.js",
+      "./scripts/withWebRtcDataChannel.js",
       "./scripts/withSystemIntegration.js",
       "./scripts/withTabletOrientation.js",
       [

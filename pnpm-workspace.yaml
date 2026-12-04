@@ -135,3 +135,4 @@ patchedDependencies:
   nitrogen@0.36.4: patches/nitrogen@0.36.4.patch
   react-native-gesture-handler@3.3.0: patches/react-native-gesture-handler@3.3.0.patch
   '@legendapp/list@3.3.3': patches/@legendapp__list@3.3.3.patch
+  react-native-webrtc@155.0.1: patches/react-native-webrtc@155.0.1.patch
