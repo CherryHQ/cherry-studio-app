@@ -1313,13 +1313,17 @@ describe('Pi model resolver', () => {
   );
 
   test.each([ENDPOINT_TYPE.OPENAI_RESPONSES, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS])(
-    'keeps system updates inline only for official DeepSeek %s endpoints',
+    'keeps system updates inline only for deepseek-flash on the official DeepSeek %s endpoint',
     async (endpoint) => {
-      mockGetModelById.mockResolvedValue(makeModel(endpoint, { name: 'DeepSeek Flash' }));
-      for (const baseUrl of ['https://api.deepseek.com/v1', 'https://relay.example.test/v1']) {
+      for (const { baseUrl, modelId, inline } of [
+        { baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-flash', inline: true },
+        { baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-v4-pro', inline: false },
+        { baseUrl: 'https://relay.example.test/v1', modelId: 'deepseek-flash', inline: false },
+      ]) {
+        mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: modelId, modelId }));
         mockGetProviderById.mockResolvedValue(makeProvider(endpoint, baseUrl, 'openai-compatible'));
-        const resolution = await resolve(resolver, {});
-        if (baseUrl === 'https://api.deepseek.com/v1') {
+        const resolution = await resolve(resolver);
+        if (inline) {
           expect(resolution.model.compat).toMatchObject({ supportsMidConvoSystemMessages: true });
         } else {
           expect(resolution.model.compat).not.toHaveProperty('supportsMidConvoSystemMessages');

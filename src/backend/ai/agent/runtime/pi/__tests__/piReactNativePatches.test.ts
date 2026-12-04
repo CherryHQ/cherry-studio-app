@@ -120,11 +120,15 @@ describe('Pi React Native patches', () => {
         .map((file) => file.slice(aiDist.length + 1))
         .sort(),
     ).toEqual(['auth/context.native.js', 'auth/credential-store.js', 'auth/resolve.js']);
+    const wasmDependency = /(?:^|\/)(?:@earendil-works\/pi-images|quickjs-wasi)(?:\/|$)|\.wasm$/;
+    expect([...graph.keys()].filter((file) => wasmDependency.test(file))).toEqual([]);
     for (const [file, source] of graph) {
-      expect({ file, wasmImport: /(?:from|import)\s*["']quickjs-wasi/.test(source) }).toEqual({
-        file,
-        wasmImport: false,
-      });
+      const wasmImports = [
+        ...source.matchAll(/\b(?:from\s+|(?:import|require)\s*(?:\(\s*)?)["']([^"']+)["']/g),
+      ]
+        .map(([, specifier]) => specifier!)
+        .filter((specifier) => wasmDependency.test(specifier));
+      expect({ file, wasmImports }).toEqual({ file, wasmImports: [] });
       expect({
         file,
         nodeImport: /(?:from\s+|require\()["']node:/.test(withoutOptionalNodeFsRequire(source)),
