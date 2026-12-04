@@ -30,6 +30,7 @@ import {
   sessionNewestLeafIdSql,
 } from '@/backend/data/services/utils/agentMessageTree';
 import {
+  advanceAgentSessionPositionTx,
   attachAgentSessionMessagePartsAsync,
   attachAgentSessionMessagePartsTx,
   copyAgentSessionMessagePartsTx,
@@ -323,12 +324,15 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       if (!user || user.role !== 'user' || !user.turnId)
         throw new Error('The question to answer no longer exists.');
       await assertReservationModelsAllowed(tx, input);
+      const [pos] = await advanceAgentSessionPositionTx(tx, input.sessionId, 1);
       const [assistantRow] = await tx
         .insert(agentSessionMessageTable)
         .values({
           id: input.assistantMessageId,
           sessionId: input.sessionId,
           parentId: user.id,
+          pos: pos!,
+          replyId: user.id,
           turnId: user.turnId,
           role: 'assistant',
           status: 'pending',
@@ -416,25 +420,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         return { status: 'fork-point-unsettled' };
       }
 
-      const [forked] = await tx
-        .insert(agentSessionTable)
-        .values({
-          agentId: source.agentId,
-          model: source.model,
-          workspaceFolderId: source.workspaceFolderId,
-          forkedFromSessionId: source.id,
-          // A fork copies history but creates no conversation activity of its
-          // own. Keep the last included message's original activity time.
-          lastActivityAt:
-            anchor.role === 'assistant'
-              ? (anchor.stats?.runtimeTiming?.completedAt ?? anchor.createdAt)
-              : anchor.createdAt,
-          // Keep the source title until the fork admits its own first input.
-          name: input.name ?? source.name,
-          isNameManuallyEdited: false,
-        })
-        .returning();
-
       // The copy is the anchor's ancestor chain, in transcript order.
       const order = messageTreeOrder(tx, input.sessionId);
       const copied = await tx
@@ -466,6 +451,26 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         )
         .orderBy(asc(order.depth), agentSessionMessageTable.id);
 
+      const [forked] = await tx
+        .insert(agentSessionTable)
+        .values({
+          agentId: source.agentId,
+          lastPos: copied.length,
+          model: source.model,
+          workspaceFolderId: source.workspaceFolderId,
+          forkedFromSessionId: source.id,
+          // A fork copies history but creates no conversation activity of its
+          // own. Keep the last included message's original activity time.
+          lastActivityAt:
+            anchor.role === 'assistant'
+              ? (anchor.stats?.runtimeTiming?.completedAt ?? anchor.createdAt)
+              : anchor.createdAt,
+          // Keep the source title until the fork admits its own first input.
+          name: input.name ?? source.name,
+          isNameManuallyEdited: false,
+        })
+        .returning();
+
       const forkedTurnIds = new Map<string, string>();
       const messageCopies: ForkedMessageCopy[] = [];
       let forkBoundaryMessageId: string | undefined;
@@ -474,10 +479,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       // across the chunked multi-row inserts below. The copy is one straight
       // branch: each row's parent is the previous copied row.
       const copiedIds = new Map(copied.map((row) => [row.id, createOrderedUuid()]));
-      const copiedRows = copied.map((row) => {
+      let nearestUserId: string | null = null;
+      const copiedRows = copied.map((row, index) => {
         const copiedMessageId = copiedIds.get(row.id)!;
         const copiedParentId = parentId;
         parentId = copiedMessageId;
+        if (row.role === 'user') nearestUserId = copiedMessageId;
         const copiedTurnId = reissueTurnId(forkedTurnIds, row.turnId);
         messageCopies.push({
           source: { id: row.id, turnId: row.turnId },
@@ -496,6 +503,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           error: row.error,
           id: copiedMessageId,
           parentId: copiedParentId,
+          pos: index + 1,
+          replyId: row.role === 'assistant' ? nearestUserId : null,
           inferenceSnapshot: row.inferenceSnapshot,
           modelId: row.modelId,
           role: row.role,
@@ -1631,12 +1640,15 @@ async function insertSubmission(
   input: ReserveSubmissionInput,
 ): Promise<ReserveSubmissionResult & { reservedAt: number }> {
   const turnId = createOrderedUuid();
+  const answers = [input, ...(input.additionalReplies ?? [])];
+  const positions = await advanceAgentSessionPositionTx(tx, input.sessionId, 1 + answers.length);
   const [userRow] = await tx
     .insert(agentSessionMessageTable)
     .values({
       id: input.userMessageId,
       sessionId: input.sessionId,
       parentId: input.parentMessageId ?? null,
+      pos: positions[0]!,
       turnId,
       role: 'user',
       status: 'success',
@@ -1651,7 +1663,6 @@ async function insertSubmission(
     timestampMs: userRow.createdAt,
     updateSearchableText: false,
   });
-  const answers = [input, ...(input.additionalReplies ?? [])];
   let siblingsGroupId = 0;
   if (answers.length > 1) {
     const [group] = await tx
@@ -1664,13 +1675,15 @@ async function insertSubmission(
   }
   const assistantRows = [];
   // One insert per answer keeps their creation order equal to the requested order.
-  for (const answer of answers) {
+  for (const [index, answer] of answers.entries()) {
     const [row] = await tx
       .insert(agentSessionMessageTable)
       .values({
         id: answer.assistantMessageId,
         sessionId: input.sessionId,
         parentId: userRow.id,
+        pos: positions[index + 1]!,
+        replyId: userRow.id,
         siblingsGroupId,
         turnId,
         role: 'assistant',

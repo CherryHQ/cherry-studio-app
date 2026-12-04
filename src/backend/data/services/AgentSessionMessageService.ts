@@ -3,11 +3,7 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
-import {
-  agentSessionMessagePartTable,
-  agentSessionMessageTable,
-  type AgentSessionRow,
-} from '@/backend/data/db/schemas';
+import { agentSessionMessagePartTable, agentSessionMessageTable } from '@/backend/data/db/schemas';
 import {
   type AgentMessageSibling,
   type AgentMessageView,
@@ -62,6 +58,7 @@ import {
   agentMessageViewSqlColumns,
   type StoredAgentMessageViewRow,
   type AgentMessageViewSqlRow,
+  type AgentSessionViewRow,
   fromAgentMessageViewSqlRow,
   toAgentSessionView,
   toReadableAgentMessageViews,
@@ -94,7 +91,7 @@ function sqlList(values: readonly string[]): SQL {
   );
 }
 
-function toSessionRow(row: TranscriptSqlRow): AgentSessionRow {
+function toSessionRow(row: TranscriptSqlRow): AgentSessionViewRow {
   return {
     id: row.rowSessionId,
     agentId: row.rowAgentId,

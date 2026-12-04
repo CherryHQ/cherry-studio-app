@@ -9,7 +9,6 @@ import {
   monotonicUpdateTimestamp,
   userModelTable,
 } from '@/backend/data/db/schemas';
-import type { AgentSessionRow } from '@/backend/data/db/schemas/agentSession';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type AgentSessionEntity,
@@ -20,12 +19,12 @@ import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { assertAgentModelAllowed } from './managedResources';
-import { toAgentSessionEntity } from './utils/agentSessionRows';
+import { toAgentSessionEntity, type AgentSessionViewRow } from './utils/agentSessionRows';
 import { asNumericKey, decodeListCursor, encodeCursor, keysetOrdering } from './utils/keysetCursor';
 
 const DEFAULT_LIMIT = 50;
 
-type SessionCatalogRow = Omit<AgentSessionRow, 'isNameManuallyEdited'> & {
+type SessionCatalogRow = Omit<AgentSessionViewRow, 'isNameManuallyEdited'> & {
   isNameManuallyEdited: number;
   hasChildren: number;
 };

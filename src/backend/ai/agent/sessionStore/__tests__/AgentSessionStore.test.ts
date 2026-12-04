@@ -211,6 +211,9 @@ describe('SqliteAgentSessionStore conformance', () => {
         }),
         answer.assistantMessage.id,
       );
+    const partId = harness.raw
+      .prepare('SELECT id FROM agent_session_message_part WHERE message_id = ?')
+      .get(answer.assistantMessage.id);
     const original = await store.getMessage(session.id, answer.assistantMessage.id);
     const result = await store.editMessage({
       sessionId: session.id,
@@ -226,6 +229,16 @@ describe('SqliteAgentSessionStore conformance', () => {
     ]);
     expect(saved?.translations).toBeUndefined();
     expect(saved?.stats).toEqual(original?.stats);
+    expect(
+      harness.raw
+        .prepare('SELECT id FROM agent_session_message_part WHERE message_id = ?')
+        .get(answer.assistantMessage.id),
+    ).toEqual(partId);
+    expect(
+      harness.raw
+        .prepare('SELECT pos, reply_id FROM agent_session_message WHERE id = ?')
+        .get(answer.assistantMessage.id),
+    ).toEqual({ pos: 4, reply_id: answer.userMessage.id });
     expect(saved?.turnId).toBe(original?.turnId);
     expect(await store.getRuntimeRevision(session.id)).toBe(1);
     expect((await store.getLatestContextCheckpoint(session.id))?.checkpoint).toEqual(checkpoint);
@@ -1165,6 +1178,22 @@ describe('SqliteAgentSessionStore conformance', () => {
     expect(await store.getSession(fork.id)).toEqual(fork);
 
     const copied = await store.listMessages(fork.id);
+    expect(
+      harness.raw.prepare('SELECT last_pos FROM agent_session WHERE id = ?').get(fork.id),
+    ).toEqual({ last_pos: 4 });
+    expect(
+      harness.raw
+        .prepare(
+          'SELECT pos, reply_id FROM agent_session_message WHERE session_id = ? ORDER BY pos',
+        )
+        .all(fork.id),
+    ).toEqual([
+      { pos: 1, reply_id: null },
+      { pos: 2, reply_id: copied[0].id },
+      { pos: 3, reply_id: null },
+      { pos: 4, reply_id: copied[2].id },
+    ]);
+
     expect(result.messageCopies).toEqual(
       copied.map((message, index) => ({
         source: { id: original[index].id, turnId: original[index].turnId },
@@ -1535,6 +1564,17 @@ describe('SqliteAgentSessionStore conformance', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
+
+    expect(
+      harness.raw
+        .prepare(
+          'SELECT id, pos, reply_id FROM agent_session_message WHERE session_id = ? AND pos >= 3 ORDER BY pos',
+        )
+        .all(session.id),
+    ).toEqual([
+      { id: latest.userMessage.id, pos: 3, reply_id: null },
+      { id: latest.assistantMessage.id, pos: 4, reply_id: latest.userMessage.id },
+    ]);
 
     // A retry reissues the pair's turn id in place, so the id the transcript
     // now carries is the only one that addresses those rows.
@@ -2991,6 +3031,17 @@ describe('SqliteAgentSessionStore message tree', () => {
       siblingsGroupId: 1,
       turnId: reserved.turnId,
     });
+    expect(
+      harness.raw
+        .prepare(
+          'SELECT id, pos, reply_id FROM agent_session_message WHERE session_id = ? ORDER BY pos',
+        )
+        .all(sessionId),
+    ).toEqual([
+      { id: reserved.userMessage.id, pos: 1, reply_id: null },
+      { id: reserved.assistantMessage.id, pos: 2, reply_id: reserved.userMessage.id },
+      { id: second.id, pos: 3, reply_id: reserved.userMessage.id },
+    ]);
     expect(await activeNode()).toBe(reserved.assistantMessage.id);
     expect(await ids()).toEqual([reserved.userMessage.id, reserved.assistantMessage.id]);
     expect(await ids(second!.id)).toEqual([reserved.userMessage.id, second!.id]);
@@ -3012,6 +3063,11 @@ describe('SqliteAgentSessionStore message tree', () => {
       assistantMessageId: uuidv7(),
       ...RESERVATION_FACTS,
     });
+    expect(
+      harness.raw
+        .prepare('SELECT pos, reply_id FROM agent_session_message WHERE id = ?')
+        .get(sibling.assistantMessage.id),
+    ).toEqual({ pos: 5, reply_id: first.userMessage.id });
     await settle(sibling.assistantMessage.id);
     expect(sibling.assistantMessage).toMatchObject({
       parentId: first.userMessage.id,

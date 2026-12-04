@@ -26,7 +26,9 @@ import { timestampToISO } from './rowMappers';
 
 const logger = loggerService.withContext('agentSessionRows');
 
-export function toAgentSessionView(row: AgentSessionRow): AgentSessionView {
+export type AgentSessionViewRow = Omit<AgentSessionRow, 'lastPos'>;
+
+export function toAgentSessionView(row: AgentSessionViewRow): AgentSessionView {
   return AgentSessionViewSchema.parse({
     id: row.id,
     agentId: row.agentId,
@@ -42,7 +44,7 @@ export function toAgentSessionView(row: AgentSessionRow): AgentSessionView {
   });
 }
 
-export function toAgentSessionEntity(row: AgentSessionRow): AgentSessionEntity {
+export function toAgentSessionEntity(row: AgentSessionViewRow): AgentSessionEntity {
   return AgentSessionEntitySchema.parse({
     ...toAgentSessionView(row),
     lastActivityAt: timestampToISO(row.lastActivityAt),

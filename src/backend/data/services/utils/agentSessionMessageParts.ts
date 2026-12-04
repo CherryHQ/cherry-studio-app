@@ -6,6 +6,7 @@ import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionMessagePartTable,
   agentSessionMessageTable,
+  agentSessionTable,
   agentSessionToolOutputTable,
   createOrderedUuid,
   type InsertAgentSessionMessagePartRow,
@@ -13,8 +14,6 @@ import {
 } from '@/backend/data/db/schemas';
 import {
   AgentMessagePartSchema,
-  AgentToolResultSchema,
-  DeferredToolOutputSummarySchema,
   isDeferredToolOutput,
   type AgentMessagePart,
   type AgentReadToolOutputInput,
@@ -23,35 +22,21 @@ import {
 } from '@/shared/contracts/agent';
 
 import type { AgentMessageViewRow, StoredAgentMessageViewRow } from './agentSessionRows';
+import {
+  AgentSessionPartInvariantError,
+  extractToolOutputForStorage,
+  MessagePartBody,
+  needsInlineToolOutput,
+} from './MessagePartBody';
 import { toSearchableText } from './searchSnippet';
-
-export const DEFER_TOOL_OUTPUT_BYTES = 32 * 1024;
-const EXEMPT_TOOL_NAMES = new Set([
-  'load_skill',
-  'adapt_skill',
-  'load_workflow',
-  'desktop_dispatch_task',
-  'agent_create',
-  'agent_update',
-  'ask_user_question',
-  'write_file',
-  'edit_file',
-  'transcribe_audio',
-  'web_search',
-  'web_fetch',
-  'builtin_web_search',
-  'builtin_web_search_preview',
-]);
 
 // Leave space for SQLite CursorWindow overhead and yield between async reads.
 const RUNTIME_HISTORY_BATCH_MAX_ROWS = 64;
 const RUNTIME_HISTORY_BATCH_MAX_BYTES = 1_536 * 1024;
 export const RUNTIME_HISTORY_ROW_OVERHEAD_BYTES = 512;
 const WRITE_BATCH_SIZE = 50;
-const PREVIEW_LENGTH = 512;
 
 type SqliteReader = Pick<SQLiteDatabase, 'getAllAsync'>;
-type ToolPart = Extract<AgentMessagePart, { type: 'dynamic-tool' }>;
 type ReasoningPart = Extract<AgentMessagePart, { type: 'reasoning' }>;
 type PartOptions = { deferToolOutputs: boolean; omitReasoningText: boolean };
 
@@ -68,108 +53,10 @@ function parseJson(value: string): unknown {
   }
 }
 
-function needsInlineToolOutput(part: unknown): boolean {
-  const fields = record(part);
-  const name = record(fields.toolRef).capabilityId ?? fields.toolName;
-  return typeof name === 'string' && EXEMPT_TOOL_NAMES.has(name);
-}
-
-function isToolSearchName(value: unknown) {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
-function toolPresentationFields(name: unknown, value: Record<string, unknown>) {
-  if (name === 'codemode') return { hasScriptOutput: typeof value.output === 'string' };
-  if (
-    (name === 'read_file' || name === 'run_js' || name === 'run_office_script') &&
-    value.status === 'error'
-  )
-    return { hasErrorMessage: typeof value.message === 'string' };
-  if (name !== 'tool_search') return {};
-  const count = Array.isArray(value.loaded)
-    ? value.loaded.filter(isToolSearchName).length
-    : Array.isArray(value.matchedNamespaces)
-      ? value.matchedNamespaces.reduce<number>((total, group) => {
-          const { namespace, tools } = record(group);
-          return (
-            total +
-            (typeof namespace === 'string' && Array.isArray(tools)
-              ? tools.filter((tool) => isToolSearchName(record(tool).name)).length
-              : 0)
-          );
-        }, 0)
-      : 0;
-  return { toolSearchResultCount: count };
-}
-
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-export function extractToolOutputForStorage(
-  sessionId: string,
-  messageId: string,
-  partId: string,
-  part: AgentMessagePart,
-): { storedPart: AgentMessagePart; offloadedOutput?: NonNullable<ToolPart['output']> } {
-  if (
-    part.type !== 'dynamic-tool' ||
-    (part.state !== 'output-available' && part.state !== 'error') ||
-    part.output == null ||
-    isDeferredToolOutput(part.output) ||
-    EXEMPT_TOOL_NAMES.has(
-      'capabilityId' in part.toolRef ? part.toolRef.capabilityId : part.toolName,
-    )
-  )
-    return { storedPart: part };
-
-  const byteLength = new TextEncoder().encode(JSON.stringify(part.output)).length;
-  if (byteLength <= DEFER_TOOL_OUTPUT_BYTES) return { storedPart: part };
-  const output = record(part.output);
-  const value = record(output.value);
-  const error = record(value.error);
-  const summary = {
-    ...Object.fromEntries(
-      Object.entries(DeferredToolOutputSummarySchema.shape).flatMap(([key, schema]) => {
-        const field =
-          key === 'error'
-            ? (error.message ?? value.error ?? output.error)
-            : (value[key] ?? output[key]);
-        const compact = typeof field === 'string' ? field.slice(0, PREVIEW_LENGTH) : field;
-        return compact !== undefined && schema.safeParse(compact).success ? [[key, compact]] : [];
-      }),
-    ),
-    ...toolPresentationFields(part.toolName, value),
-  };
-  const excerpt = [output.value, value.output, value.stdout, value.text, error.message, value.error]
-    .find((field): field is string => typeof field === 'string' && field.length > 0)
-    ?.slice(0, PREVIEW_LENGTH);
-  const fields = AgentToolResultSchema.pick({
-    artifacts: true,
-    mcpSource: true,
-    mcpApp: true,
-  }).safeParse({
-    artifacts: output.artifacts,
-    ...('mcpSource' in output ? { mcpSource: output.mcpSource } : {}),
-    ...('mcpApp' in output ? { mcpApp: output.mcpApp } : {}),
-  });
-  const projected: DeferredToolOutput = {
-    $deferredToolResult: {
-      sessionId,
-      messageId,
-      toolCallId: part.toolCallId,
-      partId,
-      byteLength,
-      ...(excerpt === undefined ? {} : { excerpt }),
-    },
-    ...(fields.success ? fields.data : { artifacts: [] }),
-    ...(Object.keys(summary).length > 0
-      ? { summary: DeferredToolOutputSummarySchema.parse(summary) }
-      : {}),
-  };
-  return { storedPart: { ...part, output: projected }, offloadedOutput: part.output };
 }
 
 export function projectToolOutputForRead(
@@ -201,77 +88,45 @@ async function insertPartsTx(tx: Database, parts: MessagePartInsert[]) {
   }
 }
 
-export async function writeAgentSessionMessagePartsTx(
-  tx: Database,
-  { sessionId, messageId, parts, timestampMs, updateSearchableText = true }: WritePartsInput,
-): Promise<void> {
-  const existing = await tx.all<{
-    id: string;
-    logicalId: string | null;
-    createdAt: number;
-    pos: number | null;
-  }>(sql`
-    SELECT id, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.id') END AS "logicalId",
-      created_at AS "createdAt", pos
-    FROM agent_session_message_part
-    WHERE message_id = ${messageId} AND session_id = ${sessionId}
-    ORDER BY seq
-  `);
-  const byId = new Map(existing.map((row) => [row.id, row]));
-  const byLogicalId = new Map<string, typeof existing>();
-  for (const row of existing) {
-    if (row.logicalId === null) continue;
-    const matches = byLogicalId.get(row.logicalId) ?? [];
-    matches.push(row);
-    byLogicalId.set(row.logicalId, matches);
-  }
+type WritePartsByIdInput = WritePartsInput & { replace?: boolean; partIds?: readonly string[] };
+type PartIdentityRow = {
+  id: string;
+  seq: number;
+  logicalId: string | null;
+  toolCallId: string | null;
+};
+type ToolOutputInsert = Omit<InsertAgentSessionToolOutputRow, 'output'> & { output: SQL };
+type PartWriteTarget = Pick<WritePartsInput, 'sessionId' | 'messageId' | 'timestampMs'>;
 
-  const reused = new Set<string>();
-  const outputs: InsertAgentSessionToolOutputRow[] = [];
-  const rows = parts.map((part, seq) => {
-    const match = byId.get(part.id);
-    const previous =
-      match && !reused.has(match.id)
-        ? match
-        : byLogicalId.get(part.id)?.find((row) => !reused.has(row.id));
-    const id = previous?.id ?? createOrderedUuid();
-    reused.add(id);
-    const { storedPart, offloadedOutput } = extractToolOutputForStorage(
-      sessionId,
-      messageId,
-      id,
-      part,
-    );
-    if (offloadedOutput !== undefined && part.type === 'dynamic-tool') {
-      outputs.push({
-        sessionId,
-        messageId,
-        partId: id,
-        toolCallId: part.toolCallId,
-        output: offloadedOutput,
-        createdAt: timestampMs,
-        updatedAt: timestampMs,
-      });
-    }
-    return {
-      id,
-      sessionId,
-      messageId,
-      seq,
-      type: part.type,
-      payload: storedPart,
-      pos: previous?.pos,
-      createdAt: previous?.createdAt ?? timestampMs,
-      updatedAt: timestampMs,
-    };
-  });
+function partInsert(target: PartWriteTarget, body: MessagePartBody): MessagePartInsert {
+  return {
+    id: body.id,
+    seq: body.seq,
+    type: body.type,
+    sessionId: target.sessionId,
+    messageId: target.messageId,
+    payload: sql`${body.storedPayload}`,
+    createdAt: target.timestampMs,
+    updatedAt: target.timestampMs,
+  };
+}
 
-  // Replacing the sequence in one transaction also handles permutations of unique positions.
-  await tx
-    .delete(agentSessionMessagePartTable)
-    .where(eq(agentSessionMessagePartTable.messageId, messageId));
-  await insertPartsTx(tx, rows);
+function toolOutputInsert(target: PartWriteTarget, body: MessagePartBody): ToolOutputInsert[] {
+  if (body.offloadedOutputPayload === null || body.toolCallId === null) return [];
+  return [
+    {
+      sessionId: target.sessionId,
+      messageId: target.messageId,
+      partId: body.id,
+      toolCallId: body.toolCallId,
+      output: sql`${body.offloadedOutputPayload}`,
+      createdAt: target.timestampMs,
+      updatedAt: target.timestampMs,
+    },
+  ];
+}
 
+async function upsertToolOutputsTx(tx: Database, outputs: ToolOutputInsert[]) {
   const table = agentSessionToolOutputTable;
   for (let index = 0; index < outputs.length; index += WRITE_BATCH_SIZE) {
     await tx
@@ -279,39 +134,239 @@ export async function writeAgentSessionMessagePartsTx(
       .values(outputs.slice(index, index + WRITE_BATCH_SIZE))
       .onConflictDoUpdate({
         target: [table.messageId, table.toolCallId, table.partId],
-        set: { output: sql`excluded.output`, updatedAt: timestampMs },
+        set: { output: sql`excluded.output`, updatedAt: sql`excluded.updated_at` },
         setWhere: sql`${table.output} IS NOT excluded.output`,
       });
   }
-  await tx.delete(table).where(
+}
+
+function matchStoredPartIds(
+  parts: readonly AgentMessagePart[],
+  existing: readonly PartIdentityRow[],
+) {
+  const byId = new Set(existing.map(({ id }) => id));
+  const byLogicalId = new Map<string, string[]>();
+  for (const { id, logicalId } of existing) {
+    if (logicalId === null) continue;
+    const matches = byLogicalId.get(logicalId) ?? [];
+    matches.push(id);
+    byLogicalId.set(logicalId, matches);
+  }
+  const reused = new Set<string>();
+  return parts.map((part) => {
+    // Runtime IDs are message-local and legacy messages can repeat one logical ID.
+    const id =
+      byId.has(part.id) && !reused.has(part.id)
+        ? part.id
+        : (byLogicalId.get(part.id)?.find((id) => !reused.has(id)) ?? createOrderedUuid());
+    reused.add(id);
+    return id;
+  });
+}
+
+function jsonList(values: readonly string[]) {
+  return sql`SELECT value FROM json_each(${JSON.stringify(values)})`;
+}
+
+export function writeAgentSessionMessagePartsTx(
+  tx: Database,
+  input: WritePartsInput,
+): Promise<void> {
+  return writePartsTx(tx, input, true);
+}
+
+/** Incremental writes keep omitted parts and reject writes that would occupy their slots. */
+export function writeAgentSessionMessagePartsByIdTx(
+  tx: Database,
+  input: WritePartsByIdInput,
+): Promise<void> {
+  return writePartsTx(tx, input, false);
+}
+
+async function writePartsTx(
+  tx: Database,
+  input: WritePartsByIdInput,
+  matchLogicalIds: boolean,
+): Promise<void> {
+  const { sessionId, messageId, parts, replace = true, updateSearchableText = true } = input;
+  const message = agentSessionMessageTable;
+  const [owner] = await tx
+    .select({ sessionId: message.sessionId })
+    .from(message)
+    .where(eq(message.id, messageId));
+  if (owner?.sessionId !== sessionId)
+    throw new AgentSessionPartInvariantError(
+      `Message ${messageId} does not belong to session ${sessionId}.`,
+    );
+
+  const table = agentSessionMessagePartTable;
+  const payload = sql`CASE WHEN json_valid(${table.payload}) THEN ${table.payload} ELSE 'null' END`;
+  const forMessage = and(eq(table.messageId, messageId), eq(table.sessionId, sessionId));
+  const existing = await tx
+    .select({
+      id: table.id,
+      seq: table.seq,
+      logicalId: sql<string | null>`json_extract(${payload}, '$.id')`,
+      toolCallId: sql<string | null>`CASE WHEN ${table.type} = 'dynamic-tool'
+      THEN json_extract(${payload}, '$.toolCallId') END`,
+    })
+    .from(table)
+    .where(forMessage)
+    .orderBy(table.seq);
+  const ids =
+    input.partIds ??
+    (matchLogicalIds ? matchStoredPartIds(parts, existing) : parts.map(({ id }) => id));
+  const kept = new Set(ids);
+  if (ids.length !== parts.length || kept.size !== ids.length)
+    throw new AgentSessionPartInvariantError(
+      `Expected one distinct storage ID per part of message ${messageId}.`,
+    );
+  const bodies = parts.map((part, seq) =>
+    MessagePartBody.fromPart({ sessionId, messageId, id: ids[seq]!, seq }, part),
+  );
+  const [collision] = await tx
+    .select({ id: table.id })
+    .from(table)
+    .where(sql`
+    ${table.id} IN (${jsonList(ids)}) AND (${table.messageId} <> ${messageId} OR ${table.sessionId} <> ${sessionId})
+  `)
+    .limit(1);
+  if (collision)
+    throw new AgentSessionPartInvariantError(
+      `Part ${collision.id} belongs to another message or session.`,
+    );
+
+  const output = agentSessionToolOutputTable;
+  for (const [seq, part] of parts.entries()) {
+    if (
+      part.type !== 'dynamic-tool' ||
+      bodies[seq]!.offloadedOutputPayload !== null ||
+      !isDeferredToolOutput(part.output)
+    )
+      continue;
+    const ref = part.output.$deferredToolResult;
+    const [stored] = await tx
+      .select({ partId: output.partId })
+      .from(output)
+      .where(toolOutputFilter(ref))
+      .limit(1);
+    if (!stored)
+      throw new AgentSessionPartInvariantError(
+        `Deferred output is missing for part ${ref.partId}.`,
+      );
+  }
+  if (replace) {
+    const removed = existing.filter(({ id }) => !kept.has(id));
+    if (removed.length)
+      await tx
+        .delete(table)
+        .where(and(forMessage, sql`${table.id} IN (${jsonList(removed.map(({ id }) => id))})`));
+  } else if (existing.some(({ id, seq }) => !kept.has(id) && seq < parts.length)) {
+    throw new AgentSessionPartInvariantError(
+      `Incremental write overlaps an untouched part of message ${messageId}.`,
+    );
+  }
+
+  // The unique (message_id, seq) index requires staging moves before swaps or insertions.
+  // Keep untouched rows in place so their no-op upserts retain the original timestamp.
+  const incomingSeq = new Map(bodies.map(({ id, seq }) => [id, seq]));
+  const moved = existing.filter(({ id, seq }) => kept.has(id) && incomingSeq.get(id) !== seq);
+  if (moved.length)
+    await tx
+      .update(table)
+      .set({ seq: sql`-1 - ${table.seq}`, updatedAt: sql`${table.updatedAt}` })
+      .where(and(forMessage, sql`${table.id} IN (${jsonList(moved.map(({ id }) => id))})`));
+
+  const rows = bodies.map((body) => partInsert(input, body));
+  for (let index = 0; index < rows.length; index += WRITE_BATCH_SIZE) {
+    await tx
+      .insert(table)
+      .values(rows.slice(index, index + WRITE_BATCH_SIZE))
+      .onConflictDoUpdate({
+        target: table.id,
+        set: {
+          seq: sql`excluded.seq`,
+          type: sql`excluded.type`,
+          payload: sql`excluded.payload`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+        setWhere: sql`${table.seq} IS NOT excluded.seq OR ${table.type} IS NOT excluded.type OR ${table.payload} IS NOT excluded.payload`,
+      });
+  }
+  await upsertToolOutputsTx(
+    tx,
+    bodies.flatMap((body) => toolOutputInsert(input, body)),
+  );
+
+  const legacyCallIds = replace
+    ? []
+    : existing.flatMap(({ id, toolCallId }) =>
+        kept.has(id) && toolCallId !== null ? [toolCallId] : [],
+      );
+  await tx.delete(output).where(
     and(
-      eq(table.messageId, messageId),
+      eq(output.messageId, messageId),
+      eq(output.sessionId, sessionId),
+      replace
+        ? undefined
+        : sql`(${output.partId} IN (${jsonList(ids)})
+         OR (${output.partId} = '' AND ${output.toolCallId} IN (${jsonList(legacyCallIds)})))`,
       sql`NOT EXISTS (
-    SELECT 1 FROM agent_session_message_part AS part
-    WHERE part.message_id = ${table.messageId}
-      AND part.session_id = ${table.sessionId}
-      AND part.type = 'dynamic-tool'
-      AND json_extract(part.payload, '$.output.$deferredToolResult.sessionId') = ${table.sessionId}
-      AND json_extract(part.payload, '$.output.$deferredToolResult.messageId') = ${table.messageId}
-      AND json_extract(part.payload, '$.output.$deferredToolResult.toolCallId') = ${table.toolCallId}
-      AND json_extract(part.payload, '$.output.$deferredToolResult.partId') = part.id
-      AND (part.id = ${table.partId} OR (${table.partId} = '' AND NOT EXISTS (
-        SELECT 1 FROM agent_session_tool_output AS exact_output
-        WHERE exact_output.message_id = ${table.messageId}
-          AND exact_output.tool_call_id = ${table.toolCallId} AND exact_output.part_id = part.id
-      )))
-  )`,
+        SELECT 1 FROM agent_session_message_part AS part
+        WHERE part.message_id = ${output.messageId}
+          AND part.session_id = ${output.sessionId}
+          AND part.type = 'dynamic-tool'
+          AND json_extract(${validMessagePartPayload}, '$.output.$deferredToolResult.sessionId') = ${output.sessionId}
+          AND json_extract(${validMessagePartPayload}, '$.output.$deferredToolResult.messageId') = ${output.messageId}
+          AND json_extract(${validMessagePartPayload}, '$.output.$deferredToolResult.toolCallId') = ${output.toolCallId}
+          AND json_extract(${validMessagePartPayload}, '$.output.$deferredToolResult.partId') = part.id
+          AND (part.id = ${output.partId} OR (${output.partId} = '' AND NOT EXISTS (
+            SELECT 1 FROM agent_session_tool_output AS exact_output
+            WHERE exact_output.message_id = ${output.messageId}
+              AND exact_output.tool_call_id = ${output.toolCallId} AND exact_output.part_id = part.id
+          )))
+      )`,
     ),
   );
 
   if (updateSearchableText) {
-    const searchableText = toSearchableText(parts);
-    const message = agentSessionMessageTable;
+    const textParts = replace
+      ? parts
+      : await tx
+          .select({
+            type: sql<'text'>`'text'`,
+            text: sql<string>`json_extract(${payload}, '$.text')`,
+          })
+          .from(table)
+          .where(
+            and(forMessage, eq(table.type, 'text'), sql`json_type(${payload}, '$.text') = 'text'`),
+          )
+          .orderBy(table.seq);
+    const searchableText = toSearchableText(textParts);
     await tx
       .update(message)
       .set({ searchableText, updatedAt: sql`${message.updatedAt}` })
       .where(and(eq(message.id, messageId), ne(message.searchableText, searchableText)));
   }
+}
+
+export async function advanceAgentSessionPositionTx(
+  tx: Database,
+  sessionId: string,
+  count: number,
+): Promise<number[]> {
+  if (count <= 0) return [];
+  if (!Number.isSafeInteger(count)) throw new RangeError('Position count must be an integer.');
+  const [session] = await tx
+    .update(agentSessionTable)
+    .set({
+      lastPos: sql`${agentSessionTable.lastPos} + ${count}`,
+      updatedAt: sql`${agentSessionTable.updatedAt}`,
+    })
+    .where(eq(agentSessionTable.id, sessionId))
+    .returning({ lastPos: agentSessionTable.lastPos });
+  if (!session) throw new Error(`Cannot allocate positions for an unknown session: ${sessionId}`);
+  return Array.from({ length: count }, (_, index) => session.lastPos - count + index + 1);
 }
 
 export async function copyAgentSessionMessagePartsTx(
@@ -325,6 +380,7 @@ export async function copyAgentSessionMessagePartsTx(
     FROM agent_session_message_part WHERE message_id = ${sourceMessageId} ORDER BY seq
   `);
   const copies: MessagePartInsert[] = [];
+  const inlineOutputs: ToolOutputInsert[] = [];
   for (const row of rows) {
     const id = createOrderedUuid();
     const source = parseJson(row.payload);
@@ -366,6 +422,7 @@ export async function copyAgentSessionMessagePartsTx(
           },
         },
       };
+      // Keep large raw outputs inside SQLite while remapping the compact reference.
       await tx.run(sql`
         INSERT INTO agent_session_tool_output
           (message_id, tool_call_id, part_id, session_id, output, created_at, updated_at)
@@ -376,6 +433,17 @@ export async function copyAgentSessionMessagePartsTx(
         ORDER BY part_id = ${ref.partId} DESC LIMIT 1
       `);
     }
+    const parsed = AgentMessagePartSchema.safeParse(part);
+    if (
+      parsed.success &&
+      (parsed.data.type !== 'dynamic-tool' || !isDeferredToolOutput(parsed.data.output) || ref)
+    ) {
+      const body = MessagePartBody.fromPart({ ...target, id, seq: row.seq }, part);
+      copies.push(partInsert(target, body));
+      inlineOutputs.push(...toolOutputInsert(target, body));
+      continue;
+    }
+    // Preserve unreadable source parts for the existing corrupt-message display path.
     copies.push({
       id,
       messageId: target.messageId,
@@ -388,6 +456,7 @@ export async function copyAgentSessionMessagePartsTx(
     });
   }
   await insertPartsTx(tx, copies);
+  await upsertToolOutputsTx(tx, inlineOutputs);
 }
 
 export function* messageHistoryBatches<T extends { rowBytes: number }>(rows: readonly T[]) {
