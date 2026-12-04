@@ -6,7 +6,11 @@ import { Text } from 'react-native';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 
-import { getMessageDurationMs, getMessageTokenUsage } from '../utils/messageUsage';
+import {
+  formatReplyDuration,
+  getMessageDurationMs,
+  getMessageTokenUsage,
+} from '../utils/messageUsage';
 import { LocalMessageUsageDetail, MessageUsageDetail } from './MessageUsageDetail';
 
 export function AssistantMessageUsage({ message }: { message: MessageListItem }) {
@@ -68,14 +72,7 @@ function MessageUsageButton({
       : t('chat.messageUsage.tokensValue', {
           value: formatCompactNumber(totalTokens).replace('K', 'k'),
         });
-  const duration =
-    durationMs === undefined
-      ? undefined
-      : new Intl.NumberFormat(locale, {
-          style: 'unit',
-          unit: 'second',
-          maximumFractionDigits: 0,
-        }).format(durationMs / 1000);
+  const duration = formatReplyDuration(durationMs, locale, t);
   const summary = [tokens, duration].filter(Boolean).join(' · ') || t('chat.messageUsage.title');
 
   return (
