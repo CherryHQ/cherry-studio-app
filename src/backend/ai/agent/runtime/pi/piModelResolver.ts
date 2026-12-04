@@ -269,10 +269,13 @@ export function createPiModelResolver(
       ) {
         headers['x-opencode-session'] = sessionId;
       }
+      const effectiveEndpointType = oauthModel
+        ? endpointForPiApi(adapter.api)
+        : connection.endpointType;
       const reasoningProfile = providerRegistryService.resolveReasoningProfile(
         provider,
         model,
-        connection.endpointType,
+        effectiveEndpointType,
       );
       const invocationModel = reasoningProfile.support
         ? {
@@ -351,6 +354,9 @@ export function createPiModelResolver(
                 ? { supportsDeveloperRole: false }
                 : {}),
             },
+            ...(invocationModel.reasoning?.selectableEfforts.includes('ultra')
+              ? { thinkingLevelMap: { ...oauthModel.thinkingLevelMap, ultra: 'ultra' } }
+              : {}),
             baseUrl: oauth?.auth.baseUrl ?? oauthModel.baseUrl,
             headers,
             maxTokens: Math.min(preflight.maxOutputTokens, oauthModel.maxTokens),
@@ -660,9 +666,10 @@ function resolveNativeWebTools({
         dialect === 'anthropic' ||
         dialect === 'qwen-anthropic' ||
         dashscopeFetch),
-    // Gemini before 3 rejects functions beside its native tools.
+    // Gemini before 3 rejects functions beside its native tools, and Vertex's SDK rejects includeServerSideToolInvocations.
     functionToolMixing:
-      dialect !== 'google' || supportsServerToolFunctionMixing(connection.wireModelId),
+      dialect !== 'google' ||
+      (api !== 'google-vertex' && supportsServerToolFunctionMixing(connection.wireModelId)),
     dialect,
   };
 }

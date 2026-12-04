@@ -67,7 +67,7 @@ export function stripClaudeContextMarker(apiModelId: string): string {
 export const isClaudeFixedSamplingModel = (model: Model): boolean => {
   const rawId = model.apiModelId || getRawModelId(model);
   const id = getLowerBaseModelName(stripClaudeContextMarker(rawId).trimStart());
-  return /^(?:anthropic\.)?claude-(?:opus-4[.-](?:[7-9]|1\d)|(?:opus|sonnet|haiku|fable|mythos)-[5-9](?:[.-]\d+)?|(?:fable|mythos)-(?:latest|preview))(?:[@:-][\w:-]+)?$/.test(
+  return /(?:^|\.)(?:anthropic\.)?claude-(?:opus-4[.-](?:[7-9]|1\d)|(?:opus|sonnet|haiku|fable|mythos)-[5-9](?:[.-]\d+)?|(?:fable|mythos)-(?:latest|preview))(?:[@:-][\w:-]+)?$/.test(
     id,
   );
 };

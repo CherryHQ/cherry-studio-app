@@ -100,6 +100,8 @@ describe('sampling support', () => {
     'claude-sonnet-5-5',
     'claude-fable-5',
     'claude-mythos-preview[1m]',
+    'us.anthropic.claude-opus-4-7',
+    'global.anthropic.claude-opus-4-7[1m]',
     'anthropic/anthropic.claude-opus-4.8@20260302[custom]',
     'claude-opus-4-9-20260801',
     'claude-opus-4.12:route',

@@ -39,13 +39,19 @@ export function nearestThinkingOption(
   );
   if (selectable.includes(target)) return target;
 
+  const hasConcreteIntensity = selectable.some((option) => option !== 'auto' && option !== 'none');
+  const candidates =
+    target !== 'auto' && hasConcreteIntensity
+      ? selectable.filter((option) => option !== 'auto')
+      : selectable;
+
   const targetIndex = EFFORT_ORDER_INDEX.get(target);
-  if (targetIndex === undefined) return selectable[0];
+  if (targetIndex === undefined) return candidates[0] ?? selectable[0];
 
   let best: ReasoningEffortOption | undefined;
   let bestIndex = -1;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const option of selectable) {
+  for (const option of candidates) {
     const index = EFFORT_ORDER_INDEX.get(option);
     if (index === undefined) continue;
     const distance = Math.abs(index - targetIndex);
@@ -55,7 +61,7 @@ export function nearestThinkingOption(
       bestDistance = distance;
     }
   }
-  return best ?? selectable[0];
+  return best ?? candidates[0] ?? selectable[0];
 }
 
 export function computeBudgetTokens(

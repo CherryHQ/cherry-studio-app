@@ -54,7 +54,7 @@ export function applyPiRequestParameters(
 
   // Pi may add a thinking budget to Anthropic's output cap; Cherry's cap already includes it.
   if (api === 'anthropic-messages' && typeof result.max_tokens === 'number') {
-    maxTokens = Math.min(maxTokens, result.max_tokens);
+    if (Number.isFinite(result.max_tokens)) maxTokens = Math.min(maxTokens, result.max_tokens);
     result.max_tokens = maxTokens;
   }
   const reasoning = resolveReasoningInvocation({
@@ -103,13 +103,16 @@ export function applyPiRequestParameters(
   );
   const providerId = parameters.providerId ?? parameters.model.providerId;
   if (
-    api === 'openai-completions' &&
     providerId === 'dashscope' &&
-    result.enable_search === true &&
-    isRecord(result.search_options) &&
-    result.search_options.search_strategy === 'agent_max'
+    ((api === 'openai-completions' &&
+      result.enable_search === true &&
+      isRecord(result.search_options) &&
+      result.search_options.search_strategy === 'agent_max') ||
+      (api === 'openai-responses' &&
+        Array.isArray(result.tools) &&
+        result.tools.some((tool) => isRecord(tool) && tool.type === 'web_extractor')))
   ) {
-    // Chat's native extractor requires thinking even when the reasoning profile delegates defaults.
+    // DashScope's native extractor requires thinking even when the reasoning profile delegates defaults.
     result.enable_thinking ??= true;
   }
   if (

@@ -3,6 +3,10 @@ import {
   selectFormatWire,
   type ReasoningWireProfile,
 } from '@cherrystudio/provider-registry';
+import {
+  adjustMaxTokensForThinking,
+  clampReasoning,
+} from '@earendil-works/pi-ai/api/simple-options';
 
 import type { Model } from '@/shared/data/types/model';
 
@@ -695,6 +699,41 @@ describe('Pi registry request parameters', () => {
     expect(apply('anthropic-messages', profile, 'auto', { temperature: 1 })).toEqual({
       thinking: { type: 'between_tools' },
     });
+  });
+
+  test('clamps ultra to high for legacy budget calculation and heals non-finite Anthropic max_tokens', () => {
+    expect(clampReasoning('ultra')).toBe('high');
+    expect(adjustMaxTokensForThinking(4096, 8192, 'ultra')).toEqual({
+      maxTokens: 8192,
+      thinkingBudget: 7168,
+    });
+    expect(
+      apply('anthropic-messages', {}, 'high', { max_tokens: Number.NaN }, {}, 4096),
+    ).toMatchObject({
+      max_tokens: 4096,
+    });
+  });
+
+  test('enables thinking for DashScope Responses web_extractor when the model default is delegated', () => {
+    const payload = { tools: [{ type: 'web_search' }, { type: 'web_extractor' }] };
+    expect(
+      apply('openai-responses', {}, 'default', payload, { providerId: 'dashscope' }),
+    ).toMatchObject({
+      ...payload,
+      enable_thinking: true,
+    });
+    const explicitOffProfile: ReasoningWireProfile = {
+      off: {
+        operations: [{ target: 'enable_thinking', value: { source: 'literal', value: false } }],
+      },
+    };
+    expect(
+      apply('openai-responses', explicitOffProfile, 'off', payload, { providerId: 'dashscope' }),
+    ).toMatchObject({
+      ...payload,
+      enable_thinking: false,
+    });
+    expect(apply('openai-responses', {}, 'default', payload)).not.toHaveProperty('enable_thinking');
   });
 
   test('enables thinking for DashScope Chat native fetch when the model default is delegated', () => {

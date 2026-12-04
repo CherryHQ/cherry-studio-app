@@ -83,6 +83,79 @@ test('Gemini expands sibling refs independently and terminates cycles and missin
   });
 });
 
+test('Gemini flattens Pydantic-style and multi-branch allOf schemas while preserving outer metadata', () => {
+  const result = sanitize(
+    {
+      name: 'configure',
+      description: '',
+      parameters: {
+        type: 'object',
+        properties: {
+          target: {
+            description: 'Target config',
+            allOf: [
+              { $ref: '#/$defs/BaseConfig' },
+              {
+                properties: { retries: { type: 'integer' } },
+                required: ['retries'],
+              },
+            ],
+          },
+        },
+        $defs: {
+          BaseConfig: {
+            type: 'object',
+            description: 'Default description',
+            properties: { host: { type: 'string' } },
+            required: ['host'],
+          },
+        },
+      },
+    },
+    'google-generative-ai',
+  );
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: {
+      target: {
+        type: 'object',
+        description: 'Target config',
+        properties: {
+          host: { type: 'string' },
+          retries: { type: 'integer' },
+        },
+        required: ['host', 'retries'],
+      },
+    },
+  });
+});
+
+test('Anthropic preserves explicit root properties alongside root combinator branches', () => {
+  const result = sanitize(
+    {
+      name: 'lookup',
+      description: '',
+      parameters: {
+        type: 'object',
+        properties: { common: { type: 'string' } },
+        oneOf: [
+          { properties: { a: { type: 'number' } } },
+          { properties: { b: { type: 'boolean' } } },
+        ],
+      },
+    },
+    'anthropic-messages',
+  );
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: {
+      common: { type: 'string' },
+      a: { type: 'number' },
+      b: { type: 'boolean' },
+    },
+  });
+});
+
 test('Anthropic preserves composed fields and nested validators while removing root combinators', () => {
   const result = sanitize(
     {

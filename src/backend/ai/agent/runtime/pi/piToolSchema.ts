@@ -110,12 +110,13 @@ export function sanitizePiToolSchemas(
 
 function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): Tool {
   const root = isSchema(tool.parameters) ? structuredClone(tool.parameters) : {};
+  const isAnthropic = api === 'anthropic-messages';
   const isGemini = api === 'google-generative-ai' || api === 'google-vertex';
   const isStrict = !!tool.constrainedSampling && tool.constrainedSampling.type === 'json_schema';
   const { schema, visited } = resolveReference(root, root, new Set());
-  const objectRoot = normalizeObjectRoot(schema, root, visited);
+  const objectRoot = normalizeObjectRoot(schema, root, visited, isAnthropic);
   const parameters = sanitizeSchema(objectRoot, visited) as Schema;
-  if (api === 'anthropic-messages') {
+  if (isAnthropic) {
     for (const key of ANTHROPIC_UNSUPPORTED_ROOT_KEYWORDS) delete parameters[key];
   }
   return { ...tool, parameters };
@@ -127,8 +128,12 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
     const resolved = isGemini
       ? resolveReference(value, root, seen)
       : { schema: value, visited: seen };
+    const flattened =
+      isGemini && Array.isArray(resolved.schema.allOf)
+        ? flattenGeminiAllOf(resolved.schema, root, resolved.visited)
+        : resolved;
     const result = Object.fromEntries(
-      Object.entries(resolved.schema).flatMap(([key, child]) => {
+      Object.entries(flattened.schema).flatMap(([key, child]) => {
         if (
           UNSUPPORTED_KEYWORDS.has(key) ||
           (isGemini && GEMINI_UNSUPPORTED_KEYWORDS.has(key)) ||
@@ -142,18 +147,23 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
         if (SCHEMA_MAPS.has(key) && isSchema(child)) {
           const entries = Object.entries(child).map(([name, schema]) => [
             name,
-            sanitizeSchema(schema, resolved.visited),
+            sanitizeSchema(schema, flattened.visited),
           ]);
           return [[key, Object.fromEntries(entries)]];
         }
-        return [[key, SUBSCHEMAS.has(key) ? sanitizeSchema(child, resolved.visited) : child]];
+        return [[key, SUBSCHEMAS.has(key) ? sanitizeSchema(child, flattened.visited) : child]];
       }),
     );
     return isGemini ? normalizeGeminiSchema(result) : result;
   }
 }
 
-function normalizeObjectRoot(schema: Schema, root: Schema, visited: ReadonlySet<string>): Schema {
+function normalizeObjectRoot(
+  schema: Schema,
+  root: Schema,
+  visited: ReadonlySet<string>,
+  mergeRootCombinators = false,
+): Schema {
   if (!allowsObject(schema.type)) {
     return {
       type: 'object',
@@ -162,10 +172,58 @@ function normalizeObjectRoot(schema: Schema, root: Schema, visited: ReadonlySet<
     };
   }
 
+  const hasRootCombinator = ['allOf', 'anyOf', 'oneOf'].some((key) => Array.isArray(schema[key]));
   const properties = isSchema(schema.properties)
-    ? schema.properties
+    ? mergeRootCombinators && hasRootCombinator
+      ? { ...collectComposedProperties(schema, root, visited), ...schema.properties }
+      : schema.properties
     : collectComposedProperties(schema, root, visited);
   return { ...schema, type: 'object', properties };
+}
+
+function flattenGeminiAllOf(
+  schema: Schema,
+  root: Schema,
+  visited: ReadonlySet<string>,
+): { schema: Schema; visited: ReadonlySet<string> } {
+  const { allOf: branches, ...outer } = schema;
+  if (!Array.isArray(branches)) return { schema, visited };
+
+  const merged: Schema = {};
+  const mergedProperties: Schema = {};
+  const required = new Set<string>();
+  let nextVisited = visited;
+  let hasMergedProperties = false;
+
+  const mergeEntry = (entry: Schema, branchVisited: ReadonlySet<string>) => {
+    const flattened = Array.isArray(entry.allOf)
+      ? flattenGeminiAllOf(entry, root, branchVisited)
+      : { schema: entry, visited: branchVisited };
+    nextVisited = new Set([...nextVisited, ...flattened.visited]);
+    for (const [key, value] of Object.entries(flattened.schema)) {
+      if (key === 'properties' && isSchema(value)) {
+        Object.assign(mergedProperties, value);
+        hasMergedProperties = true;
+      } else if (key === 'required' && Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === 'string') required.add(item);
+        }
+      } else {
+        merged[key] = value;
+      }
+    }
+  };
+
+  for (const branch of branches) {
+    if (!isSchema(branch)) continue;
+    const resolved = resolveReference(branch, root, visited);
+    mergeEntry(resolved.schema, resolved.visited);
+  }
+  mergeEntry(outer, visited);
+
+  if (hasMergedProperties) merged.properties = mergedProperties;
+  if (required.size > 0) merged.required = [...required];
+  return { schema: merged, visited: nextVisited };
 }
 
 function collectComposedProperties(

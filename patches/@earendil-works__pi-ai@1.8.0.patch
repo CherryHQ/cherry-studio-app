@@ -701,6 +701,32 @@ index 78abc6efa0..83248df1db 100644
              stream.push({ type: "error", reason: output.stopReason, error: output });
              stream.end();
          }
+diff --git a/dist/api/simple-options.d.ts b/dist/api/simple-options.d.ts
+index 0000000000..0000000000 100644
+--- a/dist/api/simple-options.d.ts
++++ b/dist/api/simple-options.d.ts
+@@ -6,7 +6,7 @@ export declare function buildBaseOptions(model: Model<Api>, context: TranscriptC
+ /** Tokens always left for the answer when a thinking budget shares the response ceiling. */
+ export declare const MIN_ANSWER_TOKENS = 1024;
+ export declare const DEFAULT_THINKING_BUDGETS: ThinkingBudgets;
+-export declare function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max"> | undefined;
++export declare function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max" | "ultra"> | undefined;
+ export declare function thinkingBudgetForLevel(reasoningLevel: ThinkingLevel, customBudgets?: ThinkingBudgets): number;
+ /** Cap a thinking budget so at least MIN_ANSWER_TOKENS remain under a shared response ceiling. */
+ export declare function clampThinkingBudgetToAnswerRoom(thinkingBudget: number, ceiling: number): number;
+diff --git a/dist/api/simple-options.js b/dist/api/simple-options.js
+index 0000000000..0000000000 100644
+--- a/dist/api/simple-options.js
++++ b/dist/api/simple-options.js
+@@ -64,7 +64,7 @@ export const DEFAULT_THINKING_BUDGETS = {
+     high: 16384,
+ };
+ export function clampReasoning(effort) {
+-    return effort === "xhigh" || effort === "max" ? "high" : effort;
++    return effort === "xhigh" || effort === "max" || effort === "ultra" ? "high" : effort;
+ }
+ export function thinkingBudgetForLevel(reasoningLevel, customBudgets) {
+     const budgets = { ...DEFAULT_THINKING_BUDGETS, ...customBudgets };
 diff --git a/dist/auth/context.native.js b/dist/auth/context.native.js
 new file mode 100644
 index 0000000000..d6566ebc67

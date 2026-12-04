@@ -8,6 +8,7 @@ import {
 import type { AssistantMessage, FetchFunction } from '@earendil-works/pi-ai';
 import { streamSimple as streamOpenaiCompletions } from '@earendil-works/pi-ai/api/openai-completions';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
+import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
 import { GITHUB_COPILOT_MODELS } from '@earendil-works/pi-ai/providers/github-copilot.models';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
 import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models';
@@ -1909,6 +1910,111 @@ describe('Pi model resolver', () => {
       expect(mockResolveApiKey).not.toHaveBeenCalled();
     },
   );
+
+  test('disables native web function-tool mixing on Vertex while preserving it on Gemini 3 AI Studio', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        apiModelId: 'gemini-3-flash-preview',
+        modelId: 'gemini-3-flash-preview',
+      }),
+    );
+
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://aiplatform.googleapis.com', 'google-vertex'),
+      authType: 'iam-gcp',
+      authMethods: ['iam-gcp'],
+      presetProviderId: 'vertexai',
+    });
+    expect(
+      await resolver.nativeWebTools?.(
+        { modelId: 'gemini-3-flash-preview', providerId: 'test-provider' },
+        {},
+      ),
+    ).toEqual({
+      search: true,
+      fetch: true,
+      functionToolMixing: false,
+      dialect: 'google',
+    });
+
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://gemini.test', 'gemini'),
+      presetProviderId: 'gemini',
+    });
+    expect(
+      await resolver.nativeWebTools?.(
+        { modelId: 'gemini-3-flash-preview', providerId: 'test-provider' },
+        {},
+      ),
+    ).toEqual({
+      search: true,
+      fetch: true,
+      functionToolMixing: true,
+      dialect: 'google',
+    });
+  });
+
+  test('preserves ultra thinking support on openai-codex OAuth models declared with ultra in the registry', async () => {
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'https://chatgpt.com/backend-api',
+      'openai-codex',
+    );
+    provider.id = 'openai-codex';
+    provider.presetProviderId = 'openai-codex';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    resolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'openai-codex',
+        auth: { apiKey: 'oauth-access' },
+        availableModelIds: ['gpt-6-sol', 'gpt-6-luna'],
+      }),
+    });
+
+    const solOAuthModel = OPENAI_CODEX_MODELS['gpt-6-sol'];
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(solOAuthModel);
+    mockGetModelById.mockResolvedValue(
+      makeModel(undefined, {
+        apiModelId: 'gpt-6-sol',
+        endpointTypes: undefined,
+        id: 'openai-codex::gpt-6-sol',
+        modelId: 'gpt-6-sol',
+        presetModelId: 'gpt-6-sol',
+        providerId: 'openai-codex',
+        reasoning: undefined,
+      }),
+    );
+    const solResolution = await resolver.resolveModel(
+      { modelId: 'gpt-6-sol', providerId: 'openai-codex' },
+      { reasoningEffort: 'ultra' },
+      'session-1',
+    );
+    expect(solResolution.model.thinkingLevelMap?.ultra).toBe('ultra');
+    expect(clampThinkingLevel(solResolution.model, 'ultra')).toBe('ultra');
+
+    const lunaOAuthModel = OPENAI_CODEX_MODELS['gpt-6-luna'];
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(lunaOAuthModel);
+    mockGetModelById.mockResolvedValue(
+      makeModel(undefined, {
+        apiModelId: 'gpt-6-luna',
+        endpointTypes: undefined,
+        id: 'openai-codex::gpt-6-luna',
+        modelId: 'gpt-6-luna',
+        presetModelId: 'gpt-6-luna',
+        providerId: 'openai-codex',
+        reasoning: undefined,
+      }),
+    );
+    const lunaResolution = await resolver.resolveModel(
+      { modelId: 'gpt-6-luna', providerId: 'openai-codex' },
+      { reasoningEffort: 'ultra' },
+      'session-1',
+    );
+    expect(lunaResolution.model.thinkingLevelMap?.ultra).toBeUndefined();
+    expect(clampThinkingLevel(lunaResolution.model, 'ultra')).toBe('max');
+  });
 
   test.each([
     ['gemini-3-flash-preview', true],

@@ -330,7 +330,7 @@ describe('native request adapters', () => {
     expect(request).toEqual({
       ...body,
       enable_search: true,
-      search_options: { search_strategy: 'agent_max' },
+      search_options: { enable_source: true, search_strategy: 'agent_max' },
     });
     expect(applyPiWebTools(body, 'dashscope', { search: 'none', fetch: 'server' })).toBe(body);
   });

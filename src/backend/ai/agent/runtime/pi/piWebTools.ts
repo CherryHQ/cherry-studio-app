@@ -260,14 +260,14 @@ export function applyPiWebTools(
         ...body,
         enable_search: true,
         // Chat enables the extractor through the search strategy; its tools are functions.
-        search_options: fetch
-          ? { search_strategy: 'agent_max' }
-          : {
-              enable_source: true,
-              ...(/qwen3-max|omni|qwen3-vl/.test(String(body.model))
-                ? { search_strategy: 'agent' }
-                : {}),
-            },
+        search_options: {
+          enable_source: true,
+          ...(fetch
+            ? { search_strategy: 'agent_max' }
+            : /qwen3-max|omni|qwen3-vl/.test(String(body.model))
+              ? { search_strategy: 'agent' }
+              : {}),
+        },
       };
     case 'qwencloud':
       return search

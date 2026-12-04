@@ -64,9 +64,19 @@ describe('nearestThinkingOption', () => {
     expect(nearestThinkingOption('xhigh', options)).toBe('max');
   });
 
-  it('keeps ultra or selects the nearest declared tier', () => {
+  it('keeps ultra or selects the nearest declared tier without jumping to auto', () => {
     expect(nearestThinkingOption('ultra', ['high', 'max', 'ultra'])).toBe('ultra');
     expect(nearestThinkingOption('ultra', options)).toBe('max');
+    expect(
+      nearestThinkingOption('ultra', ['default', 'low', 'medium', 'high', 'max', 'auto']),
+    ).toBe('max');
+    expect(nearestThinkingOption('ultra', ['default', 'low', 'medium', 'high', 'auto'])).toBe(
+      'high',
+    );
+    expect(nearestThinkingOption('ultra', ['default', 'none', 'auto'])).toBe('auto');
+    expect(nearestThinkingOption('auto', ['default', 'none', 'low', 'medium', 'high'])).toBe(
+      'high',
+    );
   });
 
   it('breaks distance ties upward (minimal → low, not none)', () => {
