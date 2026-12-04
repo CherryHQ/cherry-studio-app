@@ -134,7 +134,7 @@
     "@cherrystudio/remote-transport": "0.2.9",
     "@cherrystudio/ui": "workspace:*",
     "@cherrystudio/universal": "workspace:*",
-    "@cherrystudio/web-search": "0.9.0",
+    "@cherrystudio/web-search": "0.9.1",
     "@e965/xlsx": "0.20.3",
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
