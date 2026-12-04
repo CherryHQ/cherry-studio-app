@@ -97,9 +97,20 @@ export function ToolGroupPart({
   const liveStatusText = summary.approvalCount
     ? t('chat.toolGroup.approvalCount', { count: summary.approvalCount })
     : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
+  const failureStatusText =
+    !isRunning && !summary.approvalCount && summary.dangerCount > 0
+      ? tools.length === 1
+        ? t('chat.tool.callError')
+        : t('chat.toolGroup.failedCount', { count: summary.dangerCount })
+      : undefined;
   const countStatusText =
     tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-  const statusText = liveStatusText ?? countStatusText;
+  const statusText = liveStatusText ?? failureStatusText ?? countStatusText;
+  const statusTone = summary.approvalCount
+    ? 'warning'
+    : !isRunning && summary.dangerCount > 0
+      ? 'danger'
+      : 'default';
   const display = useToolGroupActivity(
     activity,
     toolName,
@@ -120,7 +131,7 @@ export function ToolGroupPart({
       onExpandedChange={onExpandedChange}
       state={isRunning ? 'running' : 'complete'}
       statusText={statusText}
-      statusTone={summary.approvalCount ? 'warning' : 'default'}
+      statusTone={statusTone}
       title={display.title}
     >
       {children}
