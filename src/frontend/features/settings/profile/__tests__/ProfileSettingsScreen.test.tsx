@@ -9,6 +9,7 @@ let mockState: AccountState;
 const mockSignIn = jest.fn(async () => true);
 const mockSwitchSpace = jest.fn(async () => true);
 const mockPush = jest.fn();
+const mockSelectCloudSubscriptionSummary = jest.fn();
 
 jest.mock('@logger', () => ({
   loggerService: { withContext: () => ({ error: jest.fn() }) },
@@ -45,12 +46,17 @@ jest.mock('@/frontend/appShell/account', () => ({
     state: mockState,
   }),
 }));
+jest.mock('@/frontend/appShell/cloud', () => ({
+  selectCloudSubscriptionSummary: (...args: unknown[]) =>
+    mockSelectCloudSubscriptionSummary(...args),
+}));
 jest.mock('@/frontend/components/Avatar', () => ({
   AvatarImagePicker: ({ children }: { children: ReactNode }) => children,
   ProfileEditableAvatar: () => null,
 }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({ persistAvatar: jest.fn() }) }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Ada', jest.fn()] }));
+jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
@@ -89,7 +95,10 @@ function render(state: AccountState) {
 }
 
 describe('ProfileSettingsScreen account card', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSelectCloudSubscriptionSummary.mockReturnValue({ isSubscribed: false });
+  });
 
   test('offers sign-in without a sign-out row when no account is signed in', () => {
     const { card, press, signOut } = render(base);
@@ -170,5 +179,14 @@ describe('ProfileSettingsScreen account card', () => {
     });
     expect(signOut).toBeDefined();
     expect(footer).toBeUndefined();
+  });
+
+  test('shows the active plan beside the signed-in community account name', () => {
+    mockSelectCloudSubscriptionSummary.mockReturnValue({
+      isSubscribed: true,
+      activePlan: { display_name: ' Plus ' },
+    });
+    const { card } = render({ ...base, isSignedIn: true, name: 'Ada' });
+    expect(card).toMatchObject({ label: 'account.cloudAccount', description: 'Ada · Plus' });
   });
 });

@@ -1,6 +1,6 @@
 import { TextAnimation } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CloudAccount, CloudState } from '@/shared/contracts/cloud';
@@ -62,16 +62,21 @@ const subscribedState: CloudState = {
 };
 let mockCloudState: CloudState;
 let mockSidebarPresence: 'open' | 'closed';
+let mockAccountState: { isEnterprise: boolean; isSignedIn?: boolean };
+const mockOpenSubscriptionSheet = jest.fn();
 
-jest.mock('@cherrystudio/ui/components', () => ({
-  Surface: ({ children }: { children?: ReactNode }) => children,
-  TextAnimation: { Rotating: () => null },
-}));
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    Button: (props: object) => createElement('Button', props),
+    Surface: ({ children }: { children?: ReactNode }) => children,
+    TextAnimation: { Rotating: () => null },
+  };
+});
 jest.mock('@cherrystudio/app-icons/icons/settings', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ProfileAvatarImage: () => null }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Lin'] }));
 jest.mock('../SidebarAvatarRing', () => ({ SidebarAvatarRing: () => null }));
-jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...values: string[]) => values.join(' ') }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: { language: 'en' },
@@ -80,8 +85,12 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 jest.mock('@/frontend/appShell/account', () => ({
-  useAccount: () => ({ state: { isEnterprise: false } }),
+  useAccount: () => ({ state: mockAccountState }),
+}));
+jest.mock('@/frontend/appShell/cloud', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
 }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ cloud: mockCloud, state: mockCloudState }),
@@ -89,6 +98,13 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
 jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
 }));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAccountState = { isEnterprise: false };
+  mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
+  mockSidebarPresence = 'open';
+});
 
 test('opening the drawer shows the cached subscription without refreshing Cloud', () => {
   mockCloudState = { ...subscribedState, plans: null };
@@ -137,4 +153,36 @@ test('the ring and caption cycle through the same quota windows, including an em
     AppState.currentState = previousAppState;
     jest.useRealTimers();
   }
+});
+
+test('a signed-in free user can upgrade without opening settings', () => {
+  mockAccountState = { isEnterprise: false, isSignedIn: true };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+
+  const settings = renderer.root.findAllByProps({ testID: 'sidebar-settings' })[0]!;
+  expect(settings.findAllByType(Text).map(({ props: textProps }) => textProps.children)).toContain(
+    'cloud.freePlan',
+  );
+  expect(settings.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  const upgrade = renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })[0]!;
+  act(() => upgrade.props.onPress());
+  expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'sidebar' });
+  expect(props.onPress).not.toHaveBeenCalled();
+  act(() => renderer.unmount());
+});
+
+test.each([
+  { isEnterprise: false, isSignedIn: false },
+  { isEnterprise: true, isSignedIn: true },
+])('hides the upgrade button for %j', (account) => {
+  mockAccountState = account;
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  act(() => renderer.unmount());
 });
