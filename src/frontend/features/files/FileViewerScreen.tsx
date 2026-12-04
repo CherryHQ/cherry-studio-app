@@ -13,7 +13,7 @@ import {
   parseChatRoute,
   type ChatRouteParamsInput,
   type ChatTarget,
-  useChatSource,
+  useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
 import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -84,7 +84,7 @@ type FileViewerPaneProps = { entryId: FileEntryId; imageEditRequestId?: string }
 /** The same viewer inside Files Master-Detail; Office references use the active chat. */
 export function FileViewerPane({ entryId, imageEditRequestId }: FileViewerPaneProps) {
   const chatRoute = parseChatRoute(useGlobalSearchParams<ChatRouteParamsInput>());
-  const { localChat } = useChatSource();
+  const localChat = useLocalChat();
 
   return (
     <FileViewer

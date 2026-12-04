@@ -15,7 +15,7 @@ import {
   type MoreModuleId,
   NavCardBadge,
   resolveMoreModules,
-  useNavigationShell,
+  useNavigationShellLayout,
   useNavigationShellInteraction,
   usePinDragGesture,
   useRootNavigationDockClearance,
@@ -77,7 +77,7 @@ export function MoreScreen() {
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const dockClearance = useRootNavigationDockClearance();
-  const { pinnedTabs } = useNavigationShell();
+  const { pinnedTabs } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
 

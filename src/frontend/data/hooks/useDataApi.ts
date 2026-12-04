@@ -122,6 +122,8 @@ export function useQuery<TPath extends ApiPath>(
                   refetchInterval(tanStackQuery.state.data)
               : refetchInterval,
         }),
+    // Committed local changes invalidate these queries through DataApiProvider.
+    refetchOnWindowFocus: false,
     ...callerQueryOverrides(options),
   });
 
@@ -253,6 +255,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
         } as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
       }) as Promise<ResponseForPath<TPath, 'GET'>>,
     queryKey,
+    refetchOnWindowFocus: false,
     ...callerQueryOverrides(options),
   });
   const pages = useMemo(() => result.data?.pages ?? [], [result.data?.pages]);

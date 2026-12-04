@@ -1,3 +1,4 @@
+import { BottomSheet } from '@cherrystudio/ui/components';
 import { Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -17,7 +18,7 @@ let mockAgentId: string | undefined;
 let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
-const mockUseConversationAgents = jest.fn(() => ({
+const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
   items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
   isLoading: false,
 }));
@@ -69,7 +70,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 
 jest.mock('@/frontend/appShell/conversation', () => ({
   ConversationSourceBoundary: ({ children }: { children: React.ReactNode }) => children,
-  useConversationAgents: () => mockUseConversationAgents(),
+  useConversationAgents: (enabled?: boolean) => mockUseConversationAgents(enabled),
 }));
 
 jest.mock('@/frontend/data', () => ({
@@ -237,6 +238,33 @@ describe('MainHeaderAgentLabel', () => {
     expect(renderer!.root.findAllByProps({ accessibilityRole: 'radio' })).toHaveLength(0);
   });
 
+  it('starts reading the picker catalog only on open and keeps the sheet through deferred create', async () => {
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    const root = renderer!.root;
+    expect(root.findAllByType(AgentPickerSheet)).toHaveLength(0);
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
+
+    await act(async () => root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress());
+    expect(mockUseConversationAgents).toHaveBeenLastCalledWith(true);
+    await act(async () => root.findByType('Button').props.onPress());
+    expect(root.findByType(AgentPickerSheet).props.open).toBe(false);
+    expect(mockUseConversationAgents).toHaveBeenLastCalledWith(false);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    await act(async () => root.findByType(BottomSheet).props.onClosed());
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/agents/new',
+      params: { startChat: 'true' },
+    });
+    expect(root.findAllByType(AgentPickerSheet)).toHaveLength(0);
+  });
+
   it('omits the agent switch trigger outside wide-rail mode', async () => {
     await act(async () => {
       renderer = create(
@@ -248,22 +276,6 @@ describe('MainHeaderAgentLabel', () => {
     const switchNodes = renderer!.root.findAllByProps({ testID: 'main-header-agent-switch' });
     expect(switchNodes).toHaveLength(0);
     expect(mockUseConversationAgents).not.toHaveBeenCalled();
-  });
-
-  it('defers mounting LocalAgentPicker in wide-rail mode until the switch button is pressed', async () => {
-    await act(async () => {
-      renderer = create(
-        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
-          <MainHeader blurTarget={{ current: null }} />
-        </NavigationShellContext>,
-      );
-    });
-    expect(mockUseConversationAgents).not.toHaveBeenCalled();
-
-    await act(async () =>
-      renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),
-    );
-    expect(mockUseConversationAgents).toHaveBeenCalled();
   });
 
   it('falls back to cached last_agent_id while route params are still empty on cold start', async () => {

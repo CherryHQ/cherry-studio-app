@@ -41,6 +41,10 @@ export class DbService extends BaseService {
   private connection: { db: Database; sqlite: SQLite.SQLiteDatabase } | null = null;
   private disposed = false;
   private writeTail: Promise<void> = Promise.resolve();
+  private activeReads = 0;
+  private pendingWrites = 0;
+  private readIdleResolvers: (() => void)[] = [];
+  private readGateResolvers: (() => void)[] = [];
 
   /**
    * The connection is opened here, not in the constructor.
@@ -105,6 +109,8 @@ export class DbService extends BaseService {
     const connection = this.connection;
     this.connection = null;
     this.disposed = true;
+    this.flushResolvers(this.readGateResolvers);
+    this.flushResolvers(this.readIdleResolvers);
 
     try {
       connection?.sqlite.closeSync();
@@ -144,8 +150,29 @@ export class DbService extends BaseService {
     return this.connection;
   }
 
+  /**
+   * Run async read-only queries with reader-writer isolation from `withWriteTx`.
+   * Never call this from inside `withWriteTx` or another `withRead`; use `getSqlite()` directly there.
+   */
+  async withRead<TValue>(fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>): Promise<TValue> {
+    this.assertOpen();
+    while (this.pendingWrites > 0) {
+      // react-doctor-disable-next-line async-await-in-loop -- wait until queued write transactions drain
+      await new Promise<void>((resolve) => this.readGateResolvers.push(resolve));
+      this.assertOpen();
+    }
+    this.activeReads += 1;
+    try {
+      return await fn(this.sqlite);
+    } finally {
+      this.activeReads -= 1;
+      if (this.activeReads === 0) this.flushResolvers(this.readIdleResolvers);
+    }
+  }
+
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
     this.assertOpen();
+    this.pendingWrites += 1;
 
     const previous = this.writeTail;
     let release: () => void = () => {};
@@ -153,13 +180,25 @@ export class DbService extends BaseService {
       release = resolve;
     });
 
-    await previous;
-
     try {
+      await previous;
+      while (this.activeReads > 0) {
+        // react-doctor-disable-next-line async-await-in-loop -- wait until active async reads drain before BEGIN IMMEDIATE
+        await new Promise<void>((resolve) => this.readIdleResolvers.push(resolve));
+      }
+      this.assertOpen();
       return await this.runExclusiveWriteTx(fn);
     } finally {
+      this.pendingWrites -= 1;
+      if (this.pendingWrites === 0) this.flushResolvers(this.readGateResolvers);
       release();
     }
+  }
+
+  private flushResolvers(resolvers: (() => void)[]): void {
+    if (resolvers.length === 0) return;
+    const queued = resolvers.splice(0);
+    for (const resolve of queued) resolve();
   }
 
   private async runExclusiveWriteTx<TValue>(

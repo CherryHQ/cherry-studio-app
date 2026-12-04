@@ -164,13 +164,15 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const hasPendingProviderUpdate = pendingProviderStates.size > 0;
   const canReorderProviders = canEditProviders && !isFiltering && !hasPendingProviderUpdate;
 
-  useFocusEffect(() => {
-    if (!hasFocusedOnceRef.current) {
-      hasFocusedOnceRef.current = true;
-      return;
-    }
-    isNavigatingRef.current = false;
-  });
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      isNavigatingRef.current = false;
+    }, []),
+  );
 
   const { reorder: reorderProviders } = useReorder<Provider>({
     getId: (provider) => provider.id,

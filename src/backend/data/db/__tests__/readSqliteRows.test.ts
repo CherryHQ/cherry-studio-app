@@ -1,6 +1,38 @@
 import { sql } from 'drizzle-orm';
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-import { readSqliteRows } from '../readSqliteRows';
+import { createSqliteRowDecoder, readSqliteRows } from '../readSqliteRows';
+
+const exampleTable = sqliteTable('example', {
+  id: text().notNull(),
+  count: integer().notNull(),
+  enabled: integer({ mode: 'boolean' }).notNull(),
+  hidden: integer({ mode: 'boolean' }).notNull(),
+  options: text({ mode: 'json' }).$type<{ names: string[] }>(),
+  nullableBoolean: integer({ mode: 'boolean' }),
+  nullableJson: text({ mode: 'json' }).$type<string[]>(),
+});
+const decodeRow = createSqliteRowDecoder(exampleTable);
+
+test('decodes SQLite driver values using the selected column mappings', () => {
+  const row = {
+    id: 'plain',
+    count: 5,
+    enabled: 1,
+    hidden: 0,
+    options: '{"names":["a"]}',
+    nullableBoolean: null,
+    nullableJson: null,
+  };
+  expect(decodeRow(row)).toEqual({
+    ...row,
+    enabled: true,
+    hidden: false,
+    options: { names: ['a'] },
+  });
+  expect(row.options).toBe('{"names":["a"]}');
+  expect(decodeRow({ ...row, nullableJson: undefined }).nullableJson).toBeUndefined();
+});
 
 describe('asynchronous search reads', () => {
   test('passes bound values to the native async reader', async () => {

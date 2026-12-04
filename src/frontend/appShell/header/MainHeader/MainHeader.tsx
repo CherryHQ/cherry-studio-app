@@ -36,8 +36,7 @@ export function MainHeader({
   const editorReturnTo = route.status === 'ready' ? chatReturnToHref(route.target) : undefined;
   const layout = useOptionalNavigationShellLayout();
   const showAgentSwitch = layout?.shellMode === 'wide-rail';
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerMounted, setPickerMounted] = useState(false);
+  const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [editingAgentId, setEditingAgentId] = useState<string>();
   return (
     <>
@@ -56,18 +55,18 @@ export function MainHeader({
           showAgentSwitch
             ? () => {
                 Keyboard.dismiss();
-                setPickerMounted(true);
-                setPickerOpen(true);
+                setPicker('open');
               }
             : undefined
         }
       />
-      {showAgentSwitch && pickerMounted ? (
+      {picker !== 'closed' ? (
         <ConversationSourceBoundary source={{ kind: 'local' }} fallback={() => null}>
           <LocalAgentPicker
             currentAgentId={agent?.id}
-            open={pickerOpen}
-            onClose={() => setPickerOpen(false)}
+            open={picker === 'open'}
+            onClose={() => setPicker('closing')}
+            onClosed={() => setPicker((current) => (current === 'closing' ? 'closed' : current))}
           />
         </ConversationSourceBoundary>
       ) : null}
@@ -87,12 +86,14 @@ function LocalAgentPicker({
   currentAgentId,
   open,
   onClose,
+  onClosed,
 }: {
   currentAgentId?: string;
   open: boolean;
   onClose(): void;
+  onClosed(): void;
 }) {
-  const catalog = useConversationAgents();
+  const catalog = useConversationAgents(open);
   const router = useRouter();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const workspaceDraftId =
@@ -106,6 +107,7 @@ function LocalAgentPicker({
       catalog={catalog}
       open={open}
       onClose={onClose}
+      onClosed={onClosed}
       onEdit={(agentId) => router.push({ params: { agentId }, pathname: '/agents/[agentId]/edit' })}
       onCreate={() => router.push({ params: { startChat: 'true' }, pathname: '/agents/new' })}
       onSelect={(agentId) =>

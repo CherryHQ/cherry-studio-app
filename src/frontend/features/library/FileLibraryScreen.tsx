@@ -204,7 +204,6 @@ function FileLibraryScreenBody() {
           </View>
         )}
         <FileLibraryList
-          key={isBrowsingFolders ? (folderId ?? 'root') : 'recent'}
           directory={directory}
           folderId={isBrowsingFolders ? folderId : undefined}
           folderPaths={isBrowsingFolders ? undefined : folderPaths}

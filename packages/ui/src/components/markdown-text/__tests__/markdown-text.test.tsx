@@ -1,7 +1,8 @@
 import { createElement, type ReactElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useCSSVariable } from 'uniwind';
 
-import { MarkdownText } from '../components/markdown-text';
+import { MarkdownStyleProvider, MarkdownText } from '../components/markdown-text';
 
 jest.mock('react-native-enriched-markdown', () => {
   const { createElement } = jest.requireActual('react');
@@ -18,16 +19,61 @@ jest.mock('react-native-streamdown', () => {
 let mockTheme = 'light';
 
 jest.mock('uniwind', () => ({
-  useCSSVariable: (names: string[]) =>
+  useCSSVariable: jest.fn((names: string[]) =>
     names.map((name) =>
       name === '--font-mono' ? 'GeistMono-Regular' : name.replace('--color-', ''),
     ),
+  ),
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
 describe('MarkdownText', () => {
   beforeEach(() => {
     mockTheme = 'light';
+    jest.mocked(useCSSVariable).mockClear();
+  });
+
+  test('shares theme subscriptions and style objects across mounted Markdown messages', () => {
+    const onLinkPress = jest.fn();
+    const tree = (fontSizeStep: 0 | 2) => (
+      <MarkdownStyleProvider>
+        <MarkdownText
+          citationLinkPrefix="cite:"
+          fontSizeStep={fontSizeStep}
+          markdown="First"
+          onLinkPress={onLinkPress}
+        />
+        <MarkdownText
+          citationLinkPrefix="cite:"
+          fontSizeStep={fontSizeStep}
+          markdown="Second"
+          onLinkPress={onLinkPress}
+        />
+      </MarkdownStyleProvider>
+    );
+    const renderer = render(tree(0));
+    const styles = () =>
+      renderer.root.findAllByType('EnrichedMarkdownText').map((node) => node.props.markdownStyle);
+    expect(useCSSVariable).toHaveBeenCalledTimes(1);
+    const [initial, second] = styles();
+    expect(initial).toBe(second);
+    expect(initial.linkVariants).toEqual({ '^cite:': { color: 'foreground-tertiary' } });
+
+    mockTheme = 'dark';
+    act(() => renderer.update(tree(0)));
+    expect(useCSSVariable).toHaveBeenCalledTimes(2);
+    const [dark, secondDark] = styles();
+    expect(dark).toBe(secondDark);
+    expect(dark).not.toBe(initial);
+    expect(dark.codeBlock.syntaxColors).not.toEqual(initial.codeBlock.syntaxColors);
+
+    act(() => renderer.update(tree(2)));
+    const [large, secondLarge] = styles();
+    expect(large).toBe(secondLarge);
+    expect(large.paragraph.fontSize).toBeGreaterThan(dark.paragraph.fontSize);
+    act(() => renderer.update(tree(0)));
+    expect(styles()[0]).toBe(dark);
+    act(() => renderer.unmount());
   });
 
   test.each([

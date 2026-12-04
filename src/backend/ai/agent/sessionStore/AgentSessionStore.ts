@@ -5,6 +5,7 @@ import type {
   AgentMessagePart,
   AgentMessageSibling,
   AgentMessageView,
+  AgentReadToolOutputInput,
   AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
@@ -142,6 +143,14 @@ export type DeleteTurnResult =
   | { status: 'session-not-found' }
   | { status: 'turn-not-found' }
   | { status: 'turn-unsettled' };
+
+export type SaveCompletedMessagePartsInput = {
+  sessionId: string;
+  messageId: string;
+  turnId: string;
+  entries: readonly { seq: number; part: AgentMessagePart }[];
+  updatedAt: number;
+};
 
 export type FinalizeAssistantMessageInput = {
   assistantMessageId: string;
@@ -294,6 +303,17 @@ export interface AgentSessionStore {
     options?: { tolerateInvalidParts?: boolean },
   ): Promise<AgentMessageView | null>;
 
+  readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal): Promise<unknown>;
+
+  /** Full reasoning and sequence positions without loading the rest of the message. */
+  readReasoningParts(
+    sessionId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<
+    { storageId: string; seq: number; part: Extract<AgentMessagePart, { type: 'reasoning' }> }[]
+  >;
+
   /** The question and all its answers, including settled siblings of an active answer. */
   listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]>;
 
@@ -348,6 +368,9 @@ export interface AgentSessionStore {
     turnId: string,
     checkpoint: RuntimeContextCheckpoint,
   ): Promise<void>;
+
+  /** Persist completed parts for the matching unsettled execution. */
+  saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void>;
 
   /**
    * Atomically settles the assistant message's terminal state before terminal
