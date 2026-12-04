@@ -1697,7 +1697,13 @@ describe('Pi model resolver', () => {
     'keeps DeepSeek Flash native web tools exclusive of client functions on %s',
     async (endpoint, dialect, family) => {
       mockGetProviderById.mockResolvedValue({
-        ...makeProvider(endpoint, 'https://api.deepseek.com', family),
+        ...makeProvider(
+          endpoint,
+          endpoint === ENDPOINT_TYPE.ANTHROPIC_MESSAGES
+            ? 'https://api.deepseek.com/anthropic'
+            : 'https://api.deepseek.com',
+          family,
+        ),
         id: 'deepseek',
       });
       mockGetModelById.mockResolvedValue(
@@ -1705,8 +1711,150 @@ describe('Pi model resolver', () => {
       );
       expect(
         await resolver.nativeWebTools?.({ providerId: 'deepseek', modelId: 'deepseek-flash' }, {}),
-      ).toEqual({ dialect, search: true, fetch: true, functionToolMixing: false });
+      ).toEqual({
+        dialect,
+        search: true,
+        fetch: true,
+        functionToolMixing: false,
+        failureGroup: 'web:deepseek',
+      });
       expect(mockResolveApiKey).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    [
+      'openai',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.openai.com',
+      'web:openai',
+    ],
+    [
+      'openai',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.openai.com/v1',
+      'web:openai',
+    ],
+    [
+      'openai',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.openai.com/proxy',
+      undefined,
+    ],
+    [
+      'openai',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.openai.com#',
+      undefined,
+    ],
+    [
+      'openai',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.openai.com?x=1',
+      undefined,
+    ],
+    [
+      'anthropic',
+      ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      'claude-sonnet-4-5',
+      'anthropic',
+      'https://api.anthropic.com',
+      'web:anthropic',
+    ],
+    [
+      'gemini',
+      ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+      'gemini-3-flash-preview',
+      'gemini',
+      'https://generativelanguage.googleapis.com',
+      'web:gemini',
+    ],
+    [
+      'deepseek',
+      ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      'deepseek-v4-pro',
+      'anthropic',
+      'https://api.deepseek.com/anthropic',
+      'web:deepseek',
+    ],
+    [
+      'deepseek',
+      ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      'deepseek-v4-pro',
+      'anthropic',
+      'https://api.deepseek.com/other',
+      undefined,
+    ],
+    [
+      'deepseek',
+      ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      'deepseek-v4-pro',
+      'anthropic',
+      'https://api.deepseek.com',
+      undefined,
+    ],
+    [
+      'cherryin',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'openai/gpt-5',
+      'openai',
+      'https://open.cherryin.net',
+      undefined,
+    ],
+    [
+      'openrouter',
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'vendor/any-model',
+      'openai-compatible',
+      'https://openrouter.ai/api/v1/',
+      undefined,
+    ],
+    [
+      'aihubmix',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://aihubmix.com/v1',
+      undefined,
+    ],
+    [
+      'poe',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'gpt-5',
+      'openai',
+      'https://api.poe.com/v1/',
+      undefined,
+    ],
+  ] as const)(
+    'identifies native web services only on the full official %s %s endpoint (%s %s %s)',
+    async (id, endpoint, modelId, family, url, failureGroup) => {
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, url, family),
+        presetProviderId: id,
+      });
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: modelId, modelId }));
+      const native = await resolver.nativeWebTools?.({ providerId: 'test-provider', modelId }, {});
+      expect(native?.search).toBe(true);
+      expect(native?.failureGroup).toBe(failureGroup);
+      if (failureGroup === 'web:deepseek') {
+        expect(native).toEqual({
+          search: true,
+          fetch: false,
+          functionToolMixing: true,
+          dialect: 'anthropic',
+          failureGroup,
+        });
+      }
     },
   );
 

@@ -33,6 +33,7 @@ import {
 import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
+import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
@@ -45,6 +46,7 @@ import {
 } from '@/shared/utils/modelTokenLimits';
 
 import type { RuntimeModel, RuntimeModelPreflight, RuntimeOptions, RuntimeUsageContext } from '..';
+import { formatDirectWebFailureGroup } from '../webFailureGroup';
 import { bindPiStream, resolvePiApiAdapter, type SupportedPiApi } from './piApiAdapters';
 import { withPiApiKeyFallback } from './piApiKeyFallback';
 import { withPiDeepseekDsml } from './piDeepseekDsml';
@@ -61,6 +63,8 @@ import {
 import { resolvePiOutputReservation } from './piOutputReservation';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
+
+type PiApiAdapter = ReturnType<typeof resolvePiApiAdapter>;
 
 class PiModelResolutionError extends Error {
   readonly retryable = false;
@@ -104,7 +108,7 @@ export function createPiModelResolver(
       const oauth = await accounts?.resolveAuth(provider);
       if (oauth && !OFFICIAL_API_ACCOUNTS.has(oauth.id)) return NO_NATIVE_WEB_TOOLS;
       return resolveNativeWebTools({
-        api: adapter.api,
+        adapter,
         connection,
         maxTokens: runtimeOptions.maxOutputTokens ?? preflight.maxOutputTokens,
         model,
@@ -519,7 +523,7 @@ export function createPiModelResolver(
           oauth && !OFFICIAL_API_ACCOUNTS.has(oauth.id)
             ? NO_NATIVE_WEB_TOOLS
             : resolveNativeWebTools({
-                api: adapter.api,
+                adapter,
                 connection,
                 maxTokens: streamBinding.maxTokens ?? piModel.maxTokens,
                 model,
@@ -549,15 +553,51 @@ const NO_NATIVE_WEB_TOOLS: PiNativeWebTools = {
   functionToolMixing: false,
 };
 
+const DIRECT_NATIVE_WEB_PROVIDERS = new Set([
+  'openai',
+  'anthropic',
+  'gemini',
+  'deepseek',
+  'grok',
+  'doubao',
+  'zhipu',
+  'dashscope',
+  'qwencloud',
+  'perplexity',
+]);
+
+function resolveDirectNativeFailureGroup(
+  provider: Provider,
+  connection: ReturnType<typeof resolveProviderConnection>,
+  adapter: PiApiAdapter,
+): string | undefined {
+  if (!connection.endpointType || !normalizeKnownEndpointUrl(connection.baseUrl)) return undefined;
+  const preset = providerRegistryService.resolvePresetEndpointBaseUrl(
+    provider,
+    connection.endpointType,
+  );
+  if (!preset || !DIRECT_NATIVE_WEB_PROVIDERS.has(preset.presetId)) return undefined;
+  const appendVersion = shouldAppendProviderApiVersion(provider);
+  const actual = normalizeKnownEndpointUrl(
+    adapter.formatBaseUrl(connection.baseUrl.trim(), appendVersion),
+  );
+  const expected = normalizeKnownEndpointUrl(
+    adapter.formatBaseUrl(preset.baseUrl.trim(), appendVersion),
+  );
+  return actual !== null && actual === expected
+    ? formatDirectWebFailureGroup(preset.presetId)
+    : undefined;
+}
+
 function resolveNativeWebTools({
-  api,
+  adapter,
   connection,
   maxTokens,
   model,
   provider,
   runtimeOptions,
 }: {
-  api: SupportedPiApi;
+  adapter: PiApiAdapter;
   connection: ReturnType<typeof resolveProviderConnection>;
   maxTokens: number;
   model: Model;
@@ -565,6 +605,7 @@ function resolveNativeWebTools({
   runtimeOptions: RuntimeOptions;
 }): PiNativeWebTools {
   if (!connection.endpointType) return NO_NATIVE_WEB_TOOLS;
+  const { api } = adapter;
   if (
     provider.authType === 'api-key' &&
     provider.id === 'deepseek' &&
@@ -578,7 +619,16 @@ function resolveNativeWebTools({
           : api === 'openai-completions'
             ? 'deepseek-chat'
             : undefined;
-    if (dialect) return { dialect, search: true, fetch: true, functionToolMixing: false };
+    if (dialect) {
+      const failureGroup = resolveDirectNativeFailureGroup(provider, connection, adapter);
+      return {
+        dialect,
+        search: true,
+        fetch: true,
+        functionToolMixing: false,
+        ...(failureGroup ? { failureGroup } : {}),
+      };
+    }
   }
   const serverTools = providerRegistryService.resolveServerTools(
     provider,
@@ -610,11 +660,16 @@ function resolveNativeWebTools({
       }).emissions.some(
         ({ target, value }) => target === 'reasoningEffort' && value === 'minimal',
       ));
+  const search = serverTools.includes('web-search') && !minimalReasoning;
+  const fetch =
+    serverTools.includes('url-context') &&
+    (dialect === 'google' || dialect === 'anthropic' || dialect === 'qwen-anthropic');
+  const failureGroup =
+    search || fetch ? resolveDirectNativeFailureGroup(provider, connection, adapter) : undefined;
   return {
-    search: serverTools.includes('web-search') && !minimalReasoning,
-    fetch:
-      serverTools.includes('url-context') &&
-      (dialect === 'google' || dialect === 'anthropic' || dialect === 'qwen-anthropic'),
+    search,
+    fetch,
+    ...(failureGroup ? { failureGroup } : {}),
     // Gemini before 3 rejects functions beside its native tools.
     functionToolMixing:
       dialect !== 'google' || supportsServerToolFunctionMixing(connection.wireModelId),
