@@ -169,10 +169,10 @@ test('delivers thinking before releasing the mixed transition and string answer'
       'thinking_start',
       'thinking_delta',
       'thinking_delta',
+      'thinking_end',
       'text_start',
       'text_delta',
       'text_delta',
-      'thinking_end',
       'text_end',
       'done',
     ]);
@@ -190,17 +190,17 @@ test('concatenates nested text children exactly into one thinking delta', async 
   expect(deltas(events)).toEqual([['thinking_delta', 'First. Last.\n', 0]]);
 });
 
-test('processes several outer chunks in wire order and reuses channel blocks', async () => {
+test('processes outer chunks in wire order and closes thinking at visible text', async () => {
   const { result, events } = await run([
     { content: [text('A'), think('B'), text(' '), think('C'), text('D')] },
   ]);
   expect(totals(result)).toEqual({ thinking: 'BC', text: 'A D' });
-  expect(result.content.map((block) => block.type)).toEqual(['text', 'thinking']);
+  expect(result.content.map((block) => block.type)).toEqual(['text', 'thinking', 'thinking']);
   expect(deltas(events)).toEqual([
     ['text_delta', 'A', 0],
     ['thinking_delta', 'B', 1],
     ['text_delta', ' ', 0],
-    ['thinking_delta', 'C', 1],
+    ['thinking_delta', 'C', 2],
     ['text_delta', 'D', 0],
   ]);
 });
@@ -289,13 +289,13 @@ test('scalar reasoning suppresses same-delta array thinking and retains array te
   expect(deltas(events)).toEqual([
     ['thinking_delta', 'scalar', 0],
     ['text_delta', 'answer', 1],
-    ['thinking_delta', ' later', 0],
+    ['thinking_delta', ' later', 2],
   ]);
   const messages = await replay(result);
   expect(messages.find((message) => message.role === 'assistant')).toEqual({
     role: 'assistant',
     content: 'answer',
-    reasoning_content: 'scalar later',
+    reasoning_content: 'scalar\n later',
   });
 });
 
@@ -457,10 +457,10 @@ test('reasoning followed by streamed signed tool arguments keeps tool lifecycle 
     'start',
     'thinking_start',
     'thinking_delta',
+    'thinking_end',
     'toolcall_start',
     'toolcall_delta',
     'toolcall_delta',
-    'thinking_end',
     'toolcall_end',
     'done',
   ]);
@@ -485,13 +485,18 @@ test('array reasoning and text alongside a tool call keep wire order and toolUse
   });
   const result = await test.finish('tool_calls');
   expect(totals(result)).toEqual({ thinking: 'First. Last.', text: 'Answer. ' });
-  expect(result.content.map((block) => block.type)).toEqual(['thinking', 'text', 'toolCall']);
+  expect(result.content.map((block) => block.type)).toEqual([
+    'thinking',
+    'text',
+    'thinking',
+    'toolCall',
+  ]);
   expect(deltas(test.events)).toEqual([
     ['thinking_delta', 'First. ', 0],
     ['text_delta', 'Answer. ', 1],
-    ['thinking_delta', 'Last.', 0],
+    ['thinking_delta', 'Last.', 2],
   ]);
-  expect(result.content[2]).toMatchObject({
+  expect(result.content[3]).toMatchObject({
     type: 'toolCall',
     id: 'call_lookup',
     name: 'lookup',
@@ -501,19 +506,21 @@ test('array reasoning and text alongside a tool call keep wire order and toolUse
     'start',
     'thinking_start',
     'thinking_delta',
+    'thinking_end',
     'text_start',
     'text_delta',
+    'thinking_start',
     'thinking_delta',
+    'thinking_end',
     'toolcall_start',
     'toolcall_delta',
-    'thinking_end',
     'text_end',
     'toolcall_end',
     'done',
   ]);
   expect(test.events.find((event) => event.type === 'toolcall_end')).toMatchObject({
-    contentIndex: 2,
-    toolCall: result.content[2],
+    contentIndex: 3,
+    toolCall: result.content[3],
   });
   expect(result.stopReason).toBe('toolUse');
 });

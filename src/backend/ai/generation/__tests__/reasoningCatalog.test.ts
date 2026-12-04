@@ -485,7 +485,7 @@ const completeReasoning = {
   controls: [
     {
       kind: 'effort',
-      values: ['none', 'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      values: ['none', 'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     },
     { kind: 'budget', min: 0, max: 128_000 },
     { kind: 'toggle' },
@@ -551,6 +551,15 @@ function buildCatalogCases(): CatalogCase[] {
 }
 
 describe('reasoning profile catalog', () => {
+  it('encodes ultra on the OpenAI effort wire when the model declares it', () => {
+    const profile = REASONING_FORMAT_PROFILES['openai-responses'].wire;
+    const model = createCatalogModel('ultra-model', profile);
+    expect(model.reasoning?.selectableEfforts).toContain('ultra');
+    expect(
+      encodeReasoningInvocation(resolveReasoningInvocation({ model, profile, selection: 'ultra' })),
+    ).toEqual({ reasoningEffort: 'ultra' });
+  });
+
   it.each(buildCatalogCases())('$label resolves every exposed selection', ({ model, profile }) => {
     const selections = [
       'default',

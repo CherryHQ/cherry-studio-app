@@ -744,6 +744,7 @@
   "chat.reasoning.off": "Desactivado",
   "chat.reasoning.smarter": "Más inteligente",
   "chat.reasoning.title": "Longitud de Cadena de Razonamiento",
+  "chat.reasoning.ultra": "Ultra",
   "chat.reasoning.xhigh": "Extra alto",
   "chat.reasoningDetail.loadFailed": "No se pudo cargar el contenido del razonamiento.",
   "chat.reasoningDetail.loading": "Cargando el contenido del razonamiento…",
