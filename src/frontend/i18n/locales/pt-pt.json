@@ -3158,6 +3158,7 @@
   "uuRemote.install.title": "Instalar o UU Remote",
   "uuRemote.open": "Ambiente de trabalho remoto",
   "voice.dictation.cancel": "Cancelar entrada de voz",
+  "voice.dictation.interruptedKeptDraft": "A entrada de voz parou. A transcrição foi mantida no rascunho.",
   "voice.dictation.listening": "A ouvir",
   "voice.dictation.start": "Entrada de voz",
   "voice.dictation.stop": "Terminar entrada de voz",

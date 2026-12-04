@@ -3108,6 +3108,7 @@
   "uuRemote.install.title": "Cài đặt UU Remote",
   "uuRemote.open": "Màn hình từ xa",
   "voice.dictation.cancel": "Hủy nhập bằng giọng nói",
+  "voice.dictation.interruptedKeptDraft": "Nhập bằng giọng nói đã dừng. Nội dung đã nhận dạng vẫn được giữ trong bản nháp.",
   "voice.dictation.listening": "Đang nghe",
   "voice.dictation.start": "Nhập bằng giọng nói",
   "voice.dictation.stop": "Kết thúc nhập bằng giọng nói",

@@ -3133,6 +3133,7 @@
   "uuRemote.install.title": "Εγκατάσταση UU Remote",
   "uuRemote.open": "Απομακρυσμένη επιφάνεια εργασίας",
   "voice.dictation.cancel": "Ακύρωση φωνητικής εισαγωγής",
+  "voice.dictation.interruptedKeptDraft": "Η φωνητική εισαγωγή διακόπηκε. Η απομαγνητοφώνηση διατηρήθηκε στο πρόχειρο.",
   "voice.dictation.listening": "Ακρόαση",
   "voice.dictation.start": "Φωνητική εισαγωγή",
   "voice.dictation.stop": "Τέλος φωνητικής εισαγωγής",

@@ -3183,6 +3183,7 @@
   "uuRemote.install.title": "Установить UU Remote",
   "uuRemote.open": "Удалённый рабочий стол",
   "voice.dictation.cancel": "Отменить голосовой ввод",
+  "voice.dictation.interruptedKeptDraft": "Голосовой ввод прерван. Распознанный текст сохранён в черновике.",
   "voice.dictation.listening": "Слушаю",
   "voice.dictation.start": "Голосовой ввод",
   "voice.dictation.stop": "Завершить голосовой ввод",

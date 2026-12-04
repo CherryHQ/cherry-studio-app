@@ -3133,6 +3133,7 @@
   "uuRemote.install.title": "UU Remote installieren",
   "uuRemote.open": "Remote-Desktop",
   "voice.dictation.cancel": "Spracheingabe abbrechen",
+  "voice.dictation.interruptedKeptDraft": "Die Spracheingabe wurde unterbrochen. Der erkannte Text bleibt im Entwurf erhalten.",
   "voice.dictation.listening": "Hört zu",
   "voice.dictation.start": "Spracheingabe",
   "voice.dictation.stop": "Spracheingabe beenden",

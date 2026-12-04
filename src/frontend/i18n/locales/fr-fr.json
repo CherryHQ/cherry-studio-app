@@ -3158,6 +3158,7 @@
   "uuRemote.install.title": "Installer UU Remote",
   "uuRemote.open": "Bureau à distance",
   "voice.dictation.cancel": "Annuler la saisie vocale",
+  "voice.dictation.interruptedKeptDraft": "La saisie vocale s’est interrompue. Votre transcription a été conservée dans le brouillon.",
   "voice.dictation.listening": "Écoute en cours",
   "voice.dictation.start": "Saisie vocale",
   "voice.dictation.stop": "Terminer la saisie vocale",

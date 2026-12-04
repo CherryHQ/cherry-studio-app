@@ -3133,6 +3133,7 @@
   "uuRemote.install.title": "Install UU Remote",
   "uuRemote.open": "Remote desktop",
   "voice.dictation.cancel": "Cancel voice input",
+  "voice.dictation.interruptedKeptDraft": "Voice input stopped. Your transcript was kept in the draft.",
   "voice.dictation.listening": "Listening",
   "voice.dictation.start": "Voice input",
   "voice.dictation.stop": "Finish voice input",

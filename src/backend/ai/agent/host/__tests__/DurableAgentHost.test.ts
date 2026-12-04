@@ -9019,4 +9019,259 @@ describe('quoted requests through durable execution', () => {
       await f.host.close();
     }
   });
+
+  test('cancelTurn cancels only the active turn and preserves queued follow-up messages in order', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    // Mirror Pi's busy-lane queuing: submissions while a turn is running enter the queue.
+    jest.spyOn(f.conversations, 'submit').mockImplementation(async (lane, input) => {
+      const copy = f.copies.get(laneKey(lane));
+      const hasRunning = copy?.turns.some((turn) => turn.status === 'running') ?? false;
+      const turn: RuntimeDurableTurn = {
+        identity: { ...lane, turnId: input.turnId, requestId: input.requestId },
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        inputBoundary: hasRunning ? null : 'pi:1',
+        answerBoundary: null,
+        metadata: input.metadata,
+        status: hasRunning ? 'queued' : 'running',
+        parts: [],
+        usage: null,
+        error: null,
+        hasAssistant: true,
+        createdAt: input.createdAt,
+        updatedAt: input.createdAt,
+      };
+      f.emit(turn);
+      if (hasRunning) {
+        const queue = (f.copies.get(laneKey(lane))?.turns ?? []).filter(
+          (item) => item.status === 'queued',
+        );
+        f.listeners.get(laneKey(lane))?.({ type: 'queue.updated', queue });
+      }
+      return turn;
+    });
+    await f.host.initialize();
+    const observation = await f.host.observeSession(f.sessionId, () => {});
+    try {
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'First queued follow-up' }],
+      });
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Second queued follow-up' }],
+      });
+      await settle();
+      expect(f.host.pendingTurns(f.sessionId)).toHaveLength(2);
+
+      await f.host.cancelTurn({
+        sessionId: f.sessionId,
+        turnId: running.identity.turnId,
+      });
+      await settle();
+
+      // The cancelled active turn settled as cancelled.
+      expect((await f.store.getMessage(f.sessionId, running.assistantMessageId))?.status).toBe(
+        'cancelled',
+      );
+      // Both queued follow-ups survived in order: the first started running, the second stayed queued.
+      const allTurns = [...f.copies.values()].flatMap((copy) => copy.turns);
+      const activeAfterCancel = allTurns.find((turn) => turn.status === 'running');
+      const queuedAfterCancel = allTurns.filter((turn) => turn.status === 'queued');
+      expect(activeAfterCancel).toBeDefined();
+      expect((activeAfterCancel!.metadata.userParts as { text?: string }[])[0]?.text).toBe(
+        'First queued follow-up',
+      );
+      expect(queuedAfterCancel).toHaveLength(1);
+      expect((queuedAfterCancel[0]!.metadata.userParts as { text?: string }[])[0]?.text).toBe(
+        'Second queued follow-up',
+      );
+      expect(f.host.pendingTurns(f.sessionId)).toHaveLength(1);
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('cancelTurn waits for async observer cancellation and does not duplicate an already-placed follow-up', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    jest.spyOn(f.conversations, 'submit').mockImplementation(async (lane, input) => {
+      const copy = f.copies.get(laneKey(lane));
+      const hasRunning = copy?.turns.some((turn) => turn.status === 'running') ?? false;
+      const turn: RuntimeDurableTurn = {
+        identity: { ...lane, turnId: input.turnId, requestId: input.requestId },
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        inputBoundary: hasRunning ? null : 'pi:1',
+        answerBoundary: null,
+        metadata: input.metadata,
+        status: hasRunning ? 'queued' : 'running',
+        parts: [],
+        usage: null,
+        error: null,
+        hasAssistant: true,
+        createdAt: input.createdAt,
+        updatedAt: input.createdAt,
+      };
+      f.emit(turn);
+      if (hasRunning) {
+        const queue = (f.copies.get(laneKey(lane))?.turns ?? []).filter(
+          (item) => item.status === 'queued',
+        );
+        f.listeners.get(laneKey(lane))?.({ type: 'queue.updated', queue });
+      }
+      return turn;
+    });
+    // Resolve abort() immediately, then deliver observer cancellation events asynchronously
+    // (matching PiDurableObserver), with the first queued turn already placed into context.
+    let deliverAsyncAbort!: () => void;
+    jest.spyOn(f.conversations, 'abort').mockImplementation(async (lane) => {
+      const snapshot = [...(f.copies.get(laneKey(lane))?.turns ?? [])];
+      deliverAsyncAbort = () => {
+        const placedCandidate = snapshot.find(
+          (turn) =>
+            turn.status === 'queued' &&
+            (turn.metadata.userParts as { text?: string }[])[0]?.text === 'Already placed',
+        );
+        for (const turn of snapshot) {
+          if (!['queued', 'running'].includes(turn.status)) continue;
+          f.emit({
+            ...turn,
+            status: 'cancelled',
+            inputBoundary: turn === placedCandidate ? 'pi:2' : turn.inputBoundary,
+          });
+        }
+      };
+    });
+    await f.host.initialize();
+    const observation = await f.host.observeSession(f.sessionId, () => {});
+    try {
+      const placed = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Already placed' }],
+      });
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Still queued' }],
+      });
+      await settle();
+
+      const submitCallsBeforeCancel = (f.conversations.submit as jest.Mock).mock.calls.length;
+      const cancelling = f.host.cancelTurn({
+        sessionId: f.sessionId,
+        turnId: running.identity.turnId,
+      });
+      await settle();
+      // Must wait for async observer cancellation before re-submitting anything.
+      expect((f.conversations.submit as jest.Mock).mock.calls.length).toBe(submitCallsBeforeCancel);
+
+      deliverAsyncAbort();
+      await cancelling;
+      await settle();
+
+      // Already-placed turn was finalized as cancelled (not duplicated); only 'Still queued' was re-submitted.
+      expect((await f.store.getMessage(f.sessionId, placed.assistantMessageId))?.status).toBe(
+        'cancelled',
+      );
+      expect((f.conversations.submit as jest.Mock).mock.calls.length).toBe(
+        submitCallsBeforeCancel + 1,
+      );
+      const allTurns = [...f.copies.values()].flatMap((copy) => copy.turns);
+      const runningAfterCancel = allTurns.filter((turn) => turn.status === 'running');
+      expect(runningAfterCancel).toHaveLength(1);
+      expect((runningAfterCancel[0]!.metadata.userParts as { text?: string }[])[0]?.text).toBe(
+        'Still queued',
+      );
+      const messages = await f.store.listMessages(f.sessionId);
+      const placedUserMessages = messages.filter(
+        (message) =>
+          message.role === 'user' &&
+          message.parts.some((part) => part.type === 'text' && part.text === 'Already placed'),
+      );
+      expect(placedUserMessages).toHaveLength(1);
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('close clears per-generation status, listener, and tracking containers', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    await f.host.initialize();
+    const onAccepting = jest.fn();
+    const onStatus = jest.fn();
+    const onAllStatuses = jest.fn();
+    f.host.subscribeAccepting(onAccepting);
+    f.host.subscribeSessionStatus(f.sessionId, onStatus);
+    f.host.subscribeSessionStatuses(onAllStatuses);
+    const observation = await f.host.observeSession(f.sessionId, () => {});
+    f.listeners.get(f.sessionId)?.({
+      type: 'approvals.updated',
+      approvals: [
+        {
+          id: 'approval-close-cleanup',
+          turnId: running.identity.turnId,
+          requestId: running.identity.requestId,
+          toolCallId: 'tool-close-cleanup',
+          toolRef: { source: 'mcp', serverId: 's', rawToolName: 'read' },
+          providerName: 'read',
+          displayName: 'Read',
+          input: {},
+          requestedAt: Date.now(),
+        },
+      ],
+    });
+    await settle();
+    expect(f.host.getSessionStatus(f.sessionId)).not.toBeNull();
+    expect(f.host.getSessionStatusIds()).toContain(f.sessionId);
+
+    observation.unsubscribe();
+    await f.host.close();
+
+    // Last observed session status remains readable, while leaked per-generation containers clear.
+    expect(f.host.getSessionStatus(f.sessionId)).not.toBeNull();
+    const internals = f.host as unknown as {
+      acceptingListeners: Set<unknown>;
+      allStatusListeners: Set<unknown>;
+      approvalWaits: Map<string, unknown>;
+      branchSiblings: Map<string, unknown>;
+      forksToName: Map<string, unknown>;
+      screenSuppressedRequests: Set<string>;
+      statusListeners: Map<string, unknown>;
+    };
+    expect(internals.acceptingListeners.size).toBe(0);
+    expect(internals.allStatusListeners.size).toBe(0);
+    expect(internals.approvalWaits.size).toBe(0);
+    expect(internals.branchSiblings.size).toBe(0);
+    expect(internals.forksToName.size).toBe(0);
+    expect(internals.screenSuppressedRequests.size).toBe(0);
+    expect(internals.statusListeners.size).toBe(0);
+  });
 });
