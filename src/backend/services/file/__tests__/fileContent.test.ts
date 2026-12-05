@@ -6,6 +6,7 @@ import { fileContent } from '../fileContent';
 import { createInternalEntryWithPreview } from '../filePreviewStorage';
 import { readFileUriBytes, resolveFileEntry } from '../fileStorage';
 import { discardNormalizedImage, normalizeImportedImage } from '../importedImageNormalization';
+import { renderEditedImage } from '../renderEditedImage';
 
 const mockHashLocalFile = jest.fn();
 jest.mock('../fileHash', () => ({
@@ -30,29 +31,32 @@ jest.mock('../documentText', () => ({
 }));
 jest.mock('../fileStorage', () => ({ resolveFileEntry: jest.fn(), readFileUriBytes: jest.fn() }));
 jest.mock('../filePreviewStorage', () => ({ createInternalEntryWithPreview: jest.fn() }));
+jest.mock('../renderEditedImage', () => ({ renderEditedImage: jest.fn() }));
 jest.mock('../importedImageNormalization', () => ({
+  ...jest.requireActual('../importedImageNormalization'),
   discardNormalizedImage: jest.fn(),
   normalizeImportedImage: jest.fn(),
 }));
 
-function resolvedFile(mediaType = 'text/plain', provenance = 'imported') {
+function resolvedFile(mediaType = 'text/plain', provenance = 'imported', filename = 'notes.txt') {
   return {
     entry: FileEntrySchema.parse({
       id: FILE_ID,
-      filename: 'notes.txt',
+      filename,
       mediaType,
       size: 1,
       provenance,
       createdAt: 1,
       updatedAt: 1,
     }),
-    uri: 'file:///managed/notes.txt',
+    uri: `file:///managed/${filename}`,
   };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockSize.value = 8;
+  jest.mocked(normalizeImportedImage).mockReset();
   jest.mocked(resolveFileEntry).mockResolvedValue(resolvedFile());
   jest.mocked(readFileUriBytes).mockResolvedValue(new TextEncoder().encode('hello'));
 });
@@ -133,6 +137,81 @@ describe('fileContent attachment boundary', () => {
     );
     expect(discardNormalizedImage).toHaveBeenCalledWith(normalized);
   });
+
+  const cameraImport = {
+    uri: 'file:///picker/raw-camera.heic',
+    name: 'Image',
+    crop: { x: 0.25, y: 0, width: 0.5, height: 1 },
+  };
+
+  test('rejects a crop outside the full frame before rendering or importing', async () => {
+    await expect(
+      fileContent.createInternalEntry({
+        ...cameraImport,
+        crop: { ...cameraImport.crop, width: 1 },
+      }),
+    ).rejects.toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ path: ['crop'] })]),
+    });
+    expect(renderEditedImage).not.toHaveBeenCalled();
+    expect(normalizeImportedImage).not.toHaveBeenCalled();
+    expect(createInternalEntryWithPreview).not.toHaveBeenCalled();
+  });
+
+  test.each(['success', 'import failure', 'cleanup failure'])(
+    'imports only the rendered JPEG and releases it on %s',
+    async (outcome) => {
+      const folderId = '00000000-0000-7000-8000-000000000009';
+      const workspace = jest
+        .spyOn(fileLibraryService, 'workspace')
+        .mockResolvedValue({ id: folderId } as never);
+      const rendered = { uri: 'file:///cache/cropped.jpg', release: jest.fn() };
+      const managed = resolvedFile('image/jpeg', 'imported', 'Image.jpg');
+      jest.mocked(renderEditedImage).mockResolvedValueOnce(rendered);
+      jest.mocked(resolveFileEntry).mockResolvedValueOnce(managed);
+      jest.mocked(createInternalEntryWithPreview).mockImplementationOnce(async () => {
+        expect(rendered.release).not.toHaveBeenCalled();
+        if (outcome === 'import failure') throw new Error('disk full');
+        return managed.entry;
+      });
+      if (outcome === 'cleanup failure') {
+        rendered.release.mockImplementation(() => {
+          throw new Error('cleanup failed');
+        });
+      }
+
+      try {
+        const result = fileContent.createInternalEntry({
+          ...cameraImport,
+          name: outcome === 'success' ? 'Image' : 'Image.heic',
+          workspaceSessionId: 'session',
+        });
+        if (outcome === 'import failure') await expect(result).rejects.toThrow('disk full');
+        else await expect(result).resolves.toEqual(managed);
+
+        expect(renderEditedImage).toHaveBeenCalledWith(cameraImport.uri, 'image/jpeg', {
+          rotation: 0,
+          crop: cameraImport.crop,
+        });
+        const expected = {
+          folderId,
+          mediaType: 'image/jpeg',
+          name: outcome === 'success' ? 'Image' : 'Image.jpg',
+          uri: rendered.uri,
+        };
+        expect(jest.mocked(normalizeImportedImage).mock.calls).toEqual([[expected]]);
+        expect(createInternalEntryWithPreview).toHaveBeenCalledTimes(1);
+        expect(createInternalEntryWithPreview).toHaveBeenCalledWith(
+          {},
+          expect.objectContaining({ ...expected, provenance: 'imported' }),
+          undefined,
+        );
+        expect(rendered.release).toHaveBeenCalledTimes(1);
+      } finally {
+        workspace.mockRestore();
+      }
+    },
+  );
 
   test('imports without parsing, then resolves library metadata and text on submission', async () => {
     jest.mocked(createInternalEntryWithPreview).mockResolvedValue(resolvedFile().entry);

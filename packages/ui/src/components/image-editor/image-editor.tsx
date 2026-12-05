@@ -65,6 +65,7 @@ export function ImageEditor({
   uri,
   labels,
   getGeometry,
+  mode = 'edit',
   isSaving = false,
   onCancel,
   onSubmit,
@@ -73,6 +74,7 @@ export function ImageEditor({
   uri: string;
   labels: ImageEditorLabels;
   getGeometry: (edit: ImageEdit, source: { width: number; height: number }) => ImageEditGeometry;
+  mode?: 'edit' | 'crop';
   isSaving?: boolean;
   onCancel: () => void;
   onSubmit: (edit: ImageEdit) => void;
@@ -167,7 +169,7 @@ export function ImageEditor({
           accessibilityState={{ disabled: actionDisabled, busy: isSaving }}
           disabled={actionDisabled}
           className="min-h-11 min-w-14 items-end justify-center active:opacity-70 disabled:opacity-40"
-          onPress={() => (dirty ? onSubmit(edit) : onCancel())}
+          onPress={() => (mode === 'crop' || dirty ? onSubmit(edit) : onCancel())}
         >
           <Text className="text-base font-semibold text-primary">
             {isSaving ? labels.saving : labels.done}
@@ -400,39 +402,43 @@ export function ImageEditor({
           </>
         )}
       </View>
-      <View
-        accessibilityRole="tablist"
-        className="flex-row items-center justify-evenly gap-2 px-5 py-1"
-      >
-        {TOOLS.map(({ value, Icon }) => (
-          <Pressable
-            key={value}
-            accessibilityRole="tab"
-            accessibilityLabel={labels[value]}
-            accessibilityState={{ selected: tool === value, disabled: actionDisabled }}
-            disabled={actionDisabled}
-            className={
-              tool === value
-                ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
-                : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
-            }
-            onPress={() => setTool(value)}
-          >
-            <Icon
-              className={tool === value ? 'size-5 text-foreground' : 'size-5 text-muted-foreground'}
-            />
-            <Text
+      {mode === 'edit' ? (
+        <View
+          accessibilityRole="tablist"
+          className="flex-row items-center justify-evenly gap-2 px-5 py-1"
+        >
+          {TOOLS.map(({ value, Icon }) => (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityLabel={labels[value]}
+              accessibilityState={{ selected: tool === value, disabled: actionDisabled }}
+              disabled={actionDisabled}
               className={
                 tool === value
-                  ? 'shrink text-center text-xs font-medium text-foreground'
-                  : 'shrink text-center text-xs text-muted-foreground'
+                  ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
+                  : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
               }
+              onPress={() => setTool(value)}
             >
-              {labels[value]}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+              <Icon
+                className={
+                  tool === value ? 'size-5 text-foreground' : 'size-5 text-muted-foreground'
+                }
+              />
+              <Text
+                className={
+                  tool === value
+                    ? 'shrink text-center text-xs font-medium text-foreground'
+                    : 'shrink text-center text-xs text-muted-foreground'
+                }
+              >
+                {labels[value]}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
