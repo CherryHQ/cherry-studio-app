@@ -189,7 +189,7 @@ async function encodeWithinLimit(
 }
 
 /** The stored name must agree with the encoded bytes, or the on-disk suffix lies about them. */
-function withExtension(name: string, extension: string): string {
+export function withExtension(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
   // A bare name borrows its suffix from the encoded file during filename projection.
   if (dot <= 0) return name;
