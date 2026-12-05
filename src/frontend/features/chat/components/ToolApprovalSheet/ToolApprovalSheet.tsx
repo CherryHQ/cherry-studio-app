@@ -118,7 +118,7 @@ export function ToolApprovalSheet({
       onClose={ignoreClose}
       headerAction={
         approvals.length > 1 ? (
-          <Text className="text-foreground-tertiary text-sm">
+          <Text className="shrink-0 text-foreground-tertiary text-sm" numberOfLines={1}>
             {t('chat.tool.approval.pendingCount', { count: approvals.length })}
           </Text>
         ) : undefined
@@ -230,15 +230,22 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
         >
           <View className="size-1.5 shrink-0 rounded-full bg-primary" />
           <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Text className="shrink font-medium text-sm text-foreground" numberOfLines={1}>
+            <Text className="min-w-0 shrink font-medium text-sm text-foreground" numberOfLines={1}>
               {connectionName}
             </Text>
             <Text className="shrink-0 text-sm text-foreground-tertiary">›</Text>
-            <Text className="shrink text-sm text-foreground" numberOfLines={1}>
+            <Text
+              className="min-w-0 max-w-[36%] shrink-0 text-sm text-foreground"
+              numberOfLines={1}
+            >
               {agentName}
             </Text>
             <Text className="shrink-0 text-sm text-foreground-tertiary">·</Text>
-            <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
+            <Text
+              className="min-w-0 max-w-[36%] shrink-0 text-sm text-muted-foreground"
+              ellipsizeMode="middle"
+              numberOfLines={1}
+            >
               {resolvedWorkspace}
             </Text>
           </View>
@@ -338,19 +345,19 @@ function ToolApprovalSheetActions({
 }) {
   return (
     <View className="flex-row gap-3">
-      <View className="flex-1">
+      <View className="min-w-0 flex-1">
         <Button disabled={!canRespond} onPress={() => onRespond(false)} variant="secondary">
-          <Button.Label>{denyLabel}</Button.Label>
+          <Button.Label numberOfLines={1}>{denyLabel}</Button.Label>
         </Button>
       </View>
-      <View className="flex-1">
+      <View className="min-w-0 flex-1">
         <Button
           disabled={!canRespond || !canApprove}
           loading={isSubmitting}
           onPress={() => onRespond(true)}
           variant="default"
         >
-          <Button.Label>{approveLabel}</Button.Label>
+          <Button.Label numberOfLines={1}>{approveLabel}</Button.Label>
         </Button>
       </View>
     </View>

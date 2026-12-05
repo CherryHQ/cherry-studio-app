@@ -1,6 +1,7 @@
 /* oxlint-disable react/no-array-index-key -- Form notices follow immutable server order. */
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import { Button, Input, Switch } from '@cherrystudio/ui/components';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +40,45 @@ import {
 
 const FORM_INPUT_CLASS =
   'min-h-10 rounded-xl border border-border-subtle bg-code-block px-3 py-2 text-sm shadow-none ios:shadow-none android:border-border-subtle android:focus:border-border';
+const COMPACT_QUESTION_INPUT_CLASS =
+  'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
+
+const COMPACT_FOOTER_MAX_SINGLE_WEIGHT = 16;
+const COMPACT_FOOTER_MAX_TOTAL_WEIGHT = 26;
+
+/** Estimates horizontal character weight, counting CJK / fullwidth glyphs as 2 narrow units. */
+export function compactLabelWeight(label: string): number {
+  let weight = 0;
+  for (const char of label.trim()) {
+    const code = char.codePointAt(0) ?? 0;
+    const isWide =
+      (code >= 0x1100 && code <= 0x115f) ||
+      (code >= 0x2e80 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe10 && code <= 0xfe6f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      code >= 0x20000;
+    weight += isWide ? 2 : 1;
+  }
+  return weight;
+}
+
+/** Uses a single compact horizontal footer only for 2 short, undecorated buttons that fit on 375px. */
+export function canUseCompactFooter(
+  actions: readonly { hasDecoration: boolean; label: string }[],
+): boolean {
+  if (actions.length !== 2) return false;
+  if (actions.some((action) => action.hasDecoration)) return false;
+  let totalWeight = 0;
+  for (const action of actions) {
+    const weight = compactLabelWeight(action.label);
+    if (weight > COMPACT_FOOTER_MAX_SINGLE_WEIGHT) return false;
+    totalWeight += weight;
+  }
+  return totalWeight <= COMPACT_FOOTER_MAX_TOTAL_WEIGHT;
+}
 
 export type RemoteInteractionDockProps = {
   avoidKeyboard?: boolean;
@@ -67,6 +107,13 @@ export function RemoteInteractionDock({
   const [submitting, setSubmitting] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (!open && dismissed) {
+      setDismissed(false);
+    }
+  }
   const inFlight = useRef(false);
   const locked = disabled || submitting !== undefined;
   const visible = open && !dismissed;
@@ -218,37 +265,51 @@ function ApprovalDockView({
   const hasReason = reasonText.trim().length > 0;
   const hasBody = Boolean(previewNode || globalNotices.length || failed);
 
+  const stackActionItems = stackActions.map((action) => {
+    const actionNotices = form.notices?.filter(({ actionId }) => actionId === action.id) ?? [];
+    const label = remoteInteractionActionLabel(action, t);
+    return (
+      <View key={action.id} className="gap-1">
+        <DockActionPill
+          accessibilityHint={action.description}
+          disabled={locked}
+          label={label}
+          loading={submitting === action.id}
+          onPress={() => onSubmit(action)}
+          testID={`remote-interaction-action-${action.id}`}
+          tone={action.tone}
+        />
+        {action.description ? (
+          <Text className="px-2 text-muted-foreground text-xs">{action.description}</Text>
+        ) : null}
+        {actionNotices.map((notice, index) => (
+          <View key={index} className="px-2">
+            <DockNoticeLine notice={notice} />
+          </View>
+        ))}
+      </View>
+    );
+  });
+  const scrollStackActions = stackActions.length > 2;
+
   return (
     <DockCardSurface
       avoidKeyboard={avoidKeyboard}
       footer={
         <View className="gap-2.5">
-          {stackActions.map((action) => {
-            const actionNotices =
-              form.notices?.filter(({ actionId }) => actionId === action.id) ?? [];
-            const label = remoteInteractionActionLabel(action, t);
-            return (
-              <View key={action.id} className="gap-1">
-                <DockActionPill
-                  accessibilityHint={action.description}
-                  disabled={locked}
-                  label={label}
-                  loading={submitting === action.id}
-                  onPress={() => onSubmit(action)}
-                  testID={`remote-interaction-action-${action.id}`}
-                  tone={action.tone}
-                />
-                {action.description ? (
-                  <Text className="px-2 text-muted-foreground text-xs">{action.description}</Text>
-                ) : null}
-                {actionNotices.map((notice, index) => (
-                  <View key={index} className="px-2">
-                    <DockNoticeLine notice={notice} />
-                  </View>
-                ))}
-              </View>
-            );
-          })}
+          {scrollStackActions ? (
+            <ScrollView
+              className="max-h-48 shrink"
+              contentContainerClassName="gap-2.5"
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+            >
+              {stackActionItems}
+            </ScrollView>
+          ) : (
+            stackActionItems
+          )}
           {inlineReason && dismissAction ? (
             <InlineGuidanceRow
               accessibilityLabel={t('chat.interaction.reasonPlaceholder')}
@@ -282,7 +343,14 @@ function ApprovalDockView({
       testID="remote-interaction-sheet"
     >
       {hasBody ? (
-        <View className="min-h-0 shrink gap-3 px-5 pb-2">
+        <ScrollView
+          className="min-h-0 shrink"
+          contentContainerClassName="gap-3 px-5 pb-2"
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
           {previewNode}
           {globalNotices.map((notice, index) => (
             <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
@@ -292,7 +360,7 @@ function ApprovalDockView({
               {t('chat.question.failed')}
             </Text>
           ) : null}
-        </View>
+        </ScrollView>
       ) : null}
     </DockCardSurface>
   );
@@ -352,69 +420,110 @@ function QuestionDockView({
     if (submitAction) onSubmit(submitAction);
   }
 
-  const footerActionsNode = field.customText ? (
-    <InlineGuidanceRow
-      accessibilityLabel={`${field.label} · ${customPlaceholder}`}
-      disabled={locked}
-      onChangeText={(text) => state.setCustomText(field, text)}
-      onSubmitEditing={handlePrimary}
-      placeholder={customPlaceholder}
-      returnKeyType={isLastStep ? 'done' : 'next'}
-      value={customText}
-    >
-      {cancelAction ? (
-        <DockCompactPill
-          disabled={locked}
-          label={remoteInteractionActionLabel(cancelAction, t)}
-          loading={submitting === cancelAction.id}
-          onPress={() => onSubmit(cancelAction)}
-          testID={`remote-interaction-action-${cancelAction.id}`}
-          variant="outline"
-        />
-      ) : null}
-      {submitAction ? (
-        <DockCompactPill
-          disabled={locked}
-          label={primaryLabel}
-          loading={isLastStep && submitting === submitAction.id}
-          onPress={handlePrimary}
-          testID={
-            isLastStep
-              ? `remote-interaction-action-${submitAction.id}`
-              : 'remote-interaction-step-advance'
-          }
-          variant={hasCurrentAnswer || !cancelAction ? 'default' : 'outline'}
-        />
-      ) : null}
-    </InlineGuidanceRow>
-  ) : cancelAction || submitAction ? (
-    <View className="flex-row items-center justify-end gap-2">
-      {cancelAction ? (
-        <DockCompactPill
-          disabled={locked}
-          label={remoteInteractionActionLabel(cancelAction, t)}
-          loading={submitting === cancelAction.id}
-          onPress={() => onSubmit(cancelAction)}
-          testID={`remote-interaction-action-${cancelAction.id}`}
-          variant="outline"
-        />
-      ) : null}
-      {submitAction ? (
-        <DockCompactPill
-          disabled={locked}
-          label={primaryLabel}
-          loading={isLastStep && submitting === submitAction.id}
-          onPress={handlePrimary}
-          testID={
-            isLastStep
-              ? `remote-interaction-action-${submitAction.id}`
-              : 'remote-interaction-step-advance'
-          }
-          variant="default"
-        />
-      ) : null}
-    </View>
-  ) : null;
+  const footerActionsNode =
+    field.customText && cancelAction && submitAction ? (
+      <View className="gap-2">
+        <View className="min-w-0 flex-row items-center gap-2 pt-0.5">
+          <PencilIcon className="size-4 shrink-0 text-foreground-tertiary" />
+          <View className="min-w-0 flex-1">
+            <Input
+              accessibilityLabel={`${field.label} · ${customPlaceholder}`}
+              className={COMPACT_QUESTION_INPUT_CLASS}
+              disabled={locked}
+              onChangeText={(text) => state.setCustomText(field, text)}
+              onSubmitEditing={handlePrimary}
+              placeholder={customPlaceholder}
+              returnKeyType={isLastStep ? 'done' : 'next'}
+              value={customText}
+            />
+          </View>
+        </View>
+        <View className="flex-row flex-wrap items-center justify-end gap-2">
+          <DockCompactPill
+            disabled={locked}
+            label={remoteInteractionActionLabel(cancelAction, t)}
+            loading={submitting === cancelAction.id}
+            onPress={() => onSubmit(cancelAction)}
+            testID={`remote-interaction-action-${cancelAction.id}`}
+            variant="outline"
+          />
+          <DockCompactPill
+            disabled={locked}
+            label={primaryLabel}
+            loading={isLastStep && submitting === submitAction.id}
+            onPress={handlePrimary}
+            testID={
+              isLastStep
+                ? `remote-interaction-action-${submitAction.id}`
+                : 'remote-interaction-step-advance'
+            }
+            variant={hasCurrentAnswer ? 'default' : 'outline'}
+          />
+        </View>
+      </View>
+    ) : field.customText ? (
+      <InlineGuidanceRow
+        accessibilityLabel={`${field.label} · ${customPlaceholder}`}
+        disabled={locked}
+        onChangeText={(text) => state.setCustomText(field, text)}
+        onSubmitEditing={handlePrimary}
+        placeholder={customPlaceholder}
+        returnKeyType={isLastStep ? 'done' : 'next'}
+        value={customText}
+      >
+        {cancelAction ? (
+          <DockCompactPill
+            disabled={locked}
+            label={remoteInteractionActionLabel(cancelAction, t)}
+            loading={submitting === cancelAction.id}
+            onPress={() => onSubmit(cancelAction)}
+            testID={`remote-interaction-action-${cancelAction.id}`}
+            variant="outline"
+          />
+        ) : null}
+        {submitAction ? (
+          <DockCompactPill
+            disabled={locked}
+            label={primaryLabel}
+            loading={isLastStep && submitting === submitAction.id}
+            onPress={handlePrimary}
+            testID={
+              isLastStep
+                ? `remote-interaction-action-${submitAction.id}`
+                : 'remote-interaction-step-advance'
+            }
+            variant={hasCurrentAnswer || !cancelAction ? 'default' : 'outline'}
+          />
+        ) : null}
+      </InlineGuidanceRow>
+    ) : cancelAction || submitAction ? (
+      <View className="flex-row flex-wrap items-center justify-end gap-2">
+        {cancelAction ? (
+          <DockCompactPill
+            disabled={locked}
+            label={remoteInteractionActionLabel(cancelAction, t)}
+            loading={submitting === cancelAction.id}
+            onPress={() => onSubmit(cancelAction)}
+            testID={`remote-interaction-action-${cancelAction.id}`}
+            variant="outline"
+          />
+        ) : null}
+        {submitAction ? (
+          <DockCompactPill
+            disabled={locked}
+            label={primaryLabel}
+            loading={isLastStep && submitting === submitAction.id}
+            onPress={handlePrimary}
+            testID={
+              isLastStep
+                ? `remote-interaction-action-${submitAction.id}`
+                : 'remote-interaction-step-advance'
+            }
+            variant="default"
+          />
+        ) : null}
+      </View>
+    ) : null;
 
   const questionFooter =
     extraActions.length || footerActionsNode ? (
@@ -560,22 +669,42 @@ function StructuredFormDockView({
     ? t('chat.question.progressLabel', { current: state.stepIndex + 1, total: state.stepCount })
     : undefined;
 
-  const hasDecoratedAction = actions.some(
-    ({ action, notices }) => Boolean(action.description) || notices.length > 0,
-  );
   const dismissAction = actions.find(
     ({ action }) => action.id === form.dismissActionId || action.isDismiss,
   );
   const footerActions = actions.filter((entry) => entry !== dismissAction);
-  const compactFooter =
-    !hasDecoratedAction &&
-    actions.length >= 2 &&
-    actions.length <= 3 &&
-    actions.every(({ label }) => label.length <= 16);
+  const compactFooter = canUseCompactFooter(
+    actions.map(({ action, label, notices }) => ({
+      hasDecoration: Boolean(action.description) || notices.length > 0,
+      label,
+    })),
+  );
+
+  const stackedFormActions = actions.map(({ action, label, notices }) => (
+    <View key={action.id} className="gap-1">
+      <DockActionPill
+        accessibilityHint={action.description}
+        disabled={locked}
+        label={label}
+        loading={submitting === action.id}
+        onPress={() => onSubmit(action)}
+        testID={`remote-interaction-action-${action.id}`}
+        tone={action.tone}
+      />
+      {action.description ? (
+        <Text className="px-2 text-muted-foreground text-xs">{action.description}</Text>
+      ) : null}
+      {notices.map((notice, index) => (
+        <View key={index} className="px-2">
+          <DockNoticeLine notice={notice} />
+        </View>
+      ))}
+    </View>
+  ));
 
   const formFooter = actions.length ? (
     compactFooter ? (
-      <View className="flex-row items-center justify-between gap-2">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
         {dismissAction ? (
           <DockCompactPill
             disabled={locked}
@@ -588,7 +717,7 @@ function StructuredFormDockView({
         ) : (
           <View />
         )}
-        <View className="flex-row items-center gap-2">
+        <View className="flex-row flex-wrap items-center justify-end gap-2">
           {footerActions.map(({ action, label }) => (
             <DockCompactPill
               key={action.id}
@@ -608,30 +737,18 @@ function StructuredFormDockView({
           ))}
         </View>
       </View>
+    ) : actions.length > 2 ? (
+      <ScrollView
+        className="max-h-52 shrink"
+        contentContainerClassName="gap-2.5"
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+      >
+        {stackedFormActions}
+      </ScrollView>
     ) : (
-      <View className="gap-2.5">
-        {actions.map(({ action, label, notices }) => (
-          <View key={action.id} className="gap-1">
-            <DockActionPill
-              accessibilityHint={action.description}
-              disabled={locked}
-              label={label}
-              loading={submitting === action.id}
-              onPress={() => onSubmit(action)}
-              testID={`remote-interaction-action-${action.id}`}
-              tone={action.tone}
-            />
-            {action.description ? (
-              <Text className="px-2 text-muted-foreground text-xs">{action.description}</Text>
-            ) : null}
-            {notices.map((notice, index) => (
-              <View key={index} className="px-2">
-                <DockNoticeLine notice={notice} />
-              </View>
-            ))}
-          </View>
-        ))}
-      </View>
+      <View className="gap-2.5">{stackedFormActions}</View>
     )
   ) : undefined;
 

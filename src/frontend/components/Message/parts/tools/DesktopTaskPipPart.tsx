@@ -143,7 +143,6 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
           : undefined
       : undefined;
   const canOpen = Boolean(openSheet && target);
-  const metadata = [connection, view.agentName, workspace].filter(Boolean).join(' · ');
 
   const content = (
     <>
@@ -162,9 +161,46 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
             {t('desktopDispatch.pip.pendingApproval', { title: view.pendingApprovalTitle })}
           </Text>
         ) : (
-          <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
-            {metadata}
-          </Text>
+          <View className="min-w-0 flex-row items-center gap-1">
+            <Text className="min-w-0 shrink text-xs text-foreground-tertiary" numberOfLines={1}>
+              {connection}
+            </Text>
+            {view.agentName ? (
+              <>
+                <Text accessible={false} className="shrink-0 text-xs text-foreground-tertiary">
+                  ·
+                </Text>
+                <Text
+                  className={
+                    workspace
+                      ? 'min-w-0 max-w-[36%] shrink-0 text-xs text-foreground-tertiary'
+                      : 'min-w-0 max-w-[50%] shrink-0 text-xs text-foreground-tertiary'
+                  }
+                  numberOfLines={1}
+                >
+                  {view.agentName}
+                </Text>
+              </>
+            ) : null}
+            {workspace ? (
+              <>
+                <Text accessible={false} className="shrink-0 text-xs text-foreground-tertiary">
+                  ·
+                </Text>
+                <Text
+                  className={
+                    view.agentName
+                      ? 'min-w-0 max-w-[36%] shrink-0 text-xs text-foreground-tertiary'
+                      : 'min-w-0 max-w-[50%] shrink-0 text-xs text-foreground-tertiary'
+                  }
+                  ellipsizeMode="middle"
+                  numberOfLines={1}
+                >
+                  {workspace}
+                </Text>
+              </>
+            ) : null}
+          </View>
         )}
       </View>
     </>

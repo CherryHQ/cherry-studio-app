@@ -61,7 +61,7 @@ export function MessagePartProcess({
         </Text>
         {statusText ? (
           <>
-            <Text accessible={false} className={`text-xs ${colorClassName}`}>
+            <Text accessible={false} className={`shrink-0 text-xs ${colorClassName}`}>
               ·
             </Text>
             <Text className={`shrink-0 text-xs tabular-nums ${colorClassName}`} numberOfLines={1}>
@@ -256,7 +256,7 @@ export function MessagePartSummary({
           source={imageSource}
         />
       ) : Icon ? (
-        <Icon className={`size-4 ${colorClassName}`} />
+        <Icon className={`size-4 shrink-0 ${colorClassName}`} />
       ) : null}
       <View className="min-w-0 shrink">
         {isRunning && titleAnimation === 'shimmer' ? (

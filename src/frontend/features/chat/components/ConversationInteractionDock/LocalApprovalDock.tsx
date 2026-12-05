@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
@@ -145,7 +145,14 @@ export function LocalApprovalDock({
       testID="tool-approval-dock"
     >
       {hasBody ? (
-        <View className="min-h-0 shrink gap-3 px-5 pb-2">
+        <ScrollView
+          className="min-h-0 shrink"
+          contentContainerClassName="gap-3 px-5 pb-2"
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
           {consentText ? (
             <Text className="text-muted-foreground text-sm" selectable>
               {consentText}
@@ -173,7 +180,7 @@ export function LocalApprovalDock({
             />
           ) : null}
           {children}
-        </View>
+        </ScrollView>
       ) : null}
     </DockCardSurface>
   );

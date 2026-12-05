@@ -43,6 +43,12 @@ const styles = StyleSheet.create({ list: { flex: 1 }, content: { paddingBottom: 
 // Each level starts where its parent's name starts: page edge, icon and gap.
 const ROW_EDGE = 20;
 const LEVEL_INDENT = 36;
+const MAX_INDENT_DEPTH = 5;
+
+/** Caps folder indentation so deep hierarchies keep folder names and expand buttons usable on 375px. */
+export function workspaceIndentForDepth(depth: number): number {
+  return ROW_EDGE + Math.min(Math.max(0, depth), MAX_INDENT_DEPTH) * LEVEL_INDENT;
+}
 
 /** Directory selection, expansion and file preview have separate press targets. */
 export function FileWorkspaceSheet({
@@ -244,7 +250,7 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
     <View>
       <View
         className="flex-row items-center pr-2"
-        style={{ paddingLeft: ROW_EDGE + depth * LEVEL_INDENT }}
+        style={{ paddingLeft: workspaceIndentForDepth(depth) }}
       >
         <Pressable
           accessibilityLabel={name}
@@ -256,9 +262,9 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
           testID={id ? `file-workspace-option-${id}` : 'file-workspace-unlink'}
         >
           {folder ? (
-            <FolderIcon className="size-6 text-muted-foreground" />
+            <FolderIcon className="size-6 shrink-0 text-muted-foreground" />
           ) : (
-            <CircleSlashIcon className="size-6 text-muted-foreground" />
+            <CircleSlashIcon className="size-6 shrink-0 text-muted-foreground" />
           )}
           <Text
             className="min-w-0 flex-1 text-base text-foreground"
@@ -267,7 +273,7 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
           >
             {name}
           </Text>
-          {selected && folder ? <CheckIcon className="size-5 text-foreground" /> : null}
+          {selected && folder ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
         </Pressable>
         {folder ? (
           <Pressable
@@ -276,20 +282,20 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
             })}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
-            className="size-11 items-center justify-center rounded-lg active:bg-secondary"
+            className="size-11 shrink-0 items-center justify-center rounded-lg active:bg-secondary"
             onPress={() => onToggle(folder.id)}
             testID={`file-workspace-expand-${folder.id}`}
           >
             {expanded ? (
-              <ChevronDownIcon className="size-4 text-muted-foreground" />
+              <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
             ) : (
-              <ChevronRightIcon className="size-4 text-muted-foreground" />
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
             )}
           </Pressable>
         ) : (
           // Without an expand control, the check takes that column to line up with the chevrons.
-          <View className="w-11 items-center">
-            {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
+          <View className="w-11 shrink-0 items-center">
+            {selected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
           </View>
         )}
       </View>
@@ -329,7 +335,7 @@ function WorkspaceFolderFiles({
   return (
     <View
       className="pr-5"
-      style={{ paddingLeft: ROW_EDGE + depth * LEVEL_INDENT }}
+      style={{ paddingLeft: workspaceIndentForDepth(depth) }}
       testID={`file-workspace-files-${folderId}`}
     >
       {query.entries.map((item) => {
@@ -355,6 +361,7 @@ function WorkspaceFolderFiles({
           >
             <View
               accessibilityElementsHidden
+              className="shrink-0"
               importantForAccessibility="no-hide-descendants"
               pointerEvents="none"
             >

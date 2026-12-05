@@ -105,9 +105,9 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
         showChevron={false}
         testID={testID}
         trailing={
-          <View className="flex-row items-center gap-2">
+          <View className="min-w-0 flex-row items-center gap-2">
             {statusLabel && statusTone === 'success' ? (
-              <View className="shrink-0 items-center justify-center rounded-lg border border-success-border bg-success-subtle px-1.5 py-0.5">
+              <View className="min-w-0 shrink items-center justify-center rounded-lg border border-success-border bg-success-subtle px-1.5 py-0.5">
                 <Text
                   className="font-medium text-success-subtle-foreground text-xs"
                   numberOfLines={1}
@@ -119,7 +119,7 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
             ) : statusLabel ? (
               <Text
                 className={cn(
-                  'shrink-0 text-xs',
+                  'min-w-0 shrink text-xs',
                   statusTone === 'danger' ? 'text-error' : 'text-foreground',
                 )}
                 numberOfLines={1}
@@ -129,7 +129,9 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
             ) : null}
             {enabledSwitch ? <Switch {...enabledSwitch} /> : null}
             {trailingAction}
-            {onPress ? <ChevronRightIcon className="size-5 text-muted-foreground" /> : null}
+            {onPress ? (
+              <ChevronRightIcon className="size-5 shrink-0 text-muted-foreground" />
+            ) : null}
           </View>
         }
       />

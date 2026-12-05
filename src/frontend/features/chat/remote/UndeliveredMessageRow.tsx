@@ -95,8 +95,8 @@ export function UndeliveredMessageRow({
   if (!shown) {
     return delivered ? (
       <View className="min-h-8 flex-row items-center gap-2 px-4">
-        <View className="size-2 rounded-full bg-success" />
-        <Text className="text-sm text-muted-foreground">
+        <View className="size-2 shrink-0 rounded-full bg-success" />
+        <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
           {t('remoteAgent.undelivered.delivered')}
         </Text>
       </View>
@@ -156,35 +156,37 @@ export function UndeliveredMessageRow({
           onPress={() => void runInputReplacement(() => setDetails(true))}
           testID="undelivered-message"
         >
-          <View className="size-2 rounded-full bg-destructive" />
+          <View className="size-2 shrink-0 rounded-full bg-destructive" />
           <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground">
             {summary}
           </Text>
         </Pressable>
-        {edit || modelRecovery ? (
-          <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
-            {editLabel}
-          </Button>
-        ) : (
+        <View className="shrink-0 flex-row items-center gap-1">
+          {edit || modelRecovery ? (
+            <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
+              {editLabel}
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={shown.resend.availability.state !== 'enabled' || !!resending}
+              loading={!!resending}
+              onPress={() => void resend()}
+              testID="undelivered-message-resend"
+            >
+              {t('remoteAgent.undelivered.resend')}
+            </Button>
+          )}
           <Button
             size="xs"
             variant="ghost"
-            disabled={shown.resend.availability.state !== 'enabled' || !!resending}
-            loading={!!resending}
-            onPress={() => void resend()}
-            testID="undelivered-message-resend"
-          >
-            {t('remoteAgent.undelivered.resend')}
-          </Button>
-        )}
-        <Button
-          size="xs"
-          variant="ghost"
-          accessibilityLabel={t('remoteAgent.undelivered.discard')}
-          disabled={!!resending}
-          icon={<XIcon className="text-muted-foreground" />}
-          onPress={discard}
-        />
+            accessibilityLabel={t('remoteAgent.undelivered.discard')}
+            disabled={!!resending}
+            icon={<XIcon className="text-muted-foreground" />}
+            onPress={discard}
+          />
+        </View>
       </View>
       {!modelRecovery?.defaultOnly && modelRecovery?.availability.state === 'enabled' && (
         <RemoteModelPicker
@@ -207,12 +209,12 @@ export function UndeliveredMessageRow({
           size="medium"
           footer={
             <View className="flex-row gap-3">
-              <View className="flex-1">
+              <View className="min-w-0 flex-1">
                 <Button variant="secondary" onPress={discard}>
                   {t('remoteAgent.undelivered.discard')}
                 </Button>
               </View>
-              <View className="flex-1">
+              <View className="min-w-0 flex-1">
                 {modelRecovery?.defaultOnly ? (
                   <Button
                     disabled={editDisabled}

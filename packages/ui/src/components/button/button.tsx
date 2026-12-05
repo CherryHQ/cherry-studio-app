@@ -165,9 +165,10 @@ function resolveButtonPressScale(variant: ButtonVariant): number {
   return variant === 'link' || variant === 'text' ? 1 : pressMotion.scale;
 }
 
-function ButtonLabel({ ref, ...props }: ButtonLabelProps) {
+function ButtonLabel({ numberOfLines, ref, ...props }: ButtonLabelProps) {
   const variant = use(ButtonVariantContext);
   const size = use(ButtonSizeContext);
+  const resolvedNumberOfLines = numberOfLines ?? (size === 'xs' || size === 'sm' ? 1 : undefined);
 
   return (
     <Text
@@ -177,6 +178,7 @@ function ButtonLabel({ ref, ...props }: ButtonLabelProps) {
         sizeStyles[size].label,
         variantStyles[variant].label,
       )}
+      numberOfLines={resolvedNumberOfLines}
       ref={ref}
     />
   );

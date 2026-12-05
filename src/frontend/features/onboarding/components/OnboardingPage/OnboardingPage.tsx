@@ -176,11 +176,11 @@ export function OnboardingPage({
         <View ref={root} className="flex-1" onLayout={measure}>
           <View
             className={cn(
-              'flex-row items-center justify-between px-6 py-3',
+              'flex-row items-center justify-between gap-3 px-6 py-3',
               welcome ? 'min-h-20' : 'min-h-16',
             )}
           >
-            <View className="flex-row items-center gap-3">
+            <View className="shrink-0 flex-row items-center gap-3">
               <View
                 ref={dock}
                 onLayout={measure}
@@ -189,7 +189,9 @@ export function OnboardingPage({
                 {!hasHeroMotion ? <OnboardingMark size={DOCK_SIZE} /> : null}
               </View>
               {!welcome ? (
-                <Text className="font-semibold text-lg text-foreground">Cherry Studio</Text>
+                <Text className="font-semibold text-lg text-foreground" numberOfLines={1}>
+                  Cherry Studio
+                </Text>
               ) : null}
             </View>
             {!welcome ? (

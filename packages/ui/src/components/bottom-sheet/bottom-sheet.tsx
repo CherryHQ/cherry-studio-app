@@ -530,7 +530,7 @@ export function BottomSheet(props: BottomSheetProps) {
               {headerAction}
             </View>
           ) : headerAction ? (
-            <View className="ml-2 min-h-11 justify-center">{headerAction}</View>
+            <View className="ml-2 min-h-11 shrink-0 justify-center">{headerAction}</View>
           ) : null}
         </View>
       ) : null}

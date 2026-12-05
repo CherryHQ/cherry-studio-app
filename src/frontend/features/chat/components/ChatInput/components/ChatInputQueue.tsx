@@ -311,7 +311,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
   return (
     <View className="min-h-10 flex-row items-center gap-2">
       {/* Sending order: the first row is the next to run. */}
-      <Text className="min-w-3 self-start py-2.5 text-sm tabular-nums text-muted-foreground">
+      <Text className="min-w-3 shrink-0 self-start py-2.5 text-sm tabular-nums text-muted-foreground">
         {position}
       </Text>
       <Pressable
@@ -330,29 +330,31 @@ const QueuedInputRow = memo(function QueuedInputRow({
           </Text>
         ) : null}
       </Pressable>
-      <Button
-        accessibilityLabel={t('chat.queue.steer')}
-        disabled={pending}
-        loading={steering}
-        icon={<ArrowUpIcon className="text-muted-foreground" />}
-        onPress={() => onSteer(input)}
-        size="xs"
-        variant="ghost"
-        testID={`chat-input-queue-steer-${input.turnId}`}
-      >
-        {t('chat.queue.steer')}
-      </Button>
-      <Button
-        accessibilityLabel={t('chat.queue.remove', { position })}
-        disabled={pending}
-        icon={<XIcon className="text-muted-foreground" />}
-        loading={pending && !steering}
-        onPress={() => onRemove(input)}
-        shape="pill"
-        size="xs"
-        variant="ghost"
-        testID={`chat-input-queue-remove-${input.turnId}`}
-      />
+      <View className="shrink-0 flex-row items-center gap-1">
+        <Button
+          accessibilityLabel={t('chat.queue.steer')}
+          disabled={pending}
+          loading={steering}
+          icon={<ArrowUpIcon className="text-muted-foreground" />}
+          onPress={() => onSteer(input)}
+          size="xs"
+          variant="ghost"
+          testID={`chat-input-queue-steer-${input.turnId}`}
+        >
+          {t('chat.queue.steer')}
+        </Button>
+        <Button
+          accessibilityLabel={t('chat.queue.remove', { position })}
+          disabled={pending}
+          icon={<XIcon className="text-muted-foreground" />}
+          loading={pending && !steering}
+          onPress={() => onRemove(input)}
+          shape="pill"
+          size="xs"
+          variant="ghost"
+          testID={`chat-input-queue-remove-${input.turnId}`}
+        />
+      </View>
     </View>
   );
 });

@@ -54,7 +54,9 @@ export function DeviceConnectionPairingScreen() {
       ) : (
         <>
           <View className="gap-2">
-            <Text className="text-2xl font-semibold text-foreground">{input.name}</Text>
+            <Text className="text-2xl font-semibold text-foreground" numberOfLines={2}>
+              {input.name}
+            </Text>
             <Text accessibilityLiveRegion="polite" className="text-base text-muted-foreground">
               {connection
                 ? t('settings.deviceConnections.pairing.complete')
@@ -89,18 +91,21 @@ export function DeviceConnectionPairingScreen() {
               return (
                 <View className="flex-row items-start gap-3" key={event.stage}>
                   {isComplete ? (
-                    <CheckIcon accessible={false} className="size-5 text-foreground" />
+                    <CheckIcon accessible={false} className="size-5 shrink-0 text-foreground" />
                   ) : hasFailed ? (
-                    <CircleAlertIcon accessible={false} className="size-5 text-destructive" />
+                    <CircleAlertIcon
+                      accessible={false}
+                      className="size-5 shrink-0 text-destructive"
+                    />
                   ) : (
                     <Text
                       accessible={false}
-                      className="w-5 text-center text-sm text-muted-foreground"
+                      className="w-5 shrink-0 text-center text-sm text-muted-foreground"
                     >
                       {index + 1}
                     </Text>
                   )}
-                  <View className="flex-1 gap-1">
+                  <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-base text-foreground">
                       {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
                     </Text>
