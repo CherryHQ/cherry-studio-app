@@ -1334,3 +1334,152 @@ it('surfaces version-expired once openLatest exhausts automatic retries', async 
     jest.useRealTimers();
   }
 });
+
+it('guards against double-submitting a queued respond command and exposes failed responses for recovery', async () => {
+  const test = fixture();
+  let commands: ReturnType<RemoteAgentSource['getCommands']> = [];
+  test.remote.getCommands = () => commands;
+  jest.mocked(test.remote.respond).mockResolvedValueOnce({
+    id: 'resp-1',
+    kind: 'respond',
+    sessionId: 's',
+    interactionId: 'approval-1',
+    status: 'pending',
+  });
+
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish({
+    ...test.snapshot,
+    interactions: [
+      {
+        id: 'approval-1',
+        executionId: 'run',
+        title: 'Approve command',
+        kind: 'decision',
+        hasForm: true,
+        state: 'pending',
+        input: 'form-ref',
+        respondTarget: 'respond-target',
+      },
+    ],
+  });
+
+  const firstRespond = handle.state.getSnapshot().interactions[0].respond!;
+  expect(firstRespond.availability).toEqual({ state: 'enabled' });
+
+  // Simulate queued respond command recorded in journal.
+  commands = [
+    {
+      id: 'resp-1',
+      kind: 'respond',
+      sessionId: 's',
+      interactionId: 'approval-1',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+
+  const whileQueued = handle.state.getSnapshot().interactions[0].respond!;
+  expect(whileQueued.availability).toEqual({ state: 'disabled', reason: 'busy' });
+  await expect(whileQueued.execute({ kind: 'deny' })).resolves.toMatchObject({
+    state: 'rejected',
+    failure: { code: 'conflict' },
+  });
+  expect(test.remote.respond).not.toHaveBeenCalled();
+
+  // When the queued command fails/rejects, availability re-enables and failedInteractionResponses records the op ID.
+  commands = [
+    {
+      id: 'resp-1',
+      kind: 'respond',
+      sessionId: 's',
+      interactionId: 'approval-1',
+      status: 'rejected',
+      error: 'CONNECTION_LOST',
+    },
+  ];
+  test.publishOperations();
+
+  const afterFailure = handle.state.getSnapshot();
+  expect(afterFailure.interactions[0].respond?.availability).toEqual({ state: 'enabled' });
+  expect(afterFailure.failedInteractionResponses?.['approval-1']).toBeDefined();
+
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('surfaces pendingSubmission for queued pending session sends and draft starts until settled', async () => {
+  const test = fixture();
+  let commands: ReturnType<RemoteAgentSource['getCommands']> = [];
+  let starts: ReturnType<RemoteAgentSource['getStarts']> = [];
+  test.remote.getCommands = () => commands;
+  test.remote.getStarts = () => starts;
+
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish();
+
+  commands = [
+    {
+      id: 'send-1',
+      kind: 'send',
+      sessionId: 's',
+      userMessageId: 'user-msg-1',
+      text: 'Hello over weak network',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+
+  const pendingSnap = handle.state.getSnapshot();
+  expect(pendingSnap.pendingSubmission).toMatchObject({
+    userMessageId: 'user-msg-1',
+    input: { parts: [{ type: 'text', text: 'Hello over weak network' }] },
+  });
+  expect(pendingSnap.actions.send?.availability).toEqual({ state: 'disabled', reason: 'busy' });
+
+  // Reference stays stable across unrelated republishes while the same operation stays pending.
+  test.publishOperations();
+  expect(handle.state.getSnapshot().pendingSubmission).toBe(pendingSnap.pendingSubmission);
+
+  commands = [{ ...commands[0], status: 'applied' }];
+  test.publishOperations();
+  expect(handle.state.getSnapshot().pendingSubmission).toBeUndefined();
+
+  // Draft pending start also surfaces pendingSubmission.
+  const agents = await test.source.catalog.listAgents(undefined, signal());
+  const workspaces = await test.source.catalog.listWorkspaces!(
+    agents.items[0].ref,
+    undefined,
+    signal(),
+  );
+  const draft = await test.source.catalog.prepareDraft(
+    {
+      agent: agents.items[0].ref,
+      workspace: workspaces.items[0].ref,
+      draftId: 'draft-1' as DraftId,
+    },
+    signal(),
+  );
+  starts = [
+    {
+      id: 'start-1',
+      draftId: 'draft-1',
+      agentId: 'a',
+      workspace: { kind: 'registered', id: 'w' },
+      text: 'First draft message',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+  expect(draft.state.getSnapshot().pendingSubmission).toMatchObject({
+    input: { parts: [{ type: 'text', text: 'First draft message' }] },
+  });
+
+  draft.dispose();
+  release();
+  handle.dispose();
+  test.source.dispose();
+});

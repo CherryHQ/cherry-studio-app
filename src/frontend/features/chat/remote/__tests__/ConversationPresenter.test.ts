@@ -4,7 +4,11 @@ import type {
   RemoteConversationSnapshot,
 } from '@/frontend/appShell/conversation/remote';
 
-import { ConversationPresenter } from '../ConversationPresenter';
+import {
+  advanceConversationPresenter,
+  ConversationPresenter,
+  INITIAL_CONVERSATION_PRESENTER_STATE,
+} from '../ConversationPresenter';
 
 const message = (key: string): ConversationMessage => ({
   key,
@@ -164,4 +168,23 @@ it('does not let an older saved row acknowledge an unsaved terminal result', () 
   expect(
     presenter.update(terminal([], false), [persisted], version('2'))[0].display.data.parts,
   ).toHaveLength(1);
+});
+
+it('keeps committed state immutable across aborted or repeated concurrent transitions', () => {
+  const row = message('answer');
+  const first = advanceConversationPresenter(
+    INITIAL_CONVERSATION_PRESENTER_STATE,
+    snapshot([row], '1'),
+    [],
+    version('1'),
+  );
+  expect(first.messages).toEqual([row]);
+
+  // Simulate an aborted concurrent render where live row disappears and history settles.
+  const aborted = advanceConversationPresenter(first.state, snapshot([], '2'), [], version('2'));
+  expect(aborted.messages).toEqual([]);
+
+  // Re-running from the still-committed state must observe the original retained transition.
+  const retry = advanceConversationPresenter(first.state, snapshot([], '2'), [], undefined);
+  expect(retry.messages).toEqual([row]);
 });

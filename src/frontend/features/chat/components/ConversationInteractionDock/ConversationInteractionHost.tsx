@@ -37,7 +37,9 @@ import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
 
-type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'>;
+type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'> & {
+  failedInteractionResponses?: Readonly<Record<string, string>>;
+};
 
 type ConversationInteractionHostProps = {
   children: ReactNode;
@@ -255,6 +257,7 @@ function ActiveConversationInteractionOverlay({
   const { toast } = useToast();
   const retired = snapshot.freshness.state === 'retired';
   const isCurrentFresh = snapshot.freshness.state === 'current';
+  const isFreshEnoughToDisplay = isCurrentFresh || snapshot.freshness.state === 'cached';
 
   const firstPending = retired
     ? undefined
@@ -299,7 +302,9 @@ function ActiveConversationInteractionOverlay({
     : isQuestionForm
       ? questionInput
       : undefined;
-  const activeFormOpen = isCurrentFresh && Boolean(activeFormInteraction);
+  const activeFormOpen = isFreshEnoughToDisplay && Boolean(activeFormInteraction);
+  const canRespondActiveForm =
+    isCurrentFresh && activeFormInteraction?.respond?.availability.state === 'enabled';
 
   const activeFormKey = interactionKeyOf(activeFormInteraction) ?? activeFormInteraction?.id;
   const nextRemoteRequest: RemoteFormRequest | undefined =
@@ -308,12 +313,25 @@ function ActiveConversationInteractionOverlay({
           form: activeFormInput.data.form,
           key: activeFormKey,
           onRespond: async (response) => {
-            if (!activeFormOpen || activeFormInteraction.respond?.availability.state !== 'enabled')
-              return 'rejected';
+            if (!canRespondActiveForm || !activeFormInteraction.respond) return 'rejected';
             const result = await activeFormInteraction.respond.execute(response);
-            return result.state === 'applied' || result.state === 'pending'
-              ? result.state
-              : 'rejected';
+            if (result.state === 'pending') {
+              setRemoteDismissState((current) =>
+                current?.key === activeFormKey
+                  ? {
+                      ...current,
+                      interactionId: activeFormInteraction.id,
+                      operationId: result.operationId,
+                    }
+                  : current,
+              );
+              return 'pending';
+            }
+            if (result.state === 'applied') return 'applied';
+            setRemoteDismissState((current) =>
+              current?.key === activeFormKey ? undefined : current,
+            );
+            return 'rejected';
           },
         }
       : undefined;
@@ -332,12 +350,14 @@ function ActiveConversationInteractionOverlay({
 
   // Resolve active local / legacy question while preserving drafts behind priority approvals or offline recovery.
   const localQuestionOpen =
-    isCurrentFresh &&
+    isFreshEnoughToDisplay &&
     Boolean(questionInteraction) &&
     firstPending === questionInteraction &&
     !isQuestionForm;
   const canRespondLocalQuestion =
-    localQuestionOpen && questionInteraction?.respond?.availability.state === 'enabled';
+    localQuestionOpen &&
+    isCurrentFresh &&
+    questionInteraction?.respond?.availability.state === 'enabled';
   const localQuestionAdapter =
     !isQuestionForm && questionInteraction && questionInput.data
       ? adaptQuestionValue(questionInput.data)
@@ -371,16 +391,36 @@ function ActiveConversationInteractionOverlay({
   }
   const shownQuestionRequest = retired ? undefined : (nextQuestionRequest ?? lastQuestionRequest);
 
-  const [remoteDismissedKey, setRemoteDismissedKey] = useState<string | undefined>();
+  const [remoteDismissState, setRemoteDismissState] = useState<{
+    key: string;
+    interactionId?: string;
+    operationId?: string;
+    sawDisabled?: boolean;
+  }>();
+  const [remoteDismissReset, setRemoteDismissReset] = useState<{
+    count: number;
+    failedOperationId?: string;
+  }>({ count: 0 });
   const shownRemoteKey = shownRemoteRequest?.key;
+  const shownRemoteInteractionId = activeFormInteraction?.id;
+  const remoteDismissedKey = remoteDismissState?.key;
   const isRemoteDismissed = Boolean(shownRemoteKey && remoteDismissedKey === shownRemoteKey);
   const handleRemoteDismissedChange = useCallback(
     (next: boolean) => {
-      setRemoteDismissedKey((current) =>
-        next ? shownRemoteKey : current === shownRemoteKey ? undefined : current,
+      setRemoteDismissState((current) =>
+        next && shownRemoteKey
+          ? {
+              key: shownRemoteKey,
+              interactionId: shownRemoteInteractionId,
+              operationId: current?.key === shownRemoteKey ? current.operationId : undefined,
+              sawDisabled: current?.key === shownRemoteKey ? current.sawDisabled : undefined,
+            }
+          : current?.key === shownRemoteKey
+            ? undefined
+            : current,
       );
     },
-    [shownRemoteKey],
+    [shownRemoteInteractionId, shownRemoteKey],
   );
 
   const pendingKeys = new Set(
@@ -397,8 +437,46 @@ function ActiveConversationInteractionOverlay({
     setLastQuestionRequest(undefined);
   }
   if (remoteDismissedKey && !pendingKeys.has(remoteDismissedKey)) {
-    setRemoteDismissedKey(undefined);
+    setRemoteDismissState(undefined);
   }
+
+  const activeFormAvailability = activeFormInteraction?.respond?.availability.state;
+  const failedDismissOperationId =
+    remoteDismissState?.interactionId && snapshot.failedInteractionResponses
+      ? snapshot.failedInteractionResponses[remoteDismissState.interactionId]
+      : undefined;
+  const queuedDismissFailed = Boolean(
+    remoteDismissState?.operationId &&
+    ((failedDismissOperationId && failedDismissOperationId === remoteDismissState.operationId) ||
+      (remoteDismissState.sawDisabled &&
+        remoteDismissState.key === activeFormKey &&
+        isCurrentFresh &&
+        activeFormAvailability === 'enabled')),
+  );
+
+  if (queuedDismissFailed && remoteDismissState?.operationId) {
+    const failedOpId = remoteDismissState.operationId;
+    setRemoteDismissState(undefined);
+    setRemoteDismissReset((current) => ({
+      count: current.count + 1,
+      failedOperationId: failedOpId,
+    }));
+  } else if (
+    remoteDismissState?.operationId &&
+    !remoteDismissState.sawDisabled &&
+    remoteDismissState.key === activeFormKey &&
+    activeFormAvailability === 'disabled'
+  ) {
+    setRemoteDismissState({ ...remoteDismissState, sawDisabled: true });
+  }
+
+  const notifiedDismissFailureRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const failedOpId = remoteDismissReset.failedOperationId;
+    if (!failedOpId || notifiedDismissFailureRef.current === failedOpId) return;
+    notifiedDismissFailureRef.current = failedOpId;
+    toast.show({ label: t('chat.question.failed'), variant: 'danger' });
+  }, [remoteDismissReset.failedOperationId, t, toast]);
 
   const activeHeadKey = firstPending
     ? (interactionKeyOf(firstPending) ?? firstPending.id)
@@ -410,9 +488,12 @@ function ActiveConversationInteractionOverlay({
   const collapsed = collapseState.key === activeHeadKey ? collapseState.collapsed : false;
   const setCollapsed = (next: boolean) => setCollapseState({ collapsed: next, key: activeHeadKey });
 
-  const showLocalApproval = Boolean(approvalInteraction && !isApprovalForm && isCurrentFresh);
+  const showLocalApproval = Boolean(
+    approvalInteraction && !isApprovalForm && isFreshEnoughToDisplay,
+  );
   const canRespondApproval =
     showLocalApproval &&
+    isCurrentFresh &&
     approvalInteraction?.respond?.availability.state === 'enabled' &&
     approvalInput.isSuccess;
   const canApproveLocal = !healthDataSharing || Boolean(recipient.data);
@@ -428,19 +509,19 @@ function ActiveConversationInteractionOverlay({
   };
 
   const showRemoteFallback = Boolean(
-    isCurrentFresh &&
+    isFreshEnoughToDisplay &&
     activeFormInteraction &&
     activeFormInput &&
-    !shownRemoteRequest &&
-    (activeFormInput.isPending || activeFormInput.isError),
+    !nextRemoteRequest &&
+    (activeFormInput.isPending || activeFormInput.isError || activeFormInput.isSuccess),
   );
   const showQuestionFallback = Boolean(
-    isCurrentFresh &&
+    isFreshEnoughToDisplay &&
     questionInteraction &&
     firstPending === questionInteraction &&
     !isQuestionForm &&
     !localQuestionAdapter &&
-    (questionInput.isPending || questionInput.isError),
+    (questionInput.isPending || questionInput.isError || questionInput.isSuccess),
   );
 
   const hasVisibleInteraction = Boolean(
@@ -459,11 +540,9 @@ function ActiveConversationInteractionOverlay({
 
   const fallbackInteraction = showRemoteFallback ? activeFormInteraction : questionInteraction;
   const fallbackInput = showRemoteFallback ? activeFormInput : questionInput;
-  const showFallbackLoadingOrError =
-    (showRemoteFallback || showQuestionFallback) &&
-    fallbackInteraction &&
-    fallbackInput &&
-    (fallbackInput.isPending || fallbackInput.isError);
+  const showFallbackLoadingOrError = Boolean(
+    (showRemoteFallback || showQuestionFallback) && fallbackInteraction && fallbackInput,
+  );
 
   const remoteForm =
     shownRemoteRequest &&
@@ -491,15 +570,15 @@ function ActiveConversationInteractionOverlay({
     shownQuestionRequest && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
       ? shownQuestionRequest.questions[0]?.question
       : undefined;
-  const collapsedTitle = remoteForm
-    ? (remoteSelectField?.label ?? remoteForm.title)
+  const rawCollapsedTitle = remoteForm
+    ? remoteSelectField?.label.trim() || remoteForm.title.trim()
     : showLocalApproval
-      ? localApprovalTitle
-      : localQuestionTitle
-        ? localQuestionTitle
-        : showFallbackLoadingOrError
-          ? fallbackInteraction.title
-          : undefined;
+      ? localApprovalTitle?.trim()
+      : localQuestionTitle?.trim() ||
+        (showFallbackLoadingOrError ? fallbackInteraction?.title.trim() : undefined);
+  const collapsedTitle = hasVisibleInteraction
+    ? rawCollapsedTitle || t('remoteAgent.awaitingApproval')
+    : undefined;
 
   const healthConsentText =
     showLocalApproval && healthDataSharing && recipient.data
@@ -526,14 +605,10 @@ function ActiveConversationInteractionOverlay({
     <>
       {shownRemoteRequest ? (
         <RemoteInteractionDock
-          key={shownRemoteRequest.key}
+          key={`${shownRemoteRequest.key}:${remoteDismissReset.count}`}
           avoidKeyboard={!isSheet}
           collapsed={collapsed}
-          disabled={
-            !activeFormOpen ||
-            shownRemoteRequest !== nextRemoteRequest ||
-            activeFormInteraction?.respond?.availability.state !== 'enabled'
-          }
+          disabled={!canRespondActiveForm || shownRemoteRequest !== nextRemoteRequest}
           form={shownRemoteRequest.form}
           onCollapse={() => setCollapsed(true)}
           onDismissedChange={handleRemoteDismissedChange}
@@ -587,10 +662,15 @@ function ActiveConversationInteractionOverlay({
           questions={shownQuestionRequest.questions}
         />
       ) : null}
-      {showFallbackLoadingOrError && !collapsed ? (
+      {showFallbackLoadingOrError && !collapsed && fallbackInteraction && fallbackInput ? (
         <DockCardSurface
           avoidKeyboard={!isSheet}
-          header={<DockHeader collapsible={false} title={fallbackInteraction.title} />}
+          header={
+            <DockHeader
+              collapsible={false}
+              title={fallbackInteraction.title.trim() || t('remoteAgent.awaitingApproval')}
+            />
+          }
           onHeightChange={onHeightChange}
           testID="interaction-dock-loading"
         >
@@ -599,11 +679,7 @@ function ActiveConversationInteractionOverlay({
               <ContentState.Loading title={t('remoteAgent.loading')} />
             ) : (
               <ContentState.Error
-                primaryAction={
-                  fallbackInput.isError
-                    ? { children: t('common.retry'), onPress: fallbackInput.refetch }
-                    : undefined
-                }
+                primaryAction={{ children: t('common.retry'), onPress: fallbackInput.refetch }}
                 title={t('remoteAgent.interactionUnavailable')}
               />
             )}

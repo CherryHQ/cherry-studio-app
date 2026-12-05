@@ -40,6 +40,7 @@ import type {
 } from './remoteContracts';
 import {
   createRemoteMessageProjectionCache,
+  pendingSubmission,
   remoteAvailability,
   remoteConversationFailure,
   remoteMessage,
@@ -120,6 +121,7 @@ export function createRemoteConversationSession(
   let unobserve: (() => void) | undefined;
   const windows = new Set<() => void>();
   const pending = new Set<string>();
+  let cachedPendingSend: { id: string; value: ReturnType<typeof pendingSubmission> } | undefined;
   const assertCurrent = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
     assertSource();
@@ -225,13 +227,15 @@ export function createRemoteConversationSession(
     target: string | undefined,
     run: (target: string, input: Input) => Promise<RemoteCommand>,
     value: Output,
+    isBlocked?: () => boolean,
   ): ConversationAction<Input, Output> {
     const availability = remoteAvailability(source.getState(), disposed);
+    const blocked = Boolean(isBlocked?.());
     return {
       availability:
         availability.state === 'disabled'
           ? availability
-          : pending.has(key)
+          : pending.has(key) || blocked
             ? { state: 'disabled', reason: 'busy' }
             : !latest?.current
               ? { state: 'disabled', reason: 'synchronizing' }
@@ -241,7 +245,7 @@ export function createRemoteConversationSession(
       execute: async (input) => {
         try {
           assertCurrent();
-          if (pending.has(key) || !target || !latest?.current)
+          if (pending.has(key) || isBlocked?.() || !target || !latest?.current)
             return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
           pending.add(key);
           publish();
@@ -264,6 +268,19 @@ export function createRemoteConversationSession(
   }
   function snapshot(): RemoteConversationSnapshot {
     const sourceState = source.getState();
+    const commands = source.getCommands();
+    const latestSend = commands.findLast(
+      (command) => command.kind === 'send' && command.sessionId === ref.sessionId,
+    );
+    const isSendQueued = () =>
+      source
+        .getCommands()
+        .some(
+          (command) =>
+            command.kind === 'send' &&
+            command.sessionId === ref.sessionId &&
+            command.status === 'pending',
+        );
     const send = action<ConversationInput, Submission>(
       'send',
       latest?.sendTarget,
@@ -272,10 +289,72 @@ export function createRemoteConversationSession(
         return source.send(target, value.text, value.attachments);
       },
       { conversation: ref },
+      isSendQueued,
     );
-    const undelivered = source
-      .getCommands()
-      .findLast((command) => command.kind === 'send' && command.sessionId === ref.sessionId);
+    const failedInteractionResponses: Record<string, OperationId> = {};
+    const interactions =
+      latest?.interactions.map((interaction) => {
+        const latestRespond = commands.findLast(
+          (command) =>
+            command.kind === 'respond' &&
+            command.sessionId === ref.sessionId &&
+            command.interactionId === interaction.id,
+        );
+        if (
+          interaction.state === 'pending' &&
+          latestRespond &&
+          (latestRespond.status === 'rejected' || latestRespond.status === 'interrupted')
+        ) {
+          failedInteractionResponses[interaction.id] = operationId(latestRespond.id);
+        }
+        const isRespondQueued = () => {
+          const current = source
+            .getCommands()
+            .findLast(
+              (command) =>
+                command.kind === 'respond' &&
+                command.sessionId === ref.sessionId &&
+                command.interactionId === interaction.id,
+            );
+          return current?.status === 'pending' || current?.status === 'applied';
+        };
+        return {
+          id: interaction.id,
+          ...(interaction.executionId ? { execution: interaction.executionId } : {}),
+          kind: interaction.kind ?? 'decision',
+          title: interaction.title,
+          toolName: interaction.toolName,
+          hasForm: interaction.hasForm,
+          state: interaction.state,
+          input: resource(interaction.input),
+          ...(interaction.state === 'pending'
+            ? {
+                respond: action<ConversationInteractionResponse, void>(
+                  `respond:${interaction.id}`,
+                  interaction.respondTarget,
+                  (target, decision) => {
+                    if (decision.kind === 'user-answer')
+                      throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+                    return source.respond(target, decision);
+                  },
+                  undefined,
+                  isRespondQueued,
+                ),
+              }
+            : {}),
+        };
+      }) ?? [];
+    if (latestSend?.status === 'pending') {
+      if (cachedPendingSend?.id !== latestSend.id) {
+        cachedPendingSend = {
+          id: latestSend.id,
+          value: pendingSubmission(latestSend, operationId(latestSend.id)),
+        };
+      }
+    } else {
+      cachedPendingSend = undefined;
+    }
+    const pendingSend = cachedPendingSend?.value;
     return {
       title: session.title,
       agentId: session.agentId,
@@ -328,31 +407,7 @@ export function createRemoteConversationSession(
               }
             : {}),
         })) ?? [],
-      interactions:
-        latest?.interactions.map((interaction) => ({
-          id: interaction.id,
-          ...(interaction.executionId ? { execution: interaction.executionId } : {}),
-          kind: interaction.kind ?? 'decision',
-          title: interaction.title,
-          toolName: interaction.toolName,
-          hasForm: interaction.hasForm,
-          state: interaction.state,
-          input: resource(interaction.input),
-          ...(interaction.state === 'pending'
-            ? {
-                respond: action<ConversationInteractionResponse, void>(
-                  `respond:${interaction.id}`,
-                  interaction.respondTarget,
-                  (target, decision) => {
-                    if (decision.kind === 'user-answer')
-                      throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
-                    return source.respond(target, decision);
-                  },
-                  undefined,
-                ),
-              }
-            : {}),
-        })) ?? [],
+      interactions,
       actions: {
         inputPolicy: {
           ...REMOTE_INPUT_POLICY,
@@ -381,11 +436,13 @@ export function createRemoteConversationSession(
               cancel: () => source.cancelUpload?.(sourceState.upload!.id),
             }
           : undefined,
+      ...(pendingSend ? { pendingSubmission: pendingSend } : {}),
+      ...(Object.keys(failedInteractionResponses).length > 0 ? { failedInteractionResponses } : {}),
       undelivered:
-        undelivered &&
-        undeliveredMessage(undelivered, operationId(undelivered.id), send, () => {
+        latestSend &&
+        undeliveredMessage(latestSend, operationId(latestSend.id), send, () => {
           assertCurrent();
-          source.discard(undelivered.id);
+          source.discard(latestSend.id);
         }),
     };
   }

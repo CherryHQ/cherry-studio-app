@@ -386,11 +386,12 @@ it('collapses the interaction dock into a pending strip above the composer and r
   });
 });
 
-it('releases dock while offline, restores drafts after recovery, and clears sensitive cache on retirement', async () => {
+it('keeps dock visible but disabled during cached freshness, re-enables on recovery, and clears sensitive cache on retirement', async () => {
   const test = fixture();
   const connected = test.snapshot;
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
 
   test.update({
     ...connected,
@@ -401,12 +402,16 @@ it('releases dock while offline, restores drafts after recovery, and clears sens
     })),
   });
   await renderHost(test);
-  expect(queryByTestID('tool-approval-dock')).toHaveLength(0);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
 
   test.update(connected);
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
 
   await act(async () =>
     test.update({
@@ -960,4 +965,93 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: [] });
   await renderWithNavShell(false, 'session-2');
   expect(unregisterHideDock).toHaveBeenCalledTimes(3);
+});
+
+it('keeps collapsed banner visible with a fallback title during cached freshness when form title is empty', async () => {
+  const test = fixture();
+  const untitledForm: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: '   ',
+    actions: [{ id: 'allow', label: 'Allow', tone: 'primary', submitMode: 'always' }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: untitledForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, title: '', hasForm: true })),
+  });
+  await renderHost(test);
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  expect(
+    findByTestID('interaction-dock-collapsed').findAllByProps({
+      children: 'chat.interaction.pendingBanner:remoteAgent.awaitingApproval',
+    }).length,
+  ).toBeGreaterThan(0);
+
+  // Brief network flicker keeps the collapsed recovery bar visible.
+  test.update({
+    ...test.snapshot,
+    freshness: { state: 'cached', reason: 'refreshing' },
+  });
+  await renderHost(test);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('renders retryable fallback error when a hasForm interaction resolves to an unexpected resource kind', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'text', text: 'unexpected', complete: true });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  expect(findByTestID('interaction-dock-loading')).toBeDefined();
+  expect(findByTestID('interaction-error-state')).toBeDefined();
+  expect(findByTestID('interaction-retry-action')).toBeDefined();
+
+  const callsBeforeRetry = test.read.mock.calls.length;
+  await act(async () => findByTestID('interaction-retry-action').props.onPress());
+  expect(test.read.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+});
+
+it('recovers a dismissed remote approval when the queued dismiss command later fails', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow shell command?',
+    dismissActionId: 'deny',
+    actions: [
+      { id: 'allow', label: 'Allow', tone: 'primary', submitMode: 'always' },
+      { id: 'deny', label: 'Deny', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.respond.mockResolvedValueOnce({
+    state: 'pending',
+    operationId: 'op-dismiss-1' as never,
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+
+  await act(async () => findByTestID('remote-interaction-action-deny').props.onPress());
+  expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
+
+  // Queued dismiss fails later while the interaction stays pending with the same key.
+  test.update({
+    ...test.snapshot,
+    failedInteractionResponses: { decision: 'op-dismiss-1' },
+  } as ConversationSnapshot);
+  await renderHost(test);
+
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+  expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
 });
