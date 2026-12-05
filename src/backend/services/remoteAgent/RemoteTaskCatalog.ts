@@ -59,16 +59,24 @@ export class RemoteTaskCatalog implements RemoteTaskQueries {
     throw new RemoteAgentError('NOT_FOUND');
   }
 
-  async identify(agentId: string | undefined, sessionIds: string[], signal: AbortSignal) {
+  async identify(
+    agentId: string | undefined,
+    sessionIds: string[],
+    signal: AbortSignal,
+    options?: { paginated?: boolean },
+  ) {
     signal.throwIfAborted();
     if (this.isUnsupported || !sessionIds.length) return new Map<string, string>();
     const cached = this.entries.get(agentId);
     if (
       cached &&
       Date.now() - cached.readAt < 30_000 &&
-      sessionIds.every((id) => cached.seen.has(id) || cached.taskIds.has(id))
-    )
+      (options?.paginated ||
+        sessionIds.every((id) => cached.seen.has(id) || cached.taskIds.has(id)))
+    ) {
+      for (const id of sessionIds) cached.seen.add(id);
       return cached.taskIds;
+    }
 
     const generation = this.generation;
     try {
@@ -79,23 +87,30 @@ export class RemoteTaskCatalog implements RemoteTaskQueries {
           const tasks = await this.pages(sharedSignal, (cursor) =>
             this.request('agent.tasks.list', { agentId, cursor, limit: 100 }, sharedSignal),
           );
-          const taskIds = new Map<string, string>();
           for (const task of tasks) {
             if (agentId && task.agentId !== agentId) throw new RemoteAgentError('PROTOCOL_ERROR');
-            let sessions;
-            try {
-              sessions = await this.pages(sharedSignal, (cursor) =>
-                this.request(
-                  'agent.sessions.list',
-                  { agentId: task.agentId, taskId: task.taskId, cursor, limit: 100 },
-                  sharedSignal,
-                ),
-              );
-            } catch (error) {
-              // The task may be deleted between discovery and its conversation query.
-              if (error instanceof RemoteAgentError && error.code === 'NOT_FOUND') continue;
-              throw error;
-            }
+          }
+          const taskSessions = await Promise.all(
+            tasks.map(async (task) => {
+              try {
+                const sessions = await this.pages(sharedSignal, (cursor) =>
+                  this.request(
+                    'agent.sessions.list',
+                    { agentId: task.agentId, taskId: task.taskId, cursor, limit: 100 },
+                    sharedSignal,
+                  ),
+                );
+                return { task, sessions };
+              } catch (error) {
+                // The task may be deleted between discovery and its conversation query.
+                if (error instanceof RemoteAgentError && error.code === 'NOT_FOUND')
+                  return { task, sessions: [] };
+                throw error;
+              }
+            }),
+          );
+          const taskIds = new Map<string, string>();
+          for (const { task, sessions } of taskSessions) {
             for (const session of sessions) {
               if (session.agentId !== task.agentId) throw new RemoteAgentError('PROTOCOL_ERROR');
               taskIds.set(session.sessionId, task.taskId);

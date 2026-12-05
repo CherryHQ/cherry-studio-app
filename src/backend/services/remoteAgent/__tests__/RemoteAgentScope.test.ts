@@ -1,5 +1,6 @@
 import type { AgentProjection, InteractionForm } from '@cherrystudio/remote-protocol/agent';
 import { fromByteArray } from 'base64-js';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
 import type { DesktopDomainLease, DesktopLeaseState } from '@/backend/services/desktopConnections';
@@ -490,48 +491,96 @@ function holdSubscription(
   return { release: held.resolve, conflicts };
 }
 
-it.each(['accepted send', 'conflicting send'] as const)(
-  'waits for the previous desktop subscription to close after %s',
-  async (send) => {
-    const test = fixture();
-    const hold = holdSubscription(test, 'agent.subscriptions.close');
-    const request = test.request.getMockImplementation()!;
-    test.request.mockImplementation(async (method, params) => {
-      if (method === 'agent.messages.send') {
-        if (send === 'conflicting send')
-          throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Session changed' });
-        const receipt = (await request(method, params)) as object;
-        return { ...receipt, status: 'applied' };
-      }
-      if (method === 'agent.sessions.get') return { session: test.projection.session };
-      return request(method, params);
-    });
-    let snapshot: RemoteSessionSnapshot | undefined;
-    test.source.observe('s', (value) => {
-      snapshot = value;
-    });
-    try {
-      await settle();
-      await test.source.send(snapshot!.sendTarget!, 'Work');
-      await settle();
-      expect(
-        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
-      ).toHaveLength(1);
-      expect(snapshot?.sendTarget).toBeUndefined();
-      hold.release();
-      await settle();
-      expect(hold.conflicts).not.toHaveBeenCalled();
-      expect(snapshot?.current).toBe(true);
-      expect(
-        test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.activate'),
-      ).toHaveLength(2);
-    } finally {
-      hold.release();
-      test.source.dispose();
-      await test.source.drain();
+it('waits for the previous desktop subscription to close after conflicting send', async () => {
+  const test = fixture();
+  const hold = holdSubscription(test, 'agent.subscriptions.close');
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.send') {
+      throw new RemoteFailureError({ reason: 'CONFLICT', message: 'Session changed' });
     }
-  },
-);
+    if (method === 'agent.sessions.get') return { session: test.projection.session };
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  try {
+    await settle();
+    await test.source.send(snapshot!.sendTarget!, 'Work');
+    await settle();
+    expect(
+      test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+    ).toHaveLength(1);
+    expect(snapshot?.sendTarget).toBeUndefined();
+    hold.release();
+    await settle();
+    expect(hold.conflicts).not.toHaveBeenCalled();
+    expect(snapshot?.current).toBe(true);
+    expect(
+      test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.activate'),
+    ).toHaveLength(2);
+  } finally {
+    hold.release();
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
+
+it('keeps a healthy live subscription open after an accepted send without rebuilding checkpoint', async () => {
+  const test = fixture();
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.send') {
+      const receipt = (await request(method, params)) as object;
+      return { ...receipt, status: 'applied', executionId: 'e-live' };
+    }
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  try {
+    await settle();
+    await test.source.send(snapshot!.sendTarget!, 'Work');
+    await settle();
+    expect(
+      test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.close'),
+    ).toHaveLength(0);
+    expect(
+      test.request.mock.calls.filter(([method]) => method === 'agent.sessions.subscribe'),
+    ).toHaveLength(1);
+    expect(
+      test.request.mock.calls.filter(([method]) => method === 'agent.subscriptions.activate'),
+    ).toHaveLength(1);
+    expect(snapshot?.current).toBe(true);
+    expect(snapshot?.sendTarget).toBeUndefined();
+    test.notify({
+      method: 'agent.events',
+      params: {
+        sessionId: 's',
+        streamEpoch: 'epoch',
+        subscriptionId: 'sub',
+        events: [
+          {
+            seq: '1',
+            kind: 'execution.updated',
+            payload: { executionId: 'e-live', status: 'running', durable: false },
+          },
+        ],
+      },
+    });
+    await settle();
+    expect(snapshot?.executions).toEqual([
+      expect.objectContaining({ id: 'e-live', state: 'running' }),
+    ]);
+  } finally {
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
 
 it('waits for an abandoned subscribe reply and close before observing the same session again', async () => {
   const test = fixture();
@@ -1089,7 +1138,10 @@ it('replaces disconnected state with a fresh desktop checkpoint before re-enabli
     test.request.mock.calls
       .filter(([method]) => method === 'agent.sessions.subscribe')
       .map(([, params]) => params),
-  ).toEqual([{ sessionId: 's' }, { sessionId: 's' }]);
+  ).toEqual([
+    { sessionId: 's' },
+    { sessionId: 's', cursor: { sessionId: 's', streamEpoch: 'epoch', seq: '0' } },
+  ]);
   test.source.dispose();
   await test.source.drain();
 });
@@ -2279,6 +2331,209 @@ it('keeps concurrent historyIndex and history reads isolated while fencing histo
   releaseIndex();
   await expect(epochIndexPromise).rejects.toMatchObject({ code: 'REVISION_EXPIRED' });
 
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('clears stale state.reason when lease transitions to ready or offline without a reason', async () => {
+  const test = fixture();
+  test.request.mockRejectedValueOnce(
+    new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Upgrade desktop' }),
+  );
+  await expect(test.source.listAgents(undefined, new AbortController().signal)).rejects.toThrow();
+  expect(test.source.getState().reason).toBe('upgrade-required');
+
+  test.setState({ status: 'ready' });
+  expect(test.source.getState().status).toBe('ready');
+  expect(test.source.getState().reason).toBeUndefined();
+
+  test.setState({ status: 'suspended', reason: 'disconnected' });
+  expect(test.source.getState().reason).toBe('disconnected');
+  test.setState({ status: 'ready' });
+  expect(test.source.getState().reason).toBeUndefined();
+  test.setState({ status: 'offline' });
+  expect(test.source.getState().status).toBe('offline');
+  expect(test.source.getState().reason).toBeUndefined();
+
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('does not deadlock tracking when onInterrupt fires while lease stays ready and resumes on foreground', async () => {
+  let appStateListener: ((state: AppStateStatus) => void) | undefined;
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    appStateListener = listener;
+    return { remove: jest.fn() };
+  });
+  try {
+    const test = backgroundFixture();
+    test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+    const unobserve = test.source.observe('s', () => {});
+    await settle();
+    unobserve();
+    expect(test.source.hasPendingExecution()).toBe(true);
+    expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(true);
+
+    test.startTurn.mock.calls[0]![0].onInterrupt?.(new Error('Background expired'));
+    expect(test.turn.retire).toHaveBeenCalledTimes(1);
+    expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(false);
+
+    appStateListener?.('active');
+    expect(test.startTurn).toHaveBeenCalledTimes(2);
+    expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(true);
+
+    test.startTurn.mock.calls[1]![0].onInterrupt?.(new Error('Background expired again'));
+    expect(test.lease.setBackgroundRequired).toHaveBeenLastCalledWith(false);
+    test.notify({
+      method: 'agent.events',
+      params: {
+        sessionId: 's',
+        streamEpoch: 'epoch',
+        subscriptionId: 'sub',
+        events: [
+          {
+            seq: '1',
+            kind: 'execution.updated',
+            payload: {
+              executionId: 'e',
+              status: 'completed',
+              durable: true,
+              messageId: 'm',
+              history: { historyRevision: '1', messageRevision: '1' },
+            },
+          },
+        ],
+      },
+    });
+    await settle();
+    expect(test.source.hasPendingExecution()).toBe(false);
+    expect(test.turn.finish).not.toHaveBeenCalled();
+
+    test.source.dispose();
+    await test.source.drain();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it('retires background reply instead of finishing as cancelled when scope disposes', async () => {
+  const test = backgroundFixture();
+  test.projection.executions.e = { executionId: 'e', status: 'running', durable: false };
+  test.source.observe('s', () => {});
+  await settle();
+  test.source.dispose();
+  await test.source.drain();
+  expect(test.turn.retire).toHaveBeenCalledTimes(1);
+  expect(test.turn.finish).not.toHaveBeenCalled();
+});
+
+it('heals an incomplete large live text part after readResource retry succeeds', async () => {
+  const test = fixture();
+  const body = 'recovered large response';
+  const bytes = new TextEncoder().encode(body);
+  const ref = {
+    contentId: 'large-1',
+    revision: '1',
+    byteLength: String(bytes.length),
+    mediaType: 'text/plain',
+    sha256: integrity.sha256(bytes),
+  };
+  test.projection.messages.m = {
+    messageId: 'm',
+    revision: '1',
+    role: 'assistant',
+    status: 'success',
+    partIds: ['p'],
+  };
+  test.projection.parts.p = {
+    partId: 'p',
+    revision: '1',
+    kind: 'text',
+    state: 'completed',
+    content: { ref },
+  };
+  let available = false;
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.content.read') {
+      if (!available)
+        throw new RemoteFailureError({ reason: 'NOT_FOUND', message: 'Temporarily missing' });
+      return {
+        ...ref,
+        offset: '0',
+        nextOffset: String(bytes.length),
+        eof: true,
+        dataBase64: fromByteArray(bytes),
+      };
+    }
+    return original(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  const degradedPart = snapshot!.messages[0].parts[0];
+  expect(degradedPart).toMatchObject({
+    kind: 'text',
+    text: '',
+    complete: false,
+    resource: expect.any(String),
+  });
+
+  available = true;
+  if (degradedPart.kind !== 'text' || !degradedPart.resource) throw new Error('Expected text part');
+  await expect(
+    test.source.readResource(degradedPart.resource, new AbortController().signal),
+  ).resolves.toEqual({ kind: 'text', text: body });
+  await settle();
+  expect(snapshot!.messages[0].parts[0]).toMatchObject({
+    kind: 'text',
+    text: body,
+    complete: true,
+  });
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('reuses cached task catalog across Page 2+ pagination in listSessions', async () => {
+  const test = fixture();
+  const baseSession = test.projection.session;
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.tasks.list')
+      return { items: [{ taskId: 'task-1', agentId: 'a' }], nextCursor: null };
+    if (method === 'agent.sessions.list') {
+      if (params.taskId)
+        return { items: [{ ...baseSession, sessionId: 'task-run-1' }], nextCursor: null };
+      if (!params.cursor)
+        return {
+          items: [
+            { ...baseSession, sessionId: 'ordinary-1' },
+            { ...baseSession, sessionId: 'task-run-1' },
+          ],
+          nextCursor: 'page-2',
+        };
+      return {
+        items: [
+          { ...baseSession, sessionId: 'ordinary-2' },
+          { ...baseSession, sessionId: 'ordinary-3' },
+        ],
+        nextCursor: null,
+      };
+    }
+    return original(method, params);
+  });
+  const signal = new AbortController().signal;
+  const page1 = await test.source.listSessions('a', undefined, signal);
+  expect(page1.items.map((item) => item.id)).toEqual(['ordinary-1']);
+  expect(page1.next).toBe('page-2');
+
+  const page2 = await test.source.listSessions('a', page1.next, signal);
+  expect(page2.items.map((item) => item.id)).toEqual(['ordinary-2', 'ordinary-3']);
+  expect(test.request.mock.calls.filter(([method]) => method === 'agent.tasks.list')).toHaveLength(
+    1,
+  );
   test.source.dispose();
   await test.source.drain();
 });

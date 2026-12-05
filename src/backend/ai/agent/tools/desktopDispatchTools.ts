@@ -56,6 +56,7 @@ type DispatchMetadata = {
 
 const REMOTE_TIMEOUT_MS = 20_000;
 const SNAPSHOT_WAIT_MS = 1000;
+const HYDRATING_SNAPSHOT_WAIT_MS = 8_000;
 const REPLY_PREVIEW_LENGTH = 2000;
 const LAST_TARGET_KEY = 'desktop.dispatch.last_target';
 const connectionIdSchema = z.string().min(1);
@@ -605,7 +606,7 @@ async function readDesktopSession(
   sessionId: string,
   signal: AbortSignal,
 ) {
-  const snapshot = await readCurrentSnapshot(source, sessionId, signal);
+  const { snapshot, timedOut } = await readCurrentSnapshot(source, sessionId, signal);
   const session = snapshot?.session ?? (await source.readSession(sessionId, signal));
   const active = snapshot?.executions.find(
     ({ state }) => state === 'running' || state === 'awaiting-approval' || state === 'finalizing',
@@ -633,7 +634,11 @@ async function readDesktopSession(
   const executionStatus =
     active?.state ??
     snapshot?.executions.at(-1)?.state ??
-    (pendingSend ? 'pending-confirm' : messageExecutionState(assistant));
+    (pendingSend
+      ? 'pending-confirm'
+      : timedOut && !assistant
+        ? 'pending'
+        : messageExecutionState(assistant));
   const recentTools = (assistant?.parts ?? [])
     .filter((part): part is Extract<RemoteMessagePart, { kind: 'tool' }> => part.kind === 'tool')
     .slice(-2)
@@ -666,26 +671,82 @@ function messageExecutionState(message: RemoteMessageView | undefined) {
   }
 }
 
+async function waitForSourceReady(source: RemoteAgentSource, signal: AbortSignal): Promise<void> {
+  const initial = source.getState().status;
+  if (initial === 'ready') return;
+  if (initial !== 'connecting')
+    throw new DesktopDispatchError('CONNECTION_LOST', 'The desktop is offline or suspended.');
+  if (typeof source.subscribeState !== 'function') return;
+  let unsubscribe: (() => void) | undefined;
+  try {
+    await raceAbort(
+      new Promise<void>((resolve, reject) => {
+        const check = () => {
+          const status = source.getState().status;
+          if (status === 'ready') resolve();
+          else if (status !== 'connecting')
+            reject(
+              new DesktopDispatchError('CONNECTION_LOST', 'The desktop is offline or suspended.'),
+            );
+        };
+        unsubscribe = source.subscribeState(check);
+        check();
+      }),
+      signal,
+    );
+  } finally {
+    unsubscribe?.();
+  }
+}
+
 async function readCurrentSnapshot(
   source: RemoteAgentSource,
   sessionId: string,
   signal: AbortSignal,
-) {
+): Promise<{ snapshot: RemoteSessionSnapshot | undefined; timedOut: boolean }> {
+  await waitForSourceReady(source, signal);
   let unsubscribe: (() => void) | undefined;
+  let unsubscribeState: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let latest: RemoteSessionSnapshot | undefined;
+  let extended = false;
   try {
     return await raceAbort(
-      new Promise<RemoteSessionSnapshot | undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), SNAPSHOT_WAIT_MS);
-        unsubscribe = source.observe(sessionId, (snapshot) => {
-          if (snapshot.current) resolve(snapshot);
-        });
-      }),
+      new Promise<{ snapshot: RemoteSessionSnapshot | undefined; timedOut: boolean }>(
+        (resolve, reject) => {
+          const scheduleTimeout = (ms: number) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => resolve({ snapshot: latest, timedOut: true }), ms);
+          };
+          scheduleTimeout(SNAPSHOT_WAIT_MS);
+          if (typeof source.subscribeState === 'function') {
+            unsubscribeState = source.subscribeState(() => {
+              const status = source.getState().status;
+              if (status !== 'ready' && status !== 'connecting')
+                reject(
+                  new DesktopDispatchError(
+                    'CONNECTION_LOST',
+                    'The desktop is offline or suspended.',
+                  ),
+                );
+            });
+          }
+          unsubscribe = source.observe(sessionId, (snapshot) => {
+            latest = snapshot;
+            if (snapshot.current) resolve({ snapshot, timedOut: false });
+            else if (!extended) {
+              extended = true;
+              scheduleTimeout(HYDRATING_SNAPSHOT_WAIT_MS);
+            }
+          });
+        },
+      ),
       signal,
     );
   } finally {
     clearTimeout(timer);
     unsubscribe?.();
+    unsubscribeState?.();
   }
 }
 

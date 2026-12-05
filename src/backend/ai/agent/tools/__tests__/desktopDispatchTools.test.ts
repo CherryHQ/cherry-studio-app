@@ -695,3 +695,64 @@ it('uses newest persisted assistant history for an authorized session with no li
     jest.useRealTimers();
   }
 });
+
+it('waits while source is connecting and returns live awaiting-approval status instead of falling back to idle', async () => {
+  jest.useFakeTimers();
+  try {
+    const test = fixture([{ connectionId: 'pc', sessionId: 'session' }]);
+    let state: RemoteSourceState = { status: 'connecting' };
+    const stateListeners = new Set<() => void>();
+    test.source.getState.mockImplementation(() => state);
+    Object.assign(test.source, {
+      subscribeState: jest.fn((listener: () => void) => {
+        stateListeners.add(listener);
+        return () => stateListeners.delete(listener);
+      }),
+    });
+    let observeListener: ((snapshot: RemoteSessionSnapshot) => void) | undefined;
+    test.source.observe.mockImplementationOnce((_id, listener) => {
+      observeListener = listener;
+      return test.unobserve;
+    });
+
+    const pending = test.run('read_session', { connection_id: 'pc', session_id: 'session' });
+    // Still connecting after 3s (cold Relay/P2P connect): must NOT time out at 1s and claim idle.
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(test.source.readSession).not.toHaveBeenCalled();
+
+    state = { status: 'ready', attachments: true };
+    for (const listener of stateListeners) listener();
+    await jest.advanceTimersByTimeAsync(0);
+    observeListener?.({ ...LIVE_SNAPSHOT, current: false });
+    // Hydrating checkpoint takes 2.5s before becoming current.
+    await jest.advanceTimersByTimeAsync(2_500);
+    observeListener?.(LIVE_SNAPSHOT);
+
+    expect((await pending).value).toMatchObject({
+      status: 'ok',
+      executionStatus: 'awaiting-approval',
+      pendingApprovalTitle: 'Read project',
+    });
+    expect(test.source.history).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('reports pending rather than idle when live snapshot times out before any assistant message exists', async () => {
+  jest.useFakeTimers();
+  try {
+    const test = fixture([{ connectionId: 'pc', sessionId: 'session' }]);
+    test.source.observe.mockImplementationOnce(() => test.unobserve);
+    test.source.history.mockResolvedValueOnce({ items: [] });
+
+    const output = test.run('read_session', { connection_id: 'pc', session_id: 'session' });
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect((await output).value).toMatchObject({
+      status: 'ok',
+      executionStatus: 'pending',
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+});

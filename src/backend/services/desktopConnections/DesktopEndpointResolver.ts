@@ -19,9 +19,9 @@ export class DesktopEndpointResolver {
   private readonly hints = new Map<string, RecordEntry>();
   private readonly failures = new Map<string, string[]>();
   private readonly successes = new Map<string, string>();
-  private readonly listeners = new Set<(networkChanged: boolean) => void>();
+  private readonly listeners = new Set<(networkChanged: boolean, identity?: string) => void>();
 
-  subscribe(listener: (networkChanged: boolean) => void) {
+  subscribe(listener: (networkChanged: boolean, identity?: string) => void) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -29,6 +29,7 @@ export class DesktopEndpointResolver {
   }
 
   accept(event: DiscoveryEvent) {
+    let identity: string | undefined;
     if (event.type === 'network') {
       this.discoveryAvailable = true;
       this.services.clear();
@@ -50,14 +51,15 @@ export class DesktopEndpointResolver {
         const parsed = directEndpointSchema.safeParse({ host, port: event.port, security: 'ws' });
         return parsed.success ? [parsed.data] : [];
       });
+      identity = txt.data.identity;
       this.services.set(event.id, {
-        identity: txt.data.identity,
+        identity,
         endpoints,
         expiresAt: Date.now() + 60_000,
       });
       this.discoveryAvailable = true;
     }
-    for (const listener of this.listeners) listener(event.type === 'network');
+    for (const listener of this.listeners) listener(event.type === 'network', identity);
   }
 
   seed(id: string, identity: string, endpoints: DirectEndpoint[]) {
@@ -69,7 +71,7 @@ export class DesktopEndpointResolver {
       endpoints: endpoints.slice(0, 32).map((value) => directEndpointSchema.parse(value)),
       expiresAt: Date.now() + 300_000,
     });
-    for (const listener of this.listeners) listener(false);
+    for (const listener of this.listeners) listener(false, identity);
   }
 
   candidates(id: string, identity: string, configured: DirectEndpoint[]): DirectEndpoint[] {

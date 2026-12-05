@@ -170,6 +170,35 @@ it('reuses a known catalog but resolves a newly created result before the metada
   expect(request).toHaveBeenCalledTimes(4);
 });
 
+it('reuses cached task membership on paginated pages without recrawling all tasks', async () => {
+  const request = jest.fn(async (method: string, params: Record<string, string>) =>
+    method === 'agent.tasks.list'
+      ? {
+          items: [
+            { taskId: 'task-1', agentId: 'a' },
+            { taskId: 'task-2', agentId: 'a' },
+          ],
+          nextCursor: null,
+        }
+      : { items: [{ sessionId: `${params.taskId}-session`, agentId: 'a' }], nextCursor: null },
+  );
+  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never);
+  await catalog.identify('a', ['page-1-ordinary', 'task-1-session'], signal());
+  expect(request).toHaveBeenCalledTimes(3);
+
+  const page2 = await catalog.identify('a', ['page-2-old-1', 'page-2-old-2'], signal(), {
+    paginated: true,
+  });
+  expect(page2.get('task-1-session')).toBe('task-1');
+  expect(page2.get('task-2-session')).toBe('task-2');
+  expect(page2.has('page-2-old-1')).toBe(false);
+  expect(request).toHaveBeenCalledTimes(3);
+
+  const page3 = await catalog.identify('a', ['page-3-old-1'], signal(), { paginated: true });
+  expect(page3.get('task-1-session')).toBe('task-1');
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it('leaves old desktops usable and retries task discovery after a reconnect', async () => {
   const request = jest.fn(async () => {
     throw new RemoteAgentError('UPGRADE_REQUIRED');
