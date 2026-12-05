@@ -25,6 +25,8 @@ import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 
 import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
+import { verifyAppStoreCredentials } from './release/appStoreDirect';
+import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
   formatDuration,
   formatGradleProfileMarkdown,
@@ -43,10 +45,9 @@ import {
   sanitizeSecrets,
 } from './release/shared';
 import {
-  awaitStoreSubmission,
-  dispatchStoreSubmission,
   readSubmitReceipt,
   recordSubmitReceipt,
+  submitStoreArtifactDirect,
 } from './release/storeSubmission';
 import { readMachOSlices, verifyIosSymbolPackage } from './verifyIosSymbolPackage';
 
@@ -58,10 +59,9 @@ export {
   sanitizeSecrets,
 } from './release/shared';
 export {
-  awaitStoreSubmission,
-  dispatchStoreSubmission,
   readSubmitReceipt,
   recordSubmitReceipt,
+  submitStoreArtifactDirect,
   type SubmitReceipt,
   type SubmitReceiptStatus,
 } from './release/storeSubmission';
@@ -2792,7 +2792,7 @@ function formatBatchSummary(
       '',
       '### Google Play AAB',
       '',
-      `\`submit-google-play\` dispatches the archived AAB to Google Play as a production draft (\`--no-wait\`) and \`await-google-play\` confirms transfer on \`ubuntu-latest\`. Signed AAB and \`SHA256SUMS\` remain archived at: \`${playOutcome.archiveDir}\``,
+      `\`submit-google-play\` uploads the archived AAB directly from Mac Studio to Google Play as a production draft. Signed AAB and \`SHA256SUMS\` remain archived at: \`${playOutcome.archiveDir}\``,
       'On the maintainer workstation, use the matching version code in Play Console to complete the draft and send it for review.',
     );
   }
@@ -3017,6 +3017,7 @@ async function main() {
       writeGitHubOutputs(outputPath, {
         already_submitted: alreadySubmitted ? 'true' : 'false',
         receipt_status: receipt?.status ?? '',
+        delivery_id: receipt?.deliveryId ?? '',
         submission_id: receipt?.submissionId ?? '',
       });
     }
@@ -3031,6 +3032,7 @@ async function main() {
         'build-dir': { type: 'string' },
         'build-id': { type: 'string' },
         status: { type: 'string' },
+        'delivery-id': { type: 'string' },
         'submission-id': { type: 'string' },
         message: { type: 'string' },
       },
@@ -3041,7 +3043,7 @@ async function main() {
       (values.status !== 'submitted' && values.status !== 'succeeded' && values.status !== 'failed')
     ) {
       throw new Error(
-        'Usage: record-submit --build-dir <dir> --status <submitted|succeeded|failed> [--submission-id <uuid>]',
+        'Usage: record-submit --build-dir <dir> --status <submitted|succeeded|failed> [--delivery-id <id>]',
       );
     }
     const receipt = recordSubmitReceipt({
@@ -3051,6 +3053,7 @@ async function main() {
           ? undefined
           : requireSafeId(values['build-id'], '--build-id'),
       status: values.status,
+      deliveryId: values['delivery-id'],
       submissionId: values['submission-id'],
       message: values.message,
     });
@@ -3058,7 +3061,7 @@ async function main() {
     return;
   }
 
-  if (command === 'dispatch-submit') {
+  if (command === 'submit-store') {
     const { values } = parseArgs({
       args: rest,
       options: {
@@ -3067,6 +3070,7 @@ async function main() {
         platform: { type: 'string' },
         profile: { type: 'string' },
         'artifact-path': { type: 'string' },
+        'app-version': { type: 'string' },
         'native-build-version': { type: 'string' },
         'expected-sha256': { type: 'string' },
         'github-output': { type: 'string' },
@@ -3084,36 +3088,33 @@ async function main() {
       !values['build-dir'] ||
       !values['build-id'] ||
       (values.platform !== 'android' && values.platform !== 'ios') ||
-      !values.profile ||
       !values['artifact-path']
     ) {
       throw new Error(
-        'Usage: dispatch-submit --build-dir <dir> --build-id <id> --platform <android|ios> --profile <profile> --artifact-path <path>',
+        'Usage: submit-store --build-dir <dir> --build-id <id> --platform <android|ios> --artifact-path <path> [--profile <profile>] [--app-version <version>]',
       );
     }
     const resolvedBuildDir = requireCliPath(values['build-dir'], '--build-dir');
-    const projectDir = resolve(process.cwd());
-    const { easCliPath } = resolveProjectBinaries(projectDir);
-    const secrets = [process.env.EXPO_TOKEN ?? ''].filter(Boolean);
-    const result = await dispatchStoreSubmission({
+    const resolvedProfile =
+      values.profile?.trim() ||
+      (values.platform === 'android' ? 'production-google-play' : 'production');
+    const result = await submitStoreArtifactDirect({
       buildDir: resolvedBuildDir,
       buildId: requireSafeId(values['build-id'], '--build-id'),
       platform: values.platform,
-      profile: values.profile,
+      profile: resolvedProfile,
       artifactPath: requireCliPath(values['artifact-path'], '--artifact-path'),
+      appVersion: values['app-version'],
       nativeBuildVersion: values['native-build-version'],
       artifactSha256: values['expected-sha256'],
-      projectDir,
-      easCliPath,
       env: process.env,
       run: defaultRunLocalCommand,
-      secrets,
     });
     if (outputPath) {
       writeGitHubOutputs(outputPath, {
         action: result.action,
-        submission_id: result.submissionId ?? '',
-        needs_await: result.needsAwait ? 'true' : 'false',
+        transport: result.transport,
+        delivery_id: result.deliveryId ?? '',
         receipt_status: result.receipt.status,
       });
     }
@@ -3121,64 +3122,66 @@ async function main() {
       const versionNote = values['native-build-version']
         ? ` (native build \`${values['native-build-version']}\`)`
         : '';
-      const idNote = result.submissionId ? ` — EAS submission \`${result.submissionId}\`` : '';
+      const idNote = result.deliveryId ? ` — delivery \`${result.deliveryId}\`` : '';
       appendFileSync(
         summaryPath,
-        `- \`${values.platform}\` (${values.profile})${versionNote}: \`${result.action}\` in ${formatDuration(result.dispatchDurationMs)}${idNote}\n`,
+        `- \`${values.platform}\` direct (${resolvedProfile})${versionNote}: \`${result.action}\` in ${formatDuration(result.submissionDurationMs)}${idNote}\n`,
       );
     }
     console.log(JSON.stringify(sanitizeReleaseResult(result), null, 2));
     return;
   }
 
-  if (command === 'await-submit') {
+  if (command === 'verify-store-credentials') {
     const { values } = parseArgs({
       args: rest,
       options: {
-        'submission-id': { type: 'string' },
-        platform: { type: 'string' },
-        'poll-seconds': { type: 'string' },
-        'timeout-minutes': { type: 'string' },
+        platform: { type: 'string', default: 'all' },
         summary: { type: 'string' },
       },
       strict: true,
     });
     const summaryPath =
       values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
-    if (!values['submission-id']) {
-      throw new Error('Usage: await-submit --submission-id <uuid> [--platform <android|ios>]');
-    }
-    const pollSeconds = values['poll-seconds'] ? Number.parseInt(values['poll-seconds'], 10) : 15;
-    const timeoutMinutes = values['timeout-minutes']
-      ? Number.parseInt(values['timeout-minutes'], 10)
-      : 45;
-    if (!Number.isInteger(pollSeconds) || pollSeconds < 1) {
-      throw new Error('--poll-seconds must be a positive integer.');
-    }
-    if (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1) {
-      throw new Error('--timeout-minutes must be a positive integer.');
-    }
-    const projectDir = resolve(process.cwd());
-    const { easCliPath } = resolveProjectBinaries(projectDir);
-    const secrets = [process.env.EXPO_TOKEN ?? ''].filter(Boolean);
-    const result = await awaitStoreSubmission({
-      submissionId: values['submission-id'],
-      projectDir,
-      easCliPath,
-      env: process.env,
-      run: defaultRunLocalCommand,
-      secrets,
-      pollIntervalMs: pollSeconds * 1000,
-      timeoutMs: timeoutMinutes * 60_000,
-    });
-    if (summaryPath) {
-      const label = values.platform ? `\`${values.platform}\`` : 'store';
-      appendFileSync(
-        summaryPath,
-        `- Confirmed ${label} EAS submission \`${result.submissionId}\` reached \`FINISHED\` in ${formatDuration(result.elapsedMs)} (${result.polls} poll(s)).\n`,
+    if (values.platform !== 'all' && values.platform !== 'android' && values.platform !== 'ios') {
+      throw new Error(
+        'Usage: verify-store-credentials [--platform <all|android|ios>] [--summary <path>]',
       );
     }
-    console.log(JSON.stringify(sanitizeReleaseResult(result), null, 2));
+    const checkAndroid = values.platform === 'all' || values.platform === 'android';
+    const checkIos = values.platform === 'all' || values.platform === 'ios';
+    const androidResult = checkAndroid
+      ? await verifyGooglePlayCredentials({
+          serviceAccountJson: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? '',
+        })
+      : undefined;
+    const iosResult = checkIos
+      ? await verifyAppStoreCredentials({
+          env: process.env,
+          run: defaultRunLocalCommand,
+        })
+      : undefined;
+    if (summaryPath) {
+      if (androidResult) {
+        appendFileSync(
+          summaryPath,
+          `| Google Play direct API (\`${androidResult.clientEmail}\`) | ok (track \`${androidResult.track}\`: latest \`${androidResult.latestReleaseName ?? 'none'}\` / \`${androidResult.latestReleaseStatus ?? 'none'}\`) |\n`,
+        );
+      }
+      if (iosResult) {
+        appendFileSync(
+          summaryPath,
+          `| App Store direct (\`${iosResult.authMode}\`) | ok (${iosResult.message}) |\n`,
+        );
+      }
+    }
+    console.log(
+      JSON.stringify(
+        sanitizeReleaseResult({ android: androidResult ?? null, ios: iosResult ?? null }),
+        null,
+        2,
+      ),
+    );
     return;
   }
 
@@ -3456,7 +3459,7 @@ async function main() {
   }
 
   throw new Error(
-    'Usage: releaseLocalBuild.ts <build|build-all|find-complete|find-pending|check-submit|record-submit|dispatch-submit|await-submit|upload-embedded|verify-ipa|recover-ios|recover-android|prune> [options]',
+    'Usage: releaseLocalBuild.ts <build|build-all|find-complete|find-pending|check-submit|record-submit|submit-store|verify-store-credentials|upload-embedded|verify-ipa|recover-ios|recover-android|prune> [options]',
   );
 }
 
