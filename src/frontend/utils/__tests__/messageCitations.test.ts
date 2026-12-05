@@ -473,6 +473,87 @@ describe('stripMessageCitations', () => {
 });
 
 describe('conversation citation scope', () => {
+  test('normalizes spaced citation tags and trailing separators, preserving empty tags', () => {
+    const id = 'a1b2c3d4-1';
+    const parts: CherryMessagePart[] = [
+      { type: 'source-url', sourceId: id, url: 'https://example.com' },
+      {
+        type: 'text',
+        text: `[cite: ${id}] [cite:${id} ] [cite: ${id}, ] [cite: ]`,
+      },
+    ];
+    const citation = '[❶](cite:https%3A%2F%2Fexample.com)';
+    expect(resolveMessageCitations(parts).textByPartIndex.get(1)).toEqual({
+      markdown: `${citation} ${citation} ${citation} [cite: ]`,
+      plainText: '[1] [1] [1] [cite: ]',
+    });
+    expect(citationIds(parts)).toEqual([id]);
+    expect(citationIds([{ type: 'text', text: '[cite: ]' }])).toEqual([]);
+  });
+
+  test('shares scoped native URLs with later turns while keeping local IDs in the original turn', () => {
+    const id = 'a1b2c3d4-1';
+    const localIds = ['native-1', 'citation-0', 'source-1', '1', 'turn0search0'];
+    const url = 'https://example.com/native';
+    const registry = conversationCitationSources([
+      {
+        id: 'before',
+        parts: [{ type: 'text', text: `[cite:${id}]` }],
+        sources: [],
+      },
+      {
+        id: 'native',
+        parts: [id, ...localIds].map((sourceId) => ({ type: 'source-url', sourceId, url })),
+        sources: [],
+      },
+      {
+        id: 'after',
+        parts: [{ type: 'text', text: `[cite: ${[id, ...localIds].join(', ')}; ]` }],
+        sources: [],
+      },
+    ]);
+    expect(registry.get('before')).toEqual([]);
+    expect(registry.get('native')).toEqual([]);
+    expect(registry.get('after')).toEqual([{ id, title: url, url }]);
+  });
+
+  test('prefers an explicit source over a scoped native URL for the same ID', () => {
+    const id = 'a1b2c3d4-1';
+    const source = { id, title: 'Explicit', url: 'https://example.com/explicit' };
+    const registry = conversationCitationSources([
+      {
+        id: 'earlier',
+        parts: [{ type: 'source-url', sourceId: id, url: 'https://example.com/native' }],
+        sources: [source],
+      },
+      { id: 'after', parts: [{ type: 'text', text: `[cite:${id}]` }], sources: [] },
+    ]);
+    expect(registry.get('after')).toEqual([source]);
+  });
+
+  test('defers inspecting native source IDs until a later message cites an unresolved scoped ID', () => {
+    const readSourceId = jest.fn(() => 'native-1');
+    const registry = conversationCitationSources([
+      {
+        id: 'native',
+        parts: [
+          { type: 'text', text: 'Grounded answer' },
+          {
+            type: 'source-url',
+            url: 'https://native.example',
+            get sourceId() {
+              return readSourceId();
+            },
+          },
+        ],
+        sources: [],
+      },
+      { id: 'follow-up', parts: [{ type: 'text', text: '[cite:lookup-1]' }], sources: [] },
+    ]);
+    expect(registry.get('follow-up')).toEqual([]);
+    expect(readSourceId).not.toHaveBeenCalled();
+  });
+
   test('uses earlier confirmed tool IDs without leaking future or native source IDs', () => {
     const source = { id: 'lookup-1', title: 'Earlier', url: 'https://example.com' };
     const registry = conversationCitationSources([

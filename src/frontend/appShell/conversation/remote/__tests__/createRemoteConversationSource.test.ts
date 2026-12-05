@@ -1087,6 +1087,42 @@ it('finds earlier tool sources independently of the visible window and excludes 
   test.source.dispose();
 });
 
+it('finds a scoped native URL on an older page without fetching tool output', async () => {
+  const test = fixture();
+  const id = 'a1b2c3d4-1';
+  const nativeMessage = (messageId: string) => ({
+    ...message(messageId),
+    parts: [
+      {
+        id: `${messageId}:source`,
+        kind: 'presentation' as const,
+        part: {
+          id: `${messageId}:source`,
+          type: 'source-url' as const,
+          sourceId: id,
+          title: messageId,
+          url: `https://example.com/${messageId}`,
+        },
+      },
+      ...citationToolMessage(messageId, `${messageId}-output`).parts,
+    ],
+  });
+  jest
+    .mocked(test.remote.history)
+    .mockResolvedValueOnce({ items: [nativeMessage('later'), message('answer')], next: 'older' })
+    .mockResolvedValueOnce({ items: [nativeMessage('earlier')], next: 'unused' });
+  const handle = await test.source.openSession(address, signal());
+  try {
+    await expect(handle.history.readCitations!('answer', [id], signal())).resolves.toEqual([
+      { id, title: 'earlier', url: 'https://example.com/earlier' },
+    ]);
+    expect(test.remote.history).toHaveBeenCalledTimes(2);
+    expect(test.remote.readResource).not.toHaveBeenCalled();
+  } finally {
+    test.source.dispose();
+  }
+});
+
 it('shares an answer without citation markers even when its tool output has expired', async () => {
   const test = fixture();
   const tool = citationToolMessage('answer', 'expired-output');

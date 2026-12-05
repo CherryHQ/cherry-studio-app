@@ -275,6 +275,60 @@ test('places Gemini citations after UTF-8 segments and retains search presentati
   });
 });
 
+test('resolves Gemini supports from a later chunk and clears chunk indices on reset', () => {
+  const capture = new PiWebResponse('a1b2c3d4', 'google');
+  const answer = { ...message('A claim here'), api: 'google-vertex' as const };
+  const supports = {
+    candidates: [
+      {
+        groundingMetadata: {
+          groundingSupports: [
+            {
+              segment: { startIndex: 0, endIndex: 7, text: 'A claim' },
+              groundingChunkIndices: [1],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  capture.observe({
+    candidates: [
+      {
+        groundingMetadata: {
+          groundingChunks: [{}, { web: { uri: 'https://example.com/claim', title: 'Claim' } }],
+        },
+      },
+    ],
+  });
+  capture.observe(supports);
+  expect(readPiWebResult(capture.settle(answer))).toMatchObject({
+    sources: [{ sourceId: 'a1b2c3d4-1', url: 'https://example.com/claim', title: 'Claim' }],
+    texts: [{ contentIndex: 0, text: 'A claim[cite:a1b2c3d4-1] here' }],
+  });
+
+  capture.reset();
+  capture.observe(supports);
+  capture.observe({
+    candidates: [
+      {
+        urlContextMetadata: {
+          urlMetadata: [
+            {
+              retrievedUrl: 'https://example.com/unrelated',
+              urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+            },
+          ],
+        },
+      },
+    ],
+  });
+  expect(readPiWebResult(capture.settle(answer))).toMatchObject({
+    sources: [{ sourceId: 'a1b2c3d4-1', url: 'https://example.com/unrelated' }],
+    texts: [],
+  });
+});
+
 test('keeps successful URL context sources after a partial failure', () => {
   const capture = new PiWebResponse('native-turn-3', 'google');
   capture.observe({
