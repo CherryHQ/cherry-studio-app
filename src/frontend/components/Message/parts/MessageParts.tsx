@@ -65,6 +65,11 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     isSettled &&
     (parts.some((part) => part.type === 'source-url') ||
       message.data.citationSources?.some((source) => source.url));
+  const searchSuggestions = isSettled
+    ? parts.flatMap((part, index) =>
+        part.type === 'data-search-suggestions' ? [{ index, part }] : [],
+      )
+    : [];
   const initialImageAspectRatio = message.imageGeneration
     ? imageParamsAspectRatio(message.imageGeneration.paramValues)
     : undefined;
@@ -115,25 +120,23 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               />
             );
           })}
-          {showSources ? (
-            <SourceGroup
-              citationNumberBySourceId={citations.sourceNumberById}
-              parts={parts}
-              additionalSources={message.data.citationSources}
-            />
+          {showSources || searchSuggestions.length > 0 ? (
+            <View className="gap-1">
+              {showSources ? (
+                <SourceGroup
+                  citationNumberBySourceId={citations.sourceNumberById}
+                  parts={parts}
+                  additionalSources={message.data.citationSources}
+                />
+              ) : null}
+              {searchSuggestions.map(({ index, part }) => (
+                <GoogleSearchSuggestions
+                  key={getMessagePartKey(message, part, index)}
+                  html={part.data.html}
+                />
+              ))}
+            </View>
           ) : null}
-          {isSettled
-            ? parts.flatMap((part, index) =>
-                part.type === 'data-search-suggestions'
-                  ? [
-                      <GoogleSearchSuggestions
-                        key={getMessagePartKey(message, part, index)}
-                        html={part.data.html}
-                      />,
-                    ]
-                  : [],
-              )
-            : null}
           {/* Downloadable files collect in the footer once the answer settles.
           Images stay in the body as soon as their file part arrives. */}
           {isSettled && files.length > 0 ? (
