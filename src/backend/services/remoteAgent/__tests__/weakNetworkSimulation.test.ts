@@ -334,6 +334,7 @@ describe('weak-network remote sync simulations', () => {
     sim.setConnectionState({ status: 'ready' });
     await settle();
     await settle();
+    await settle();
 
     // Must have replayed seamlessly without a second checkpoint download!
     expect(
@@ -524,6 +525,73 @@ describe('weak-network remote sync simulations', () => {
       await sim.scope.drain();
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('does not resurrect a desktop-resolved persisted approval after cursor replay reconnect', async () => {
+    const sim = createSimulatedDesktop();
+    let persistedInteractions: Record<string, unknown>[] = [
+      {
+        interactionId: 'persisted-approval-1',
+        kind: 'approval',
+        status: 'pending',
+        revision: '1',
+        executionId: 'exec-old',
+        toolCallId: 'tc-1',
+        toolName: 'Bash',
+        summary: 'Run rm -rf build',
+        input: { text: '{"command":"rm -rf build"}' },
+        inputDigest: 'digest-1',
+        hasForm: false,
+      },
+    ];
+    const baseImpl = sim.request.getMockImplementation();
+    sim.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'agent.interactions.list') {
+        return { items: persistedInteractions, nextCursor: null };
+      }
+      return baseImpl ? baseImpl(method, params) : undefined;
+    });
+
+    let latest: RemoteSessionSnapshot | undefined;
+    const unobserve = sim.scope.observe('s', (snapshot) => {
+      latest = snapshot;
+    });
+    try {
+      await settle();
+      expect(latest?.interactions).toHaveLength(1);
+      expect(latest?.interactions[0]).toMatchObject({
+        id: 'persisted-approval-1',
+        state: 'pending',
+      });
+
+      // While phone is offline, Desktop resolves the persisted approval (history.committed bumps historyRevision).
+      sim.setConnectionState({ status: 'offline' });
+      persistedInteractions = [];
+      sim.pushDesktopEvent(
+        'history.committed',
+        {
+          historyRevision: '2',
+          messages: [{ messageId: 'm-approval', revision: '2' }],
+        },
+        false,
+      );
+      sim.setConnectionState({ status: 'ready' });
+      await settle();
+      await settle();
+
+      // Cursor replay uses the pure protocol projection baseline, so fresh agent.interactions.list clears the old approval.
+      const subscribes = sim.request.mock.calls.filter(
+        ([method]) => method === 'agent.sessions.subscribe',
+      );
+      expect(subscribes).toHaveLength(2);
+      expect(subscribes[1]?.[1]).toMatchObject({ cursor: expect.any(Object) });
+      expect(latest?.current).toBe(true);
+      expect(latest?.interactions).toHaveLength(0);
+    } finally {
+      unobserve();
+      sim.scope.dispose();
+      await sim.scope.drain();
     }
   });
 });

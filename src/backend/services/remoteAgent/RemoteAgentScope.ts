@@ -111,6 +111,7 @@ type Observation = {
   subscription?: { connection: DesktopSession; sync: SessionSync };
   snapshot?: RemoteSessionSnapshot;
   projection?: AgentProjection;
+  protocolProjection?: AgentProjection;
   /** Session summary read from desktop storage by a conflict resync. */
   stored?: AgentSession;
   retryTimer?: ReturnType<typeof setTimeout>;
@@ -377,6 +378,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     for (const observation of this.observations.values()) {
       observation.reply?.retire();
       observation.reply = undefined;
+      observation.backgroundInteractionKey = undefined;
     }
     this.publishExecution();
   }
@@ -619,6 +621,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
         ? Boolean(terminal)
         : Boolean(terminal && terminal.id !== observation.previousTerminalId);
       if (matchedActive || matchedTerminal) observation.awaitingAdmittedSend = false;
+    }
+    if (observation.awaitingAdmittedSend && observation.snapshot.sendTarget) {
+      observation.snapshot = { ...observation.snapshot, sendTarget: undefined };
     }
     if (current && observation.reply)
       this.background?.replies.updateSessionTitle(
@@ -1501,6 +1506,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             if (this.lease.signal.aborted || observation.subscription?.sync !== sync) return;
             if (current) observation.retries = 0;
             if (current) observation.awaitingCheckpoint = false;
+            observation.protocolProjection = sync.current;
             this.publishObservation(sessionId, observation, projection, current);
           },
           (error) => {
@@ -1537,7 +1543,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
               );
             }
           },
-          forceCheckpoint ? undefined : observation.projection,
+          forceCheckpoint ? undefined : observation.protocolProjection,
         );
         observation.subscription = { connection: session, sync };
         return this.track(sync.start(subscriptionCleanups.get(session)?.get(sessionId)));

@@ -607,16 +607,17 @@ async function readDesktopSession(
   signal: AbortSignal,
 ) {
   const { snapshot, timedOut } = await readCurrentSnapshot(source, sessionId, signal);
-  const session = snapshot?.session ?? (await source.readSession(sessionId, signal));
-  const active = snapshot?.executions.find(
+  const live = snapshot?.current ? snapshot : undefined;
+  const session = live?.session ?? (await source.readSession(sessionId, signal));
+  const active = live?.executions.find(
     ({ state }) => state === 'running' || state === 'awaiting-approval' || state === 'finalizing',
   );
-  let assistant = snapshot?.messages.findLast(({ role }) => role === 'assistant');
+  let assistant = live?.messages.findLast(({ role }) => role === 'assistant');
   if (!assistant) {
     const page = await source.history(sessionId, session.historyVersion, undefined, signal);
     assistant = page.items.find(({ role }) => role === 'assistant');
   }
-  const pendingApproval = snapshot?.interactions.find(
+  const pendingApproval = live?.interactions.find(
     ({ state, kind }) => state === 'pending' && kind !== 'question',
   );
   const pendingSend =
@@ -633,7 +634,7 @@ async function readDesktopSession(
       );
   const executionStatus =
     active?.state ??
-    snapshot?.executions.at(-1)?.state ??
+    live?.executions.at(-1)?.state ??
     (pendingSend
       ? 'pending-confirm'
       : timedOut && !assistant

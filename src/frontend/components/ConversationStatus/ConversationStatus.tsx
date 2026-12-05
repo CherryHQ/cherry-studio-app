@@ -95,7 +95,7 @@ export function ConversationStatus({
         )}
       </Text>
       {hasActions ? (
-        <View className="shrink-0 flex-row items-center gap-1">
+        <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
           {showRepair ? (
             <Button size="sm" variant="ghost" onPress={onRepair}>
               {t('remoteAgent.repair')}

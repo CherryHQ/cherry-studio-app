@@ -756,3 +756,45 @@ it('reports pending rather than idle when live snapshot times out before any ass
     jest.useRealTimers();
   }
 });
+
+it('ignores a stale current=false snapshot on timeout and falls back to verified persisted history', async () => {
+  jest.useFakeTimers();
+  try {
+    const test = fixture([{ connectionId: 'pc', sessionId: 'session' }]);
+    test.source.observe.mockImplementationOnce((_id, listener) => {
+      listener({ ...LIVE_SNAPSHOT, current: false });
+      return test.unobserve;
+    });
+    test.source.history.mockResolvedValueOnce({
+      items: [
+        {
+          id: 'done-msg',
+          version: '2',
+          role: 'assistant',
+          state: 'success',
+          parts: [
+            {
+              id: 't1',
+              kind: 'text',
+              text: 'Finished on desktop.',
+              complete: true,
+              state: 'completed',
+            },
+          ],
+        },
+      ],
+    });
+
+    const output = test.run('read_session', { connection_id: 'pc', session_id: 'session' });
+    await jest.advanceTimersByTimeAsync(8_000);
+    const value = (await output).value;
+    expect(value).toMatchObject({
+      status: 'ok',
+      executionStatus: 'completed',
+      latestReply: 'Finished on desktop.',
+    });
+    expect(value).not.toHaveProperty('pendingApprovalTitle');
+  } finally {
+    jest.useRealTimers();
+  }
+});
