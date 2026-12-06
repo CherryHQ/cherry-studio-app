@@ -215,7 +215,7 @@ export function RemoteComposer({
         }}
       />
       {draft.error ? (
-        <View className="min-h-8 flex-row items-center gap-2 px-4">
+        <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
           <View className="size-2 shrink-0 rounded-full bg-destructive" />
           <Text
             accessibilityLiveRegion="polite"

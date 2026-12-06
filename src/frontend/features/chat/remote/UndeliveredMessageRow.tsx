@@ -94,7 +94,7 @@ export function UndeliveredMessageRow({
   const shown = resending ?? message;
   if (!shown) {
     return delivered ? (
-      <View className="min-h-8 flex-row items-center gap-2 px-4">
+      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
         <View className="size-2 shrink-0 rounded-full bg-success" />
         <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
           {t('remoteAgent.undelivered.delivered')}
@@ -148,7 +148,7 @@ export function UndeliveredMessageRow({
 
   return (
     <>
-      <View className="min-h-8 flex-row items-center gap-2 px-4">
+      <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
         <Pressable
           accessibilityRole="button"
           accessibilityHint={t('remoteAgent.details')}
