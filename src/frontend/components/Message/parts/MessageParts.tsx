@@ -70,6 +70,16 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
         part.type === 'data-search-suggestions' ? [{ index, part }] : [],
       )
     : [];
+  const sourceGroup = showSources ? (
+    <SourceGroup
+      citationNumberBySourceId={citations.sourceNumberById}
+      parts={parts}
+      additionalSources={message.data.citationSources}
+    />
+  ) : null;
+  const searchSuggestionViews = searchSuggestions.map(({ index, part }) => (
+    <GoogleSearchSuggestions key={getMessagePartKey(message, part, index)} html={part.data.html} />
+  ));
   const initialImageAspectRatio = message.imageGeneration
     ? imageParamsAspectRatio(message.imageGeneration.paramValues)
     : undefined;
@@ -120,23 +130,17 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               />
             );
           })}
-          {showSources || searchSuggestions.length > 0 ? (
+          {sourceGroup && searchSuggestionViews.length > 0 ? (
             <View className="gap-1">
-              {showSources ? (
-                <SourceGroup
-                  citationNumberBySourceId={citations.sourceNumberById}
-                  parts={parts}
-                  additionalSources={message.data.citationSources}
-                />
-              ) : null}
-              {searchSuggestions.map(({ index, part }) => (
-                <GoogleSearchSuggestions
-                  key={getMessagePartKey(message, part, index)}
-                  html={part.data.html}
-                />
-              ))}
+              {sourceGroup}
+              {searchSuggestionViews}
             </View>
-          ) : null}
+          ) : (
+            <>
+              {sourceGroup}
+              {searchSuggestionViews}
+            </>
+          )}
           {/* Downloadable files collect in the footer once the answer settles.
           Images stay in the body as soon as their file part arrives. */}
           {isSettled && files.length > 0 ? (

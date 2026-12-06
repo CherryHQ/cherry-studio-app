@@ -370,6 +370,7 @@ describe('MessageParts', () => {
       expect.objectContaining({ filename: 'summary.md' }),
     ]);
     expect(renderer.root.findByType('SourceGroup').props.parts).toEqual(message.data.parts);
+    expect(renderer.root.findAllByProps({ className: 'gap-1' })).toHaveLength(0);
   });
 
   test('shows supplied search suggestions below a settled answer, never as answer text', () => {

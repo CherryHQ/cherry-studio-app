@@ -2315,15 +2315,15 @@ index b6b38b4cc1..e5c0298be8 100644
    private var lastKnownFontScale: Float = context.resources.configuration.fontScale
  
    var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
-@@ -148,6 +168,8 @@ class EnrichedMarkdown(
- 
-   fun setMarkdownStyle(style: ReadableMap?) {
-     markdownStyleMap = style
-+    styleFingerprint = MeasurementStore.computeLayoutStyleFingerprint(style)
-+    MeasurementStore.clearSplitHeight(id)
+@@ -151,6 +171,8 @@ class EnrichedMarkdown(
      val newConfig = style?.let { StyleConfig(it, context, allowFontScaling, maxFontSizeMultiplier) }
      newConfig?.imageRequestHeaders = imageRequestHeaders
      if (markdownStyle == newConfig) return
++    styleFingerprint = MeasurementStore.computeLayoutStyleFingerprint(style)
++    MeasurementStore.clearSplitHeight(id)
+     markdownStyle = newConfig
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
 @@ -160,6 +182,7 @@ class EnrichedMarkdown(
    fun setImageRequestHeaders(headers: Map<String, String>) {
      if (imageRequestHeaders == headers) return
@@ -2585,7 +2585,7 @@ index b6b38b4cc1..e5c0298be8 100644
    override fun onLayout(
      changed: Boolean,
      l: Int,
-@@ -628,26 +688,76 @@ class EnrichedMarkdown(
+@@ -628,26 +688,77 @@ class EnrichedMarkdown(
      b: Int,
    ) {
      layoutSegments()
@@ -2604,6 +2604,7 @@ index b6b38b4cc1..e5c0298be8 100644
 +
 +    val actualHeightPx = computeSegmentsTotalHeight()
 +    if (abs(actualHeightPx - height) <= 1) return
++    if (!alreadyForcingHeight && stateWrapper == null) return
 +
 +    val updated =
 +      MeasurementStore.storeSplitHeight(

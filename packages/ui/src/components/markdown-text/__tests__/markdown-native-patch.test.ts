@@ -257,6 +257,12 @@ test('ships Android split measurement with the same text layout inputs as the re
     'syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)',
   );
   expect(view).toContain('MeasurementStore.storeSplitHeight(');
+  expect(view).toMatch(
+    /fun setMarkdownStyle\([\s\S]*?if \(markdownStyle == newConfig\) return\n\s+styleFingerprint = MeasurementStore\.computeLayoutStyleFingerprint\(style\)\n\s+MeasurementStore\.clearSplitHeight\(id\)/,
+  );
+  expect(view).toMatch(
+    /if \(!alreadyForcingHeight && stateWrapper == null\) return[\s\S]*?MeasurementStore\.storeSplitHeight\(/,
+  );
 });
 
 test('ships the Android rich-text clipboard fallback in the selected-text copy action', () => {
