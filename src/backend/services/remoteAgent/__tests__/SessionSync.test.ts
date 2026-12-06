@@ -823,11 +823,34 @@ it('holds subscriptionId and retries close after refresh on TOKEN_EXPIRED during
   failing.sync.stop();
   await failing.sync.drain();
   expect(failing.disconnect).toHaveBeenCalledTimes(1);
+
+  // If close is rejected with RESOURCE_EXHAUSTED, disconnect so Desktop drops the open subscription.
+  const exhausted = setup(projection());
+  await exhausted.sync.start();
+  const exhaustedOriginal = exhausted.request.getMockImplementation()!;
+  exhausted.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      throw new RemoteAgentError('RESOURCE_EXHAUSTED', true);
+    }
+    return exhaustedOriginal(method, params);
+  });
+  exhausted.sync.stop();
+  await exhausted.sync.drain();
+  expect(exhausted.disconnect).toHaveBeenCalledTimes(1);
 });
 
-it('keeps persisted resolved interaction over stale live pending in present() (M-B4)', async () => {
+it('matches desktop interaction merge precedence for active and inactive executions (M-B4)', async () => {
   const state = projection();
+  delete state.session.idleRevision;
+  state.session.activeExecutionId = 'e1';
   state.executions.e1 = { executionId: 'e1', status: 'awaiting-approval', durable: false };
+  state.executions['e-old'] = {
+    executionId: 'e-old',
+    status: 'completed',
+    messageId: 'm-old',
+    history: { historyRevision: '1', messageRevision: '1' },
+    durable: true,
+  };
   state.interactions.i1 = {
     interactionId: 'i1',
     executionId: 'e1',
@@ -838,6 +861,16 @@ it('keeps persisted resolved interaction over stale live pending in present() (M
     revision: '1',
     inputDigest: 'a'.repeat(64),
   };
+  state.interactions.i2 = {
+    interactionId: 'i2',
+    executionId: 'e-old',
+    toolCallId: 'tc2',
+    kind: 'decision',
+    status: 'expired',
+    summary: 'Old approval',
+    revision: '1',
+    inputDigest: 'b'.repeat(64),
+  };
   const test = setup(state);
   const original = test.request.getMockImplementation()!;
   test.request.mockImplementation(async (method, params) => {
@@ -845,6 +878,7 @@ it('keeps persisted resolved interaction over stale live pending in present() (M
       return {
         items: [
           { ...state.interactions.i1, status: 'approved', revision: '2', input: { text: '{}' } },
+          { ...state.interactions.i2, status: 'pending', revision: '2', input: { text: '{}' } },
         ],
         nextCursor: null,
       } as never;
@@ -852,7 +886,9 @@ it('keeps persisted resolved interaction over stale live pending in present() (M
     return original(method, params);
   });
   await test.sync.start();
-  expect(test.publish.mock.calls.at(-1)?.[0].interactions.i1.status).toBe('approved');
+  const interactions = test.publish.mock.calls.at(-1)?.[0].interactions;
+  expect(interactions?.i1.status).toBe('approved');
+  expect(interactions?.i2.status).toBe('pending');
   test.sync.stop();
   await test.sync.drain();
 });

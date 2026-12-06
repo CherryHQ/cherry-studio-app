@@ -57,16 +57,29 @@ function isTokenExpiredError(error: unknown): boolean {
   );
 }
 
-/** Matches desktop precedence: never let a stale live `pending` interaction overwrite a persisted resolved one. */
+function isNotFoundError(error: unknown): boolean {
+  return (
+    (error instanceof RemoteAgentError && error.code === 'NOT_FOUND') ||
+    (error instanceof RemoteFailureError && error.reason === 'NOT_FOUND')
+  );
+}
+
+/** Matches desktop precedence: prefer persisted when live is from an inactive execution or stale pending. */
 function mergeInteractions(
   persisted: AgentInteraction[],
   live: AgentProjection['interactions'],
+  activeExecutionId?: string,
 ): AgentProjection['interactions'] {
   const merged: AgentProjection['interactions'] = Object.create(null);
   for (const item of persisted) merged[item.interactionId] = item;
   for (const [id, item] of Object.entries(live)) {
     const existing = merged[id];
-    if (existing && item.status === 'pending' && existing.status !== 'pending') continue;
+    if (
+      existing &&
+      (item.executionId !== activeExecutionId ||
+        (item.status === 'pending' && existing.status !== 'pending'))
+    )
+      continue;
     merged[id] = item;
   }
   return merged;
@@ -399,7 +412,11 @@ export class SessionSync {
     const view = () => ({
       ...projection,
       parts: { ...parts },
-      interactions: mergeInteractions(this.persistedInteractions, projection.interactions),
+      interactions: mergeInteractions(
+        this.persistedInteractions,
+        projection.interactions,
+        projection.session.activeExecutionId,
+      ),
     });
     const retained = new Set<string>();
     const missing: { part: ReadablePart; ref: ContentRef; key: string }[] = [];
@@ -491,10 +508,18 @@ export class SessionSync {
         this.lifetime.signal.aborted
           ? this.connection.closeSubscription(subscriptionId, signal)
           : this.connection.request('agent.subscriptions.close', { subscriptionId }, signal);
+      const disconnectIfOpen = (error: unknown) => {
+        if (signal.aborted || isConnectionError(error) || isNotFoundError(error)) return;
+        this.connection.disconnect();
+      };
       try {
         await this.waitForSubscription(sendClose(), signal);
       } catch (error) {
-        if (!isTokenExpiredError(error) || signal.aborted) throw error;
+        if (isNotFoundError(error)) return;
+        if (!isTokenExpiredError(error) || signal.aborted) {
+          disconnectIfOpen(error);
+          throw error;
+        }
         if (!this.connection.refresh) {
           this.connection.disconnect();
           throw error;
@@ -505,7 +530,8 @@ export class SessionSync {
             signal,
           );
         } catch (retryError) {
-          if (isTokenExpiredError(retryError)) this.connection.disconnect();
+          if (isNotFoundError(retryError)) return;
+          disconnectIfOpen(retryError);
           throw retryError;
         }
       }

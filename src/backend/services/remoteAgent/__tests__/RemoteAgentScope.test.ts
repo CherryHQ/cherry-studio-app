@@ -2576,9 +2576,63 @@ it('clears pending execution tracking when a reconnected idle checkpoint has an 
   test.setState({ status: 'offline' });
   await settle();
   test.projection.cursor.streamEpoch = 'epoch-2';
-  test.projection.session.status = 'idle';
+  delete test.projection.session.activeExecutionId;
+  test.projection.session.idleRevision = '2';
   test.projection.executions = {};
   test.setState({ status: 'ready' });
+  await settle();
+  await settle();
+
+  expect(test.source.hasPendingExecution()).toBe(false);
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('clears pending execution when recovered receipt settles after a fresh idle checkpoint (M-B6)', async () => {
+  const test = backgroundFixture();
+  const original = test.request.getMockImplementation()!;
+  let resolveRecovery: ((value: unknown) => void) | undefined;
+  let recoveryCommandId = '';
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.send') {
+      throw new RemoteTransportError('closed', 'drop');
+    }
+    if (method === 'agent.commands.get') {
+      recoveryCommandId = (params as { commandId: string }).commandId;
+      return new Promise((resolve) => {
+        resolveRecovery = resolve;
+      }) as never;
+    }
+    return original(method, params);
+  });
+
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  await test.source.send(snapshot!.sendTarget!, 'run');
+  expect(test.source.hasPendingExecution()).toBe(true);
+
+  test.setState({ status: 'offline' });
+  await settle();
+  test.projection.cursor.streamEpoch = 'epoch-2';
+  delete test.projection.session.activeExecutionId;
+  test.projection.session.idleRevision = '2';
+  test.projection.executions = {};
+  test.setState({ status: 'ready' });
+  await settle();
+  await settle();
+
+  // Idle checkpoint is already current before recovery resolves with the evicted executionId.
+  resolveRecovery?.({
+    commandId: recoveryCommandId,
+    method: 'agent.messages.send',
+    status: 'applied',
+    sessionId: 's',
+    executionId: 'exec-evicted',
+    admittedAt: '2026-09-22T00:00:00.000Z',
+  });
   await settle();
   await settle();
 
