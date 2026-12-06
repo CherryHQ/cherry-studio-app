@@ -11,9 +11,11 @@ const ANDROID_PUBLISHER_SCOPE = 'https://www.googleapis.com/auth/androidpublishe
 const API_BASE = 'https://androidpublisher.googleapis.com/androidpublisher/v3';
 const UPLOAD_BASE = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3';
 const UPLOAD_ATTEMPTS = 3;
+const METADATA_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 3_000;
 const API_TIMEOUT_MS = 60_000;
-const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+const UPLOAD_TIMEOUT_MS = 8 * 60_000;
+const CHANGES_IN_REVIEW_PARAM = 'changesInReviewBehavior=ERROR_IF_IN_REVIEW';
 
 export interface GoogleServiceAccountCredentials {
   clientEmail: string;
@@ -167,38 +169,56 @@ function createServiceAccountJwtAssertion({
 export async function fetchGooglePlayAccessToken({
   credentials,
   fetchImpl = fetch,
+  sleep = defaultSleep,
   now = () => new Date(),
 }: {
   credentials: GoogleServiceAccountCredentials;
   fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }): Promise<string> {
-  const assertion = createServiceAccountJwtAssertion({ credentials, now });
-  const response = await fetchImpl(credentials.tokenUri, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }).toString(),
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
-  });
-  const text = await response.text();
-  let parsed: { access_token?: string } = {};
-  try {
-    parsed = JSON.parse(text) as { access_token?: string };
-  } catch {
-    // Handled by status/token checks below.
+  let lastError: Error | null = null;
+  for (let attempt = 1; attempt <= METADATA_ATTEMPTS; attempt++) {
+    try {
+      const assertion = createServiceAccountJwtAssertion({ credentials, now });
+      const response = await fetchImpl(credentials.tokenUri, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion,
+        }).toString(),
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      });
+      const text = await response.text();
+      let parsed: { access_token?: string } = {};
+      try {
+        parsed = JSON.parse(text) as { access_token?: string };
+      } catch {
+        // Handled by status/token checks below.
+      }
+      if (!response.ok || typeof parsed.access_token !== 'string' || !parsed.access_token.trim()) {
+        const detail = sanitizeSecrets(text, credentials.rawSecrets);
+        throw new GoogleHttpError(
+          `Google OAuth2 token exchange failed (${response.status})${detail ? `: ${detail}` : ''}`,
+          response.status,
+          isRetryableStatus(response.status),
+        );
+      }
+      return parsed.access_token;
+    } catch (error) {
+      const retryable =
+        error instanceof GoogleHttpError ? error.retryable : !(error instanceof SyntaxError);
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (!retryable || attempt >= METADATA_ATTEMPTS) {
+        throw new Error(sanitizeSecrets(lastError.message, credentials.rawSecrets), {
+          cause: error,
+        });
+      }
+      await sleep(RETRY_DELAY_MS * attempt);
+    }
   }
-  if (!response.ok || typeof parsed.access_token !== 'string' || !parsed.access_token.trim()) {
-    const detail = sanitizeSecrets(text, credentials.rawSecrets);
-    throw new GoogleHttpError(
-      `Google OAuth2 token exchange failed (${response.status})${detail ? `: ${detail}` : ''}`,
-      response.status,
-      response.status >= 500 || response.status === 429,
-    );
-  }
-  return parsed.access_token;
+  throw lastError ?? new Error('Google OAuth2 token exchange failed after retries.');
 }
 
 function isRetryableStatus(status: number): boolean {
@@ -213,6 +233,8 @@ async function googleJsonRequest<T>({
   secrets,
   fetchImpl,
   label,
+  retryTransient = false,
+  sleep = defaultSleep,
 }: {
   url: string;
   method?: string;
@@ -221,35 +243,55 @@ async function googleJsonRequest<T>({
   secrets: string[];
   fetchImpl: typeof fetch;
   label: string;
+  retryTransient?: boolean;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<T> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${accessToken}`,
-    Accept: 'application/json',
-  };
-  let serializedBody: string | undefined;
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json; charset=utf-8';
-    serializedBody = JSON.stringify(body);
+  const maxAttempts = retryTransient ? METADATA_ATTEMPTS : 1;
+  let lastError: Error | null = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      };
+      let serializedBody: string | undefined;
+      if (body !== undefined) {
+        headers['Content-Type'] = 'application/json; charset=utf-8';
+        serializedBody = JSON.stringify(body);
+      }
+      const response = await fetchImpl(url, {
+        method,
+        headers,
+        body: serializedBody,
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        const detail = sanitizeSecrets(text, secrets);
+        throw new GoogleHttpError(
+          `${label} failed (${response.status})${detail ? `: ${detail}` : ''}`,
+          response.status,
+          isRetryableStatus(response.status),
+        );
+      }
+      if (!text.trim()) {
+        return {} as T;
+      }
+      return JSON.parse(text) as T;
+    } catch (error) {
+      const retryable =
+        error instanceof GoogleHttpError ? error.retryable : !(error instanceof SyntaxError);
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (!retryTransient || !retryable || attempt >= maxAttempts) {
+        if (error instanceof GoogleHttpError || error instanceof SyntaxError) {
+          throw error;
+        }
+        throw new Error(sanitizeSecrets(lastError.message, secrets), { cause: error });
+      }
+      await sleep(RETRY_DELAY_MS * attempt);
+    }
   }
-  const response = await fetchImpl(url, {
-    method,
-    headers,
-    body: serializedBody,
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
-  });
-  const text = await response.text();
-  if (!response.ok) {
-    const detail = sanitizeSecrets(text, secrets);
-    throw new GoogleHttpError(
-      `${label} failed (${response.status})${detail ? `: ${detail}` : ''}`,
-      response.status,
-      isRetryableStatus(response.status),
-    );
-  }
-  if (!text.trim()) {
-    return {} as T;
-  }
-  return JSON.parse(text) as T;
+  throw lastError ?? new Error(`${label} failed after retries.`);
 }
 
 async function withGooglePlayEdit<T>({
@@ -257,12 +299,14 @@ async function withGooglePlayEdit<T>({
   accessToken,
   secrets,
   fetchImpl,
+  sleep = defaultSleep,
   fn,
 }: {
   packageName: string;
   accessToken: string;
   secrets: string[];
   fetchImpl: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
   fn: (editId: string) => Promise<{ result: T; commit: boolean }>;
 }): Promise<T> {
   const pkg = encodeURIComponent(packageName);
@@ -274,6 +318,8 @@ async function withGooglePlayEdit<T>({
     secrets,
     fetchImpl,
     label: 'Google Play create edit',
+    retryTransient: true,
+    sleep,
   });
   const editId = edit.id?.trim();
   if (!editId) {
@@ -281,13 +327,17 @@ async function withGooglePlayEdit<T>({
   }
 
   let committed = false;
+  let hasPrimaryError = false;
+  let primaryError: unknown;
+  let resultValue!: T;
+  let cleanupError: Error | null = null;
   try {
     const { result, commit } = await fn(editId);
     if (commit) {
       const commitUrl = `${API_BASE}/applications/${pkg}/edits/${encodeURIComponent(editId)}:commit`;
       try {
         await googleJsonRequest<unknown>({
-          url: commitUrl,
+          url: `${commitUrl}?${CHANGES_IN_REVIEW_PARAM}`,
           method: 'POST',
           accessToken,
           secrets,
@@ -298,10 +348,11 @@ async function withGooglePlayEdit<T>({
         if (
           error instanceof GoogleHttpError &&
           error.status === 400 &&
-          /changesNotSentForReview/i.test(error.message)
+          /changesNotSentForReview/i.test(error.message) &&
+          !/CHANGES_(?:ALREADY_)?IN_REVIEW/i.test(error.message)
         ) {
           await googleJsonRequest<unknown>({
-            url: `${commitUrl}?changesNotSentForReview=true`,
+            url: `${commitUrl}?changesNotSentForReview=true&${CHANGES_IN_REVIEW_PARAM}`,
             method: 'POST',
             accessToken,
             secrets,
@@ -314,16 +365,45 @@ async function withGooglePlayEdit<T>({
       }
       committed = true;
     }
-    return result;
+    resultValue = result;
+  } catch (error) {
+    hasPrimaryError = true;
+    primaryError = error;
   } finally {
     if (!committed) {
-      await fetchImpl(`${API_BASE}/applications/${pkg}/edits/${encodeURIComponent(editId)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(API_TIMEOUT_MS),
-      }).catch(() => {});
+      try {
+        const deleteResponse = await fetchImpl(
+          `${API_BASE}/applications/${pkg}/edits/${encodeURIComponent(editId)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${accessToken}` },
+            signal: AbortSignal.timeout(API_TIMEOUT_MS),
+          },
+        );
+        if (!deleteResponse.ok && deleteResponse.status !== 404) {
+          const detail = sanitizeSecrets(await deleteResponse.text().catch(() => ''), secrets);
+          cleanupError = new GoogleHttpError(
+            `Google Play delete edit failed (${deleteResponse.status})${detail ? `: ${detail}` : ''}`,
+            deleteResponse.status,
+            isRetryableStatus(deleteResponse.status),
+          );
+        }
+      } catch (error) {
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        cleanupError = new Error(
+          `Google Play delete edit failed: ${sanitizeSecrets(rawMessage, secrets)}`,
+          { cause: error },
+        );
+      }
     }
   }
+  if (hasPrimaryError) {
+    throw primaryError;
+  }
+  if (cleanupError) {
+    throw cleanupError;
+  }
+  return resultValue;
 }
 
 /** Perform a read-only credential and track check without committing any Play edit. */
@@ -332,16 +412,18 @@ export async function verifyGooglePlayCredentials({
   packageName = DEFAULT_GOOGLE_PLAY_PACKAGE,
   track = DEFAULT_GOOGLE_PLAY_TRACK,
   fetchImpl = fetch,
+  sleep = defaultSleep,
   now = () => new Date(),
 }: {
   serviceAccountJson: string;
   packageName?: string;
   track?: string;
   fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }): Promise<VerifyGooglePlayCredentialsResult> {
   const credentials = parseGoogleServiceAccountJson(serviceAccountJson);
-  const accessToken = await fetchGooglePlayAccessToken({ credentials, fetchImpl, now });
+  const accessToken = await fetchGooglePlayAccessToken({ credentials, fetchImpl, sleep, now });
   const secrets = [...credentials.rawSecrets, accessToken];
   const pkg = encodeURIComponent(packageName);
   const encodedTrack = encodeURIComponent(track);
@@ -351,6 +433,7 @@ export async function verifyGooglePlayCredentials({
     accessToken,
     secrets,
     fetchImpl,
+    sleep,
     fn: async (editId) => {
       const trackData = await googleJsonRequest<GooglePlayTrackResponse>({
         url: `${API_BASE}/applications/${pkg}/edits/${encodeURIComponent(editId)}/tracks/${encodedTrack}`,
@@ -358,6 +441,8 @@ export async function verifyGooglePlayCredentials({
         secrets,
         fetchImpl,
         label: `Google Play read track ${track}`,
+        retryTransient: true,
+        sleep,
       });
       const releases = Array.isArray(trackData.releases) ? trackData.releases : [];
       const latest = releases[0];
@@ -393,10 +478,12 @@ function verifyReturnedBundleIntegrity({
   bundle,
   expectedVersionCode,
   expectedSha256,
+  requireSha256 = false,
 }: {
   bundle: GooglePlayBundle;
   expectedVersionCode: number | null;
   expectedSha256: string;
+  requireSha256?: boolean;
 }): number {
   const actualVersionCode = bundle.versionCode;
   if (typeof actualVersionCode !== 'number' || !Number.isInteger(actualVersionCode)) {
@@ -407,15 +494,85 @@ function verifyReturnedBundleIntegrity({
       `Google Play bundle versionCode mismatch: expected ${expectedVersionCode}, got ${actualVersionCode}.`,
     );
   }
-  if (typeof bundle.sha256 === 'string' && bundle.sha256.trim()) {
-    const remoteSha256 = bundle.sha256.trim().toLowerCase();
-    if (/^[a-f0-9]{64}$/.test(remoteSha256) && remoteSha256 !== expectedSha256.toLowerCase()) {
+  const rawSha256 = typeof bundle.sha256 === 'string' ? bundle.sha256.trim().toLowerCase() : '';
+  if (!rawSha256) {
+    if (requireSha256) {
       throw new Error(
-        `Google Play bundle SHA-256 mismatch: expected ${expectedSha256}, got ${remoteSha256}.`,
+        `Google Play bundle ${actualVersionCode} did not include a sha256 digest for reconciliation.`,
+      );
+    }
+  } else {
+    if (!/^[a-f0-9]{64}$/.test(rawSha256)) {
+      throw new Error(`Google Play bundle returned malformed SHA-256 digest "${bundle.sha256}".`);
+    }
+    if (rawSha256 !== expectedSha256.toLowerCase()) {
+      throw new Error(
+        `Google Play bundle SHA-256 mismatch: expected ${expectedSha256}, got ${rawSha256}.`,
       );
     }
   }
   return actualVersionCode;
+}
+
+function sliceUploadBody(body: BodyInit, offset: number): BodyInit {
+  if (offset === 0) return body;
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new Error(`Invalid resumable upload offset: ${offset}`);
+  }
+  if (typeof Blob !== 'undefined' && body instanceof Blob) {
+    return body.slice(offset);
+  }
+  if (body instanceof Uint8Array) {
+    return body.subarray(offset) as unknown as BodyInit;
+  }
+  if (body instanceof ArrayBuffer) {
+    return body.slice(offset);
+  }
+  throw new Error('Cannot slice resumable upload body at non-zero offset.');
+}
+
+async function createResumableSession({
+  initUrl,
+  fileSize,
+  accessToken,
+  secrets,
+  fetchImpl,
+}: {
+  initUrl: string;
+  fileSize: number;
+  accessToken: string;
+  secrets: string[];
+  fetchImpl: typeof fetch;
+}): Promise<string> {
+  const startResponse = await fetchImpl(initUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Upload-Content-Type': 'application/octet-stream',
+      'X-Upload-Content-Length': String(fileSize),
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
+  const startText = await startResponse.text();
+  if (!startResponse.ok) {
+    const detail = sanitizeSecrets(startText, secrets);
+    throw new GoogleHttpError(
+      `Google Play resumable upload init failed (${startResponse.status})${detail ? `: ${detail}` : ''}`,
+      startResponse.status,
+      isRetryableStatus(startResponse.status),
+    );
+  }
+  const uploadLocation = startResponse.headers.get('location')?.trim();
+  if (!uploadLocation) {
+    throw new GoogleHttpError(
+      'Google Play resumable upload init did not return a Location header.',
+      startResponse.status,
+      false,
+    );
+  }
+  return uploadLocation;
 }
 
 async function uploadBundleResumable({
@@ -442,57 +599,119 @@ async function uploadBundleResumable({
   const pkg = encodeURIComponent(packageName);
   const initUrl = `${UPLOAD_BASE}/applications/${pkg}/edits/${encodeURIComponent(editId)}/bundles?uploadType=resumable`;
   let lastError: Error | null = null;
+  let uploadLocation: string | null = null;
+  let offset = 0;
 
   for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt++) {
     try {
-      const startResponse = await fetchImpl(initUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json; charset=utf-8',
-          'X-Upload-Content-Type': 'application/octet-stream',
-          'X-Upload-Content-Length': String(fileSize),
-        },
-        body: '{}',
-        signal: AbortSignal.timeout(API_TIMEOUT_MS),
-      });
-      const startText = await startResponse.text();
-      if (!startResponse.ok) {
-        const detail = sanitizeSecrets(startText, secrets);
-        throw new GoogleHttpError(
-          `Google Play resumable upload init failed (${startResponse.status})${detail ? `: ${detail}` : ''}`,
-          startResponse.status,
-          isRetryableStatus(startResponse.status),
-        );
-      }
-      const uploadLocation = startResponse.headers.get('location')?.trim();
-      if (!uploadLocation) {
-        throw new Error('Google Play resumable upload init did not return a Location header.');
+      if (uploadLocation === null) {
+        uploadLocation = await createResumableSession({
+          initUrl,
+          fileSize,
+          accessToken,
+          secrets,
+          fetchImpl,
+        });
+        offset = 0;
+      } else {
+        const statusResponse = await fetchImpl(uploadLocation, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Length': '0',
+            'Content-Range': `bytes */${fileSize}`,
+          },
+          signal: AbortSignal.timeout(API_TIMEOUT_MS),
+        });
+        const statusText = await statusResponse.text();
+        if (statusResponse.status === 200 || statusResponse.status === 201) {
+          return JSON.parse(statusText) as GooglePlayBundle;
+        }
+        if (statusResponse.status === 308) {
+          const rangeHeader = statusResponse.headers.get('range')?.trim();
+          if (rangeHeader) {
+            const match = /^bytes=0-(\d+)$/i.exec(rangeHeader);
+            if (!match) {
+              throw new GoogleHttpError(
+                `Unexpected Range header in Google Play 308 response: "${rangeHeader}".`,
+                308,
+                false,
+              );
+            }
+            const nextOffset = Number.parseInt(match[1]!, 10) + 1;
+            if (!Number.isSafeInteger(nextOffset) || nextOffset < 0 || nextOffset >= fileSize) {
+              throw new GoogleHttpError(
+                `Google Play resumable upload reported invalid offset ${nextOffset} for ${fileSize}-byte bundle.`,
+                308,
+                false,
+              );
+            }
+            offset = nextOffset;
+          } else {
+            offset = 0;
+          }
+        } else if (statusResponse.status === 404 || statusResponse.status === 410) {
+          uploadLocation = null;
+          offset = 0;
+          uploadLocation = await createResumableSession({
+            initUrl,
+            fileSize,
+            accessToken,
+            secrets,
+            fetchImpl,
+          });
+        } else {
+          const detail = sanitizeSecrets(statusText, secrets);
+          throw new GoogleHttpError(
+            `Google Play resumable upload status check failed (${statusResponse.status})${detail ? `: ${detail}` : ''}`,
+            statusResponse.status,
+            isRetryableStatus(statusResponse.status),
+          );
+        }
       }
 
-      const body = await createFileBody(artifactPath);
+      const fullBody = await createFileBody(artifactPath);
+      const chunkBody = sliceUploadBody(fullBody, offset);
+      const putHeaders: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(fileSize - offset),
+      };
+      if (offset > 0) {
+        putHeaders['Content-Range'] = `bytes ${offset}-${fileSize - 1}/${fileSize}`;
+      }
       const putResponse = await fetchImpl(uploadLocation, {
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': String(fileSize),
-        },
-        body,
+        headers: putHeaders,
+        body: chunkBody,
         signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
       });
       const putText = await putResponse.text();
-      if (!putResponse.ok) {
+      if (putResponse.status === 200 || putResponse.status === 201) {
+        return JSON.parse(putText) as GooglePlayBundle;
+      }
+      if (putResponse.status === 308) {
+        throw new GoogleHttpError('Google Play resumable upload incomplete (308)', 308, true);
+      }
+      if (putResponse.status === 404 || putResponse.status === 410) {
+        uploadLocation = null;
+        offset = 0;
         const detail = sanitizeSecrets(putText, secrets);
         throw new GoogleHttpError(
-          `Google Play bundle upload failed (${putResponse.status})${detail ? `: ${detail}` : ''}`,
+          `Google Play resumable upload session expired (${putResponse.status})${detail ? `: ${detail}` : ''}`,
           putResponse.status,
-          isRetryableStatus(putResponse.status),
+          true,
         );
       }
-      return JSON.parse(putText) as GooglePlayBundle;
+      const detail = sanitizeSecrets(putText, secrets);
+      throw new GoogleHttpError(
+        `Google Play bundle upload failed (${putResponse.status})${detail ? `: ${detail}` : ''}`,
+        putResponse.status,
+        isRetryableStatus(putResponse.status),
+      );
     } catch (error) {
-      const retryable = error instanceof GoogleHttpError ? error.retryable : true;
+      const retryable =
+        error instanceof GoogleHttpError ? error.retryable : !(error instanceof SyntaxError);
       lastError = error instanceof Error ? error : new Error(String(error));
       if (!retryable || attempt >= UPLOAD_ATTEMPTS) {
         throw new Error(sanitizeSecrets(lastError.message, secrets), { cause: error });
@@ -546,7 +765,7 @@ export async function uploadGooglePlayBundleDirect({
     '--native-build-version',
   );
   const credentials = parseGoogleServiceAccountJson(serviceAccountJson);
-  const accessToken = await fetchGooglePlayAccessToken({ credentials, fetchImpl, now });
+  const accessToken = await fetchGooglePlayAccessToken({ credentials, fetchImpl, sleep, now });
   const secrets = [...credentials.rawSecrets, accessToken];
   const pkg = encodeURIComponent(packageName);
   const encodedTrack = encodeURIComponent(track);
@@ -556,6 +775,7 @@ export async function uploadGooglePlayBundleDirect({
     accessToken,
     secrets,
     fetchImpl,
+    sleep,
     fn: async (editId) => {
       const encodedEdit = encodeURIComponent(editId);
       const bundlesData = await googleJsonRequest<GooglePlayBundlesListResponse>({
@@ -564,6 +784,8 @@ export async function uploadGooglePlayBundleDirect({
         secrets,
         fetchImpl,
         label: 'Google Play list bundles',
+        retryTransient: true,
+        sleep,
       });
       const trackData = await googleJsonRequest<GooglePlayTrackResponse>({
         url: `${API_BASE}/applications/${pkg}/edits/${encodedEdit}/tracks/${encodedTrack}`,
@@ -571,6 +793,8 @@ export async function uploadGooglePlayBundleDirect({
         secrets,
         fetchImpl,
         label: `Google Play read track ${track}`,
+        retryTransient: true,
+        sleep,
       });
 
       const existingBundle =
@@ -583,6 +807,7 @@ export async function uploadGooglePlayBundleDirect({
           bundle: existingBundle,
           expectedVersionCode,
           expectedSha256: resolvedExpectedSha256,
+          requireSha256: true,
         });
         const existingRelease = (trackData.releases ?? []).find((release) =>
           (release.versionCodes ?? []).includes(String(versionCode)),
@@ -621,6 +846,8 @@ export async function uploadGooglePlayBundleDirect({
           secrets,
           fetchImpl,
           label: `Google Play update track ${track}`,
+          retryTransient: true,
+          sleep,
         });
         return {
           commit: true,
@@ -671,6 +898,8 @@ export async function uploadGooglePlayBundleDirect({
         secrets,
         fetchImpl,
         label: `Google Play update track ${track}`,
+        retryTransient: true,
+        sleep,
       });
       return {
         commit: true,

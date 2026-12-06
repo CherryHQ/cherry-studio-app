@@ -227,6 +227,79 @@ describe('appStoreDirect', () => {
         `Apple ID ${DEFAULT_ASC_APP_ID} was not returned by xcrun altool --list-apps`,
       );
 
+      // Verify RUNNER_TEMP is used when tempRoot is omitted and key directory is cleaned up.
+      const runnerTempRoot = makeTempDir();
+      let runnerTempKeyDir = '';
+      const runRunnerTemp: RunStoreCommand = jest.fn(async (_cmd, _args, opts) => {
+        runnerTempKeyDir = opts?.env?.API_PRIVATE_KEYS_DIR ?? '';
+        expect(runnerTempKeyDir.startsWith(runnerTempRoot)).toBe(true);
+        expect(existsSync(join(runnerTempKeyDir, 'AuthKey_KEY777.p8'))).toBe(true);
+        return {
+          stdout: [
+            JSON.stringify(
+              [
+                {
+                  id: DEFAULT_ASC_APP_ID,
+                  bundleId: DEFAULT_IOS_BUNDLE_ID,
+                  name: 'Cherry Studio',
+                },
+              ],
+              null,
+              2,
+            ),
+            '2026-12-05 01:18:22.100 INFO: [altool.main] Completed list-apps',
+          ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+        };
+      });
+
+      const runnerVerified = await verifyAppStoreCredentials({
+        env: makeEnv({
+          ASC_API_KEY_ID: 'KEY777',
+          ASC_API_ISSUER_ID: 'ISSUER777',
+          ASC_API_KEY_P8: TEST_EC_PRIVATE_KEY,
+          RUNNER_TEMP: runnerTempRoot,
+        }),
+        run: runRunnerTemp,
+      });
+      expect(runnerVerified.ok).toBe(true);
+      expect(existsSync(runnerTempKeyDir)).toBe(false);
+
+      // The Apple ID must belong to the bundle identifier declared in app.json.
+      await expect(
+        verifyAppStoreCredentials({
+          env: makeEnv({
+            ASC_API_KEY_ID: 'KEY777',
+            ASC_API_ISSUER_ID: 'ISSUER777',
+            ASC_API_KEY_P8: TEST_EC_PRIVATE_KEY,
+          }),
+          run: runOk,
+          expectedBundleId: 'com.cherryai.renamed-app',
+          tempRoot: root,
+        }),
+      ).rejects.toThrow('but app.json declares com.cherryai.renamed-app');
+
+      // Unsupported or empty responses ({}, empty stdout, non-JSON) must fail even with exitCode 0.
+      for (const badStdout of ['{}', '   ', 'Authenticated without JSON payload']) {
+        const runUnsupported: RunStoreCommand = jest.fn(async () => ({
+          stdout: badStdout,
+          stderr: '',
+          exitCode: 0,
+        }));
+        await expect(
+          verifyAppStoreCredentials({
+            env: makeEnv({
+              ASC_API_KEY_ID: 'KEY777',
+              ASC_API_ISSUER_ID: 'ISSUER777',
+              ASC_API_KEY_P8: TEST_EC_PRIVATE_KEY,
+            }),
+            run: runUnsupported,
+            tempRoot: root,
+          }),
+        ).rejects.toThrow('unsupported or empty response');
+      }
+
       // Verify cleanup still runs when altool fails, ignoring [altool.main] bracket prefix when parsing stderr JSON.
       let failedKeyDir = '';
       const runFail: RunStoreCommand = jest.fn(async (_cmd, _args, opts) => {
@@ -285,7 +358,13 @@ describe('appStoreDirect', () => {
         ]);
         expect(args.join(' ')).not.toContain(password);
         expect(opts?.env?.ASC_APP_SPECIFIC_PASSWORD).toBe(password);
-        return { stdout: '{}', stderr: '', exitCode: 0 };
+        return {
+          stdout: JSON.stringify([
+            { id: DEFAULT_ASC_APP_ID, bundleId: DEFAULT_IOS_BUNDLE_ID, name: 'Cherry Studio' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
       });
 
       const res = await verifyAppStoreCredentials({
@@ -297,6 +376,7 @@ describe('appStoreDirect', () => {
         run,
       });
       expect(res.authMode).toBe('apple-id');
+      expect(res.message).toContain('Cherry Studio');
     });
   });
 
@@ -339,7 +419,7 @@ describe('appStoreDirect', () => {
 
       const fetchFound: typeof fetch = jest.fn(async (input, init) => {
         expect(String(input)).toBe(
-          'https://api.appstoreconnect.apple.com/v1/builds?filter[app]=6809783714&filter[version]=72&fields[builds]=version,processingState,uploadedDate',
+          'https://api.appstoreconnect.apple.com/v1/builds?filter[app]=6809783714&filter[version]=72&filter[preReleaseVersion.platform]=IOS&filter[preReleaseVersion.version]=0.7.1&sort=-uploadedDate&fields[builds]=version,processingState,uploadedDate',
         );
         expect(init?.method).toBe('GET');
         const authHeader = (init?.headers as Record<string, string>)?.Authorization ?? '';
@@ -368,14 +448,105 @@ describe('appStoreDirect', () => {
       await expect(
         checkAppStoreBuildStatus({
           env: authEnv,
+          bundleShortVersion: '0.7.1',
           bundleVersion: '72',
           fetchImpl: fetchFound,
           now: () => fixedNow,
         }),
       ).resolves.toEqual({
         found: true,
+        disposition: 'accepted',
         buildStatus: 'VALID',
         deliveryId: 'asc-build-uuid-72',
+      });
+
+      // Multi-entry prioritization: VALID > PROCESSING > INVALID/FAILED; unknown state classified separately.
+      const fetchPrioritized: typeof fetch = jest.fn(async () =>
+        jsonResponse(200, {
+          data: [
+            {
+              type: 'builds',
+              id: 'inv-1',
+              attributes: { version: '72', processingState: 'INVALID' },
+            },
+            {
+              type: 'builds',
+              id: 'proc-1',
+              attributes: { version: '72', processingState: 'PROCESSING' },
+            },
+            {
+              type: 'builds',
+              id: 'val-1',
+              attributes: { version: '72', processingState: 'VALID' },
+            },
+          ],
+        }),
+      );
+      await expect(
+        checkAppStoreBuildStatus({
+          env: authEnv,
+          bundleShortVersion: '0.7.1',
+          bundleVersion: '72',
+          fetchImpl: fetchPrioritized,
+          now: () => fixedNow,
+        }),
+      ).resolves.toEqual({
+        found: true,
+        disposition: 'accepted',
+        buildStatus: 'VALID',
+        deliveryId: 'val-1',
+      });
+
+      for (const state of ['INVALID', 'FAILED'] as const) {
+        const fetchTerminal: typeof fetch = jest.fn(async () =>
+          jsonResponse(200, {
+            data: [
+              {
+                type: 'builds',
+                id: `term-${state}`,
+                attributes: { version: '72', processingState: state },
+              },
+            ],
+          }),
+        );
+        await expect(
+          checkAppStoreBuildStatus({
+            env: authEnv,
+            bundleVersion: '72',
+            fetchImpl: fetchTerminal,
+            now: () => fixedNow,
+          }),
+        ).resolves.toEqual({
+          found: true,
+          disposition: 'terminal-failed',
+          buildStatus: state,
+          deliveryId: `term-${state}`,
+        });
+      }
+
+      const fetchUnknownState: typeof fetch = jest.fn(async () =>
+        jsonResponse(200, {
+          data: [
+            {
+              type: 'builds',
+              id: 'unk-1',
+              attributes: { version: '72', processingState: 'NEW_APPLE_STATE' },
+            },
+          ],
+        }),
+      );
+      await expect(
+        checkAppStoreBuildStatus({
+          env: authEnv,
+          bundleVersion: '72',
+          fetchImpl: fetchUnknownState,
+          now: () => fixedNow,
+        }),
+      ).resolves.toEqual({
+        found: true,
+        disposition: 'unknown',
+        buildStatus: 'NEW_APPLE_STATE',
+        deliveryId: 'unk-1',
       });
 
       const fetchEmpty: typeof fetch = jest.fn(async () => jsonResponse(200, { data: [] }));
@@ -386,7 +557,12 @@ describe('appStoreDirect', () => {
           fetchImpl: fetchEmpty,
           now: () => fixedNow,
         }),
-      ).resolves.toEqual({ found: false, buildStatus: null, deliveryId: null });
+      ).resolves.toEqual({
+        found: false,
+        disposition: 'missing',
+        buildStatus: null,
+        deliveryId: null,
+      });
 
       let sentJwt = '';
       const fetchErr: typeof fetch = jest.fn(async (_input, init) => {
@@ -431,7 +607,12 @@ describe('appStoreDirect', () => {
           bundleVersion: '72',
           fetchImpl: unusedFetch,
         }),
-      ).resolves.toEqual({ found: false, buildStatus: null, deliveryId: null });
+      ).resolves.toEqual({
+        found: false,
+        disposition: 'missing',
+        buildStatus: null,
+        deliveryId: null,
+      });
       expect(unusedFetch).not.toHaveBeenCalled();
     });
   });
@@ -652,6 +833,157 @@ describe('appStoreDirect', () => {
       expect(lookupCount).toBe(2);
       expect(reconciled.action).toBe('reconciled-succeeded');
       expect(reconciled.deliveryId).toBe('reconciled-uuid-72');
+
+      // Refuses INVALID, FAILED, and unknown processingState without marking reconciled-succeeded.
+      for (const badState of ['INVALID', 'FAILED', 'UNEXPECTED_STATE']) {
+        const runUnused = jest.fn() as unknown as RunStoreCommand;
+        const fetchBadState: typeof fetch = jest.fn(async () =>
+          jsonResponse(200, {
+            data: [
+              {
+                type: 'builds',
+                id: `bad-${badState}`,
+                attributes: { version: '72', processingState: badState },
+              },
+            ],
+          }),
+        );
+        await expect(
+          uploadAppStoreIpaDirect({
+            ipaPath,
+            expectedSha256: sha256,
+            bundleShortVersion: '0.7.1',
+            bundleVersion: '72',
+            env: authEnv,
+            run: runUnused,
+            fetchImpl: fetchBadState,
+            tempRoot: dir,
+          }),
+        ).rejects.toThrow('refusing to mark upload succeeded');
+        expect(runUnused).not.toHaveBeenCalled();
+      }
+
+      // Transient timeout on attempt 1 checks /v1/builds before re-uploading and reconciles if already received.
+      let timeoutLookupCount = 0;
+      const timeoutSleep = jest.fn(async () => {});
+      const runTimeoutOnce: RunStoreCommand = jest.fn(async () => ({
+        stdout: '',
+        stderr: 'NSURLErrorDomain code -1001: The request timed out.',
+        exitCode: 1,
+      }));
+      const fetchTimeoutReconcile: typeof fetch = jest.fn(async () => {
+        timeoutLookupCount += 1;
+        if (timeoutLookupCount === 1) {
+          return jsonResponse(200, { data: [] });
+        }
+        return jsonResponse(200, {
+          data: [
+            {
+              type: 'builds',
+              id: 'post-timeout-uuid',
+              attributes: { version: '72', processingState: 'PROCESSING' },
+            },
+          ],
+        });
+      });
+      const timeoutReconciled = await uploadAppStoreIpaDirect({
+        ipaPath,
+        expectedSha256: sha256,
+        bundleShortVersion: '0.7.1',
+        bundleVersion: '72',
+        env: authEnv,
+        run: runTimeoutOnce,
+        fetchImpl: fetchTimeoutReconcile,
+        sleep: timeoutSleep,
+        tempRoot: dir,
+      });
+      expect(runTimeoutOnce).toHaveBeenCalledTimes(1);
+      expect(timeoutSleep).toHaveBeenCalledTimes(1);
+      expect(timeoutReconciled.action).toBe('reconciled-succeeded');
+      expect(timeoutReconciled.deliveryId).toBe('post-timeout-uuid');
+
+      // Redundant binary error polls bounded retries when first lookup is empty, then fails if still empty.
+      let pollLookupCount = 0;
+      const pollSleep = jest.fn(async () => {});
+      const runRedundant: RunStoreCommand = jest.fn(async () => ({
+        stdout: '',
+        stderr: JSON.stringify({
+          'product-errors': [{ code: -19064, message: 'Redundant Binary Upload for 72' }],
+        }),
+        exitCode: 1,
+      }));
+      const fetchDelayedPoll: typeof fetch = jest.fn(async () => {
+        pollLookupCount += 1;
+        if (pollLookupCount <= 2) {
+          return jsonResponse(200, { data: [] });
+        }
+        return jsonResponse(200, {
+          data: [
+            {
+              type: 'builds',
+              id: 'delayed-poll-uuid',
+              attributes: { version: '72', processingState: 'PROCESSING' },
+            },
+          ],
+        });
+      });
+      const delayedReconciled = await uploadAppStoreIpaDirect({
+        ipaPath,
+        expectedSha256: sha256,
+        bundleShortVersion: '0.7.1',
+        bundleVersion: '72',
+        env: authEnv,
+        run: runRedundant,
+        fetchImpl: fetchDelayedPoll,
+        sleep: pollSleep,
+        tempRoot: dir,
+      });
+      expect(pollLookupCount).toBe(3);
+      expect(pollSleep).toHaveBeenCalledTimes(1);
+      expect(pollSleep).toHaveBeenCalledWith(15_000);
+      expect(delayedReconciled.action).toBe('reconciled-succeeded');
+
+      const fetchAlwaysEmpty: typeof fetch = jest.fn(async () => jsonResponse(200, { data: [] }));
+      const emptySleep = jest.fn(async (_ms: number) => {});
+      await expect(
+        uploadAppStoreIpaDirect({
+          ipaPath,
+          expectedSha256: sha256,
+          bundleShortVersion: '0.7.1',
+          bundleVersion: '72',
+          env: authEnv,
+          run: runRedundant,
+          fetchImpl: fetchAlwaysEmpty,
+          sleep: emptySleep,
+          tempRoot: dir,
+        }),
+      ).rejects.toThrow('has not yet surfaced the build after 6 check(s)');
+      expect(emptySleep.mock.calls.map(([ms]) => ms)).toEqual([
+        15_000, 30_000, 45_000, 60_000, 75_000,
+      ]);
+
+      // Apple ID mode fails clearly on redundant binary error without retrying or marking succeeded.
+      const runAppleIdRedundant: RunStoreCommand = jest.fn(async () => ({
+        stdout: '',
+        stderr: 'Redundant Binary Upload: build 72 already exists',
+        exitCode: 1,
+      }));
+      await expect(
+        uploadAppStoreIpaDirect({
+          ipaPath,
+          expectedSha256: sha256,
+          bundleShortVersion: '0.7.1',
+          bundleVersion: '72',
+          env: makeEnv({
+            ASC_APPLE_ID: 'jdzhang225@gmail.com',
+            ASC_APP_SPECIFIC_PASSWORD: 'app-pass-redundant',
+          }),
+          run: runAppleIdRedundant,
+          sleep: async () => {},
+          tempRoot: dir,
+        }),
+      ).rejects.toThrow('Apple ID authentication cannot query /v1/builds');
+      expect(runAppleIdRedundant).toHaveBeenCalledTimes(1);
 
       const password = 'secret-app-specific-password-leak';
       const runSecretFail: RunStoreCommand = jest.fn(async () => ({

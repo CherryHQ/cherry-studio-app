@@ -123,7 +123,7 @@ describe('storeSubmission', () => {
       if (method === 'PUT' && url.endsWith('/tracks/production')) {
         return jsonResponse(200, {});
       }
-      if (method === 'POST' && url.endsWith(':commit')) {
+      if (method === 'POST' && url.endsWith(':commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')) {
         return jsonResponse(200, { id: 'edit-310' });
       }
       throw new Error(`Unexpected request: ${method} ${url}`);
@@ -169,6 +169,8 @@ describe('storeSubmission', () => {
       platform: 'android',
       profile: 'production-google-play',
       artifactPath,
+      nativeBuildVersion: '310',
+      artifactSha256: sha256,
       env: makeEnv({ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: TEST_SA_JSON }),
       run: unusedRun,
       fetchImpl: neverFetch,
@@ -176,6 +178,90 @@ describe('storeSubmission', () => {
     });
     expect(skipped.action).toBe('already-succeeded');
     expect(neverFetch).not.toHaveBeenCalled();
+
+    // Succeeded receipt must refuse mismatched artifactSha256 or nativeBuildVersion without overwriting receipt.
+    await expect(
+      submitStoreArtifactDirect({
+        buildDir: dir,
+        buildId: 'build-1',
+        platform: 'android',
+        profile: 'production-google-play',
+        artifactPath,
+        nativeBuildVersion: '311',
+        artifactSha256: sha256,
+        env: makeEnv({ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: TEST_SA_JSON }),
+        run: unusedRun,
+        fetchImpl: neverFetch,
+        now,
+      }),
+    ).rejects.toThrow('nativeBuildVersion (311) does not match recorded receipt (310)');
+    expect(readSubmitReceipt(dir)?.status).toBe('succeeded');
+
+    const { dir: mismatchDir, artifactPath: mismatchPath } = makeArchiveFixture(
+      'app.aab',
+      'aab-bytes-mismatch',
+      'build-mismatch',
+      '0.7.1',
+    );
+    recordSubmitReceipt({
+      buildDir: mismatchDir,
+      buildId: 'build-mismatch',
+      status: 'succeeded',
+      artifactSha256: 'f'.repeat(64),
+      nativeBuildVersion: '312',
+    });
+    await expect(
+      submitStoreArtifactDirect({
+        buildDir: mismatchDir,
+        buildId: 'build-mismatch',
+        platform: 'android',
+        profile: 'production-google-play',
+        artifactPath: mismatchPath,
+        nativeBuildVersion: '312',
+        env: makeEnv({ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: TEST_SA_JSON }),
+        run: unusedRun,
+        fetchImpl: neverFetch,
+        now,
+      }),
+    ).rejects.toThrow('does not match recorded receipt SHA-256');
+    expect(readSubmitReceipt(mismatchDir)?.status).toBe('succeeded');
+
+    // In-flight legacy EAS submitted receipt must block direct upload without overwriting receipt.
+    const {
+      dir: easDir,
+      artifactPath: easPath,
+      sha256: easSha,
+    } = makeArchiveFixture('app.aab', 'aab-bytes-eas', 'build-eas', '0.7.1');
+    const legacyEasSubId = 'e1de46ef-3c61-4d74-b977-f644ec5bbebe';
+    recordSubmitReceipt({
+      buildDir: easDir,
+      transport: 'eas',
+      buildId: 'build-eas',
+      status: 'submitted',
+      submissionId: legacyEasSubId,
+      nativeBuildVersion: '313',
+      artifactSha256: easSha,
+    });
+    await expect(
+      submitStoreArtifactDirect({
+        buildDir: easDir,
+        buildId: 'build-eas',
+        platform: 'android',
+        profile: 'production-google-play',
+        artifactPath: easPath,
+        nativeBuildVersion: '313',
+        artifactSha256: easSha,
+        env: makeEnv({ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: TEST_SA_JSON }),
+        run: unusedRun,
+        fetchImpl: neverFetch,
+        now,
+      }),
+    ).rejects.toThrow('in-flight legacy EAS submission');
+    expect(readSubmitReceipt(easDir)).toMatchObject({
+      transport: 'eas',
+      status: 'submitted',
+      submissionId: legacyEasSubId,
+    });
 
     // Failure case writes sanitized failed receipt without leaking Google private key.
     const failFixture = makeArchiveFixture('app.aab', 'aab-bytes-fail', 'build-fail', '0.7.1');
@@ -236,6 +322,7 @@ describe('storeSubmission', () => {
     const fetchMissingBuild: typeof fetch = jest.fn(async () => jsonResponse(200, { data: [] }));
     const runUpload: RunStoreCommand = jest.fn(async (_cmd, args) => {
       expect(args[1]).toBe('--upload-package');
+      expect(args[args.indexOf('--bundle-id') + 1]).toBe('com.cherryai.app-json-bundle');
       return {
         stdout: JSON.stringify({
           'delivery-uuid': deliveryUuid,
@@ -252,6 +339,7 @@ describe('storeSubmission', () => {
       platform: 'ios',
       profile: 'production',
       artifactPath,
+      bundleId: 'com.cherryai.app-json-bundle',
       nativeBuildVersion: '72',
       artifactSha256: sha256,
       env: ascApiEnv,

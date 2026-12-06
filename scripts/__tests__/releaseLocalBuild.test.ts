@@ -1561,11 +1561,15 @@ globalThis.fetch = async (input, init) => {
   if (method === 'PUT' && url.endsWith('/edits/edit-999/tracks/production')) {
     return json(200, { track: 'production', releases: [] });
   }
-  if (method === 'POST' && url.endsWith('/edits/edit-999:commit')) {
+  if (
+    method === 'POST' &&
+    url.includes('/edits/edit-999:commit') &&
+    url.includes('changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+  ) {
     return json(200, { id: 'edit-999' });
   }
   if (method === 'DELETE' && url.endsWith('/edits/edit-999')) {
-    return new Response('', { status: 204 });
+    return new Response(null, { status: 204 });
   }
   throw new Error('Unexpected fetch in test: ' + method + ' ' + url);
 };
@@ -1581,6 +1585,7 @@ globalThis.fetch = async (input, init) => {
             environment?: string;
             'runs-on'?: string | string[];
             if?: string;
+            'timeout-minutes'?: number;
             outputs?: Record<string, string>;
             'continue-on-error'?: boolean;
             steps: Array<{ name: string; if?: string; run?: string }>;
@@ -1593,6 +1598,7 @@ globalThis.fetch = async (input, init) => {
       );
       const playJob = workflow.jobs['submit-google-play'];
       expect(playJob).toBeDefined();
+      expect(playJob['timeout-minutes']).toBe(30);
       expect(playJob.needs).toEqual(['validate', 'build-native']);
       expect(playJob.environment).toBe('local-release');
       expect(playJob['runs-on']).toEqual(['self-hosted', 'macOS', 'ARM64', 'release']);
@@ -1881,11 +1887,10 @@ globalThis.fetch = async (input, init) => {
     expect(easCalls).toBe(1);
   });
 
-  it('release-retry.yml restricts execution to default branch, protects local-release, and chains cloud await', () => {
+  it('release-retry.yml restricts execution to default branch, protects local-release, validates submit-store support, and scopes store secrets per step', () => {
     const repo = resolve(__dirname, '../..');
-    const retryWorkflow = parse(
-      readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8'),
-    ) as {
+    const raw = readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8');
+    const retryWorkflow = parse(raw) as {
       on: { workflow_dispatch: { inputs: { action: { options: string[] } } } };
       jobs: Record<
         string,
@@ -1894,6 +1899,13 @@ globalThis.fetch = async (input, init) => {
           environment?: string;
           'runs-on'?: string | string[];
           needs?: string[];
+          steps?: Array<{
+            id?: string;
+            name?: string;
+            if?: string;
+            env?: Record<string, string>;
+            run?: string;
+          }>;
         }
       >;
     };
@@ -1922,6 +1934,24 @@ globalThis.fetch = async (input, init) => {
       'release',
     ]);
     expect(retryWorkflow.jobs['await-store-submission']).toBeUndefined();
+    expect(raw).toContain('submit-store');
+    expect(raw).toContain('scripts/releaseLocalBuild.ts?ref=$commit_sha');
+    const execSteps = retryWorkflow.jobs.execute?.steps ?? [];
+    const primaryStep = execSteps.find((s) => s.id === 'primary');
+    const playStep = execSteps.find((s) => s.name === 'Upload Google Play AAB draft');
+    const iosStep = execSteps.find((s) => s.name === 'Upload iOS IPA to App Store Connect');
+    expect(primaryStep).toBeDefined();
+    expect(playStep).toBeDefined();
+    expect(iosStep).toBeDefined();
+    expect(primaryStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeUndefined();
+    expect(primaryStep!.env?.ASC_API_KEY_P8).toBeUndefined();
+    expect(primaryStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeUndefined();
+    expect(playStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeDefined();
+    expect(playStep!.env?.ASC_API_KEY_P8).toBeUndefined();
+    expect(playStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeUndefined();
+    expect(iosStep!.env?.ASC_API_KEY_P8).toBeDefined();
+    expect(iosStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeDefined();
+    expect(iosStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeUndefined();
   });
 
   it('rejects skipSentryUpload when dryRun is false', async () => {

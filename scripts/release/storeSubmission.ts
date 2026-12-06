@@ -243,6 +243,8 @@ export async function submitStoreArtifactDirect({
   platform,
   profile,
   artifactPath,
+  packageName = DEFAULT_GOOGLE_PLAY_PACKAGE,
+  bundleId = DEFAULT_IOS_BUNDLE_ID,
   appVersion,
   nativeBuildVersion,
   artifactSha256,
@@ -259,6 +261,10 @@ export async function submitStoreArtifactDirect({
   platform: StorePlatform;
   profile: string;
   artifactPath: string;
+  /** Android application ID; callers should pass `app.json` `expo.android.package`. */
+  packageName?: string;
+  /** iOS bundle identifier; callers should pass `app.json` `expo.ios.bundleIdentifier`. */
+  bundleId?: string;
   appVersion?: string;
   nativeBuildVersion?: string;
   artifactSha256?: string;
@@ -276,11 +282,34 @@ export async function submitStoreArtifactDirect({
   const resolvedSha256 = artifactSha256?.trim() || manifest.artifact?.sha256?.trim() || undefined;
 
   const existing = readSubmitReceipt(buildDir);
+  if (existing && existing.transport === 'eas' && existing.status === 'submitted') {
+    throw new Error(
+      `Archive ${buildDir} has an in-flight legacy EAS submission (${existing.submissionId ?? 'unknown'}); confirm its final status before running direct store upload.`,
+    );
+  }
   if (
     existing &&
     existing.status === 'succeeded' &&
     (!existing.buildId || existing.buildId === buildId)
   ) {
+    if (
+      existing.artifactSha256 &&
+      resolvedSha256 &&
+      existing.artifactSha256.toLowerCase() !== resolvedSha256.toLowerCase()
+    ) {
+      throw new Error(
+        `Refusing to reuse succeeded submit receipt in ${buildDir}: artifact SHA-256 (${resolvedSha256}) does not match recorded receipt SHA-256 (${existing.artifactSha256}).`,
+      );
+    }
+    if (
+      existing.nativeBuildVersion &&
+      nativeBuildVersion?.trim() &&
+      existing.nativeBuildVersion !== nativeBuildVersion.trim()
+    ) {
+      throw new Error(
+        `Refusing to reuse succeeded submit receipt in ${buildDir}: nativeBuildVersion (${nativeBuildVersion.trim()}) does not match recorded receipt (${existing.nativeBuildVersion}).`,
+      );
+    }
     return {
       action: 'already-succeeded',
       transport: 'direct',
@@ -306,7 +335,7 @@ export async function submitStoreArtifactDirect({
       const upload = await uploadGooglePlayBundleDirect({
         artifactPath,
         expectedSha256: resolvedSha256,
-        packageName: DEFAULT_GOOGLE_PLAY_PACKAGE,
+        packageName,
         track: DEFAULT_GOOGLE_PLAY_TRACK,
         releaseName: resolvedAppVersion,
         nativeBuildVersion,
@@ -354,7 +383,7 @@ export async function submitStoreArtifactDirect({
       ipaPath: artifactPath,
       expectedSha256: resolvedSha256,
       appId: DEFAULT_ASC_APP_ID,
-      bundleId: DEFAULT_IOS_BUNDLE_ID,
+      bundleId,
       bundleShortVersion: resolvedAppVersion,
       bundleVersion: nativeBuildVersion,
       env,

@@ -188,7 +188,7 @@ describe('googlePlayDirect', () => {
           });
         }
         if (method === 'DELETE' && url.endsWith('/edits/edit-ro-1')) {
-          return new Response('', { status: 204 });
+          return new Response(null, { status: 204 });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
       });
@@ -231,7 +231,7 @@ describe('googlePlayDirect', () => {
           return jsonResponse(403, { error: { message: 'Forbidden' } });
         }
         if (method === 'DELETE' && url.endsWith('/edits/edit-ro-err')) {
-          return new Response('', { status: 204 });
+          return new Response(null, { status: 204 });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
       });
@@ -240,6 +240,7 @@ describe('googlePlayDirect', () => {
         verifyGooglePlayCredentials({
           serviceAccountJson: makeServiceAccountJson(),
           fetchImpl,
+          sleep: async () => {},
         }),
       ).rejects.toThrow('Google Play read track production failed (403)');
 
@@ -247,6 +248,118 @@ describe('googlePlayDirect', () => {
         requests.some((r) => r.method === 'DELETE' && r.url.endsWith('/edits/edit-ro-err')),
       ).toBe(true);
       expect(requests.some((r) => r.url.includes(':commit'))).toBe(false);
+    });
+
+    it('surfaces cleanup errors on success, allows 404 on DELETE, and never masks primary track-read failures', async () => {
+      const fetchDelete500: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-d500' });
+        if (method === 'GET' && url.endsWith('/edits/edit-d500/tracks/production')) {
+          return jsonResponse(200, { track: 'production', releases: [] });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-d500')) {
+          return jsonResponse(500, { error: { message: 'Delete failed' } });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      await expect(
+        verifyGooglePlayCredentials({
+          serviceAccountJson: makeServiceAccountJson(),
+          fetchImpl: fetchDelete500,
+          sleep: async () => {},
+        }),
+      ).rejects.toThrow('Google Play delete edit failed (500)');
+
+      const fetchDelete404: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-d404' });
+        if (method === 'GET' && url.endsWith('/edits/edit-d404/tracks/production')) {
+          return jsonResponse(200, { track: 'production', releases: [] });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-d404')) {
+          return new Response(null, { status: 404 });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      await expect(
+        verifyGooglePlayCredentials({
+          serviceAccountJson: makeServiceAccountJson(),
+          fetchImpl: fetchDelete404,
+          sleep: async () => {},
+        }),
+      ).resolves.toMatchObject({ ok: true, releaseCount: 0 });
+
+      const fetchPrimaryAndDeleteFail: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-both' });
+        if (method === 'GET' && url.endsWith('/edits/edit-both/tracks/production')) {
+          return jsonResponse(403, { error: { message: 'Forbidden primary' } });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-both')) {
+          return jsonResponse(500, { error: { message: 'Delete also failed' } });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      await expect(
+        verifyGooglePlayCredentials({
+          serviceAccountJson: makeServiceAccountJson(),
+          fetchImpl: fetchPrimaryAndDeleteFail,
+          sleep: async () => {},
+        }),
+      ).rejects.toThrow('Google Play read track production failed (403)');
+    });
+
+    it('retries transient HTTP 503 on OAuth token exchange and GET track metadata', async () => {
+      let tokenCalls = 0;
+      let trackCalls = 0;
+      const sleep = jest.fn(async () => {});
+
+      const fetchImpl: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) {
+          tokenCalls += 1;
+          if (tokenCalls === 1) return jsonResponse(503, { error: 'backend_unavailable' });
+          return jsonResponse(200, { access_token: 'gp-tok-retry' });
+        }
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-rt' });
+        if (method === 'GET' && url.endsWith('/edits/edit-rt/tracks/production')) {
+          trackCalls += 1;
+          if (trackCalls === 1) return jsonResponse(503, { error: { message: 'Transient read' } });
+          return jsonResponse(200, {
+            track: 'production',
+            releases: [{ name: '0.7.0', status: 'completed', versionCodes: ['318'] }],
+          });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-rt')) {
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const result = await verifyGooglePlayCredentials({
+        serviceAccountJson: makeServiceAccountJson(),
+        fetchImpl,
+        sleep,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(tokenCalls).toBe(2);
+      expect(trackCalls).toBe(2);
+      expect(sleep).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -321,7 +434,10 @@ describe('googlePlayDirect', () => {
           trackPutBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
           return jsonResponse(200, trackPutBody);
         }
-        if (method === 'POST' && url.endsWith('/edits/edit-319:commit')) {
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-319:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
           return jsonResponse(200, { id: 'edit-319' });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
@@ -363,14 +479,23 @@ describe('googlePlayDirect', () => {
       expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     });
 
-    it('retries resumable upload on HTTP 503 and cleans up edit without retry on HTTP 400', async () => {
-      const { aabPath, sha256 } = makeAabFixture();
-      let putAttempt = 0;
+    it('resumes partial upload via Content-Range status query, handles 308/200/404, and cleans up on HTTP 400', async () => {
+      const payload = Buffer.from('synthetic-aab-payload');
+      const { aabPath, sha256 } = makeAabFixture(payload);
+      let sessionPosts = 0;
+      let chunkPutAttempts = 0;
       const retrySleep = jest.fn(async () => {});
+      const receivedSlices: Buffer[] = [];
+      const seenContentRanges: Array<string | null> = [];
 
-      const retryFetch: typeof fetch = jest.fn(async (input, init) => {
+      // Case 1: Initial PUT fails with 503 -> status query returns 308 Range: bytes=0-4 ->
+      // next PUT sends remaining slice with Content-Range: bytes 5-20/21 -> returns 308 ->
+      // status query returns 200 with completed bundle without re-sending bytes.
+      const createFileBody = jest.fn(async () => Buffer.from(payload));
+      const resumeFetch: typeof fetch = jest.fn(async (input, init) => {
         const url = String(input);
         const method = init?.method ?? 'GET';
+        const headers = new Headers(init?.headers);
         if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
         if (method === 'POST' && url.endsWith('/edits'))
           return jsonResponse(200, { id: 'edit-r1' });
@@ -379,22 +504,35 @@ describe('googlePlayDirect', () => {
           return jsonResponse(200, { track: 'production', releases: [] });
         }
         if (method === 'POST' && url.includes('uploadType=resumable')) {
-          return new Response('', {
+          sessionPosts += 1;
+          return new Response(null, {
             status: 200,
-            headers: { Location: `https://upload.example.test/attempt-${putAttempt + 1}` },
+            headers: { Location: `https://upload.example.test/session-${sessionPosts}` },
           });
         }
-        if (method === 'PUT' && url.startsWith('https://upload.example.test/')) {
-          putAttempt += 1;
-          if (putAttempt === 1) {
+        if (method === 'PUT' && url === 'https://upload.example.test/session-1') {
+          if (headers.get('content-range') === `bytes */${payload.length}`) {
+            expect(headers.get('content-length')).toBe('0');
+            if (chunkPutAttempts === 1) {
+              return new Response(null, { status: 308, headers: { Range: 'bytes=0-4' } });
+            }
+            return jsonResponse(200, { versionCode: 320, sha256 });
+          }
+          chunkPutAttempts += 1;
+          seenContentRanges.push(headers.get('content-range'));
+          receivedSlices.push(Buffer.from(init?.body as Uint8Array));
+          if (chunkPutAttempts === 1) {
             return jsonResponse(503, { error: { message: 'Temporary backend error' } });
           }
-          return jsonResponse(200, { versionCode: 320, sha256 });
+          return new Response(null, { status: 308 });
         }
         if (method === 'PUT' && url.endsWith('/tracks/production')) {
           return jsonResponse(200, {});
         }
-        if (method === 'POST' && url.endsWith(':commit')) {
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-r1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
           return jsonResponse(200, { id: 'edit-r1' });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
@@ -404,13 +542,76 @@ describe('googlePlayDirect', () => {
         artifactPath: aabPath,
         nativeBuildVersion: '320',
         serviceAccountJson: makeServiceAccountJson(),
-        fetchImpl: retryFetch,
-        createFileBody: async () => Buffer.from('synthetic-aab-payload'),
+        fetchImpl: resumeFetch,
+        createFileBody,
         sleep: retrySleep,
       });
       expect(okResult.action).toBe('uploaded');
-      expect(putAttempt).toBe(2);
-      expect(retrySleep).toHaveBeenCalledTimes(1);
+      expect(sessionPosts).toBe(1);
+      expect(chunkPutAttempts).toBe(2);
+      expect(createFileBody).toHaveBeenCalledTimes(2);
+      expect(seenContentRanges).toEqual([null, `bytes 5-${payload.length - 1}/${payload.length}`]);
+      expect(receivedSlices[0]?.equals(payload)).toBe(true);
+      expect(receivedSlices[1]?.equals(payload.subarray(5))).toBe(true);
+      expect(retrySleep).toHaveBeenCalledTimes(2);
+
+      // Case 2: Status query returns 410 (expired session) -> creates fresh session and uploads from 0.
+      let expiredSessionPosts = 0;
+      let expiredUploadCount = 0;
+      const expiredFetch: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        const headers = new Headers(init?.headers);
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-exp' });
+        if (method === 'GET' && url.endsWith('/bundles')) return jsonResponse(200, { bundles: [] });
+        if (method === 'GET' && url.endsWith('/tracks/production')) {
+          return jsonResponse(200, { track: 'production', releases: [] });
+        }
+        if (method === 'POST' && url.includes('uploadType=resumable')) {
+          expiredSessionPosts += 1;
+          return new Response(null, {
+            status: 200,
+            headers: { Location: `https://upload.example.test/exp-${expiredSessionPosts}` },
+          });
+        }
+        if (method === 'PUT' && url === 'https://upload.example.test/exp-1') {
+          if (headers.get('content-range') === `bytes */${payload.length}`) {
+            return new Response(null, { status: 410 });
+          }
+          expiredUploadCount += 1;
+          return jsonResponse(503, { error: { message: 'Interrupted' } });
+        }
+        if (method === 'PUT' && url === 'https://upload.example.test/exp-2') {
+          expiredUploadCount += 1;
+          expect(headers.get('content-range')).toBeNull();
+          expect(headers.get('content-length')).toBe(String(payload.length));
+          return jsonResponse(200, { versionCode: 320, sha256 });
+        }
+        if (method === 'PUT' && url.endsWith('/tracks/production')) {
+          return jsonResponse(200, {});
+        }
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-exp:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
+          return jsonResponse(200, { id: 'edit-exp' });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const expiredRecovered = await uploadGooglePlayBundleDirect({
+        artifactPath: aabPath,
+        nativeBuildVersion: '320',
+        serviceAccountJson: makeServiceAccountJson(),
+        fetchImpl: expiredFetch,
+        createFileBody: async () => Buffer.from(payload),
+        sleep: async () => {},
+      });
+      expect(expiredRecovered.action).toBe('uploaded');
+      expect(expiredSessionPosts).toBe(2);
+      expect(expiredUploadCount).toBe(2);
 
       let nonRetryUploadCount = 0;
       const deletes: string[] = [];
@@ -425,7 +626,7 @@ describe('googlePlayDirect', () => {
           return jsonResponse(200, { track: 'production', releases: [] });
         }
         if (method === 'POST' && url.includes('uploadType=resumable')) {
-          return new Response('', {
+          return new Response(null, {
             status: 200,
             headers: { Location: 'https://upload.example.test/bad-400' },
           });
@@ -436,7 +637,7 @@ describe('googlePlayDirect', () => {
         }
         if (method === 'DELETE' && url.endsWith('/edits/edit-400')) {
           deletes.push(url);
-          return new Response('', { status: 204 });
+          return new Response(null, { status: 204 });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
       });
@@ -486,7 +687,7 @@ describe('googlePlayDirect', () => {
           }
           if (method === 'DELETE' && url.endsWith('/edits/edit-bad')) {
             deleted = true;
-            return new Response('', { status: 204 });
+            return new Response(null, { status: 204 });
           }
           throw new Error(`Unexpected request: ${method} ${url}`);
         });
@@ -563,9 +764,70 @@ describe('googlePlayDirect', () => {
 
       expect(result.action).toBe('uploaded');
       expect(commitUrls).toEqual([
-        `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(DEFAULT_GOOGLE_PLAY_PACKAGE)}/edits/edit-cn:commit`,
-        `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(DEFAULT_GOOGLE_PLAY_PACKAGE)}/edits/edit-cn:commit?changesNotSentForReview=true`,
+        `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(DEFAULT_GOOGLE_PLAY_PACKAGE)}/edits/edit-cn:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW`,
+        `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(DEFAULT_GOOGLE_PLAY_PACKAGE)}/edits/edit-cn:commit?changesNotSentForReview=true&changesInReviewBehavior=ERROR_IF_IN_REVIEW`,
       ]);
+    });
+
+    it('fails without retrying changesNotSentForReview when Play reports CHANGES_ALREADY_IN_REVIEW', async () => {
+      const { aabPath, sha256 } = makeAabFixture();
+      const commitUrls: string[] = [];
+      let deleted = false;
+
+      const fetchImpl: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+        if (method === 'POST' && url.endsWith('/edits'))
+          return jsonResponse(200, { id: 'edit-inrev' });
+        if (method === 'GET' && url.endsWith('/bundles')) return jsonResponse(200, { bundles: [] });
+        if (method === 'GET' && url.endsWith('/tracks/production')) {
+          return jsonResponse(200, { track: 'production', releases: [] });
+        }
+        if (method === 'POST' && url.includes('uploadType=resumable')) {
+          return new Response(null, {
+            status: 200,
+            headers: { Location: 'https://upload.example.test/s-inrev' },
+          });
+        }
+        if (method === 'PUT' && url === 'https://upload.example.test/s-inrev') {
+          return jsonResponse(200, { versionCode: 322, sha256 });
+        }
+        if (method === 'PUT' && url.endsWith('/tracks/production')) {
+          return jsonResponse(200, {});
+        }
+        if (method === 'POST' && url.includes(':commit')) {
+          commitUrls.push(url);
+          return jsonResponse(400, {
+            error: {
+              status: 'FAILED_PRECONDITION',
+              message: 'CHANGES_ALREADY_IN_REVIEW: Cancel the active review before committing.',
+            },
+          });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-inrev')) {
+          deleted = true;
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      await expect(
+        uploadGooglePlayBundleDirect({
+          artifactPath: aabPath,
+          expectedSha256: sha256,
+          nativeBuildVersion: '322',
+          serviceAccountJson: makeServiceAccountJson(),
+          fetchImpl,
+          createFileBody: async () => Buffer.from('synthetic-aab-payload'),
+          sleep: async () => {},
+        }),
+      ).rejects.toThrow('CHANGES_ALREADY_IN_REVIEW');
+
+      expect(commitUrls).toEqual([
+        `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(DEFAULT_GOOGLE_PLAY_PACKAGE)}/edits/edit-inrev:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW`,
+      ]);
+      expect(deleted).toBe(true);
     });
 
     it('reconciles idempotently when bundle is already on track or uploaded without track assignment', async () => {
@@ -589,7 +851,7 @@ describe('googlePlayDirect', () => {
           });
         }
         if (method === 'DELETE' && url.endsWith('/edits/edit-a')) {
-          return new Response('', { status: 204 });
+          return new Response(null, { status: 204 });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
       });
@@ -630,7 +892,10 @@ describe('googlePlayDirect', () => {
         if (method === 'PUT' && url.endsWith('/tracks/production')) {
           return jsonResponse(200, {});
         }
-        if (method === 'POST' && url.endsWith('/edits/edit-b:commit')) {
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-b:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
           return jsonResponse(200, { id: 'edit-b' });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
@@ -652,6 +917,48 @@ describe('googlePlayDirect', () => {
       expect(caseBRequests.some((r) => r.url.includes('uploadType=resumable'))).toBe(false);
       expect(caseBRequests.some((r) => r.url.includes(':commit'))).toBe(true);
       expect(caseBRequests.some((r) => r.method === 'DELETE')).toBe(false);
+
+      // Case C: reconciliation must reject missing or malformed remote sha256 digests.
+      for (const badBundle of [
+        { versionCode: 326 },
+        { versionCode: 326, sha256: 'not-a-sha256' },
+      ]) {
+        let deletedBad = false;
+        const fetchBadReconcile: typeof fetch = jest.fn(async (input, init) => {
+          const url = String(input);
+          const method = init?.method ?? 'GET';
+          if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok' });
+          if (method === 'POST' && url.endsWith('/edits'))
+            return jsonResponse(200, { id: 'edit-bad-digest' });
+          if (method === 'GET' && url.endsWith('/bundles')) {
+            return jsonResponse(200, { bundles: [badBundle] });
+          }
+          if (method === 'GET' && url.endsWith('/tracks/production')) {
+            return jsonResponse(200, {
+              track: 'production',
+              releases: [{ name: '0.7.2', status: 'draft', versionCodes: ['326'] }],
+            });
+          }
+          if (method === 'DELETE' && url.endsWith('/edits/edit-bad-digest')) {
+            deletedBad = true;
+            return new Response(null, { status: 204 });
+          }
+          throw new Error(`Unexpected request: ${method} ${url}`);
+        });
+
+        await expect(
+          uploadGooglePlayBundleDirect({
+            artifactPath: aabPath,
+            expectedSha256: sha256,
+            nativeBuildVersion: '326',
+            serviceAccountJson: makeServiceAccountJson(),
+            fetchImpl: fetchBadReconcile,
+          }),
+        ).rejects.toThrow(
+          badBundle.sha256 ? 'malformed SHA-256 digest' : 'did not include a sha256 digest',
+        );
+        expect(deletedBad).toBe(true);
+      }
     });
 
     it('redacts private keys and access tokens echoed by error responses', async () => {
@@ -674,7 +981,7 @@ describe('googlePlayDirect', () => {
           });
         }
         if (method === 'DELETE' && url.endsWith('/edits/edit-sec')) {
-          return new Response('', { status: 204 });
+          return new Response(null, { status: 204 });
         }
         throw new Error(`Unexpected request: ${method} ${url}`);
       });

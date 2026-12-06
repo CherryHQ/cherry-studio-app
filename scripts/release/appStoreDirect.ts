@@ -11,6 +11,10 @@ export const DEFAULT_IOS_BUNDLE_ID = 'com.cherryai.cherrystudio-app';
 const ASC_API_BASE = 'https://api.appstoreconnect.apple.com/v1';
 const ASC_API_TIMEOUT_MS = 60_000;
 const UPLOAD_ATTEMPTS = 2;
+// Apple can take minutes to surface an accepted upload in /v1/builds; poll with a linearly
+// increasing delay (15s, 30s, ... 75s, about 3.75 minutes total) within the submit-ios timeout.
+const RECONCILE_POLL_ATTEMPTS = 6;
+const RECONCILE_POLL_BASE_DELAY_MS = 15_000;
 const RETRY_DELAY_MS = 5_000;
 const TRANSIENT_ERROR_RE =
   /timed out|timeout|temporarily unavailable|econnreset|econnrefused|enotfound|connection reset|network error|http\s*(?:429|500|502|503|504)|NSURLErrorDomain/i;
@@ -18,6 +22,7 @@ const REDUNDANT_BINARY_RE =
   /redundant binary upload|already been uploaded|already exists|bundle version .* must be higher/i;
 
 export type AppStoreAuthMode = 'api-key' | 'apple-id';
+export type AppStoreBuildDisposition = 'missing' | 'accepted' | 'terminal-failed' | 'unknown';
 
 export interface StoreCommandResult {
   stdout: string;
@@ -62,6 +67,7 @@ export interface VerifyAppStoreCredentialsResult {
 
 export interface AppStoreBuildStatusResult {
   found: boolean;
+  disposition: AppStoreBuildDisposition;
   buildStatus: string | null;
   deliveryId: string | null;
 }
@@ -152,7 +158,8 @@ async function withPreparedAltoolAuth<T>({
   fn: (ctx: { args: string[]; env: NodeJS.ProcessEnv; secrets: string[] }) => Promise<T>;
 }): Promise<T> {
   if (auth.mode === 'api-key') {
-    const keyDir = mkdtempSync(join(tempRoot ?? tmpdir(), 'cherry-asc-key-'));
+    const resolvedTempRoot = tempRoot || baseEnv.RUNNER_TEMP?.trim() || tmpdir();
+    const keyDir = mkdtempSync(join(resolvedTempRoot, 'cherry-asc-key-'));
     try {
       const keyPath = join(keyDir, `AuthKey_${auth.apiKeyId}.p8`);
       writeFileSync(keyPath, auth.privateKeyPem, { mode: 0o600 });
@@ -177,25 +184,70 @@ async function withPreparedAltoolAuth<T>({
   });
 }
 
+function findBalancedJsonEnd(text: string, startIndex: number): number {
+  const opener = text[startIndex];
+  if (opener !== '{' && opener !== '[') return -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIndex; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      depth += 1;
+    } else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth === 0) return i;
+      if (depth < 0) return -1;
+    }
+  }
+  return -1;
+}
+
 function parseAltoolJsonValue(raw: string): unknown | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Scan for embedded JSON payload in tool logs.
+  }
   const lineStartRe = /(?:^|\r?\n)\s*(?=[[{])/g;
   for (const match of trimmed.matchAll(lineStartRe)) {
     const start = match.index + match[0].length;
-    try {
-      return JSON.parse(trimmed.slice(start));
-    } catch {
-      // Ignore non-JSON bracketed log lines and keep scanning for the JSON payload.
+    const end = findBalancedJsonEnd(trimmed, start);
+    if (end >= start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1));
+      } catch {
+        // Ignore non-JSON bracketed log lines and keep scanning for the JSON payload.
+      }
     }
   }
-  const objStart = trimmed.indexOf('{');
-  if (objStart >= 0) {
-    try {
-      return JSON.parse(trimmed.slice(objStart));
-    } catch {
-      return null;
+  let pos = trimmed.indexOf('{');
+  while (pos >= 0) {
+    const end = findBalancedJsonEnd(trimmed, pos);
+    if (end >= pos) {
+      try {
+        return JSON.parse(trimmed.slice(pos, end + 1));
+      } catch {
+        // Keep scanning for a valid JSON object.
+      }
     }
+    pos = trimmed.indexOf('{', pos + 1);
   }
   return null;
 }
@@ -242,11 +294,14 @@ export async function verifyAppStoreCredentials({
   env,
   run,
   appId = DEFAULT_ASC_APP_ID,
+  expectedBundleId,
   tempRoot,
 }: {
   env: NodeJS.ProcessEnv;
   run: RunStoreCommand;
   appId?: string;
+  /** When set, the app returned for `appId` must report this bundle identifier. */
+  expectedBundleId?: string;
   tempRoot?: string;
 }): Promise<VerifyAppStoreCredentialsResult> {
   const auth = resolveAppStoreAuth(env);
@@ -274,36 +329,43 @@ export async function verifyAppStoreCredentials({
           `xcrun altool --list-apps exited with ${result.exitCode ?? 'null'}${detail ? `: ${detail}` : ''}`,
         );
       }
-      if (Array.isArray(parsedValue)) {
-        const matchedApp = parsedValue.find((entry) => {
-          const record = asRecord(entry);
-          return record && String(record.id ?? record['apple-id'] ?? '') === appId;
-        });
-        const matchedRecord = asRecord(matchedApp);
-        if (!matchedRecord) {
-          throw new Error(
-            `App Store Connect credentials authenticated (${auth.mode}), but Apple ID ${appId} was not returned by xcrun altool --list-apps.`,
-          );
-        }
-        const appName = extractStringField(matchedRecord, ['name']);
-        const bundleId = extractStringField(matchedRecord, ['bundleId', 'bundle-id']);
-        const appLabel = [appName, bundleId ? `(${bundleId})` : null].filter(Boolean).join(' ');
-        return {
-          ok: true,
-          authMode: auth.mode,
-          appId,
-          message: appLabel
-            ? `Verified ${appLabel} via ${auth.mode}`
-            : `Verified Apple ID ${appId} via ${auth.mode}`,
-        };
+      const appEntries = Array.isArray(parsedValue)
+        ? parsedValue
+        : Array.isArray(parsedObject?.apps)
+          ? parsedObject.apps
+          : Array.isArray(parsedObject?.['app-list'])
+            ? parsedObject['app-list']
+            : null;
+      if (!appEntries) {
+        throw new Error(
+          `xcrun altool --list-apps returned an unsupported or empty response without confirming Apple ID ${appId}.`,
+        );
       }
+      const matchedApp = appEntries.find((entry) => {
+        const record = asRecord(entry);
+        return record && String(record.id ?? record['apple-id'] ?? '') === appId;
+      });
+      const matchedRecord = asRecord(matchedApp);
+      if (!matchedRecord) {
+        throw new Error(
+          `App Store Connect credentials authenticated (${auth.mode}), but Apple ID ${appId} was not returned by xcrun altool --list-apps.`,
+        );
+      }
+      const appName = extractStringField(matchedRecord, ['name']);
+      const bundleId = extractStringField(matchedRecord, ['bundleId', 'bundle-id']);
+      if (expectedBundleId && bundleId && bundleId !== expectedBundleId) {
+        throw new Error(
+          `App Store Connect Apple ID ${appId} belongs to bundle ${bundleId}, but app.json declares ${expectedBundleId}. Update DEFAULT_ASC_APP_ID in scripts/release/appStoreDirect.ts.`,
+        );
+      }
+      const appLabel = [appName, bundleId ? `(${bundleId})` : null].filter(Boolean).join(' ');
       return {
         ok: true,
         authMode: auth.mode,
         appId,
-        message:
-          extractStringField(parsedObject, ['success-message']) ??
-          `Authenticated with App Store Connect (${auth.mode})`,
+        message: appLabel
+          ? `Verified ${appLabel} via ${auth.mode}`
+          : `Verified Apple ID ${appId} via ${auth.mode}`,
       };
     },
   });
@@ -345,12 +407,14 @@ export function createAppStoreConnectJwt({
 export async function checkAppStoreBuildStatus({
   env,
   appId = DEFAULT_ASC_APP_ID,
+  bundleShortVersion,
   bundleVersion,
   fetchImpl = fetch,
   now = () => new Date(),
 }: {
   env: NodeJS.ProcessEnv;
   appId?: string;
+  bundleShortVersion?: string;
   bundleVersion: string;
   fetchImpl?: typeof fetch;
   now?: () => Date;
@@ -359,7 +423,7 @@ export async function checkAppStoreBuildStatus({
   if (auth.mode !== 'api-key') {
     // Xcode 27 `altool --build-status` requires `--delivery-id`, and Apple ID auth cannot mint
     // App Store Connect REST API v1 JWTs. Skip pre-upload lookup in Apple ID mode.
-    return { found: false, buildStatus: null, deliveryId: null };
+    return { found: false, disposition: 'missing', buildStatus: null, deliveryId: null };
   }
 
   const jwt = createAppStoreConnectJwt({
@@ -369,10 +433,15 @@ export async function checkAppStoreBuildStatus({
     now,
   });
   const secrets = [...auth.secrets, jwt];
+  const trimmedShortVersion = bundleShortVersion?.trim() || '';
   const url =
     `${ASC_API_BASE}/builds?filter[app]=${encodeURIComponent(appId)}` +
     `&filter[version]=${encodeURIComponent(bundleVersion)}` +
-    `&fields[builds]=version,processingState,uploadedDate`;
+    `&filter[preReleaseVersion.platform]=IOS` +
+    (trimmedShortVersion
+      ? `&filter[preReleaseVersion.version]=${encodeURIComponent(trimmedShortVersion)}`
+      : '') +
+    `&sort=-uploadedDate&fields[builds]=version,processingState,uploadedDate`;
 
   const response = await fetchImpl(url, {
     method: 'GET',
@@ -410,15 +479,101 @@ export async function checkAppStoreBuildStatus({
     });
   }
 
-  const first = data[0];
-  if (!first) {
-    return { found: false, buildStatus: null, deliveryId: null };
+  const expectedVersion = bundleVersion.trim();
+  const matching = data.filter((entry) => {
+    const entryVersion = entry.attributes?.version;
+    return (
+      typeof entryVersion !== 'string' ||
+      !entryVersion.trim() ||
+      entryVersion.trim() === expectedVersion
+    );
+  });
+  if (matching.length === 0) {
+    return { found: false, disposition: 'missing', buildStatus: null, deliveryId: null };
   }
+
+  const getState = (entry: (typeof matching)[number]) =>
+    entry.attributes?.processingState?.trim().toUpperCase() || '';
+  const validEntry = matching.find((entry) => getState(entry) === 'VALID');
+  if (validEntry) {
+    return {
+      found: true,
+      disposition: 'accepted',
+      buildStatus: 'VALID',
+      deliveryId: validEntry.id?.trim() || null,
+    };
+  }
+  const processingEntry = matching.find((entry) => getState(entry) === 'PROCESSING');
+  if (processingEntry) {
+    return {
+      found: true,
+      disposition: 'accepted',
+      buildStatus: 'PROCESSING',
+      deliveryId: processingEntry.id?.trim() || null,
+    };
+  }
+  const failedEntry = matching.find((entry) => {
+    const state = getState(entry);
+    return state === 'INVALID' || state === 'FAILED';
+  });
+  if (failedEntry) {
+    return {
+      found: true,
+      disposition: 'terminal-failed',
+      buildStatus: getState(failedEntry),
+      deliveryId: failedEntry.id?.trim() || null,
+    };
+  }
+  const firstOther = matching[0]!;
   return {
     found: true,
-    buildStatus: first.attributes?.processingState?.trim() || null,
-    deliveryId: first.id?.trim() || null,
+    disposition: 'unknown',
+    buildStatus: firstOther.attributes?.processingState?.trim() || null,
+    deliveryId: firstOther.id?.trim() || null,
   };
+}
+
+function resolveExistingBuildStatus(
+  status: AppStoreBuildStatusResult,
+  {
+    authMode,
+    appId,
+    bundleId,
+    bundleShortVersion,
+    bundleVersion,
+    sha256,
+  }: {
+    authMode: AppStoreAuthMode;
+    appId: string;
+    bundleId: string;
+    bundleShortVersion: string;
+    bundleVersion: string;
+    sha256: string;
+  },
+): UploadAppStoreIpaResult | null {
+  if (status.disposition === 'missing') {
+    return null;
+  }
+  if (status.disposition === 'accepted') {
+    return {
+      action: 'reconciled-succeeded',
+      authMode,
+      appId,
+      bundleId,
+      bundleVersion,
+      deliveryId: status.deliveryId,
+      buildStatus: status.buildStatus,
+      sha256,
+    };
+  }
+  if (status.disposition === 'terminal-failed') {
+    throw new Error(
+      `App Store Connect build ${bundleShortVersion} (${bundleVersion}) is in terminal state ${status.buildStatus}; refusing to mark upload succeeded. Rebuild with a new build number.`,
+    );
+  }
+  throw new Error(
+    `App Store Connect build ${bundleShortVersion} (${bundleVersion}) has unrecognized processingState "${status.buildStatus ?? 'empty'}"; refusing to mark upload succeeded.`,
+  );
 }
 
 /** Directly upload an exported iOS IPA to App Store Connect via `xcrun altool --upload-package`. */
@@ -467,21 +622,21 @@ export async function uploadAppStoreIpaDirect({
     const existing = await checkAppStoreBuildStatus({
       env,
       appId,
+      bundleShortVersion,
       bundleVersion: trimmedBundleVersion,
       fetchImpl,
       now,
     });
-    if (existing.found) {
-      return {
-        action: 'reconciled-succeeded',
-        authMode: auth.mode,
-        appId,
-        bundleId,
-        bundleVersion: trimmedBundleVersion,
-        deliveryId: existing.deliveryId,
-        buildStatus: existing.buildStatus,
-        sha256: resolvedSha256,
-      };
+    const resolved = resolveExistingBuildStatus(existing, {
+      authMode: auth.mode,
+      appId,
+      bundleId,
+      bundleShortVersion,
+      bundleVersion: trimmedBundleVersion,
+      sha256: resolvedSha256,
+    });
+    if (resolved) {
+      return resolved;
     }
   }
 
@@ -534,36 +689,68 @@ export async function uploadAppStoreIpaDirect({
           };
         }
 
-        if (
-          trimmedBundleVersion &&
-          auth.mode === 'api-key' &&
-          REDUNDANT_BINARY_RE.test(rawCombined)
-        ) {
-          const reconciled = await checkAppStoreBuildStatus({
-            env,
-            appId,
-            bundleVersion: trimmedBundleVersion,
-            fetchImpl,
-            now,
-          });
-          if (reconciled.found) {
-            return {
-              action: 'reconciled-succeeded',
-              authMode: auth.mode,
-              appId,
-              bundleId,
-              bundleVersion: trimmedBundleVersion,
-              deliveryId: reconciled.deliveryId,
-              buildStatus: reconciled.buildStatus,
-              sha256: resolvedSha256,
-            };
+        if (REDUNDANT_BINARY_RE.test(rawCombined)) {
+          if (trimmedBundleVersion && auth.mode === 'api-key') {
+            for (let poll = 1; poll <= RECONCILE_POLL_ATTEMPTS; poll++) {
+              const reconciled = await checkAppStoreBuildStatus({
+                env,
+                appId,
+                bundleShortVersion,
+                bundleVersion: trimmedBundleVersion,
+                fetchImpl,
+                now,
+              });
+              const resolved = resolveExistingBuildStatus(reconciled, {
+                authMode: auth.mode,
+                appId,
+                bundleId,
+                bundleShortVersion,
+                bundleVersion: trimmedBundleVersion,
+                sha256: resolvedSha256,
+              });
+              if (resolved) {
+                return resolved;
+              }
+              if (poll < RECONCILE_POLL_ATTEMPTS) {
+                await sleep(RECONCILE_POLL_BASE_DELAY_MS * poll);
+              }
+            }
+            throw new Error(
+              `App Store Connect reported a redundant binary upload for ${bundleShortVersion} (${trimmedBundleVersion}), but /v1/builds has not yet surfaced the build after ${RECONCILE_POLL_ATTEMPTS} check(s). Verify the build status in App Store Connect before retrying.`,
+            );
           }
-        }
-
-        const canRetry = attempt < UPLOAD_ATTEMPTS && TRANSIENT_ERROR_RE.test(rawCombined);
-        if (canRetry) {
-          await sleep(RETRY_DELAY_MS * attempt);
-          continue;
+          if (auth.mode === 'apple-id') {
+            throw new Error(
+              `App Store Connect reported a redundant binary upload${trimmedBundleVersion ? ` for ${bundleShortVersion} (${trimmedBundleVersion})` : ''}, and Apple ID authentication cannot query /v1/builds to distinguish VALID/PROCESSING from INVALID/FAILED. Check App Store Connect manually or configure Team API Key secrets.`,
+            );
+          }
+        } else {
+          const canRetry = attempt < UPLOAD_ATTEMPTS && TRANSIENT_ERROR_RE.test(rawCombined);
+          if (canRetry) {
+            await sleep(RETRY_DELAY_MS * attempt);
+            if (trimmedBundleVersion && auth.mode === 'api-key') {
+              const statusAfterTimeout = await checkAppStoreBuildStatus({
+                env,
+                appId,
+                bundleShortVersion,
+                bundleVersion: trimmedBundleVersion,
+                fetchImpl,
+                now,
+              });
+              const resolved = resolveExistingBuildStatus(statusAfterTimeout, {
+                authMode: auth.mode,
+                appId,
+                bundleId,
+                bundleShortVersion,
+                bundleVersion: trimmedBundleVersion,
+                sha256: resolvedSha256,
+              });
+              if (resolved) {
+                return resolved;
+              }
+            }
+            continue;
+          }
         }
 
         const detail = sanitizeSecrets(

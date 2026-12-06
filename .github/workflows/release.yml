@@ -166,7 +166,7 @@ jobs:
     concurrency:
       group: cherry-studio-app-submit-google-play-${{ github.ref_name }}
       cancel-in-progress: false
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5

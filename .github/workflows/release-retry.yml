@@ -84,6 +84,13 @@ jobs:
             echo "::error::Could not resolve commit SHA for tag '$RELEASE_TAG'."
             exit 1
           fi
+          if [[ "$ACTION" == "resume-google-play" || "$ACTION" == "resume-ios" || "$ACTION" == "recover-ios-symbols" || "$ACTION" == "recover-android-google-play-sentry" ]]; then
+            release_script="$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/scripts/releaseLocalBuild.ts?ref=$commit_sha")"
+            if [[ "$release_script" != *"'submit-store'"* ]]; then
+              echo "::error::Tag '$RELEASE_TAG' ($commit_sha) predates direct store uploads (scripts/releaseLocalBuild.ts lacks 'submit-store')." >&2
+              exit 1
+            fi
+          fi
           needs_full_install=false
           if [[ "$ACTION" == rebuild-* ]]; then
             needs_full_install=true
@@ -136,8 +143,9 @@ jobs:
         if: ${{ needs.validate.outputs.needs_full_install != 'true' }}
         run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
-      - name: Execute release retry action
-        id: run
+      - name: Execute build, recovery, staging, or OTA action
+        id: primary
+        if: ${{ inputs.action != 'resume-google-play' && inputs.action != 'resume-ios' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -146,13 +154,6 @@ jobs:
           GITCODE_API_URL: ${{ vars.GITCODE_API_URL }}
           GITCODE_OWNER: ${{ vars.GITCODE_OWNER }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-          ASC_APPLE_ID: ${{ secrets.ASC_APPLE_ID }}
-          ASC_APP_SPECIFIC_PASSWORD: ${{ secrets.ASC_APP_SPECIFIC_PASSWORD }}
-          ASC_PROVIDER_PUBLIC_ID: ${{ secrets.ASC_PROVIDER_PUBLIC_ID }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           CHERRY_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
@@ -162,7 +163,6 @@ jobs:
           EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET }}
           CHERRY_IOS_SYMBOL_UPLOAD_TIMEOUT_MS: '300000'
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.validate.outputs.release_version }}
           COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
           IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
           ACTION: ${{ inputs.action }}
@@ -174,45 +174,6 @@ jobs:
           read_output_field() {
             local file="$1" key="$2"
             awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$file"
-          }
-
-          submit_google_play_archive() {
-            local archive_dir="$1" build_id="$2" artifact_name="$3" artifact_path="$4" expected_sha256="$5" native_build_version="$6"
-            test -f "$artifact_path"
-            test "$artifact_path" = "$archive_dir/$artifact_name"
-            (cd "$archive_dir" && shasum -a 256 -c SHA256SUMS)
-            local actual_sha256
-            actual_sha256="$(shasum -a 256 "$artifact_path" | awk '{print $1}')"
-            test "$actual_sha256" = "$expected_sha256"
-            node --import tsx scripts/releaseLocalBuild.ts submit-store \
-              --build-dir "$archive_dir" \
-              --build-id "$build_id" \
-              --platform android \
-              --profile production-google-play \
-              --artifact-path "$artifact_path" \
-              --app-version "$RELEASE_VERSION" \
-              --native-build-version "$native_build_version" \
-              --expected-sha256 "$expected_sha256" \
-              --summary "$GITHUB_STEP_SUMMARY"
-          }
-
-          submit_ios_archive() {
-            local archive_dir="$1" build_id="$2" artifact_path="$3" expected_sha256="$4" symbols_dir="$5" native_build_version="$6"
-            node --import tsx scripts/releaseLocalBuild.ts verify-ipa \
-              --ipa-path "$artifact_path" \
-              --expected-sha256 "$expected_sha256" \
-              --symbols-dir "$symbols_dir"
-            node --import tsx scripts/verifyIosSymbolPackage.ts "$symbols_dir" "$build_id" > "$RUNNER_TEMP/ios-symbol-verification.json"
-            node --import tsx scripts/releaseLocalBuild.ts submit-store \
-              --build-dir "$archive_dir" \
-              --build-id "$build_id" \
-              --platform ios \
-              --profile production \
-              --artifact-path "$artifact_path" \
-              --app-version "$RELEASE_VERSION" \
-              --native-build-version "$native_build_version" \
-              --expected-sha256 "$expected_sha256" \
-              --summary "$GITHUB_STEP_SUMMARY"
           }
 
           case "$ACTION" in
@@ -231,13 +192,14 @@ jobs:
                   --github-output "$rec_out" \
                   --summary "$GITHUB_STEP_SUMMARY"
               fi
-              submit_ios_archive \
-                "$(read_output_field "$rec_out" archive_dir)" \
-                "$(read_output_field "$rec_out" build_id)" \
-                "$(read_output_field "$rec_out" artifact_path)" \
-                "$(read_output_field "$rec_out" sha256)" \
-                "$(read_output_field "$rec_out" symbols_dir)" \
-                "$(read_output_field "$rec_out" native_build_version)"
+              {
+                echo "archive_dir=$(read_output_field "$rec_out" archive_dir)"
+                echo "build_id=$(read_output_field "$rec_out" build_id)"
+                echo "artifact_path=$(read_output_field "$rec_out" artifact_path)"
+                echo "sha256=$(read_output_field "$rec_out" sha256)"
+                echo "symbols_dir=$(read_output_field "$rec_out" symbols_dir)"
+                echo "native_build_version=$(read_output_field "$rec_out" native_build_version)"
+              } >> "$GITHUB_OUTPUT"
               ;;
 
             recover-android-public-sentry)
@@ -270,13 +232,14 @@ jobs:
                   --github-output "$rec_out" \
                   --summary "$GITHUB_STEP_SUMMARY"
               fi
-              submit_google_play_archive \
-                "$(read_output_field "$rec_out" archive_dir)" \
-                "$(read_output_field "$rec_out" build_id)" \
-                "$(read_output_field "$rec_out" artifact_name)" \
-                "$(read_output_field "$rec_out" artifact_path)" \
-                "$(read_output_field "$rec_out" sha256)" \
-                "$(read_output_field "$rec_out" native_build_version)"
+              {
+                echo "archive_dir=$(read_output_field "$rec_out" archive_dir)"
+                echo "build_id=$(read_output_field "$rec_out" build_id)"
+                echo "artifact_name=$(read_output_field "$rec_out" artifact_name)"
+                echo "artifact_path=$(read_output_field "$rec_out" artifact_path)"
+                echo "sha256=$(read_output_field "$rec_out" sha256)"
+                echo "native_build_version=$(read_output_field "$rec_out" native_build_version)"
+              } >> "$GITHUB_OUTPUT"
               ;;
 
             stage-github)
@@ -354,38 +317,6 @@ jobs:
                 --summary "$GITHUB_STEP_SUMMARY"
               ;;
 
-            resume-google-play)
-              found_out="$RUNNER_TEMP/find-play.out"
-              : > "$found_out"
-              node --import tsx scripts/releaseLocalBuild.ts find-complete \
-                --target android-google-play --tag "$RELEASE_TAG" --commit "$COMMIT_SHA" \
-                --github-output "$found_out"
-              test "$(read_output_field "$found_out" found)" = "true"
-              submit_google_play_archive \
-                "$(read_output_field "$found_out" archive_dir)" \
-                "$(read_output_field "$found_out" build_id)" \
-                "$(read_output_field "$found_out" artifact_name)" \
-                "$(read_output_field "$found_out" artifact_path)" \
-                "$(read_output_field "$found_out" sha256)" \
-                "$(read_output_field "$found_out" native_build_version)"
-              ;;
-
-            resume-ios)
-              found_out="$RUNNER_TEMP/find-ios.out"
-              : > "$found_out"
-              node --import tsx scripts/releaseLocalBuild.ts find-complete \
-                --target ios-production --tag "$RELEASE_TAG" --commit "$COMMIT_SHA" \
-                --github-output "$found_out"
-              test "$(read_output_field "$found_out" found)" = "true"
-              submit_ios_archive \
-                "$(read_output_field "$found_out" archive_dir)" \
-                "$(read_output_field "$found_out" build_id)" \
-                "$(read_output_field "$found_out" artifact_path)" \
-                "$(read_output_field "$found_out" sha256)" \
-                "$(read_output_field "$found_out" symbols_dir)" \
-                "$(read_output_field "$found_out" native_build_version)"
-              ;;
-
             upload-embedded-updates)
               uploaded_any=false
               for target in android-public android-google-play ios-production; do
@@ -422,3 +353,122 @@ jobs:
                 --summary "$GITHUB_STEP_SUMMARY"
               ;;
           esac
+
+      - name: Upload Google Play AAB draft
+        if: ${{ inputs.action == 'resume-google-play' || inputs.action == 'recover-android-google-play-sentry' }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.release_version }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          ACTION: ${{ inputs.action }}
+          RECOVERED_ARCHIVE_DIR: ${{ steps.primary.outputs.archive_dir }}
+          RECOVERED_BUILD_ID: ${{ steps.primary.outputs.build_id }}
+          RECOVERED_ARTIFACT_NAME: ${{ steps.primary.outputs.artifact_name }}
+          RECOVERED_ARTIFACT_PATH: ${{ steps.primary.outputs.artifact_path }}
+          RECOVERED_SHA256: ${{ steps.primary.outputs.sha256 }}
+          RECOVERED_NATIVE_BUILD_VERSION: ${{ steps.primary.outputs.native_build_version }}
+        run: |
+          set -euo pipefail
+          read_output_field() {
+            local file="$1" key="$2"
+            awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$file"
+          }
+          if [[ "$ACTION" == "resume-google-play" ]]; then
+            found_out="$RUNNER_TEMP/find-play.out"
+            : > "$found_out"
+            node --import tsx scripts/releaseLocalBuild.ts find-complete \
+              --target android-google-play --tag "$RELEASE_TAG" --commit "$COMMIT_SHA" \
+              --github-output "$found_out"
+            test "$(read_output_field "$found_out" found)" = "true"
+            archive_dir="$(read_output_field "$found_out" archive_dir)"
+            build_id="$(read_output_field "$found_out" build_id)"
+            artifact_name="$(read_output_field "$found_out" artifact_name)"
+            artifact_path="$(read_output_field "$found_out" artifact_path)"
+            expected_sha256="$(read_output_field "$found_out" sha256)"
+            native_build_version="$(read_output_field "$found_out" native_build_version)"
+          else
+            archive_dir="$RECOVERED_ARCHIVE_DIR"
+            build_id="$RECOVERED_BUILD_ID"
+            artifact_name="$RECOVERED_ARTIFACT_NAME"
+            artifact_path="$RECOVERED_ARTIFACT_PATH"
+            expected_sha256="$RECOVERED_SHA256"
+            native_build_version="$RECOVERED_NATIVE_BUILD_VERSION"
+          fi
+          test -f "$artifact_path"
+          test "$artifact_path" = "$archive_dir/$artifact_name"
+          (cd "$archive_dir" && shasum -a 256 -c SHA256SUMS)
+          actual_sha256="$(shasum -a 256 "$artifact_path" | awk '{print $1}')"
+          test "$actual_sha256" = "$expected_sha256"
+          node --import tsx scripts/releaseLocalBuild.ts submit-store \
+            --build-dir "$archive_dir" \
+            --build-id "$build_id" \
+            --platform android \
+            --profile production-google-play \
+            --artifact-path "$artifact_path" \
+            --app-version "$RELEASE_VERSION" \
+            --native-build-version "$native_build_version" \
+            --expected-sha256 "$expected_sha256" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iOS IPA to App Store Connect
+        if: ${{ inputs.action == 'resume-ios' || inputs.action == 'recover-ios-symbols' }}
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_APPLE_ID: ${{ secrets.ASC_APPLE_ID }}
+          ASC_APP_SPECIFIC_PASSWORD: ${{ secrets.ASC_APP_SPECIFIC_PASSWORD }}
+          ASC_PROVIDER_PUBLIC_ID: ${{ secrets.ASC_PROVIDER_PUBLIC_ID }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.release_version }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          ACTION: ${{ inputs.action }}
+          RECOVERED_ARCHIVE_DIR: ${{ steps.primary.outputs.archive_dir }}
+          RECOVERED_BUILD_ID: ${{ steps.primary.outputs.build_id }}
+          RECOVERED_ARTIFACT_PATH: ${{ steps.primary.outputs.artifact_path }}
+          RECOVERED_SHA256: ${{ steps.primary.outputs.sha256 }}
+          RECOVERED_SYMBOLS_DIR: ${{ steps.primary.outputs.symbols_dir }}
+          RECOVERED_NATIVE_BUILD_VERSION: ${{ steps.primary.outputs.native_build_version }}
+        run: |
+          set -euo pipefail
+          read_output_field() {
+            local file="$1" key="$2"
+            awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$file"
+          }
+          if [[ "$ACTION" == "resume-ios" ]]; then
+            found_out="$RUNNER_TEMP/find-ios.out"
+            : > "$found_out"
+            node --import tsx scripts/releaseLocalBuild.ts find-complete \
+              --target ios-production --tag "$RELEASE_TAG" --commit "$COMMIT_SHA" \
+              --github-output "$found_out"
+            test "$(read_output_field "$found_out" found)" = "true"
+            archive_dir="$(read_output_field "$found_out" archive_dir)"
+            build_id="$(read_output_field "$found_out" build_id)"
+            artifact_path="$(read_output_field "$found_out" artifact_path)"
+            expected_sha256="$(read_output_field "$found_out" sha256)"
+            symbols_dir="$(read_output_field "$found_out" symbols_dir)"
+            native_build_version="$(read_output_field "$found_out" native_build_version)"
+          else
+            archive_dir="$RECOVERED_ARCHIVE_DIR"
+            build_id="$RECOVERED_BUILD_ID"
+            artifact_path="$RECOVERED_ARTIFACT_PATH"
+            expected_sha256="$RECOVERED_SHA256"
+            symbols_dir="$RECOVERED_SYMBOLS_DIR"
+            native_build_version="$RECOVERED_NATIVE_BUILD_VERSION"
+          fi
+          node --import tsx scripts/releaseLocalBuild.ts verify-ipa \
+            --ipa-path "$artifact_path" \
+            --expected-sha256 "$expected_sha256" \
+            --symbols-dir "$symbols_dir"
+          node --import tsx scripts/verifyIosSymbolPackage.ts "$symbols_dir" "$build_id" > "$RUNNER_TEMP/ios-symbol-verification.json"
+          node --import tsx scripts/releaseLocalBuild.ts submit-store \
+            --build-dir "$archive_dir" \
+            --build-id "$build_id" \
+            --platform ios \
+            --profile production \
+            --artifact-path "$artifact_path" \
+            --app-version "$RELEASE_VERSION" \
+            --native-build-version "$native_build_version" \
+            --expected-sha256 "$expected_sha256" \
+            --summary "$GITHUB_STEP_SUMMARY"

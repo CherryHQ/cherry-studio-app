@@ -3043,7 +3043,7 @@ async function main() {
       (values.status !== 'submitted' && values.status !== 'succeeded' && values.status !== 'failed')
     ) {
       throw new Error(
-        'Usage: record-submit --build-dir <dir> --status <submitted|succeeded|failed> [--delivery-id <id>]',
+        'Usage: record-submit --build-dir <dir> --status <submitted|succeeded|failed> [--delivery-id <id>] [--submission-id <uuid>]',
       );
     }
     const receipt = recordSubmitReceipt({
@@ -3098,12 +3098,15 @@ async function main() {
     const resolvedProfile =
       values.profile?.trim() ||
       (values.platform === 'android' ? 'production-google-play' : 'production');
+    const { androidPackage, iosBundleId } = readAppIdentifiers(resolve(process.cwd()));
     const result = await submitStoreArtifactDirect({
       buildDir: resolvedBuildDir,
       buildId: requireSafeId(values['build-id'], '--build-id'),
       platform: values.platform,
       profile: resolvedProfile,
       artifactPath: requireCliPath(values['artifact-path'], '--artifact-path'),
+      packageName: androidPackage,
+      bundleId: iosBundleId,
       appVersion: values['app-version'],
       nativeBuildVersion: values['native-build-version'],
       artifactSha256: values['expected-sha256'],
@@ -3150,15 +3153,18 @@ async function main() {
     }
     const checkAndroid = values.platform === 'all' || values.platform === 'android';
     const checkIos = values.platform === 'all' || values.platform === 'ios';
+    const { androidPackage, iosBundleId } = readAppIdentifiers(resolve(process.cwd()));
     const androidResult = checkAndroid
       ? await verifyGooglePlayCredentials({
           serviceAccountJson: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? '',
+          packageName: androidPackage,
         })
       : undefined;
     const iosResult = checkIos
       ? await verifyAppStoreCredentials({
           env: process.env,
           run: defaultRunLocalCommand,
+          expectedBundleId: iosBundleId,
         })
       : undefined;
     if (summaryPath) {

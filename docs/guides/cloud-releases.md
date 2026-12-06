@@ -224,7 +224,8 @@ tags when `android_google_play_ready` is `true`, `submit-google-play` checks `su
 (`check-submit`), verifies the archived `.aab` against `SHA256SUMS` and `android_google_play_sha256`,
 and calls `submit-store --platform android` (`scripts/release/googlePlayDirect.ts`) to upload the
 AAB directly to Google Play via the Android Publisher API v3 (resumable upload), set `track:
-"production"` with `status: "draft"`, commit the edit, and record `submit-receipt.json`. Because the
+"production"` with `status: "draft"`, commit the edit with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`
+(so automated draft uploads never cancel an active Play Console review), and record `submit-receipt.json`. Because the
 edit creates a `production` draft, this AAB is not distributed to users; maintainers complete
 localized release notes, review submission, and rollout for this release in Google Play Console. Check
 **Publishing overview** in Play Console first if other app changes are already pending review or
@@ -247,9 +248,8 @@ APK; the signed AAB remains retained in the build machine's local release archiv
    (`androidpublisher.googleapis.com`) enabled, create a dedicated service account with no extra GCP
    project roles and export a JSON key. In Google Play Console under **Users and permissions**, invite
    that service account with empty account-level permissions and app-level permissions scoped only to
-   `com.cherryai.cherrystudio_app` (view app information, release to production, and release to
-   testing tracks). Save the JSON key as `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` in the GitHub
-   `local-release` environment.
+   `com.cherryai.cherrystudio_app` (view app information and release to production). Save the JSON
+   key as `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` in the GitHub `local-release` environment.
 
 If a prior Play change blocks the upload, resolve its status in Play Console and retry the
 failed runner job. Once Play accepts the version code, complete its existing draft on the
@@ -348,8 +348,10 @@ not configure groups or submit the app for an App Store public release.
   - `stage-github` / `stage-gitcode`: re-verify the archived public APK checksum and stage only the
     selected site.
   - `resume-google-play` / `resume-ios`: inspect `submit-receipt.json` and check Play Console
-    bundles / App Store Connect `--build-status` before uploading—reconciling already-uploaded
-    binaries without creating duplicates, or uploading the archived binary directly when missing.
+    bundles / App Store Connect REST API `GET /v1/builds` (Team API Key mode; Apple ID fallback
+    mode cannot query `/v1/builds` for pre-upload reconciliation) before uploading—reconciling
+    already-uploaded binaries without creating duplicates, or uploading the archived binary directly
+    when missing.
   - `upload-embedded-updates`: idempotently registers embedded JS bundles from completed archives.
   - `rebuild-apk` / `rebuild-aab` / `rebuild-ios`: rebuilds only the selected target when no valid
     archive or recovery directory exists.
@@ -381,7 +383,7 @@ build cache changes.
 
 | Mode | What it runs | External side effects |
 | --- | --- | --- |
-| `preflight` (default) | Mac runner toolchain (`xcrun altool` included), load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, read-only `verify-store-credentials` checks against Google Play API v3 & App Store Connect, and optional 25 MiB HTTP/2 upload probe | None (never builds, increments native version numbers, or commits store edits) |
+| `preflight` (default) | Mac runner toolchain (`xcrun altool` included), load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, read-only `verify-store-credentials` checks against Google Play API v3 & App Store Connect, and optional 25 MiB HTTP/2 upload probe | Creates and immediately deletes a temporary uncommitted Google Play edit (avoid running concurrently with another Google Play upload using the same service account; never builds, increments native version numbers, or commits store edits) |
 | `android-public` | `preflight` + isolated dry-run public APK build (`--dry-run`), Gradle HTML profile capture, and dry-run embedded bundle extraction check (`upload-embedded --dry-run`) | Remote Android `versionCode` increments by 1 (same as `Branch Build`); no store, GitHub/GitCode Release, or Sentry writes |
 | `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), local Xcode archive dSYM check, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
 | `full` | `preflight` + full 3-target parallel dry-run (`android-public` + `android-google-play` + `ios-production`) | Remote native build numbers increment; no store submissions, GitHub/GitCode Releases, or Sentry writes |
