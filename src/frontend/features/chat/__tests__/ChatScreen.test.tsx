@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
@@ -293,7 +294,7 @@ describe('ChatScreen composer dock wiring', () => {
     expect(chatInputProps).toMatchObject({
       agentId: 'agent-1',
       controls: mockChatControls,
-      dismissKeyboardOnSend: false,
+      dismissKeyboardOnSend: true,
       sessionId: 'session-1',
     });
     expect(chatWorkspaceProps).toMatchObject({
@@ -436,6 +437,26 @@ describe('ChatScreen composer dock wiring', () => {
       });
 
       expect(dockProps?.backgroundClassName).toBe(expectedBackground);
+    },
+  );
+
+  test.each([
+    { expectedDismiss: true, os: 'ios' },
+    { expectedDismiss: false, os: 'android' },
+  ] as const)(
+    'passes dismissKeyboardOnSend=$expectedDismiss to ChatInput on $os',
+    ({ expectedDismiss, os }) => {
+      const originalPlatformOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+      try {
+        act(() => {
+          renderer = create(<ChatScreen />);
+        });
+
+        expect(chatInputProps?.dismissKeyboardOnSend).toBe(expectedDismiss);
+      } finally {
+        Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+      }
     },
   );
 });

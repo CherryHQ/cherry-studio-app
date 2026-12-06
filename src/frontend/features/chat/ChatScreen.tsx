@@ -6,7 +6,7 @@ import {
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { v7 as uuidv7 } from 'uuid';
@@ -382,7 +382,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
           agentId={resolvedAgentId}
           controls={controls}
           contextUsage={contextUsage}
-          dismissKeyboardOnSend={false}
+          dismissKeyboardOnSend={Platform.OS === 'ios'}
           imageResult={imageResult}
           placeholder={inputPlaceholder}
           sessionId={sessionId}

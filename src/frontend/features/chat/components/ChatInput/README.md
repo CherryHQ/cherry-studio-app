@@ -28,9 +28,11 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   its text and attachments belong to the user, not to the Agent they were written under. An
   incoming system share opens a fresh Draft composer seeded with its text and library attachments,
   replacing whatever draft was there; nothing is sent until the user sends it.
-- Sending a message keeps the keyboard open so follow-up sends do not race keyboard dismissal;
-  tapping outside the controls dismisses the input via `ComposerDismissArea`. The empty composer
-  returns to one row, and the message list does not dismiss the keyboard.
+- On iOS, sending a message blurs the input, ends editing, and dismisses the keyboard via its
+  native transition; on Android, sending keeps the keyboard open so follow-up sends do not race
+  keyboard dismissal, and tapping outside the controls dismisses the input via
+  `ComposerDismissArea`. On both platforms the empty composer returns to one row, and the message
+  list does not dismiss the keyboard.
 - Image attachments are imported into managed storage before send. The Host revalidates their
   authoritative metadata, model capability, provider endpoint, and request limits before admission.
 - While a submission or the selected branch's answer is active, the send control becomes stop.
@@ -63,8 +65,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   Native input,
   selection, keyboard continuity, both-theme appearance and performance still require device
   acceptance; source and unit coverage do not establish native conformance.
-- A completed background press or send blurs the field. The keyboard transition drives the
-  layout even when the system initiates dismissal. The local tools sheet, model picker and
+- A completed background press blurs the field on both platforms; send blurs the field on iOS
+  while Android keeps focus and the keyboard open across sends. The keyboard transition drives
+  the layout even when the system initiates dismissal. The local tools sheet, model picker and
   native media pickers wait for dismissal before opening. The effort overlay preserves the
   current keyboard. See the [interaction contract](../../../../../../docs/references/chat/input-interaction.md).
 - Single-model picks save the current Session's model. A draft saves its choice with the first
