@@ -315,7 +315,7 @@ export function RemoteComposer({
               </Text>
               <View className="shrink-0">
                 <Button size="xs" variant="ghost" onPress={upload.cancel}>
-                  {t('common.cancel')}
+                  <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
                 </Button>
               </View>
             </View>
@@ -362,7 +362,9 @@ export function RemoteComposer({
                 ) : needsDefaultModel ? (
                   <View className="min-w-0 shrink">
                     <Button size="xs" variant="ghost" onPress={() => selectModel()}>
-                      {t('remoteAgent.followAgentModel')}
+                      <Button.Label numberOfLines={1}>
+                        {t('remoteAgent.followAgentModel')}
+                      </Button.Label>
                     </Button>
                   </View>
                 ) : null}

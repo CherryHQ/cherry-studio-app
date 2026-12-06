@@ -1483,3 +1483,52 @@ it('surfaces pendingSubmission for queued pending session sends and draft starts
   handle.dispose();
   test.source.dispose();
 });
+
+it('does not cache incomplete history rows so partial content recovery updates immediately (M-B9)', async () => {
+  const test = fixture();
+  const makePartial = (firstLoaded: boolean) => ({
+    ...message('m1'),
+    version: 'rev-1',
+    parts: [
+      {
+        id: 'p1',
+        kind: 'text' as const,
+        state: 'completed' as const,
+        text: firstLoaded ? 'Recovered part 1' : '',
+        complete: firstLoaded,
+      },
+      {
+        id: 'p2',
+        kind: 'text' as const,
+        state: 'completed' as const,
+        text: '',
+        complete: false,
+      },
+    ],
+  });
+  jest
+    .mocked(test.remote.history)
+    .mockResolvedValueOnce({ items: [makePartial(false)] })
+    .mockResolvedValueOnce({ items: [makePartial(true)] });
+
+  const handle = await test.source.openSession(address, signal());
+  const firstWindow = await handle.history.openLatest(signal());
+  expect(firstWindow.initial.items[0].completeness).toBe('partial');
+  expect(
+    firstWindow.initial.items[0].display.data.parts?.some(
+      (part) => part.type === 'text' && part.text === 'Recovered part 1',
+    ),
+  ).toBe(false);
+  firstWindow.dispose();
+
+  const secondWindow = await handle.history.openLatest(signal());
+  expect(secondWindow.initial.items[0].completeness).toBe('partial');
+  expect(
+    secondWindow.initial.items[0].display.data.parts?.some(
+      (part) => part.type === 'text' && part.text === 'Recovered part 1',
+    ),
+  ).toBe(true);
+  secondWindow.dispose();
+  handle.dispose();
+  test.source.dispose();
+});

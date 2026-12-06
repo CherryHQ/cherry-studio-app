@@ -23,7 +23,6 @@ import {
 import { useRemoteTaskSessions, useRemoteTasks } from '@/frontend/appShell/conversation/remote';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
-import { useBackendModule } from '@/frontend/data';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { RemoteTaskView } from '@/shared/contracts/remoteAgent';
@@ -46,7 +45,6 @@ function TaskList({ connectionId }: { connectionId: string }) {
   const { bottom } = useSafeAreaInsets();
   const { availability } = useConversationSourceState();
   const source = useConversationSource();
-  const desktopConnections = useBackendModule('desktopConnections');
   const tasks = useRemoteTasks(focused);
   const [selected, setSelected] = useState<{ taskId: string; sessionId: string }>();
   const agents = useConversationAgents(focused);
@@ -89,13 +87,6 @@ function TaskList({ connectionId }: { connectionId: string }) {
             <ConversationStatus
               availability={availability}
               onRepair={() => router.push('/settings/device-connections')}
-              onReconnect={() => void desktopConnections.reconnect(connectionId)}
-              onOpenDeviceSettings={() =>
-                router.push({
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId },
-                })
-              }
             />
             {tasks.isLoading ? (
               <View className="px-8 py-16">
@@ -199,24 +190,16 @@ function TaskGroup({
               pressed && 'bg-secondary',
             )}
           >
-            <View className="w-7 shrink-0 items-center">
+            <View className="w-7 items-center">
               <ClockIcon className="size-[19px] text-foreground" />
             </View>
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="font-medium text-base text-foreground" numberOfLines={1}>
                 {task.name || t('remoteTasks.untitled')}
               </Text>
-              <View className="min-w-0 flex-row items-center gap-1">
-                <Text className="min-w-0 shrink text-muted-foreground text-xs" numberOfLines={1}>
-                  {agentName}
-                </Text>
-                <Text accessible={false} className="shrink-0 text-muted-foreground text-xs">
-                  ·
-                </Text>
-                <Text className="shrink-0 text-muted-foreground text-xs" numberOfLines={1}>
-                  {schedule}
-                </Text>
-              </View>
+              <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                {t('remoteTasks.subtitle', { agent: agentName, schedule })}
+              </Text>
             </View>
             <DisclosureChevron expanded={expanded} />
           </View>
@@ -269,12 +252,12 @@ function TaskGroup({
                         (pressed || selectedSession === session.ref.sessionId) && 'bg-secondary',
                       )}
                     >
-                      <View className="w-7 shrink-0" />
+                      <View className="w-7" />
                       <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
                         {session.title || t('session.list.untitled')}
                       </Text>
                       {session.updatedAt ? (
-                        <Text className="shrink-0 text-muted-foreground text-xs" numberOfLines={1}>
+                        <Text className="text-muted-foreground text-xs">
                           {dates.format(new Date(session.updatedAt))}
                         </Text>
                       ) : null}

@@ -384,6 +384,11 @@ export class DesktopSession {
     return Promise.resolve();
   }
 
+  /** Refreshes the connection authorization, joining any refresh already in flight. */
+  refresh(signal?: AbortSignal): Promise<void> {
+    return withAbort(this.refreshAuthorization(), signal);
+  }
+
   onNotification(listener: (notification: DesktopNotification) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

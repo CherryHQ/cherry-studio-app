@@ -39,22 +39,12 @@ const SHEET_SURFACE_STYLE = {
 const COMPACT_FIELD_CLASS =
   'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
-export const MAX_DOCK_DETAIL_LENGTH = 16_000;
-
-/** Formats interaction detail text or JSON with a bounded length so huge payloads never freeze UI. */
-export function formatDockDetailText(value: unknown, maxLength = MAX_DOCK_DETAIL_LENGTH): string {
-  let raw: string;
-  if (typeof value === 'string') {
-    raw = value;
-  } else {
-    try {
-      raw = JSON.stringify(value, null, 2) ?? String(value);
-    } catch {
-      raw = String(value);
-    }
+function formatDetailJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2) ?? String(value);
+  } catch {
+    return String(value);
   }
-  if (raw.length <= maxLength) return raw;
-  return `${raw.slice(0, maxLength)}\n… (${raw.length} chars)`;
 }
 
 function keyboardLift(height: number, progress: number, bottomInset: number): number {
@@ -415,13 +405,16 @@ export function DockActionPill({
         accessibilityLabel={label}
         accessibilityRole="button"
         accessibilityState={{ busy: loading, disabled: disabled || loading }}
-        className="min-h-11 flex-row items-center justify-center gap-2 rounded-full border border-border-strong px-4 active:opacity-75 disabled:opacity-45"
+        className="min-h-11 flex-row items-center justify-center gap-2 rounded-full border border-border-strong px-4 py-2 active:opacity-75 disabled:opacity-45"
         disabled={disabled || loading}
         onPress={onPress}
         testID={testID}
       >
         {loading ? <Spinner size="sm" /> : null}
-        <Text className="font-medium text-base text-error" numberOfLines={1}>
+        <Text
+          className="min-w-0 shrink text-center font-medium text-base text-error"
+          numberOfLines={2}
+        >
           {label}
         </Text>
       </Pressable>
@@ -438,7 +431,7 @@ export function DockActionPill({
       testID={testID}
       variant={tone === 'primary' ? 'default' : 'outline'}
     >
-      <Button.Label numberOfLines={1}>{label}</Button.Label>
+      <Button.Label numberOfLines={2}>{label}</Button.Label>
     </Button>
   );
 }
@@ -621,12 +614,12 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
   let content: ReactNode;
   switch (block.kind) {
     case 'markdown':
-      content = <MarkdownText markdown={formatDockDetailText(block.text)} />;
+      content = <MarkdownText markdown={block.text} />;
       break;
     case 'text':
       content = (
         <Text className="text-foreground text-sm" selectable>
-          {formatDockDetailText(block.text)}
+          {block.text}
         </Text>
       );
       break;
@@ -634,9 +627,7 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
     case 'json':
       content = (
         <Text className="font-mono text-foreground text-xs" selectable>
-          {block.kind === 'code'
-            ? formatDockDetailText(block.text)
-            : formatDockDetailText(block.value)}
+          {block.kind === 'code' ? block.text : formatDetailJson(block.value)}
         </Text>
       );
       break;
@@ -650,7 +641,7 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
             {label}
           </Text>
           <Text className="min-w-0 flex-1 text-right font-mono text-foreground text-xs" selectable>
-            {formatDockDetailText(value)}
+            {value}
           </Text>
         </View>
       ));

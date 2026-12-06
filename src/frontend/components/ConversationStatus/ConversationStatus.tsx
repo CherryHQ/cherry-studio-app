@@ -98,17 +98,17 @@ export function ConversationStatus({
         <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
           {showRepair ? (
             <Button size="sm" variant="ghost" onPress={onRepair}>
-              {t('remoteAgent.repair')}
+              <Button.Label numberOfLines={1}>{t('remoteAgent.repair')}</Button.Label>
             </Button>
           ) : null}
           {showReconnect && onReconnect ? (
             <Button size="sm" variant="ghost" onPress={onReconnect}>
-              {t('remoteAgent.reconnect')}
+              <Button.Label numberOfLines={1}>{t('remoteAgent.reconnect')}</Button.Label>
             </Button>
           ) : null}
           {showOpenDeviceSettings && onOpenDeviceSettings ? (
             <Button size="sm" variant="ghost" onPress={onOpenDeviceSettings}>
-              {t('settings.deviceConnections.title')}
+              <Button.Label numberOfLines={1}>{t('settings.deviceConnections.title')}</Button.Label>
             </Button>
           ) : null}
         </View>

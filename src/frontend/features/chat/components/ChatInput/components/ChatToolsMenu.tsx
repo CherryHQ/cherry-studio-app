@@ -275,9 +275,7 @@ function MediaTile({
       ref={ref}
     >
       {icon}
-      <Text className="text-center text-sm text-foreground" numberOfLines={1}>
-        {label}
-      </Text>
+      <Text className="text-center text-sm text-foreground">{label}</Text>
     </Pressable>
   );
 }

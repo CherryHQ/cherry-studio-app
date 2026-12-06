@@ -72,10 +72,13 @@ function setup(
     order.push(`publish:${value.cursor.seq}:${current}`);
   });
   const failed = jest.fn();
+  const disconnect = jest.fn();
+  const refresh = jest.fn(async () => undefined);
   const sync = new SessionSync(
     's',
     {
-      disconnect: jest.fn(),
+      disconnect,
+      refresh,
       closeSubscription: (subscriptionId, signal) =>
         request('agent.subscriptions.close', { subscriptionId }, signal),
       request: request as AgentRequest,
@@ -96,6 +99,8 @@ function setup(
     request,
     publish,
     failed,
+    disconnect,
+    refresh,
     order,
     page,
     notify: (value: DesktopNotification) => notify(value),
@@ -761,4 +766,93 @@ it('retries transient rate-limited content reads before activation and fails syn
   expect(dropped.failed).toHaveBeenCalledTimes(1);
   dropped.sync.stop();
   await dropped.sync.drain();
+});
+
+it('retries ACK once after token refresh on TOKEN_EXPIRED without tearing down the subscription (M-B1)', async () => {
+  const test = setup();
+  await test.sync.start();
+  const original = test.request.getMockImplementation()!;
+  let ackCalls = 0;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.ack') {
+      ackCalls++;
+      if (ackCalls === 1) throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return original(method, params);
+  });
+
+  test.notify(batch('1'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(test.refresh).toHaveBeenCalledTimes(1);
+  expect(ackCalls).toBe(2);
+  expect(test.failed).not.toHaveBeenCalled();
+
+  test.sync.stop();
+  await test.sync.drain();
+});
+
+it('holds subscriptionId and retries close after refresh on TOKEN_EXPIRED during stop, disconnecting if unconfirmed (D-B1)', async () => {
+  const test = setup(projection());
+  await test.sync.start();
+  const original = test.request.getMockImplementation()!;
+  let closeCalls = 0;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      closeCalls++;
+      if (closeCalls === 1) throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return original(method, params);
+  });
+
+  test.sync.stop();
+  await test.sync.drain();
+  expect(test.refresh).toHaveBeenCalledTimes(1);
+  expect(closeCalls).toBe(2);
+  expect(test.disconnect).not.toHaveBeenCalled();
+
+  // If retry still fails with TOKEN_EXPIRED, disconnect so Desktop drops the zombie subscription.
+  const failing = setup(projection());
+  await failing.sync.start();
+  const failingOriginal = failing.request.getMockImplementation()!;
+  failing.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return failingOriginal(method, params);
+  });
+  failing.sync.stop();
+  await failing.sync.drain();
+  expect(failing.disconnect).toHaveBeenCalledTimes(1);
+});
+
+it('keeps persisted resolved interaction over stale live pending in present() (M-B4)', async () => {
+  const state = projection();
+  state.executions.e1 = { executionId: 'e1', status: 'awaiting-approval', durable: false };
+  state.interactions.i1 = {
+    interactionId: 'i1',
+    executionId: 'e1',
+    toolCallId: 'tc1',
+    kind: 'decision',
+    status: 'pending',
+    summary: 'Run shell',
+    revision: '1',
+    inputDigest: 'a'.repeat(64),
+  };
+  const test = setup(state);
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.interactions.list') {
+      return {
+        items: [
+          { ...state.interactions.i1, status: 'approved', revision: '2', input: { text: '{}' } },
+        ],
+        nextCursor: null,
+      } as never;
+    }
+    return original(method, params);
+  });
+  await test.sync.start();
+  expect(test.publish.mock.calls.at(-1)?.[0].interactions.i1.status).toBe('approved');
+  test.sync.stop();
+  await test.sync.drain();
 });

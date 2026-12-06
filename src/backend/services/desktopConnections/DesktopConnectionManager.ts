@@ -1065,7 +1065,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       () => round.abort(new Error('Connection round timed out')),
       roundMs,
     );
-    let admissionDeadline: ReturnType<typeof setTimeout> | undefined;
+    let admissionWaitEndsAt: number | undefined;
     const directDeadline = Date.now() + 5000;
     let relayAttempted = false;
     let relayAdmissionError: RelayAdmissionError | undefined;
@@ -1085,8 +1085,14 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         if (!endpoint && !useRelay) {
           if (attempted.size >= 32 || !id || !this.resolver.discoveryAvailable)
             throw new DesktopUnreachableError(failures);
+          const waitRemainingMs =
+            admissionWaitEndsAt === undefined ? undefined : admissionWaitEndsAt - Date.now();
+          if (waitRemainingMs !== undefined && waitRemainingMs <= 0)
+            throw relayAdmissionError ?? new DesktopUnreachableError(failures);
           await new Promise<void>((resolve, reject) => {
+            let waitTimer: ReturnType<typeof setTimeout> | undefined;
             const cleanup = () => {
+              clearTimeout(waitTimer);
               unsubscribe();
               round.signal.removeEventListener('abort', abort);
             };
@@ -1098,6 +1104,12 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               cleanup();
               reject(round.signal.reason);
             };
+            if (waitRemainingMs !== undefined) {
+              waitTimer = setTimeout(() => {
+                cleanup();
+                reject(relayAdmissionError ?? new DesktopUnreachableError(failures));
+              }, waitRemainingMs);
+            }
             round.signal.addEventListener('abort', abort, { once: true });
             if (round.signal.aborted) abort();
           });
@@ -1173,11 +1185,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           if (error instanceof RelayAdmissionError) {
             relayAdmissionError = error;
             onRelayAdmissionError?.();
-            if (!error.retryable && !admissionDeadline) {
-              admissionDeadline = setTimeout(
-                () => round.abort(error),
-                RELAY_ADMISSION_DISCOVERY_GRACE_MS,
-              );
+            if (!error.retryable && admissionWaitEndsAt === undefined) {
+              admissionWaitEndsAt = Date.now() + RELAY_ADMISSION_DISCOVERY_GRACE_MS;
             }
           }
           if (!round.signal.aborted) {
@@ -1226,7 +1235,6 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       );
     } finally {
       clearTimeout(deadline);
-      clearTimeout(admissionDeadline);
       signal.removeEventListener('abort', cancel);
     }
   }

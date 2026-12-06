@@ -172,10 +172,7 @@ export function createRemoteConversationSession(
   // Unchanged messages keep their rows so the list re-renders only what moved. Live views keep
   // their identity until an event changes them; a history message is immutable per revision.
   const liveRows = new WeakMap<RemoteMessageView, ConversationMessage>();
-  const historyRows = new Map<
-    string,
-    { version: string; incomplete: boolean; row: ConversationMessage }
-  >();
+  const historyRows = new Map<string, { version: string; row: ConversationMessage }>();
   const projection = createRemoteMessageProjectionCache();
   const project = (message: RemoteMessageView) => {
     let row = liveRows.get(message);
@@ -189,10 +186,14 @@ export function createRemoteConversationSession(
     const incomplete = message.parts.some(
       (part) => (part.kind === 'text' || part.kind === 'reasoning') && part.complete === false,
     );
+    if (incomplete) {
+      historyRows.delete(message.id);
+      return remoteMessage(message, resource);
+    }
     const cached = historyRows.get(message.id);
-    if (cached?.version === message.version && cached.incomplete === incomplete) return cached.row;
+    if (cached?.version === message.version) return cached.row;
     const row = remoteMessage(message, resource);
-    historyRows.set(message.id, { version: message.version, incomplete, row });
+    historyRows.set(message.id, { version: message.version, row });
     return row;
   };
   // A failed execution stays in every later snapshot; its row changes only with the execution.

@@ -4,15 +4,25 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ConversationStatus, resolveConversationStatusActions } from '../ConversationStatus';
 
 jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
+  const { createElement, isValidElement } = jest.requireActual('react');
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
+  const extractLabel = (node: unknown): string => {
+    if (typeof node === 'string') return node;
+    if (isValidElement(node)) {
+      return extractLabel((node as { props?: { children?: unknown } }).props?.children);
+    }
+    return '';
+  };
   return {
-    Button: ({ children, onPress }: { children: string; onPress?: () => void }) =>
-      createElement(
-        Pressable,
-        { onPress, testID: `status-btn-${children}` },
-        createElement(RNText, null, children),
-      ),
+    Button: Object.assign(
+      ({ children, onPress }: { children: unknown; onPress?: () => void }) =>
+        createElement(
+          Pressable,
+          { onPress, testID: `status-btn-${extractLabel(children)}` },
+          typeof children === 'string' ? createElement(RNText, null, children) : children,
+        ),
+      { Label: RNText },
+    ),
   };
 });
 jest.mock('@cherrystudio/ui/utils', () => ({

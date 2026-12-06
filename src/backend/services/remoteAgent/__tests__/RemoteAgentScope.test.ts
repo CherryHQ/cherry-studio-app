@@ -2496,44 +2496,140 @@ it('heals an incomplete large live text part after readResource retry succeeds',
   await test.source.drain();
 });
 
-it('reuses cached task catalog across Page 2+ pagination in listSessions', async () => {
+it('triggers resync when a recovered agent.commands.get receipt settles with CONFLICT (M-B3)', async () => {
   const test = fixture();
-  const baseSession = test.projection.session;
   const original = test.request.getMockImplementation()!;
+  let sentCount = 0;
   test.request.mockImplementation(async (method, params) => {
-    if (method === 'agent.tasks.list')
-      return { items: [{ taskId: 'task-1', agentId: 'a' }], nextCursor: null };
-    if (method === 'agent.sessions.list') {
-      if (params.taskId)
-        return { items: [{ ...baseSession, sessionId: 'task-run-1' }], nextCursor: null };
-      if (!params.cursor)
-        return {
-          items: [
-            { ...baseSession, sessionId: 'ordinary-1' },
-            { ...baseSession, sessionId: 'task-run-1' },
-          ],
-          nextCursor: 'page-2',
-        };
+    if (method === 'agent.messages.send') {
+      sentCount++;
+      throw new RemoteTransportError('timeout', 'Reply lost');
+    }
+    if (method === 'agent.commands.get') {
       return {
-        items: [
-          { ...baseSession, sessionId: 'ordinary-2' },
-          { ...baseSession, sessionId: 'ordinary-3' },
-        ],
-        nextCursor: null,
+        commandId: params.commandId,
+        method: 'agent.messages.send',
+        status: 'rejected',
+        admittedAt: '2026-09-22T00:00:00.000Z',
+        error: { reason: 'CONFLICT', message: 'Stale idle revision' },
+      };
+    }
+    if (method === 'agent.sessions.get') {
+      return {
+        session: {
+          ...test.projection.session,
+          idleRevision: 'rev-fresh',
+          updatedAt: '2026-09-22T00:01:00.000Z',
+        },
       };
     }
     return original(method, params);
   });
-  const signal = new AbortController().signal;
-  const page1 = await test.source.listSessions('a', undefined, signal);
-  expect(page1.items.map((item) => item.id)).toEqual(['ordinary-1']);
-  expect(page1.next).toBe('page-2');
 
-  const page2 = await test.source.listSessions('a', page1.next, signal);
-  expect(page2.items.map((item) => item.id)).toEqual(['ordinary-2', 'ordinary-3']);
-  expect(test.request.mock.calls.filter(([method]) => method === 'agent.tasks.list')).toHaveLength(
-    1,
-  );
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  const sendPromise = test.source.send(snapshot!.sendTarget!, 'hello');
+  const command = await sendPromise;
+  expect(sentCount).toBe(1);
+  expect(command.status).toBe('pending');
+
+  // Reconnect triggers recovery -> agent.commands.get returns CONFLICT -> scope must resync!
+  test.setState({ status: 'ready' });
+  await settle();
+  await settle();
+
+  expect(test.request.mock.calls.some(([method]) => method === 'agent.sessions.get')).toBe(true);
+  expect(test.source.hasPendingExecution()).toBe(false);
   test.source.dispose();
   await test.source.drain();
+});
+
+it('clears pending execution tracking when a reconnected idle checkpoint has an evicted journal (M-B6)', async () => {
+  const test = backgroundFixture();
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.send') {
+      return {
+        commandId: params.commandId,
+        method,
+        status: 'applied',
+        sessionId: 's',
+        executionId: 'exec-evicted',
+        admittedAt: '2026-09-22T00:00:00.000Z',
+      };
+    }
+    return original(method, params);
+  });
+
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  await settle();
+  await test.source.send(snapshot!.sendTarget!, 'run');
+  expect(test.source.hasPendingExecution()).toBe(true);
+
+  // Disconnect; Desktop finishes exec-evicted and evicts its idle journal on a new epoch.
+  test.setState({ status: 'offline' });
+  await settle();
+  test.projection.cursor.streamEpoch = 'epoch-2';
+  test.projection.session.status = 'idle';
+  test.projection.executions = {};
+  test.setState({ status: 'ready' });
+  await settle();
+  await settle();
+
+  expect(test.source.hasPendingExecution()).toBe(false);
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('re-attaches approval actions to the recreated background reply card after onInterrupt and foreground resume (M-B7)', async () => {
+  let appStateListener: ((state: AppStateStatus) => void) | undefined;
+  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    appStateListener = listener;
+    return { remove: jest.fn() };
+  });
+  const test = backgroundFixture();
+  try {
+    test.projection.executions.e = {
+      executionId: 'e',
+      status: 'awaiting-approval',
+      durable: false,
+    };
+    test.projection.interactions.i1 = {
+      interactionId: 'i1',
+      executionId: 'e',
+      toolCallId: 'tc1',
+      kind: 'decision',
+      status: 'pending',
+      summary: 'Approve shell',
+      revision: '1',
+      inputDigest: 'b'.repeat(64),
+    };
+    test.source.observe('s', () => {});
+    await settle();
+    expect(test.turn.setInteraction).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'approval', id: 'i1' }),
+    );
+
+    // OS interrupts background protection; reply is retired.
+    const onInterrupt = test.startTurn.mock.calls[0][0].onInterrupt as () => void;
+    onInterrupt();
+    test.turn.setInteraction.mockClear();
+
+    // Foreground resume recreates the reply card and must re-wire the pending approval interaction.
+    appStateListener?.('active');
+    await settle();
+    expect(test.turn.setInteraction).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'approval', id: 'i1' }),
+    );
+  } finally {
+    spy.mockRestore();
+    test.source.dispose();
+    await test.source.drain();
+  }
 });

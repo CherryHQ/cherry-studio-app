@@ -140,26 +140,3 @@ export function advanceConversationPresenter(
     messages: result,
   };
 }
-
-/** Retains live rows until history has successfully installed the revision that removed them. */
-export class ConversationPresenter {
-  private state: ConversationPresenterState = INITIAL_CONVERSATION_PRESENTER_STATE;
-  private readonly terminalRows: TerminalRowCache = new WeakMap();
-  update(
-    snapshot: RemoteConversationSnapshot,
-    history: readonly ConversationMessage[],
-    installedVersion: HistoryVersion | undefined,
-    hasNewerMessages = false,
-  ): readonly ConversationMessage[] {
-    const next = advanceConversationPresenter(
-      this.state,
-      snapshot,
-      history,
-      installedVersion,
-      hasNewerMessages,
-      this.terminalRows,
-    );
-    this.state = next.state;
-    return next.messages;
-  }
-}

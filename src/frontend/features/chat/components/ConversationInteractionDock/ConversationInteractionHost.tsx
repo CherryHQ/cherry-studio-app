@@ -306,6 +306,18 @@ function ActiveConversationInteractionOverlay({
   const canRespondActiveForm =
     isCurrentFresh && activeFormInteraction?.respond?.availability.state === 'enabled';
 
+  const [pendingSubmission, setPendingSubmission] = useState<{
+    dismissed: boolean;
+    failureToastKey: 'chat.question.failed' | 'chat.tool.approval.failed';
+    interactionId: string;
+    key: string;
+    operationId?: string;
+  }>();
+  const [failedSubmission, setFailedSubmission] = useState<{
+    operationId: string;
+    toastKey: 'chat.question.failed' | 'chat.tool.approval.failed';
+  }>();
+
   const activeFormKey = interactionKeyOf(activeFormInteraction) ?? activeFormInteraction?.id;
   const nextRemoteRequest: RemoteFormRequest | undefined =
     activeFormInteraction && activeFormKey && activeFormInput?.data?.kind === 'interaction-form'
@@ -316,19 +328,17 @@ function ActiveConversationInteractionOverlay({
             if (!canRespondActiveForm || !activeFormInteraction.respond) return 'rejected';
             const result = await activeFormInteraction.respond.execute(response);
             if (result.state === 'pending') {
-              setRemoteDismissState((current) =>
-                current?.key === activeFormKey
-                  ? {
-                      ...current,
-                      interactionId: activeFormInteraction.id,
-                      operationId: result.operationId,
-                    }
-                  : current,
-              );
+              setPendingSubmission((current) => ({
+                dismissed: current?.key === activeFormKey ? current.dismissed : false,
+                failureToastKey: 'chat.question.failed',
+                interactionId: activeFormInteraction.id,
+                key: activeFormKey,
+                operationId: result.operationId,
+              }));
               return 'pending';
             }
             if (result.state === 'applied') return 'applied';
-            setRemoteDismissState((current) =>
+            setPendingSubmission((current) =>
               current?.key === activeFormKey ? undefined : current,
             );
             return 'rejected';
@@ -377,7 +387,18 @@ function ActiveConversationInteractionOverlay({
             if (result.state === 'rejected' || result.state === 'interrupted') {
               throw new Error('Question response failed');
             }
-            return result.state === 'applied' ? 'applied' : 'pending';
+            if (result.state === 'pending') {
+              const key = interactionKeyOf(questionInteraction) ?? questionInteraction.id;
+              setPendingSubmission({
+                dismissed: false,
+                failureToastKey: 'chat.question.failed',
+                interactionId: questionInteraction.id,
+                key,
+                operationId: result.operationId,
+              });
+              return 'pending';
+            }
+            return 'applied';
           },
           questions: localQuestionAdapter.questions,
         }
@@ -391,37 +412,26 @@ function ActiveConversationInteractionOverlay({
   }
   const shownQuestionRequest = retired ? undefined : (nextQuestionRequest ?? lastQuestionRequest);
 
-  const [remoteDismissState, setRemoteDismissState] = useState<{
-    key: string;
-    interactionId?: string;
-    operationId?: string;
-    sawDisabled?: boolean;
-  }>();
-  const [remoteDismissReset, setRemoteDismissReset] = useState<{
-    count: number;
-    failedOperationId?: string;
-  }>({ count: 0 });
   const shownRemoteKey = shownRemoteRequest?.key;
   const shownRemoteInteractionId = activeFormInteraction?.id;
-  const remoteDismissedKey = remoteDismissState?.key;
-  const isRemoteDismissed = Boolean(shownRemoteKey && remoteDismissedKey === shownRemoteKey);
-  const handleRemoteDismissedChange = useCallback(
-    (next: boolean) => {
-      setRemoteDismissState((current) =>
-        next && shownRemoteKey
-          ? {
-              key: shownRemoteKey,
-              interactionId: shownRemoteInteractionId,
-              operationId: current?.key === shownRemoteKey ? current.operationId : undefined,
-              sawDisabled: current?.key === shownRemoteKey ? current.sawDisabled : undefined,
-            }
-          : current?.key === shownRemoteKey
-            ? undefined
-            : current,
-      );
-    },
-    [shownRemoteInteractionId, shownRemoteKey],
+  const isRemoteDismissed = Boolean(
+    shownRemoteKey && pendingSubmission?.dismissed && pendingSubmission.key === shownRemoteKey,
   );
+  const handleRemoteDismissedChange = (next: boolean) => {
+    setPendingSubmission((current) =>
+      next && shownRemoteKey && shownRemoteInteractionId
+        ? {
+            dismissed: true,
+            failureToastKey: 'chat.question.failed',
+            interactionId: shownRemoteInteractionId,
+            key: shownRemoteKey,
+            operationId: current?.key === shownRemoteKey ? current.operationId : undefined,
+          }
+        : current?.key === shownRemoteKey
+          ? undefined
+          : current,
+    );
+  };
 
   const pendingKeys = new Set(
     retired
@@ -436,56 +446,40 @@ function ActiveConversationInteractionOverlay({
   if (lastQuestionRequest && !pendingKeys.has(lastQuestionRequest.key)) {
     setLastQuestionRequest(undefined);
   }
-  if (remoteDismissedKey && !pendingKeys.has(remoteDismissedKey)) {
-    setRemoteDismissState(undefined);
+  if (pendingSubmission && !pendingKeys.has(pendingSubmission.key)) {
+    setPendingSubmission(undefined);
   }
 
-  const activeFormAvailability = activeFormInteraction?.respond?.availability.state;
-  const failedDismissOperationId =
-    remoteDismissState?.interactionId && snapshot.failedInteractionResponses
-      ? snapshot.failedInteractionResponses[remoteDismissState.interactionId]
+  const failedOperationId =
+    pendingSubmission?.operationId && snapshot.failedInteractionResponses
+      ? snapshot.failedInteractionResponses[pendingSubmission.interactionId]
       : undefined;
-  const queuedDismissFailed = Boolean(
-    remoteDismissState?.operationId &&
-    ((failedDismissOperationId && failedDismissOperationId === remoteDismissState.operationId) ||
-      (remoteDismissState.sawDisabled &&
-        remoteDismissState.key === activeFormKey &&
-        isCurrentFresh &&
-        activeFormAvailability === 'enabled')),
-  );
-
-  if (queuedDismissFailed && remoteDismissState?.operationId) {
-    const failedOpId = remoteDismissState.operationId;
-    setRemoteDismissState(undefined);
-    setRemoteDismissReset((current) => ({
-      count: current.count + 1,
-      failedOperationId: failedOpId,
-    }));
-  } else if (
-    remoteDismissState?.operationId &&
-    !remoteDismissState.sawDisabled &&
-    remoteDismissState.key === activeFormKey &&
-    activeFormAvailability === 'disabled'
-  ) {
-    setRemoteDismissState({ ...remoteDismissState, sawDisabled: true });
+  if (pendingSubmission?.operationId && failedOperationId === pendingSubmission.operationId) {
+    const failed = {
+      operationId: pendingSubmission.operationId,
+      toastKey: pendingSubmission.failureToastKey,
+    };
+    setPendingSubmission(undefined);
+    setFailedSubmission(failed);
   }
 
-  const notifiedDismissFailureRef = useRef<string | undefined>(undefined);
+  const notifiedFailureRef = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    const failedOpId = remoteDismissReset.failedOperationId;
-    if (!failedOpId || notifiedDismissFailureRef.current === failedOpId) return;
-    notifiedDismissFailureRef.current = failedOpId;
-    toast.show({ label: t('chat.question.failed'), variant: 'danger' });
-  }, [remoteDismissReset.failedOperationId, t, toast]);
+    if (!failedSubmission || notifiedFailureRef.current === failedSubmission.operationId) return;
+    notifiedFailureRef.current = failedSubmission.operationId;
+    toast.show({ label: t(failedSubmission.toastKey), variant: 'danger' });
+  }, [failedSubmission, t, toast]);
 
   const activeHeadKey = firstPending
     ? (interactionKeyOf(firstPending) ?? firstPending.id)
     : undefined;
+  const defaultCollapsed = !isCurrentFresh;
   const [collapseState, setCollapseState] = useState<{ collapsed: boolean; key?: string }>({
-    collapsed: false,
+    collapsed: defaultCollapsed,
     key: activeHeadKey,
   });
-  const collapsed = collapseState.key === activeHeadKey ? collapseState.collapsed : false;
+  const collapsed =
+    collapseState.key === activeHeadKey ? collapseState.collapsed : defaultCollapsed;
   const setCollapsed = (next: boolean) => setCollapseState({ collapsed: next, key: activeHeadKey });
 
   const showLocalApproval = Boolean(
@@ -503,7 +497,16 @@ function ActiveConversationInteractionOverlay({
     const result = await approvalInteraction.respond!.execute({
       kind: approved ? 'approve' : 'deny',
     });
-    if (result.state === 'rejected' || result.state === 'interrupted') {
+    if (result.state === 'pending') {
+      const key = interactionKeyOf(approvalInteraction) ?? approvalInteraction.id;
+      setPendingSubmission({
+        dismissed: false,
+        failureToastKey: 'chat.tool.approval.failed',
+        interactionId: approvalInteraction.id,
+        key,
+        operationId: result.operationId,
+      });
+    } else if (result.state === 'rejected' || result.state === 'interrupted') {
       toast.show({ label: t('chat.tool.approval.failed'), variant: 'danger' });
     }
   };
@@ -605,10 +608,11 @@ function ActiveConversationInteractionOverlay({
     <>
       {shownRemoteRequest ? (
         <RemoteInteractionDock
-          key={`${shownRemoteRequest.key}:${remoteDismissReset.count}`}
+          key={shownRemoteRequest.key}
           avoidKeyboard={!isSheet}
           collapsed={collapsed}
           disabled={!canRespondActiveForm || shownRemoteRequest !== nextRemoteRequest}
+          dismissed={isRemoteDismissed}
           form={shownRemoteRequest.form}
           onCollapse={() => setCollapsed(true)}
           onDismissedChange={handleRemoteDismissedChange}
@@ -667,7 +671,8 @@ function ActiveConversationInteractionOverlay({
           avoidKeyboard={!isSheet}
           header={
             <DockHeader
-              collapsible={false}
+              collapsible
+              onCollapse={() => setCollapsed(true)}
               title={fallbackInteraction.title.trim() || t('remoteAgent.awaitingApproval')}
             />
           }

@@ -164,7 +164,7 @@ export function UndeliveredMessageRow({
         <View className="shrink-0 flex-row items-center gap-1">
           {edit || modelRecovery ? (
             <Button size="xs" variant="ghost" disabled={editDisabled} onPress={editText}>
-              {editLabel}
+              <Button.Label numberOfLines={1}>{editLabel}</Button.Label>
             </Button>
           ) : (
             <Button
@@ -175,7 +175,7 @@ export function UndeliveredMessageRow({
               onPress={() => void resend()}
               testID="undelivered-message-resend"
             >
-              {t('remoteAgent.undelivered.resend')}
+              <Button.Label numberOfLines={1}>{t('remoteAgent.undelivered.resend')}</Button.Label>
             </Button>
           )}
           <Button

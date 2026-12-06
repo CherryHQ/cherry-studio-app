@@ -600,7 +600,7 @@ function AgentEditForm({
                     <View className="max-w-full flex-row items-center gap-1.5 px-2">
                       <Text
                         accessibilityRole="header"
-                        className="min-w-0 shrink text-center font-semibold text-2xl text-foreground"
+                        className="shrink text-center font-semibold text-2xl text-foreground"
                       >
                         {form.name}
                       </Text>

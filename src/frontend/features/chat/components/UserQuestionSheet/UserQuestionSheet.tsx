@@ -13,11 +13,6 @@ import { type UserQuestionFormProps, useUserQuestionForm } from './useUserQuesti
 
 const ignoreClose = () => undefined;
 
-/** Stacks review decision buttons when a 375px single row would crush labels beside the stepper. */
-export function shouldStackReviewFooter(optionCount: number, hasStepper: boolean): boolean {
-  return optionCount > 2 || (hasStepper && optionCount > 1);
-}
-
 export type UserQuestionSheetProps = UserQuestionFormProps & {
   open: boolean;
   /** User-started forms may be cancelled; pending conversation questions stay non-dismissible. */
@@ -56,98 +51,77 @@ export function UserQuestionSheet({
     form.advance();
   };
 
-  const stepperNode =
-    total > 1 ? (
-      // Browsing moves between questions without skipping; the action answers.
-      <View className="min-h-11 shrink-0 flex-row items-center rounded-xl bg-secondary">
-        <Button
-          accessibilityLabel={t('chat.question.previous')}
-          disabled={form.locked || form.index === 0}
-          icon={<ChevronLeftIcon />}
-          onPress={() => form.navigate(form.index - 1)}
-          size="sm"
-          testID="user-question-previous"
-          variant="ghost"
-        />
-        <Text
-          accessibilityLabel={t('chat.question.progressLabel', {
-            current: form.index + 1,
-            total,
-          })}
-          accessibilityLiveRegion="polite"
-          className="font-medium text-foreground text-sm tabular-nums"
-          numberOfLines={1}
-        >
-          {t('chat.question.progress', { current: form.index + 1, total })}
-        </Text>
-        <Button
-          accessibilityLabel={t('chat.question.next')}
-          disabled={form.locked || form.index === total - 1}
-          icon={<ChevronRightIcon />}
-          onPress={() => form.navigate(form.index + 1)}
-          size="sm"
-          testID="user-question-next"
-          variant="ghost"
-        />
-      </View>
-    ) : null;
-
-  const stackReviewFooter =
-    form.isReview && shouldStackReviewFooter(form.question.options.length, total > 1);
-
-  const reviewOptionButtons = form.question.options.toReversed().map((option) => (
-    <View
-      key={option.id}
-      className={form.question.options.length > 2 ? undefined : 'min-w-0 flex-1'}
-    >
-      <Button
-        disabled={form.locked}
-        loading={form.busy && form.answer.selectedOptionIds.includes(option.id)}
-        onPress={() => void form.respondOption(option.id)}
-        testID={`user-question-decision-${option.id}`}
-        variant={option === form.question.options[0] ? 'default' : 'secondary'}
-      >
-        <Button.Label numberOfLines={1}>{option.label}</Button.Label>
-      </Button>
-    </View>
-  ));
-
   return (
     <BottomSheet
       avoidKeyboard
       closeAction={onClose ? { accessibilityLabel: t('common.cancel') } : undefined}
       dismissible={Boolean(onClose)}
       footer={
-        stackReviewFooter ? (
-          <View className="gap-2.5">
-            {stepperNode ? <View className="self-start">{stepperNode}</View> : null}
-            <View className={form.question.options.length > 2 ? 'gap-2' : 'flex-row gap-3'}>
-              {reviewOptionButtons}
+        <View className="flex-row items-center gap-3">
+          {total > 1 ? (
+            // Browsing moves between questions without skipping; the action answers.
+            <View className="min-h-11 flex-row items-center rounded-xl bg-secondary">
+              <Button
+                accessibilityLabel={t('chat.question.previous')}
+                disabled={form.locked || form.index === 0}
+                icon={<ChevronLeftIcon />}
+                onPress={() => form.navigate(form.index - 1)}
+                size="sm"
+                testID="user-question-previous"
+                variant="ghost"
+              />
+              <Text
+                accessibilityLabel={t('chat.question.progressLabel', {
+                  current: form.index + 1,
+                  total,
+                })}
+                accessibilityLiveRegion="polite"
+                className="font-medium text-foreground text-sm tabular-nums"
+              >
+                {t('chat.question.progress', { current: form.index + 1, total })}
+              </Text>
+              <Button
+                accessibilityLabel={t('chat.question.next')}
+                disabled={form.locked || form.index === total - 1}
+                icon={<ChevronRightIcon />}
+                onPress={() => form.navigate(form.index + 1)}
+                size="sm"
+                testID="user-question-next"
+                variant="ghost"
+              />
             </View>
-          </View>
-        ) : (
-          <View className="flex-row items-center gap-3">
-            {stepperNode}
-            {form.isReview ? (
-              reviewOptionButtons
-            ) : (
-              <View className="min-w-0 flex-1">
-                {/* Remount on a variant change: switching the mounted button from secondary to
-                  default in place left its label invisible on iOS. */}
+          ) : null}
+          {form.isReview ? (
+            form.question.options.toReversed().map((option) => (
+              <View key={option.id} className="flex-1">
                 <Button
-                  key={actionVariant}
-                  disabled={form.locked || !form.canAct}
-                  loading={form.busy}
-                  onPress={advance}
-                  testID="user-question-action"
-                  variant={actionVariant}
+                  disabled={form.locked}
+                  loading={form.busy && form.answer.selectedOptionIds.includes(option.id)}
+                  onPress={() => void form.respondOption(option.id)}
+                  testID={`user-question-decision-${option.id}`}
+                  variant={option === form.question.options[0] ? 'default' : 'secondary'}
                 >
-                  <Button.Label numberOfLines={1}>{actionLabel}</Button.Label>
+                  <Button.Label>{option.label}</Button.Label>
                 </Button>
               </View>
-            )}
-          </View>
-        )
+            ))
+          ) : (
+            <View className="flex-1">
+              {/* Remount on a variant change: switching the mounted button from secondary to
+                default in place left its label invisible on iOS. */}
+              <Button
+                key={actionVariant}
+                disabled={form.locked || !form.canAct}
+                loading={form.busy}
+                onPress={advance}
+                testID="user-question-action"
+                variant={actionVariant}
+              >
+                <Button.Label>{actionLabel}</Button.Label>
+              </Button>
+            </View>
+          )}
+        </View>
       }
       onClose={onClose ?? ignoreClose}
       onClosed={onClosed}

@@ -1401,4 +1401,37 @@ describe('DesktopConnectionManager ownership', () => {
     expect(store.updateStatus).toHaveBeenCalledTimes(initialWrites + 1);
     lease.release();
   });
+
+  it('does not abort an already-discovered LAN handshake when the 2s Relay admission wait expires (M-B2)', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest.fn().mockRejectedValue(new RelayAdmissionError('relay-sign-in-required'));
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+    const pendingLan = deferred<DesktopSession>();
+    connect.mockReturnValueOnce(pendingLan.promise);
+
+    const lease = await manager.retain(row.id, 'agent', signal());
+    const readyPromise = lease.ready(signal());
+    // Relay fails immediately and enters 2s candidate wait; LAN endpoint arrives at t=1.8s.
+    await jest.advanceTimersByTimeAsync(1_800);
+    mockDiscoveryReceive({
+      type: 'service',
+      id: 'desktop.local',
+      txt: { v: '1', identity: row.desktopIdentity },
+      hosts: ['192.168.1.44'],
+      port: 23333,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(connect).toHaveBeenCalledTimes(1);
+    const lanSignal = connect.mock.calls[0][0].signal;
+
+    // Passing t=2.3s must NOT abort the in-flight LAN handshake.
+    await jest.advanceTimersByTimeAsync(500);
+    expect(lanSignal.aborted).toBe(false);
+
+    const lanSession = session();
+    pendingLan.resolve(lanSession as never);
+    await expect(readyPromise).resolves.toBe(lanSession);
+    lease.release();
+  });
 });

@@ -43,7 +43,6 @@ function resolveState(
   if (
     live?.connectionStatus === 'offline' ||
     live?.connectionStatus === 'suspended' ||
-    live?.connectionStatus === 'retired' ||
     status === 'desktop_offline'
   )
     return 'offline';

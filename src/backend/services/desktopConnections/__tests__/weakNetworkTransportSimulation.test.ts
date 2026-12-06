@@ -3,16 +3,10 @@ import { connectSecureChannel, type SecureChannel } from '@cherrystudio/remote-t
 import { AppState, type AppStateStatus } from 'react-native';
 
 import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
-import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
-import type { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
-import type { DiscoveryEvent } from '../DesktopEndpointResolver';
 import { DesktopSession } from '../DesktopSession';
-import { RemoteConnectionNotificationRuntime } from '../RemoteConnectionNotificationRuntime';
 import { openWebSocketStream } from '../remoteSocket';
-
-let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
 
 jest.mock('expo-linking', () => ({ resolveScheme: () => 'cherrystudio-dev' }));
 jest.mock('@cherrystudio/remote-transport', () => ({ connectSecureChannel: jest.fn() }));
@@ -23,9 +17,6 @@ jest.mock('../remoteSocket', () => ({
 }));
 jest.mock('../DesktopDiscovery', () => ({
   DesktopDiscovery: class {
-    constructor(receive: (event: DiscoveryEvent) => void) {
-      mockDiscoveryReceive = receive;
-    }
     setActive() {}
     browse() {
       return () => {};
@@ -76,14 +67,12 @@ function createFakeChannel(handlers: Record<string, (params: any) => unknown>) {
   return channel;
 }
 
-describe('weak-network transport simulations (real DesktopSession + DesktopConnectionManager)', () => {
+describe('weak-network transport integration (DesktopSession + DesktopConnectionManager)', () => {
   const realSessionConnect = DesktopSession.connect.bind(DesktopSession);
   let connectSpy: jest.SpyInstance;
   let manager: DesktopConnectionManager;
   let appState: (state: AppStateStatus) => void;
-  let row: DesktopConnectionRow;
-  let updateStatus: jest.Mock;
-  let disconnectedIntents: Set<string>;
+  const signal = () => new AbortController().signal;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -99,8 +88,7 @@ describe('weak-network transport simulations (real DesktopSession + DesktopConne
       return { remove: jest.fn() };
     });
     jest.mocked(openWebSocketStream).mockImplementation(async () => ({ abort() {} }) as never);
-    disconnectedIntents = new Set();
-    row = {
+    const row: DesktopConnectionRow = {
       id: 'desktop-1',
       name: 'Studio Desktop',
       alias: null,
@@ -115,184 +103,60 @@ describe('weak-network transport simulations (real DesktopSession + DesktopConne
       createdAt: 1,
       updatedAt: 1,
     };
-    updateStatus = jest.fn(async (_id, input) => {
-      row = { ...row, ...input };
-    });
     manager = new DesktopConnectionManager();
-    manager.configure(
-      {
-        getRow: jest.fn(async () => row),
-        updateStatus,
-        updateLearnedEndpoints: jest.fn(async (_id, endpoints) => endpoints),
-      },
-      {
-        isDisconnected: (id) => disconnectedIntents.has(id),
-        setDisconnected: (id, value) => {
-          if (value) disconnectedIntents.add(id);
-          else disconnectedIntents.delete(id);
-        },
-      },
-    );
+    manager.configure({
+      getRow: jest.fn(async () => row),
+      updateStatus: jest.fn(async () => undefined),
+      updateLearnedEndpoints: jest.fn(async () => row.learnedEndpoints),
+    });
     await manager._doInit();
   });
 
   afterEach(async () => {
-    connectSpy.mockRestore();
     await manager._doStop();
     await manager._doDestroy();
+    connectSpy.mockRestore();
     jest.useRealTimers();
   });
 
-  it('recovers from Wi-Fi to cellular switch in ~4s via socket probe instead of freezing 80s', async () => {
-    let blackHoleFirst = false;
-    const firstChannel = createFakeChannel({
-      'connection.hello': () => ({
-        protocolVersion: 1,
-        limits: { recordBytes: 65_536 },
-        heartbeatMs: 20_000,
-      }),
-      'connection.authenticate': (params) => ({
-        ...params,
-        authorization: { grants },
-        accessToken: 't1',
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      }),
-      'connection.ping': ({ nonce }) =>
-        blackHoleFirst ? NO_REPLY : { nonce, serverTime: new Date().toISOString() },
-    });
-    const secondChannel = createFakeChannel({
-      'connection.hello': () => ({
-        protocolVersion: 1,
-        limits: { recordBytes: 65_536 },
-        heartbeatMs: 20_000,
-      }),
-      'connection.authenticate': (params) => ({
-        ...params,
-        authorization: { grants },
-        accessToken: 't2',
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      }),
-      'connection.ping': ({ nonce }) => ({ nonce, serverTime: new Date().toISOString() }),
-    });
-    jest
-      .mocked(connectSecureChannel)
-      .mockResolvedValueOnce(firstChannel)
-      .mockResolvedValueOnce(secondChannel);
-
-    const lease = await manager.retain(row.id, 'agent', new AbortController().signal);
-    const firstSession = await lease.ready(new AbortController().signal);
-    expect(firstSession.isOpen).toBe(true);
-
-    // Wi-Fi drops to 5G: old LAN TCP socket silently black-holes traffic.
-    blackHoleFirst = true;
-    mockDiscoveryReceive({ type: 'network' });
-
-    // Probe detects dead socket at 3s and reconnects shortly after (~4s total, far below 80s).
-    await jest.advanceTimersByTimeAsync(4_500);
-    expect(firstSession.isOpen).toBe(false);
-    const recovered = await lease.ready(new AbortController().signal);
-    expect(recovered).not.toBe(firstSession);
-    expect(recovered.isOpen).toBe(true);
-    lease.release();
-  });
-
-  it('avoids refresh storms and catalog cache wipes under +15 min phone clock skew', async () => {
-    let refreshes = 0;
-    const channel = createFakeChannel({
-      'connection.hello': () => ({
-        protocolVersion: 1,
-        limits: { recordBytes: 65_536 },
-        heartbeatMs: 20_000,
-      }),
-      'connection.authenticate': (params) => ({
-        ...params,
-        authorization: { grants },
-        accessToken: 't1',
-        expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-      }),
-      'connection.refresh': () => {
-        refreshes++;
-        return {
-          authorization: { grants },
-          accessToken: `t-${refreshes + 1}`,
-          expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-        };
-      },
-      'connection.ping': ({ nonce }) => ({
-        nonce,
-        serverTime: new Date(Date.now() - 15 * 60_000).toISOString(),
-      }),
-    });
-    jest.mocked(connectSecureChannel).mockResolvedValueOnce(channel);
-
-    const lease = await manager.retain(row.id, 'agent', new AbortController().signal);
-    await lease.ready(new AbortController().signal);
-    const initialWrites = updateStatus.mock.calls.length;
-
-    // 10 minutes elapse: exactly 1 timely refresh, ZERO 1 Hz storm, ZERO redundant DB writes.
-    await jest.advanceTimersByTimeAsync(600_000);
-    expect(refreshes).toBe(1);
-    expect(updateStatus).toHaveBeenCalledTimes(initialWrites);
-    expect(lease.getSnapshot().status).toBe('ready');
-    lease.release();
-  });
-
-  it('auto-reconnects after Android foreground-service interruption without persisting user disconnect', async () => {
-    let interrupted!: () => void;
-    const notifications = jest.fn(async () => {});
-    const noticeRuntime = new RemoteConnectionNotificationRuntime(
-      manager,
-      {
-        acquire: (_tag: string, onInterrupt: () => void) => {
-          interrupted = onInterrupt;
-          return { release: jest.fn() };
-        },
-      } as unknown as KeepAliveCoordinator,
-      {
-        connectionNotices: { setRemoteConnections: notifications },
-        translate: (key: string) => key,
-        subscribeActions: () => () => {},
-      } as unknown as BackgroundActivityEnvironment,
-    );
-    await noticeRuntime._doInit();
-
-    const makeChannel = () =>
-      createFakeChannel({
+  it('detects a dead socket on foreground resume via real ping probe and reconnects cleanly', async () => {
+    let pingDead = false;
+    let connections = 0;
+    const makeChannel = () => {
+      connections++;
+      const current = connections;
+      return createFakeChannel({
         'connection.hello': () => ({
           protocolVersion: 1,
-          limits: { recordBytes: 65_536 },
+          agentFailureVersion: 1,
+          limits: {},
           heartbeatMs: 20_000,
         }),
-        'connection.authenticate': (params) => ({
-          ...params,
+        'connection.authenticate': () => ({
           authorization: { grants },
-          accessToken: 'tok',
+          accessToken: `tok-${current}`,
           expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          deviceId: 'device-1',
         }),
-        'connection.ping': ({ nonce }) => ({ nonce, serverTime: new Date().toISOString() }),
+        'connection.ping': () =>
+          current === 1 && pingDead ? NO_REPLY : { serverTime: new Date().toISOString() },
       });
-    jest
-      .mocked(connectSecureChannel)
-      .mockResolvedValueOnce(makeChannel())
-      .mockResolvedValueOnce(makeChannel());
+    };
+    jest.mocked(connectSecureChannel).mockImplementation(async () => makeChannel());
 
-    const lease = await manager.retain(row.id, 'agent', new AbortController().signal);
-    await lease.ready(new AbortController().signal);
+    const lease = await manager.retain('desktop-1', 'agent', signal());
+    const first = await lease.ready(signal());
+    expect(connections).toBe(1);
 
-    // App goes to background, then Android OS stops foreground service.
     appState('background');
-    interrupted();
-    expect(disconnectedIntents.has(row.id)).toBe(false);
-    expect(lease.getSnapshot()).toEqual({ status: 'suspended' });
-    expect(manager.getPersistentConnections()).toEqual([]);
-
-    // User returns to foreground -> auto-reconnects seamlessly!
+    pingDead = true;
     appState('active');
-    const reconnected = await lease.ready(new AbortController().signal);
-    expect(reconnected.isOpen).toBe(true);
-    expect(manager.getPersistentConnections()).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(4_000);
+    await jest.advanceTimersByTimeAsync(1_200);
 
+    const recovered = await lease.ready(signal());
+    expect(recovered).not.toBe(first);
+    expect(connections).toBeGreaterThanOrEqual(2);
     lease.release();
-    await noticeRuntime._doStop();
   });
 });

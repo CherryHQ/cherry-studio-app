@@ -43,47 +43,11 @@ const FORM_INPUT_CLASS =
 const COMPACT_QUESTION_INPUT_CLASS =
   'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
-const COMPACT_FOOTER_MAX_SINGLE_WEIGHT = 16;
-const COMPACT_FOOTER_MAX_TOTAL_WEIGHT = 26;
-
-/** Estimates horizontal character weight, counting CJK / fullwidth glyphs as 2 narrow units. */
-export function compactLabelWeight(label: string): number {
-  let weight = 0;
-  for (const char of label.trim()) {
-    const code = char.codePointAt(0) ?? 0;
-    const isWide =
-      (code >= 0x1100 && code <= 0x115f) ||
-      (code >= 0x2e80 && code <= 0xa4cf) ||
-      (code >= 0xac00 && code <= 0xd7a3) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe10 && code <= 0xfe6f) ||
-      (code >= 0xff00 && code <= 0xff60) ||
-      (code >= 0xffe0 && code <= 0xffe6) ||
-      code >= 0x20000;
-    weight += isWide ? 2 : 1;
-  }
-  return weight;
-}
-
-/** Uses a single compact horizontal footer only for 2 short, undecorated buttons that fit on 375px. */
-export function canUseCompactFooter(
-  actions: readonly { hasDecoration: boolean; label: string }[],
-): boolean {
-  if (actions.length !== 2) return false;
-  if (actions.some((action) => action.hasDecoration)) return false;
-  let totalWeight = 0;
-  for (const action of actions) {
-    const weight = compactLabelWeight(action.label);
-    if (weight > COMPACT_FOOTER_MAX_SINGLE_WEIGHT) return false;
-    totalWeight += weight;
-  }
-  return totalWeight <= COMPACT_FOOTER_MAX_TOTAL_WEIGHT;
-}
-
 export type RemoteInteractionDockProps = {
   avoidKeyboard?: boolean;
   collapsed: boolean;
   disabled: boolean;
+  dismissed?: boolean;
   form: InteractionForm;
   onCollapse: () => void;
   onDismissedChange?: (dismissed: boolean) => void;
@@ -96,6 +60,7 @@ export function RemoteInteractionDock({
   avoidKeyboard = true,
   collapsed,
   disabled,
+  dismissed: controlledDismissed,
   form,
   onCollapse,
   onDismissedChange,
@@ -106,16 +71,17 @@ export function RemoteInteractionDock({
   const state = useRemoteInteractionForm(form);
   const [submitting, setSubmitting] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [localDismissed, setLocalDismissed] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (!open && dismissed) {
-      setDismissed(false);
+    if (!open && localDismissed) {
+      setLocalDismissed(false);
     }
   }
   const inFlight = useRef(false);
   const locked = disabled || submitting !== undefined;
+  const dismissed = controlledDismissed ?? localDismissed;
   const visible = open && !dismissed;
 
   async function respond(response: FormSubmission, isDismissAction = false) {
@@ -124,7 +90,7 @@ export function RemoteInteractionDock({
     setSubmitting(response.actionId);
     setFailed(false);
     if (isDismissAction) {
-      setDismissed(true);
+      setLocalDismissed(true);
       onDismissedChange?.(true);
     } else {
       void KeyboardController.dismiss();
@@ -137,7 +103,7 @@ export function RemoteInteractionDock({
     } finally {
       setFailed(outcome === 'rejected');
       if (isDismissAction && outcome === 'rejected') {
-        setDismissed(false);
+        setLocalDismissed(false);
         onDismissedChange?.(false);
       }
       setSubmitting(undefined);
@@ -673,12 +639,10 @@ function StructuredFormDockView({
     ({ action }) => action.id === form.dismissActionId || action.isDismiss,
   );
   const footerActions = actions.filter((entry) => entry !== dismissAction);
-  const compactFooter = canUseCompactFooter(
-    actions.map(({ action, label, notices }) => ({
-      hasDecoration: Boolean(action.description) || notices.length > 0,
-      label,
-    })),
-  );
+  const compactFooter =
+    actions.length > 0 &&
+    actions.length <= 2 &&
+    actions.every(({ action, notices }) => !action.description && notices.length === 0);
 
   const stackedFormActions = actions.map(({ action, label, notices }) => (
     <View key={action.id} className="gap-1">

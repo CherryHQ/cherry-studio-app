@@ -66,3 +66,56 @@ export async function readContent(
 }
 export const decodeContent = (bytes: Uint8Array) =>
   new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+
+const CONTENT_READ_RETRY_DELAYS_MS = [50, 150];
+const MAX_RETRY_AFTER_MS = 5000;
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Retries transient content-read errors while honoring desktop `retryAfterMs` on rate limits. */
+export async function readContentWithRetry(
+  read: () => Promise<Uint8Array>,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await read();
+    } catch (error) {
+      signal?.throwIfAborted();
+      const baseDelay = CONTENT_READ_RETRY_DELAYS_MS[attempt];
+      if (
+        baseDelay === undefined ||
+        !(error instanceof RemoteAgentError) ||
+        !error.retryable ||
+        error.code === 'CONNECTION_LOST'
+      )
+        throw error;
+      const retryAfter =
+        error.code === 'RATE_LIMITED' &&
+        typeof error.retryAfterMs === 'number' &&
+        Number.isFinite(error.retryAfterMs) &&
+        error.retryAfterMs > 0
+          ? Math.min(error.retryAfterMs, MAX_RETRY_AFTER_MS)
+          : 0;
+      attempt++;
+      await sleepAbortable(Math.max(baseDelay, retryAfter), signal);
+    }
+  }
+}

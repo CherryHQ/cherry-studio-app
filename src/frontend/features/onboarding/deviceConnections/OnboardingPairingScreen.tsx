@@ -70,13 +70,11 @@ export function OnboardingPairingScreen({
         {progress.map((event, index) => (
           <View className="flex-row items-center gap-4" key={event.stage}>
             {complete || index < progress.length - 1 ? (
-              <CheckIcon className="size-5 shrink-0 text-foreground" />
+              <CheckIcon className="size-5 text-foreground" />
             ) : (
-              <Text className="w-5 shrink-0 text-center text-sm text-muted-foreground">
-                {index + 1}
-              </Text>
+              <Text className="w-5 text-center text-sm text-muted-foreground">{index + 1}</Text>
             )}
-            <Text className="min-w-0 flex-1 text-base text-foreground">
+            <Text className="flex-1 text-base text-foreground">
               {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
             </Text>
           </View>

@@ -22,6 +22,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   type DraftId,
+  type PendingRemoteSubmission,
   type RemoteDraftHandoff,
   type RemoteConversationSource,
   type useConversation,
@@ -72,6 +73,52 @@ const renderRemoteUsage = (message: MessageListItem) => (
   <RemoteAssistantMessageUsage message={message} />
 );
 const ignorePending = () => {};
+
+function extractPendingText(parts: PendingRemoteSubmission['input']['parts']): string {
+  return parts
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n')
+    .trim();
+}
+
+function extractMessageText(message: ConversationMessage): string {
+  return (message.display.data?.parts ?? [])
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n')
+    .trim();
+}
+
+function matchesPendingUserMessage(
+  message: ConversationMessage | undefined,
+  pending: PendingRemoteSubmission,
+): boolean {
+  if (!message || message.display.role !== 'user') return false;
+  if (pending.userMessageId) return message.key === pending.userMessageId;
+  const pendingFiles = pending.input.parts.filter((part) => part.type === 'file').length;
+  const messageFiles = (message.display.data?.parts ?? []).filter(
+    (part) => part.type === 'file',
+  ).length;
+  return (
+    extractMessageText(message) === extractPendingText(pending.input.parts) &&
+    messageFiles === pendingFiles
+  );
+}
+
+export function isPendingRemoteSubmissionVisible(
+  pending: PendingRemoteSubmission | undefined,
+  messages: readonly ConversationMessage[],
+): boolean {
+  if (!pending) return false;
+  if (pending.userMessageId) {
+    return messages.some((message) => message.key === pending.userMessageId);
+  }
+  const tail = messages.at(-1);
+  if (matchesPendingUserMessage(tail, pending)) return true;
+  if (tail?.display.role === 'assistant' && tail.state === 'streaming') {
+    return matchesPendingUserMessage(messages.at(-2), pending);
+  }
+  return false;
+}
 
 export function matchesRemoteWorkspace(
   item: WorkspaceSummary,
@@ -247,12 +294,7 @@ export function RemoteConversationBody({
     modelSelection.model,
   );
   const activePending = existing ? snapshot.pendingSubmission : draft.state?.pendingSubmission;
-  const pendingAlreadyVisible = Boolean(
-    activePending &&
-    ((activePending.userMessageId &&
-      messages.some((message) => message.key === activePending.userMessageId)) ||
-      snapshot.liveMessages.some((message) => message.state === 'streaming')),
-  );
+  const pendingAlreadyVisible = isPendingRemoteSubmissionVisible(activePending, messages);
   const pendingSend = useMemo<PendingChatSend | undefined>(() => {
     if (!activePending || pendingAlreadyVisible) return undefined;
     return {

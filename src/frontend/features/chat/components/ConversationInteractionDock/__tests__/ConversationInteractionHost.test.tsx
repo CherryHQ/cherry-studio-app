@@ -1055,3 +1055,74 @@ it('recovers a dismissed remote approval when the queued dismiss command later f
   expect(findByTestID('remote-interaction-sheet')).toBeDefined();
   expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
 });
+
+it('shows failure toast when a queued non-dismiss remote approval later settles as rejected (M-B11)', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow shell command?',
+    dismissActionId: 'deny',
+    actions: [
+      { id: 'allow', label: 'Allow command --force', tone: 'primary', submitMode: 'always' },
+      { id: 'deny', label: 'Deny', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.respond.mockResolvedValueOnce({
+    state: 'pending',
+    operationId: 'op-allow-1' as never,
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  // Stacked approval pills allow 2-line wrapping so distinguishing suffixes stay visible (M-B14).
+  const allowLabel = findByTestID('remote-interaction-action-allow').findByProps({
+    children: 'Allow command --force',
+  });
+  expect(allowLabel.props.numberOfLines).toBe(2);
+
+  await act(async () => findByTestID('remote-interaction-action-allow').props.onPress());
+  expect(mockToast).not.toHaveBeenCalled();
+
+  test.update({
+    ...test.snapshot,
+    failedInteractionResponses: { decision: 'op-allow-1' },
+  } as ConversationSnapshot);
+  await renderHost(test);
+
+  expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
+});
+
+it('defaults an unloaded cached interaction to collapsed and keeps the fallback card collapsible (M-B5)', async () => {
+  const test = fixture();
+  test.read.mockImplementation(() => new Promise(() => {}));
+  test.update({
+    ...test.snapshot,
+    freshness: { state: 'cached', reason: 'offline' },
+    interactions: test.snapshot.interactions.map((item) => ({
+      ...item,
+      hasForm: true,
+      respond: { availability: { state: 'disabled', reason: 'offline' }, execute: test.respond },
+    })),
+  });
+  await renderHost(test);
+
+  // Composer slot (containing reconnect controls) stays visible and interactive while offline.
+  expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  const slot = findHostByTestID('interaction-dock-composer-slot');
+  expect(slot.props.pointerEvents).toBe('box-none');
+
+  // Expanding shows the fallback loading card, which remains collapsible.
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(findByTestID('interaction-dock-loading')).toBeDefined();
+  expect(findByTestID('interaction-dock-collapse')).toBeDefined();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});

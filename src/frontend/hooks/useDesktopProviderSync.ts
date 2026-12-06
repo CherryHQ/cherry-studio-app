@@ -30,22 +30,13 @@ export function useDesktopProviderSync(connectionId?: string) {
     () => new Set(),
   );
   const requested = useRef<string | undefined>(undefined);
-  const loadedConnectionId = useRef<string | undefined>(undefined);
   const loadPreview = useCallback(
     async (connection: DesktopConnection, retryCatalog = Boolean(previewError)) => {
-      const switchingConnection =
-        loadedConnectionId.current !== undefined && loadedConnectionId.current !== connection.id;
       requested.current = connection.id;
       setPreviewError(undefined);
-      if (switchingConnection) {
-        loadedConnectionId.current = undefined;
-        setLoadedPreview(undefined);
-        setSelectedProviderIds(new Set());
-      }
       try {
         const next = await preview(connection.id, retryCatalog);
-        if (!next || requested.current !== connection.id) return;
-        loadedConnectionId.current = connection.id;
+        if (!next) return;
         setLoadedPreview({ connection, preview: next });
         setSelectedProviderIds(
           new Set(
@@ -55,10 +46,6 @@ export function useDesktopProviderSync(connectionId?: string) {
           ),
         );
       } catch (failure) {
-        if (requested.current !== connection.id) return;
-        loadedConnectionId.current = undefined;
-        setLoadedPreview(undefined);
-        setSelectedProviderIds(new Set());
         setPreviewError(failure);
       }
     },
