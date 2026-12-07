@@ -44,7 +44,9 @@ import { McpToolsSection } from './components/McpToolsSection';
 import { parseMcpHeaders, serializeMcpHeaders } from './mcpHeaders';
 import {
   describeMcpError,
+  getMcpErrorLogContext,
   hasMcpUnsavedChanges,
+  type McpErrorPresentation,
   type McpServerFormValues,
   resolveMcpServerName,
 } from './mcpServerForm';
@@ -254,6 +256,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
   const summary = server ? summaries[server.id] : undefined;
 
   const [form, setForm] = useState<McpServerFormState>(() => createFormState(server));
+  const [saveFailure, setSaveFailure] = useState<McpErrorPresentation | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   // Discovery can outlast the user's patience; once they leave, going back would pop their next page.
@@ -287,6 +290,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
 
   const updateField = useCallback(
     <TKey extends keyof McpServerFormState>(key: TKey, value: McpServerFormState[TKey]) => {
+      setSaveFailure(null);
       setForm((current) => ({ ...current, [key]: value }));
     },
     [],
@@ -294,9 +298,10 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
 
   const handleSave = useCallback(
     async (reauthorize = false) => {
+      setSaveFailure(null);
       const dto = buildDto(form, t('settings.mcp.defaultName'));
       if (!dto.ok) {
-        alert.show({ title: t(dto.errorKey) });
+        setSaveFailure({ summaryKey: dto.errorKey });
         return;
       }
 
@@ -311,6 +316,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
             form.headers !== savedForm.headers ||
             form.clientId !== savedForm.clientId);
         if (needsOAuth) {
+          connecting = true;
           const attempt = await mcp.beginOAuth({
             ...dto.value,
             serverId,
@@ -379,20 +385,16 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
           return;
         }
         const failure = describeMcpError(error, connecting ? 'connect' : 'save');
-        logger.error(connecting ? 'Failed to connect MCP server' : 'Failed to save MCP server', {
-          detail: failure.technicalDetail,
-          error,
-        });
-        toast.show({
-          label: t(failure.summaryKey, failure.summaryParams),
-          variant: 'danger',
-        });
+        logger.error(
+          connecting ? 'Failed to connect MCP server' : 'Failed to save MCP server',
+          getMcpErrorLogContext(error),
+        );
+        setSaveFailure(failure);
       } finally {
         setIsSaving(false);
       }
     },
     [
-      alert,
       allowLeave,
       createServer,
       form,
@@ -404,7 +406,6 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
       server,
       serverId,
       t,
-      toast,
       updateServer,
     ],
   );
@@ -642,6 +643,12 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
             </Text>
           </FormField>
         </View>
+        {saveFailure ? (
+          <ContentState.Error
+            layout="leading"
+            title={t(saveFailure.summaryKey, saveFailure.summaryParams)}
+          />
+        ) : null}
         {server ? (
           <McpToolsSection isDisabled={isBusy} onToggleTool={handleToggleTool} server={server} />
         ) : null}

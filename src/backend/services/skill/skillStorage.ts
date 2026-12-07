@@ -15,7 +15,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
-import { SkillsError } from '@/shared/contracts/skills';
+import { isSkillsError, SkillsError } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { skillContentHashHex } from '@/shared/data/types/skill';
 
@@ -71,8 +71,8 @@ export function createSkillStorage(fs: SkillFileSystem, roots: SkillStorageRoots
     async stage(files) {
       const handle = `stage-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const base = [...stagingRoot(), handle];
-      fs.createDirectory(base);
       try {
+        fs.createDirectory(base);
         for (const [path, bytes] of files) {
           if (!isSafePackagePath(path)) {
             throw new SkillsError('package-invalid', `Unsafe package path: ${path}`);
@@ -83,7 +83,10 @@ export function createSkillStorage(fs: SkillFileSystem, roots: SkillStorageRoots
         }
       } catch (error) {
         safeRemove(fs, base);
-        throw error;
+        if (isSkillsError(error)) throw error;
+        throw new SkillsError('storage-unavailable', 'Could not stage the Skill package.', {
+          cause: error,
+        });
       }
       return handle;
     },
@@ -96,21 +99,31 @@ export function createSkillStorage(fs: SkillFileSystem, roots: SkillStorageRoots
     async publish(handle, ref) {
       assertSegment(handle);
       const source = [...stagingRoot(), handle];
-      if (!fs.isDirectory(source)) {
-        throw new SkillsError('candidate-expired', 'The staged package is no longer available.');
-      }
       const destination = revisionPath(ref);
-      if (fs.exists(destination)) {
-        if (fs.exists([...destination, 'SKILL.md'])) {
-          // Complete published revisions are immutable and named by digest.
-          safeRemove(fs, source);
-          return;
+      try {
+        if (!fs.isDirectory(source)) {
+          throw new SkillsError(
+            'storage-unavailable',
+            'The staged package is no longer available.',
+          );
         }
-        // A partially restored directory must not block reinstallation.
-        safeRemove(fs, destination);
+        if (fs.exists(destination)) {
+          if (fs.exists([...destination, 'SKILL.md'])) {
+            // Complete published revisions are immutable and named by digest.
+            safeRemove(fs, source);
+            return;
+          }
+          // A partially restored directory must not block reinstallation.
+          safeRemove(fs, destination);
+        }
+        fs.createDirectory(destination.slice(0, -1));
+        await fs.move(source, destination);
+      } catch (error) {
+        if (isSkillsError(error)) throw error;
+        throw new SkillsError('storage-unavailable', 'Could not publish the Skill package.', {
+          cause: error,
+        });
       }
-      fs.createDirectory(destination.slice(0, -1));
-      await fs.move(source, destination);
     },
 
     hasRevision(ref) {

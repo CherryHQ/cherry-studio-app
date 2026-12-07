@@ -1,4 +1,5 @@
 import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from '@earendil-works/chord/context';
+import type { Draft } from '@earendil-works/chord/delta';
 import type { JsonValue } from '@earendil-works/chord/json';
 import {
   calculateContextTokens,
@@ -22,6 +23,7 @@ import {
   type Cursor,
   type EntryRecord,
   type InputSubmissionDraft,
+  type InboxState,
   type HookApi,
   LiveDoc,
   InboxDoc,
@@ -476,11 +478,6 @@ export class PiDurableRuntime {
     }, context);
   }
 
-  /**
-   * Metadata is committed first, so even an immediately running task can read its display identity.
-   * Only native submission admission starts work. A crash in between leaves harmless metadata;
-   * a crash after admission is deduplicated by Pi's conversation-scoped requestId on retry.
-   */
   async submit(
     sessionId: string,
     draft: InputSubmissionDraft & { requestId: string },
@@ -488,15 +485,30 @@ export class PiDurableRuntime {
     displayIds?: { userMessageId: string; assistantMessageId: string },
     context: Context = BACKGROUND_CONTEXT,
   ) {
+    const { id } = await this.admitInput(sessionId, draft, metadata, displayIds, context);
+    return (await this.harness.submission(id, context))!;
+  }
+
+  /** Commit display identity, queue order and native admission together. */
+  async admitInput(
+    sessionId: string,
+    draft: InputSubmissionDraft & { requestId: string },
+    metadata: JsonObject,
+    displayIds?: { userMessageId: string; assistantMessageId: string },
+    context: Context = BACKGROUND_CONTEXT,
+  ): Promise<{ id: SubmissionId; selection?: RuntimeQueueSelection }> {
     const conversation = await this.requireSession(sessionId, context);
     if (!draft.requestId.trim()) throw new Error('A durable submission needs a stable requestId.');
-    await conversation.commit(async (tx) => {
+    return conversation.commit(async (tx) => {
       const document = await tx.doc(
         SubmissionMetadata,
         metadataKey(conversation.id, draft.requestId),
         metadata,
       );
-      if (canonicalJson(document.value) !== canonicalJson(metadata))
+      if (
+        canonicalJson(admissionMetadata(document.value)) !==
+        canonicalJson(admissionMetadata(metadata))
+      )
         throw new Error('A submission requestId cannot be reused with different display metadata.');
       if (displayIds) {
         for (const [role, messageId] of [
@@ -513,8 +525,35 @@ export class PiDurableRuntime {
             throw new Error('A display message identity cannot belong to two submissions.');
         }
       }
+      const existing = await tx.submissionByRequest(conversation.id, draft.requestId);
+      if (existing || draft.whenIdle === 'reject' || (await tx.doc(LiveDoc, conversation.id)).run)
+        return { id: await conversation.admit(tx, draft) };
+
+      const inbox = await tx.doc(InboxDoc, conversation.id);
+      const held = inbox.items.filter((item) => item.mode !== 'write');
+      if (!held.length) return { id: await conversation.admit(tx, draft) };
+
+      await this.demoteQueuedSteers(tx, conversation.id, inbox);
+      const first = await this.queuedMetadata(tx, conversation.id, held[0]!.id);
+      const last = await this.queuedMetadata(tx, conversation.id, held.at(-1)!.id);
+      const from = document.value.assistantMessageId;
+      const to = last?.value.assistantMessageId;
+      const firstParent = (first?.value.metadata as JsonObject | undefined)?.parentMessageId;
+      if (first && typeof from === 'string' && firstParent !== undefined) {
+        setInputParent(document.value, firstParent);
+        setInputParent(first.value, from);
+      }
+
+      // Idle admission normally picks the oldest queued input. Hold user items within the
+      // transaction so native admission processes any pending writes and places this input alone.
+      inbox.items = inbox.items.filter((item) => item.mode === 'write');
+      const id = await conversation.admit(tx, draft);
+      inbox.items.push(...held);
+      return {
+        id,
+        ...(typeof from === 'string' && typeof to === 'string' ? { selection: { from, to } } : {}),
+      };
     }, context);
-    return conversation.submit(draft, context);
   }
 
   async submissionMetadata(record: SubmissionRecord, context: Context = BACKGROUND_CONTEXT) {
@@ -700,6 +739,26 @@ export class PiDurableRuntime {
     );
   }
 
+  private async queuedMetadata(tx: Tx, conversationId: ConversationId, id: SubmissionId) {
+    const record = await tx.submission(id);
+    if (record?.requestId)
+      return tx.doc(SubmissionMetadata, metadataKey(conversationId, record.requestId), {});
+  }
+
+  private async demoteQueuedSteers(
+    tx: Tx,
+    conversationId: ConversationId,
+    inbox: Draft<InboxState>,
+  ) {
+    for (const item of inbox.items) {
+      if (item.mode !== 'steer') continue;
+      const document = await this.queuedMetadata(tx, conversationId, item.id);
+      const metadata = document?.value.metadata as JsonObject | undefined;
+      if (metadata) delete metadata.steer;
+      item.mode = 'followUp';
+    }
+  }
+
   /** Queued withdrawal never turns into cancellation of an already placed run. */
   async withdrawInput(sessionId: string, requestId: string, context: Context = BACKGROUND_CONTEXT) {
     const conversation = await this.requireSession(sessionId, context);
@@ -715,16 +774,14 @@ export class PiDurableRuntime {
       // have moved this input since the UI/Host captured it; only this predecessor is authoritative.
       for (const item of inbox.items) {
         if (item.id === record.id || item.mode === 'write') continue;
-        const successor = await tx.submission(item.id);
-        if (!successor?.requestId) continue;
-        const document = await tx.doc(
-          SubmissionMetadata,
-          metadataKey(conversation.id, successor.requestId),
-          {},
-        );
-        const metadata = document.value.metadata as JsonObject | undefined;
-        if (metadata?.parentMessageId === removed.value.assistantMessageId && parent !== undefined)
-          document.value.metadata = { ...metadata, parentMessageId: parent };
+        const document = await this.queuedMetadata(tx, conversation.id, item.id);
+        const metadata = document?.value.metadata as JsonObject | undefined;
+        if (
+          document &&
+          metadata?.parentMessageId === removed.value.assistantMessageId &&
+          parent !== undefined
+        )
+          setInputParent(document.value, parent);
       }
       inbox.items = inbox.items.filter((item) => item.id !== record.id);
       tx.settleSubmission(record.id, { status: 'unanswered', reason: 'aborted' });
@@ -773,6 +830,7 @@ export class PiDurableRuntime {
     sessionId: string,
     requestId: string,
     context: Context = BACKGROUND_CONTEXT,
+    onStarting?: (requestId: string) => void,
   ): Promise<{
     status: 'accepted' | 'already-started' | 'not-found';
     selection?: RuntimeQueueSelection;
@@ -786,6 +844,8 @@ export class PiDurableRuntime {
         return { status: 'accepted' as const };
       if (original.status !== 'queued') return { status: 'already-started' as const };
       const inbox = await tx.doc(InboxDoc, conversation.id);
+      const live = await tx.doc(LiveDoc, conversation.id);
+      if (!live.run) await this.demoteQueuedSteers(tx, conversation.id, inbox);
       const item = inbox.items.find((candidate) => candidate.id === original.id);
       if (!item || item.mode === 'write') return { status: 'not-found' as const };
       const originalMetadata = await tx.doc(
@@ -799,7 +859,12 @@ export class PiDurableRuntime {
         {
           ...originalMetadata.value,
           requestId: replacementId,
-          metadata: { ...(originalMetadata.value.metadata as JsonObject), steer: true },
+          // Only mark a promotion as a steer while a run is live; starting a paused follow-up from
+          // idle begins an independent turn and must not reclassify an earlier aborted turn.
+          metadata: {
+            ...(originalMetadata.value.metadata as JsonObject),
+            ...(live.run ? { steer: true } : {}),
+          },
         },
       );
       const aliases = await Promise.all(
@@ -815,19 +880,11 @@ export class PiDurableRuntime {
         inbox.items
           .filter((entry) => entry.mode !== 'write')
           .map(async (entry) => {
-            const record = await tx.submission(entry.id);
-            if (!record?.requestId) throw new Error('A queued input has no request identity.');
-            return {
-              entry,
-              document: await tx.doc(
-                SubmissionMetadata,
-                metadataKey(conversation.id, record.requestId),
-                {},
-              ),
-            };
+            const document = await this.queuedMetadata(tx, conversation.id, entry.id);
+            if (!document) throw new Error('A queued input has no request identity.');
+            return { entry, document };
           }),
       );
-      const live = await tx.doc(LiveDoc, conversation.id);
       const oldParents = new Set(
         queued.map(
           ({ document }) => (document.value.metadata as JsonObject | undefined)?.parentMessageId,
@@ -865,10 +922,7 @@ export class PiDurableRuntime {
         nextMetadata,
         ...after.map((entry) => entry.document),
       ]) {
-        document.value.metadata = {
-          ...(document.value.metadata as JsonObject),
-          parentMessageId: parent,
-        };
+        setInputParent(document.value, parent);
         parent = document.value.assistantMessageId;
       }
       // Native final boundaries preserve inbox order when taking steers and a follow-up together.
@@ -878,6 +932,7 @@ export class PiDurableRuntime {
       inbox.items = inbox.items.filter(
         (entry) => entry.id !== original.id && entry.mode !== 'followUp',
       );
+      const wasIdle = !live.run;
       await conversation.admit(tx, {
         type: 'input',
         requestId: replacementId,
@@ -889,6 +944,7 @@ export class PiDurableRuntime {
       tx.settleSubmission(original.id, { status: 'unanswered', reason: 'aborted' });
       originalMetadata.value.supersededBy = replacementId;
       for (const alias of aliases) alias.requestId = replacementId;
+      if (wasIdle) onStarting?.(replacementId);
       return {
         status: 'accepted' as const,
         ...(typeof oldTail === 'string' && typeof parent === 'string' && oldTail !== parent
@@ -1171,8 +1227,43 @@ export class PiDurableRuntime {
     return conversation.commit((tx) => change(tx, conversation.id), context);
   }
 
-  async stop(sessionId: string, context: Context = BACKGROUND_CONTEXT) {
+  async stop(sessionId: string, requestId: string, context: Context = BACKGROUND_CONTEXT) {
     const conversation = await this.requireSession(sessionId, context);
+    while (true) {
+      const taskId = await conversation.commit(async (tx) => {
+        const record = await tx.submissionByRequest(conversation.id, requestId);
+        const { run } = await tx.doc(LiveDoc, conversation.id);
+        return record && run?.inputs.includes(record.id) ? run.taskId : undefined;
+      }, context);
+      if (taskId === undefined) return;
+      // The native abort transaction can only mark this ID. A successor run has its own task.
+      await this.harness.abortTask(taskId, context);
+      const { state } = await this.harness.waitForTask(taskId, context);
+      if (state.outcome.status === 'aborted') {
+        await conversation.commit(async (tx) => {
+          const { run } = await tx.doc(LiveDoc, conversation.id);
+          if (!run)
+            await this.demoteQueuedSteers(
+              tx,
+              conversation.id,
+              await tx.doc(InboxDoc, conversation.id),
+            );
+        }, context);
+        return;
+      }
+      // A tool boundary can hand the same placed input to another task before the mark.
+      // Recheck submission ownership so only a continuation of this request can be stopped.
+    }
+  }
+
+  async abort(sessionId: string, context: Context = BACKGROUND_CONTEXT) {
+    const conversation = await this.requireSession(sessionId, context);
+    // Explicit deletion and retirement also withdraw inputs persisted with the old keep flag.
+    await conversation.commit(async (tx) => {
+      const inbox = await tx.doc(InboxDoc, conversation.id);
+      for (const item of inbox.items)
+        if (item.mode !== 'write' && item.onAbort) delete item.onAbort;
+    }, context);
     await conversation.abort(context, { background: true });
   }
 
@@ -1235,7 +1326,7 @@ export class PiDurableRuntime {
     this.harness.resume();
   }
 
-  /** Closing preserves unfinished checkpoints. Explicit stop uses Conversation.abort(). */
+  /** Closing preserves unfinished checkpoints. */
   async close(): Promise<void> {
     try {
       await this.harness.close(BACKGROUND_CONTEXT);
@@ -1374,6 +1465,18 @@ function jsonOptions(options: RuntimeOptions): JsonObject {
     ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
     ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
   };
+}
+
+/** Predecessors and steer state can change after admission. Display identity cannot. */
+function admissionMetadata(value: JsonObject): JsonObject {
+  const { metadata, ...identity } = value;
+  if (!metadata) return identity;
+  const { parentMessageId: _parent, steer: _steer, ...stable } = metadata as JsonObject;
+  return { ...identity, metadata: stable };
+}
+
+function setInputParent(value: JsonObject, parentMessageId: JsonValue) {
+  value.metadata = { ...(value.metadata as JsonObject), parentMessageId };
 }
 
 /** Compare detached JSON independent of object property insertion order. */

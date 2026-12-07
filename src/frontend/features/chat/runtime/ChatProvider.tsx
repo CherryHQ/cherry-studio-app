@@ -642,6 +642,12 @@ export function useAgentQueuedInputs(sessionId: string | undefined): readonly Ag
   return useAgentSessionSelection(client, sessionId, selectQueuedInputs);
 }
 
+/** Whether any answer is actively generating in this Session; stable across streamed text deltas. */
+export function useAgentSessionExecuting(sessionId: string | undefined): boolean {
+  const { client } = useAgentChatContext();
+  return useAgentSessionSelection(client, sessionId, isAgentSessionExecuting);
+}
+
 function selectQueuedInputs(state: AgentSessionChatState) {
   return state.queuedInputs;
 }

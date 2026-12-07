@@ -7,7 +7,12 @@ import { useQuery } from '@/frontend/data';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
-import { readAiFailureDetail, type AiFailureData } from './aiFailureDetail';
+import {
+  aiFailureReasonTitleKey,
+  type AiFailureData,
+  isAiFailureReason,
+  readAiFailureDetail,
+} from './aiFailureDetail';
 
 export type AiFailureRecoveryActions = {
   /** Compacts older context for this failed message, optionally retrying immediately afterward. */
@@ -23,30 +28,6 @@ export type AiFailureRecoveryActions = {
 
 const DETAIL_SIZES = ['compact', 'large'] as const;
 
-const AI_FAILURE_TITLE_KEYS = {
-  auth: 'chat.errorPart.reason.auth',
-  permission: 'chat.errorPart.reason.permission',
-  region: 'chat.errorPart.reason.region',
-  model_not_found: 'chat.errorPart.reason.modelNotFound',
-  quota: 'chat.errorPart.reason.quota',
-  rate_limit: 'chat.errorPart.reason.rateLimit',
-  context_length: 'chat.errorPart.reason.contextLength',
-  payload_too_large: 'chat.errorPart.reason.payloadTooLarge',
-  network: 'chat.errorPart.reason.network',
-  proxy_tls: 'chat.errorPart.reason.proxyTls',
-  stream_interrupted: 'chat.errorPart.reason.streamInterrupted',
-  content_filter: 'chat.errorPart.reason.contentFilter',
-  provider_unavailable: 'chat.errorPart.reason.providerUnavailable',
-  timeout: 'chat.errorPart.reason.timeout',
-  invalid_input: 'chat.errorPart.reason.invalidInput',
-  tool_limit: 'chat.errorPart.reason.toolLimit',
-  tool_failed: 'chat.errorPart.reason.toolFailed',
-  mcp: 'chat.errorPart.reason.mcp',
-  parse: 'chat.errorPart.reason.parse',
-  internal: 'chat.errorPart.reason.internal',
-  unknown: 'chat.errorPart.reason.unknown',
-} as const satisfies Record<AiFailureReason, string>;
-
 const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>> = {
   auth: 'chat.errorPart.message.auth',
   context_length: 'chat.errorPart.message.contextLength',
@@ -54,17 +35,6 @@ const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>
   payload_too_large: 'chat.errorPart.message.payloadTooLarge',
   quota: 'chat.errorPart.message.quota',
 };
-
-function isAiFailureReason(value: unknown): value is AiFailureReason {
-  return (
-    typeof value === 'string' && Object.prototype.hasOwnProperty.call(AI_FAILURE_TITLE_KEYS, value)
-  );
-}
-
-/** Translation key naming a classified failure reason; undefined for anything else. */
-export function aiFailureReasonTitleKey(reasonCode: unknown): string | undefined {
-  return isAiFailureReason(reasonCode) ? AI_FAILURE_TITLE_KEYS[reasonCode] : undefined;
-}
 
 export function AiFailureMessage({
   data,
@@ -122,7 +92,7 @@ export function AiFailureMessage({
     : rejectedRequest
       ? 'chat.errorPart.reason.requestRejected'
       : streamDisconnected
-        ? AI_FAILURE_TITLE_KEYS.stream_interrupted
+        ? aiFailureReasonTitleKey('stream_interrupted')
         : aiFailureReasonTitleKey(reasonCode);
   const title = titleKey ? t(titleKey) : (fallbackTitle ?? t('chat.errorPart.title'));
   const cloudMessage =

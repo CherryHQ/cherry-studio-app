@@ -132,7 +132,10 @@ describe('createSkillStorage', () => {
       persistent: () => ['store'],
       cache: () => ['cache'],
     });
-    await expect(storage.stage(files)).rejects.toThrow('Disk full');
+    await expect(storage.stage(files)).rejects.toMatchObject({
+      code: 'storage-unavailable',
+      cause: new Error('Disk full'),
+    });
     expect(snapshot()).toEqual([]);
     expect(fs.list(['cache', 'SkillStaging'])).toEqual([]);
   });
@@ -162,7 +165,7 @@ describe('createSkillStorage', () => {
     expect(await storage.readFile(ref, '../../other/SKILL.md')).toBeNull();
     expect(await storage.readFile(ref, 'references')).toBeNull();
     await expect(storage.publish(handle, ref)).rejects.toMatchObject({
-      code: 'candidate-expired',
+      code: 'storage-unavailable',
     });
   });
 

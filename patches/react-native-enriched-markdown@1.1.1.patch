@@ -1105,36 +1105,42 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  #else
    _textView.selectable = YES;
  
-@@ -272,6 +278,40 @@ - (void)setupTextView
+@@ -272,6 +278,46 @@ - (void)setupTextView
    [self resetBaseTypingAttributes];
  }
  
 +#if !TARGET_OS_OSX
-+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch
++- (nullable ENRMFormattingRange *)linkRangeAtPoint:(CGPoint)point
 +{
-+  return !_textView.isDragging && !_textView.isDecelerating;
++  if (_textView.textStorage.length == 0) return nil;
++  point.x -= _textView.textContainerInset.left;
++  point.y -= _textView.textContainerInset.top;
++  NSUInteger glyph = [_layoutManager glyphIndexForPoint:point inTextContainer:_textView.textContainer fractionOfDistanceThroughGlyph:NULL];
++  if (glyph >= _layoutManager.numberOfGlyphs) return nil;
++  CGRect glyphRect = [_layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1) inTextContainer:_textView.textContainer];
++  if (!CGRectContainsPoint(glyphRect, point)) return nil;
++  NSUInteger character = [_layoutManager characterIndexForGlyphAtIndex:glyph];
++  ENRMFormattingRange *link = [_formattingStore rangeOfType:ENRMInputStyleTypeLink containingPosition:character];
++  return link.url.length > 0 ? link : nil;
 +}
 +
-+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
-+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch
++{
++  return !_textView.isDragging && !_textView.isDecelerating &&
++      [self linkRangeAtPoint:[touch locationInView:_textView]] != nil;
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
 +{
 +  return [other isKindOfClass:[UITapGestureRecognizer class]];
 +}
 +
 +- (void)handleLinkTap:(UITapGestureRecognizer *)recognizer
 +{
-+  if (recognizer.state != UIGestureRecognizerStateEnded || _textView.textStorage.length == 0) return;
++  if (recognizer.state != UIGestureRecognizerStateEnded) return;
 +  CGPoint point = [recognizer locationInView:_textView];
-+  point.x -= _textView.textContainerInset.left;
-+  point.y -= _textView.textContainerInset.top;
-+  CGFloat fraction = 0;
-+  NSUInteger glyph = [_layoutManager glyphIndexForPoint:point inTextContainer:_textView.textContainer fractionOfDistanceThroughGlyph:&fraction];
-+  if (glyph >= _layoutManager.numberOfGlyphs) return;
-+  CGRect glyphRect = [_layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1) inTextContainer:_textView.textContainer];
-+  if (!CGRectContainsPoint(glyphRect, point)) return;
-+  NSUInteger character = [_layoutManager characterIndexForGlyphAtIndex:glyph];
-+  ENRMFormattingRange *link = [_formattingStore rangeOfType:ENRMInputStyleTypeLink containingPosition:character];
-+  if (link.url.length == 0) return;
++  ENRMFormattingRange *link = [self linkRangeAtPoint:point];
++  if (link == nil) return;
 +  NSRange glyphRange = [_layoutManager glyphRangeForCharacterRange:link.range actualCharacterRange:NULL];
 +  CGRect rect = [_layoutManager boundingRectForGlyphRange:glyphRange inTextContainer:_textView.textContainer];
 +  rect.origin.x += _textView.textContainerInset.left;
@@ -1146,7 +1152,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  #if !TARGET_OS_OSX
  #pragma mark - Accessibility
  
-@@ -316,7 +356,11 @@ - (void)updateState:(const facebook::react::State::Shared &)state
+@@ -316,7 +362,11 @@ - (void)updateState:(const facebook::react::State::Shared &)state
  
  - (void)requestHeightUpdate
  {
@@ -1159,7 +1165,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  }
  
  /// Yoga-resolved direction inherited from any ancestor `direction` style.
-@@ -338,6 +382,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+@@ -338,6 +388,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
      _resolvedLayoutDirection = resolved;
      if (_writingDirectionMode == ENRMWritingDirectionModeFirstStrong && _textView.textStorage.length > 0) {
        [self applyFormatting];
@@ -1167,7 +1173,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      }
    }
  }
-@@ -346,32 +391,8 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+@@ -346,32 +397,8 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
  
  - (CGSize)measureSize:(CGFloat)maxWidth
  {
@@ -1202,7 +1208,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  }
  
  #pragma mark - Props
-@@ -434,6 +455,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -434,6 +461,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      ENRMApplySelectionColor(_textView, newViewProps.selectionColor);
    }
  
@@ -1216,7 +1222,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
    _inputEventEmitter.emitMarkdown = newViewProps.isOnChangeMarkdownSet;
  
    {
-@@ -515,10 +543,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -515,10 +549,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      writingDirectionChanged = YES;
    }
  
@@ -1229,7 +1235,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      }
    }
  
-@@ -530,12 +560,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -530,12 +566,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      if (_formattingStore.allRanges.count > 0) {
        [self applyFormatting];
      }
@@ -1246,13 +1252,15 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
    [super updateProps:props oldProps:oldProps];
  }
  
-@@ -733,4 +765,5 @@ - (void)replaceTextInRange:(NSRange)selection
+@@ -731,6 +769,7 @@ - (void)replaceTextInRange:(NSRange)selection
+   [_detectorPipeline processTextChange:plainText modificationRange:NSMakeRange(editLocation, text.length)];
+ 
    [self updatePlaceholderVisibility];
 +  [self updateEmptyBulletMarker];
    [_inputEventEmitter emitOnChangeText];
    [_inputEventEmitter emitOnChangeSelection];
    [_inputEventEmitter emitFormattingChanged];
-@@ -1682,6 +1715,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
+@@ -1682,6 +1721,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
  - (void)handleTextChanged
  {
    if (_editSession.isComposing) {
@@ -1260,7 +1268,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      return;
    }
  
-@@ -1833,6 +1867,21 @@ - (void)manageSelectionBasedChanges
+@@ -1833,8 +1873,23 @@ - (void)manageSelectionBasedChanges
    }
  }
  
@@ -1282,6 +1290,8 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
 +  // Programmatic replacements own the edit and publish their final formatted measurement.
 +  if (_editSession.shouldSuppressFormatting) return YES;
    [_inputEventEmitter emitOnKeyPress:text];
+   if ([self deleteLinkForReplacementRange:range replacementText:text]) {
+     return NO;
 diff --git a/ios/input/InputStylePropsUtils.h b/ios/input/InputStylePropsUtils.h
 index 1d28946d1ec4e46fc0d502d35adec208645674ed..740f65a1046fb98308442b7bd1673d89d46fb5d2 100644
 --- a/ios/input/InputStylePropsUtils.h
