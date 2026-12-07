@@ -27,8 +27,12 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
    once to a 2048-pixel long edge (an oversized PNG becomes a JPEG and is renamed to match), so the
    managed blob is already what a model request can carry and no request path compresses, caches a
    derivative, or retries on a provider size error. GIFs, generated images, and images that cannot
-   be re-encoded are stored untouched; send-time attachment limits remain their guard. Copying an
-   existing file into a workspace is not an import: the copy keeps its bytes and provenance.
+   be re-encoded are stored untouched; send-time attachment limits remain their guard. Camera
+   imports carrying a crop region are decode-bounded, cropped to the requested frame, and encoded
+   once as a bounded JPEG during import (preserving any source AI content declaration); unlike
+   uncropped ordinary imports, failure to decode or render the crop rejects the import rather than
+   storing the uncropped frame. Copying an existing file into a workspace is not an import: the
+   copy keeps its bytes and provenance.
 5. **Business-object deletion never deletes files.** Deleting an Agent Session or painting leaves
    every file it pointed at in place.
 6. **The user decides which files to delete.** Removing a composer attachment removes its reference,

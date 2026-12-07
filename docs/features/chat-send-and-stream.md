@@ -9,6 +9,7 @@ translates messages, and responds to agent tool/user-question sheets.
 - Default landing screen after onboarding (`testID:chat-background`, `testID:chat-composer`,
   `testID:chat-composer-send`, `testID:chat-composer-stop`).
 - Composer tools menu (`testID:composer-menu`) opens `testID:chat-tools-sheet`, linking to:
+  - Camera opens the system camera, then Crop (`testID:chat-camera-crop-sheet`) after a capture.
   - File workspace (`testID:chat-file-workspace`), Plugins (`testID:chat-composer-plugins` -> `testID:chat-plugin-sheet`),
     Skills (`testID:chat-composer-skills` -> `testID:chat-skill-sheet`), Prompts (`testID:chat-composer-prompts` -> `testID:chat-prompt-sheet`),
     SSH (`testID:chat-composer-ssh` -> `testID:chat-ssh-sheet`).
@@ -40,6 +41,11 @@ translates messages, and responds to agent tool/user-question sheets.
   leaving stale loading indicators.
 - Quoting text focuses the composer with an inline quote chip; tapping a sent quote navigates to
   the source message and briefly highlights it.
+- Type a draft with existing attachments, open **Camera**, and take a photo. Drag the crop handles
+  and tap **Done**. The cropped copy appears after the existing attachments and the draft text
+  stays intact. Tap **Send** to send the draft with that image.
+- In Crop, tap **Cancel** or use Android Back. The camera opens once after Crop closes. Take
+  another photo to return to Crop, or cancel the camera to return to the original draft.
 
 ## Known Pitfalls
 
