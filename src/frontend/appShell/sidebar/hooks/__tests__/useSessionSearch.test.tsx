@@ -1,8 +1,8 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SessionSearchResult } from '@/frontend/appShell/sidebar/hooks/sessionSearch';
-import { useSessionSearchRequest } from '@/frontend/appShell/sidebar/hooks/useSessionSearch';
+import type { SessionSearchResult } from '../sessionSearch';
+import { useSessionSearchRequest } from '../useSessionSearch';
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({ chatHref: jest.fn() }));
 jest.mock('@/frontend/appShell/search', () => ({ useAppSearch: jest.fn() }));
@@ -84,6 +84,35 @@ describe('conversation search result highlighting', () => {
     ).toEqual(['2026']);
     expect(subtitle.findAllByType(Text)).toHaveLength(1);
     expect(subtitle.props.children).toBe(new Date(createdAt).toLocaleString('en-US'));
+  });
+
+  test('includes the quotes when highlighting a literal conversation title match', () => {
+    const { title } = render(
+      { ...session, item: { ...session.item, name: 'A "Plan 2026" draft' } },
+      '  "plan 2026"  ',
+    );
+
+    const [, titleMatch] = title.findAllByType(Text);
+    expect(titleMatch.props.children).toBe('"Plan 2026"');
+  });
+
+  test.each([
+    ['Plan 2026', '"plan 2026"'],
+    ['Plan for 2026', 'plan 2026'],
+  ])('leaves the conversation title %j plain for query %j', (name, query) => {
+    const { title } = render({ ...session, item: { ...session.item, name } }, query);
+
+    expect(title.findAllByType(Text)).toHaveLength(1);
+  });
+
+  test('emphasizes quoted terms with repeated spaces in collapsed message snippets', () => {
+    const { subtitle } = render(
+      { ...message, item: { ...message.item, snippet: 'A native app for the team.' } },
+      '"native   app"',
+    );
+
+    const [, snippetMatch] = subtitle.findAllByType(Text);
+    expect(snippetMatch.props.children).toBe('native app');
   });
 
   test('renders plain text when no query context is provided', () => {

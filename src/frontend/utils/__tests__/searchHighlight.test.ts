@@ -1,3 +1,5 @@
+import { buildKeywordRegexes } from '@cherrystudio/universal/utils/keywordSearch';
+
 import { getSearchHighlightSegments } from '../searchHighlight';
 
 describe('getSearchHighlightSegments', () => {
@@ -32,9 +34,9 @@ describe('getSearchHighlightSegments', () => {
     ]);
   });
 
-  test('matches a quoted phrase as a single term, like message search', () => {
+  test('normalizes whitespace in quoted terms to match collapsed message snippets', () => {
     expect(
-      getSearchHighlightSegments('React: native app and native code', 'react "native app"'),
+      getSearchHighlightSegments('React: native app and native code', 'react "native   app"'),
     ).toEqual([
       { text: 'React', highlighted: true },
       { text: ': ', highlighted: false },
@@ -43,8 +45,28 @@ describe('getSearchHighlightSegments', () => {
     ]);
   });
 
+  test('matches the trimmed literal query with quotes and internal spaces intact', () => {
+    expect(
+      getSearchHighlightSegments('A "Plan  2026" draft', '  "plan  2026"  ', 'literal'),
+    ).toEqual([
+      { text: 'A ', highlighted: false },
+      { text: '"Plan  2026"', highlighted: true },
+      { text: ' draft', highlighted: false },
+    ]);
+  });
+
+  test.each([
+    ['Plan  2026', '"plan  2026"'],
+    ['"Plan 2026"', '"plan  2026"'],
+    ['2026 Plan', 'plan 2026'],
+  ])('leaves %j plain for the literal query %j', (text, query) => {
+    expect(getSearchHighlightSegments(text, query, 'literal')).toEqual([
+      { text, highlighted: false },
+    ]);
+  });
+
   test('merges overlapping occurrences of a term and adjacent matches of other terms', () => {
-    expect(getSearchHighlightSegments('bananabox!', 'a ana box')).toEqual([
+    expect(getSearchHighlightSegments('bananabox!', 'ana box')).toEqual([
       { text: 'b', highlighted: false },
       { text: 'ananabox', highlighted: true },
       { text: '!', highlighted: false },
@@ -62,10 +84,14 @@ describe('getSearchHighlightSegments', () => {
     ]);
   });
 
-  test('preserves offsets when case conversion expands characters', () => {
-    expect(getSearchHighlightSegments('İ and 😀X', 'i x')).toEqual([
-      { text: 'İ', highlighted: true },
-      { text: ' and 😀', highlighted: false },
+  test('uses backend case folding and keeps offsets in the original text', () => {
+    const text = 'İ and 😀X';
+    const [i, x] = buildKeywordRegexes(['i', 'x'], { flags: 'i', matchMode: 'substring' });
+    expect(i.exec(text)).toBeNull();
+    expect(x.exec(text)?.index).toBe('İ and 😀'.length);
+
+    expect(getSearchHighlightSegments(text, 'i x')).toEqual([
+      { text: 'İ and 😀', highlighted: false },
       { text: 'X', highlighted: true },
     ]);
   });

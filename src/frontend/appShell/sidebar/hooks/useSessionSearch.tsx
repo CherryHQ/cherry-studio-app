@@ -108,6 +108,7 @@ function SessionSearchResultRow({
       <View className="flex-1 gap-0.5">
         <HighlightedText
           className="text-base text-foreground"
+          mode={result.kind === 'session' ? 'literal' : undefined}
           numberOfLines={1}
           query={query}
           text={title}
