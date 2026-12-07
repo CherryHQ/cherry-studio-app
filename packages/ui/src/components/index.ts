@@ -56,6 +56,7 @@ export {
 export type {
   ComposerActionProps,
   ComposerCollapsibleProps,
+  ComposerDockInlineLayout,
   ComposerDockProps,
   ComposerInputHandle,
   ComposerInputProps,

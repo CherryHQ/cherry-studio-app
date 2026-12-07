@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -59,7 +59,10 @@ function sharedHeight(value: number): SharedValue<number> {
 describe('ChatTranscriptEdgeScrims', () => {
   let renderer: ReactTestRenderer | undefined;
 
+  const originalOS = Platform.OS;
+
   beforeEach(() => {
+    Platform.OS = originalOS;
     mockBackground = '#f9f9f9';
     mockMidBackground = 'rgba(249, 249, 249, 0.75)';
     mockClearBackground = 'rgba(249, 249, 249, 0)';
@@ -67,11 +70,30 @@ describe('ChatTranscriptEdgeScrims', () => {
   });
 
   afterEach(() => {
+    Platform.OS = originalOS;
     act(() => renderer?.unmount());
     renderer = undefined;
   });
 
-  test('renders non-interactive top and bottom scrims with theme-aware gradients and iOS progressive blur', () => {
+  test('renders nothing on iOS when native Liquid Glass edge effects are active', () => {
+    Platform.OS = 'ios';
+    mockIsLiquidGlassAvailable = true;
+    act(() => {
+      renderer = create(
+        <ChatTranscriptEdgeScrims
+          bottomAccessoryHeight={sharedHeight(134)}
+          contentTopInset={112}
+          statusBarInset={54}
+        />,
+      );
+    });
+
+    expect(renderer!.toJSON()).toBeNull();
+  });
+
+  test('renders non-interactive top and bottom gradient scrims on iOS below Liquid Glass', () => {
+    Platform.OS = 'ios';
+    mockIsLiquidGlassAvailable = false;
     act(() => {
       renderer = create(
         <ChatTranscriptEdgeScrims
@@ -98,9 +120,6 @@ describe('ChatTranscriptEdgeScrims', () => {
       opacity: 1,
     });
 
-    const blurs = renderer!.root.findAllByType('ProgressiveBlur' as never);
-    expect(blurs.map((node) => node.props.edge)).toEqual(['top', 'bottom']);
-
     const gradients = renderer!.root.findAllByType('LinearGradient' as never);
     expect(gradients).toHaveLength(2);
     expect(gradients[0].props.colors).toEqual([
@@ -118,7 +137,8 @@ describe('ChatTranscriptEdgeScrims', () => {
     expect(gradients[1].props.colors).toEqual(['rgba(249, 249, 249, 0)', '#f9f9f9']);
   });
 
-  test('updates gradient tokens on theme change and hides bottom scrim when height is zero', () => {
+  test('renders scrims on Android and hides bottom scrim when height is zero', () => {
+    Platform.OS = 'android';
     mockBackground = '#000000';
     mockMidBackground = 'rgba(0, 0, 0, 0.75)';
     mockClearBackground = 'rgba(0, 0, 0, 0)';
@@ -134,7 +154,6 @@ describe('ChatTranscriptEdgeScrims', () => {
       );
     });
 
-    expect(renderer!.root.findAllByType('ProgressiveBlur' as never)).toHaveLength(0);
     const bottomScrim = renderer!.root.findByProps({ testID: 'chat-transcript-bottom-scrim' });
     expect(StyleSheet.flatten(bottomScrim.props.style)).toMatchObject({
       height: 0,

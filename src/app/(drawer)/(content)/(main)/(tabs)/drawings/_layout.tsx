@@ -22,6 +22,9 @@ export default function DrawingsStackLayout() {
           contentStyle: { backgroundColor },
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
+          scrollEdgeEffects: isLiquidGlassAvailable
+            ? ({ top: 'soft', bottom: 'soft' } as const)
+            : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
