@@ -115,6 +115,8 @@ jest.mock('@cherrystudio/ui/components', () => {
       ),
     ShimmerText: (props: object) => React.createElement('ShimmerText', props),
     Skeleton: (props: object) => React.createElement(View, props),
+    Surface: ({ children, ...props }: { children?: React.ReactNode }) =>
+      React.createElement(View, props, children),
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: () => mockHaptic() } }));

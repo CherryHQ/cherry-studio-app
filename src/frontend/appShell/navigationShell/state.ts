@@ -47,6 +47,7 @@ export {
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
+  IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
@@ -62,6 +63,20 @@ export type DockRect = {
   width: number;
   x: number;
   y: number;
+};
+
+export type TabBarInlineMetrics = {
+  minimized: boolean;
+  orbLeadingExtent: number;
+  orbCenterFromBottom: number;
+  orbHeight: number;
+};
+
+export const DEFAULT_TAB_BAR_INLINE_METRICS: TabBarInlineMetrics = {
+  minimized: false,
+  orbLeadingExtent: 0,
+  orbCenterFromBottom: 0,
+  orbHeight: 0,
 };
 
 export type NavPinPopoverState = {
@@ -159,10 +174,12 @@ export type NavigationShellActions = {
   pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
+  registerLockTabBarMinimize: () => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
   reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
+  reportTabBarInlineMetrics: (metrics: TabBarInlineMetrics) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
   toggleFileListCollapsed: () => void;
   unpinTabFromDock: (id: NavigationPinTabId) => boolean;
@@ -184,6 +201,9 @@ export const NavigationShellActionsContext = createContext<NavigationShellAction
 export const NavigationShellInteractionContext = createContext<NavigationShellInteraction | null>(
   null,
 );
+export const NavigationShellTabBarInlineContext =
+  createContext<SharedValue<TabBarInlineMetrics> | null>(null);
+export const NavigationShellTabBarMinimizeContext = createContext<boolean>(false);
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
   return use(NavigationShellContext);
@@ -265,16 +285,14 @@ const FALLBACK_NAVIGATION_CONTEXT = createContext<
   ContextType<typeof NavigationContext> | undefined
 >(undefined);
 
-/**
- * Hides the compact floating dock while temporary overlays/composers own the bottom edge of a
- * focused screen, releasing the registration if another route covers it in the stack.
- */
-export function useHideFloatingDock(hidden: boolean): void {
-  const register = useOptionalNavigationShellActions()?.registerHideDock;
+function useFocusedShellRegistration(
+  active: boolean,
+  register: (() => () => void) | undefined,
+): void {
   const navigation = use(NavigationContext ?? FALLBACK_NAVIGATION_CONTEXT);
 
   useEffect(() => {
-    if (!hidden || !register) return;
+    if (!active || !register) return;
     if (
       !navigation ||
       typeof navigation.isFocused !== 'function' ||
@@ -307,7 +325,35 @@ export function useHideFloatingDock(hidden: boolean): void {
       unsubscribeBlur();
       release();
     };
-  }, [hidden, navigation, register]);
+  }, [active, navigation, register]);
+}
+
+/**
+ * Hides the compact floating dock while temporary overlays/composers own the bottom edge of a
+ * focused screen, releasing the registration if another route covers it in the stack.
+ */
+export function useHideFloatingDock(hidden: boolean): void {
+  const register = useOptionalNavigationShellActions()?.registerHideDock;
+  useFocusedShellRegistration(hidden, register);
+}
+
+/**
+ * Prevents the native iOS 26 tab bar from minimizing while focused content requires full-width
+ * chrome (such as a composer with an active draft, attachment, edit banner, or queue).
+ */
+export function useLockTabBarMinimize(locked: boolean): void {
+  const register = useOptionalNavigationShellActions()?.registerLockTabBarMinimize;
+  useFocusedShellRegistration(locked, register);
+}
+
+/** Returns UI-thread metrics for the iOS 26 scroll-minimized native tab bar orb, if available. */
+export function useNavigationTabBarInlineMetrics(): SharedValue<TabBarInlineMetrics> | null {
+  return use(NavigationShellTabBarInlineContext);
+}
+
+/** Returns whether any focused screen currently locks iOS 26 tab bar scroll minimization. */
+export function useIsTabBarMinimizeLocked(): boolean {
+  return use(NavigationShellTabBarMinimizeContext);
 }
 
 /** Reports a permanent middle column width so BottomSheets center inside the open pane. */
