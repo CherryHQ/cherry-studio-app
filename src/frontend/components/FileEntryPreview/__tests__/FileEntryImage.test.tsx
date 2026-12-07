@@ -5,8 +5,13 @@ import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { FileEntryImage } from '../FileEntryImage';
 
+const mockUseQuery = jest.fn(() => ({
+  data: { previewUri: 'file:///preview.png' as string | undefined },
+  isPending: false,
+}));
+
 jest.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: { previewUri: 'file:///preview.png' }, isPending: false }),
+  useQuery: () => mockUseQuery(),
 }));
 jest.mock('@/frontend/data', () => ({
   queryKeys: { files: { previewUri: () => ['preview'] } },
@@ -47,6 +52,16 @@ test('keeps the reserved ratio when the decoded image matches it', () => {
     });
   });
   expect(renderer!.root.findByType(View).props.style.aspectRatio).toBe(16 / 9);
+});
+
+test('uses the original image after thumbnail generation finishes without a preview', () => {
+  mockUseQuery.mockReturnValueOnce({ data: { previewUri: undefined }, isPending: false });
+  let renderer: ReactTestRenderer;
+  act(() => {
+    renderer = create(<FileEntryImage entry={entry} uri="file:///image.png" />);
+  });
+
+  expect(renderer!.root.findByType('PreviewImage').props.source).toBe('file:///image.png');
 });
 
 test('adopts the decoded ratio when the provider returns another shape', () => {

@@ -67,6 +67,33 @@ describe('readAiFailureDetail', () => {
     });
   });
 
+  test('includes sanitized protocol and request URL facts when present in context', () => {
+    const detail = readAiFailureDetail({
+      reasonCode: 'unknown',
+      source: { layer: 'provider', code: 'runtime_error' },
+      context: {
+        stage: 'poll',
+        taskId: 'task_123',
+        statusCode: 400,
+        providerId: 'aihubmix',
+        modelId: 'gpt-image-2.6-sunburst',
+        protocol: 'aihubmix-async-images',
+        requestUrl: 'https://aihubmix.com/ai/v1/images/generations',
+      },
+    });
+    expect(detail.facts).toEqual(
+      expect.arrayContaining([
+        { labelKey: 'chat.errorPart.detail.stage', value: 'poll' },
+        { labelKey: 'chat.errorPart.detail.taskId', value: 'task_123' },
+        { labelKey: 'chat.errorPart.detail.protocol', value: 'aihubmix-async-images' },
+        {
+          labelKey: 'chat.errorPart.detail.requestUrl',
+          value: 'https://aihubmix.com/ai/v1/images/generations',
+        },
+      ]),
+    );
+  });
+
   test('keeps only the facts that exist, in reading order', () => {
     expect(
       readAiFailureDetail({

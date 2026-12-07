@@ -282,4 +282,9 @@ export type {
   ProviderSignInInteraction,
   ProviderSignInPrompt,
 } from './providerAccounts';
-export type { SystemAction, SystemEntryModule, SystemSharedFile } from './systemEntry';
+export type {
+  PendingSystemShare,
+  SystemAction,
+  SystemEntryModule,
+  SystemSharedFile,
+} from './systemEntry';

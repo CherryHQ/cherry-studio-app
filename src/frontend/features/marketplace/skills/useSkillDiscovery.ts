@@ -106,7 +106,8 @@ export function useSkillDiscovery(source: SkillDiscoverySource, search: string) 
       router.push({
         pathname: '/skills/candidate',
         params: {
-          ...(result.candidateId ? { candidateId: result.candidateId } : { url: result.url }),
+          candidateId: result.candidateId,
+          url: result.url,
           name: result.name,
           description: result.description,
         },

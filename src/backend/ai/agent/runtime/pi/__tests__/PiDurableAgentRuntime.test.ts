@@ -20,12 +20,14 @@ import {
   createRegistry,
   defineDocFamily,
   GenerationTask,
+  InboxDoc,
   LiveDoc,
   MemoryStorage,
   StorageRequestError,
   SystemEntry,
   UserEntry,
   type JsonObject,
+  type Harness,
   type ConversationId,
   type Storage,
   type TaskId,
@@ -84,7 +86,7 @@ import type {
   RuntimeSqlValue,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
 import type { RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -3270,6 +3272,233 @@ describe('Persistent Agent facade', () => {
       await observation?.unsubscribe();
       await host.close();
       harness.cleanup();
+    }
+  });
+
+  async function startQueuedConversation() {
+    const state = fixture();
+    const firstStarted = deferred<() => void>();
+    const nextStarted = deferred<() => void>();
+    let nextAborted = false;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, context, options) => {
+        state.requests.push(context);
+        const stream = new AssistantMessageEventStream();
+        const finish = () => {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...emptyAssistantMessage(wire),
+              stopReason: 'stop',
+              content: [{ type: 'text', text: 'Answer' }],
+            },
+          });
+          stream.end();
+        };
+        const isFirst = state.requests.length === 1;
+        options?.signal?.addEventListener(
+          'abort',
+          () => {
+            if (!isFirst) nextAborted = true;
+            stream.push({
+              type: 'error',
+              reason: 'aborted',
+              error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+            });
+            stream.end();
+          },
+          { once: true },
+        );
+        (isFirst ? firstStarted : nextStarted).resolve(finish);
+        return stream;
+      },
+    });
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    let unsubscribe: (() => void) | undefined;
+    const close = async () => {
+      unsubscribe?.();
+      await host.close();
+      harness.cleanup();
+    };
+    try {
+      await host.initialize();
+      const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+      const firstAssistantId = uuid();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAssistantId,
+        parts: [{ type: 'text', text: 'A' }],
+      });
+      const completeFirst = await firstStarted.promise;
+      const firstCancelled = deferred<void>();
+      const finalized = new Map<string, ReturnType<typeof deferred<void>>>();
+      const observation = await host.observeSession(sessionId, (event) => {
+        if (event.type !== 'message.finalized') return;
+        if (event.message.id === firstAssistantId && event.message.status === 'cancelled')
+          firstCancelled.resolve();
+        if (event.message.status === 'success') finalized.get(event.message.id)?.resolve();
+      });
+      unsubscribe = observation.unsubscribe;
+      const send = (text: string) =>
+        host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text }],
+        });
+      const b = await send('B');
+      const c = await send('C');
+      const stopFirst = () =>
+        host.cancelTurn({ sessionId, turnId: observation.snapshot.activeTurn!.id });
+      const pause = async () => {
+        await stopFirst();
+        await firstCancelled.promise;
+        expect((await engine.inspect()).tasks).toEqual([]);
+        expect(state.requests).toHaveLength(1);
+      };
+      const expectNext = async (text: string) => {
+        const complete = await nextStarted.promise;
+        expect(state.requests[1]?.messages.findLast(({ role }) => role === 'user')).toMatchObject({
+          content: text,
+        });
+        return complete;
+      };
+      return {
+        host,
+        runtime,
+        engine,
+        harness,
+        sessionId,
+        send,
+        b,
+        c,
+        stopFirst,
+        pause,
+        expectNext,
+        completeFirst,
+        nextAborted: () => nextAborted,
+        finalized,
+        close,
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+
+  test.each(['edited', 'fresh'] as const)(
+    'explicitly sending a %s message starts it before the paused queue',
+    async (kind) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      try {
+        await f.pause();
+        if (kind === 'edited') {
+          await expect(
+            f.host.cancelQueuedInput({ sessionId: f.sessionId, turnId: f.b.turnId }),
+          ).resolves.toBe('withdrawn');
+          expect(await f.harness.store.getMessage(f.sessionId, f.b.userMessageId)).toBeNull();
+        }
+        const before = (await f.engine.inspect()).submissions;
+        const text = kind === 'edited' ? 'B edited' : 'New question';
+        const sent = await f.send(text);
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual(before);
+        const firstHeld = kind === 'edited' ? f.c : f.b;
+        expect(
+          await f.engine.inputParents(key, [sent.userMessageId, firstHeld.userMessageId]),
+        ).toMatchObject([
+          { userMessageId: sent.userMessageId, parentMessageId: expect.any(String) },
+          { parentMessageId: sent.assistantMessageId },
+        ]);
+        expect(
+          await f.harness.store.getMessage(f.sessionId, firstHeld.userMessageId),
+        ).toMatchObject({
+          parentId: sent.assistantMessageId,
+        });
+        expect(await f.harness.store.getSession(f.sessionId)).toMatchObject({
+          activeNodeId: f.c.assistantMessageId,
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test.each(['B', 'C'] as const)(
+    'manually sending %s starts the selected paused input',
+    async (text) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      const [selected, remaining] = text === 'B' ? [f.b, f.c] : [f.c, f.b];
+      try {
+        await f.pause();
+        const queued = await f.engine.inputRecord(key, remaining.assistantMessageId);
+        await expect(
+          f.host.steerQueuedInput({ sessionId: f.sessionId, turnId: selected.turnId }),
+        ).resolves.toBe('accepted');
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual([queued]);
+        expect(await f.engine.inputParents(key, [remaining.userMessageId])).toMatchObject([
+          { parentMessageId: selected.assistantMessageId },
+        ]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test('stopping A leaves B running when A completes during the stop request', async () => {
+    const f = await startQueuedConversation();
+    try {
+      const native = (f.engine as unknown as { harness: Harness }).harness;
+      const abortTask = native.abortTask.bind(native);
+      const racingStop = jest.spyOn(native, 'abortTask').mockImplementationOnce(async (...args) => {
+        f.completeFirst();
+        await f.expectNext('B');
+        return abortTask(...args);
+      });
+      await f.stopFirst();
+      expect(racingStop).toHaveBeenCalledTimes(1);
+      const finishB = await f.expectNext('B');
+      const bCompleted = deferred<void>();
+      f.finalized.set(f.b.assistantMessageId, bCompleted);
+      expect(f.nextAborted()).toBe(false);
+      finishB();
+      await bCompleted.promise;
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('deleteSession clears held queued follow-ups left after cancelTurn', async () => {
+    const f = await startQueuedConversation();
+    try {
+      await f.pause();
+      expect((await f.engine.inspect()).submissions.map(({ status }) => status)).toEqual([
+        'queued',
+        'queued',
+      ]);
+      // The previous queue-preserving implementation could have persisted this flag.
+      await f.engine.commitConversation(laneKey(runtimeLane(f.sessionId)), async (tx, id) => {
+        const item = (await tx.doc(InboxDoc, id)).items[0]!;
+        if (item.mode !== 'write') item.onAbort = 'keep';
+      });
+      await f.host.deleteSession({ sessionId: f.sessionId });
+      expect(await f.runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await f.close();
     }
   });
 

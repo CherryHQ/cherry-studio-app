@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { queryKeys, useQuery } from '@/frontend/data';
+import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 
 export const PAINTING_GENERATE_JOB_TYPE = 'painting.generate';
@@ -108,6 +109,10 @@ export function paintingJobInterruptionReason(
   job: JobSnapshot | undefined,
 ): PaintingJobInterruptionReason {
   return job?.status === 'failed' ? 'failed' : 'interrupted';
+}
+
+export function readPaintingJobFailure(job: JobSnapshot | undefined) {
+  return AiFailureSnapshotSchema.safeParse(job?.error?.params?.failure).data;
 }
 
 export function paintingJobParamValues(job: JobSnapshot | undefined): ParamValues | undefined {
