@@ -330,7 +330,7 @@ test('resolves Gemini supports from a later chunk and clears chunk indices on re
 });
 
 test('keeps successful URL context sources after a partial failure', () => {
-  const capture = new PiWebResponse('native-turn-3', 'google');
+  const capture = new PiWebResponse('native-turn-3', 'google', 'web:gemini');
   capture.observe({
     candidates: [
       {
@@ -352,10 +352,11 @@ test('keeps successful URL context sources after a partial failure', () => {
   const settled = capture.settle(message('Partial answer'));
   expect(readPiWebResult(settled)).toMatchObject({
     failed: true,
+    failureGroup: 'web:gemini',
     sources: [{ url: 'https://example.com/a' }],
   });
   expect(settled.content.at(-1)).toMatchObject({
-    text: expect.stringContaining('Web tools are unavailable'),
+    text: expect.stringContaining('native web tools are unavailable for the rest of this turn'),
   });
 });
 

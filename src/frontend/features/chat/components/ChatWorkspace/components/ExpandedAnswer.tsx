@@ -508,11 +508,9 @@ function ExpandedAnswer({
                     style={{ paddingBottom: Math.max(insets.bottom, 12) }}
                   >
                     {shown && shown.status !== 'pending' ? (
-                      <ContextMenuExclusion className="w-full flex-row flex-wrap items-center gap-x-3 gap-y-1">
+                      <ContextMenuExclusion className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <AssistantMessageToolbar message={shown} />
-                        <View className="min-w-0 max-w-full flex-1 items-end">
-                          {renderUsage?.(shown)}
-                        </View>
+                        <View className="max-w-full">{renderUsage?.(shown)}</View>
                       </ContextMenuExclusion>
                     ) : null}
                   </View>

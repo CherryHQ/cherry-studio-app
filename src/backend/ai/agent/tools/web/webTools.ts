@@ -15,10 +15,20 @@ import {
 import * as z from 'zod';
 
 import { boundWebFetchResults } from '@/backend/services/webSearch/postProcessing';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import type {
+  WebSearchService,
+  WebSearchServiceIdentity,
+} from '@/backend/services/webSearch/WebSearchService';
+import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
-import { raceAbort } from '../../runtime';
+import {
+  formatDirectWebFailureGroup,
+  isOverlappingFailureGroup,
+  raceAbort,
+  WEB_FAILURE_GROUP,
+  WEB_LOCAL_FAILURE_GROUP,
+} from '../../runtime';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import {
   createWebLookupError,
@@ -33,11 +43,43 @@ import {
 
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
+  serviceIdentities?: Partial<Record<WebSearchCapability, WebSearchServiceIdentity | null>>;
 };
+
+function resolveWebToolFailureGroup(identity: WebSearchServiceIdentity | null | undefined): string {
+  if (!identity) return WEB_FAILURE_GROUP;
+  if (identity.kind === 'local') return WEB_LOCAL_FAILURE_GROUP;
+  if (!identity.isOfficialDirect) return WEB_FAILURE_GROUP;
+  return formatDirectWebFailureGroup(
+    identity.providerId === 'exa-mcp'
+      ? 'exa'
+      : (identity.credentialsProviderId ?? identity.providerId),
+  );
+}
 
 export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
   const runSearch = createLookupRunner();
   const runFetch = createLookupRunner();
+  const searchIdentity = deps.serviceIdentities?.searchKeywords;
+  const fetchIdentity = deps.serviceIdentities?.fetchUrls;
+  const searchGroup = resolveWebToolFailureGroup(searchIdentity);
+  const fetchGroup = resolveWebToolFailureGroup(fetchIdentity);
+  const searchServiceScoped =
+    searchGroup !== WEB_FAILURE_GROUP &&
+    (fetchIdentity === undefined || !isOverlappingFailureGroup(searchGroup, fetchGroup));
+  const fetchServiceScoped =
+    fetchGroup !== WEB_FAILURE_GROUP &&
+    (searchIdentity === undefined || !isOverlappingFailureGroup(searchGroup, fetchGroup));
+  const searchOptions = {
+    providerId: searchIdentity?.providerId,
+    expectedServiceIdentity:
+      searchGroup !== WEB_FAILURE_GROUP ? (searchIdentity ?? undefined) : undefined,
+  };
+  const fetchOptions = {
+    providerId: fetchIdentity?.providerId,
+    expectedServiceIdentity:
+      fetchGroup !== WEB_FAILURE_GROUP ? (fetchIdentity ?? undefined) : undefined,
+  };
   return [
     {
       ref: { source: 'builtin', capabilityId: WEB_SEARCH_TOOL_NAME },
@@ -46,7 +88,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
       description: WEB_SEARCH_DESCRIPTION,
       inputSchema: toRuntimeInputSchema(webSearchInputSchema),
       approval: 'auto',
-      failureGroup: 'web',
+      failureGroup: searchGroup,
       execute: async ({ input, signal }) => {
         const parsed = webSearchInputSchema.safeParse(input);
         if (!parsed.success) {
@@ -54,7 +96,12 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
         }
         const query = parsed.data.query.replace(/\s+/gu, ' ');
         return webLookupToolResult(
-          await runSearch(query, () => searchWeb(deps.webSearch, query, signal), signal),
+          await runSearch(
+            query,
+            () => searchWeb(deps.webSearch, query, signal, searchOptions),
+            signal,
+          ),
+          { serviceScoped: searchServiceScoped },
         );
       },
     },
@@ -65,7 +112,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
       description: WEB_FETCH_DESCRIPTION,
       inputSchema: toRuntimeInputSchema(webFetchInputSchema),
       approval: 'auto',
-      failureGroup: 'web',
+      failureGroup: fetchGroup,
       execute: async ({ input, signal }) => {
         const parsed = webFetchInputSchema.safeParse(input);
         if (!parsed.success) {
@@ -74,7 +121,9 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
         const urls = [...new Set(parsed.data.urls)].sort();
         // Cache each URL so overlapping batches reuse sources and citation ids.
         const outputs = await Promise.all(
-          urls.map((url) => runFetch(url, () => fetchWeb(deps.webSearch, [url], signal), signal)),
+          urls.map((url) =>
+            runFetch(url, () => fetchWeb(deps.webSearch, [url], signal, fetchOptions), signal),
+          ),
         );
         const failures = outputs.filter(isWebLookupError);
         const results = boundWebFetchResults(
@@ -89,6 +138,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
                 failures[0].providerId,
               )
             : results,
+          { serviceScoped: fetchServiceScoped },
         );
       },
     },

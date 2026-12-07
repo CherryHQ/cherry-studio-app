@@ -15,6 +15,9 @@ import { toHttpHeaders } from './toHttpHeaders';
 const logger = loggerService.withContext('HttpTransport');
 
 const MAX_PUBLIC_HEADER_LENGTH = 256;
+const PEER_CONNECTION_RESET_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE']);
+const PEER_CONNECTION_RESET_RE =
+  /connection reset|econnreset|socket hang up|connection refused|econnrefused|broken pipe|epipe/i;
 
 /**
  * Logs the real transport failure for diagnosis. Request and response headers,
@@ -150,6 +153,16 @@ export function mapAxiosError(
     return new HttpError('HTTP response could not be read.', {
       code: 'INVALID_HTTP_RESPONSE',
       kind: 'invalid_response',
+    });
+  }
+
+  if (
+    (error.code !== undefined && PEER_CONNECTION_RESET_CODES.has(error.code)) ||
+    PEER_CONNECTION_RESET_RE.test(error.message)
+  ) {
+    return new HttpError('HTTP connection was reset by the peer.', {
+      code: 'CONNECTION_RESET',
+      kind: 'network',
     });
   }
 
