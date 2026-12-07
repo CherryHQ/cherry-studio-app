@@ -4,13 +4,14 @@ import type { ResourceScopeCoordinator } from '@/backend/core/resources/Resource
 import type { OperationHandle } from '@/backend/core/resources/types';
 import type { Database } from '@/backend/data/db/DbService';
 import type {
+  FileModule,
   PaintingGenerationInput,
   PaintingGenerationStart,
   PaintingsModule,
   ResolvedFile,
-  FileModule,
   ResolvedPaintingFiles,
 } from '@/shared/contracts';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
@@ -61,6 +62,10 @@ type PaintingJobsPort = {
     input: PaintingGenerateJobInput,
     opts: { idempotencyKey: string },
   ): Promise<{ id: string }>;
+  findActiveForPaintingTx(
+    tx: Database,
+    paintingId: string,
+  ): Promise<{ id: string; input: unknown } | null>;
   findActiveGenerateTx(
     tx: Database,
     idempotencyKey: string,
@@ -138,6 +143,18 @@ async function startGeneration(
           paintingId: activeJobPaintingId(existing.input),
         };
       }
+      if (input.paintingId) {
+        const activeForPainting = await dependencies.jobs.findActiveForPaintingTx(
+          tx,
+          input.paintingId,
+        );
+        if (activeForPainting) {
+          throw DataApiErrorFactory.conflict(
+            'Painting already has an active generation job',
+            'Painting',
+          );
+        }
+      }
       const receiptInput = {
         ...(input.annotations ? { annotations: input.annotations } : {}),
         ...(input.boardId ? { boardId: input.boardId } : {}),
@@ -176,6 +193,7 @@ async function startGeneration(
           paintingId: receipt.id,
           paramValues: request.paramValues,
           prompt,
+          receiptUpdatedAt: receipt.updatedAt,
         },
         { idempotencyKey: signature },
       );
@@ -223,17 +241,21 @@ function activeJobBoardId(jobInput: unknown): string {
  */
 function generationSignature(input: PaintingGenerationInput): string {
   return JSON.stringify({
+    annotations: input.annotations ?? null,
     boardId: input.boardId ?? null,
+    brief: input.brief?.trim() || null,
     images: input.fileEntryIds,
+    kind: input.kind ?? 'image',
     mode: input.mode,
     modelId: input.modelId,
     paintingId: input.paintingId ?? null,
     paramValues: sortRecord(input.paramValues),
     prompt: input.prompt,
+    slots: input.slots ? sortRecord(input.slots) : null,
   });
 }
 
-function sortRecord(values: Record<string, unknown>): Record<string, unknown> {
+function sortRecord(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(values).sort(([left], [right]) => left.localeCompare(right)),
   );

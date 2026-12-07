@@ -293,6 +293,14 @@ export function createBackend(
         },
         enqueueGenerateTx: (tx, input, opts) =>
           services.jobRuntime.enqueueTx(tx, 'painting.generate', input, opts),
+        findActiveForPaintingTx: async (tx, paintingId) => {
+          const active = await services.job.getActiveByTypeTx(tx, 'painting.generate');
+          return (
+            active.find(
+              (job) => (job.input as { paintingId?: unknown } | null)?.paintingId === paintingId,
+            ) ?? null
+          );
+        },
         findActiveGenerateTx: (tx, idempotencyKey) =>
           services.job.findActiveByIdempotencyKeyTx(tx, idempotencyKey),
       },
