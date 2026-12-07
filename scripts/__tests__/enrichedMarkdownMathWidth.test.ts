@@ -200,7 +200,7 @@ int main(void)
     expect(filePatch('ios/segments/ENRMMathContainerView.m')).toBeUndefined();
   });
 
-  test('keeps Android math-source changes limited to the existing screen-reader compatibility fix', () => {
+  test('keeps Android math-source changes limited to compatibility and drawer-swipe touch guards', () => {
     const sections = patch.split(/^(?=diff --git )/m).filter((section) => {
       const file = /^diff --git a\/(\S+)/.exec(section)?.[1];
       return file?.startsWith('android/src/math/');
@@ -222,9 +222,23 @@ int main(void)
       .filter((line) => /^[+-](?![+-])/.test(line))
       .map(compact);
     expect(changes).toEqual([
+      '+importandroid.view.MotionEvent',
       '+importandroidx.core.view.ViewCompat',
       '-isScreenReaderFocusable=true',
       '+ViewCompat.setScreenReaderFocusable(this,true)',
+      '+overridefundispatchTouchEvent(event:MotionEvent):Boolean{',
+      '+if(',
+      '+event.actionMasked==MotionEvent.ACTION_DOWN&&',
+      '+(scrollView.canScrollHorizontally(-1)||scrollView.canScrollHorizontally(1))',
+      '+){',
+      "+//Thedrawer'spendingpaniscancelledbythenativeinterceptrequest.",
+      '+//Releasethelockbeforechilddispatchsoverticaldragscanscrollthemessagelist.',
+      '+parent?.requestDisallowInterceptTouchEvent(true)',
+      '+parent?.requestDisallowInterceptTouchEvent(false)',
+      '+}',
+      '+returnsuper.dispatchTouchEvent(event)',
+      '+}',
+      '+',
     ]);
   });
 

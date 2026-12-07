@@ -3397,10 +3397,16 @@ index 92a4fbe06893243c3768d88b65ee9f65ec108dbb..51c80a4a7879e3d27f6657257d4d2bcc
        mergedEnd = MAX(mergedEnd, existingEnd);
        [mergeIndexes addIndex:idx];
 diff --git a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt b/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
-index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d8bf4e7fb 100644
+index c937222..6a8e445 100644
 --- a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
 +++ b/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
-@@ -12,6 +12,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+@@ -7,11 +7,13 @@ import android.graphics.Canvas
+ import android.graphics.Paint
+ import android.util.Log
+ import android.view.Gravity
++import android.view.MotionEvent
+ import android.view.View
+ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
  import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
  import android.widget.FrameLayout
  import android.widget.HorizontalScrollView
@@ -3408,7 +3414,7 @@ index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d
  import com.swmansion.enriched.markdown.accessibility.AccessibilityLabels
  import com.swmansion.enriched.markdown.math.LatexErrorReporter
  import com.swmansion.enriched.markdown.spans.MathMeasureHelper
-@@ -83,7 +84,7 @@ class MathContainerView(
+@@ -83,7 +85,7 @@ class MathContainerView(
      addView(scrollView, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
  
      isFocusable = true
@@ -3417,6 +3423,26 @@ index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d
      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
      updateAccessibilityLabel()
  
+@@ -91,6 +93,19 @@ class MathContainerView(
+     mathView.setOnLongClickListener { view -> showContextMenu(view) }
+   }
+ 
++  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
++    if (
++      event.actionMasked == MotionEvent.ACTION_DOWN &&
++      (scrollView.canScrollHorizontally(-1) || scrollView.canScrollHorizontally(1))
++    ) {
++      // The drawer's pending pan is cancelled by the native intercept request.
++      // Release the lock before child dispatch so vertical drags can scroll the message list.
++      parent?.requestDisallowInterceptTouchEvent(true)
++      parent?.requestDisallowInterceptTouchEvent(false)
++    }
++    return super.dispatchTouchEvent(event)
++  }
++
+   fun applyLatex(latex: String) {
+     cachedLatex = latex
+     try {
 diff --git a/ios/input/ENRMInputTextView.mm b/ios/input/ENRMInputTextView.mm
 index a5391c7e8..7def96c7b 100644
 --- a/ios/input/ENRMInputTextView.mm
@@ -4945,7 +4971,7 @@ index 8027e6054..89c0c3bda 100644
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
-index c203527cc..0a8ffcc18 100644
+index c203527..050f50c 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
 @@ -1,6 +1,8 @@
@@ -4957,11 +4983,26 @@ index c203527cc..0a8ffcc18 100644
  
  sealed interface MarkdownSegment {
    data class Text(
-@@ -32,54 +34,253 @@ sealed interface MarkdownSegment {
+@@ -32,54 +34,256 @@ sealed interface MarkdownSegment {
  fun splitASTIntoSegments(root: MarkdownASTNode): List<MarkdownSegment> {
    val segments = mutableListOf<MarkdownSegment>()
    val currentTextNodes = mutableListOf<MarkdownASTNode>()
 +  var hasTaskBefore = false
++  val childCount = root.children.size
++  val childHasTask = BooleanArray(childCount) { index ->
++    val child = root.children[index]
++    !child.isUpstreamBlockSegment() && containsTaskItem(child)
++  }
++  val hasTaskAfter = BooleanArray(childCount)
++  var seenTaskAfter = false
++  for (index in childCount - 1 downTo 0) {
++    if (root.children[index].isUpstreamBlockSegment()) {
++      seenTaskAfter = false
++    } else {
++      hasTaskAfter[index] = seenTaskAfter
++      if (childHasTask[index]) seenTaskAfter = true
++    }
++  }
  
    fun flushTextNodes() {
      if (currentTextNodes.isNotEmpty()) {
@@ -4969,9 +5010,8 @@ index c203527cc..0a8ffcc18 100644
        currentTextNodes.clear()
      }
 +    hasTaskBefore = false
-   }
- 
--  for (child in root.children) {
++  }
++
 +  fun appendParts(parts: List<MarkdownSegment>) {
 +    for (part in parts) {
 +      if (part is MarkdownSegment.Text) {
@@ -4982,8 +5022,9 @@ index c203527cc..0a8ffcc18 100644
 +        segments.add(part)
 +      }
 +    }
-+  }
-+
+   }
+ 
+-  for (child in root.children) {
 +  for ((index, child) in root.children.withIndex()) {
      when (child.type) {
 -      MarkdownASTNode.NodeType.Table -> {
@@ -5006,11 +5047,11 @@ index c203527cc..0a8ffcc18 100644
 +      }
 +
 +      NodeType.Paragraph -> {
-+        val preserveTaskOrder = hasTaskBefore && hasTaskAfterInRun(root.children, index)
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfter[index]
 +        val parts = if (preserveTaskOrder) null else splitMathChildren(child)
 +        if (parts == null) {
 +          currentTextNodes.add(child)
-+          if (containsTaskItem(child)) hasTaskBefore = true
++          if (childHasTask[index]) hasTaskBefore = true
 +        } else {
 +          appendParts(parts)
 +        }
@@ -5020,11 +5061,11 @@ index c203527cc..0a8ffcc18 100644
 +      NodeType.OrderedList,
 +      NodeType.UnorderedList,
 +      -> {
-+        val preserveTaskOrder = hasTaskBefore && hasTaskAfterInRun(root.children, index)
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfter[index]
 +        val parts = if (preserveTaskOrder) null else splitList(child)
 +        if (parts == null) {
 +          currentTextNodes.add(child)
-+          if (containsTaskItem(child)) hasTaskBefore = true
++          if (childHasTask[index]) hasTaskBefore = true
 +        } else {
 +          appendParts(parts)
 +        }
@@ -5052,7 +5093,7 @@ index c203527cc..0a8ffcc18 100644
  
        else -> {
          currentTextNodes.add(child)
-+        if (containsTaskItem(child)) hasTaskBefore = true
++        if (childHasTask[index]) hasTaskBefore = true
        }
      }
    }
@@ -5071,18 +5112,6 @@ index c203527cc..0a8ffcc18 100644
 +    type == NodeType.Blockquote ||
 +    type == NodeType.Admonition ||
 +    type == NodeType.Video
-+
-+private fun hasTaskAfterInRun(
-+  children: List<MarkdownASTNode>,
-+  fromIndex: Int,
-+): Boolean {
-+  for (next in fromIndex + 1 until children.size) {
-+    val sibling = children[next]
-+    if (sibling.isUpstreamBlockSegment()) return false
-+    if (containsTaskItem(sibling)) return true
-+  }
-+  return false
-+}
 +
 +private fun mathSegment(node: MarkdownASTNode): MarkdownSegment.Math {
 +  val latex = node.content.ifEmpty {

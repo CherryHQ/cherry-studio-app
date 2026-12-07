@@ -66,12 +66,23 @@ describe('native Markdown Android math overflow patch', () => {
     expect(segments).toContain('val parts = if (preserveTaskOrder) null else splitList(child)');
     expect(segments).toContain('getAttribute("tight") == "true"');
     expect(segments).toContain('if (containsTaskItem(list)) return null');
-    expect(segments).toContain('hasTaskBefore && hasTaskAfterInRun(root.children, index)');
+    expect(segments).toContain('hasTaskBefore && hasTaskAfter[index]');
+    expect(segments).not.toContain('hasTaskAfterInRun');
     expect(segments).toContain('node.type != NodeType.Paragraph');
     expect(segments).toContain(
       'list.attributes + ("start" to (baseStart + startIndex).toString())',
     );
     expect(segments).toContain('MarkdownASTNode(NodeType.Text, content = "\\u200B")');
+  });
+
+  test('cancels pending drawer swipes on overflowing Android math containers', () => {
+    const mathContainer = readFileSync(
+      `${androidRoot}/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt`,
+      'utf8',
+    );
+    expect(mathContainer).toMatch(
+      /override fun dispatchTouchEvent\(event: MotionEvent\): Boolean \{\s*if \(\s*event\.actionMasked == MotionEvent\.ACTION_DOWN &&\s*\(scrollView\.canScrollHorizontally\(-1\) \|\| scrollView\.canScrollHorizontally\(1\)\)\s*\) \{[^}]*parent\?\.requestDisallowInterceptTouchEvent\(true\)\s*parent\?\.requestDisallowInterceptTouchEvent\(false\)\s*\}\s*return super\.dispatchTouchEvent\(event\)\s*\}/,
+    );
   });
 });
 
