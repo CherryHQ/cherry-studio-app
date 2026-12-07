@@ -197,6 +197,7 @@ export function PaintingSettingsBottomSheet({
             pointerEvents={activeSubpage ? 'auto' : 'none'}
             style={subpageStyle}
           >
+            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
             {page.kind === 'enum' && field.spec.type === 'enum' ? (
               <EnumSelectionPage
                 field={{ key: field.key, spec: field.spec }}
@@ -821,7 +822,7 @@ function EnumSelectionPage({
             key={option}
             label={settingsOptionLabel(t, field.key, option)}
             onPress={() => select(option)}
-            selected={current === option}
+            selected={current === option || (current === undefined && option === 'auto')}
             testID={`painting-setting-option-${field.key}-${option}`}
           />
         ))}

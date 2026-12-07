@@ -159,6 +159,17 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(sheet.has('painting-setting-options-imageResolution')).toBe(false);
   });
 
+  it('marks an explicit auto option selected when an optional enum has no default', () => {
+    const sheet = renderSheet({
+      quality: { type: 'enum', options: ['auto', 'low', 'high'] },
+    });
+    const row = 'painting-setting-quality';
+    expect(sheet.find(row).props.value).toBe('painting.settings.option.auto');
+    sheet.press(row);
+    expect(sheet.find('painting-setting-option-quality-auto').props.selected).toBe(true);
+    expect(sheet.find('painting-setting-option-quality-high').props.selected).toBe(false);
+  });
+
   it('retains an outgoing page until its animation finishes and keeps a new page on interruption', () => {
     const sheet = renderSheet({ quality, personGeneration });
     const row = 'painting-setting-quality';
