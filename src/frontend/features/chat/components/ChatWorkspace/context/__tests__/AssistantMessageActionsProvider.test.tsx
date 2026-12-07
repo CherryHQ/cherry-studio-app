@@ -19,6 +19,7 @@ import {
   ChatMessageActionsProvider,
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
 } from '../AssistantMessageActionsProvider';
 
 let mockRetryOutcome: OperationOutcome<void>;
@@ -94,12 +95,27 @@ function createDeferred<T>() {
 type ContextProbeHandle = {
   actions: ReturnType<typeof useAssistantMessageActions>;
   state: ReturnType<typeof useAssistantMessageActionsState>;
+  isCopied: boolean;
+  isSecondAnswerCopied: boolean;
 };
 
-function ContextProbe({ ref }: { ref: Ref<ContextProbeHandle> }) {
+function ContextProbe({
+  ref,
+  messageId = 'assistant-1',
+}: {
+  ref: Ref<ContextProbeHandle>;
+  messageId?: string;
+}) {
   const actions = useAssistantMessageActions();
   const state = useAssistantMessageActionsState();
-  useImperativeHandle(ref, () => ({ actions, state }), [actions, state]);
+  const isCopied = useIsMessageCopied(messageId);
+  const isSecondAnswerCopied = useIsMessageCopied('assistant-2');
+  useImperativeHandle(ref, () => ({ actions, state, isCopied, isSecondAnswerCopied }), [
+    actions,
+    state,
+    isCopied,
+    isSecondAnswerCopied,
+  ]);
   return null;
 }
 
@@ -321,7 +337,7 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => {
       renderer = create(
         <ChatMessageActionsProvider isAssistantToolbarEnabled onShare={share}>
-          <ContextProbe ref={probeRef} />
+          <ContextProbe ref={probeRef} messageId="pc-answer" />
         </ChatMessageActionsProvider>,
       );
     });
@@ -333,7 +349,7 @@ describe('AssistantMessageActionsProvider', () => {
     expect(state.isRetryDisabled).toBe(true);
     await copyAndFlush('pc-answer', 'PC answer');
     expect(mockSetStringAsync).toHaveBeenCalledWith('PC answer');
-    expect(probeRef.current!.state.copiedMessageId).toBe('pc-answer');
+    expect(probeRef.current!.isCopied).toBe(true);
     act(() => actions.shareAssistantMessage({ messageId: 'pc-answer' }));
     expect(share).toHaveBeenCalledWith({ messageId: 'pc-answer' });
     expect(mockDeleteTurn).not.toHaveBeenCalled();
@@ -457,16 +473,21 @@ describe('AssistantMessageActionsProvider', () => {
 
   test('shows copied feedback until it expires', async () => {
     renderProvider();
+    const state = probeRef.current!.state;
+    expect(probeRef.current!.isCopied).toBe(false);
 
     await copyAndFlush('assistant-1', 'Answer');
 
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
-    expect(probeRef.current?.state.copiedMessageId).toBe('assistant-1');
+    expect(probeRef.current!.isCopied).toBe(true);
+    expect(probeRef.current!.state).toBe(state);
     expect(mockToastShow).not.toHaveBeenCalled();
 
-    act(() => jest.advanceTimersByTime(1_200));
+    act(() => jest.advanceTimersByTime(1_199));
+    expect(probeRef.current!.isCopied).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
 
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
   });
 
   test('confirms overflow copy only after the clipboard write succeeds', async () => {
@@ -476,10 +497,10 @@ describe('AssistantMessageActionsProvider', () => {
 
     startCopy('assistant-1', 'Answer', true);
     expect(mockToastShow).not.toHaveBeenCalled();
-    expect(probeRef.current!.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
     await act(async () => clipboardWrite.resolve());
 
-    expect(probeRef.current!.state.copiedMessageId).toBe('assistant-1');
+    expect(probeRef.current!.isCopied).toBe(true);
     expect(mockToastShow).toHaveBeenCalledTimes(1);
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'chat.messageActions.copied',
@@ -496,7 +517,8 @@ describe('AssistantMessageActionsProvider', () => {
     await copyAndFlush('assistant-2', 'Second');
     await act(async () => clipboardWrite.resolve());
 
-    expect(probeRef.current!.state.copiedMessageId).toBe('assistant-2');
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
@@ -640,12 +662,29 @@ describe('AssistantMessageActionsProvider', () => {
     await copyAndFlush('assistant-1', 'First');
     act(() => jest.advanceTimersByTime(600));
     await copyAndFlush('assistant-2', 'Second');
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
 
     act(() => jest.advanceTimersByTime(600));
-    expect(probeRef.current?.state.copiedMessageId).toBe('assistant-2');
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
 
     act(() => jest.advanceTimersByTime(600));
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(false);
+  });
+
+  test('refreshes feedback when copying the same message and cancels expiry on unmount', async () => {
+    renderProvider();
+    const initialTimerCount = jest.getTimerCount();
+
+    await copyAndFlush('assistant-1', 'First copy');
+    act(() => jest.advanceTimersByTime(600));
+    await copyAndFlush('assistant-1', 'Second copy');
+    act(() => jest.advanceTimersByTime(600));
+
+    expect(probeRef.current!.isCopied).toBe(true);
+    expect(jest.getTimerCount()).toBe(initialTimerCount + 1);
+    unmountProvider();
+    expect(jest.getTimerCount()).toBe(initialTimerCount);
   });
 
   test('expires existing feedback while a newer copy is pending', async () => {
@@ -657,7 +696,8 @@ describe('AssistantMessageActionsProvider', () => {
     startCopy('assistant-2', 'Second');
     act(() => jest.advanceTimersByTime(1_200));
 
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(false);
   });
 });
 

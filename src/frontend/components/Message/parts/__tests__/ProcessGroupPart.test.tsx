@@ -109,9 +109,7 @@ describe('ProcessGroupPart', () => {
       expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
         'chat.process.toolCalls:2',
       );
-      expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
-        isProcessOpen,
-      );
+      expect(renderer!.root.findByType('MessagePartProcess').props.expanded).toBe(isProcessOpen);
       expect(renderer!.root.findByType('MessagePartToolGroup').props.expanded).toBe(true);
       expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(2);
       act(() => renderer!.root.findByType('MessagePartToolGroup').props.onExpandedChange(false));
@@ -119,9 +117,14 @@ describe('ProcessGroupPart', () => {
     },
   );
 
-  test.each([true, false])(
-    'waits for the entire reply to finish before applying process auto-collapse=%s to a tool-free reply',
-    (autoCollapse) => {
+  test.each([
+    { status: 'success', autoCollapse: true, expanded: false },
+    { status: 'success', autoCollapse: false, expanded: true },
+    { status: 'paused', autoCollapse: true, expanded: true },
+    { status: 'error', autoCollapse: true, expanded: true },
+  ] as const)(
+    'keeps the process root on $status and applies expanded=$expanded with auto-collapse=$autoCollapse',
+    ({ status, autoCollapse, expanded }) => {
       mockAutoCollapseProcess = autoCollapse;
       const reasoning = { state: 'done', text: 'Reasoning', type: 'reasoning' } as const;
       const parts = [reasoning, { state: 'streaming', text: 'Answer', type: 'text' }] as const;
@@ -137,14 +140,19 @@ describe('ProcessGroupPart', () => {
       act(() => {
         renderer = create(draw('pending'));
       });
-      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
+      const process = renderer!.root.findByType('MessagePartProcess');
+      expect(process.props).toMatchObject({ state: 'running', expanded: true });
       expect(renderer!.root.findByType('MessagePartRenderer').props.part).toBe(reasoning);
 
-      act(() => renderer!.update(draw('success')));
+      act(() => renderer!.update(draw(status)));
+      expect(renderer!.root.findByType('MessagePartProcess')).toBe(process);
+      expect(process.props).toMatchObject({ state: 'complete', expanded });
 
-      expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
-        !autoCollapse,
-      );
+      act(() => process.props.onExpandedChange(!expanded));
+      expect(process.props.expanded).toBe(!expanded);
+      act(() => renderer!.update(draw('pending')));
+      act(() => renderer!.update(draw(status)));
+      expect(process.props.expanded).toBe(!expanded);
     },
   );
 

@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,11 +15,15 @@ import {
   ChatShareSelectionStoreContext,
   createChatShareSelectionStore,
 } from '../../../../share/chatShareSelection';
-import { AssistantMessageActionsProvider } from '../../context/AssistantMessageActionsProvider';
+import {
+  AssistantMessageActionsProvider,
+  ChatMessageActionsProvider,
+} from '../../context/AssistantMessageActionsProvider';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { ActionIconMorph } from '../ActionIconMorph';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('../ActionIconMorph', () => ({
   ActionIconMorph: ({ children }: { children: React.ReactNode }) => children,
@@ -72,6 +77,7 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
 
 const mockSetStringAsync = jest.fn(async (_text: string) => undefined);
 const mockToastShow = jest.fn();
+const mockToast = { toast: { show: mockToastShow } };
 const mockRetryMessage = jest.fn(async (_input: unknown): Promise<void> => undefined);
 const mockShare = jest.fn();
 const mockAnswerWith = jest.fn();
@@ -107,13 +113,12 @@ jest.mock('@cherrystudio/ui/components', () => {
     OptionPickerBottomSheet: (props: object) => createElement('OptionPickerBottomSheet', props),
     Spinner: (props: object) => createElement('Spinner', props),
     useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),
-    useToast: () => ({ toast: { show: mockToastShow } }),
+    useToast: () => mockToast,
   };
 });
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+const mockTranslation = { t: (key: string) => key };
+jest.mock('react-i18next', () => ({ useTranslation: () => mockTranslation }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {
@@ -228,6 +233,37 @@ describe('AssistantMessageToolbar', () => {
       children: { props: { className: 'text-success' } },
     });
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  test('copying a message does not rerender unrelated assistant or user toolbars', async () => {
+    const onRender = jest.fn();
+    act(() => {
+      renderer = create(
+        <ChatMessageActionsProvider isAssistantToolbarEnabled onShare={mockShare}>
+          <AssistantMessageToolbar message={createMessage('success', 'Copied answer')} />
+          <Profiler id="other-answer" onRender={onRender}>
+            <AssistantMessageToolbar
+              message={{ ...createMessage('success', 'Other answer'), id: 'assistant-2' }}
+            />
+          </Profiler>
+          <Profiler id="question" onRender={onRender}>
+            <UserMessageToolbar
+              message={{ ...createMessage('success', 'Question'), id: 'user-1', role: 'user' }}
+            />
+          </Profiler>
+        </ChatMessageActionsProvider>,
+      );
+    });
+    expect(onRender.mock.calls.map(([id]) => id)).toEqual(
+      expect.arrayContaining(['other-answer', 'question']),
+    );
+    onRender.mockClear();
+    const [copy] = renderer!.root.findAllByProps({ testID: 'assistant-message-copy' });
+    await act(async () => copy.props.onPress());
+
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Copied answer');
+    expect(copy.props.accessibilityLabel).toBe('chat.messageActions.copied');
+    expect(onRender).not.toHaveBeenCalled();
   });
 
   test('keeps the direct branch action reachable on a message with nothing to copy', () => {

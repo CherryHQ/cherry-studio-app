@@ -19,6 +19,17 @@ import { ContextUsageProgress } from './ContextUsageProgress';
 
 type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
 
+const capacityFormatters = new Map<string, Intl.NumberFormat>();
+
+function getCapacityFormatter(language: string): Intl.NumberFormat {
+  let formatter = capacityFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(language);
+    capacityFormatters.set(language, formatter);
+  }
+  return formatter;
+}
+
 export function ContextUsageRing({
   usage,
   testID,
@@ -83,7 +94,7 @@ export function ContextUsageRing({
         placement="above"
         text={t('chat.contextUsage.summary', {
           percent,
-          capacity: new Intl.NumberFormat(language).format(usage.capacity),
+          capacity: getCapacityFormatter(language).format(usage.capacity),
         })}
         testID="chat-context-usage-popover"
         width={272}

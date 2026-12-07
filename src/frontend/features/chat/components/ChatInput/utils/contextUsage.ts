@@ -41,14 +41,18 @@ export function formatContextCapacity(capacity: number, language: string): strin
   return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(capacity / 1000);
 }
 
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+
 export function formatContextUsagePercent(
   ratio: number,
   language: string,
   estimated = false,
 ): string {
-  const percent = new Intl.NumberFormat(language, {
-    style: 'percent',
-    maximumFractionDigits: 0,
-  }).format(ratio);
+  let formatter = percentFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 0 });
+    percentFormatters.set(language, formatter);
+  }
+  const percent = formatter.format(ratio);
   return estimated ? `≈${percent}` : percent;
 }

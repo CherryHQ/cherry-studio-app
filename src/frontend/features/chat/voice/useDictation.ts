@@ -3,6 +3,7 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSharedValue } from 'react-native-reanimated';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
@@ -41,7 +42,7 @@ export function useDictation() {
   const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
   const active = useRef<ActiveDictation | null>(null);
   const [state, setState] = useState<DictationState>('idle');
-  const [level, setLevel] = useState(0);
+  const level = useSharedValue(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -105,7 +106,9 @@ export function useDictation() {
         onText: (text) => {
           if (!controller.signal.aborted) write(appendUtterance(base, text));
         },
-        onLevel: setLevel,
+        onLevel: (nextLevel) => {
+          if (active.current === owner && !controller.signal.aborted) level.set(nextLevel);
+        },
         onTranscribing: () => {
           if (!controller.signal.aborted) setState('finishing');
         },
@@ -131,10 +134,10 @@ export function useDictation() {
       if (active.current === owner) {
         active.current = null;
         setState('idle');
-        setLevel(0);
+        level.set(0);
       }
     }
-  }, [getState, report, setDraft, t, toast, voice]);
+  }, [getState, level, report, setDraft, t, toast, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;

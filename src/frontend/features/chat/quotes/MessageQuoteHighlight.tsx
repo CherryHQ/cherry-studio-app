@@ -1,7 +1,7 @@
 import { easing } from '@cherrystudio/ui/motion';
 import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
 
-import { useChatQuoteHighlight } from './ChatQuoteContext';
+import { useIsChatQuoteHighlighted } from './ChatQuoteContext';
 
 const highlightExit = FadeOut.duration(400).easing(easing.settle).reduceMotion(ReduceMotion.System);
 
@@ -10,8 +10,8 @@ const highlightExit = FadeOut.duration(400).easing(easing.settle).reduceMotion(R
  * bleeding into the row's gutter so the message itself does not move.
  */
 export function MessageQuoteHighlight({ messageId }: { messageId: string }) {
-  const highlight = useChatQuoteHighlight();
-  if (highlight !== messageId) return null;
+  const isHighlighted = useIsChatQuoteHighlighted(messageId);
+  if (!isHighlighted) return null;
   return (
     <Animated.View
       className="absolute -inset-2 rounded-2xl bg-secondary"

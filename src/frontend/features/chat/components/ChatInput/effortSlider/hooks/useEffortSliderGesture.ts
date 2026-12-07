@@ -1,6 +1,14 @@
 import { useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
-import { runOnJS, type SharedValue, useSharedValue, withTiming } from 'react-native-reanimated';
+import {
+  runOnJS,
+  type SharedValue,
+  useAnimatedReaction,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { effortSliderMagnetRadius, effortSliderSnapTiming } from '../utils/constants';
 import {
@@ -17,23 +25,23 @@ type EffortSliderGestureConfig = {
   reducedMotion: boolean;
   thumbCenterInset: number;
   /** Called on the JS thread whenever the drag crosses onto a new stop. */
+  onStopChange?: (index: number) => void;
+  /** Called on the JS thread once when the gesture succeeds. */
   onCommit: (index: number) => void;
+  onCancel?: () => void;
 };
 
 export type EffortSliderGesture = {
   gesture: ReturnType<typeof Gesture.Pan>;
   /** Normalized thumb position, 0..1. */
   position: SharedValue<number>;
-  /** Stop the drag currently snaps to; prevents duplicate commits. */
-  activeStopIndex: SharedValue<number>;
-  isPressed: SharedValue<boolean>;
   /** Measured track width in dp; write from onLayout. */
   trackWidth: SharedValue<number>;
 };
 
 /**
- * Pan gesture with tap-to-seek, drag magnetism toward stops, commit on stop
- * crossing, and an ease-out snap to the nearest stop on release.
+ * Pan gesture with tap-to-seek, drag magnetism toward stops, and an ease-out
+ * snap on release. Only a successful release commits the selection.
  */
 export function useEffortSliderGesture({
   stopCount,
@@ -41,12 +49,35 @@ export function useEffortSliderGesture({
   disabled,
   reducedMotion,
   thumbCenterInset,
+  onStopChange,
   onCommit,
+  onCancel,
 }: EffortSliderGestureConfig): EffortSliderGesture {
   const position = useSharedValue(stopFraction(initialIndex, stopCount));
   const activeStopIndex = useSharedValue(initialIndex);
+  const committedStop = useSharedValue({ index: initialIndex, stopCount });
   const isPressed = useSharedValue(false);
   const trackWidth = useSharedValue(0);
+  const notifyStopChange = useCommittedCallback((index: number) => onStopChange?.(index));
+  const commit = useCommittedCallback(onCommit);
+  const cancel = useCommittedCallback(() => onCancel?.());
+
+  useAnimatedReaction(
+    () => ({ index: initialIndex, stopCount }),
+    (next, previous) => {
+      committedStop.set(next);
+      if (isPressed.get()) return;
+      if (
+        activeStopIndex.get() === next.index &&
+        (!previous || previous.stopCount === next.stopCount)
+      ) {
+        return;
+      }
+      activeStopIndex.set(next.index);
+      const target = stopFraction(next.index, next.stopCount);
+      position.set(reducedMotion ? target : withTiming(target, effortSliderSnapTiming));
+    },
+  );
 
   const gesture = useMemo(() => {
     const seek = (x: number) => {
@@ -57,7 +88,7 @@ export function useEffortSliderGesture({
       position.value = magnetize(raw, stopCount, effortSliderMagnetRadius);
       if (snapIndex !== activeStopIndex.value) {
         activeStopIndex.value = snapIndex;
-        runOnJS(onCommit)(snapIndex);
+        runOnJS(notifyStopChange)(snapIndex);
       }
     };
 
@@ -73,26 +104,30 @@ export function useEffortSliderGesture({
         'worklet';
         seek(event.x);
       })
-      .onFinalize(() => {
+      .onFinalize((_event, success) => {
         'worklet';
+        if (!isPressed.value) return;
         isPressed.value = false;
-        const target = nearestStopIndex(position.value, stopCount);
-        const targetFraction = stopFraction(target, stopCount);
+        const committed = committedStop.get();
+        const target = success ? nearestStopIndex(position.value, stopCount) : committed.index;
+        const targetFraction = stopFraction(target, success ? stopCount : committed.stopCount);
         if (reducedMotion) {
           position.value = targetFraction;
         } else {
           position.value = withTiming(targetFraction, effortSliderSnapTiming);
         }
-        if (target !== activeStopIndex.value) {
-          activeStopIndex.value = target;
-          runOnJS(onCommit)(target);
-        }
+        activeStopIndex.value = target;
+        if (success) runOnJS(commit)(target);
+        else runOnJS(cancel)();
       });
   }, [
     activeStopIndex,
+    cancel,
+    commit,
+    committedStop,
     disabled,
     isPressed,
-    onCommit,
+    notifyStopChange,
     position,
     reducedMotion,
     stopCount,
@@ -100,5 +135,5 @@ export function useEffortSliderGesture({
     trackWidth,
   ]);
 
-  return { gesture, position, activeStopIndex, isPressed, trackWidth };
+  return { gesture, position, trackWidth };
 }

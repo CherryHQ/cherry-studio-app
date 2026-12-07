@@ -1,5 +1,5 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { ContextMenuExclusion, MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -54,12 +54,12 @@ function SkillAdaptationPart({
   const { t } = useTranslation();
   if (output?.status === 'error')
     return (
-      <ContextMenuExclusion className="w-full gap-2">
+      <View className="w-full gap-2">
         <Text accessibilityRole="alert" className="text-sm text-error">
           {t('skills.adaptation.failed')}
         </Text>
         <GenericToolPart {...detailProps} />
-      </ContextMenuExclusion>
+      </View>
     );
   if (!output || !['adapted', 'unchanged'].includes(String(output.status)))
     return <GenericToolPart {...detailProps} />;
@@ -74,7 +74,7 @@ function SkillAdaptationPart({
       )
     : [];
   return (
-    <ContextMenuExclusion className="w-full gap-3" testID="skill-adaptation-receipt">
+    <View className="w-full gap-3" testID="skill-adaptation-receipt">
       <View className="gap-1">
         <Text className="font-medium text-base text-foreground" selectable>
           {typeof output.name === 'string' ? output.name : t('skills.adaptation.title')}
@@ -109,7 +109,7 @@ function SkillAdaptationPart({
           ))}
         </View>
       </MessagePart.Tool>
-    </ContextMenuExclusion>
+    </View>
   );
 }
 

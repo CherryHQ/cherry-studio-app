@@ -46,7 +46,6 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: ({ onPress, testID }: { onPress?: () => void; testID?: string }) => (
       <Text onPress={onPress} testID={testID} />
     ),
-    ContextMenuExclusion: (props: object) => <View {...props} />,
     DisclosureContent: (props: {
       animateOnMount?: boolean;
       children: ReactNode;

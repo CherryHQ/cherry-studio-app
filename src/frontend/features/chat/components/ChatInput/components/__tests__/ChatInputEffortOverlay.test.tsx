@@ -1,13 +1,15 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
-import type { ReactElement, ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Profiler, type ReactElement, type ReactNode } from 'react';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
 
 import { EffortSliderTrack } from '../../effortSlider/components/EffortSliderTrack';
 import { ChatInputEffortBackdrop } from '../ChatInputEffortBackdrop/ChatInputEffortBackdrop';
-import { ChatInputEffortOverlay } from '../ChatInputEffortOverlay';
+import { ChatInputEffortOverlay, ChatInputEffortTrigger } from '../ChatInputEffortOverlay';
 
 type TestProgress = { value: number; get: () => number; set: (value: number) => void };
 type TestAnimation = {
@@ -24,9 +26,13 @@ let mockProgress: TestProgress;
 let mockAnimation: TestAnimation | undefined;
 let mockReducedMotion = false;
 let mockKeyboardVisible = false;
+let mockKeyboardHeight = 300;
 let mockTime = 0;
 let mockBackHandler: { enabled: boolean; onBack: () => void } | null = null;
 const mockAnimatedStyles = new WeakMap<object, () => ViewStyle>();
+const mockKeyboardListeners = new Set<() => void>();
+
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 
 jest.mock('react-native', () => {
   const { createElement, forwardRef } = jest.requireActual<typeof import('react')>('react');
@@ -43,7 +49,7 @@ jest.mock('react-native', () => {
 });
 
 jest.mock('react-native-reanimated', () => {
-  const { useRef } = jest.requireActual<typeof import('react')>('react');
+  const { useLayoutEffect, useRef } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const interpolation = jest.requireActual('react-native-reanimated/src/interpolation');
   const { Easing } = jest.requireActual('react-native-reanimated/src/Easing');
@@ -52,7 +58,23 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
-    useAnimatedReaction: jest.fn(),
+    runOnJS: (callback: unknown) => callback,
+    useAnimatedReaction: (
+      prepare: () => { index: number; stopCount: number },
+      react: (
+        next: ReturnType<typeof prepare>,
+        previous: ReturnType<typeof prepare> | null,
+      ) => void,
+    ) => {
+      const previous = useRef<ReturnType<typeof prepare> | null>(null);
+      const reactRef = useRef(react);
+      reactRef.current = react;
+      const next = prepare();
+      useLayoutEffect(() => {
+        reactRef.current(next, previous.current);
+        previous.current = next;
+      }, [next]);
+    },
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: unknown) => {
@@ -115,8 +137,9 @@ jest.mock('@/frontend/appShell/navigation', () => ({
 }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  const { View } = jest.requireActual('react-native');
+  const { View, Pressable } = jest.requireActual('react-native');
   return {
+    Composer: { Action: Pressable },
     Portal: ({ children }: { children: ReactNode }) => children,
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement(View, props, children),
@@ -129,15 +152,40 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
     Array.isArray(tokens) ? ['#00aa00', '#ffffff', '#111111', '#eeeeee', '#000000'] : '#000000',
 }));
 jest.mock('react-native-keyboard-controller', () => ({
-  useKeyboardState: () => ({
-    appearance: 'light',
-    height: mockKeyboardVisible ? 300 : 0,
-    isVisible: mockKeyboardVisible,
-  }),
+  useKeyboardState: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    const height = useSyncExternalStore(
+      (listener) => {
+        mockKeyboardListeners.add(listener);
+        return () => mockKeyboardListeners.delete(listener);
+      },
+      () => (mockKeyboardVisible ? mockKeyboardHeight : null),
+    );
+    return { appearance: 'light', height: height ?? 0, isVisible: height !== null };
+  },
   OverKeyboardView: ({ children, visible }: { children: ReactNode; visible: boolean }) =>
     visible ? children : null,
 }));
 jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Pan: () => ({
+      enabled() {
+        return this;
+      },
+      minDistance() {
+        return this;
+      },
+      onBegin(callback: unknown) {
+        return Object.assign(this, { begin: callback });
+      },
+      onUpdate(callback: unknown) {
+        return Object.assign(this, { update: callback });
+      },
+      onFinalize(callback: unknown) {
+        return Object.assign(this, { finalize: callback });
+      },
+    }),
+  },
   GestureDetector: ({ children }: { children: ReactNode }) => children,
   GestureHandlerRootView: (props: object) => {
     const { createElement } = jest.requireActual<typeof import('react')>('react');
@@ -148,44 +196,39 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('../ChatInputEffortBackdrop/ChatInputEffortBackdrop', () => ({
   ChatInputEffortBackdrop: () => null,
 }));
-// Keep the real slider and track; only replace the native gesture driver.
-jest.mock('../../effortSlider/hooks/useEffortSliderGesture', () => ({
-  useEffortSliderGesture: ({
-    initialIndex,
-    stopCount,
-  }: {
-    initialIndex: number;
-    stopCount: number;
-  }) => {
-    const { useSharedValue } =
-      jest.requireMock<typeof import('react-native-reanimated')>('react-native-reanimated');
-    return {
-      gesture: {},
-      position: useSharedValue(stopCount < 2 ? 0 : initialIndex / (stopCount - 1)),
-      activeStopIndex: useSharedValue(initialIndex),
-      isPressed: useSharedValue(false),
-      trackWidth: useSharedValue(0),
-    };
-  },
-}));
-jest.mock('../ChatInputEffortGauge', () => ({
-  ChatInputEffortGauge: ({ onPress }: { onPress: (frame: object) => void }) => {
-    const { createElement } = jest.requireActual<typeof import('react')>('react');
-    const { Pressable } = jest.requireActual<typeof import('react-native')>('react-native');
-    return createElement(Pressable, {
-      onPress: () => onPress({ height: 32, left: 728, top: 1096, width: 32 }),
-      testID: 'chat-input-effort-gauge',
-    });
-  },
-}));
+
+type Measure = (
+  callback: (left: number, top: number, width: number, height: number) => void,
+) => void;
+const measureRoot: Measure = (callback) => callback(16, 1040, 788, 100);
+const measureGauge: Measure = (callback) => callback(728, 1096, 32, 32);
+
+function createMeasuredOverlay(
+  element: ReactElement,
+  measureInRoot = measureRoot,
+  measureInGauge = measureGauge,
+) {
+  const createWithNodeMock = create as unknown as (
+    element: ReactElement,
+    options: { createNodeMock: (node: { props: { testID?: string } }) => unknown },
+  ) => ReactTestRenderer;
+  return createWithNodeMock(element, {
+    createNodeMock: ({ props }) => ({
+      measureInWindow: props.testID === 'chat-input-effort-morph' ? measureInRoot : measureInGauge,
+    }),
+  });
+}
 
 describe('ChatInputEffortOverlay motion', () => {
   let renderer: ReactTestRenderer;
+  const onChange = jest.fn();
 
   beforeEach(() => {
+    jest.clearAllMocks();
     mockAnimation = undefined;
     mockReducedMotion = false;
     mockKeyboardVisible = false;
+    mockKeyboardHeight = 300;
     mockTime = 0;
     mockBackHandler = null;
   });
@@ -228,8 +271,12 @@ describe('ChatInputEffortOverlay motion', () => {
     if (fraction === 1) act(() => animation.done?.(true));
   }
 
-  function open() {
+  function pressGauge() {
     act(() => renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props.onPress());
+  }
+
+  function open() {
+    pressGauge();
     const backdrop = renderer.root.findByType(ChatInputEffortBackdrop);
     mockProgress = backdrop.props.progress;
     act(() =>
@@ -241,25 +288,16 @@ describe('ChatInputEffortOverlay motion', () => {
   }
 
   function mount(reasoningEffort: ChatInputReasoningEffort = 'high') {
-    const createWithNodeMock = create as unknown as (
-      element: ReactElement,
-      options: { createNodeMock: () => unknown },
-    ) => ReactTestRenderer;
     act(() => {
-      renderer = createWithNodeMock(
+      renderer = createMeasuredOverlay(
         <ChatInputEffortOverlay
           onChange={jest.fn()}
           reasoningEffort={reasoningEffort}
           reasoningEfforts={['low', 'high']}
+          selectionScope="model"
         >
-          {(gauge) => <View>{gauge}</View>}
+          <ChatInputEffortTrigger />
         </ChatInputEffortOverlay>,
-        {
-          createNodeMock: () => ({
-            measureInWindow: (callback: (...frame: number[]) => void) =>
-              callback(16, 1040, 788, 100),
-          }),
-        },
       );
     });
     open();
@@ -323,6 +361,164 @@ describe('ChatInputEffortOverlay motion', () => {
   function visualState() {
     return { shell: shell(), content: contentStyle(), label: labelStyle() };
   }
+
+  function overlay(
+    value: ChatInputReasoningEffort,
+    selectionScope = 'model',
+    children: ReactNode = <ChatInputEffortTrigger />,
+  ) {
+    return (
+      <ChatInputEffortOverlay
+        onChange={onChange}
+        reasoningEffort={value}
+        reasoningEfforts={['low', 'high']}
+        selectionScope={selectionScope}
+      >
+        {children}
+      </ChatInputEffortOverlay>
+    );
+  }
+
+  test('measures both anchors before either result arrives and keeps the composer stable', () => {
+    mockReducedMotion = true;
+    const measureInRoot = jest.fn<ReturnType<Measure>, Parameters<Measure>>();
+    const measureInGauge = jest.fn<ReturnType<Measure>, Parameters<Measure>>();
+    const renderComposer = jest.fn();
+    function ComposerProbe() {
+      renderComposer();
+      return <ChatInputEffortTrigger />;
+    }
+    act(() => {
+      renderer = createMeasuredOverlay(
+        overlay('high', 'model', <ComposerProbe />),
+        measureInRoot,
+        measureInGauge,
+      );
+    });
+    pressGauge();
+    expect(measureInRoot).toHaveBeenCalledTimes(1);
+    expect(measureInGauge).toHaveBeenCalledTimes(1);
+    act(() => measureGauge(measureInGauge.mock.calls[0][0]));
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    act(() => measureRoot(measureInRoot.mock.calls[0][0]));
+    expect(node('chat-input-effort-slider')).toBeDefined();
+
+    act(() => {
+      mockKeyboardVisible = true;
+      mockKeyboardListeners.forEach((listener) => listener());
+    });
+    expect(renderComposer).toHaveBeenCalledTimes(1);
+  });
+
+  test('keyboard visibility and height updates do not re-render the composer subtree', () => {
+    mockReducedMotion = true;
+    jest.useFakeTimers();
+    try {
+      const renderComposer = jest.fn();
+      act(() => {
+        renderer = createMeasuredOverlay(
+          overlay(
+            'high',
+            'model',
+            <Profiler id="composer" onRender={renderComposer}>
+              <ChatInputEffortTrigger />
+            </Profiler>,
+          ),
+        );
+      });
+      const initialComposerRenders = renderComposer.mock.calls.length;
+      expect(initialComposerRenders).toBeGreaterThan(0);
+
+      act(() => {
+        mockKeyboardVisible = true;
+        mockKeyboardListeners.forEach((listener) => listener());
+      });
+      expect(renderComposer).toHaveBeenCalledTimes(initialComposerRenders);
+      pressGauge();
+      expect(node('chat-input-effort-keyboard-backdrop')).toBeDefined();
+
+      act(() => {
+        mockKeyboardHeight = 350;
+        mockKeyboardListeners.forEach((listener) => listener());
+      });
+      act(() => jest.runOnlyPendingTimers());
+      expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+      expect(renderComposer).toHaveBeenCalledTimes(initialComposerRenders);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('previews and ticks at each crossed stop, rolls back on cancel, and commits once on release', () => {
+    mockReducedMotion = true;
+    act(() => {
+      renderer = createMeasuredOverlay(overlay('high'));
+    });
+    open();
+    const gesture = renderer.root.findByType(GestureDetector).props.gesture;
+    const position = renderer.root.findByType(EffortSliderTrack).props.position;
+    const gaugeLabel = () => node('chat-input-effort-gauge').props.accessibilityLabel;
+    const committedLabel = gaugeLabel();
+
+    act(() => gesture.begin({ x: 0 }));
+    expect(position.get()).toBe(0);
+    expect(gaugeLabel()).not.toBe(committedLabel);
+    expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
+    act(() => gesture.update({ x: 740 }));
+    act(() => gesture.update({ x: 0 }));
+    expect(haptics.selection).toHaveBeenCalledTimes(3);
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => gesture.finalize({}, false));
+    expect(position.get()).toBe(1);
+    expect(gaugeLabel()).toBe(committedLabel);
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => gesture.begin({ x: 0 }));
+    act(() => gesture.finalize({}, true));
+    act(() => gesture.finalize({}, true));
+    expect(onChange.mock.calls).toEqual([['low']]);
+
+    act(() => renderer.update(overlay('low')));
+    expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
+    act(() =>
+      node('chat-input-effort-slider-control').props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      }),
+    );
+    expect(onChange.mock.calls).toEqual([['low'], ['high']]);
+  });
+
+  test('cancelling after an external value change restores that committed value', () => {
+    mockReducedMotion = true;
+    act(() => {
+      renderer = createMeasuredOverlay(overlay('high'));
+    });
+    open();
+    const gesture = renderer.root.findByType(GestureDetector).props.gesture;
+    const position = renderer.root.findByType(EffortSliderTrack).props.position;
+    act(() => gesture.begin({ x: 500 }));
+    const draggedPosition = position.get();
+    act(() => renderer.update(overlay('low')));
+    expect(position.get()).toBe(draggedPosition);
+    act(() => gesture.finalize({}, false));
+    expect(position.get()).toBe(0);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test.each(['a model switch', 'dismissal'])('ignores a stale release after %s', (event) => {
+    mockReducedMotion = true;
+    act(() => {
+      renderer = createMeasuredOverlay(overlay('high'));
+    });
+    open();
+    const gesture = renderer.root.findByType(GestureDetector).props.gesture;
+    act(() => gesture.begin({ x: 0 }));
+    if (event === 'a model switch') act(() => renderer.update(overlay('high', 'next-model')));
+    else close();
+    act(() => gesture.finalize({}, true));
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   test('opening keeps the opaque shell, mount delay, morph and content/label reveal windows', () => {
     mount();
@@ -485,25 +681,16 @@ describe('ChatInputEffortOverlay motion', () => {
 
   test('registers focused Android back press only while open and dismisses the overlay', () => {
     mockReducedMotion = true;
-    const createWithNodeMock = create as unknown as (
-      element: ReactElement,
-      options: { createNodeMock: () => unknown },
-    ) => ReactTestRenderer;
     act(() => {
-      renderer = createWithNodeMock(
+      renderer = createMeasuredOverlay(
         <ChatInputEffortOverlay
           onChange={jest.fn()}
           reasoningEffort="high"
           reasoningEfforts={['low', 'high']}
+          selectionScope="model"
         >
-          {(gauge) => <View>{gauge}</View>}
+          <ChatInputEffortTrigger />
         </ChatInputEffortOverlay>,
-        {
-          createNodeMock: () => ({
-            measureInWindow: (callback: (...frame: number[]) => void) =>
-              callback(16, 1040, 788, 100),
-          }),
-        },
       );
     });
 

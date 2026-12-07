@@ -52,13 +52,17 @@ export function EffortSliderTrack({
     thumbInset,
   );
   const progressInset = thumbCenterStart - progressHeight / 2;
+  const fullFillWidth = progressHeight + travelDistance;
   const stops = tickCenters.map((centerX, index) => ({
     centerX,
     fraction: stopFraction(index, stopCount),
   }));
 
   const fillStyle = useAnimatedStyle(() => ({
-    width: progressHeight + travelDistance * position.value,
+    transform: [{ translateX: -travelDistance * (1 - position.get()) }],
+  }));
+  const fillTicksStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: travelDistance * (1 - position.get()) }],
   }));
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: thumbInset + travelDistance * position.value }],
@@ -83,39 +87,47 @@ export function EffortSliderTrack({
             }}
           />
         ))}
-        <Animated.View
+        <View
           className="absolute overflow-hidden rounded-full"
-          style={[
-            {
-              backgroundColor: primaryColor,
-              height: progressHeight,
-              left: progressInset,
-              top: (trackHeight - progressHeight) / 2,
-            },
-            fillStyle,
-          ]}
+          style={{
+            height: progressHeight,
+            left: progressInset,
+            top: (trackHeight - progressHeight) / 2,
+            width: fullFillWidth,
+          }}
         >
-          <View
-            pointerEvents="none"
-            style={{ height: progressHeight, left: -progressInset, width: measuredWidth }}
+          <Animated.View
+            className="overflow-hidden rounded-full"
+            style={[
+              { backgroundColor: primaryColor, height: progressHeight, width: fullFillWidth },
+              fillStyle,
+            ]}
           >
-            {stops.map(({ centerX, fraction }) => (
-              <View
-                key={fraction}
-                className="rounded-full"
-                style={{
-                  backgroundColor: primaryForegroundColor,
-                  height: tickSize,
-                  left: centerX - tickSize / 2,
-                  opacity: 0.16,
-                  position: 'absolute',
-                  top: (progressHeight - tickSize) / 2,
-                  width: tickSize,
-                }}
-              />
-            ))}
-          </View>
-        </Animated.View>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                { height: progressHeight, left: -progressInset, width: measuredWidth },
+                fillTicksStyle,
+              ]}
+            >
+              {stops.map(({ centerX, fraction }) => (
+                <View
+                  key={fraction}
+                  className="rounded-full"
+                  style={{
+                    backgroundColor: primaryForegroundColor,
+                    height: tickSize,
+                    left: centerX - tickSize / 2,
+                    opacity: 0.16,
+                    position: 'absolute',
+                    top: (progressHeight - tickSize) / 2,
+                    width: tickSize,
+                  }}
+                />
+              ))}
+            </Animated.View>
+          </Animated.View>
+        </View>
       </View>
       <Animated.View
         className="absolute rounded-full"

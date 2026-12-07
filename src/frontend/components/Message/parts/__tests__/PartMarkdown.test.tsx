@@ -14,10 +14,15 @@ jest.mock('@/frontend/components/MarkdownText', () => ({
 
 describe('PartMarkdown', () => {
   let renderer: ReactTestRenderer | undefined;
-  const render = (markdown: string, isStreaming: boolean, isVisible: boolean) => {
+  const render = (
+    markdown: string,
+    isStreaming: boolean,
+    isVisible: boolean,
+    selectable?: boolean,
+  ) => {
     const element = (
       <MessageListLiveTailProvider isVisible={isVisible}>
-        <PartMarkdown isStreaming={isStreaming} markdown={markdown} />
+        <PartMarkdown isStreaming={isStreaming} markdown={markdown} selectable={selectable} />
       </MessageListLiveTailProvider>
     );
     act(() => {
@@ -88,6 +93,29 @@ describe('PartMarkdown', () => {
     });
     act(() => renderer!.update(<PartMarkdown isStreaming markdown="ab" />));
     expect(shown()).toBe('ab');
+  });
+
+  test('commits visible updates without render-phase state warnings and honors explicit selection', () => {
+    render('a', true, true);
+    const consoleError = jest.spyOn(console, 'error');
+    try {
+      render('ab', true, true);
+      render('abc', true, false);
+      expect(shown()).toBe('ab');
+
+      render('abc', false, false, false);
+      expect(renderer!.root.findByType('MarkdownText' as never).props).toMatchObject({
+        markdown: 'abc',
+        selectable: false,
+      });
+      expect(
+        consoleError.mock.calls.filter(([message]) =>
+          /while rendering|during render|too many re-renders/i.test(String(message)),
+        ),
+      ).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test('offers the host selection action for its message only', () => {

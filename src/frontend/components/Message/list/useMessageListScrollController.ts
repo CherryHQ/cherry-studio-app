@@ -19,6 +19,7 @@ import {
 } from './useViewportFollowState';
 
 const SAVE_THROTTLE_MS = 200;
+const ANCHOR_SAMPLE_INTERVAL_MS = 40;
 const scrollLog = loggerService.withContext('ChatScroll');
 
 type MessageListScrollControllerInputs = {
@@ -58,6 +59,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   const suppressSaveRef = useRef(true);
   const restoreGenerationRef = useRef(0);
   const lastSaveAtRef = useRef(0);
+  const lastAnchorSampleAtRef = useRef(-Infinity);
   const readyFrameRef = useRef<number | null>(null);
   const sendFrameRef = useRef<number | null>(null);
   const stickFrameRef = useRef<number | null>(null);
@@ -187,11 +189,14 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   }, [follow, scheduleStickToBottom]);
 
   const saveScrollAnchor = useCallback(
-    (immediate = false) => {
+    (immediate = false, scrollEventOffset?: number) => {
       const current = inputsRef.current;
       if (suppressSaveRef.current || !current.dataKey) {
         return;
       }
+
+      const now = Date.now();
+      if (!immediate && now - lastAnchorSampleAtRef.current < ANCHOR_SAMPLE_INTERVAL_MS) return;
 
       let anchor: ChatScrollAnchor;
       if (follow.isFollowing()) {
@@ -209,13 +214,12 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
           topIndex: state.start,
         });
       }
-      // Capture every native update even when the cache write is throttled, so a
-      // dataset switch can flush the outgoing viewport without reading the new list.
+      lastAnchorSampleAtRef.current = now;
+      lastScrollOffsetYRef.current = scrollEventOffset ?? null;
       const observed = { anchor, dataKey: current.dataKey };
       observedScrollAnchorRef.current = observed;
       if (isPersisted(observed)) return;
 
-      const now = Date.now();
       if (!immediate && now - lastSaveAtRef.current < SAVE_THROTTLE_MS) {
         return;
       }
@@ -224,6 +228,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     },
     [follow, isPersisted, persistAnchor],
   );
+  const saveFinalScrollAnchor = useCallback(() => saveScrollAnchor(true), [saveScrollAnchor]);
 
   useLayoutEffect(() => {
     const previousDataKey = activeDataKeyRef.current;
@@ -238,6 +243,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     didRestoreRef.current = false;
     suppressSaveRef.current = true;
     lastSaveAtRef.current = 0;
+    lastAnchorSampleAtRef.current = -Infinity;
     restoreGenerationRef.current += 1;
     // Native momentum callbacks from the outgoing dataset may arrive after the
     // new props commit. They no longer own this controller generation.
@@ -534,6 +540,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   const enterReadingForUser = useCallback(
     (reason: ReadingReason) => {
       lastScrollOffsetYRef.current = null;
+      lastAnchorSampleAtRef.current = -Infinity;
       cancelScheduledStick();
       if (pendingEnteringMessageIdRef.current) {
         processedEnteringMessageIdRef.current = pendingEnteringMessageIdRef.current;
@@ -642,16 +649,13 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
       const { dataKey } = inputsRef.current;
       if (suppressSaveRef.current || !dataKey || isKeyboardTransitioning.get()) return;
 
+      const offset = event.nativeEvent.contentOffset.y;
       if (follow.isFollowing()) {
         const observed = observedScrollAnchorRef.current;
         if (observed?.dataKey === dataKey && observed.anchor === null && isPersisted(observed))
           return;
-      } else {
-        const offset = event.nativeEvent.contentOffset.y;
-        if (offset === lastScrollOffsetYRef.current) return;
-        lastScrollOffsetYRef.current = offset;
-      }
-      saveScrollAnchor();
+      } else if (offset === lastScrollOffsetYRef.current) return;
+      saveScrollAnchor(false, offset);
     },
     [follow, isKeyboardTransitioning, isPersisted, saveScrollAnchor],
   );
@@ -688,6 +692,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     handleTouchStart,
     isFollowing: isFollowingForRender,
     isKeyboardTransitioning,
+    saveFinalScrollAnchor,
     scrollToMessage,
   };
 }
