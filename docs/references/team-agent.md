@@ -79,8 +79,8 @@ Team content, titles, tool data, drafts and uncertain submissions are memory-onl
 SQLite, MMKV, the desktop command journal, local input history, backups or translation/export caches.
 Catalog query keys include the context. Account replacement cancels and evicts old queries, and
 removed targets lose their visible transcript. The directory's server `portraitId` determines
-whether a WebP portrait is fetched or reused. Portraits are warmed through four runtime slots and
-published to the list, switcher, drawer and chat as data URLs kept only in memory. A null ID,
+whether a raster portrait is fetched or reused. Portraits are warmed through four runtime slots and
+published to the list, switcher, drawer, detail sheet and chat as data URLs kept only in memory. A null ID,
 changed ID, removed Agent, or ended sign-in generation invalidates the corresponding portrait.
 
 Route disposal or backgrounding releases observation, never remote execution. A submitted request

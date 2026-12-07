@@ -46,6 +46,7 @@ import {
   useOptionalNavigationShellLayout,
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
+import { AgentAvatar } from '@/frontend/components/Avatar';
 import {
   ComposerDismissArea,
   ComposerSessionProvider,
@@ -359,8 +360,18 @@ function TeamChatContent({
                   ) : !unavailable ? (
                     <>
                       <ContentState.Empty
-                        title={agent?.name ?? t('teamAgent.noAgents')}
                         description={agent?.description ?? t('teamAgent.memoryNotice')}
+                        icon={
+                          agent ? (
+                            <AgentAvatar
+                              fallback="bot"
+                              name={agent.name}
+                              size={48}
+                              uri={avatarUri}
+                            />
+                          ) : undefined
+                        }
+                        title={agent?.name ?? t('teamAgent.noAgents')}
                       />
                       {agent?.description ? (
                         <Text className="text-center text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { fromByteArray } from 'base64-js';
 import { fetch as expoFetch } from 'expo/fetch';
 
 import { TeamAgentError, type TeamAgent, type TeamChatView } from '@/shared/contracts/teamAgent';
@@ -25,7 +26,7 @@ async function fixture(
     token?: () => Promise<string>;
     refuse?: (token: string) => Promise<void>;
     isCurrent?: () => boolean;
-    portraitId?: number | null;
+    portraitId?: number | string | null;
     employeeStatus?: TeamAgent['status'];
     agentStatus?: TeamAgent['status'];
     runtimeStopped?: boolean;
@@ -704,4 +705,58 @@ it('reads multi-chunk UTF-8 deferred tool part content and rejects corrupted chu
       new AbortController().signal,
     ),
   ).rejects.toMatchObject({ code: 'unsupported' });
+});
+
+it('encodes WebP, PNG, and JPEG portraits without global btoa and rejects non-image payloads', async () => {
+  const originalBtoa = globalThis.btoa;
+  Object.defineProperty(globalThis, 'btoa', {
+    configurable: true,
+    writable: true,
+    value: undefined,
+  });
+
+  try {
+    const pngBytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02);
+    const jpegBytes = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10);
+    const webpBytes = new TextEncoder().encode('RIFF0000WEBP');
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+
+    const cases = [
+      {
+        portraitId: 'png-1',
+        bytes: pngBytes,
+        expected: `data:image/png;base64,${fromByteArray(pngBytes)}`,
+      },
+      {
+        portraitId: 'jpeg-2',
+        bytes: jpegBytes,
+        expected: `data:image/jpeg;base64,${fromByteArray(jpegBytes)}`,
+      },
+      {
+        portraitId: 3,
+        bytes: webpBytes,
+        expected: `data:image/webp;base64,${fromByteArray(webpBytes)}`,
+      },
+      { portraitId: 4, bytes: svgBytes, expected: undefined },
+    ] as const;
+
+    for (const entry of cases) {
+      const connection = await fixture('astra', true, [], { portraitId: entry.portraitId });
+      const original = mockRequest.getMockImplementation()!;
+      mockRequest.mockImplementation((request) =>
+        request.path.endsWith('/portrait')
+          ? Promise.resolve({ data: entry.bytes.buffer.slice(0) })
+          : original(request),
+      );
+      await expect(connection.readPortrait(id, new AbortController().signal)).resolves.toBe(
+        entry.expected,
+      );
+    }
+  } finally {
+    Object.defineProperty(globalThis, 'btoa', {
+      configurable: true,
+      writable: true,
+      value: originalBtoa,
+    });
+  }
 });

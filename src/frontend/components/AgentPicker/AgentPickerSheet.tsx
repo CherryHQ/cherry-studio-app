@@ -256,6 +256,7 @@ function AgentPickerRowView({
         <AgentAvatar
           avatar={agent.avatar}
           emoji={agent.emoji}
+          fallback={isCloud ? 'bot' : undefined}
           name={agent.name}
           size={36}
           uri={agent.avatarUri}

@@ -110,7 +110,7 @@ export function TeamAgentListSection({
                 onPress={() => selectAgent(item.id)}
                 testID={`team-agent-list-${item.id}`}
               >
-                <AgentAvatar name={item.name} uri={item.avatarUri} />
+                <AgentAvatar fallback="bot" name={item.name} uri={item.avatarUri} />
                 <View className="min-w-0 flex-1 gap-0.5">
                   <View className="min-w-0 flex-row items-center gap-1.5">
                     <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>
@@ -129,15 +129,15 @@ export function TeamAgentListSection({
               <Pressable
                 accessibilityLabel={t('teamAgent.details')}
                 accessibilityRole="button"
-                className="size-11 items-center justify-center rounded-xl active:bg-foreground/5"
-                hitSlop={2}
+                className="mr-2 h-9 w-9 items-center justify-center rounded-full active:bg-foreground/10"
+                hitSlop={8}
                 onPress={(event) => {
                   event.stopPropagation();
                   setDetailAgentId(item.id);
                 }}
                 testID={`team-agent-detail-${item.id}`}
               >
-                <InfoIcon className="size-5 text-muted-foreground" />
+                <InfoIcon className="text-muted-foreground" size={20} strokeWidth={1.8} />
               </Pressable>
             </View>
           </View>

@@ -108,6 +108,10 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useRootNavigationDockClearance: () => 0,
 }));
 
+jest.mock('@/frontend/components/Avatar', () => ({
+  AgentAvatar: () => null,
+}));
+
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerDismissArea: ({ children }: { children?: ReactNode }) => children,
   ComposerSessionProvider: ({ children }: { children?: ReactNode }) => children,

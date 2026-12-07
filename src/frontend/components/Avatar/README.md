@@ -22,9 +22,11 @@ Cherry product data and presentation rules before composing that primitive.
   and its shared logo inset; model-specific artwork remains the default and the fallback when no
   maker mark exists.
 - `AgentAvatar` renders an Agent's image, then explicit desktop emoji or a persisted emoji avatar,
-  then the name's initial on the neutral fallback fill, which stays empty for an unnamed draft. It
-  stays round across these presentations. Data-URL images, including Team portraits, use memory
-  caching only; ordinary persisted avatar URIs retain their existing cache policy.
+  then the name's initial (or a neutral bot glyph when `fallback="bot"` is set, as for Team
+  Agents when no cloud portrait is loaded or available) on the neutral fallback fill, which stays
+  empty for an unnamed draft. It stays round across these presentations. Data-URL images,
+  including Team portraits, use memory caching only; ordinary persisted avatar URIs retain their
+  existing cache policy.
 - `AvatarImagePicker` owns the shared camera/library and square-crop interaction while leaving
   persistence to its caller.
 - `ProfileAvatarImage` resolves the persisted user avatar for display-only surfaces.

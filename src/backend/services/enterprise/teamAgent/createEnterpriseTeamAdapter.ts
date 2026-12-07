@@ -1,3 +1,4 @@
+import { fromByteArray } from 'base64-js';
 import { fetch as expoFetch } from 'expo/fetch';
 import { v4 as uuid } from 'uuid';
 import * as z from 'zod';
@@ -14,6 +15,7 @@ import {
   type TeamSubmission,
   type TeamSubmitResult,
 } from '@/shared/contracts/teamAgent';
+import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 
 import type { AccountRuntime } from '../account/AccountRuntime';
 import { createEnterpriseRequest } from '../enterpriseApi';
@@ -52,6 +54,14 @@ const sessionMapKey = (target: TeamSessionRef) =>
   JSON.stringify([target.agentId, target.sessionId]);
 
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_PORTRAIT_BYTES = 1024 * 1024;
+const PORTRAIT_MEDIA_TYPES = new Set([
+  'image/webp',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/avif',
+]);
 const inputSchema = z
   .string()
   .min(1)
@@ -241,7 +251,7 @@ export function createEnterpriseTeamAdapter(
                   groupName: employee.name,
                   canCreateSession: ready,
                   status,
-                  portraitKey: agent.portraitId === null ? null : String(agent.portraitId),
+                  portraitKey: agent.portraitId == null ? null : String(agent.portraitId),
                   maxInputLength: 16000,
                 });
               }
@@ -321,18 +331,12 @@ export function createEnterpriseTeamAdapter(
                 path: `${base(id)}/portrait`,
                 signal,
                 responseType: 'arraybuffer',
-                maxResponseBytes: 256 * 1024,
+                maxResponseBytes: MAX_PORTRAIT_BYTES,
               });
               const bytes = new Uint8Array(response.data);
-              if (
-                bytes.length < 12 ||
-                String.fromCharCode(...bytes.slice(0, 4)) !== 'RIFF' ||
-                String.fromCharCode(...bytes.slice(8, 12)) !== 'WEBP'
-              )
-                return undefined;
-              let binary = '';
-              for (const byte of bytes) binary += String.fromCharCode(byte);
-              return `data:image/webp;base64,${btoa(binary)}`;
+              const mediaType = imageMediaTypeFromHeader(bytes);
+              if (!mediaType || !PORTRAIT_MEDIA_TYPES.has(mediaType)) return undefined;
+              return `data:${mediaType};base64,${fromByteArray(bytes)}`;
             })
               .then((uri) => {
                 signal.throwIfAborted();

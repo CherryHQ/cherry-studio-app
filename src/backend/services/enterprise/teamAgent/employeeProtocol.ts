@@ -22,7 +22,7 @@ export const employeesSchema = z.array(
         description: z.string(),
         status,
         kind: z.enum(['main', 'assistant']),
-        portraitId: z.number().nullable(),
+        portraitId: z.union([z.number(), z.string()]).nullish(),
       }),
     ),
   }),
