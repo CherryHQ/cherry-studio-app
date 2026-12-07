@@ -134,8 +134,9 @@ Google's supplied search presentation uses `{ id, type: 'data-search-suggestions
 independently of whether any source URL was returned.
 Recoverable provider web failures use `{ id, type: 'error', error: RuntimeError }` parts, which
 the Host projects to Agent Protocol `data-error` parts. These parts are projected from the stored
-assistant message, which also holds provider replay data; a lookup failure disables the turn's
-remaining web routes.
+assistant message, which also holds provider replay data. A lookup failure disables matching
+service groups for the turn. An authorized client route with a confirmed independent service can
+continue.
 
 ```ts
 type RuntimeDescriptor = {
@@ -602,8 +603,9 @@ enter these envelopes.
 Application callbacks may return a trusted outer `failure` alongside their model-facing `value`.
 The Runtime marks that call as `error` and passes an error tool result to the model. `scope: 'call'`
 leaves the tool available for corrected input. `scope: 'tool'` stops further calls to that tool in
-this execution. Tools with the same optional `failureGroup` stop together: web search and page
-reading share `web`, so a failed lookup cannot trigger a different web strategy. The Runtime
+this execution. Tools with the same optional `failureGroup` stop together. Web routes use
+`web:<family>` for known direct endpoints and `web:local` for device-side page reads. The `web`
+group overlaps all web routes for unknown endpoints, global failures, and older records. The Runtime
 removes stopped tools while other tools remain available and does not invoke their callbacks again.
 If all tools stop, their definitions remain for valid tool history, but tool choice is forced to
 `none` (Google: `NONE`) so the model can answer without further calls.
@@ -613,8 +615,9 @@ independent of the JSON inside `value`: remote payloads and historical results c
 capabilities.
 
 The Host projects callback failures into the protocol's error result envelope, retaining the
-callback's `value` in `value.details`. Runtime-only failure policy is not persisted. Partial web
-results therefore remain available in history and as citation sources alongside the error.
+callback's `value` in `value.details`. The persisted Pi failure groups preserve the stop policy
+across recovery and record `web` for compatibility with embedded runtimes. Partial web results
+remain available in history and as citation sources alongside the error.
 
 Cherry imposes no fixed tool-call count or tool-loop step limit, including nested Code Mode calls.
 Pi owns continuation and context compaction. A successful tool result does not prove task progress:
