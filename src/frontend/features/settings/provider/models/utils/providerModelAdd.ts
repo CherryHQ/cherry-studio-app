@@ -4,6 +4,10 @@ import {
   MODALITY,
   MODEL_CAPABILITY,
 } from '@cherrystudio/provider-registry';
+import {
+  resolveVertexImageModel,
+  supportsVertexImageEndpoint,
+} from '@cherrystudio/universal/utils/model';
 
 import type { CreateModelDto } from '@/shared/data/api/schemas/models';
 import {
@@ -385,14 +389,10 @@ export function buildProviderModelCapabilityFields(
   if (drawingOverride === false && imageEndpoint)
     endpointError = 'settings.provider.models.addImageEndpointConflict';
   if (drawing && vertex) {
-    const nativeEndpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
-    const hasNativeEndpoint = getProviderModelAddEndpointOptions(provider).some(
-      ({ id }) => id === nativeEndpoint,
-    );
+    const vertexModelId = baseline?.apiModelId ?? (form.modelId.trim() || baseline?.modelId || '');
     if (
-      !inheritedDrawing ||
-      !hasNativeEndpoint ||
-      (endpoints?.[0] && endpoints[0] !== nativeEndpoint)
+      !resolveVertexImageModel(vertexModelId) ||
+      !supportsVertexImageEndpoint(provider, endpoints?.[0])
     )
       endpointError = 'modelPicker.unsupportedVertexImage';
   } else if (drawing && !imageEndpoint) {

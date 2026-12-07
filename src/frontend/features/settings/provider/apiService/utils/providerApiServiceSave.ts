@@ -51,7 +51,13 @@ export function buildProviderTextEndpointUpdates({
         baseUrl,
       };
     } else {
-      delete endpointConfigs[endpointType];
+      const endpointConfig = { ...endpointConfigs[endpointType] };
+      delete endpointConfig.baseUrl;
+      if (Object.keys(endpointConfig).length > 0) {
+        endpointConfigs[endpointType] = endpointConfig;
+      } else {
+        delete endpointConfigs[endpointType];
+      }
     }
   }
 

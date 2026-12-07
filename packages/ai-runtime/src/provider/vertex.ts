@@ -1,56 +1,20 @@
-import {
-  ENDPOINT_TYPE,
-  type EndpointType,
-  type Model,
-  MODALITY,
-  MODEL_CAPABILITY,
-} from '@cherrystudio/universal/data/types/model';
+import { type Model, MODALITY, MODEL_CAPABILITY } from '@cherrystudio/universal/data/types/model';
 import type { Provider } from '@cherrystudio/universal/data/types/provider';
+import { resolveVertexImageModel } from '@cherrystudio/universal/utils/model';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
+export {
+  resolveVertexImageModel,
+  supportsVertexImageEndpoint,
+} from '@cherrystudio/universal/utils/model';
+
 const VERTEX_MAAS_MODEL_ID_PATTERN = /^[^/]+\/[^/]+-maas$/i;
-const VERTEX_PROVIDER_IDS = new Set(['vertex', 'vertexai', 'google-vertex']);
-const VERTEX_GOOGLE_ENDPOINT = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
 
 export function isVertexProvider(
   provider: Pick<Provider, 'id'> & Partial<Pick<Provider, 'authType' | 'presetProviderId'>>,
 ): boolean {
   return (
-    provider.authType === 'iam-gcp' ||
-    VERTEX_PROVIDER_IDS.has(provider.presetProviderId ?? provider.id)
-  );
-}
-
-/** Accept bare IDs and Google publisher resources from saved or discovered models. */
-export function resolveVertexImageModel(id: string) {
-  const modelId = id
-    .trim()
-    .replace(
-      /^(?:(?:projects\/[^/]+\/locations\/[^/]+\/)?publishers\/google\/models\/|models\/|google\/)/,
-      '',
-    )
-    .replace(/^(gemini|imagen)-(\d+)-(\d+)-/, '$1-$2.$3-')
-    .replace(/^gemini-nano-banana-2-1$/, 'gemini-nano-banana-2.1');
-  if (/^gemini-(?:(?:\d[\w.-]*-image)(?:-[\w.-]+)?|nano-banana-[\w.-]+)$/.test(modelId))
-    return { modelId, family: 'gemini' as const };
-  if (/^imagen-\d+(?:\.\d+)?(?:-(?:fast|ultra))?-generate-[\w.-]+$/.test(modelId))
-    return { modelId, family: 'imagen' as const };
-  return undefined;
-}
-
-export function supportsVertexImageEndpoint(
-  provider: Pick<Provider, 'defaultChatEndpoint' | 'endpointConfigs'>,
-  endpointType?: EndpointType,
-): boolean {
-  const configured = provider.endpointConfigs?.[VERTEX_GOOGLE_ENDPOINT];
-  return (
-    (!endpointType || endpointType === VERTEX_GOOGLE_ENDPOINT) &&
-    (configured != null ||
-      !provider.defaultChatEndpoint ||
-      provider.defaultChatEndpoint === VERTEX_GOOGLE_ENDPOINT) &&
-    (!configured?.adapterFamily ||
-      configured.adapterFamily === 'google' ||
-      VERTEX_PROVIDER_IDS.has(configured.adapterFamily))
+    provider.authType === 'iam-gcp' || (provider.presetProviderId ?? provider.id) === 'vertexai'
   );
 }
 

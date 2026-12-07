@@ -1,8 +1,47 @@
+import { ENDPOINT_TYPE } from '@cherrystudio/universal/data/types/model';
 import { describe, expect, it } from 'vitest';
 
-import { normalizeVertexCredentials, resolveVertexImageModel, resolveVertexUrls } from '../vertex';
+import {
+  isVertexProvider,
+  normalizeVertexCredentials,
+  resolveVertexImageModel,
+  resolveVertexUrls,
+  supportsVertexImageEndpoint,
+} from '../vertex';
 
 describe('Vertex connection facts', () => {
+  it.each([
+    [{ id: 'custom-account', authType: 'iam-gcp' }, true],
+    [{ id: 'vertexai', authType: 'api-key' }, true],
+    [{ id: 'custom-account', presetProviderId: 'vertexai', authType: 'api-key' }, true],
+    [{ id: 'vertex', authType: 'api-key' }, false],
+    [{ id: 'google-vertex', authType: 'api-key' }, false],
+    [{ id: 'vertexai', presetProviderId: 'google-vertex', authType: 'api-key' }, false],
+  ] as const)('identifies Vertex providers for %o as %s', (provider, expected) => {
+    expect(isVertexProvider(provider)).toBe(expected);
+  });
+
+  it.each([
+    [undefined, true],
+    ['google', true],
+    ['vertex', true],
+    ['vertexai', true],
+    ['google-vertex', true],
+    ['anthropic', false],
+    ['openai-compatible', false],
+  ] as const)('checks Vertex image endpoint compatibility for adapter %s', (family, expected) => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    expect(
+      supportsVertexImageEndpoint(
+        {
+          defaultChatEndpoint: endpoint,
+          endpointConfigs: { [endpoint]: { adapterFamily: family } },
+        },
+        endpoint,
+      ),
+    ).toBe(expected);
+  });
+
   it.each([
     ['gemini-2-5-flash-image', 'gemini-2.5-flash-image', 'gemini'],
     ['models/gemini-3-pro-image', 'gemini-3-pro-image', 'gemini'],

@@ -6,6 +6,10 @@ import type { Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 
 import {
+  buildModelEditSettingsPatch,
+  createModelEditSettings,
+} from '../../../detail/model/utils/providerModelEdit';
+import {
   buildProviderModelAddInput,
   changeProviderModelPrimaryType,
   createInitialProviderModelAddFormState,
@@ -23,6 +27,14 @@ const openaiProvider = provider({
     [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://api.example.com/v1' },
   },
 });
+const vertexEndpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+const vertexProvider = provider({
+  id: 'vertexai',
+  authType: 'iam-gcp',
+  defaultChatEndpoint: vertexEndpoint,
+  endpointConfigs: { [vertexEndpoint]: { adapterFamily: 'google-vertex' } },
+});
+
 function build(
   form: Partial<ProviderModelAddFormState> = {},
   baseline?: Model,
@@ -107,6 +119,53 @@ describe('provider model add helpers', () => {
       ).toBe('modelPicker.unsupportedVertexImage');
     },
   );
+
+  test.each(['gemini-3-pro-image', 'imagen-4.0-generate-001'])(
+    'adds %s as a Vertex drawing model without a catalog entry',
+    (modelId) => {
+      const result = build({ modelId, capabilities: { drawing: true } }, undefined, vertexProvider);
+
+      expect(result.errors).toEqual({});
+      expect(result.input).toMatchObject({
+        modelId,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        outputModalities: [MODALITY.IMAGE],
+      });
+    },
+  );
+
+  test.each(['imagen-4.0-upscale-preview', 'publishers/other/models/foo'])(
+    'rejects %s even when its catalog entry declares drawing support',
+    (apiModelId) => {
+      const modelId = 'gemini-3-pro-image';
+      const baseline = catalogModel(modelId, {
+        apiModelId,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      });
+
+      expect(build({ modelId }, baseline, vertexProvider)).toEqual({
+        errors: { endpointType: 'modelPicker.unsupportedVertexImage' },
+      });
+    },
+  );
+
+  test('edits a Vertex drawing model using its saved ID and rejects an incompatible adapter', () => {
+    const drawingModel = catalogModel('gemini-3-pro-image', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+    });
+    const settings = createModelEditSettings(drawingModel);
+    const incompatibleProvider = {
+      ...vertexProvider,
+      endpointConfigs: { [vertexEndpoint]: { adapterFamily: 'anthropic' } },
+    };
+
+    expect(buildModelEditSettingsPatch(drawingModel, vertexProvider, settings)).toEqual({
+      patch: {},
+    });
+    expect(buildModelEditSettingsPatch(drawingModel, incompatibleProvider, settings)).toEqual({
+      error: 'modelPicker.unsupportedVertexImage',
+    });
+  });
 
   test('preserves catalog name, group, hidden capabilities and routing by omission', () => {
     const baseline = catalogModel('custom-model', {

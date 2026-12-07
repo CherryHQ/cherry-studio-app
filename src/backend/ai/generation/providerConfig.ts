@@ -245,9 +245,7 @@ export async function resolveProviderAiSdkConfig(
       !resolveVertexImageModel(model.apiModelId ?? model.modelId) ||
       !supportsVertexImageEndpoint(provider, model.endpointTypes?.[0])
     ) {
-      throw new Error(
-        'Vertex image generation requires a supported Google publisher model and endpoint.',
-      );
+      throw new ProviderSetupError('invalid-endpoint');
     }
     const googleBaseUrl =
       provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl ?? '';

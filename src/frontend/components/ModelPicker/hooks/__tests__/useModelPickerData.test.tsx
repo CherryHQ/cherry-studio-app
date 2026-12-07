@@ -114,6 +114,32 @@ describe('useModelPickerData', () => {
   });
 
   test.each([
+    { phase: 'loading' },
+    { phase: 'signed_out' },
+    { phase: 'signed_out', guestCatalog: 'ready' },
+  ] as const)('settles the painting catalog with only cloud chat models for %o', (state) => {
+    mockProviders = [cloudProvider];
+    mockCloudState = {
+      ...signedOut,
+      ...state,
+      models: [
+        CloudModelSchema.parse({
+          id: 'guest-model',
+          available_features: ['chat'],
+          requires_login: false,
+          requires_plan: false,
+        }),
+      ],
+    };
+
+    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'image' }));
+
+    expect(result?.modelItems).toEqual([]);
+    expect(result?.hasLoadedCatalog).toBe(true);
+    expect(result?.isLoading).toBe(false);
+  });
+
+  test.each([
     { phase: 'signed_out' },
     { phase: 'signed_out', guestCatalog: 'loading' },
     { phase: 'loading' },

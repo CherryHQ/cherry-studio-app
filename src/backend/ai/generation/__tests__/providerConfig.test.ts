@@ -6,6 +6,7 @@ import { generateImage, streamText } from 'ai';
 import { createPresetProviderInput } from '@/backend/data/services/presetProviders';
 import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import type { ResolvedProviderApiKey } from '@/backend/data/services/ProviderService';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 
@@ -596,6 +597,28 @@ describe('resolved SDK configuration', () => {
     });
     expect(resolved.config.providerSettings.baseURL).toBeUndefined();
   });
+
+  it.each([
+    ['imagen-4.0-upscale-preview', 'google-vertex'],
+    ['gemini-3-pro-image', 'openai-compatible'],
+  ])(
+    'reports invalid-endpoint for Vertex image model %s with adapter %s',
+    async (modelId, family) => {
+      const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const provider = createProvider({
+        id: 'vertexai',
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: { [endpoint]: { adapterFamily: family } },
+      });
+      const model = createModel(provider.id, modelId);
+      const runtime = createRuntime(undefined, createVertexAuthConfig());
+      const result = resolveProviderAiSdkConfig(provider, model, runtime, { modality: 'image' });
+
+      await expect(result).rejects.toBeInstanceOf(ProviderSetupError);
+      await expect(result).rejects.toMatchObject({ reason: 'invalid-endpoint' });
+    },
+  );
 
   it.each([
     { authOverrides: { project: '' }, reason: 'invalid-service-account' },

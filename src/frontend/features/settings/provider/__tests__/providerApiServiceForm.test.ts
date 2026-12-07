@@ -263,19 +263,32 @@ describe('provider API service form helpers', () => {
     });
   });
 
-  it('keeps the default Gemini endpoint when a Vertex account returns to its automatic address', () => {
+  it('keeps Vertex endpoint metadata and drops URL-only endpoints when clearing addresses', () => {
     expect(
       buildProviderTextEndpointUpdates({
         defaultChatEndpoint: 'google-generate-content',
         endpointUrls: {
           'google-generate-content': '',
           'anthropic-messages': 'https://relay.example.com/vertex',
+          'openai-chat-completions': '',
         },
-        provider: { authType: 'iam-gcp' } as never,
+        provider: {
+          authType: 'iam-gcp',
+          endpointConfigs: {
+            'google-generate-content': {
+              baseUrl: 'https://gemini.example.com',
+              adapterFamily: 'google-vertex',
+            },
+            'openai-chat-completions': { baseUrl: 'https://chat.example.com' },
+          },
+        } as never,
       }),
     ).toEqual({
       defaultChatEndpoint: 'google-generate-content',
-      endpointConfigs: { 'anthropic-messages': { baseUrl: 'https://relay.example.com/vertex' } },
+      endpointConfigs: {
+        'google-generate-content': { adapterFamily: 'google-vertex' },
+        'anthropic-messages': { baseUrl: 'https://relay.example.com/vertex' },
+      },
     });
   });
 

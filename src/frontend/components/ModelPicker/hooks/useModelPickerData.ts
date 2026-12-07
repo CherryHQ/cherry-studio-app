@@ -74,6 +74,7 @@ export function useModelPickerData({
   const hasProjectedCloudModels = models.some((model) => model.providerId === CLOUD_PROVIDER_ID);
   // Cloud publishes its catalog before the invalidated /models query refetches.
   const isCloudCatalogPending =
+    modelType !== 'image' &&
     isCloudIncluded &&
     !cloudSettledError &&
     (cloud.phase === 'loading' ||
