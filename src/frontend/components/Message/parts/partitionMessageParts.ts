@@ -76,8 +76,10 @@ export type PartitionedMessageParts = {
 
 /**
  * Splits a message into its timed process, illustrated answer, and downloadable
- * files. The last visible text part and images remain in the article body;
- * earlier prose, reasoning, and tools belong to the process disclosure.
+ * files. The trailing run of visible text parts remains in the article body.
+ * Metadata, invisible parts, and files after the last text do not interrupt
+ * the run. Visible reasoning, tool calls, and files between texts end the run
+ * and leave earlier prose in the process disclosure.
  *
  * Images retain their position relative to the answer: a tool can produce an
  * image before the model explains it. Other files collect after the answer.
@@ -100,7 +102,7 @@ export function partitionMessageParts(
   const body: MessageBodyItem[] = [];
   const files: MessageFilePart[] = [];
   const process: MessageProcessItem[] = [];
-  const resultTextIndices = findResultTextIndices(parts);
+  const resultTextStartIndex = findResultTextStartIndex(parts);
 
   parts.forEach((part, index) => {
     if (part.type === 'source-url' || part.type === 'data-search-suggestions') {
@@ -146,7 +148,11 @@ export function partitionMessageParts(
       return;
     }
 
-    if (!resultTextIndices.has(index)) {
+    if (
+      part.type !== 'text' ||
+      resultTextStartIndex === undefined ||
+      index < resultTextStartIndex
+    ) {
       process.push({ index, part });
       return;
     }
@@ -157,8 +163,8 @@ export function partitionMessageParts(
   return { boundaries, body, files, process };
 }
 
-function findResultTextIndices(parts: readonly CherryMessagePart[]): ReadonlySet<number> {
-  const indices = new Set<number>();
+function findResultTextStartIndex(parts: readonly CherryMessagePart[]): number | undefined {
+  let startIndex: number | undefined;
 
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index];
@@ -168,27 +174,17 @@ function findResultTextIndices(parts: readonly CherryMessagePart[]): ReadonlySet
       part.type === 'data-search-suggestions' ||
       part.type === 'data-error' ||
       part.type === 'data-compaction-anchor' ||
+      (part.type === 'file' && startIndex === undefined) ||
       isInvisiblePart(part)
     ) {
       continue;
     }
 
-    if (part.type === 'file') {
-      if (indices.size === 0) {
-        continue;
-      }
-      break;
-    }
-
-    if (part.type === 'text' && part.text.trim()) {
-      indices.add(index);
-      continue;
-    }
-
-    break;
+    if (part.type !== 'text') break;
+    startIndex = index;
   }
 
-  return indices;
+  return startIndex;
 }
 
 function isInvisiblePart(part: CherryMessagePart) {

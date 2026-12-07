@@ -393,7 +393,7 @@ function SidebarAgentRowContent({
         </Text>
         {showUnconfiguredHint ? (
           <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-            {t('remoteAgent.agentNoModelHint')}
+            {t('remoteAgent.agentNoModel')}
           </Text>
         ) : null}
       </View>

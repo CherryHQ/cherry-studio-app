@@ -32,6 +32,7 @@ export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): (
 export type ConversationFailure = {
   code:
     | 'target-unavailable'
+    | 'agent-model-required'
     | 'model-unavailable'
     | 'invalid-input'
     | 'conflict'

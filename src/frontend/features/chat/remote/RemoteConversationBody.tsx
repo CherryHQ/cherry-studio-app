@@ -289,7 +289,7 @@ export function RemoteConversationBody({
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
   const draft = useConversationDraft(
-    agent?.ref,
+    agent,
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,
@@ -314,7 +314,7 @@ export function RemoteConversationBody({
   const inputAllowsAttachments =
     (existing ? snapshot.actions.inputPolicy : draft.state?.inputPolicy)?.attachments === true;
   const supportsAttachments = inputAllowsAttachments && Boolean(preparation);
-  const hasAgentsError = !existing && agents.isError;
+  const hasAgentsError = !existing && !agent && agents.isError;
   const hasNoAgents = !existing && agents.isSuccess && !agents.items.length;
   const hasComposer = !isPreview && !opened.error && !hasAgentsError && !hasNoAgents;
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
@@ -463,6 +463,7 @@ export function RemoteConversationBody({
                       draftId={activeDraftId}
                       draftKey={draftKey}
                       agent={agent}
+                      agentCatalog={agents}
                       modelSelection={modelSelection}
                       draft={draft}
                       workspaces={workspaces}

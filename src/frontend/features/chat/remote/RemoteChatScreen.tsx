@@ -121,7 +121,7 @@ function RemoteHeader(props: {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={navigation.selectAgent}
-        unavailableModelLabel={t('remoteAgent.agentNoModelHint')}
+        unavailableModelLabel={t('remoteAgent.agentNoModel')}
       />
     </>
   );

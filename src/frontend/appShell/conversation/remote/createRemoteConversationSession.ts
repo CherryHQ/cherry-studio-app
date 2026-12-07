@@ -429,6 +429,7 @@ export function createRemoteConversationSession(
       attachmentPreparation:
         sourceState.preupload && source.stageAttachments
           ? {
+              availability: { state: 'enabled' },
               draft: sourceState.attachmentDrafts?.find(
                 (draft) => draft.key === `session:${ref.sessionId}`,
               ),

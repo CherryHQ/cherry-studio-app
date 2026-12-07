@@ -711,7 +711,7 @@ test('shows a PC model configuration hint for unconfigured desktop Agents in the
       );
     });
     const texts = renderer.root.findAllByType('Text' as never).map((node) => node.props.children);
-    expect(texts).toContain('remoteAgent.agentNoModelHint');
+    expect(texts).toContain('remoteAgent.agentNoModel');
     act(() => renderer.unmount());
   } finally {
     mockAgents = [mockAgent];

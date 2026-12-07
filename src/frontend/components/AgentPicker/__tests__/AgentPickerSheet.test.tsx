@@ -127,10 +127,10 @@ describe('AgentPickerSheet dismissal', () => {
         ...catalog,
         items: [{ id: 'no-model', name: 'PC Agent', configuration: 'unavailable' }],
       },
-      unavailableModelLabel: 'remoteAgent.agentNoModelHint',
+      unavailableModelLabel: 'remoteAgent.agentNoModel',
     });
 
     const texts = tree.root.findAllByType('Text' as never).map((node) => node.props.children);
-    expect(texts).toContain('remoteAgent.agentNoModelHint');
+    expect(texts).toContain('remoteAgent.agentNoModel');
   });
 });

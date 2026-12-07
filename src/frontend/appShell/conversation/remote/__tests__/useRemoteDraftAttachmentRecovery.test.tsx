@@ -18,6 +18,7 @@ const fileId = '00000000-0000-7000-8000-000000000001';
 
 function preparation(key: string): AttachmentPreparation {
   return {
+    availability: { state: 'enabled' },
     stage: jest.fn(),
     draft: {
       id: key,

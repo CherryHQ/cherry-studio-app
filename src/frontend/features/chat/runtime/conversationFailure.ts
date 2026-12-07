@@ -7,23 +7,14 @@ export class ConversationActionError extends Error {
   }
 }
 
-const AGENT_NO_MODEL_PATTERN =
-  /\bno model\b|\bmodel\s+(?:is\s+)?not\s+(?:configured|selected|set)\b/i;
-
-export function isAgentModelMissingFailure(failure?: ConversationFailure): boolean {
-  if (failure?.code !== 'target-unavailable') return false;
-  const message = failure.detail?.message;
-  return typeof message === 'string' && AGENT_NO_MODEL_PATTERN.test(message);
-}
-
 export function conversationFailureKey(failure: ConversationFailure) {
   switch (failure.code) {
+    case 'agent-model-required':
+      return 'remoteAgent.agentNoModel';
     case 'model-unavailable':
       return 'settings.model.unavailable';
     case 'target-unavailable':
-      return isAgentModelMissingFailure(failure)
-        ? 'remoteAgent.agentNoModelRequired'
-        : 'remoteAgent.targetUnavailable';
+      return 'remoteAgent.targetUnavailable';
     case 'conflict':
     case 'version-expired':
       return 'remoteAgent.actionConflict';
