@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { View } from 'react-native';
+import { I18nManager, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerLabels, ComposerProps } from '../composer.types';
@@ -13,10 +14,11 @@ import {
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerDock } from './composer-dock';
+import { ComposerDock, useComposerInlineLeadingOffset } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
+  ComposerEditorLeading,
   ComposerEditorSecondary,
 } from './composer-editor';
 import {
@@ -86,18 +88,28 @@ function ComposerRoot({
     [onChangeText, onSend, onStop],
   );
 
+  const inlineLeadingOffset = useComposerInlineLeadingOffset();
+  const surfaceFrameStyle = useAnimatedStyle(() => {
+    const offset = inlineLeadingOffset?.get() ?? 0;
+    return I18nManager.isRTL ? { left: 0, right: offset } : { left: offset, right: 0 };
+  }, [inlineLeadingOffset]);
+
   return (
-    <View style={style} testID={testID}>
-      <SurfaceFrame
-        className={
-          isExpansionPresented
-            ? 'bg-popover'
-            : 'border border-border bg-card ios:shadow-field android:shadow-sm'
-        }
-        cornerRadius={surfaceRadius}
-        style={surfaceStyle}
-      >
-        <ComposerExpansionBackground />
+    <View pointerEvents="box-none" style={style} testID={testID}>
+      <Animated.View pointerEvents="auto" style={[styles.surfaceBackground, surfaceFrameStyle]}>
+        <SurfaceFrame
+          className={
+            isExpansionPresented
+              ? 'bg-popover'
+              : 'border border-border bg-card ios:shadow-field android:shadow-sm'
+          }
+          cornerRadius={surfaceRadius}
+          style={styles.surfaceFill}
+        >
+          <ComposerExpansionBackground />
+        </SurfaceFrame>
+      </Animated.View>
+      <View pointerEvents="box-none" style={surfaceStyle}>
         <ComposerValueContext value={value}>
           <ComposerStateContext value={state}>
             <ComposerActionsContext value={actions}>
@@ -116,10 +128,22 @@ function ComposerRoot({
             </ComposerActionsContext>
           </ComposerStateContext>
         </ComposerValueContext>
-      </SurfaceFrame>
+      </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  surfaceBackground: {
+    bottom: 0,
+    position: 'absolute',
+    top: 0,
+  },
+  surfaceFill: {
+    borderCurve: 'continuous',
+    flex: 1,
+  },
+});
 
 ComposerRoot.displayName = 'Composer';
 
@@ -129,6 +153,7 @@ export const Composer = Object.assign(ComposerRoot, {
   Dock: ComposerDock,
   Editor: ComposerEditor,
   EditorAccessories: ComposerEditorAccessories,
+  EditorLeading: ComposerEditorLeading,
   EditorSecondary: ComposerEditorSecondary,
   Expansion: ComposerExpansion,
   ExpansionMeasure: ComposerExpansionMeasure,
