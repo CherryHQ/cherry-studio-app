@@ -29,8 +29,9 @@ from the overview.
 A board opened from the gallery lands on the canvas; opening one image (file library, notification)
 lands on that image.
 
-- **Focus** fills the screen with the focused image over a heavily blurred `background`-scrimmed ambient
-  layer of that image (`DESIGN.md`). A plain tap leaves the page unchanged; tapping
+- **Focus** presents the focused image on a pure darkroom stage (`bg-constant-black`) with subtle
+  top and bottom edge scrims, `ScopedTheme` dark-scoped controls, a light status bar, and a floating
+  dark-glass header bar. A plain tap leaves the page unchanged; tapping
   a note selects it. Long press drops a positional note (or removes the one under the finger),
   pinch and double tap zoom, and a horizontal swipe moves between the images of one generation.
   Annotation pins remain visible when zoomed (inversely scaled on screen, with hit coordinates
@@ -99,9 +100,10 @@ are not masks.
 
 ## Organization
 
-- `PaintingScreen.tsx` resolves the route into a board and follows the app theme, including its
-  background, status bar, chrome, composer, and sheets. Image badges and annotation outlines retain
-  fixed contrast over uncontrolled image content.
+- `PaintingScreen.tsx` resolves the route into a board; Focus switches the workspace to a darkroom
+  stage (`bg-constant-black` with dark-scoped chrome and controls and a light status bar), while
+  the canvas overview, empty boards, image selection, and info sheets follow the app theme. Image
+  badges and annotation outlines retain fixed contrast over uncontrolled image content.
 - `components/` holds the workspace, the focus canvas and chrome, the overview and its chrome, the
   lineage strip, and the generation info sheet.
 - `hooks/` holds board data, generation control, the focus reference, and annotation drafts.
