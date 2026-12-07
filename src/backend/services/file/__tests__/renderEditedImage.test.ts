@@ -6,7 +6,7 @@ import { renderEditedImage } from '../renderEditedImage';
 
 jest.mock('@shopify/react-native-skia', () => ({
   FilterMode: { Linear: 'linear' },
-  MipmapMode: { None: 'none', Linear: 'linear' },
+  MipmapMode: { None: 'none' },
   ImageFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
   Skia: {
     Data: { fromURI: jest.fn() },
@@ -32,13 +32,8 @@ jest.mock('expo-file-system', () => ({
 const mockWrite = jest.fn();
 const mockDelete = jest.fn();
 const data = { dispose: jest.fn() };
-const image = { width: jest.fn(() => 800), height: jest.fn(() => 600), dispose: jest.fn() };
-const canvas = {
-  scale: jest.fn(),
-  translate: jest.fn(),
-  concat: jest.fn(),
-  drawImageRectOptions: jest.fn(),
-};
+const image = { width: () => 800, height: () => 600, dispose: jest.fn() };
+const canvas = { translate: jest.fn(), concat: jest.fn(), drawImageRectOptions: jest.fn() };
 const snapshot = { dispose: jest.fn(), encodeToBytes: jest.fn(() => new Uint8Array([1, 2, 3])) };
 const surface = {
   dispose: jest.fn(),
@@ -50,8 +45,6 @@ const edit = { rotation: 90 as const, crop: { x: 0.25, y: 0.1, width: 0.75, heig
 
 beforeEach(() => {
   jest.clearAllMocks();
-  image.width.mockReturnValue(800);
-  image.height.mockReturnValue(600);
   jest.mocked(Skia.Data.fromURI).mockResolvedValue(data as never);
   jest.mocked(Skia.Image.MakeImageFromEncoded).mockReturnValue(image as never);
   jest.mocked(Skia.Surface.Make).mockReturnValue(surface as never);
@@ -107,25 +100,4 @@ test('aborting during decoding prevents raster allocation and releases decoded d
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(Skia.Surface.Make).not.toHaveBeenCalled();
   expect(data.dispose).toHaveBeenCalledTimes(1);
-});
-
-test('caps rendered crop longest edge to maxDimension using mipmap filtering', async () => {
-  image.width.mockReturnValue(4000);
-  image.height.mockReturnValue(3000);
-  await renderEditedImage(
-    'file:///source',
-    'image/jpeg',
-    { rotation: 0, crop: { x: 0, y: 0, width: 1, height: 1 } },
-    undefined,
-    { maxDimension: 2048 },
-  );
-  expect(Skia.Surface.Make).toHaveBeenCalledWith(2048, 1536);
-  expect(canvas.scale).toHaveBeenCalledWith(2048 / 4000, 1536 / 3000);
-  expect(canvas.drawImageRectOptions).toHaveBeenCalledWith(
-    image,
-    { x: 0, y: 0, width: 4000, height: 3000 },
-    { x: 0, y: 0, width: 4000, height: 3000 },
-    'linear',
-    'linear',
-  );
 });

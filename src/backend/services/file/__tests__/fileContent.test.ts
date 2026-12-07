@@ -7,11 +7,10 @@ import { fileContent } from '../fileContent';
 import { createInternalEntryWithPreview } from '../filePreviewStorage';
 import { readFileUriBytes, resolveFileEntry } from '../fileStorage';
 import {
+  cropImportedImage,
   discardNormalizedImage,
-  IMPORTED_IMAGE_MAX_DIMENSION,
   normalizeImportedImage,
 } from '../importedImageNormalization';
-import { renderEditedImage } from '../renderEditedImage';
 
 const mockHashLocalFile = jest.fn();
 jest.mock('../fileHash', () => ({
@@ -36,9 +35,9 @@ jest.mock('../documentText', () => ({
 }));
 jest.mock('../fileStorage', () => ({ resolveFileEntry: jest.fn(), readFileUriBytes: jest.fn() }));
 jest.mock('../filePreviewStorage', () => ({ createInternalEntryWithPreview: jest.fn() }));
-jest.mock('../renderEditedImage', () => ({ renderEditedImage: jest.fn() }));
 jest.mock('../importedImageNormalization', () => ({
   ...jest.requireActual('../importedImageNormalization'),
+  cropImportedImage: jest.fn(),
   discardNormalizedImage: jest.fn(),
   normalizeImportedImage: jest.fn(),
 }));
@@ -149,7 +148,7 @@ describe('fileContent attachment boundary', () => {
     crop: { x: 0.25, y: 0, width: 0.5, height: 1 },
   };
 
-  test('rejects a crop outside the full frame before rendering or importing', async () => {
+  test('rejects a crop outside the full frame before decoding or importing', async () => {
     await expect(
       fileContent.createInternalEntry({
         ...cameraImport,
@@ -158,13 +157,13 @@ describe('fileContent attachment boundary', () => {
     ).rejects.toMatchObject({
       issues: expect.arrayContaining([expect.objectContaining({ path: ['crop'] })]),
     });
-    expect(renderEditedImage).not.toHaveBeenCalled();
+    expect(cropImportedImage).not.toHaveBeenCalled();
     expect(normalizeImportedImage).not.toHaveBeenCalled();
     expect(createInternalEntryWithPreview).not.toHaveBeenCalled();
   });
 
   test.each(['success', 'import failure', 'cleanup failure'])(
-    'imports only the rendered JPEG and releases it on %s',
+    'imports only the cropped JPEG and releases it on %s',
     async (outcome) => {
       const folderId = '00000000-0000-7000-8000-000000000009';
       const workspace = jest
@@ -172,7 +171,7 @@ describe('fileContent attachment boundary', () => {
         .mockResolvedValue({ id: folderId } as never);
       const rendered = { uri: 'file:///cache/cropped.jpg', release: jest.fn() };
       const managed = resolvedFile('image/jpeg', 'imported', 'Image.jpg');
-      jest.mocked(renderEditedImage).mockResolvedValueOnce(rendered);
+      jest.mocked(cropImportedImage).mockResolvedValueOnce(rendered);
       jest.mocked(resolveFileEntry).mockResolvedValueOnce(managed);
       jest.mocked(createInternalEntryWithPreview).mockImplementationOnce(async () => {
         expect(rendered.release).not.toHaveBeenCalled();
@@ -194,16 +193,7 @@ describe('fileContent attachment boundary', () => {
         if (outcome === 'import failure') await expect(result).rejects.toThrow('disk full');
         else await expect(result).resolves.toEqual(managed);
 
-        expect(renderEditedImage).toHaveBeenCalledWith(
-          cameraImport.uri,
-          'image/jpeg',
-          {
-            rotation: 0,
-            crop: cameraImport.crop,
-          },
-          undefined,
-          { maxDimension: IMPORTED_IMAGE_MAX_DIMENSION },
-        );
+        expect(cropImportedImage).toHaveBeenCalledWith(cameraImport.uri, cameraImport.crop);
         const expected = {
           folderId,
           mediaType: 'image/jpeg',
@@ -244,7 +234,7 @@ describe('fileContent attachment boundary', () => {
       uri: 'file:///cache/encoded.jpg',
     };
     const managed = resolvedFile('image/jpeg', 'imported', 'Image.jpg');
-    jest.mocked(renderEditedImage).mockResolvedValueOnce(rendered);
+    jest.mocked(cropImportedImage).mockResolvedValueOnce(rendered);
     jest.mocked(normalizeImportedImage).mockResolvedValueOnce(normalized);
     jest.mocked(resolveFileEntry).mockResolvedValueOnce(managed);
     jest.mocked(createInternalEntryWithPreview).mockResolvedValueOnce(managed.entry);

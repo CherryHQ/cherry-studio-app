@@ -1,9 +1,8 @@
 import { File } from 'expo-file-system';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-
-import { useCommittedCallback } from './useCommittedCallback';
 
 const logger = loggerService.withContext('useCameraCropCapture');
 
@@ -42,10 +41,11 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
   onCaptureError: (error: unknown) => void;
   onSubmit: (shot: TShot, edit: TEdit) => void;
 }) {
+  const isActive = canCrop && focused;
   const [shot, setShot] = useState<TShot | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);
-  if (!canCrop && (shot !== null || cropOpen)) {
+  if (!isActive && (shot !== null || cropOpen)) {
     setShot(null);
     setCropOpen(false);
   }
@@ -59,8 +59,7 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
 
   const retakeAfterClose = useRef(false);
   const mountedRef = useRef(true);
-  const canCropRef = useRef(canCrop);
-  const focusedRef = useRef(focused);
+  const isActiveRef = useRef(isActive);
   const prevDismissTokenRef = useRef(dismissToken);
   const captureNonceRef = useRef(0);
   const unsubmittedShotRef = useRef<TShot | null>(null);
@@ -70,19 +69,18 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
   const onSubmitLatest = useCommittedCallback(onSubmit);
 
   useEffect(() => {
-    canCropRef.current = canCrop;
-    focusedRef.current = focused;
-  }, [canCrop, focused]);
+    isActiveRef.current = isActive;
+  }, [isActive]);
 
   useEffect(() => {
     const isDismissChange = prevDismissTokenRef.current !== dismissToken;
     prevDismissTokenRef.current = dismissToken;
-    if (!canCrop || (isDismissChange && Boolean(dismissToken))) {
+    if (!isActive || (isDismissChange && Boolean(dismissToken))) {
       captureNonceRef.current += 1;
       retakeAfterClose.current = false;
       discardUnsubmittedShot(unsubmittedShotRef);
     }
-  }, [canCrop, dismissToken]);
+  }, [dismissToken, isActive]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -95,16 +93,11 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
   }, []);
 
   const startCapture = useCallback(async () => {
-    if (!mountedRef.current || !canCropRef.current || !focusedRef.current) return;
+    if (!mountedRef.current || !isActiveRef.current) return;
     const captureNonce = ++captureNonceRef.current;
     const nextShot = await captureLatest();
     if (!nextShot) return;
-    if (
-      !mountedRef.current ||
-      !canCropRef.current ||
-      !focusedRef.current ||
-      captureNonceRef.current !== captureNonce
-    ) {
+    if (!mountedRef.current || !isActiveRef.current || captureNonceRef.current !== captureNonce) {
       discardTemporaryCameraShot(nextShot.uri);
       return;
     }
@@ -130,7 +123,7 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
 
   const submit = useCallback(
     (edit: TEdit) => {
-      if (!cropOpen || !shot || !canCropRef.current || !focusedRef.current) return;
+      if (!cropOpen || !shot || !isActiveRef.current) return;
       if (unsubmittedShotRef.current === shot) {
         unsubmittedShotRef.current = null;
       }
@@ -146,7 +139,7 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
     setShot(null);
     if (retakeAfterClose.current) {
       retakeAfterClose.current = false;
-      if (mountedRef.current && canCropRef.current && focusedRef.current) {
+      if (mountedRef.current && isActiveRef.current) {
         void startCapture().catch(onCaptureErrorLatest);
       }
     }
@@ -156,7 +149,7 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
     cancel,
     fail,
     onClosed,
-    open: cropOpen && focused && canCrop,
+    open: cropOpen && isActive,
     shot,
     startCapture,
     submit,

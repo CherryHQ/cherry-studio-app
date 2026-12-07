@@ -16,13 +16,13 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import {
+  useCameraCropCapture,
   useComposerActions,
   useComposerDocumentPicker,
   useComposerMediaActions,
   useComposerMeta,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
-import { useCameraCropCapture } from '@/frontend/hooks/useCameraCropCapture';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
