@@ -1980,6 +1980,7 @@
   "session.list.loadFailed": "Sitzungen konnten nicht geladen werden.",
   "session.list.loadMore": "Mehr laden",
   "session.list.loading": "Sitzungen werden geladen...",
+  "session.list.newSession": "Neue Sitzung",
   "session.list.title": "Sitzungen",
   "session.list.untitled": "Neue Sitzung",
   "session.list.viewAll": "Alle anzeigen",

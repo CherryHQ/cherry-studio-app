@@ -20,6 +20,7 @@ import {
 import {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,
+  getLocalDraftNavigationEpoch,
   useAgentChatDraftHandoffReceipt,
   chatHref,
   chatRouteParams,
@@ -409,7 +410,9 @@ export function useAgentChatControls(
         throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
           name: 'AbortError',
         });
-      const isCurrent = () => mountedComposer.current === composer;
+      const sendEpoch = getLocalDraftNavigationEpoch();
+      const isCurrent = () =>
+        mountedComposer.current === composer && sendEpoch === getLocalDraftNavigationEpoch();
       const request = {
         ...message,
         sessionId: sessionId ?? uuidv7(),

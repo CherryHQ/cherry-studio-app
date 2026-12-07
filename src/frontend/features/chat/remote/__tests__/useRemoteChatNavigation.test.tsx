@@ -6,7 +6,10 @@ import {
   type RemoteConversationSource,
   writeRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
-import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
+import {
+  invalidateRemoteDraftHandoffs,
+  type RemoteChatTarget,
+} from '@/frontend/appShell/navigation/chat';
 import { cacheService } from '@/frontend/data/CacheService';
 
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
@@ -254,4 +257,30 @@ it('accepts recovered creation from a child effect after mount, and ignores it w
   await render(draft);
   expect(navigation.onSessionCreated(created)).toBe(false);
   expect(mockSetParams).toHaveBeenCalledTimes(1);
+});
+
+it('synchronously invalidates pending draft handoffs before React commits a sidebar new-session route', async () => {
+  await render(draft);
+  const lateCallback = navigation.onSessionCreated;
+
+  invalidateRemoteDraftHandoffs();
+
+  expect(lateCallback(created)).toBe(false);
+  expect(mockSetParams).not.toHaveBeenCalled();
+
+  const nextDraft = { connectionId: 'desktop', agentId: 'b', draftId: 'draft-2' };
+  await render(nextDraft);
+  const nextCreated = {
+    ...created,
+    inputDraftId: 'draft-2',
+    agentId: 'b',
+    conversation: {
+      source: { kind: 'desktop' as const, connectionId: 'desktop' },
+      sessionId: 'created-2',
+    },
+  };
+  await act(async () => {
+    expect(navigation.onSessionCreated(nextCreated)).toBe(true);
+  });
+  expect(mockSetParams).toHaveBeenCalledWith({ sessionId: 'created-2', draftId: undefined });
 });
