@@ -10,6 +10,7 @@ import { classifyMcpCallRejection, createRemoteMcpClient } from '../mcpProtocolC
 
 const mockTool = { name: 'write', inputSchema: { type: 'object' } };
 const mockCall = jest.fn();
+const mockListTools = jest.fn();
 const mockClose = jest.fn(async () => {});
 const mockConnect = jest.fn(async () => {});
 const mockExpoFetch = jest.fn();
@@ -43,7 +44,7 @@ jest.mock('@modelcontextprotocol/client', () => ({
     setRequestHandler = (_method: string, handler: typeof mockHandler) => {
       mockHandler = handler;
     };
-    listTools = async () => mockListResult;
+    listTools = mockListTools;
     callTool = mockCall;
     listResources = async () => ({ resources: [] });
     listResourceTemplates = async () => ({ resourceTemplates: [] });
@@ -82,6 +83,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAttempts.length = 0;
   mockListResult = { tools: [mockTool], ttlMs: 1000 };
+  mockListTools.mockImplementation(async () => mockListResult);
   mockCall.mockResolvedValue({ content: [{ type: 'text', text: 'done' }] });
   authorization.token.mockResolvedValue(undefined);
 });
@@ -463,6 +465,56 @@ describe('native MCP protocol boundary', () => {
     });
     await expect(mockHandler(request, context)).resolves.toEqual({ action: 'cancel' });
     expect(elicit).toHaveBeenCalledTimes(1);
+    await client.close();
+  });
+
+  it('forwards cursor params across multi-page listTools and preserves tools from earlier pages', async () => {
+    const page1Tool = { name: 'page_1_tool', inputSchema: { type: 'object' } };
+    const page2Tool = { name: 'page_2_tool', inputSchema: { type: 'object' } };
+    const page3Tool = { name: 'page_3_tool', inputSchema: { type: 'object' } };
+    mockListTools.mockImplementation(async (params?: { cursor?: string }) => {
+      if (!params?.cursor) return { tools: [page1Tool], nextCursor: 'cursor-2', ttlMs: 1_800_000 };
+      if (params.cursor === 'cursor-2') return { tools: [page2Tool], nextCursor: 'cursor-3' };
+      if (params.cursor === 'cursor-3') return { tools: [page3Tool] };
+      throw new Error(`Unexpected cursor ${params.cursor}`);
+    });
+    const client = await open();
+    const signal = new AbortController().signal;
+
+    const page1 = await client.listTools({ options: { signal } });
+    const expiresAfterPage1 = client.catalogExpiresAt;
+    const page2 = await client.listTools({
+      params: { cursor: page1.nextCursor },
+      options: { signal },
+    });
+    const page3 = await client.listTools({
+      params: { cursor: page2.nextCursor },
+      options: { signal },
+    });
+
+    expect(page1.tools.map((t) => t.name)).toEqual(['page_1_tool']);
+    expect(page2.tools.map((t) => t.name)).toEqual(['page_2_tool']);
+    expect(page3.tools.map((t) => t.name)).toEqual(['page_3_tool']);
+    expect(mockListTools.mock.calls).toEqual([
+      [undefined, { signal, cacheMode: 'refresh' }],
+      [{ cursor: 'cursor-2' }, { signal, cacheMode: 'refresh' }],
+      [{ cursor: 'cursor-3' }, { signal, cacheMode: 'refresh' }],
+    ]);
+    // Subsequent pages without ttlMs do not clobber the TTL negotiated on page 1.
+    expect(client.catalogExpiresAt).toBe(expiresAfterPage1);
+
+    // Tools from all pages remain callable with their pinned definitions.
+    await client.callTool({ name: 'page_1_tool', args: {}, options: { abortSignal: signal } });
+    await client.callTool({ name: 'page_3_tool', args: {}, options: { abortSignal: signal } });
+    expect(mockCall.mock.calls[0]![1]).toMatchObject({ toolDefinition: page1Tool });
+    expect(mockCall.mock.calls[1]![1]).toMatchObject({ toolDefinition: page3Tool });
+
+    // A fresh first-page refresh (no cursor) clears stale tools from the prior listing.
+    mockListTools.mockResolvedValueOnce({ tools: [page2Tool] });
+    await client.listTools({ options: { signal } });
+    await expect(
+      client.callTool({ name: 'page_1_tool', args: {}, options: { abortSignal: signal } }),
+    ).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
     await client.close();
   });
 });

@@ -57,18 +57,47 @@ export type McpOAuthAttempt = {
   redirectUrl: string;
 };
 
+export type McpAuthorizationErrorCode =
+  | 'configuration'
+  | 'unavailable'
+  | 'cancelled'
+  | 'network'
+  | 'reauthorize'
+  | 'invalid_response';
+
+export type McpAuthorizationStage =
+  | 'configuration'
+  | 'probe'
+  | 'discovery'
+  | 'metadata'
+  | 'registration'
+  | 'callback'
+  | 'token_exchange'
+  | 'token_refresh';
+
+export type McpAuthorizationErrorOptions = {
+  cause?: unknown;
+  stage?: McpAuthorizationStage;
+  detailCode?: string;
+};
+
 export class McpAuthorizationError extends Error {
+  readonly stage?: McpAuthorizationStage;
+  readonly detailCode?: string;
+
   constructor(
-    readonly code:
-      | 'configuration'
-      | 'unavailable'
-      | 'cancelled'
-      | 'network'
-      | 'reauthorize'
-      | 'invalid_response',
+    readonly code: McpAuthorizationErrorCode,
+    options?: McpAuthorizationErrorOptions,
   ) {
-    super(`MCP authorization: ${code}`);
+    super(
+      options?.stage
+        ? `MCP authorization (${options.stage}): ${code}`
+        : `MCP authorization: ${code}`,
+      options?.cause !== undefined ? { cause: options.cause } : undefined,
+    );
     this.name = 'McpAuthorizationError';
+    this.stage = options?.stage;
+    this.detailCode = options?.detailCode;
     this.stack = undefined;
   }
 }

@@ -275,3 +275,96 @@ it('closes the connected legacy client when fallback publication throws', async 
     close.mockRestore();
   }
 });
+
+it('paginates a 300-tool remote server by cursor without dropping earlier pages', async () => {
+  const cursorsSeen: (string | undefined)[] = [];
+  mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+    if (init.method === 'DELETE') return new Response(null, { status: 200 });
+    const request = JSON.parse(String(init.body));
+    if (request.method === 'server/discover') {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: request.id,
+          result: {
+            supportedVersions: ['2026-07-28'],
+            capabilities: { tools: {} },
+            _meta: {
+              'io.modelcontextprotocol/serverInfo': { name: 'paginated-fixture', version: '1' },
+            },
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (request.method === 'tools/list') {
+      const cursor = request.params?.cursor as string | undefined;
+      cursorsSeen.push(cursor);
+      const pageIndex = cursor === undefined ? 0 : Number(cursor);
+      const start = pageIndex * 100;
+      const tools = Array.from({ length: 100 }, (_, i) => ({
+        name: `tool_${start + i}`,
+        inputSchema: { type: 'object' },
+      }));
+      const nextCursor = pageIndex < 2 ? String(pageIndex + 1) : undefined;
+      return new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: request.id,
+          result: {
+            resultType: 'complete',
+            ttlMs: 60_000,
+            cacheScope: 'private',
+            tools,
+            ...(nextCursor ? { nextCursor } : {}),
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (request.method === 'tools/call') {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: request.id,
+          result: {
+            resultType: 'complete',
+            content: [{ type: 'text', text: request.params.name }],
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (request.id === undefined) return new Response(null, { status: 202 });
+    throw new Error(`Unexpected method ${request.method}`);
+  });
+
+  const client = await open();
+  try {
+    const signal = new AbortController().signal;
+    // Explicit cursor pagination through mcpProtocolClient.listTools
+    const page2 = await client.listTools({ params: { cursor: '1' }, options: { signal } });
+    expect(page2.tools).toHaveLength(100);
+    expect(page2.tools[0]!.name).toBe('tool_100');
+    expect(page2.nextCursor).toBe('2');
+
+    const page3 = await client.listTools({ params: { cursor: '2' }, options: { signal } });
+    expect(page3.tools).toHaveLength(100);
+    expect(page3.tools[99]!.name).toBe('tool_299');
+    expect(page3.nextCursor).toBeUndefined();
+
+    // Calling a tool from page 2 still succeeds after page 3 was loaded.
+    await expect(
+      client.callTool({ name: 'tool_100', args: {}, options: { abortSignal: signal } }),
+    ).resolves.toMatchObject({ content: [{ type: 'text', text: 'tool_100' }] });
+
+    // Full no-cursor listing aggregates all 300 tools cleanly.
+    const all = await client.listTools({ options: { signal } });
+    expect(all.tools).toHaveLength(300);
+    expect(all.tools[0]!.name).toBe('tool_0');
+    expect(all.tools[299]!.name).toBe('tool_299');
+    expect(cursorsSeen).toEqual(['1', '2', undefined, '1', '2']);
+  } finally {
+    await client.close();
+  }
+});

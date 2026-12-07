@@ -454,15 +454,21 @@ async function connectRemoteMcpClient(
     },
     async listTools(options): Promise<ListToolsResult> {
       const result = capabilities?.tools
-        ? await client.listTools(undefined, { ...options?.options, cacheMode: 'refresh' })
+        ? await client.listTools(options?.params, { ...options?.options, cacheMode: 'refresh' })
         : { tools: [] };
-      tools.clear();
+      const isInitialPage = options?.params?.cursor === undefined;
+      if (isInitialPage) tools.clear();
       for (const tool of result.tools) tools.set(tool.name, tool);
       const hintedTtl =
         'ttlMs' in result && typeof result.ttlMs === 'number' ? result.ttlMs : undefined;
-      catalogExpiresAt =
-        Date.now() +
-        Math.max(MIN_CATALOG_TTL_MS, Math.min(hintedTtl ?? MIN_CATALOG_TTL_MS, MAX_CATALOG_TTL_MS));
+      if (isInitialPage || hintedTtl !== undefined) {
+        catalogExpiresAt =
+          Date.now() +
+          Math.max(
+            MIN_CATALOG_TTL_MS,
+            Math.min(hintedTtl ?? MIN_CATALOG_TTL_MS, MAX_CATALOG_TTL_MS),
+          );
+      }
       return result;
     },
     async callTool({ name, args, options }) {

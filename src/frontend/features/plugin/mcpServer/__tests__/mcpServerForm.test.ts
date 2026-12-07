@@ -1,4 +1,11 @@
 import {
+  InsufficientScopeError,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from '@modelcontextprotocol/client';
+
+import {
   McpAuthorizationError,
   McpLegacyFallbackError,
   McpRedirectError,
@@ -154,6 +161,161 @@ describe('MCP error diagnostics', () => {
     });
     expect(describeMcpError(new McpAuthorizationError('reauthorize'), 'connect')).toEqual({
       summaryKey: 'settings.mcp.oauth.errors.reauthorize',
+    });
+  });
+
+  test('maps OAuth stage and detailCode causes to actionable localized messages', () => {
+    expect(
+      describeMcpError(
+        new McpAuthorizationError('configuration', {
+          stage: 'registration',
+          detailCode: 'registration_unsupported',
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.oauth.errors.registrationUnsupported',
+      technicalDetail: expect.stringContaining('registration'),
+    });
+
+    expect(
+      describeMcpError(
+        new McpAuthorizationError('configuration', {
+          stage: 'registration',
+          detailCode: 'invalid_redirect_uri',
+          cause: Object.assign(new Error('HTTP 400'), {
+            status: 400,
+            code: 'invalid_redirect_uri',
+          }),
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.oauth.errors.redirectUriRejected',
+      technicalDetail: expect.stringContaining('HTTP 400'),
+    });
+
+    expect(
+      describeMcpError(
+        new McpAuthorizationError('network', {
+          stage: 'token_exchange',
+          cause: Object.assign(new Error('Request timed out'), {
+            name: 'HttpError',
+            kind: 'timeout',
+          }),
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.timeout',
+      technicalDetail: expect.stringContaining('token_exchange'),
+    });
+
+    expect(
+      describeMcpError(
+        new McpAuthorizationError('network', {
+          stage: 'discovery',
+          cause: Object.assign(new Error('Bad gateway'), {
+            name: 'HttpError',
+            kind: 'http',
+            status: 502,
+          }),
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.httpStatus',
+      summaryParams: { status: '502' },
+    });
+  });
+
+  test('classifies runtime/SDK timeouts, protocol errors, unexpected responses, TLS/network codes, and save validation errors', () => {
+    const runtimeTimeout = Object.assign(new Error('MCP server timed out after 15000ms'), {
+      name: 'McpTimeoutError',
+    });
+    expect(describeMcpError(runtimeTimeout, 'connect')).toMatchObject({
+      summaryKey: 'settings.mcp.error.timeout',
+    });
+
+    expect(
+      describeMcpError(new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'), 'tools'),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.timeout',
+    });
+
+    expect(
+      describeMcpError(new InsufficientScopeError({ requiredScope: 'tools:read' }), 'connect'),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.insufficientScope',
+    });
+
+    expect(describeMcpError(new ProtocolError(-32601, 'Method not found'), 'tools')).toMatchObject({
+      summaryKey: 'settings.mcp.error.protocol',
+      summaryParams: { code: '-32601' },
+      technicalDetail: expect.stringContaining('-32601'),
+    });
+
+    expect(
+      describeMcpError(
+        new SdkError(SdkErrorCode.ClientHttpUnexpectedContent, 'Unexpected HTML response'),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.invalidResponse',
+    });
+
+    expect(
+      describeMcpError(
+        Object.assign(new Error('self signed certificate'), {
+          code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.tls',
+    });
+
+    expect(
+      describeMcpError(
+        Object.assign(new Error('Network request failed'), {
+          name: 'HttpError',
+          kind: 'network',
+        }),
+        'connect',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.error.network',
+    });
+
+    expect(
+      describeMcpError(DataApiErrorFactory.validation({ endpointUrl: ['Invalid url'] }), 'save'),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.fields.endpointUrlInvalid',
+      technicalDetail: expect.stringContaining('endpointUrl'),
+    });
+
+    expect(
+      describeMcpError(
+        DataApiErrorFactory.validation({
+          headers: ['OAuth cannot be combined with a manual Authorization header'],
+        }),
+        'save',
+      ),
+    ).toMatchObject({
+      summaryKey: 'settings.mcp.oauth.errors.authorizationHeaderConflict',
+    });
+
+    // Name conflicts thrown during completeOAuth (connect phase) still surface conflict guidance.
+    expect(
+      describeMcpError(
+        new DataApiError(ErrorCode.CONFLICT, 'private diagnostic', {
+          resource: 'McpServer',
+          field: 'name',
+        }),
+        'connect',
+      ),
+    ).toEqual({
+      summaryKey: 'settings.mcp.toast.nameConflict',
     });
   });
 });

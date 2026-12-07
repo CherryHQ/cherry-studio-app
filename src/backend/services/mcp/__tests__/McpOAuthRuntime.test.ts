@@ -1,12 +1,17 @@
 import {
   discoverOAuthServerInfo,
   exchangeAuthorization,
+  IssuerMismatchError,
+  OAuthError,
+  OAuthErrorCode,
   refreshAuthorization,
   registerClient,
+  RegistrationRejectedError,
 } from '@modelcontextprotocol/client';
 import * as SecureStore from 'expo-secure-store';
 
 import { createHttpClient, HttpError } from '@/backend/services/http';
+import { McpAuthorizationError, McpRedirectError } from '@/shared/contracts/mcp';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { McpOAuthRuntime } from '../McpOAuthRuntime';
@@ -306,5 +311,249 @@ describe('native remote MCP authorization', () => {
     expect(refreshAuthorization).toHaveBeenCalledTimes(1);
     expect(storage.size).toBe(0);
     await runtime.stop();
+  });
+
+  it('preserves stage, detailCode, and sanitized cause for discovery, registration, and metadata errors', async () => {
+    const runtime = new McpOAuthRuntime();
+    try {
+      // Missing authorization server metadata
+      jest.mocked(discoverOAuthServerInfo).mockResolvedValueOnce({
+        authorizationServerUrl: issuer,
+        resourceMetadata: undefined,
+        authorizationServerMetadata: undefined,
+      });
+      await expect(runtime.begin({ name: 'Server', endpointUrl })).rejects.toMatchObject({
+        code: 'configuration',
+        stage: 'discovery',
+        detailCode: 'metadata_missing',
+      });
+
+      // Metadata issuer mismatch is configuration, not generic network
+      jest
+        .mocked(discoverOAuthServerInfo)
+        .mockRejectedValueOnce(
+          new IssuerMismatchError('metadata', issuer, 'https://other.example'),
+        );
+      await expect(runtime.begin({ name: 'Server', endpointUrl })).rejects.toMatchObject({
+        code: 'configuration',
+        stage: 'discovery',
+        detailCode: 'issuer_mismatch',
+      });
+
+      // Dynamic client registration unsupported
+      await expect(runtime.begin({ name: 'Server', endpointUrl })).rejects.toMatchObject({
+        code: 'configuration',
+        stage: 'registration',
+        detailCode: 'registration_unsupported',
+      });
+
+      // Dynamic client registration rejected with HTTP 400 invalid_redirect_uri
+      const baseDiscovery =
+        await jest.mocked(discoverOAuthServerInfo).getMockImplementation()!(endpointUrl);
+      jest.mocked(discoverOAuthServerInfo).mockResolvedValueOnce({
+        ...baseDiscovery,
+        authorizationServerMetadata: {
+          ...baseDiscovery.authorizationServerMetadata!,
+          registration_endpoint: `${issuer}/register`,
+        },
+      });
+      jest.mocked(registerClient).mockRejectedValueOnce(
+        new RegistrationRejectedError({
+          status: 400,
+          body: JSON.stringify({
+            error: 'invalid_redirect_uri',
+            error_description: 'Custom scheme redirect URIs are not permitted',
+          }),
+          submittedMetadata: { redirect_uris: ['cherrystudio-dev://plugins/mcp/oauth-callback'] },
+        }),
+      );
+      const regError = await runtime
+        .begin({ name: 'Server', endpointUrl })
+        .catch((error: unknown) => error);
+      expect(regError).toBeInstanceOf(McpAuthorizationError);
+      expect(regError).toMatchObject({
+        code: 'configuration',
+        stage: 'registration',
+        detailCode: 'invalid_redirect_uri',
+      });
+      expect((regError as McpAuthorizationError).cause).toMatchObject({
+        status: 400,
+        code: 'invalid_redirect_uri',
+      });
+
+      // Invalid HTTPS client metadata URL is configuration, not network
+      await expect(
+        runtime.begin({ name: 'Server', endpointUrl, clientId: 'https://client.example/' }),
+      ).rejects.toMatchObject({
+        code: 'configuration',
+        stage: 'configuration',
+        detailCode: 'invalid_client_metadata',
+      });
+
+      // Manual Authorization header combined with OAuth
+      await expect(
+        runtime.begin({
+          name: 'Server',
+          endpointUrl,
+          headers: { Authorization: 'Bearer secret-token' },
+        }),
+      ).rejects.toMatchObject({
+        code: 'configuration',
+        stage: 'configuration',
+        detailCode: 'authorization_header_conflict',
+      });
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('surfaces cross-origin probe redirects as McpRedirectError and follows same-origin redirects', async () => {
+    const runtime = new McpOAuthRuntime();
+    try {
+      mockExpoFetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { location: 'https://user:pass@other.example/mcp?secret=1#frag' },
+        }),
+      );
+      const moved = await begin(runtime).catch((error: unknown) => error);
+      expect(moved).toBeInstanceOf(McpRedirectError);
+      expect((moved as McpRedirectError).location).toBe('https://other.example/mcp');
+
+      // Same-origin redirect canonicalization succeeds and reads the 401 challenge on target
+      mockExpoFetch
+        .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/mcp/' } }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 401,
+            headers: {
+              'www-authenticate': `Bearer resource_metadata="https://mcp.example/.well-known/oauth-protected-resource", scope="mcp:tools"`,
+            },
+          }),
+        );
+      const { attempt } = await begin(runtime);
+      expect(new URL(attempt.authorizationUrl).searchParams.get('scope')).toBe('mcp:tools');
+      runtime.cancel(attempt.attemptId);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('supports RFC 8414 servers without RFC 9728 protected resource metadata and confidential DCR clients', async () => {
+    const runtime = new McpOAuthRuntime();
+    try {
+      jest.mocked(discoverOAuthServerInfo).mockResolvedValueOnce({
+        authorizationServerUrl: 'https://mcp.example/',
+        resourceMetadata: undefined,
+        authorizationServerMetadata: {
+          issuer: 'https://mcp.example',
+          authorization_endpoint: 'https://mcp.example/authorize',
+          token_endpoint: 'https://mcp.example/token',
+          registration_endpoint: 'https://mcp.example/register',
+          response_types_supported: ['code'],
+          grant_types_supported: ['authorization_code'],
+          token_endpoint_auth_methods_supported: ['client_secret_post'],
+          code_challenge_methods_supported: ['S256'],
+          authorization_response_iss_parameter_supported: true,
+        },
+      });
+      jest.mocked(registerClient).mockResolvedValueOnce({
+        client_id: 'dcr-client',
+        client_secret: 'dcr-secret-value',
+        token_endpoint_auth_method: 'client_secret_post',
+        redirect_uris: ['cherrystudio-dev://plugins/mcp/oauth-callback'],
+      });
+
+      const attempt = await runtime.begin({ name: 'Server', endpointUrl });
+      expect(jest.mocked(registerClient)).toHaveBeenCalledWith(
+        'https://mcp.example/',
+        expect.objectContaining({
+          clientMetadata: expect.objectContaining({
+            grant_types: ['authorization_code'],
+            token_endpoint_auth_method: 'client_secret_post',
+          }),
+        }),
+      );
+      const authUrl = new URL(attempt.authorizationUrl);
+      expect(authUrl.searchParams.has('resource')).toBe(false);
+
+      const callback = new URL(attempt.redirectUrl);
+      callback.searchParams.set('state', authUrl.searchParams.get('state')!);
+      callback.searchParams.set('code', 'test-code');
+      callback.searchParams.set('iss', 'https://mcp.example');
+      const result = await runtime.complete(attempt.attemptId, callback.href);
+      expect(JSON.stringify(result)).not.toContain('dcr-secret-value');
+      expect(jest.mocked(exchangeAuthorization)).toHaveBeenCalledWith(
+        'https://mcp.example',
+        expect.objectContaining({
+          clientInformation: { client_id: 'dcr-client', client_secret: 'dcr-secret-value' },
+          resource: undefined,
+        }),
+      );
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('classifies OAuth callback errors instead of silently treating them as user cancellation', async () => {
+    const runtime = new McpOAuthRuntime();
+    try {
+      // User denial stays cancelled
+      const denied = await begin(runtime);
+      denied.callback.searchParams.delete('code');
+      denied.callback.searchParams.set('error', 'access_denied');
+      await expect(
+        runtime.complete(denied.attempt.attemptId, denied.callback.href),
+      ).rejects.toMatchObject({
+        code: 'cancelled',
+        stage: 'callback',
+      });
+
+      // Server configuration callback error is NOT swallowed as cancelled
+      const badScope = await begin(runtime);
+      badScope.callback.searchParams.delete('code');
+      badScope.callback.searchParams.set('error', 'invalid_scope');
+      badScope.callback.searchParams.set('error_description', 'attacker controlled text');
+      const scopeErr = await runtime
+        .complete(badScope.attempt.attemptId, badScope.callback.href)
+        .catch((error: unknown) => error);
+      expect(scopeErr).toMatchObject({
+        code: 'configuration',
+        stage: 'callback',
+        detailCode: 'invalid_scope',
+      });
+      expect(JSON.stringify(scopeErr)).not.toContain('attacker controlled text');
+
+      // Server-side callback error surfaces as network failure with stage
+      const serverErr = await begin(runtime);
+      serverErr.callback.searchParams.delete('code');
+      serverErr.callback.searchParams.set('error', 'server_error');
+      await expect(
+        runtime.complete(serverErr.attempt.attemptId, serverErr.callback.href),
+      ).rejects.toMatchObject({
+        code: 'network',
+        stage: 'callback',
+        detailCode: 'server_error',
+      });
+
+      // Token exchange OAuthError preserves stage and sanitized code without leaking raw description
+      const exchangeFail = await begin(runtime);
+      jest
+        .mocked(exchangeAuthorization)
+        .mockRejectedValueOnce(new OAuthError(OAuthErrorCode.InvalidGrant, 'token=secret-123'));
+      const exErr = await runtime
+        .complete(exchangeFail.attempt.attemptId, exchangeFail.callback.href)
+        .catch((error: unknown) => error);
+      expect(exErr).toMatchObject({
+        code: 'reauthorize',
+        stage: 'token_exchange',
+      });
+      expect((exErr as McpAuthorizationError).cause).toMatchObject({ code: 'invalid_grant' });
+      expect(
+        String(((exErr as McpAuthorizationError).cause as Error)?.message ?? ''),
+      ).not.toContain('secret-123');
+    } finally {
+      await runtime.stop();
+    }
   });
 });

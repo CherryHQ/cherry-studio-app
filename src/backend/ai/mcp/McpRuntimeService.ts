@@ -35,6 +35,7 @@ import type {
 import {
   McpAuthorizationError,
   McpLegacyFallbackError,
+  McpRedirectError,
   type McpOAuthStartInput,
   type McpContentPreview,
   type McpPromptEntry,
@@ -174,7 +175,9 @@ type ServerRuntimeState = {
 };
 
 /** Distinguishes "we gave up waiting" from a real transport error. */
-class McpTimeoutError extends Error {}
+class McpTimeoutError extends Error {
+  override readonly name = 'McpTimeoutError';
+}
 
 /** Runtime work superseded by invalidation; it must not count as a server failure. */
 class McpEvictedError extends Error {}
@@ -1011,7 +1014,10 @@ export class McpRuntimeService extends BaseService implements McpModule {
     state.runtimeError =
       error instanceof McpTimeoutError
         ? 'MCP request timed out.'
-        : error instanceof McpRuntimeToolError || error instanceof McpLegacyFallbackError
+        : error instanceof McpRuntimeToolError ||
+            error instanceof McpLegacyFallbackError ||
+            error instanceof McpAuthorizationError ||
+            error instanceof McpRedirectError
           ? error.message
           : 'MCP connection failed.';
   }
