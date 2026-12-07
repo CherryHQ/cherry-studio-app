@@ -751,9 +751,182 @@ test('retains a draft selection across a failed send before clearing on send suc
   await runtime.selectTarget(firstSessionId, null);
   expect(runtime.getTarget(`draft:${draftId}`)).toEqual(draftTarget);
   await runtime.attachDraftTarget(draftId, secondSessionId);
-  await runtime.selectTarget(`draft:${draftId}`, null);
+  await runtime.releaseDraftTarget(draftId);
   expect(runtime.getTarget(`draft:${draftId}`)).toBeNull();
   expect(await runtime.resolveAgentTarget(secondSessionId)).toEqual(draftTarget);
+});
+
+describe('Agent default draft target', () => {
+  const agentId = mockRandomUUID();
+  let defaultSshProfileId: string | null;
+  const getDefaultSshProfileId = jest.fn<Promise<string | null>, [string]>();
+  const clearDefaultSshProfile = jest.fn<Promise<boolean>, [string, string]>();
+
+  beforeEach(() => {
+    defaultSshProfileId = null;
+    getDefaultSshProfileId.mockImplementation(async () => defaultSshProfileId);
+    clearDefaultSshProfile.mockImplementation(async (_agentId, profileId) => {
+      if (defaultSshProfileId !== profileId) return false;
+      defaultSshProfileId = null;
+      return true;
+    });
+    runtime = new SshRuntime({} as DbService, { acquire: () => ({ release() {} }) }, profiles, {
+      getDefaultSshProfileId,
+      clearDefaultSshProfile,
+    });
+  });
+
+  const prepare = (draftId: string) =>
+    runtime.prepareDefaultDraftTarget(draftId, agentId, new AbortController().signal);
+
+  test('verifies the host silently and transfers the binding without a remembered selection', async () => {
+    const profile = await trusted();
+    defaultSshProfileId = profile.id;
+    native.run.mockClear();
+    const draftId = mockRandomUUID();
+    const sessionId = mockRandomUUID();
+    await prepare(draftId);
+    expect(runtime.getTarget(`draft:${draftId}`)).toMatchObject({ profile });
+    await prepare(draftId);
+    expect(native.run).toHaveBeenCalledTimes(1);
+    expect(native.run.mock.calls[0]?.[1]).toEqual({
+      host: profile.host,
+      port: 22,
+      probe: true,
+      timeoutMs: 20000,
+    });
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+
+    await runtime.attachDraftTarget(draftId, sessionId);
+    await runtime.releaseDraftTarget(draftId);
+    expect(await runtime.resolveAgentTarget(sessionId)).toMatchObject({ profile });
+    expect(profiles.getRememberedTarget(sessionId)).toBeUndefined();
+    expect(await runtime.getRememberedTarget(sessionId)).toBeNull();
+  });
+
+  test('keeps a manual selection and honors an explicit clear until a fresh draft', async () => {
+    const profile = await trusted();
+    const manual = await trusted();
+    defaultSshProfileId = profile.id;
+    const draftId = mockRandomUUID();
+    const contextId = `draft:${draftId}`;
+    await runtime.selectTarget(contextId, manual);
+    await prepare(draftId);
+    expect(runtime.getTarget(contextId)?.profile.id).toBe(manual.id);
+    await runtime.selectTarget(contextId, null);
+    await prepare(draftId);
+    const sessionId = mockRandomUUID();
+    await runtime.attachDraftTarget(draftId, sessionId);
+    expect(runtime.getTarget(sessionId)).toBeNull();
+    expect(defaultSshProfileId).toBe(profile.id);
+
+    const nextDraftId = mockRandomUUID();
+    await prepare(nextDraftId);
+    expect(runtime.getTarget(`draft:${nextDraftId}`)?.profile.id).toBe(profile.id);
+  });
+
+  test('a clear during the host probe wins over its completion', async () => {
+    defaultSshProfileId = (await trusted()).id;
+    const started = Promise.withResolvers<void>();
+    const checked = Promise.withResolvers<string>();
+    native.run.mockImplementationOnce(async () => {
+      started.resolve();
+      return checked.promise;
+    });
+    const draftId = mockRandomUUID();
+    const binding = prepare(draftId);
+    await started.promise;
+    await runtime.selectTarget(`draft:${draftId}`, null);
+    checked.resolve(outcome('probed'));
+    await binding;
+    expect(runtime.getTarget(`draft:${draftId}`)).toBeNull();
+    expect(clearDefaultSshProfile).not.toHaveBeenCalled();
+  });
+
+  test.each(['missing', 'disabled', 'untrusted', 'mismatched'] as const)(
+    'clears a %s default once and leaves the draft unbound',
+    async (invalid) => {
+      const profile = invalid === 'untrusted' ? await runtime.save(input) : await trusted();
+      defaultSshProfileId = profile.id;
+      if (invalid === 'missing') await runtime.remove(profile);
+      if (invalid === 'disabled')
+        await runtime.save({ profile: { ...input.profile, isEnabled: false }, previous: profile });
+      if (invalid === 'mismatched') {
+        native.run.mockResolvedValueOnce(
+          JSON.stringify({ ...JSON.parse(outcome('probed')), fingerprint: 'SHA256:different' }),
+        );
+      }
+      const draftId = mockRandomUUID();
+      await prepare(draftId);
+      await prepare(draftId);
+      const reason = invalid === 'missing' || invalid === 'disabled' ? invalid : 'host-key';
+      expect(defaultSshProfileId).toBeNull();
+      expect(clearDefaultSshProfile).toHaveBeenCalledTimes(1);
+      expect(clearDefaultSshProfile).toHaveBeenCalledWith(agentId, profile.id);
+      expect(runtime.getTarget(`draft:${draftId}`)).toBeNull();
+      const notices = runtime.getDefaultTargetNotices();
+      expect(notices).toEqual([{ id: expect.any(String), reason }]);
+      expect(runtime.takeDefaultTargetNotice(notices[0]!.id)).toEqual(notices[0]);
+      expect(runtime.takeDefaultTargetNotice(notices[0]!.id)).toBeUndefined();
+    },
+  );
+
+  test('keeps the default on temporary failure and verifies it again on retry', async () => {
+    const profile = await trusted();
+    defaultSshProfileId = profile.id;
+    const draftId = mockRandomUUID();
+    native.run.mockResolvedValueOnce(outcome('not-started', 'timeout'));
+    await expect(prepare(draftId)).rejects.toMatchObject({ code: 'timeout' });
+    expect(defaultSshProfileId).toBe(profile.id);
+    expect(runtime.getDefaultTargetNotices()).toEqual([]);
+    await prepare(draftId);
+    expect(runtime.getTarget(`draft:${draftId}`)?.profile.id).toBe(profile.id);
+  });
+
+  test('clears an inherited session target when a later connection rejects its host key', async () => {
+    const profile = await trusted();
+    defaultSshProfileId = profile.id;
+    const draftId = mockRandomUUID();
+    const sessionId = mockRandomUUID();
+    await prepare(draftId);
+    await runtime.attachDraftTarget(draftId, sessionId);
+    native.run.mockResolvedValueOnce(outcome('not-started', 'host-key'));
+    await expect(
+      runtime.executeForAgent(
+        sessionId,
+        runtime.getTarget(sessionId)!,
+        { command: 'pwd' },
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({ error: 'host-key' });
+    expect(runtime.getTarget(sessionId)).toBeNull();
+    expect(defaultSshProfileId).toBeNull();
+    expect(runtime.getDefaultTargetNotices()).toEqual([
+      { id: expect.any(String), reason: 'host-key' },
+    ]);
+  });
+
+  test.each(['missing', 'disabled'] as const)(
+    'clears the default of an already-bound session when its connection becomes %s',
+    async (reason) => {
+      const profile = await trusted();
+      defaultSshProfileId = profile.id;
+      const draftId = mockRandomUUID();
+      const sessionId = mockRandomUUID();
+      await prepare(draftId);
+      await runtime.attachDraftTarget(draftId, sessionId);
+      await runtime.releaseDraftTarget(draftId);
+
+      if (reason === 'missing') await runtime.remove(profile);
+      else
+        await runtime.save({ profile: { ...input.profile, isEnabled: false }, previous: profile });
+
+      expect(await runtime.resolveAgentTarget(sessionId)).toBeNull();
+      expect(defaultSshProfileId).toBeNull();
+      await prepare(mockRandomUUID());
+      expect(runtime.getDefaultTargetNotices()).toEqual([{ id: expect.any(String), reason }]);
+    },
+  );
 });
 
 const reusedFailure = (state = 'not-started') =>

@@ -22,6 +22,7 @@ describe('createAgentFormState', () => {
     // also what the form renders.
     expect(state).toEqual({
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
+      defaultSshProfileId: null,
       instructions: 'sys',
       mode: 'minimal',
       model: 'openai::gpt-5',
@@ -64,6 +65,14 @@ describe('createAgentFormState', () => {
 });
 
 describe('buildAgentDto', () => {
+  it('seeds and saves the selected profile for a standard Agent', () => {
+    const defaultSshProfileId = '00000000-0000-4000-8000-000000000001';
+    const form = createAgentFormState({ defaultSshProfileId, name: 'Operations' } as Agent);
+    expect(buildAgentDto(form)).toMatchObject({ ok: true, value: { defaultSshProfileId } });
+    expect(buildAgentDto({ ...form, mode: 'minimal' })).toEqual(
+      buildAgentDto({ ...form, mode: 'minimal', defaultSshProfileId: null }),
+    );
+  });
   it('requires a non-blank name', () => {
     expect(buildAgentDto({ ...baseForm, name: '  ' })).toEqual({
       errorKey: 'agent.form.nameRequired',

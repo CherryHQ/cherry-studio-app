@@ -16,6 +16,8 @@ import type {
 import type { ResolvedFile, TemporaryFilePreview } from './file';
 
 export type SshHostProbe = { token: string; fingerprint: string };
+export type DefaultSshFailure = 'missing' | 'disabled' | 'host-key';
+export type DefaultSshNotice = { id: string; reason: DefaultSshFailure };
 export interface SshModule {
   isAvailable(): boolean;
   save(input: SaveSshProfile): Promise<SshProfile>;
@@ -56,7 +58,12 @@ export interface SshModule {
   subscribeAuthentication(listener: () => void): () => void;
   respondAuthentication(id: string, responses: readonly string[] | null): void;
   selectTarget(sessionId: string, reference: SshReference | null): Promise<void>;
-  /** Copies a user-selected draft binding to the session allocated by its first send. */
+  prepareDefaultDraftTarget(draftId: string, agentId: string, signal: AbortSignal): Promise<void>;
+  releaseDraftTarget(draftId: string): Promise<void>;
+  getDefaultTargetNotices(): readonly DefaultSshNotice[];
+  subscribeDefaultTargetNotices(listener: () => void): () => void;
+  takeDefaultTargetNotice(id: string): DefaultSshNotice | undefined;
+  /** Copies the live draft binding to the session allocated by its first send. */
   attachDraftTarget(draftId: string, sessionId: string): Promise<void>;
   getTarget(sessionId: string): SshTarget | null;
   /** Returns the previous selection only when it is still valid and needs confirmation. */

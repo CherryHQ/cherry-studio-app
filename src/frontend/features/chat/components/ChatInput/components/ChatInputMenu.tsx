@@ -33,6 +33,7 @@ type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'rea
 /** The tool menu stays mounted beneath its independently dismissible child sheet. */
 export function ChatInputMenu({
   agentId,
+  canClearDefaultSsh,
   enabled,
   media,
   mediaDisabled = false,
@@ -43,6 +44,7 @@ export function ChatInputMenu({
   sshContextId,
 }: {
   agentId?: string;
+  canClearDefaultSsh?: boolean;
   enabled: boolean;
   media: 'all' | 'images';
   mediaDisabled?: boolean;
@@ -200,6 +202,7 @@ export function ChatInputMenu({
           ) : null}
           {menu.panel === 'ssh' && onPickSsh ? (
             <ChatInputSshSheet
+              canClearDefault={canClearDefaultSsh}
               contextId={sshContextId}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}

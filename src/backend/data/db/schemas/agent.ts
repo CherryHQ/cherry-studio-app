@@ -43,6 +43,8 @@ export const agentTable = sqliteTable(
     // Default model: FK to user_model(id) — UniqueModelId "providerId::modelId"
     // Legitimately nullable: NULL = "no model selected yet"
     model: text().references(() => userModelTable.id, { onDelete: 'set null' }),
+    // Saved SSH profiles live in the device's MMKV store.
+    defaultSshProfileId: text(),
     // Per-Agent interactive approval preference. This does not enable tools.
     toolApprovalMode: text({ enum: ['default', 'auto'] })
       .$type<AgentToolApprovalMode>()

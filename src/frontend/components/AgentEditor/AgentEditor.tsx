@@ -59,6 +59,7 @@ import {
 } from '@/frontend/hooks/agent';
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
+import { formatSshTarget, useSshProfiles } from '@/frontend/hooks/ssh';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -285,10 +286,13 @@ function AgentEditForm({
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
+  const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content),
   );
+  const sshProfiles = useSshProfiles(form.mode === 'standard');
+  const selectedSshProfile = sshProfiles.data?.find(({ id }) => id === form.defaultSshProfileId);
   const creating = useRef(false);
   const [toolBindings, setToolBindings] = useState<WriteAgentToolBinding[]>(() =>
     createAgentToolBindingDraft(originalToolBindings),
@@ -704,6 +708,24 @@ function AgentEditForm({
                     value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
                   />
                 ) : null}
+                {form.mode === 'standard' ? (
+                  <Section.SelectItem
+                    label={t('agent.form.defaultSsh')}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsDefaultSshPickerOpen(true);
+                      if (sshProfiles.error) void sshProfiles.refetch();
+                    }}
+                    value={
+                      selectedSshProfile?.name ??
+                      t(
+                        form.defaultSshProfileId
+                          ? 'agent.form.defaultSshUnavailable'
+                          : 'agent.form.defaultSshNone',
+                      )
+                    }
+                  />
+                ) : null}
               </Section>
               {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
                 <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
@@ -817,6 +839,33 @@ function AgentEditForm({
         size="compact"
         title={t('agent.toolApproval.title')}
       />
+      {form.mode === 'standard' ? (
+        <OptionPickerBottomSheet
+          helperText={
+            sshProfiles.error
+              ? t('ssh.loadFailed')
+              : sshProfiles.isLoading
+                ? t('ssh.loading')
+                : undefined
+          }
+          onClose={() => setIsDefaultSshPickerOpen(false)}
+          onValueChange={(value) => updateForm('defaultSshProfileId', value || null)}
+          open={isDefaultSshPickerOpen}
+          options={[
+            { label: t('agent.form.defaultSshNone'), value: '' },
+            ...(sshProfiles.data ?? [])
+              .filter((profile) => profile.isEnabled && profile.fingerprint)
+              .map((profile) => ({
+                description: formatSshTarget(profile, t),
+                label: profile.name,
+                value: profile.id,
+              })),
+          ]}
+          selectedValue={form.defaultSshProfileId ?? ''}
+          size="large"
+          title={t('agent.form.defaultSsh')}
+        />
+      ) : null}
     </>
   );
 

@@ -174,8 +174,9 @@ export type SshCommandResult = {
 };
 export type SshOutput = { stream: 'stdout' | 'stderr'; text: string };
 
-/** A user-selected conversation binding. Restarting the app requires a fresh selection. */
+/** A live conversation binding, optionally inherited from the Agent. */
 export type SshTarget = {
   selectionId: string;
   profile: SshProfile;
+  defaultAgentId?: string;
 };

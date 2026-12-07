@@ -23,6 +23,12 @@ const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 const mockStartSession = jest.fn();
 const mockSubmitMessage = jest.fn();
+const mockSsh = {
+  prepareDefaultDraftTarget: jest.fn<Promise<void>, [string, string, AbortSignal]>(),
+  attachDraftTarget: jest.fn<Promise<void>, [string, string]>(),
+  releaseDraftTarget: jest.fn<Promise<void>, [string]>(),
+  selectTarget: jest.fn<Promise<void>, [string, null]>(),
+};
 const mockChatState: AgentSessionChatState = {
   status: 'ready',
   sessionId: 'session-1',
@@ -63,7 +69,7 @@ jest.mock('@/frontend/data', () => ({
       messages: (sessionId: string) => ['agent-sessions', sessionId, 'messages'],
     },
   },
-  useBackendModule: () => ({}),
+  useBackendModule: () => mockSsh,
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
@@ -103,6 +109,8 @@ type HarnessProps = {
   sessionId?: string;
   composerKey?: number;
   initialDraft?: string;
+  isFocused?: boolean;
+  sshDraftId?: string;
   persistedImage?: AgentMessageView;
   routeKey?: string;
   shouldThrowAfterProbe?: boolean;
@@ -122,12 +130,21 @@ function ThrowOnRender(): null {
   throw new Error('Aborted render');
 }
 
-function Probe({ sessionId, composerKey = 0, initialDraft, persistedImage }: HarnessProps) {
+function Probe({
+  sessionId,
+  composerKey = 0,
+  initialDraft,
+  isFocused,
+  persistedImage,
+  sshDraftId,
+}: HarnessProps) {
   const controls = useAgentChatControls({
     agentId: 'agent-1',
     sessionId,
     composerKey,
     initialDraft,
+    isFocused,
+    sshDraftId,
   });
   const handoff = useAgentChatDraftHandoff(sessionId);
   const latestImage = useAgentChatImageResult(
@@ -152,6 +169,8 @@ function Harness({
   sessionId,
   composerKey,
   initialDraft,
+  isFocused,
+  sshDraftId,
   persistedImage,
   routeKey,
   shouldThrowAfterProbe,
@@ -164,6 +183,8 @@ function Harness({
           sessionId={sessionId}
           composerKey={composerKey}
           initialDraft={initialDraft}
+          isFocused={isFocused}
+          sshDraftId={sshDraftId}
           persistedImage={persistedImage}
         />
         {shouldThrowAfterProbe ? <ThrowOnRender /> : null}
@@ -192,6 +213,73 @@ describe('ChatProvider Draft handoff', () => {
     mockChatState.snapshot = undefined;
     mockStartSession.mockImplementation(async (input) => ({ id: input.sessionId }));
     mockSubmitMessage.mockResolvedValue({});
+    mockSsh.prepareDefaultDraftTarget.mockResolvedValue(undefined);
+    mockSsh.attachDraftTarget.mockResolvedValue(undefined);
+    mockSsh.releaseDraftTarget.mockResolvedValue(undefined);
+    mockSsh.selectTarget.mockResolvedValue(undefined);
+  });
+
+  it('shares draft verification with an immediate first send and mounts the target before admission', async () => {
+    const checked = deferred<void>();
+    const attached = deferred<void>();
+    mockSsh.prepareDefaultDraftTarget.mockReturnValueOnce(checked.promise);
+    mockSsh.attachDraftTarget.mockReturnValueOnce(attached.promise);
+    await act(async () => {
+      renderer = create(<Harness initialDraft="Status?" sshDraftId="draft-ssh" />);
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledWith(
+      'draft-ssh',
+      'agent-1',
+      expect.any(AbortSignal),
+    );
+    expect(currentControls().composer.draft.text.get()).toBe('Status?');
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = currentControls().sendMessage({ parts: [{ type: 'text', text: 'Status?' }] });
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledTimes(1);
+    expect(mockSsh.attachDraftTarget).not.toHaveBeenCalled();
+    expect(mockStartSession).not.toHaveBeenCalled();
+
+    await act(async () => checked.resolve());
+    expect(mockSsh.attachDraftTarget).toHaveBeenCalledWith('draft-ssh', expect.any(String));
+    expect(mockStartSession).not.toHaveBeenCalled();
+    await act(async () => {
+      attached.resolve();
+      await sending;
+    });
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: mockSsh.attachDraftTarget.mock.calls[0]![1],
+        parts: [{ type: 'text', text: 'Status?' }],
+      }),
+    );
+    expect(mockSsh.releaseDraftTarget).toHaveBeenCalledWith('draft-ssh');
+  });
+
+  it('rechecks the draft default at first send even when initial verification already settled', async () => {
+    await act(async () => {
+      renderer = create(<Harness sshDraftId="draft-ssh" />);
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await currentControls().sendMessage({ parts: [{ type: 'text', text: 'Status?' }] });
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledTimes(2);
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares the default at first send when eager preparation has not started', async () => {
+    await act(async () => {
+      renderer = create(<Harness isFocused={false} sshDraftId="draft-ssh" />);
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).not.toHaveBeenCalled();
+    await act(async () => {
+      await currentControls().sendMessage({ parts: [{ type: 'text', text: 'Status?' }] });
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledTimes(1);
+    expect(mockSsh.attachDraftTarget).toHaveBeenCalledWith('draft-ssh', expect.any(String));
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
   });
 
   it('enables send when the host finishes recovery', () => {

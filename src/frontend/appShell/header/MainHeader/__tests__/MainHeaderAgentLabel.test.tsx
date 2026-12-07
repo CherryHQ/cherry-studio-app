@@ -65,6 +65,9 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
         ? { status: 'ready', target: { agentId: params.agentId, kind: 'draft' } }
         : { status: 'empty' },
   createChatComposerHandoff: (value: unknown) => mockCreateHandoff(value),
+  createNewConversationHref: jest.requireActual(
+    '@/frontend/appShell/navigation/chat/conversationRoute',
+  ).createNewConversationHref,
   useStartNewChat: () => mockStartNewChat,
 }));
 
@@ -352,11 +355,15 @@ describe('MainHeaderAgentLabel', () => {
       await act(async () => button?.props.onPress());
 
       expect(mockCreateHandoff).toHaveBeenCalledWith({ attachments: [], draft: '' });
-      expect(mockSetParams).toHaveBeenCalledWith({
-        agentId: 'agent-1',
-        composerHandoff: 'blank-composer',
-        sessionId: undefined,
-      });
+      expect(mockSetParams).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'agent-1',
+          composerHandoff: 'blank-composer',
+          draftId: expect.any(String),
+          sessionId: undefined,
+          sshDraftId: undefined,
+        }),
+      );
     },
   );
 

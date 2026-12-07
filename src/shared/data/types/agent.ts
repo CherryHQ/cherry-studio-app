@@ -38,6 +38,8 @@ export const AgentSchema = z.strictObject({
    */
   avatarUri: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  /** Device-local SSH profile selected for new conversations. */
+  defaultSshProfileId: z.uuid().nullable().optional(),
   /** Retired switches are projected as empty for existing Data API readers. */
   disabledCapabilities: z.array(z.string()).max(0),
   id: AgentIdSchema,
@@ -60,6 +62,7 @@ export type Agent = z.infer<typeof AgentSchema>;
 
 /** Fields a user may still change on an Agent the enterprise server manages. */
 export const MANAGED_AGENT_EDITABLE_FIELDS = [
+  'defaultSshProfileId',
   'model',
   'mode',
   'toolApprovalMode',

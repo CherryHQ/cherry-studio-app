@@ -24,6 +24,7 @@ import {
 } from '../utils/sshMentions';
 
 export function ChatInputSshSheet({
+  canClearDefault,
   contextId,
   onClose,
   onClosed,
@@ -31,6 +32,7 @@ export function ChatInputSshSheet({
   open,
   returnFocusRef,
 }: {
+  canClearDefault?: boolean;
   contextId?: string;
   onClose: () => void;
   onClosed?: () => void;
@@ -64,7 +66,7 @@ export function ChatInputSshSheet({
     setShouldRestoreFocus(true);
     onClose();
   }
-  async function select(profile: SshProfile) {
+  async function select(profile: SshProfile | null) {
     if (!contextId || action.busy) return;
     const selection = admit();
     if (!selection) return;
@@ -76,11 +78,21 @@ export function ChatInputSshSheet({
         return false;
       signal.throwIfAborted();
       const current = ssh.getTarget(contextId);
-      if (current?.profile.id !== profile.id || current.profile.revision !== profile.revision)
+      if (
+        !profile ||
+        current?.defaultAgentId ||
+        current?.profile.id !== profile.id ||
+        current.profile.revision !== profile.revision
+      )
         await ssh.selectTarget(contextId, profile);
       signal.throwIfAborted();
       if (!isCurrent() || inputRef.current !== editor) return false;
       const selectedTarget = ssh.getTarget(contextId);
+      if (!profile) {
+        if (selectedTarget) return false;
+        setDraft(removeSshMentions);
+        return true;
+      }
       if (
         selectedTarget?.profile.id !== profile.id ||
         selectedTarget.profile.revision !== profile.revision
@@ -111,6 +123,11 @@ export function ChatInputSshSheet({
       keyboardDismissMode="none"
       keyboardShouldPersistTaps="always"
     >
+      {target || canClearDefault ? (
+        <Button disabled={action.busy} variant="ghost" onPress={() => void select(null)}>
+          {t('ssh.clearTarget')}
+        </Button>
+      ) : null}
       {profiles.isLoading || profiles.error || profiles.data?.length === 0 ? (
         <View className="gap-2 px-3 py-2">
           <Text className="text-sm text-muted-foreground">

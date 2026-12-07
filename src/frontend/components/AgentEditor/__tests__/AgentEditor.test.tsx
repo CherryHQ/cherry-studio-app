@@ -68,6 +68,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@/frontend/appShell/header/RouteHeader', () => ({ RouteHeader: () => null }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useOpenProviderSetup: () => jest.fn() }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({}));
+jest.mock('@/frontend/hooks/ssh', () => ({ useSshProfiles: () => ({ data: [] }) }));
 jest.mock('@/frontend/appShell/account', () => ({
   accountSignInHref: jest.requireActual('@/frontend/appShell/account/accountRoute')
     .accountSignInHref,

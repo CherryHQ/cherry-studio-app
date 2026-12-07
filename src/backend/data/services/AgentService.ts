@@ -49,6 +49,7 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     avatar: row.avatar,
     avatarUri: null,
     createdAt: timestampToISO(row.createdAt),
+    defaultSshProfileId: row.defaultSshProfileId,
     // Old switch values stay in storage but no longer constrain task-driven tools.
     disabledCapabilities: [],
     id: row.id,
@@ -108,6 +109,40 @@ export class AgentService {
 
   get(id: string): Promise<Agent> {
     return this.getById(id);
+  }
+
+  async getDefaultSshProfileId(id: string): Promise<string | null> {
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ profileId: agentTable.defaultSshProfileId })
+        .from(agentTable)
+        .where(
+          and(eq(agentTable.id, id), eq(agentTable.mode, 'standard'), isNull(agentTable.deletedAt)),
+        )
+        .limit(1),
+    );
+    return row?.profileId ?? null;
+  }
+
+  async clearDefaultSshProfile(id: string, profileId: string): Promise<boolean> {
+    const [updated] = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(
+          and(
+            eq(agentTable.id, id),
+            isNull(agentTable.deletedAt),
+            eq(agentTable.defaultSshProfileId, profileId),
+          ),
+        )
+        .returning({ id: agentTable.id }),
+    );
+    if (updated) publishDataApiChanges(['/agents', `/agents/${id}`]);
+    return Boolean(updated);
   }
 
   async list(params: ListAgentsQueryParams = {}): Promise<OffsetPaginationResponse<Agent>> {

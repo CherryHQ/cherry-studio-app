@@ -28,6 +28,7 @@ import {
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useDraftSshTarget } from '@/frontend/hooks/ssh/useDraftSshTarget';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
@@ -326,6 +327,7 @@ export function useAgentChatControls(
     client.isHostAccepting,
   );
   const ssh = useBackendModule('ssh');
+  const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, isFocused);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -445,7 +447,10 @@ export function useAgentChatControls(
         ...(state && selectRunningAnswerId(state) ? {} : { send: pending }),
       });
       try {
-        if (!sessionId && sshDraftId) await ssh.attachDraftTarget(sshDraftId, request.sessionId);
+        if (!sessionId && sshDraftId) {
+          await prepareDraftSsh();
+          await ssh.attachDraftTarget(sshDraftId, request.sessionId);
+        }
         await sendMessage({
           ...request,
           agentId,
@@ -454,8 +459,7 @@ export function useAgentChatControls(
           ...(!sessionId && sessionModelId ? { sessionModelId } : {}),
           ...(!sessionId && workspaceFolderId ? { workspaceFolderId } : {}),
         });
-        if (!sessionId && sshDraftId)
-          void ssh.selectTarget(`draft:${sshDraftId}`, null).catch(() => {});
+        if (!sessionId && sshDraftId) void ssh.releaseDraftTarget(sshDraftId).catch(() => {});
         composer.finish(request.userMessageId, true);
       } catch (error) {
         if (!sessionId && sshDraftId)
@@ -474,6 +478,7 @@ export function useAgentChatControls(
       client,
       composer,
       composers,
+      prepareDraftSsh,
       sendMessage,
       sessionId,
       workspaceFolderId,

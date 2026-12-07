@@ -1,3 +1,4 @@
+import { loggerService } from '@logger';
 import { toByteArray } from 'base64-js';
 import { randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -14,6 +15,7 @@ import {
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
+import { AgentService } from '@/backend/data/services/AgentService';
 import {
   SshProfileService,
   sshProfileService,
@@ -25,7 +27,12 @@ import type {
 } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
-import type { SshHostProbe, SshModule } from '@/shared/contracts/ssh';
+import type {
+  DefaultSshFailure,
+  DefaultSshNotice,
+  SshHostProbe,
+  SshModule,
+} from '@/shared/contracts/ssh';
 import { profileScopedName } from '@/shared/data/activeProfile';
 import {
   DEFAULT_SSH_AI_PERMISSIONS,
@@ -61,6 +68,7 @@ import {
 } from './sshFileStorage';
 
 const STORAGE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+const logger = loggerService.withContext('SshRuntime');
 const secretKey = (id: string) => profileScopedName(`ssh-secret.${id}`);
 const createNativeResultSchema = () =>
   z.object({
@@ -175,8 +183,11 @@ export class SshRuntime extends BaseService implements SshModule {
     string,
     { reference: SshReference; fingerprint: string; expiresAt: number }
   >();
-  private readonly targets = new Map<string, SshTarget>();
+  /** Null is an explicit draft choice that suppresses the Agent default. */
+  private readonly targets = new Map<string, SshTarget | null>();
   private readonly listeners = new Set<() => void>();
+  private defaultTargetNotices: readonly DefaultSshNotice[] = [];
+  private readonly defaultTargetListeners = new Set<() => void>();
   private readonly transfers = new Set<ActiveRun>();
   private authenticationRequests: readonly SshAuthenticationRequest[] = [];
   private readonly authenticationListeners = new Set<() => void>();
@@ -189,9 +200,13 @@ export class SshRuntime extends BaseService implements SshModule {
 
   constructor(
     // Keep managed-file operations alive until the runtime drains, even though profiles use MMKV.
-    _database: DbService,
+    database: DbService,
     private readonly keepAlive: KeepAliveSource,
     private readonly profiles: SshProfileService = sshProfileService,
+    private readonly agents: Pick<
+      AgentService,
+      'getDefaultSshProfileId' | 'clearDefaultSshProfile'
+    > = new AgentService(database),
   ) {
     super();
   }
@@ -268,6 +283,66 @@ export class SshRuntime extends BaseService implements SshModule {
       }
     }
   }
+  getDefaultTargetNotices = () => this.defaultTargetNotices;
+  subscribeDefaultTargetNotices = (listener: () => void) => {
+    this.defaultTargetListeners.add(listener);
+    return () => {
+      this.defaultTargetListeners.delete(listener);
+    };
+  };
+  private notifyDefaultTargetNotices() {
+    for (const listener of this.defaultTargetListeners) {
+      try {
+        listener();
+      } catch {
+        /* Observers do not own persisted defaults. */
+      }
+    }
+  }
+  takeDefaultTargetNotice = (id: string) => {
+    const notice = this.defaultTargetNotices.find((item) => item.id === id);
+    if (notice) {
+      this.defaultTargetNotices = this.defaultTargetNotices.filter((item) => item !== notice);
+      this.notifyDefaultTargetNotices();
+    }
+    return notice;
+  };
+
+  private async clearAgentDefault(agentId: string, profileId: string, reason: DefaultSshFailure) {
+    let detached = false;
+    for (const [contextId, target] of this.targets) {
+      if (target?.defaultAgentId === agentId && target.profile.id === profileId) {
+        this.clearActiveTargetState(contextId);
+        detached = true;
+      }
+    }
+    if (detached) this.notifyTargets();
+    if (!(await this.agents.clearDefaultSshProfile(agentId, profileId))) return;
+    this.defaultTargetNotices = [
+      ...this.defaultTargetNotices.slice(-15),
+      { id: randomUUID(), reason },
+    ];
+    this.notifyDefaultTargetNotices();
+  }
+
+  private async clearRevokedDefaults(
+    agentIds: ReadonlySet<string> | undefined,
+    profileId: string,
+    reason: DefaultSshFailure,
+  ) {
+    if (!agentIds) return;
+    for (const agentId of agentIds) {
+      try {
+        await this.clearAgentDefault(agentId, profileId, reason);
+      } catch (error) {
+        // Profile storage has already committed. Draft preparation can retry the cleanup.
+        logger.warn('Could not clear the Agent SSH default', error as Error, {
+          agentId,
+          profileId,
+        });
+      }
+    }
+  }
   private changed() {
     publishDataApiChanges(['/ssh-profiles']);
   }
@@ -293,16 +368,22 @@ export class SshRuntime extends BaseService implements SshModule {
     return result;
   }
   private invalidate(profileId: string, replacement?: SshProfile) {
+    const revokedDefaults = new Set<string>();
     for (const run of this.active) if (run.profileId === profileId) run.cancel();
     for (const run of this.transfers) if (run.profileId === profileId) run.cancel();
     for (const [sessionId, target] of this.targets) {
-      if (target.profile.id !== profileId) continue;
-      if (replacement) this.targets.set(sessionId, this.newTarget(replacement));
+      if (target?.profile.id !== profileId) continue;
+      if (!replacement && target.defaultAgentId) revokedDefaults.add(target.defaultAgentId);
+      if (replacement)
+        this.targets.set(sessionId, this.newTarget(replacement, target.defaultAgentId));
+      else if (sessionId.startsWith('draft:') && !target.defaultAgentId)
+        this.targets.set(sessionId, null);
       else this.targets.delete(sessionId);
     }
     for (const [token, probe] of this.probes)
       if (probe.reference.id === profileId) this.probes.delete(token);
     this.notifyTargets();
+    return revokedDefaults;
   }
   private async removeSecret(reference: string) {
     await SecureStore.deleteItemAsync(secretKey(reference), STORAGE_OPTIONS).catch(() => {});
@@ -336,8 +417,9 @@ export class SshRuntime extends BaseService implements SshModule {
         (old.aiPermissions.read !== aiPermissions.read ||
           old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
       const reference = credential ? randomUUID() : old!.credentialReference;
+      let revokedDefaults: ReadonlySet<string> | undefined;
       if (previous && !isPermissionsOnlyEdit) {
-        this.invalidate(previous.id);
+        revokedDefaults = this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
       let result: SshProfile;
@@ -372,17 +454,25 @@ export class SshRuntime extends BaseService implements SshModule {
       }
       if (credential && old) await this.removeSecret(old.credentialReference);
       this.changed();
+      if (!result.isEnabled || !result.fingerprint) {
+        await this.clearRevokedDefaults(
+          revokedDefaults,
+          result.id,
+          result.isEnabled ? 'host-key' : 'disabled',
+        );
+      }
       return result;
     });
 
   remove = (reference: SshReference) =>
     this.serialize(async () => {
       const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
-      this.invalidate(row.id);
+      const revokedDefaults = this.invalidate(row.id);
       getSshNative()?.closePool(poolKey(reference));
       await this.profiles.remove(reference);
       await this.removeSecret(row.credentialReference);
       this.changed();
+      await this.clearRevokedDefaults(revokedDefaults, row.id, 'missing');
     });
 
   probe = async (reference: SshReference, signal: AbortSignal): Promise<SshHostProbe> => {
@@ -446,7 +536,15 @@ export class SshRuntime extends BaseService implements SshModule {
 
   selectTarget = async (sessionId: string, reference: SshReference | null) => {
     if (!sessionId || sessionId.length > 200) throw new SshError('invalid-input');
-    if (!reference) return this.forgetSession(sessionId);
+    if (!reference) {
+      if (!sessionId.startsWith('draft:')) return this.forgetSession(sessionId);
+      return this.serialize(async () => {
+        this.assertTargetCapacity(sessionId);
+        this.clearActiveTargetState(sessionId);
+        this.targets.set(sessionId, null);
+        this.notifyTargets();
+      });
+    }
     await this.serialize(async () => {
       const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
       if (!row.fingerprint) throw new SshError('host-key');
@@ -459,6 +557,80 @@ export class SshRuntime extends BaseService implements SshModule {
       this.notifyTargets();
     });
   };
+
+  prepareDefaultDraftTarget = async (draftId: string, agentId: string, signal: AbortSignal) => {
+    if (!z.uuid().safeParse(draftId).success) throw new SshError('invalid-input');
+    if (!this.isAvailable()) return;
+    const contextId = `draft:${draftId}`;
+    const canBind = () => {
+      signal.throwIfAborted();
+      const target = this.targets.get(contextId);
+      return target === undefined || Boolean(target?.defaultAgentId);
+    };
+    const readProfile = async (profileId: string) => {
+      const profile = (await this.profiles.list()).find(({ id }) => id === profileId);
+      if (profile?.isEnabled && profile.fingerprint) return profile;
+      if (canBind()) {
+        await this.clearAgentDefault(
+          agentId,
+          profileId,
+          !profile ? 'missing' : !profile.isEnabled ? 'disabled' : 'host-key',
+        );
+      }
+    };
+    const verification = await this.serialize(async () => {
+      if (!canBind()) return;
+      const profileId = await this.agents.getDefaultSshProfileId(agentId);
+      if (!canBind()) return;
+      const current = this.targets.get(contextId);
+      if (current && (current.defaultAgentId !== agentId || current.profile.id !== profileId)) {
+        this.clearActiveTargetState(contextId);
+        this.notifyTargets();
+      }
+      if (!profileId) return;
+      const profile = await readProfile(profileId);
+      if (!profile || !canBind()) return;
+      const target = this.targets.get(contextId);
+      if (target && sameReference(target.profile, profile)) return;
+      // Read only the peer key. No credential or command is admitted during draft preparation.
+      return {
+        profile,
+        pending: this.start(
+          profile.id,
+          { host: profile.host, port: profile.port, timeoutMs: 20000, probe: true },
+          signal,
+          undefined,
+          contextId,
+        ),
+      };
+    });
+    if (!verification) return;
+    const result = await verification.pending;
+    await this.serialize(async () => {
+      if (!canBind()) return;
+      const { profile } = verification;
+      const profileId = await this.agents.getDefaultSshProfileId(agentId);
+      if (!canBind() || !profileId) return;
+      if (profileId !== profile.id) throw new SshError('changed');
+      const current = await readProfile(profile.id);
+      if (!current || !canBind()) return;
+      if (!sameReference(current, profile)) throw new SshError('changed');
+      if (
+        result.error === 'host-key' ||
+        (result.state === 'probed' && result.fingerprint !== current.fingerprint)
+      ) {
+        await this.clearAgentDefault(agentId, profile.id, 'host-key');
+        return;
+      }
+      if (result.error || result.state !== 'probed')
+        throw new SshError(result.error || 'handshake');
+      this.assertTargetCapacity(contextId);
+      this.targets.set(contextId, this.newTarget(current, agentId));
+      this.notifyTargets();
+    });
+  };
+
+  releaseDraftTarget = (draftId: string) => this.forgetSession(`draft:${draftId}`);
 
   /** Clears a conversation's live target even if forgetting its saved selection fails. */
   forgetSession = async (sessionId: string): Promise<void> => {
@@ -512,8 +684,8 @@ export class SshRuntime extends BaseService implements SshModule {
     if (!this.targets.has(sessionId) && this.targets.size >= 64) throw new SshError('busy');
   }
 
-  private newTarget(profile: SshProfile): SshTarget {
-    return { selectionId: randomUUID(), profile };
+  private newTarget(profile: SshProfile, defaultAgentId?: string): SshTarget {
+    return { selectionId: randomUUID(), profile, ...(defaultAgentId && { defaultAgentId }) };
   }
 
   attachDraftTarget = (draftId: string, sessionId: string) =>
@@ -524,7 +696,7 @@ export class SshRuntime extends BaseService implements SshModule {
       if (!target) return;
       await this.profiles.getRow(target.profile);
       this.assertTargetCapacity(sessionId);
-      this.profiles.rememberTarget(sessionId, target.profile);
+      if (!target.defaultAgentId) this.profiles.rememberTarget(sessionId, target.profile);
       this.targets.set(sessionId, target);
       this.notifyTargets();
     });
@@ -912,6 +1084,19 @@ export class SshRuntime extends BaseService implements SshModule {
       };
     });
     const result = await pending;
+    const defaultAgentId = agent?.target.defaultAgentId;
+    if (defaultAgentId && result.error === 'host-key') {
+      await this.serialize(async () => {
+        const current = (await this.profiles.list()).find(({ id }) => id === reference.id);
+        if (current && sameReference(current, reference))
+          await this.clearAgentDefault(defaultAgentId, reference.id, 'host-key');
+      }).catch((error: unknown) => {
+        logger.warn('Could not clear the Agent SSH default', error as Error, {
+          agentId: defaultAgentId,
+          profileId: reference.id,
+        });
+      });
+    }
     const remaining = timeoutMs - (Date.now() - startedAt);
     // Only a native, pre-operation failure on a reused transport proves replay is safe.
     // Bridge failures and every unknown/completed result must remain untouched.
@@ -1123,6 +1308,9 @@ export class SshRuntime extends BaseService implements SshModule {
     this.authenticationResponders.clear();
     this.notifyAuthentication();
     this.authenticationListeners.clear();
+    this.defaultTargetNotices = [];
+    this.notifyDefaultTargetNotices();
+    this.defaultTargetListeners.clear();
     this.targets.clear();
     this.probes.clear();
   }

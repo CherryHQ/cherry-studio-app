@@ -15,6 +15,7 @@ import { type OrderEndpoints } from './endpointHelpers';
  * Creation can select an emoji or bundled avatar without creating a file.
  */
 const AGENT_MUTABLE_FIELDS = {
+  defaultSshProfileId: true,
   instructions: true,
   mode: true,
   model: true,

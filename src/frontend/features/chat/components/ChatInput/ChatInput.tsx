@@ -418,6 +418,7 @@ export const ChatInput = memo(function ChatInput({
         ) : (
           <TextChatInput
             sessionId={sessionId}
+            canClearDefaultSsh={Boolean(!sessionId && agent?.defaultSshProfileId)}
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}
@@ -454,6 +455,7 @@ const TextChatInput = memo(function TextChatInput({
   contextUsage,
   sshDraftId,
   canSendEdit,
+  canClearDefaultSsh,
   edit,
   agentModelAnswersInParallel,
   skillAction,
@@ -473,6 +475,7 @@ const TextChatInput = memo(function TextChatInput({
   draftModelId?: UniqueModelId;
   mode: AgentMode;
   canSendEdit: boolean;
+  canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
   edit: ChatEditDraft;
   skillAction?: SkillAction;
@@ -775,6 +778,7 @@ const TextChatInput = memo(function TextChatInput({
                     showPlugins={mode === 'standard' && !isParallel && !editing}
                     skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
                     sshContextId={sshPickerContext ?? sshContextId}
+                    canClearDefaultSsh={canClearDefaultSsh}
                   />
                 }
                 secondaryAction={

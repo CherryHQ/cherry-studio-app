@@ -46,8 +46,8 @@ export function formatSshTarget(profile: SshProfile, t: TFunction): string {
   return `${profile.username}@${profile.host}:${profile.port} · ${directory}`;
 }
 
-export function useSshProfiles() {
-  return useQuery('/ssh-profiles');
+export function useSshProfiles(enabled = true) {
+  return useQuery('/ssh-profiles', { enabled });
 }
 
 export function useSshAuthentication() {
