@@ -3726,7 +3726,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           cause: new Error('CursorWindowAllocationException'),
         }),
       });
-      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed', reason: 'session-isolated' });
       expect(state.listeners.has(state.sessionId)).toBe(false);
       expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
       await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
@@ -4460,7 +4460,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     expect(state.conversations.resume).not.toHaveBeenCalled();
   });
 
-  test('storage failure preserves pending turns and concurrent retries share one reopen', async () => {
+  test('foreground reopen and re-observation share one recovery and resume the same Session', async () => {
     const release = jest.fn();
     const state = fixture({ executionLease: () => ({ release }) });
     jest
@@ -4469,15 +4469,18 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const turn = await state.reserve('running');
     await state.host.initialize();
     const events: AgentEvent[] = [];
-    await state.host.observeSession(state.sessionId, (event) => events.push(event));
+    const original = await state.host.observeSession(state.sessionId, (event) =>
+      events.push(event),
+    );
     state.execution()!.onFailure!({
       code: 'unknown',
       message: 'Storage unavailable',
       retryable: false,
     });
     expect(events).toContainEqual({ type: 'runtime.failed' });
-    const observations = await Promise.all([
-      state.host.observeSession(state.sessionId, () => {}),
+    original.unsubscribe();
+    const [, observation] = await Promise.all([
+      state.host.resumeSuspended(),
       state.host.observeSession(state.sessionId, () => {}),
     ]);
     expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
@@ -4488,10 +4491,16 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         (message) => message.id === turn.assistantMessageId,
       )?.status,
     ).toBe('pending');
-    for (const observation of observations) {
-      expect(observation.snapshot.activeTurn?.id).toBe(turn.identity.turnId);
-      observation.unsubscribe();
-    }
+    expect(observation.snapshot.activeTurn?.id).toBe(turn.identity.turnId);
+    const userMessageId = uuid();
+    await state.host.submitMessage({
+      sessionId: state.sessionId,
+      userMessageId,
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text', text: 'Continue after foregrounding' }],
+    });
+    expect(await state.store.getMessage(state.sessionId, userMessageId)).toBeDefined();
+    observation.unsubscribe();
     await state.host.close();
   });
 
@@ -4552,7 +4561,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ).toBe('pending');
 
       state.execution()!.onFailure!(failure);
-      expect(events).toContainEqual({ type: 'runtime.failed', retryable: false });
+      expect(events).toContainEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
     } finally {
@@ -4561,7 +4570,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('publishes a terminal error when the automatic storage reopen fails', async () => {
+  test('offers a manual retry when the automatic storage reopen fails', async () => {
     const state = fixture({ shouldRecoverStorage: () => true });
     await state.reserve('running');
     await state.host.initialize();
@@ -4581,7 +4590,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         message: 'Storage unavailable',
         retryable: true,
       });
-      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
     } finally {
@@ -4611,13 +4620,17 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           { code: 'runtime_storage_failed', message: 'Storage unavailable', retryable: true },
           path === 'runtime closure' ? memoryError : undefined,
         );
-        await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+        await expect(failed).resolves.toEqual({
+          type: 'runtime.failed',
+          reason: 'storage-unavailable',
+        });
         await expect(state.host.resumeSuspended()).rejects.toMatchObject({
-          view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+          view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
         });
         await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
-          view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+          view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
         });
+        expect(state.host.isAccepting()).toBe(false);
         expect(initialize).toHaveBeenCalledTimes(path === 'runtime closure' ? 1 : 2);
         expect(state.conversations.submit).not.toHaveBeenCalled();
       } finally {
@@ -4654,8 +4667,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       foreground = false;
       state.execution()!.onFailure!(failure);
 
-      expect(events).toContainEqual({ type: 'runtime.failed' });
-      expect(events).not.toContainEqual({ type: 'runtime.failed', retryable: false });
+      expect(events.filter((event) => event.type === 'runtime.failed')).toEqual([
+        { type: 'runtime.failed' },
+      ]);
     } finally {
       observation.unsubscribe();
       await state.host.close();
@@ -4691,7 +4705,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
     try {
       state.execution()!.onFailure!(failure);
-      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
 
       await state.host.resumeSuspended();
       expect(state.host.isReady).toBe(true);
@@ -7613,10 +7627,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         expect(runtimeEvents).toEqual([{ type: 'runtime.recovered' }]);
 
         state.execution()!.onFailure!(failure);
-        expect(runtimeEvents).toEqual([
-          { type: 'runtime.recovered' },
-          { type: 'runtime.failed', retryable: false },
-        ]);
+        expect(runtimeEvents).toEqual([{ type: 'runtime.recovered' }, { type: 'runtime.failed' }]);
         expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
       } finally {
         observation.unsubscribe();
@@ -7626,7 +7637,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
   );
 
   test.each(['storage-first', 'lease-first'] as const)(
-    'does not reopen behind a terminal storage failure when foreground lease expiry overlaps (%s)',
+    'keeps the automatic storage retry budget exhausted when foreground lease expiry overlaps (%s)',
     async (order) => {
       const protection = executionProtection();
       const state = fixture({
@@ -7690,7 +7701,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
         expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
         expect(state.host.isReady).toBe(false);
-        expect(runtimeEvents).toEqual([{ type: 'runtime.failed', retryable: false }]);
+        expect(runtimeEvents).toEqual([{ type: 'runtime.failed' }]);
       } finally {
         observation.unsubscribe();
         await state.host.close();
@@ -7726,7 +7737,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
       expect(state.host.isReady).toBe(false);
-      expect(runtimeEvents).toEqual([{ type: 'runtime.failed', retryable: false }]);
+      expect(runtimeEvents).toEqual([{ type: 'runtime.failed' }]);
     } finally {
       observation.unsubscribe();
       await state.host.close();
@@ -7800,7 +7811,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         if (mode === 'storage') {
           state.execution()!.onFailure!(failure);
           await settle();
-          expect(runtimeEvents.at(-1)).toEqual({ type: 'runtime.failed', retryable: false });
+          expect(runtimeEvents.at(-1)).toEqual({ type: 'runtime.failed' });
           expect(state.conversations.initialize).toHaveBeenCalledTimes(3);
         }
       } finally {

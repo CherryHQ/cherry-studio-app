@@ -320,7 +320,11 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   isAccepting(): boolean {
-    return !this.controller.signal.aborted && (this.accepting || this.suspended);
+    return (
+      !this.controller.signal.aborted &&
+      !this.storageOutOfMemory &&
+      (this.accepting || this.suspended)
+    );
   }
 
   subscribeAccepting(listener: () => void): () => void {
@@ -423,7 +427,7 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async initializeGeneration() {
-    if (this.storageOutOfMemory) throw recoveryFailureError();
+    if (this.storageOutOfMemory) throw storageUnavailableError();
     const { durableStorage } = this.ports;
     if (!durableStorage || !this.ports.recordDurableUsage)
       throw new Error('Persistent Agent storage and usage ports are required.');
@@ -682,7 +686,7 @@ export class DurableAgentHost implements AgentProtocol {
           await this.suspendInternal(error instanceof Error ? error : new Error(String(error)));
         }
       }
-      if (this.storageOutOfMemory) throw recoveryFailureError();
+      if (this.storageOutOfMemory) throw storageUnavailableError();
       throw error;
     }
   }
@@ -777,24 +781,18 @@ export class DurableAgentHost implements AgentProtocol {
     for (const sessionId of this.listeners.keys()) this.publish(sessionId, event);
   }
 
-  private publishStorageFailureEvent(
-    isForegroundStorageFailure: boolean,
-    attemptedRecovery: boolean,
-  ) {
+  private publishStorageFailureEvent() {
     if (this.controller.signal.aborted) return;
-    const recoveryExhausted =
-      this.storageOutOfMemory ||
-      attemptedRecovery ||
-      (isForegroundStorageFailure && this.storageRecovery === 'attempted');
     this.publishRuntimeEvent(
-      recoveryExhausted ? { type: 'runtime.failed', retryable: false } : { type: 'runtime.failed' },
+      this.storageOutOfMemory
+        ? { type: 'runtime.failed', reason: 'storage-unavailable' }
+        : { type: 'runtime.failed' },
     );
   }
 
   private async finishScheduledStorageRecovery(
     operation?: NonNullable<DurableAgentHost['autoReopen']>,
   ) {
-    let attemptedRecovery = false;
     try {
       if (
         this.storageRecovery === 'scheduled' &&
@@ -804,7 +802,6 @@ export class DurableAgentHost implements AgentProtocol {
         !storageMutationGate.isFrozen
       ) {
         this.storageRecovery = 'attempted';
-        attemptedRecovery = true;
         await this.reopenSuspended(false);
         if (operation && this.autoReopen === operation) this.autoReopen = undefined;
         if (operation?.kind === 'storage-failed') return;
@@ -819,9 +816,7 @@ export class DurableAgentHost implements AgentProtocol {
     if (operation && this.autoReopen === operation) this.autoReopen = undefined;
     if (operation?.kind === 'storage-failed') return;
     if (this.storageRecovery === 'scheduled') this.storageRecovery = 'idle';
-    const isForegroundStorageFailure =
-      Boolean(this.ports.shouldRecoverStorage?.()) && !storageMutationGate.isFrozen;
-    this.publishStorageFailureEvent(isForegroundStorageFailure, attemptedRecovery);
+    this.publishStorageFailureEvent();
   }
 
   private async handleExecutionLeaseInterrupted(reason: Error): Promise<void> {
@@ -867,9 +862,7 @@ export class DurableAgentHost implements AgentProtocol {
         if (this.autoReopen === operation) this.autoReopen = undefined;
         if (operation.kind === 'storage') {
           if (this.storageRecovery === 'scheduled') this.storageRecovery = 'idle';
-          if (!this.controller.signal.aborted) {
-            this.publishStorageFailureEvent(Boolean(this.ports.shouldRecoverStorage?.()), false);
-          }
+          this.publishStorageFailureEvent();
         }
         return;
       }
@@ -892,8 +885,7 @@ export class DurableAgentHost implements AgentProtocol {
           'Failed to resume durable Agent work after foreground lease expiry',
           error as Error,
         );
-        if (!operation.cancelled && !this.controller.signal.aborted)
-          this.publishStorageFailureEvent(false, false);
+        if (!operation.cancelled) this.publishStorageFailureEvent();
       }
     })().finally(() => {
       if (this.autoReopen === operation) this.autoReopen = undefined;
@@ -1014,7 +1006,6 @@ export class DurableAgentHost implements AgentProtocol {
       Boolean(this.ports.shouldRecoverStorage?.()) &&
       !storageMutationGate.isFrozen;
     const failure = new Error(error.message, { cause });
-    let failedDuringRecovery = false;
     if (this.autoReopen) {
       if (this.autoReopen.kind === 'lease' && !this.autoReopen.cancelled) {
         logger.error('Durable Agent storage failed', failure);
@@ -1029,7 +1020,7 @@ export class DurableAgentHost implements AgentProtocol {
         const suspension = this.suspendInternal(failure).catch((cause: unknown) =>
           logger.warn('Failed to suspend the Agent after storage failure', cause as Error),
         );
-        this.publishStorageFailureEvent(isForegroundStorageFailure, false);
+        this.publishStorageFailureEvent();
         await suspension;
         return;
       }
@@ -1041,7 +1032,6 @@ export class DurableAgentHost implements AgentProtocol {
         const active = this.autoReopen;
         active.kind = 'storage-failed';
         active.cancelled = true;
-        failedDuringRecovery = true;
         await active.promise;
         if (this.controller.signal.aborted) return;
       }
@@ -1068,12 +1058,7 @@ export class DurableAgentHost implements AgentProtocol {
         if (operation.cancelled) {
           if (this.autoReopen === operation) this.autoReopen = undefined;
           if (this.storageRecovery === 'scheduled') this.storageRecovery = 'idle';
-          if (!this.controller.signal.aborted) {
-            this.publishStorageFailureEvent(
-              Boolean(this.ports.shouldRecoverStorage?.()) && !storageMutationGate.isFrozen,
-              false,
-            );
-          }
+          this.publishStorageFailureEvent();
           return;
         }
         await this.finishScheduledStorageRecovery(operation);
@@ -1093,7 +1078,7 @@ export class DurableAgentHost implements AgentProtocol {
         }),
     };
     this.autoReopen = operation;
-    this.publishStorageFailureEvent(isForegroundStorageFailure, failedDuringRecovery);
+    this.publishStorageFailureEvent();
     await operation.promise;
   }
 
@@ -1102,7 +1087,7 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async reopenSuspended(resetStorageRecovery: boolean) {
-    if (this.storageOutOfMemory) throw recoveryFailureError();
+    if (this.storageOutOfMemory) throw storageUnavailableError();
     if (this.resuming) return this.resuming;
     if (!this.suspended || this.controller.signal.aborted) return;
     this.resuming = (async () => {
@@ -1115,6 +1100,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.publishAccepting();
       try {
         await this.initialize();
+        if (this.storageOutOfMemory) throw storageUnavailableError();
         if (resetStorageRecovery && this.accepting) this.storageRecovery = 'idle';
       } catch (error) {
         this.suspended = true;
@@ -3524,8 +3510,7 @@ export class DurableAgentHost implements AgentProtocol {
         });
     this.setStatus(lane.sessionId, null);
     this.reconcileScreenAwake();
-    if (reasonCode === 'storage_out_of_memory')
-      this.publish(lane.sessionId, { type: 'runtime.failed', retryable: false });
+    this.publish(lane.sessionId, { type: 'runtime.failed', reason: 'session-isolated' });
   }
 
   private consume(state: LiveSession, event: RuntimeConversationEvent) {
@@ -4235,11 +4220,11 @@ export class DurableAgentHost implements AgentProtocol {
         return result;
       })
       .catch(async (error: unknown) => {
+        if (this.storageOutOfMemory) throw storageUnavailableError();
         if (isStorageOutOfMemoryError(error)) {
           await this.isolateInvalidSession(runtimeLane(sessionId), error, 'ai.admission');
           throw recoveryFailureError();
         }
-        if (this.storageOutOfMemory) throw recoveryFailureError();
         if (controller.signal.reason instanceof AgentProtocolError) throw controller.signal.reason;
         throw error;
       })
@@ -4417,6 +4402,14 @@ export class DurableAgentHost implements AgentProtocol {
       ? this.ports.agents.getAgentOwner(agentId)
       : this.ports.agents.getAgent(agentId, fallbackModelId);
   }
+}
+
+function storageUnavailableError() {
+  return new AgentProtocolError({
+    code: 'EXECUTION_UNAVAILABLE',
+    message: 'The Agent working storage cannot reopen in this process.',
+    retryable: false,
+  });
 }
 
 function recoveryFailureError() {
