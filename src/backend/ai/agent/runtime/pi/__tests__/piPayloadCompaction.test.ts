@@ -405,6 +405,7 @@ describe('Pi serialized request limit', () => {
   async function responses(
     fetch: Parameters<typeof bindPiStream>[1]['fetch'],
     providerId?: string,
+    readResponsesPdf?: Parameters<typeof bindPiStream>[1]['readResponsesPdf'],
   ) {
     return bindPiStream(
       {
@@ -418,6 +419,7 @@ describe('Pi serialized request limit', () => {
         maxRetries: 0,
         maxTokens: 256,
         providerId,
+        readResponsesPdf,
         shouldStream: true,
       },
     );
@@ -527,6 +529,33 @@ describe('Pi serialized request limit', () => {
     expect(placeholderBytes).toBeGreaterThan(0);
     expect(placeholderBytes).toBeLessThan(limit);
     expect(upload).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('applies the serialized request limit after expanding an inline PDF', async () => {
+    const fetch = jest.fn(async () => new Response(null, { status: 200 }));
+    const readPdf = jest.fn(async () => 'JVBE'.repeat(1_024));
+    const stream = await responses(fetch, undefined, readPdf);
+    const file: PiProviderDocument = {
+      type: 'text',
+      text: 'Managed PDF: report.pdf',
+      cherryProviderDocument: {
+        fileEntryId: '019c20b7-2a46-7410-a7ec-f3e793035607' as NonNullable<
+          PiProviderDocument['cherryProviderDocument']
+        >['fileEntryId'],
+        mediaType: 'application/pdf',
+        inlinePdfName: 'report.pdf',
+      },
+    };
+
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: [file], timestamp: 1 }] }),
+      { maxPayloadBytes: 2_048 },
+    );
+
+    expect((await source.result()).errorMessage).toContain('Request payload too large');
+    expect(readPdf).toHaveBeenCalledTimes(1);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

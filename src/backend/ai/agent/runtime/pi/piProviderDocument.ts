@@ -7,6 +7,7 @@ export const PiProviderDocumentSchema = z.object({
   fileEntryId: FileEntryIdSchema,
   mediaType: z.string(),
   revision: z.number().optional(),
+  inlinePdfName: z.string().min(1).optional(),
 });
 
 /** Host-prepared metadata survives Pi's JSON storage; it is never parsed from user text. */

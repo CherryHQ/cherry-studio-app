@@ -14,6 +14,8 @@ export const MAX_TEXT_ATTACHMENT_CHARACTERS = 200_000;
 export const MAX_TEXT_ATTACHMENT_TOTAL_CHARACTERS = 400_000;
 export const MAX_DOCUMENT_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_PDF_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+// Base64 grows by a third. Leave room for the conversation in Pi's default 4 MiB request limit.
+export const MAX_INLINE_PDF_BASE64_LENGTH = Math.ceil((2 * 1024 * 1024) / 3) * 4;
 export const MAX_PDF_ATTACHMENT_PAGES = 100;
 export const MAX_IMAGE_ATTACHMENT_BYTES = 30 * 1024 * 1024;
 // Attached images have no request-level count or byte ceiling: the Runtime prices them into the

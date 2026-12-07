@@ -1737,6 +1737,29 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test.each([
+    [CASES[0], true, true],
+    [CASES[0], false, false],
+    [CASES[1], true, false],
+  ] as const)(
+    'advertises and binds inline PDF input for %j with image input %s (supported: %s)',
+    async ({ endpointType, baseUrl, adapterFamily }, acceptsImages, supported) => {
+      mockGetProviderById.mockResolvedValue(makeProvider(endpointType, baseUrl, adapterFamily));
+      const model = makeModel(endpointType, {
+        capabilities: acceptsImages ? [MODEL_CAPABILITY.IMAGE_RECOGNITION] : [],
+      });
+      mockGetModelById.mockResolvedValue(model);
+
+      const preflight = await resolver.preflightModel({
+        providerId: model.providerId,
+        modelId: model.modelId,
+      });
+      await resolve(resolver);
+      expect(preflight.supportsInlinePdf ?? false).toBe(supported);
+      expect(Boolean(mockBindPiStream.mock.calls.at(-1)?.[1].readResponsesPdf)).toBe(supported);
+    },
+  );
+
   test('preserves input capacity and the output capability when both span the full context', async () => {
     const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
     const model = makeModel(endpoint, {

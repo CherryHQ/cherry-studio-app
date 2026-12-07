@@ -445,6 +445,12 @@ export async function prepareQueuedTurn(
 
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
+  if (
+    configuredAgent.mode === 'minimal' &&
+    (isImage || activeConfiguration.tools.length || activeConfiguration.mcpNamespaces?.length)
+  ) {
+    fail('SESSION_BUSY', 'Wait for the current turn before switching to minimal mode.', true);
+  }
   const modeSwitchMessage =
     'Wait for the current turn before switching between chat and image generation.';
   if (isImage && (parsed.skillIds?.length || parsed.skillAction)) {
@@ -470,7 +476,6 @@ export async function prepareQueuedTurn(
     history,
     signal,
   );
-  if (!isImage) assertMinimalModeFilesSupported(configuredAgent, inputFiles);
   const resources = createTurnResourceLedger(inputFiles, referencedFileEntryIds, availableFiles);
   const agent = { ...configuredAgent, model, options };
   const documentParserMode = dependencies.documentParserMode();
@@ -526,7 +531,7 @@ export async function prepareQueuedTurn(
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds, [], signal);
   }
 
-  assertAttachmentRequestSupported(runtime, parts, history, resources, modelPreflight);
+  assertAttachmentRequestSupported(runtime, parts, history, resources, modelPreflight, agent.mode);
   const runtimeContentAttachments = await resolveRuntimeContentAttachments(
     dependencies.files,
     parts,
@@ -536,6 +541,7 @@ export async function prepareQueuedTurn(
     modelPreflight,
     documentParserMode,
     model,
+    agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
   const inferenceSnapshot = createAgentInferenceSnapshot({
@@ -597,7 +603,6 @@ export async function prepareResolvedTurn(
     storedTurnContext.history,
     signal,
   );
-  assertMinimalModeFilesSupported(agent, inputFiles);
   const resources = createTurnResourceLedger(
     inputFiles,
     storedTurnContext.referencedFileEntryIds,
@@ -834,6 +839,7 @@ export async function prepareResolvedTurn(
     storedTurnContext.history,
     resources,
     modelPreflight,
+    agent.mode,
   );
   const runtimeContentAttachments = await resolveRuntimeContentAttachments(
     dependencies.files,
@@ -844,6 +850,7 @@ export async function prepareResolvedTurn(
     modelPreflight,
     documentParserMode,
     agent.model,
+    agent.mode,
   );
 
   const userParts = buildTurnUserParts(
@@ -930,30 +937,14 @@ function resolveTurnManagedInput(
     !dependencies.runtime.descriptor.capabilities.attachments &&
     parts.some((part) => part.type === 'file')
   ) {
-    fail('CAPABILITY_UNSUPPORTED', 'File attachments are not supported for this Agent.');
+    throw new AgentProtocolError({
+      code: 'CAPABILITY_UNSUPPORTED',
+      message: 'File attachments are not supported for this Agent.',
+      retryable: false,
+      attachmentIssue: { code: 'runtime-unsupported' },
+    });
   }
   return resolveManagedInput(dependencies.files, parts, history, signal);
-}
-
-function assertMinimalModeFilesSupported(
-  agent: AgentDefinition,
-  inputFiles: TurnResourceLedger['inputFiles'],
-) {
-  if (agent.mode === 'minimal') {
-    const document = [...inputFiles.values()].find((file) => !file.mediaType.startsWith('image/'));
-    if (document) {
-      throw new AgentProtocolError({
-        code: 'CAPABILITY_UNSUPPORTED',
-        message: 'Minimal mode accepts only text and images.',
-        retryable: false,
-        attachmentIssue: {
-          code: 'runtime-unsupported',
-          fileEntryId: document.fileEntryId,
-          name: document.name,
-        },
-      });
-    }
-  }
 }
 
 async function resolveTurnInferenceModel(

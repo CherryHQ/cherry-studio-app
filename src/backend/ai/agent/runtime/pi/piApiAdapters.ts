@@ -39,6 +39,7 @@ import {
   applyPiServiceTier,
   type PiRequestParameters,
 } from './piRequestParameters';
+import { preparePiResponsesFiles, type ReadPiResponsesPdf } from './piResponsesFiles';
 import { providerErrorEvent } from './piStreamEvents';
 import { sanitizePiToolSchemas } from './piToolSchema';
 import type { VertexAnthropicOptions } from './piVertexAnthropic';
@@ -196,6 +197,7 @@ type PiStreamBinding = {
   maxRetries: number;
   maxTokens: number;
   requestParameters?: PiRequestParameters;
+  readResponsesPdf?: ReadPiResponsesPdf;
   providerId?: string;
   serviceTier?: string;
   serviceTierKey?: string;
@@ -295,9 +297,11 @@ function withRetryableBodyFailure(
   };
 }
 
-async function* classifyFiniteRejections(
+async function* classifyRequestRejections(
   source: AsyncIterable<AssistantMessageEvent>,
   api: SupportedPiApi,
+  shouldStream: boolean,
+  hasInlinePdf: boolean,
 ) {
   for await (const event of source) {
     if (event.type === 'error' && event.reason === 'error') {
@@ -306,8 +310,25 @@ async function* classifyFiniteRejections(
       );
       const status = failure?.details?.statusCode ?? failure?.details?.status;
       const message = failure?.error?.message ?? '';
+      if (
+        hasInlinePdf &&
+        (status === 400 || status === 422) &&
+        /\b(?:invalid|unsupported|unknown|unrecognized)\b[^\n]{0,100}\binput_file\b|\b(?:input_file|pdf(?: input| files?)?)\b[^\n]{0,100}\b(?:not supported|not allowed|unsupported)\b/i.test(
+          message,
+        )
+      ) {
+        yield providerErrorEvent(event.error, {
+          code: 'attachment_model_unsupported',
+          message,
+          status,
+          body: failure?.details?.body,
+          retryable: false,
+        });
+        return;
+      }
       // Only explicit mode rejections qualify. Preserve normal API error handling otherwise.
       if (
+        !shouldStream &&
         (status === 400 || status === 422) &&
         (failure?.error?.code === 'streaming_required' ||
           /\bdoes not support (?:non[- ]streaming\b|["']?stream\s*=\s*false\b)/i.test(message) ||
@@ -370,6 +391,19 @@ export async function bindPiStream(
         }
       }
     }
+    const outboundContext = applyPiContextCompatibility(
+      sanitizePiToolSchemas(
+        normalizeContext(context),
+        adapter.api,
+        isPiGeminiChat(model, catalogModel),
+      ),
+      model,
+      catalogModel,
+      providerId,
+    );
+    const responseFiles =
+      binding.readResponsesPdf &&
+      preparePiResponsesFiles(outboundContext, binding.readResponsesPdf, options?.signal);
     const streamOptions = {
       ...providerOptions,
       apiKey: binding.apiKey === '' ? 'unused' : binding.apiKey,
@@ -403,30 +437,28 @@ export async function bindPiStream(
               binding.serviceTier,
               binding.serviceTierKey,
             );
-        const requestPayload = applyPiRequestCompatibility(
+        let requestPayload = applyPiRequestCompatibility(
           parameterizedPayload,
           requestModel,
           catalogModel,
           providerId,
         );
+        if (responseFiles) requestPayload = await responseFiles.apply(requestPayload);
         trace?.setAttributes(piModelPayloadAttributes(requestPayload, adapter.api));
         return requestPayload;
       },
       signal: options?.signal,
       temperature,
     } as Parameters<PiStreamFn>[2];
-    const outboundContext = applyPiContextCompatibility(
-      sanitizePiToolSchemas(
-        normalizeContext(context),
+    const stream = streamSimple(model, responseFiles?.context ?? outboundContext, streamOptions);
+    if (binding.shouldStream && !responseFiles) return stream;
+    return lazyStream(model, async () =>
+      classifyRequestRejections(
+        await stream,
         adapter.api,
-        isPiGeminiChat(model, catalogModel),
+        binding.shouldStream,
+        Boolean(responseFiles),
       ),
-      model,
-      catalogModel,
-      providerId,
     );
-    const stream = streamSimple(model, outboundContext, streamOptions);
-    if (binding.shouldStream) return stream;
-    return lazyStream(model, async () => classifyFiniteRejections(await stream, adapter.api));
   };
 }

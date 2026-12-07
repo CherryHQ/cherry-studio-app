@@ -17,6 +17,36 @@ jest.mock('@cherrystudio/ui/components', () => {
 const englishCatalog = loadLocaleCatalog(DEFAULT_APP_LANGUAGE);
 
 describe('AiFailureMessage', () => {
+  test('shows an inline attachment explanation when a provider rejects native file input', async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: DEFAULT_APP_LANGUAGE,
+      fallbackLng: false,
+      keySeparator: false,
+      resources: { [DEFAULT_APP_LANGUAGE]: { translation: englishCatalog } },
+    });
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              code: 'EXECUTION_FAILED',
+              reasonCode: 'unknown',
+              retryable: false,
+              message: "Invalid value: 'input_file'.",
+              source: { layer: 'provider', code: 'attachment_model_unsupported' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    const { title, message } = renderer.root.findByType('MessagePartError').props;
+    expect(title).toBe(englishCatalog['attachments.sendRejected']);
+    expect(message).toBe(englishCatalog['attachments.issue.model-unsupported']);
+    act(() => renderer.unmount());
+  });
+
   test.each(APP_LANGUAGES.map(({ value }) => value))(
     'shows the localized streaming recovery inline for %s',
     async (language) => {

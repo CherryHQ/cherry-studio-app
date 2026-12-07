@@ -9,7 +9,7 @@ import type { RuntimeDocumentAttachmentPart, RuntimeTextAttachmentPart } from '.
 
 /** Agent-only projection: generic file preparation never constructs trusted runtime envelopes. */
 export async function resolveManagedContentAttachments(
-  input: PrepareFileAttachmentsInput,
+  input: PrepareFileAttachmentsInput & { inlinePdfIds?: ReadonlySet<string> },
 ): Promise<ReadonlyMap<string, RuntimeTextAttachmentPart | RuntimeDocumentAttachmentPart>> {
   // Direct images participate in shared admission/budgets even though the Host materializes them later.
   const prepared = await prepareFileAttachments(input);
@@ -34,10 +34,14 @@ export async function resolveManagedContentAttachments(
     }
     if (!content) continue;
     if (content.kind === 'text') {
+      const inlinePdf = report.mode === 'provider-document' && input.inlinePdfIds?.has(id);
       result.set(id, {
         ...metadata,
         type: 'text-attachment',
-        text: content.text,
+        text: inlinePdf
+          ? 'The PDF content is unavailable unless this request includes a native PDF input.'
+          : content.text,
+        ...(inlinePdf ? { inlinePdf: true } : {}),
         ...(file.revision !== undefined ? { revision: file.revision } : {}),
         truncated: report.sourceTruncated || report.requestTruncated,
       });

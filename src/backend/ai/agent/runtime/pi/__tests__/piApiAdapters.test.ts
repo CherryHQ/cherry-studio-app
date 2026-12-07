@@ -222,6 +222,142 @@ describe('Pi API adapters', () => {
     expect(wire).toContain('data:image/png;base64,cGl4ZWxz');
   });
 
+  test.each([true, false])(
+    'the Responses wire payload includes managed PDFs alongside text and images (streaming: %s)',
+    async (shouldStream) => {
+      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+      const { streamSimple } = jest.requireActual<{ streamSimple: PiStreamFn }>(
+        '@earendil-works/pi-ai/api/openai-responses',
+      );
+      jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(streamSimple);
+      const payloads: Record<string, unknown>[] = [];
+      const fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+        payloads.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({ error: { message: "Invalid value: 'input_file'." } }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
+      });
+      const fileEntryId = '00000000-0000-7000-8000-000000000001';
+      const readResponsesPdf = jest.fn(async ({ fileEntryId: id }: { fileEntryId: string }) =>
+        id === fileEntryId ? 'JVBERg==' : undefined,
+      );
+      const stream = await bindPiStream(adapter, {
+        shouldStream,
+        apiKey: 'test',
+        fetch,
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf,
+      });
+      const model: PiModel<'openai-responses'> = {
+        api: 'openai-responses',
+        provider: 'openai',
+        id: 'model',
+        name: 'Model',
+        baseUrl: 'https://provider.test/v1',
+        input: ['text', 'image'],
+        reasoning: false,
+        contextWindow: 4096,
+        maxTokens: 256,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      const pdf = {
+        type: 'text-attachment',
+        inlinePdf: true,
+        fileEntryId,
+        revision: 42,
+        mediaType: 'application/pdf',
+        name: 'scan.pdf',
+        text: 'The PDF requires native input.',
+        truncated: false,
+        trust: 'untrusted-user-content',
+        attachmentReport: {
+          mode: 'provider-document',
+          sourceTruncated: false,
+          requestTruncated: false,
+        },
+      } as const;
+      const conversation = toPiConversation(
+        {
+          instructions: '',
+          input: [
+            { type: 'text', text: 'Compare these' },
+            pdf,
+            { type: 'file', mediaType: 'image/png', uri: 'data:image/png;base64,cGl4ZWxz' },
+          ],
+          history: [
+            {
+              turnId: 'earlier',
+              messages: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      ...pdf,
+                      fileEntryId: '00000000-0000-7000-8000-000000000002',
+                      name: 'earlier.pdf',
+                    },
+                  ],
+                },
+                { role: 'assistant', parts: [{ type: 'text', text: 'Earlier response' }] },
+              ],
+            },
+          ],
+        },
+        model,
+      );
+      const messages = [...conversation.history, conversation.prompt];
+      const result = await stream(model, normalizeContext({ messages }));
+      const rejected = await result.result();
+
+      expect(readResponsesPdf).toHaveBeenNthCalledWith(
+        1,
+        { fileEntryId, revision: 42, name: 'scan.pdf' },
+        expect.any(Number),
+        undefined,
+      );
+      expect(payloads).toHaveLength(1);
+      expect(payloads[0]?.stream).toBe(shouldStream);
+      expect(payloads[0]?.input).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: 'user',
+            content: [
+              expect.objectContaining({
+                type: 'input_text',
+                text: expect.stringContaining('earlier.pdf'),
+              }),
+            ],
+          }),
+          expect.objectContaining({
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Compare these' },
+              {
+                type: 'input_file',
+                filename: 'scan.pdf',
+                file_data: 'data:application/pdf;base64,JVBERg==',
+              },
+              expect.objectContaining({
+                type: 'input_image',
+                image_url: 'data:image/png;base64,cGl4ZWxz',
+              }),
+            ],
+          }),
+        ]),
+      );
+      expect(payloads[0]?.tools ?? []).toEqual([]);
+      expect(rejected.diagnostics?.at(-1)?.error?.code).toBe('attachment_model_unsupported');
+      expect(JSON.stringify(payloads[0])).not.toContain('[[cherry-pdf:');
+      expect(JSON.stringify(messages)).not.toContain('JVBERg==');
+    },
+  );
+
   test.each([
     {
       providerId: 'custom-relay',

@@ -76,7 +76,7 @@ describe('buildAgentSystemPrompt', () => {
       retry: 'resumed',
     });
     expect(prompt).toContain('minimal mode');
-    expect(prompt).toContain('images supplied by the user');
+    expect(prompt).toContain('attachments supplied by the user');
     expect(prompt).toContain(
       "model provider's native web search and page reading may be available",
     );

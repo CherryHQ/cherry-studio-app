@@ -743,7 +743,7 @@ const TextChatInput = memo(function TextChatInput({
               <ChatInputAccessories>
                 <View>
                   <ComposerAttachments />
-                  <AudioAttachmentNotice />
+                  {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                   {mode === 'standard' ? <McpAppContextNotice /> : null}
                 </View>
               </ChatInputAccessories>
@@ -765,11 +765,12 @@ const TextChatInput = memo(function TextChatInput({
                 onStop={handleStop}
                 leadingAction={
                   <ChatInputMenu
-                    key={agentId}
+                    key={`${agentId}:${mode}`}
                     agentId={agentId}
                     enabled={!isApprovalPending}
-                    media={mode === 'minimal' ? 'images' : 'all'}
+                    media="all"
                     mediaDisabled={Boolean(editing)}
+                    mode={mode}
                     onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
                     promptAgentId={mode === 'standard' ? agentId : undefined}
                     showPlugins={mode === 'standard' && !isParallel && !editing}

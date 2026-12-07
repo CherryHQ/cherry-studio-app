@@ -101,6 +101,7 @@ export type RuntimeModelPreflight = {
   inputModalities: RuntimeInputModality[];
   maxInputTokens: number;
   maxOutputTokens: number;
+  supportsInlinePdf?: boolean;
   supportsTools: boolean;
 };
 
@@ -187,6 +188,7 @@ export type RuntimeTextAttachmentPart = {
   text: string;
   truncated: boolean;
   trust: 'untrusted-user-content';
+  inlinePdf?: true;
   attachmentReport?: FileAttachmentReport;
 };
 

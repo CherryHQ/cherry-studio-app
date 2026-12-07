@@ -73,6 +73,7 @@ export function AiFailureMessage({
     code === 'stream_disconnected' &&
     (reasonCode === 'network' || reasonCode === 'stream_interrupted');
   const streamingRequired = code === 'non_streaming_mode_unsupported';
+  const attachmentUnsupported = code === 'attachment_model_unsupported';
   const titleKey = streamingRequired
     ? 'chat.errorPart.reason.streamingRequired'
     : rejectedRequest
@@ -129,9 +130,9 @@ export function AiFailureMessage({
     <>
       <MessagePart.Error
         accessibilityHint={t('chat.errorPart.detail.hint')}
-        message={message}
+        message={attachmentUnsupported ? t('attachments.issue.model-unsupported') : message}
         onPress={() => setIsDetailOpen(true)}
-        title={title}
+        title={attachmentUnsupported ? t('attachments.sendRejected') : title}
       />
       {isDetailOpen ? (
         <AiFailureDetailSheet
