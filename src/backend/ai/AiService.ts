@@ -48,6 +48,7 @@ import {
 
 import {
   downloadGeneratedImage,
+  type GeneratedImageDownloadFailure,
   type GeneratedImageDownloadSettings,
 } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
@@ -304,19 +305,63 @@ export class AiService extends BaseService {
     });
     const inputImages = request.inputImages ?? [];
     const hasInputImages = inputImages.length > 0;
-    const providerSettings = hasInputImages
-      ? { ...sdkConfig.providerSettings, fetch: expoFetch }
-      : sdkConfig.providerSettings;
     const apiKey =
       'apiKey' in sdkConfig.providerSettings ? sdkConfig.providerSettings.apiKey : undefined;
     const headers = request.requestOptions?.headers
       ? stripUndefinedHeaders(request.requestOptions.headers)
       : undefined;
+    const aihubmixResults = new Map<string, GeneratedImageDownloadSettings & { taskId?: string }>();
+    const providerSettings = {
+      ...sdkConfig.providerSettings,
+      ...(hasInputImages ? { fetch: expoFetch } : {}),
+      ...(sdkConfig.providerId === 'aihubmix' && {
+        onImageTaskResult: (({ apiRoot, authorization, images, taskId }) => {
+          const baseURL = new URL(apiRoot);
+          const serving = {
+            baseURL: baseURL.toString(),
+            authPathPrefix: `${baseURL.pathname.replace(/\/$/, '')}/ai/v1/images/`,
+            headers: authorization ? { authorization } : undefined,
+            taskId,
+          };
+          for (const image of images) {
+            if (typeof image === 'string' && /^https?:\/\//i.test(image)) {
+              try {
+                aihubmixResults.set(new URL(image).href, serving);
+              } catch {
+                // The SDK discards malformed result URLs.
+              }
+            }
+          }
+        }) satisfies NonNullable<AppProviderSettingsMap['aihubmix']['onImageTaskResult']>,
+      }),
+    };
     const imageDownloadSettings = resolveImageDownloadSettings(
       sdkConfig,
       usesNewApiGemini,
       headers,
     );
+    let downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined;
+    const requestProtocol = resolveImageRequestProtocol(
+      sdkConfig.providerId,
+      connection.endpointType,
+      modelDescriptor?.endpoint,
+    );
+    const configuredHeaders =
+      'headers' in sdkConfig.providerSettings ? sdkConfig.providerSettings.headers : {};
+    const failureSecrets = [
+      apiKey,
+      ...Object.values(configuredHeaders ?? {}),
+      ...Object.values(headers ?? {}),
+    ].flatMap((value) =>
+      typeof value === 'string' && value ? [value, value.replace(/^Bearer\s+/i, '')] : [],
+    );
+
+    const failureModel = {
+      providerId: provider.id,
+      modelId: model.apiModelId ?? model.modelId,
+      protocol: requestProtocol,
+      stage: 'submit' as const,
+    };
     const { generateImage: aiCoreGenerateImage } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
       require('@cherrystudio/ai-core') as typeof import('@cherrystudio/ai-core');
@@ -338,7 +383,17 @@ export class AiService extends BaseService {
         ...(imageDownloadSettings && {
           experimental_download: (files) =>
             Promise.all(
-              files.map(({ url }) => downloadGeneratedImage(url, imageDownloadSettings, signal)),
+              files.map(({ url }) => {
+                const serving = aihubmixResults.get(url.href);
+                return downloadGeneratedImage(
+                  url,
+                  serving ?? imageDownloadSettings,
+                  signal,
+                  (failure) => {
+                    downloadFailure ??= { ...failure, taskId: serving?.taskId };
+                  },
+                );
+              }),
             ),
         }),
         ...(Object.keys(imageProviderOptions).length > 0 && {
@@ -359,30 +414,46 @@ export class AiService extends BaseService {
       },
     ).catch((error: unknown) => {
       signal?.throwIfAborted();
+      const cause =
+        error instanceof Error && error.name === 'ImageGenerationError'
+          ? (error.cause ?? error)
+          : error;
+      if (isNoImageGeneratedError(cause)) {
+        throw createEmptyImageRequestError(downloadFailure, false, failureSecrets, failureModel);
+      }
       throw new AiRequestError(
-        createAiFailure(
-          normalizeAiError(error, typeof apiKey === 'string' ? [apiKey] : [], {
-            providerId: provider.id,
-            modelId: model.apiModelId ?? model.modelId,
-          }),
-        ),
+        createAiFailure(normalizeAiError(cause, failureSecrets, failureModel)),
       );
     });
 
     signal?.throwIfAborted();
-    return {
-      images: result.images.flatMap((image) => {
-        const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
-        if (isSvg) {
-          try {
-            if (!isStaticDownloadedSvg(image.uint8Array)) return [];
-          } catch {
-            // The SDK decodes inline base64 on first access to the bytes.
+    let rejectedSvg = false;
+    const images = result.images.flatMap((image) => {
+      const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
+      if (isSvg) {
+        try {
+          if (!isStaticDownloadedSvg(image.uint8Array)) {
+            rejectedSvg = true;
             return [];
           }
+        } catch {
+          // The SDK decodes inline base64 on first access to the bytes.
+          rejectedSvg = true;
+          return [];
         }
-        return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
-      }),
+      }
+      return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
+    });
+    if (images.length === 0) {
+      throw createEmptyImageRequestError(
+        downloadFailure,
+        rejectedSvg,
+        failureSecrets,
+        failureModel,
+      );
+    }
+    return {
+      images,
       usage: result.usage,
     };
   }
@@ -409,6 +480,44 @@ export class AiService extends BaseService {
 
     return { provider, model };
   }
+}
+
+function isNoImageGeneratedError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'AI_NoImageGeneratedError'
+  );
+}
+
+function createEmptyImageRequestError(
+  downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined,
+  rejectedSvg: boolean,
+  secrets: readonly string[],
+  model: { providerId: string; modelId: string; protocol?: string },
+): AiRequestError {
+  const error = downloadFailure
+    ? { ...downloadFailure, stage: 'download' }
+    : {
+        message: rejectedSvg
+          ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
+          : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])',
+        code: 'invalid_response',
+        stage: 'submit',
+      };
+  return new AiRequestError(
+    createAiFailure(normalizeAiError({ ...error, isRetryable: false }, secrets, model)),
+  );
+}
+
+function resolveImageRequestProtocol(
+  providerId: string,
+  endpointType: string | undefined,
+  vendorEndpoint?: string,
+): string | undefined {
+  if (vendorEndpoint) return `${providerId}:${vendorEndpoint}`;
+  return endpointType;
 }
 
 function resolveImageDownloadSettings(

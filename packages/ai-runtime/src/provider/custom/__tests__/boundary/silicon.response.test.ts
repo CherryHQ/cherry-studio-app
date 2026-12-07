@@ -54,4 +54,12 @@ describe('SiliconFlow response boundary', () => {
     );
     expect(result.images).toMatchSnapshot();
   });
+  it('skips empty base64 fields and keeps a usable URL', async () => {
+    const url = 'https://img/fallback.png';
+    const result = await runWithResponse(
+      { data: [{ b64_json: '', base64_json: '', url }] },
+      (fetch) => new SiliconImageModel('Qwen/Qwen-Image', { ...config, fetch }).doGenerate(opts()),
+    );
+    expect(result.images).toEqual([url]);
+  });
 });
