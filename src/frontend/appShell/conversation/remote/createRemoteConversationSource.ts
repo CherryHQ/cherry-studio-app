@@ -33,6 +33,7 @@ import type {
   Submission,
 } from './remoteContracts';
 import {
+  pendingSubmission,
   remoteAvailability,
   remoteConversationFailure,
   undeliveredMessage,
@@ -262,6 +263,9 @@ export function createRemoteConversationSource(
             : { kind: 'registered' as const, id: selected.id };
         let retired = false;
         let pending = false;
+        let cachedPendingStart:
+          | { id: string; value: ReturnType<typeof pendingSubmission> }
+          | undefined;
         const submit = async (
           target: {
             agentId: string;
@@ -379,6 +383,17 @@ export function createRemoteConversationSource(
             return message;
           };
           const undelivered = failed && recoverMessage(failed);
+          if (own?.status === 'pending') {
+            if (cachedPendingStart?.id !== own.id) {
+              cachedPendingStart = {
+                id: own.id,
+                value: pendingSubmission(own, refs.issue<OperationId>('operation', own.id)),
+              };
+            }
+          } else {
+            cachedPendingStart = undefined;
+          }
+          const pendingStart = cachedPendingStart?.value;
           const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) =>
             remote.stageAttachments!(
               attachmentKey,
@@ -434,6 +449,7 @@ export function createRemoteConversationSource(
                   },
                 }
               : {}),
+            ...(pendingStart ? { pendingSubmission: pendingStart } : {}),
             ...(undelivered ? { undelivered } : {}),
           };
         }

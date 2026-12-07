@@ -10,16 +10,27 @@ import {
 } from '@cherrystudio/remote-protocol/agent';
 
 import type { DesktopNotification } from '@/backend/services/desktopConnections/DesktopSession';
-import { RemoteTransportError } from '@/backend/services/desktopConnections/remoteErrors';
+import {
+  DesktopUnreachableError,
+  RemoteFailureError,
+  RemoteTransportError,
+} from '@/backend/services/desktopConnections/remoteErrors';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 
 import { RemoteAgentError } from './RemoteAgentError';
-import { decodeContent, integrity, readContent, type AgentRequest } from './remoteContent';
+import {
+  decodeContent,
+  integrity,
+  readContent,
+  readContentWithRetry,
+  type AgentRequest,
+} from './remoteContent';
 import { isPresentationData } from './remotePresentation';
 
 type Connection = {
   disconnect(): void;
   closeSubscription(subscriptionId: string, signal: AbortSignal): Promise<unknown>;
+  refresh?: (signal: AbortSignal) => Promise<void>;
   readContent?: (ref: ContentRef, signal: AbortSignal) => Promise<Uint8Array>;
   request: AgentRequest;
   onNotification(listener: (notification: DesktopNotification) => void): () => void;
@@ -31,7 +42,50 @@ type ReadablePart = Extract<AgentPart, { kind: 'text' | 'reasoning' | 'data' }>;
 const PRESENT_INTERVAL_MS = 100;
 const SUBSCRIPTION_CLEANUP_MS = 2000;
 
-/** Rebuilds from a desktop checkpoint; projection and cursor live only for this subscription. */
+function isConnectionError(error: unknown): boolean {
+  return (
+    error instanceof RemoteTransportError ||
+    error instanceof DesktopUnreachableError ||
+    (error instanceof RemoteAgentError && error.code === 'CONNECTION_LOST')
+  );
+}
+
+function isTokenExpiredError(error: unknown): boolean {
+  return (
+    (error instanceof RemoteAgentError && error.code === 'TOKEN_EXPIRED') ||
+    (error instanceof RemoteFailureError && error.reason === 'TOKEN_EXPIRED')
+  );
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    (error instanceof RemoteAgentError && error.code === 'NOT_FOUND') ||
+    (error instanceof RemoteFailureError && error.reason === 'NOT_FOUND')
+  );
+}
+
+/** Matches desktop precedence: prefer persisted when live is from an inactive execution or stale pending. */
+function mergeInteractions(
+  persisted: AgentInteraction[],
+  live: AgentProjection['interactions'],
+  activeExecutionId?: string,
+): AgentProjection['interactions'] {
+  const merged: AgentProjection['interactions'] = Object.create(null);
+  for (const item of persisted) merged[item.interactionId] = item;
+  for (const [id, item] of Object.entries(live)) {
+    const existing = merged[id];
+    if (
+      existing &&
+      (item.executionId !== activeExecutionId ||
+        (item.status === 'pending' && existing.status !== 'pending'))
+    )
+      continue;
+    merged[id] = item;
+  }
+  return merged;
+}
+
+/** Synchronizes a session from a desktop replay cursor or checkpoint. */
 export class SessionSync {
   private readonly lifetime = new AbortController();
   private readonly subscriptionReply = new AbortController();
@@ -45,6 +99,8 @@ export class SessionSync {
   private unsubscribe?: () => void;
   private subscriptionId?: string;
   private projection?: AgentProjection;
+  private replayTargetSeq?: bigint;
+  private hasPublished = false;
   private started?: Promise<void>;
   private readonly textCache = new Map<string, string>();
   private readonly materializedParts = new WeakMap<ReadablePart, ReadablePart>();
@@ -55,9 +111,23 @@ export class SessionSync {
     private readonly connection: Connection,
     private readonly publish: (projection: AgentProjection, current: boolean) => void,
     private readonly failed: (error: unknown) => void,
-  ) {}
+    initialProjection?: AgentProjection,
+  ) {
+    if (initialProjection?.cursor.sessionId === sessionId) this.projection = initialProjection;
+  }
   get current() {
     return this.projection;
+  }
+  refreshContent() {
+    if (this.lifetime.signal.aborted || !this.projection || !this.subscriptionId) return;
+    this.schedulePresent(true);
+  }
+  private isCurrent(): boolean {
+    return this.replayTargetSeq === undefined;
+  }
+  private emit(projection: AgentProjection, current: boolean) {
+    this.hasPublished = true;
+    this.publish(projection, current);
   }
   start(previousCleanup?: Promise<void>): Promise<void> {
     if (this.started) return this.started;
@@ -91,7 +161,7 @@ export class SessionSync {
         if (event.params.subscriptionId === this.subscriptionId) {
           if (event.method === 'agent.subscriptions.resetRequired') {
             applied = false;
-            await this.prepare();
+            await this.prepare(false);
           } else {
             if (!this.projection) throw new RemoteAgentError('PROTOCOL_ERROR');
             const parts = event.params.events.flatMap((item) =>
@@ -105,10 +175,17 @@ export class SessionSync {
             if (result.ok) {
               this.projection = result.projection;
               applied = true;
+              if (
+                this.replayTargetSeq !== undefined &&
+                BigInt(this.projection.cursor.seq) >= this.replayTargetSeq
+              ) {
+                this.replayTargetSeq = undefined;
+                structural = true;
+              }
               structural ||= event.params.events.some((item) => item.kind !== 'part.append');
             } else {
               applied = false;
-              await this.prepare();
+              await this.prepare(false);
             }
           }
         }
@@ -135,9 +212,31 @@ export class SessionSync {
           try {
             await this.connection.request('agent.subscriptions.ack', ack, this.lifetime.signal);
           } catch (error) {
+            let failure: unknown = error;
+            if (
+              !this.lifetime.signal.aborted &&
+              ack.subscriptionId === this.subscriptionId &&
+              isTokenExpiredError(error) &&
+              this.connection.refresh
+            ) {
+              try {
+                await this.connection.refresh(this.lifetime.signal);
+                if (this.lifetime.signal.aborted || ack.subscriptionId !== this.subscriptionId)
+                  return;
+                const latest = this.takeLatestAck(ack);
+                await this.connection.request(
+                  'agent.subscriptions.ack',
+                  latest,
+                  this.lifetime.signal,
+                );
+                continue;
+              } catch (retryError) {
+                failure = retryError;
+              }
+            }
             // A reset may close the subscription while its last ACK is in flight.
             if (!this.lifetime.signal.aborted && ack.subscriptionId === this.subscriptionId)
-              this.failed(error);
+              this.failed(failure);
             return;
           }
         }
@@ -145,6 +244,17 @@ export class SessionSync {
         this.acking = false;
       }
     })();
+  }
+  private takeLatestAck(fallback: { subscriptionId: string; cursor: AgentProjection['cursor'] }): {
+    subscriptionId: string;
+    cursor: AgentProjection['cursor'];
+  } {
+    const next = this.ack;
+    if (next?.subscriptionId === fallback.subscriptionId) {
+      this.ack = undefined;
+      return next;
+    }
+    return fallback;
   }
   /** Streamed text commits at most once per interval, like local sessions; other changes present at once. */
   private schedulePresent(immediate: boolean) {
@@ -163,7 +273,7 @@ export class SessionSync {
     this.presenting = true;
     void this.enqueue(async () => {
       this.presenting = false;
-      if (this.projection) await this.present(this.projection, true);
+      if (this.projection) await this.present(this.projection, this.isCurrent());
     }).catch(() => undefined);
   }
   private enqueue(work: () => Promise<void>): Promise<void> {
@@ -177,9 +287,11 @@ export class SessionSync {
     return pending;
   }
   private read(ref: ContentRef) {
-    return (
-      this.connection.readContent?.(ref, this.lifetime.signal) ??
-      readContent(this.connection.request, this.sessionId, ref, this.lifetime.signal)
+    return readContentWithRetry(
+      () =>
+        this.connection.readContent?.(ref, this.lifetime.signal) ??
+        readContent(this.connection.request, this.sessionId, ref, this.lifetime.signal),
+      this.lifetime.signal,
     );
   }
   private async materialize(parts: AgentPart[]) {
@@ -197,19 +309,63 @@ export class SessionSync {
     }
     return content;
   }
-  private async prepare(): Promise<void> {
-    if (this.projection) this.publish(this.projection, false);
+  private async prepare(allowReplay = true): Promise<void> {
+    if (this.projection && this.hasPublished) this.emit(this.projection, false);
     await this.closeSubscription();
     this.lifetime.signal.throwIfAborted();
+    this.replayTargetSeq = undefined;
+    const cursor =
+      allowReplay && this.projection?.cursor.sessionId === this.sessionId
+        ? this.projection.cursor
+        : undefined;
     // Keep the reply during the cleanup window so the desktop subscription can be closed by ID.
     const signal = this.subscriptionReply.signal;
     const prepared = await this.waitForSubscription(
-      this.connection.request('agent.sessions.subscribe', { sessionId: this.sessionId }, signal),
+      this.connection.request(
+        'agent.sessions.subscribe',
+        { sessionId: this.sessionId, ...(cursor ? { cursor } : {}) },
+        signal,
+      ),
       signal,
     );
     this.subscriptionId = prepared.subscriptionId;
     this.lifetime.signal.throwIfAborted();
-    // There is no retained baseline to replay after a reconnect or reset.
+    if (prepared.mode === 'replay') {
+      if (
+        !cursor ||
+        !this.projection ||
+        prepared.fromCursor.sessionId !== this.sessionId ||
+        prepared.fromCursor.streamEpoch !== this.projection.cursor.streamEpoch ||
+        prepared.fromCursor.seq !== this.projection.cursor.seq ||
+        prepared.highWatermark.sessionId !== this.sessionId ||
+        prepared.highWatermark.streamEpoch !== this.projection.cursor.streamEpoch ||
+        BigInt(prepared.highWatermark.seq) < BigInt(prepared.fromCursor.seq)
+      )
+        throw new RemoteAgentError('PROTOCOL_ERROR');
+      const highWatermark = BigInt(prepared.highWatermark.seq);
+      const caughtUp = BigInt(this.projection.cursor.seq) >= highWatermark;
+      this.replayTargetSeq = caughtUp ? undefined : highWatermark;
+      try {
+        await this.connection.request(
+          'agent.subscriptions.activate',
+          { subscriptionId: prepared.subscriptionId, appliedCursor: this.projection.cursor },
+          this.lifetime.signal,
+        );
+      } catch (error) {
+        if (
+          !this.lifetime.signal.aborted &&
+          error instanceof RemoteAgentError &&
+          (error.code === 'RESET_REQUIRED' || error.code === 'CHECKPOINT_EXPIRED')
+        ) {
+          await this.prepare(false);
+          return;
+        }
+        throw error;
+      }
+      this.lifetime.signal.throwIfAborted();
+      await this.present(this.projection, caughtUp);
+      return;
+    }
     if (prepared.mode !== 'checkpoint') throw new RemoteAgentError('PROTOCOL_ERROR');
     this.interactionRevision = undefined;
     const pages: AgentCheckpointPage[] = [];
@@ -256,10 +412,10 @@ export class SessionSync {
     const view = () => ({
       ...projection,
       parts: { ...parts },
-      interactions: Object.assign(
-        Object.create(null),
-        Object.fromEntries(this.persistedInteractions.map((item) => [item.interactionId, item])),
+      interactions: mergeInteractions(
+        this.persistedInteractions,
         projection.interactions,
+        projection.session.activeExecutionId,
       ),
     });
     const retained = new Set<string>();
@@ -281,18 +437,19 @@ export class SessionSync {
     const refresh = current && this.interactionRevision !== projection.session.historyRevision;
     // Readable projection need not wait for content or persisted interactions.
     // Only the final publication below grants current operation targets.
-    if (missing.length || refresh) this.publish(view(), false);
+    if (missing.length || refresh) this.emit(view(), false);
     for (const { part, ref, key } of missing) {
       try {
         const text = decodeContent(await this.read(ref));
         this.textCache.set(key, text);
         parts[part.partId] = this.materialized(part, text);
-      } catch {
+      } catch (error) {
         this.lifetime.signal.throwIfAborted();
+        if (isConnectionError(error)) throw error;
       }
     }
     this.lifetime.signal.throwIfAborted();
-    if (missing.length && refresh) this.publish(view(), false);
+    if (missing.length && refresh) this.emit(view(), false);
     if (refresh) {
       const interactions: AgentInteraction[] = [];
       let cursor: string | undefined;
@@ -309,7 +466,7 @@ export class SessionSync {
       this.interactionRevision = projection.session.historyRevision;
     }
     this.lifetime.signal.throwIfAborted();
-    this.publish(view(), current);
+    this.emit(view(), current);
   }
   /** Unchanged parts keep one materialized object, so message views projected from them are reused. */
   private materialized(part: ReadablePart, text: string): ReadablePart {
@@ -336,9 +493,9 @@ export class SessionSync {
   }
   private async closeSubscription() {
     const subscriptionId = this.subscriptionId;
-    this.subscriptionId = undefined;
     if (!subscriptionId) return;
     if (this.subscriptionReply.signal.aborted) {
+      this.subscriptionId = undefined;
       this.connection.disconnect();
       return;
     }
@@ -347,11 +504,39 @@ export class SessionSync {
     const timer = setTimeout(() => timeout.abort(), SUBSCRIPTION_CLEANUP_MS);
     try {
       const { signal } = linked;
-      const request = this.lifetime.signal.aborted
-        ? this.connection.closeSubscription(subscriptionId, signal)
-        : this.connection.request('agent.subscriptions.close', { subscriptionId }, signal);
-      await this.waitForSubscription(request, signal);
+      const sendClose = () =>
+        this.lifetime.signal.aborted
+          ? this.connection.closeSubscription(subscriptionId, signal)
+          : this.connection.request('agent.subscriptions.close', { subscriptionId }, signal);
+      const disconnectIfOpen = (error: unknown) => {
+        if (signal.aborted || isConnectionError(error) || isNotFoundError(error)) return;
+        this.connection.disconnect();
+      };
+      try {
+        await this.waitForSubscription(sendClose(), signal);
+      } catch (error) {
+        if (isNotFoundError(error)) return;
+        if (!isTokenExpiredError(error) || signal.aborted) {
+          disconnectIfOpen(error);
+          throw error;
+        }
+        if (!this.connection.refresh) {
+          this.connection.disconnect();
+          throw error;
+        }
+        try {
+          await this.waitForSubscription(
+            this.connection.refresh(signal).then(() => sendClose()),
+            signal,
+          );
+        } catch (retryError) {
+          if (isNotFoundError(retryError)) return;
+          disconnectIfOpen(retryError);
+          throw retryError;
+        }
+      }
     } finally {
+      this.subscriptionId = undefined;
       clearTimeout(timer);
       linked.dispose();
     }
@@ -365,7 +550,10 @@ export class SessionSync {
     this.tail = this.tail
       .then(() => this.closeSubscription())
       .catch(() => undefined)
-      .finally(() => clearTimeout(timer));
+      .finally(() => {
+        this.subscriptionId = undefined;
+        clearTimeout(timer);
+      });
   }
   async drain() {
     await this.tail;

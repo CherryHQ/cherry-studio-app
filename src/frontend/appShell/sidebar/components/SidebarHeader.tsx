@@ -54,48 +54,52 @@ export function SidebarHeader() {
       >
         <SidebarDeviceTitle />
         {openSearch ? (
-          <Surface interactive shape="circle">
-            <Pressable
-              accessibilityLabel={t('session.search.placeholder')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              hitSlop={4}
-              onPress={openSearch}
-              style={({ pressed }) => ({
-                alignItems: 'center',
-                height: appSidebar.headerRowHeight,
-                justifyContent: 'center',
-                opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-                width: appSidebar.headerRowHeight,
-              })}
-              testID="sidebar-search"
-            >
-              <SearchIcon className="size-5 text-sidebar-foreground" />
-            </Pressable>
-          </Surface>
+          <View className="shrink-0">
+            <Surface interactive shape="circle">
+              <Pressable
+                accessibilityLabel={t('session.search.placeholder')}
+                accessibilityRole="button"
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                hitSlop={4}
+                onPress={openSearch}
+                style={({ pressed }) => ({
+                  alignItems: 'center',
+                  height: appSidebar.headerRowHeight,
+                  justifyContent: 'center',
+                  opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+                  width: appSidebar.headerRowHeight,
+                })}
+                testID="sidebar-search"
+              >
+                <SearchIcon className="size-5 text-sidebar-foreground" />
+              </Pressable>
+            </Surface>
+          </View>
         ) : null}
         {showCloseButton ? (
-          <Surface interactive shape="circle">
-            <Pressable
-              accessibilityLabel={t('navigation.closeSidebar')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              hitSlop={4}
-              onPress={closeDrawer}
-              style={({ pressed }) => ({
-                alignItems: 'center',
-                height: appSidebar.headerRowHeight,
-                justifyContent: 'center',
-                opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-                width: appSidebar.headerRowHeight,
-              })}
-              testID="sidebar-close"
-            >
-              <XIcon className="size-5 text-sidebar-foreground" />
-            </Pressable>
-          </Surface>
+          <View className="shrink-0">
+            <Surface interactive shape="circle">
+              <Pressable
+                accessibilityLabel={t('navigation.closeSidebar')}
+                accessibilityRole="button"
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                hitSlop={4}
+                onPress={closeDrawer}
+                style={({ pressed }) => ({
+                  alignItems: 'center',
+                  height: appSidebar.headerRowHeight,
+                  justifyContent: 'center',
+                  opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+                  width: appSidebar.headerRowHeight,
+                })}
+                testID="sidebar-close"
+              >
+                <XIcon className="size-5 text-sidebar-foreground" />
+              </Pressable>
+            </Surface>
+          </View>
         ) : null}
       </View>
     </View>
@@ -132,7 +136,7 @@ function SidebarDeviceTitle() {
   const [width, setWidth] = useState(0);
   const frame = (content: ReactNode) => (
     <View
-      className="flex-1 flex-row"
+      className="min-w-0 flex-1 flex-row"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {content}
@@ -189,7 +193,7 @@ function SidebarDeviceTitle() {
         testID="sidebar-device-switcher"
       >
         <SidebarTitle name={name} width={Math.max(0, width - chevronWidth)} />
-        <ChevronDownIcon className="size-4 text-muted-foreground" strokeWidth={2} />
+        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} />
       </View>
     </ActionMenu>,
   );
