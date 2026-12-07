@@ -111,8 +111,9 @@ export type PersistCacheSchema = {
   'remote_agent.translations': Record<string, MessageTranslations>;
   // Last local chat Agent; used as fallback when no active Session is restored.
   'chat.last_agent_id': string | null;
-  // Last active local chat Session; null when the user is on a draft.
-  'chat.last_session_id': string | null;
+  // Local chat Session to restore on cold launch only if its turn was running when
+  // backgrounded or settled before the user viewed it in the active foreground.
+  'chat.interrupted_session_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
@@ -130,7 +131,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'remote_agent.draft_models': {},
   'remote_agent.translations': {},
   'chat.last_agent_id': null,
-  'chat.last_session_id': null,
+  'chat.interrupted_session_id': null,
   'chat.reasoning_efforts': {},
   'internal.persist_probe': 0,
 };

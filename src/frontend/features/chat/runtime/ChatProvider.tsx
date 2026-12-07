@@ -200,7 +200,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
         });
         if (isCurrent()) {
           cacheService.setPersist('chat.last_agent_id', agentId);
-          cacheService.setPersist('chat.last_session_id', session.id);
+          cacheService.setPersist('chat.interrupted_session_id', session.id);
           draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });

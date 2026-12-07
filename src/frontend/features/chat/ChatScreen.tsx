@@ -60,6 +60,7 @@ import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
+import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
 import { ChatQuoteProvider } from './quotes/ChatQuoteProvider';
 import { useChatQuoteNavigation } from './quotes/useChatQuoteNavigation';
@@ -89,9 +90,11 @@ export function ChatScreen() {
 
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
-  const { target, session, restoreState, retry } = useRestoreChatRoute(parseChatRoute(params));
+  const { target, session, isRouteCommitted, restoreState, retry } = useRestoreChatRoute(
+    parseChatRoute(params),
+  );
   return target ? (
-    <ResolvedChatContent target={target} session={session} />
+    <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
   ) : (
     <ChatRouteResolver restoreState={restoreState} retry={retry} />
   );
@@ -118,9 +121,11 @@ function ChatComposerDropArea({
 function ResolvedChatContent({
   target,
   session,
+  isRouteCommitted,
 }: {
   target: ChatTarget;
   session: ReturnType<typeof useRestoreChatRoute>['session'];
+  isRouteCommitted: boolean;
 }) {
   const { t } = useTranslation();
   const ssh = useBackendModule('ssh');
@@ -278,14 +283,13 @@ function ResolvedChatContent({
     Boolean(agent.agent) &&
     (isSessionAvailable || isNewAgentAvailable);
   const activeAgentId = hasComposer ? agent.agent?.id : undefined;
-  const activeSessionId = !isPreview && session.data && !session.error ? sessionId : undefined;
   useFocusEffect(
     useCallback(() => {
       if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
-      if (activeSessionId || (!sessionId && activeAgentId)) {
-        cacheService.setPersist('chat.last_session_id', activeSessionId ?? null);
+      if (!sessionId && activeAgentId) {
+        cacheService.setPersist('chat.interrupted_session_id', null);
       }
-    }, [activeAgentId, activeSessionId, sessionId]),
+    }, [activeAgentId, sessionId]),
   );
   const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
@@ -437,6 +441,12 @@ function ResolvedChatContent({
                 {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
                 <ChatComposerDropArea enabled={hasComposer}>
+                  {!isPreview && sessionId && session.data && !session.error ? (
+                    <InterruptedSessionTracker
+                      sessionId={sessionId}
+                      isRouteCommitted={isRouteCommitted}
+                    />
+                  ) : null}
                   {!isPreview &&
                   sessionId &&
                   session.data &&
@@ -563,5 +573,16 @@ function getHandoffDraft(
 
 function SessionReadReceipt({ sessionId }: { sessionId: string }) {
   useSessionReadReceipt(sessionId);
+  return null;
+}
+
+function InterruptedSessionTracker({
+  sessionId,
+  isRouteCommitted,
+}: {
+  sessionId: string;
+  isRouteCommitted: boolean;
+}) {
+  useInterruptedSessionTracker(sessionId, isRouteCommitted);
   return null;
 }

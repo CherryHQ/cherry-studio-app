@@ -21,14 +21,19 @@ export function useRestoreChatRoute(route: ParsedChatRoute) {
   }>();
   const queryClient = useQueryClient();
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
-  const [lastSessionId, setLastSessionId] = usePersistCache('chat.last_session_id');
+  const [interruptedSessionId, setInterruptedSessionId] = usePersistCache(
+    'chat.interrupted_session_id',
+  );
   const requested = route.status === 'ready' ? route.target : undefined;
   const sessionId =
-    requested?.kind === 'draft' ? undefined : (requested?.sessionId ?? lastSessionId ?? undefined);
+    requested?.kind === 'draft'
+      ? undefined
+      : (requested?.sessionId ?? interruptedSessionId ?? undefined);
   const session = useAgentSession(sessionId);
   const missingSessionId = isMissingChatSession(session.error) ? sessionId : undefined;
   const shouldRestore = !requested || Boolean(missingSessionId);
-  const rememberedSessionId = lastSessionId === missingSessionId ? null : lastSessionId;
+  const rememberedSessionId =
+    interruptedSessionId === missingSessionId ? null : interruptedSessionId;
   const needsDraft = shouldRestore && !rememberedSessionId;
 
   const { query: lastAgent } = useAgentApiById(
@@ -59,7 +64,7 @@ export function useRestoreChatRoute(route: ParsedChatRoute) {
 
   useEffect(() => {
     if (missingSessionId) {
-      setLastSessionId((current) => (current === missingSessionId ? null : current));
+      setInterruptedSessionId((current) => (current === missingSessionId ? null : current));
     }
     if (!shouldRestore || !restored) return;
 
@@ -78,7 +83,7 @@ export function useRestoreChatRoute(route: ParsedChatRoute) {
     needsFallback,
     queryClient,
     restored,
-    setLastSessionId,
+    setInterruptedSessionId,
     shouldRestore,
   ]);
 
@@ -92,6 +97,7 @@ export function useRestoreChatRoute(route: ParsedChatRoute) {
   return {
     target,
     session,
+    isRouteCommitted: Boolean(requested) && !missingSessionId,
     restoreState,
     retry: () => void (needsFallback ? agents : lastAgent).refetch(),
   };
