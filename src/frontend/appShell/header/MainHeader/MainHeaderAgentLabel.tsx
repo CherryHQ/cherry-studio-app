@@ -97,7 +97,6 @@ export function MainHeaderAgentLabel({
       <AgentAvatar
         avatar={agent.avatar}
         emoji={agent.emoji}
-        fallback={agent.isCloud ? 'bot' : undefined}
         name={agent.name}
         size={24}
         uri={agent.avatarUri}

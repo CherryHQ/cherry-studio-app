@@ -3,12 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AgentAvatar } from '../components/AgentAvatar';
 
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
-jest.mock('@cherrystudio/app-icons/icons/bot', () => {
-  const React = jest.requireActual('react');
-  return function MockBotIcon(props: object) {
-    return React.createElement('bot-icon', props);
-  };
-});
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   return {
@@ -67,30 +61,4 @@ test('renders the bundled DeepSeek avatar until a custom image is selected', () 
   expect(tree.root.findByType('avatar-image' as never).props.source).toEqual({
     uri: 'file:///custom.webp',
   });
-});
-
-test('renders a neutral bot glyph instead of initial text when fallback="bot" has no uri', () => {
-  act(() => {
-    tree = create(<AgentAvatar fallback="bot" name="Cloud Analyst" size={96} />);
-  });
-  const fallback = tree.root.findByType('avatar-fallback' as never);
-  const botIcon = fallback.findByType('bot-icon' as never);
-  expect(typeof fallback.props.children).not.toBe('string');
-  expect(botIcon.props.size).toBe(50);
-  expect(botIcon.props.strokeWidth).toBe(1.5);
-
-  act(() => {
-    tree.update(
-      <AgentAvatar
-        fallback="bot"
-        name="Cloud Analyst"
-        size={96}
-        uri="data:image/png;base64,AAAA"
-      />,
-    );
-  });
-  expect(tree.root.findByType('avatar-image' as never).props.source).toEqual({
-    uri: 'data:image/png;base64,AAAA',
-  });
-  expect(tree.root.findAllByType('avatar-fallback' as never)).toHaveLength(0);
 });

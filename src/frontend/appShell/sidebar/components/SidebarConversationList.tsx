@@ -386,7 +386,6 @@ function SidebarAgentRowContent({
             accessibilityLabel={agent.name}
             avatar={agent.avatar}
             emoji={agent.emoji}
-            fallback={isCloud ? 'bot' : undefined}
             uri={agent.avatarUri}
             size={SIDEBAR_LEADING_SIZE}
           />

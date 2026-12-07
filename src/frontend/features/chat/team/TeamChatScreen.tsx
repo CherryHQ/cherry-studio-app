@@ -363,12 +363,7 @@ function TeamChatContent({
                         description={agent?.description ?? t('teamAgent.memoryNotice')}
                         icon={
                           agent ? (
-                            <AgentAvatar
-                              fallback="bot"
-                              name={agent.name}
-                              size={48}
-                              uri={avatarUri}
-                            />
+                            <AgentAvatar name={agent.name} size={48} uri={avatarUri} />
                           ) : undefined
                         }
                         title={agent?.name ?? t('teamAgent.noAgents')}

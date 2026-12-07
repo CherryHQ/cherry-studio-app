@@ -28,7 +28,6 @@ import { UserMessageToolbar } from './UserMessageToolbar';
 
 export type AssistantMessagePresentation = Readonly<{
   avatar?: null | string;
-  avatarFallback?: 'initial' | 'bot';
   avatarUri?: null | string;
   emoji?: string;
   name: string;
@@ -79,7 +78,6 @@ function AssistantMessageHeader({
         accessibilityLabel={presentation.name}
         avatar={presentation.avatar}
         emoji={presentation.emoji}
-        fallback={presentation.avatarFallback}
         name={presentation.name}
         size={24}
         uri={presentation.avatarUri}

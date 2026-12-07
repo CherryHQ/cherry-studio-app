@@ -220,12 +220,11 @@ export function ChatWorkspace({
   const assistantPresentation = useMemo(
     () => ({
       avatar: assistantAvatar,
-      avatarFallback: executionSource === 'team' ? ('bot' as const) : undefined,
       avatarUri: assistantAvatarUri,
       emoji: assistantEmoji,
       name: assistantName?.trim() || t('chat.backgroundReply.assistant'),
     }),
-    [assistantAvatar, assistantAvatarUri, assistantEmoji, assistantName, executionSource, t],
+    [assistantAvatar, assistantAvatarUri, assistantEmoji, assistantName, t],
   );
   // Row-specific conversation state (tools, attachments, timestamps) reaches
   // each row through its keyed subscription, so this renderer and `extraData`

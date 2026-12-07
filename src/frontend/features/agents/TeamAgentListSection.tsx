@@ -110,7 +110,7 @@ export function TeamAgentListSection({
                 onPress={() => selectAgent(item.id)}
                 testID={`team-agent-list-${item.id}`}
               >
-                <AgentAvatar fallback="bot" name={item.name} uri={item.avatarUri} />
+                <AgentAvatar name={item.name} uri={item.avatarUri} />
                 <View className="min-w-0 flex-1 gap-0.5">
                   <View className="min-w-0 flex-row items-center gap-1.5">
                     <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>

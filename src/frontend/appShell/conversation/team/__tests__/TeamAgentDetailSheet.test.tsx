@@ -90,7 +90,7 @@ describe('TeamAgentDetailSheet', () => {
     renderer = undefined;
   });
 
-  it('uses an overlay content sheet, 96pt bot-fallback avatar, and spinner-only loading', async () => {
+  it('uses an overlay content sheet, 96pt avatar, and spinner-only loading', async () => {
     const pendingDetail = new Promise<TeamAgentDetail>(() => {});
     const readDetail = jest.fn(() => pendingDetail);
     const readPortrait = jest.fn(async () => 'data:image/png;base64,PORTRAIT');
@@ -108,7 +108,7 @@ describe('TeamAgentDetailSheet', () => {
 
     const avatar = renderer!.root.findByType('AgentAvatar' as never);
     expect(avatar.props.size).toBe(96);
-    expect(avatar.props.fallback).toBe('bot');
+    expect(avatar.props.name).toBe('Cloud Analyst');
     expect(avatar.props.uri).toBe('data:image/png;base64,PORTRAIT');
 
     const chipLabel = renderer!.root.findByType('ChipLabel' as never);

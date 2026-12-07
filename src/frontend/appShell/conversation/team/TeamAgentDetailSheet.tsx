@@ -48,7 +48,7 @@ export function TeamAgentDetailSheet({
     >
       <View className="gap-6 px-4 pt-3 pb-4">
         <View className="items-center gap-4 pb-2">
-          <AgentAvatar fallback="bot" name={agent.name} size={DETAIL_AVATAR_SIZE} uri={avatarUri} />
+          <AgentAvatar name={agent.name} size={DETAIL_AVATAR_SIZE} uri={avatarUri} />
           <View className="items-center gap-1.5 self-stretch">
             <View className="max-w-full flex-row items-center gap-1.5 px-2">
               <Text
