@@ -37,7 +37,15 @@ import { AxiosError } from 'axios';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
+import { createTraceRecorder } from '@/backend/ai/observability/__tests__/_traceRecorder';
+import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { AiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
+import { modelService } from '@/backend/data/services/ModelService';
+import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
+import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { providerService } from '@/backend/data/services/ProviderService';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
@@ -48,6 +56,7 @@ import {
   AgentProtocolError,
   AgentUserAnswersSchema,
   validateUserAnswers,
+  type AgentSubmitMessageInput,
   type AgentUserAnswers,
   type AgentUserQuestions,
 } from '@/shared/contracts/agent';
@@ -58,6 +67,7 @@ import {
   type PreferenceSchema,
 } from '@/shared/data/preference';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
 import {
   buildAgentSystemPrompt,
@@ -87,11 +97,12 @@ import type {
   RuntimeScriptSandbox,
 } from '../../durableTypes';
 import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
-import type { RuntimeTool } from '../../types';
+import type { RuntimeOptions, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import { piSubmissionMetadata, piToolBlueprint } from '../piDurableProjection';
 import { PiDurableRuntime } from '../PiDurableRuntime';
+import { createPiModelResolver } from '../piModelResolver';
 import type { PiRuntimeDependencies, PiStreamFn } from '../piModelTypes';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from '../piPendingInteractions';
 import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
@@ -107,6 +118,9 @@ jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
 jest.mock('@/backend/services/webSearch/transport', () => ({
   mobileWebSearchTransport: { request: jest.fn() },
 }));
+
+const mockExpoFetch = jest.fn();
+jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockExpoFetch(...args) }));
 
 class ReopenableMemoryStorage extends MemoryStorage {
   override async close(): Promise<void> {}
@@ -254,9 +268,13 @@ function durableHostFixture(
   state: ReturnType<typeof fixture>,
   runtimeTools: MobileAgentHostPorts['runtimeTools'],
   skills?: MobileAgentHostPorts['skills'],
+  overrides: Pick<MobileAgentHostPorts, 'traces' | 'recordDurableUsage'> & {
+    model?: typeof reference;
+  } = {},
 ) {
+  const model = overrides.model ?? reference;
   const harness = createSqliteStoreHarness();
-  harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
+  harness.seedModel(createUniqueModelId(model.providerId, model.modelId));
   const agentId = harness.seedAgent(uuid());
   const sessionId = uuid();
   const ports: MobileAgentHostPorts = {
@@ -268,7 +286,7 @@ function durableHostFixture(
               name: 'Agent',
               instructions: '',
               mode: 'standard',
-              model: reference,
+              model,
               options: {},
               toolApprovalMode: 'default',
             }
@@ -291,6 +309,7 @@ function durableHostFixture(
     }),
     runtimeTools,
     skills,
+    traces: overrides.traces,
     tools: { getTools: async () => [] },
     usage: { record: jest.fn(), drain: async () => {} },
     naming: () => ({
@@ -304,7 +323,7 @@ function durableHostFixture(
       discard: () => {},
       notifyTranscript: () => {},
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: overrides.recordDurableUsage ?? (async () => {}),
   };
   const background = {
     prepareSession: () => () => {},
@@ -4809,6 +4828,497 @@ describe('Persistent Agent facade', () => {
       );
     } finally {
       await runtime.close();
+    }
+  });
+
+  test('deepseek-v4-pro branch switch preserves effort and selected history on the Responses route', async () => {
+    installProviderRegistryTestSnapshot();
+    const state = fixture();
+    const preset = providerRegistryService.loadProviders().find(({ id }) => id === 'deepseek')!;
+    const model = { providerId: preset.id, modelId: 'deepseek-v4-pro' };
+    const modelId = createUniqueModelId(model.providerId, model.modelId);
+    const alternateModelId = createUniqueModelId(model.providerId, 'deepseek-v4-flash');
+    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+    const provider: Provider = {
+      id: preset.id,
+      name: preset.name,
+      presetProviderId: preset.id,
+      endpointConfigs: buildRuntimeEndpointConfigs(preset.endpointConfigs) ?? undefined,
+      defaultChatEndpoint: preset.defaultChatEndpoint ?? endpoint,
+      apiFeatures: DEFAULT_API_FEATURES,
+      authType: 'api-key',
+      authMethods: ['api-key'],
+      apiKeys: [],
+      isEnabled: true,
+      settings: {},
+    };
+    const models = providerRegistryService.resolveModels(
+      preset.id,
+      ['deepseek-v4-pro', 'deepseek-v4-flash'],
+      { defaultChatEndpoint: preset.defaultChatEndpoint ?? undefined, presetProviderId: preset.id },
+    );
+    const getProvider = jest.spyOn(providerService, 'getByProviderId').mockResolvedValue(provider);
+    const resolveApiKey = jest.spyOn(providerService, 'resolveApiKey').mockResolvedValue({
+      value: 'test-key',
+      apiKeySelection: { attribution: 'unknown' },
+    });
+    const getModel = jest
+      .spyOn(modelService, 'getById')
+      .mockImplementation(async (id) => models.find((model) => model.id === id) ?? null);
+    const loadStream = jest
+      .spyOn(resolvePiApiAdapter(endpoint), 'loadStreamSimple')
+      .mockResolvedValue(streamResponses as PiStreamFn);
+    const resolver = createPiModelResolver();
+    const resolveModelSpy = jest.spyOn(resolver, 'resolveModel');
+    Object.assign(state.dependencies, resolver);
+    const { traces, records } = createTraceRecorder();
+    const usage = new AiUsageRecordService();
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(
+      state,
+      { resolve: async () => ({ tools: [], pluginGuides: [] }) },
+      undefined,
+      {
+        model,
+        traces,
+        recordDurableUsage: async (_owner, report, attribution) => {
+          await usage.recordInvocation({
+            ...report,
+            modality: 'language',
+            context: {
+              ...report.context,
+              source: {
+                type: 'agent',
+                id: attribution.agentId,
+                name: attribution.agentName,
+                icon: null,
+              },
+              messageRef: attribution.assistantMessageId
+                ? { kind: 'agent-session', id: attribution.assistantMessageId }
+                : null,
+            },
+          });
+        },
+      },
+    );
+    harness.seedModel(alternateModelId);
+
+    const captures: {
+      caseName: string;
+      selectedLeafId: string | null;
+      responseNumber: number;
+      resolvedRequestOptions?: RuntimeOptions;
+      url: string;
+      headers: Record<string, string | null>;
+      body: {
+        model: string;
+        input: { role?: string; type?: string; id?: string; content?: { text: string }[] }[];
+        reasoning?: { effort: string };
+      };
+      laneSlot?: number;
+      laneOperation?: string;
+      submittedEffort?: RuntimeOptions['reasoningEffort'];
+      ownerRequestId?: string;
+      piModelPayloadAttributes?: Record<string, unknown>;
+      projected?: { reasoning: string[]; reasoningTokens?: number };
+    }[] = [];
+
+    let caseName = 'baseline';
+    let selectedLeafId: string | null = null;
+    mockExpoFetch.mockImplementation(async (url, init) => {
+      const headers = new Headers(init?.headers);
+      const responseNumber = captures.length + 1;
+      const body: (typeof captures)[number]['body'] = JSON.parse(String(init?.body));
+      const resolution = resolveModelSpy.mock.calls.findLast(
+        ([runtimeModel]) => runtimeModel.modelId === body.model,
+      );
+      captures.push({
+        caseName,
+        selectedLeafId,
+        responseNumber,
+        resolvedRequestOptions: resolution?.[1],
+        url: String(url),
+        headers: {
+          'content-type': headers.get('content-type'),
+          'session-id': headers.get('session-id'),
+          'x-client-request-id': headers.get('x-client-request-id'),
+          'user-agent': headers.get('user-agent'),
+          'x-app-name': headers.get('x-app-name'),
+        },
+        body,
+      });
+      const hasReasoning = body.reasoning?.effort !== 'none';
+      const thought = {
+        type: 'reasoning',
+        id: `rs_fixture_${responseNumber}`,
+        summary: [],
+        content: [{ type: 'reasoning_text', text: `Thought ${responseNumber}` }],
+        encrypted_content: `enc_fixture_${responseNumber}`,
+      };
+      const answer = {
+        type: 'message',
+        role: 'assistant',
+        id: `msg_fixture_${responseNumber}`,
+        status: 'completed',
+        content: [
+          { type: 'output_text', text: `Answer marker ${responseNumber}.`, annotations: [] },
+        ],
+      };
+      const answerIndex = hasReasoning ? 1 : 0;
+      const events = [
+        ...(hasReasoning
+          ? [
+              {
+                type: 'response.output_item.added',
+                output_index: 0,
+                item: { ...thought, content: [] },
+              },
+              {
+                type: 'response.reasoning_text.delta',
+                output_index: 0,
+                delta: thought.content[0]!.text,
+              },
+              { type: 'response.output_item.done', output_index: 0, item: thought },
+            ]
+          : []),
+        {
+          type: 'response.output_item.added',
+          output_index: answerIndex,
+          item: { ...answer, content: [] },
+        },
+        { type: 'response.output_item.done', output_index: answerIndex, item: answer },
+        {
+          type: 'response.completed',
+          response: {
+            id: `resp_fixture_${responseNumber}`,
+            status: 'completed',
+            output: hasReasoning ? [thought, answer] : [answer],
+            usage: {
+              input_tokens: 20,
+              output_tokens: 50,
+              total_tokens: 70,
+              output_tokens_details: { reasoning_tokens: hasReasoning ? 42 : 0 },
+            },
+          },
+        },
+      ];
+      return new Response(
+        events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    });
+
+    const native = jest.spyOn(runtime, 'configure');
+    const fork = jest.spyOn(runtime, 'forkConversation');
+    const rebuild = jest.spyOn(runtime, 'ensureConversation');
+    const operations = [
+      { mode: 'native', calls: () => native.mock.calls.map(([lane]) => lane.slot) },
+      { mode: 'fork', calls: () => fork.mock.calls.map(([seed]) => seed.lane.slot) },
+      { mode: 'rebuild', calls: () => rebuild.mock.calls.map(([seed]) => seed.lane.slot) },
+    ];
+    const select = async (messageId: string) => {
+      const selected = await host.selectMessage({ sessionId, messageId });
+      selectedLeafId = selected.activeNodeId ?? null;
+      expect(selectedLeafId).toBe(messageId);
+    };
+    const waitForAnswer = async (answerId: string) => {
+      for (let i = 0; i < 100; i++) {
+        const answer = await harness.store.getMessage(sessionId, answerId);
+        if (answer && answer.status !== 'pending' && answer.status !== 'streaming') return answer;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`Timed out settling ${caseName}, transport calls: ${captures.length}`);
+    };
+    const recordProjection = async (
+      capture: (typeof captures)[number],
+      answerId: string,
+      effort: RuntimeOptions['reasoningEffort'],
+    ) => {
+      const projected = await harness.store.getMessage(sessionId, answerId);
+      const lanes = await runtime.lanes(sessionId);
+      for (const { lane } of lanes) {
+        const entry = await runtime.message(lane, answerId);
+        if (!entry) continue;
+        capture.laneSlot = lane.slot;
+        capture.laneOperation = operations.find(({ calls }) => calls().includes(lane.slot))?.mode;
+        capture.ownerRequestId = entry.turn.identity.requestId;
+        break;
+      }
+      const trace = records.findLast(
+        ({ name, context, endedAt }) =>
+          name === 'pi.generate_content' && context.requestId === capture.ownerRequestId && endedAt,
+      );
+      capture.piModelPayloadAttributes = {
+        'gen_ai.request.reasoning.effort': trace?.attributes['gen_ai.request.reasoning.effort'],
+      };
+      capture.submittedEffort = effort;
+      capture.projected = {
+        reasoning:
+          projected?.parts.flatMap((part) => (part.type === 'reasoning' ? [part.text] : [])) ?? [],
+        reasoningTokens: projected?.stats?.outputTokenDetails?.reasoningTokens,
+      };
+      expect(projected?.status).toBe('success');
+    };
+    const clearOperations = () => {
+      native.mockClear();
+      fork.mockClear();
+      rebuild.mockClear();
+    };
+    const send = async (
+      name: string,
+      text: string,
+      effort: NonNullable<AgentSubmitMessageInput['reasoningEffort']>,
+      expectedSlot: number,
+      expectedMode: string,
+      expectedHistory: string[],
+    ) => {
+      caseName = name;
+      clearOperations();
+      const firstCapture = captures.length;
+      const userMessageId = uuid();
+      const assistantMessageId = uuid();
+      const isParallel = name === 'switched-fork';
+      const primaryAnswerId = isParallel ? uuid() : assistantMessageId;
+      const submission = {
+        sessionId,
+        userMessageId,
+        assistantMessageId: primaryAnswerId,
+        parts: [{ type: 'text' as const, text }],
+        modelId: isParallel ? alternateModelId : modelId,
+        reasoningEffort: effort,
+        reasoningEffortModelId: modelId,
+        ...(isParallel ? { additionalReplies: [{ modelId, assistantMessageId }] } : {}),
+      };
+      if (name === 'baseline') await host.startSession({ ...submission, agentId });
+      else await host.submitMessage(submission);
+
+      await waitForAnswer(assistantMessageId);
+      if (isParallel) await waitForAnswer(primaryAnswerId);
+      await runtime.drainUsage();
+      for (const capture of captures.slice(firstCapture)) {
+        const isPro = capture.body.model === model.modelId;
+        await recordProjection(capture, isPro ? assistantMessageId : primaryAnswerId, effort);
+      }
+      const capture = captures.slice(firstCapture).find(({ body }) => body.model === model.modelId);
+      if (!capture)
+        throw new Error(
+          JSON.stringify({
+            message: await harness.store.getMessage(sessionId, assistantMessageId),
+            trace: records.findLast(
+              ({ name, endedAt }) => name === 'pi.generate_content' && endedAt,
+            )?.attributes,
+          }),
+        );
+      expect(capture).toMatchObject({
+        laneSlot: expectedSlot,
+        laneOperation: expectedMode,
+        ownerRequestId: expect.any(String),
+        resolvedRequestOptions: { reasoningEffort: effort },
+        url: 'https://api.deepseek.com/v1/responses',
+        body: { model: model.modelId, reasoning: { effort }, stream: true, store: false },
+        piModelPayloadAttributes: { 'gen_ai.request.reasoning.effort': effort },
+        headers: { 'user-agent': 'CherryStudioMobile/1.0', 'x-app-name': 'CherryStudioMobile' },
+        projected:
+          effort === 'none'
+            ? { reasoning: [], reasoningTokens: 0 }
+            : { reasoning: [`Thought ${capture.responseNumber}`], reasoningTokens: 42 },
+      });
+      expect(capture.body).not.toHaveProperty('tools');
+      if (effort === 'none') expect(capture.body).not.toHaveProperty('include');
+      else expect(capture.body).toHaveProperty('include', ['reasoning.encrypted_content']);
+      const affinity = capture.headers['session-id'];
+      expect(affinity).toEqual(expect.any(String));
+      expect(capture.headers['x-client-request-id']).toBe(affinity);
+      expect(capture.body).toHaveProperty('prompt_cache_key', affinity);
+      expect(capture.body.input[0]).toMatchObject({ role: 'system' });
+      const actualHistory = capture.body.input.slice(1).map(({ type, id, role, content }) => {
+        if (type === 'reasoning') return `reasoning:${id}`;
+        const text = content?.map(({ text }) => text).join('');
+        return role === 'assistant' ? `assistant:${id}:${text}` : `${role}:${text}`;
+      });
+      expect(actualHistory).toEqual(expectedHistory);
+      return { assistantMessageId, userMessageId, number: capture.responseNumber };
+    };
+
+    try {
+      await installTestHost({ DbService: harness.store['dbService'] });
+      await host.initialize();
+      const baseline = await send(
+        'baseline',
+        'Solve step by step: what is 23 * 47?',
+        'high',
+        0,
+        'rebuild',
+        ['user:Solve step by step: what is 23 * 47?'],
+      );
+      await select(baseline.assistantMessageId);
+      const left = await send(
+        'unswitched-native',
+        'Now multiply that result by 13 and check divisibility by 7.',
+        'high',
+        0,
+        'native',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'reasoning:rs_fixture_1',
+          'assistant:msg_fixture_1:Answer marker 1.',
+          'user:Now multiply that result by 13 and check divisibility by 7.',
+        ],
+      );
+      // Editing the follow-up creates a second live copy at the common settled boundary.
+      clearOperations();
+      caseName = 'seed-sibling';
+      selectedLeafId = baseline.assistantMessageId;
+      await host.editUserMessage({
+        sessionId,
+        messageId: left.userMessageId,
+        text: 'Alternate follow-up marker.',
+        reasoningEffort: 'high',
+        reasoningEffortModelId: modelId,
+      });
+      const rightId = (await harness.store.getSession(sessionId))!.activeNodeId!;
+      await waitForAnswer(rightId);
+      const right = captures.at(-1)!;
+      await runtime.drainUsage();
+      await recordProjection(right, rightId, 'high');
+      await select(left.assistantMessageId);
+      await select(rightId);
+      const low = await send(
+        'switched-native-low',
+        'Continue the alternate branch.',
+        'low',
+        1,
+        'native',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'reasoning:rs_fixture_1',
+          'assistant:msg_fixture_1:Answer marker 1.',
+          'user:Alternate follow-up marker.',
+          'reasoning:rs_fixture_3',
+          'assistant:msg_fixture_3:Answer marker 3.',
+          'user:Continue the alternate branch.',
+        ],
+      );
+      await select(low.assistantMessageId);
+      const max = await send(
+        'switched-native-max',
+        'Continue the alternate branch again.',
+        'max',
+        1,
+        'native',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'reasoning:rs_fixture_1',
+          'assistant:msg_fixture_1:Answer marker 1.',
+          'user:Alternate follow-up marker.',
+          'reasoning:rs_fixture_3',
+          'assistant:msg_fixture_3:Answer marker 3.',
+          'user:Continue the alternate branch.',
+          'reasoning:rs_fixture_4',
+          'assistant:msg_fixture_4:Answer marker 4.',
+          'user:Continue the alternate branch again.',
+        ],
+      );
+      await select(max.assistantMessageId);
+      const off = await send(
+        'switched-native-none',
+        'Finish the alternate branch.',
+        'none',
+        1,
+        'native',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'reasoning:rs_fixture_1',
+          'assistant:msg_fixture_1:Answer marker 1.',
+          'user:Alternate follow-up marker.',
+          'reasoning:rs_fixture_3',
+          'assistant:msg_fixture_3:Answer marker 3.',
+          'user:Continue the alternate branch.',
+          'reasoning:rs_fixture_4',
+          'assistant:msg_fixture_4:Answer marker 4.',
+          'user:Continue the alternate branch again.',
+          'reasoning:rs_fixture_5',
+          'assistant:msg_fixture_5:Answer marker 5.',
+          'user:Finish the alternate branch.',
+        ],
+      );
+      await select(left.assistantMessageId);
+      const forked = await send('switched-fork', 'Fork the first branch.', 'max', 2, 'fork', [
+        'user:Solve step by step: what is 23 * 47?',
+        'reasoning:rs_fixture_1',
+        'assistant:msg_fixture_1:Answer marker 1.',
+        'user:Now multiply that result by 13 and check divisibility by 7.',
+        'reasoning:rs_fixture_2',
+        'assistant:msg_fixture_2:Answer marker 2.',
+        'user:Fork the first branch.',
+      ]);
+      expect(forked.number).toBeGreaterThan(off.number);
+      await host['detachLane'](runtimeLane(sessionId, 1));
+      expect(await runtime.lanes(sessionId)).not.toContainEqual(
+        expect.objectContaining({ lane: runtimeLane(sessionId, 1) }),
+      );
+      await select(off.assistantMessageId);
+      expect(
+        await harness.store.getLatestContextCheckpoint(
+          sessionId,
+          undefined,
+          off.assistantMessageId,
+        ),
+      ).toBeNull();
+      const rebuilt = await send(
+        'switched-rebuild-low',
+        'Rebuild the alternate branch.',
+        'low',
+        1,
+        'rebuild',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'assistant:msg_pi_1:Answer marker 1.',
+          'user:Alternate follow-up marker.',
+          'assistant:msg_pi_3:Answer marker 3.',
+          'user:Continue the alternate branch.',
+          'assistant:msg_pi_5:Answer marker 4.',
+          'user:Continue the alternate branch again.',
+          'assistant:msg_pi_7:Answer marker 5.',
+          'user:Finish the alternate branch.',
+          'assistant:msg_pi_9:Answer marker 6.',
+          'user:Rebuild the alternate branch.',
+        ],
+      );
+      await host['detachLane'](runtimeLane(sessionId, 1));
+      await select(forked.assistantMessageId);
+      await select(rebuilt.assistantMessageId);
+      await send(
+        'switched-rebuild-max',
+        'Rebuild the alternate branch again: compute (23 * 47) * 13 and check divisibility by 7.',
+        'max',
+        1,
+        'rebuild',
+        [
+          'user:Solve step by step: what is 23 * 47?',
+          'assistant:msg_pi_1:Answer marker 1.',
+          'user:Alternate follow-up marker.',
+          'assistant:msg_pi_3:Answer marker 3.',
+          'user:Continue the alternate branch.',
+          'assistant:msg_pi_5:Answer marker 4.',
+          'user:Continue the alternate branch again.',
+          'assistant:msg_pi_7:Answer marker 5.',
+          'user:Finish the alternate branch.',
+          'assistant:msg_pi_9:Answer marker 6.',
+          'user:Rebuild the alternate branch.',
+          'assistant:msg_pi_11:Answer marker 9.',
+          'user:Rebuild the alternate branch again: compute (23 * 47) * 13 and check divisibility by 7.',
+        ],
+      );
+    } finally {
+      mockExpoFetch.mockReset();
+      resolveModelSpy.mockRestore();
+      getModel.mockRestore();
+      resolveApiKey.mockRestore();
+      getProvider.mockRestore();
+      loadStream.mockRestore();
+      await host.close();
+      await uninstallTestHost();
+      harness.cleanup();
     }
   });
 
