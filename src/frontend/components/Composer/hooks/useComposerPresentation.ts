@@ -18,6 +18,7 @@ export function useComposerPresentation(
   const activeInputRef = useRef<Pick<ComposerInputHandle, 'blur'> | null>(null);
   const { input: focusedField } = useReanimatedFocusedInput();
   const inputTag = useSharedValue<number | null>(null);
+  const isInputFocused = useSharedValue(false);
   const keyboard = useSharedValue(hiddenKeyboard);
   // A native picker can return with the last Android input tag and old keyboard coordinates.
   const inputReplaced = useSharedValue(false);
@@ -78,25 +79,28 @@ export function useComposerPresentation(
   const setFocusedInput = useCallback(
     (input: Pick<ComposerInputHandle, 'blur'> | null) => {
       activeInputRef.current = input;
+      isInputFocused.set(Boolean(input));
       if (input) {
         inputReplaced.set(false);
         if (retainEditing) setIsEditing(true);
       }
     },
-    [inputReplaced, retainEditing],
+    [inputReplaced, isInputFocused, retainEditing],
   );
 
   const dismissInput = useCallback(() => {
     const input = activeInputRef.current;
     activeInputRef.current = null;
+    isInputFocused.set(false);
     if (retainEditing) setIsEditing(false);
     input?.blur();
-  }, [retainEditing]);
+  }, [isInputFocused, retainEditing]);
 
   const runInputReplacement = useCallback(
     async <TValue>(present: () => Promise<TValue> | TValue): Promise<TValue> => {
       const input = activeInputRef.current ?? inputRef.current;
       activeInputRef.current = null;
+      isInputFocused.set(false);
       input?.blur();
       try {
         await KeyboardController.dismiss();
@@ -107,12 +111,12 @@ export function useComposerPresentation(
       }
       return present();
     },
-    [inputRef, inputReplaced],
+    [inputRef, inputReplaced, isInputFocused],
   );
 
   const state = useMemo(
-    () => ({ isEditing, keyboardTracking, keyboardVisible }),
-    [isEditing, keyboardTracking, keyboardVisible],
+    () => ({ isEditing, isInputFocused, keyboardTracking, keyboardVisible }),
+    [isEditing, isInputFocused, keyboardTracking, keyboardVisible],
   );
   const actions = useMemo(
     () => ({ dismissInput, registerInputTag, runInputReplacement, setFocusedInput }),

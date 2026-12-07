@@ -53,6 +53,7 @@ import {
   type RuntimeUsageOwner,
 } from '../durableTypes';
 import type { RuntimeDescriptor, RuntimeTool, RuntimeUsageReport } from '../types';
+import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
@@ -111,6 +112,30 @@ const CURRENT_DATE_SECTION = section('current-date', () => {
   const day = String(date.getDate()).padStart(2, '0');
   return `The current local date is \`${year}-${month}-${day}\`.`;
 });
+
+function readBudgetFailureGroups(
+  failures:
+    | {
+        inputId: number;
+        failedGroups: string[];
+        webFailureGroups?: string[];
+        webFailureGroupsInputId?: number;
+      }
+    | undefined,
+  inputId: number,
+): string[] {
+  if (failures?.inputId !== inputId) return [];
+  const webGroups =
+    failures.webFailureGroupsInputId === inputId ? failures.webFailureGroups : undefined;
+  return [
+    ...failures.failedGroups.filter((group) => !isWebFailureGroup(group)),
+    ...(webGroups?.length
+      ? webGroups
+      : failures.failedGroups.includes(WEB_FAILURE_GROUP)
+        ? [WEB_FAILURE_GROUP]
+        : []),
+  ];
+}
 
 /** Persistent, runtime-neutral facade. Pi owns execution, its working context, queue and recovery. */
 export class PiDurableAgentRuntime implements DurableAgentRuntime {
@@ -586,7 +611,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission): Promise<RuntimeDurableTurn> {
+  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission) {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     const configuration = this.requireConfiguration(key);
@@ -609,20 +634,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         }
       : assembled.prompt;
     const metadata = piSubmissionMetadata(input, tools);
-    const submission = await runtime.submit(
+    const { selection } = await runtime.admitInput(
       key,
       {
         type: 'input',
         requestId: input.requestId,
         content: prompt.content,
         whenBusy: 'followUp',
-        onAbort: 'keep',
       },
       metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
-    const record = await submission.status(BACKGROUND_CONTEXT);
-    return this.project(lane, record, metadata);
+    const record = (await runtime.inputRecord(key, input.requestId))!;
+    const turn = await this.project(lane, record, await runtime.submissionMetadata(record));
+    return { ...turn, ...(selection ? { queueSelection: selection } : {}) };
   }
 
   async observe(lane: RuntimeLane, listener: (event: RuntimeConversationEvent) => void) {
@@ -760,7 +785,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const latest = (await this.history(lane, { limit: 1 })).turns[0];
     if (latest?.status !== 'completed' || !input.parts.length) return undefined;
     // A background summary prepared with the old answer must not land after the edit.
-    await runtime.stop(key, BACKGROUND_CONTEXT, { withdrawQueued: true });
+    await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
@@ -861,10 +886,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
-  async abort(lane: RuntimeLane, options?: { clearQueue?: boolean }) {
-    await this.requireRuntime().stop(laneKey(lane), BACKGROUND_CONTEXT, {
-      withdrawQueued: options?.clearQueue,
-    });
+  async stop(lane: RuntimeLane, requestId: string) {
+    await this.requireRuntime().stop(laneKey(lane), requestId);
+  }
+
+  async abort(lane: RuntimeLane) {
+    await this.requireRuntime().abort(laneKey(lane));
   }
 
   async compactContext(lane: RuntimeLane, signal: AbortSignal) {
@@ -879,7 +906,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return;
-    await runtime.stop(key, BACKGROUND_CONTEXT, { withdrawQueued: true });
+    await runtime.abort(key);
     // Try to attribute usage before retiring the copy's input metadata. The outbox spans all lanes.
     await this.drainUsage().catch((error) => {
       logger.warn('Pi usage drain failed before working-copy retirement', {
@@ -903,8 +930,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ? ('not-found' as const)
         : result;
   }
-  async steer(lane: RuntimeLane, requestId: string) {
-    return this.requireRuntime().steerInput(laneKey(lane), requestId);
+  async steer(lane: RuntimeLane, requestId: string, onStarting?: (requestId: string) => void) {
+    return this.requireRuntime().steerInput(
+      laneKey(lane),
+      requestId,
+      BACKGROUND_CONTEXT,
+      onStarting,
+    );
   }
   async inputParents(lane: RuntimeLane, userMessageIds: readonly string[]) {
     try {
@@ -1086,25 +1118,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         : {}),
       // A web capability reaches the model through one route: its function or the native tool.
       tools,
-      previousFailures: async (api, context) => {
-        const inputs = await this.requireRuntime().inputsForTask(api, context);
-        const input = inputs.at(-1);
-        const failures = await api.snapshot(PiToolBudget, api.conversationId, context);
-        return input
-          ? [
-              ...(failures?.inputId === input.record.id ? failures.failedGroups : []),
-              ...failedPiToolGroups(
-                await this.requireRuntime().turnEntries(key, input.record, context),
-              ),
-            ]
-          : [];
-      },
+      previousFailures: (api, context) => this.turnFailedGroups(key, api, context),
       beforeCall: async (call, api, context) => {
-        // A failed native lookup is known only from the transcript, never from a tool result.
+        const toolGroup = configuration.tools.find(
+          (tool) => tool.providerName === call.name,
+        )?.failureGroup;
         return nativeWeb &&
-          configuration.tools.find((tool) => tool.providerName === call.name)?.failureGroup ===
-            PI_WEB_FAILURE_GROUP &&
-          (await this.webLookupFailed(key, api, context))
+          isWebFailureGroup(toolGroup) &&
+          isFailureGroupBlocked(toolGroup, await this.turnFailedGroups(key, api, context))
           ? 'This tool group stopped after an earlier failure.'
           : undefined;
       },
@@ -1124,7 +1145,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         commit: (change, context) => this.requireRuntime().commit(change, context),
       },
       onResult: async (tool, result, api, context) => {
-        if (result.failure?.scope === 'tool' && tool.failureGroup) {
+        const effectiveGroup =
+          result.failure?.scope === 'tool'
+            ? (result.failure.failureGroup ?? tool.failureGroup)
+            : undefined;
+        if (effectiveGroup) {
           const inputs = await this.requireRuntime().inputsForTask(api, context);
           const input = inputs.at(-1);
           if (!input) throw new Error('The Pi task has no owning input.');
@@ -1133,9 +1158,25 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             if (failures.inputId !== input.record.id) {
               failures.inputId = input.record.id;
               failures.failedGroups = [];
+              delete failures.webFailureGroups;
+              delete failures.webFailureGroupsInputId;
             }
-            if (!failures.failedGroups.includes(tool.failureGroup!))
-              failures.failedGroups.push(tool.failureGroup!);
+            if (isWebFailureGroup(effectiveGroup)) {
+              if (
+                failures.webFailureGroupsInputId !== input.record.id ||
+                failures.webFailureGroups === undefined
+              ) {
+                const hadLegacyWeb = failures.failedGroups.includes(WEB_FAILURE_GROUP);
+                failures.webFailureGroups = hadLegacyWeb ? [WEB_FAILURE_GROUP] : [];
+                failures.webFailureGroupsInputId = input.record.id;
+              }
+              const webGroups = failures.webFailureGroups;
+              if (!failures.failedGroups.includes(WEB_FAILURE_GROUP))
+                failures.failedGroups.push(WEB_FAILURE_GROUP);
+              if (!webGroups.includes(effectiveGroup)) webGroups.push(effectiveGroup);
+            } else if (!failures.failedGroups.includes(effectiveGroup)) {
+              failures.failedGroups.push(effectiveGroup);
+            }
           }, context);
         }
         if (!result.artifacts.length) return;
@@ -1231,7 +1272,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             const signal = requireSignal(context);
             this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
             this.webRequests.delete(signal);
-            if (nativeWeb && !(await this.webLookupFailed(key, api, context)))
+            const nativeGroup = routes.nativeFailureGroup ?? PI_WEB_FAILURE_GROUP;
+            if (
+              nativeWeb &&
+              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
+            )
               this.webRequests.set(signal, routes);
           },
         }),
@@ -1286,13 +1331,22 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
-  private async webLookupFailed(key: string, api: HookApi, context: Context) {
+  private async turnFailedGroups(
+    key: string,
+    api: Pick<HookApi, 'snapshot' | 'conversationId'>,
+    context: Context,
+  ) {
     const inputs = await this.requireRuntime().inputsForTask(api, context);
     const input = inputs.at(-1);
-    if (!input) return false;
-    return failedPiToolGroups(
-      await this.requireRuntime().turnEntries(key, input.record, context),
-    ).includes(PI_WEB_FAILURE_GROUP);
+    if (!input) return [];
+    const failures = await api.snapshot(PiToolBudget, api.conversationId, context);
+    const entries = await this.requireRuntime().turnEntries(key, input.record, context);
+    return [
+      ...new Set([
+        ...readBudgetFailureGroups(failures, input.record.id),
+        ...failedPiToolGroups(entries),
+      ]),
+    ];
   }
 
   private toolTemplate(blueprint: PiStoredConfiguration['tools'][number]): RuntimeTool {

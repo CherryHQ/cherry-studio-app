@@ -721,8 +721,6 @@
   "chat.queue.remove": "Remove queued message {{position}}",
   "chat.queue.removeFailed": "Couldn't remove the queued message.",
   "chat.queue.replaceDraft": "Replace composer content",
-  "chat.queue.send": "Send",
-  "chat.queue.sendFailed": "Couldn't send this message. It remains queued.",
   "chat.queue.steer": "Steer",
   "chat.queue.steerFailed": "Couldn't steer this message. It remains queued.",
   "chat.queue.takeBack": "Take back to edit",

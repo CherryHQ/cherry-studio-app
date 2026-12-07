@@ -715,8 +715,6 @@
   "chat.queue.remove": "Xóa tin nhắn thứ {{position}} khỏi hàng đợi",
   "chat.queue.removeFailed": "Không thể xóa tin nhắn khỏi hàng đợi.",
   "chat.queue.replaceDraft": "Thay thế nội dung ô soạn thảo",
-  "chat.queue.send": "Gửi",
-  "chat.queue.sendFailed": "Không thể gửi tin nhắn này. Tin nhắn vẫn ở trong hàng đợi.",
   "chat.queue.steer": "Định hướng",
   "chat.queue.steerFailed": "Không thể định hướng câu trả lời. Tin nhắn vẫn ở trong hàng đợi.",
   "chat.queue.takeBack": "Lấy lại để chỉnh sửa",

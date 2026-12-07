@@ -715,8 +715,6 @@
   "chat.queue.remove": "移除第 {{position}} 条排队消息",
   "chat.queue.removeFailed": "无法移除排队消息。",
   "chat.queue.replaceDraft": "替换输入框内容",
-  "chat.queue.send": "发送",
-  "chat.queue.sendFailed": "发送失败，消息仍保留在队列中。",
   "chat.queue.steer": "引导",
   "chat.queue.steerFailed": "引导失败，消息仍保留在队列中。",
   "chat.queue.takeBack": "取回编辑",

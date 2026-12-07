@@ -727,8 +727,6 @@
   "chat.queue.remove": "Remover a mensagem {{position}} da fila",
   "chat.queue.removeFailed": "Não foi possível remover a mensagem da fila.",
   "chat.queue.replaceDraft": "Substituir o conteúdo",
-  "chat.queue.send": "Enviar",
-  "chat.queue.sendFailed": "Não foi possível enviar esta mensagem. Permanece na fila.",
   "chat.queue.steer": "Orientar",
   "chat.queue.steerFailed": "Não foi possível orientar a resposta. A mensagem permanece na fila.",
   "chat.queue.takeBack": "Recuperar para editar",

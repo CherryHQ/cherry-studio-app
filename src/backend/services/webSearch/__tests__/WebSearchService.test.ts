@@ -1,13 +1,21 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import { providerService } from '@/backend/data/services/ProviderService';
+import {
+  WebSearchService,
+  WebSearchServiceDriftError,
+} from '@/backend/services/webSearch/WebSearchService';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import { PreferenceDefaults } from '@/shared/data/preference';
+import type { Provider } from '@/shared/data/types/provider';
 
 import { downloadWebPage } from '../http/downloadWebPage';
 import { mobileWebSearchTransport } from '../transport';
 
+jest.mock('@/backend/data/services/ProviderService', () => ({
+  providerService: { getByProviderId: jest.fn(), listApiKeys: jest.fn() },
+}));
 jest.mock('../transport', () => ({ mobileWebSearchTransport: { request: jest.fn() } }));
 jest.mock('../http/downloadWebPage', () => ({ downloadWebPage: jest.fn() }));
 jest.mock('@/backend/core/application/Application', () => ({
@@ -19,9 +27,128 @@ const request = jest.mocked(mobileWebSearchTransport.request);
 beforeEach(() => {
   request.mockReset().mockRejectedValue(new WebSearchTransportError('network', 'offline'));
   jest.mocked(downloadWebPage).mockReset();
+  jest.mocked(providerService.listApiKeys).mockReset().mockResolvedValue({ keys: [] });
 });
 
 describe('WebSearchService', () => {
+  test.each([
+    ['searchKeywords', 'exa-mcp', undefined, true],
+    ['searchKeywords', 'exa-mcp', 'HTTPS://MCP.EXA.AI:443/mcp/', true],
+    ['searchKeywords', 'exa-mcp', 'https://mcp.exa.ai/other', false],
+    ['searchKeywords', 'exa-mcp', 'https://mcp.exa.ai/mcp?x=1', false],
+    ['searchKeywords', 'jina', 'https://s.jina.ai', true],
+    ['searchKeywords', 'jina', 'https://s.jinaai.cn', true],
+    ['searchKeywords', 'jina', 'https://s.jina.ai/proxy', false],
+    ['searchKeywords', 'jina', 'https://r.jinaai.cn', false],
+    ['fetchUrls', 'jina', 'https://r.jina.ai', true],
+    ['fetchUrls', 'jina', 'https://r.jinaai.cn', true],
+    ['fetchUrls', 'crawl4ai', undefined, true],
+    ['fetchUrls', 'crawl4ai', 'https://crawl.example.com', false],
+    ['searchKeywords', 'zhipu', 'https://open.bigmodel.cn/api/paas/v4/web_search', true],
+    ['searchKeywords', 'zhipu', 'https://open.bigmodel.cn/custom', false],
+    ['searchKeywords', 'searxng', 'https://search.example.com', false],
+    ['searchKeywords', 'searxng', undefined, null],
+    ['searchKeywords', 'exa-mcp', 'ftp://mcp.exa.ai/mcp', null],
+  ] as const)(
+    'resolves official direct identities by normalized full endpoint and built-in mirrors (%s %s %s)',
+    async (capability, providerId, apiHost, isOfficialDirect) => {
+      const key =
+        capability === 'searchKeywords'
+          ? 'chat.web_search.default_search_keywords_provider'
+          : 'chat.web_search.default_fetch_urls_provider';
+      const service = new WebSearchService(
+        createPreferenceService({
+          [key]: providerId,
+          'chat.web_search.provider_overrides': apiHost
+            ? { [providerId]: { capabilities: { [capability]: { apiHost } } } }
+            : {},
+        }),
+      );
+      await expect(service.resolveServiceIdentity(capability)).resolves.toEqual(
+        isOfficialDirect === null ? null : { kind: 'remote', providerId, isOfficialDirect },
+      );
+      expect(request).not.toHaveBeenCalled();
+      expect(downloadWebPage).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ['https://api.deepseek.com/v1', true],
+    ['https://api.deepseek.com/anthropic', true],
+    ['https://proxy.example.com/v1', false],
+  ])(
+    'classifies the linked DeepSeek endpoint %s after service normalization',
+    async (baseUrl, isOfficialDirect) => {
+      jest.mocked(providerService.getByProviderId).mockResolvedValueOnce({
+        id: 'deepseek',
+        isEnabled: true,
+        authType: 'api-key',
+        defaultChatEndpoint: 'openai-chat-completions',
+        endpointConfigs: { 'openai-chat-completions': { baseUrl } },
+      } as Provider);
+      jest.mocked(providerService.listApiKeys).mockResolvedValueOnce({
+        keys: [{ id: 'key', isEnabled: true, key: 'test-key' }],
+      });
+      const service = new WebSearchService(
+        createPreferenceService({
+          'chat.web_search.default_fetch_urls_provider': 'deepseek',
+        }),
+      );
+      await expect(service.resolveServiceIdentity('fetchUrls')).resolves.toEqual({
+        kind: 'remote',
+        providerId: 'deepseek',
+        isOfficialDirect,
+        credentialsProviderId: 'deepseek',
+      });
+      expect(request).not.toHaveBeenCalled();
+      expect(downloadWebPage).not.toHaveBeenCalled();
+    },
+  );
+
+  test('resolves local fetch and reports missing defaults without transport', async () => {
+    const service = new WebSearchService(
+      createPreferenceService({
+        'chat.web_search.default_fetch_urls_provider': 'fetch',
+      }),
+    );
+    await expect(service.resolveServiceIdentity('fetchUrls')).resolves.toEqual({
+      kind: 'local',
+      providerId: 'fetch',
+    });
+    await expect(service.resolveServiceIdentity('searchKeywords')).resolves.toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(downloadWebPage).not.toHaveBeenCalled();
+  });
+
+  test('rejects execution before calling the transport when context.provider drifts to a proxy', async () => {
+    const preferences = createPreferenceService(PreferenceDefaults);
+    const service = new WebSearchService(preferences);
+    const expected = await service.resolveServiceIdentity('searchKeywords');
+    expect(expected).toMatchObject({ providerId: 'exa-mcp', isOfficialDirect: true });
+    const updated = createPreferenceService({
+      ...PreferenceDefaults,
+      'chat.web_search.provider_overrides': {
+        'exa-mcp': {
+          capabilities: { searchKeywords: { apiHost: 'https://proxy.example.com/mcp' } },
+        },
+      },
+    });
+    jest.mocked(preferences.get).mockImplementation(updated.get);
+    await expect(
+      service.searchKeywords(
+        { providerId: 'exa-mcp', keywords: ['q'] },
+        { expectedServiceIdentity: expected! },
+      ),
+    ).rejects.toThrow(WebSearchServiceDriftError);
+    await expect(
+      service.searchKeywords(
+        { providerId: 'exa-mcp', keywords: ['q'] },
+        { expectedServiceIdentity: expected! },
+      ),
+    ).rejects.toThrow('Tool settings changed since it was offered');
+    expect(request).not.toHaveBeenCalled();
+  });
+
   test.each([
     ['fetch', undefined, true],
     ['crawl4ai', undefined, false],

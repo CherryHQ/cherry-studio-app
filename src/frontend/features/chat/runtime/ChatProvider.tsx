@@ -435,10 +435,8 @@ export function useAgentChatControls(
         userMessageId: request.userMessageId,
         isSubmitting: true,
         selectedMessageId: state?.snapshot?.session.activeNodeId,
-        // A follow-up behind a running answer or held queue waits in the queue, which displays it.
-        ...(state && (selectRunningAnswerId(state) || state.queuedInputs.length > 0)
-          ? {}
-          : { send: pending }),
+        // A follow-up behind a running answer waits in the queue, which displays it.
+        ...(state && selectRunningAnswerId(state) ? {} : { send: pending }),
       });
       try {
         if (!sessionId && sshDraftId) await ssh.attachDraftTarget(sshDraftId, request.sessionId);

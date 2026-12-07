@@ -721,8 +721,6 @@
   "chat.queue.remove": "Kuyruktaki {{position}} numaralı mesajı kaldır",
   "chat.queue.removeFailed": "Mesaj kuyruktan kaldırılamadı.",
   "chat.queue.replaceDraft": "Mesaj alanının içeriğini değiştir",
-  "chat.queue.send": "Gönder",
-  "chat.queue.sendFailed": "Bu mesaj gönderilemedi. Kuyrukta kalıyor.",
   "chat.queue.steer": "Yönlendir",
   "chat.queue.steerFailed": "Yanıt yönlendirilemedi. Mesaj kuyrukta kalıyor.",
   "chat.queue.takeBack": "Düzenlemek için geri al",

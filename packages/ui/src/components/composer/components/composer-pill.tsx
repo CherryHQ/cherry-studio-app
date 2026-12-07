@@ -1,17 +1,15 @@
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useResolveClassNames } from 'uniwind';
 
 import { pressMotion } from '../../../motion';
 import { useTactilePress } from '../../button/use-tactile-press';
-import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerPillProps } from '../composer.types';
-import { actionHitSlop, composerActionSize, pillStyle } from '../utils/composer-layout';
+import { actionHitSlop, pillStyle } from '../utils/composer-layout';
 
 /**
  * `Composer.Action`'s wide sibling: the same height and material, but sized to a
- * label rather than to an icon. Use it when a tool has to say what it is set to
- * — the model in use, a mode — instead of only what it does.
+ * label rather than to an icon. Rendered as a lightweight pill inside the main
+ * composer capsule so it never nests `GlassView` inside `GlassView`.
  */
 export function ComposerPill({
   accessibilityLabel,
@@ -23,12 +21,6 @@ export function ComposerPill({
   style,
   testID,
 }: ComposerPillProps) {
-  // Same reason as `Composer.Action`: preserve the shipped glass tint while the
-  // non-glass fallback uses the same semantic fill. Explicit fills still drive
-  // both branches.
-  const fallbackClassName = className ?? 'bg-secondary';
-  const fill = useResolveClassNames(className ?? 'bg-secondary');
-  const tintColor = typeof fill.backgroundColor === 'string' ? fill.backgroundColor : undefined;
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled,
     scaleTo: pressMotion.subtleScale,
@@ -52,16 +44,13 @@ export function ComposerPill({
       testID={testID}
     >
       <Animated.View style={animatedStyle}>
-        <SurfaceFrame
-          className={fallbackClassName}
-          cornerRadius={composerActionSize / 2}
-          interactive
+        <View
+          className={className ? `rounded-full ${className}` : 'rounded-full bg-secondary'}
           style={pillStyle}
-          tintColor={tintColor}
         >
           {icon ? <View className="shrink-0">{icon}</View> : null}
           {children}
-        </SurfaceFrame>
+        </View>
       </Animated.View>
     </Pressable>
   );

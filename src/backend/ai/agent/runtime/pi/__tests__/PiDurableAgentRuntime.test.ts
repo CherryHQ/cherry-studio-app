@@ -2,8 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { constants, createContext, runInContext } from 'node:vm';
 
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
+import { WebSearchTransportError } from '@cherrystudio/web-search';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { Api, AssistantMessage, Model, TranscriptContext } from '@earendil-works/pi-ai';
 import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages';
@@ -18,21 +20,30 @@ import {
   createRegistry,
   defineDocFamily,
   GenerationTask,
+  InboxDoc,
   LiveDoc,
   MemoryStorage,
   StorageRequestError,
   SystemEntry,
   UserEntry,
   type JsonObject,
+  type Harness,
   type ConversationId,
   type Storage,
   type TaskId,
 } from '@earendil-works/pi-durable';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { AxiosError } from 'axios';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import { HttpError } from '@/backend/services/http';
+import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
+import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
+import { mobileWebSearchTransport } from '@/backend/services/webSearch/transport';
+import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   AgentProtocolError,
   AgentUserAnswersSchema,
@@ -41,6 +52,11 @@ import {
   type AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import {
+  PreferenceDefaults,
+  type PreferenceKeyType,
+  type PreferenceSchema,
+} from '@/shared/data/preference';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import {
@@ -53,7 +69,9 @@ import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
 import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
 import { createAskUserQuestionTool } from '../../../tools/askUserQuestionTool';
+import { createRunJsTool } from '../../../tools/runJsTool';
 import { createSkillTools } from '../../../tools/skill/skillTools';
+import { createWebTools } from '../../../tools/web/webTools';
 import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflowTool';
 import type {
   RuntimeConversationEvent,
@@ -66,8 +84,9 @@ import type {
   RuntimeSqlDatabase,
   RuntimeSqlExecutor,
   RuntimeSqlValue,
+  RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
 import type { RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -79,7 +98,15 @@ import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
 import { withPiStreamIdleTimeout } from '../piStreamIdleTimeout';
 import { PiToolBudget } from '../piToolBudget';
 import { ToolInstructions } from '../piToolInstructions';
+import { resolvePiWebToolRoutes } from '../piWebTools';
 import type { PiNativeWebTools } from '../piWebTools';
+
+jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
+  downloadWebPage: jest.fn(),
+}));
+jest.mock('@/backend/services/webSearch/transport', () => ({
+  mobileWebSearchTransport: { request: jest.fn() },
+}));
 
 class ReopenableMemoryStorage extends MemoryStorage {
   override async close(): Promise<void> {}
@@ -3248,191 +3275,34 @@ describe('Persistent Agent facade', () => {
     }
   });
 
-  test('cancelTurn stops only the active turn, keeps queued follow-ups paused without auto-sending, and supports manual send or withdrawal', async () => {
-    const waitUntil = async (predicate: () => boolean | Promise<boolean>) => {
-      for (let attempt = 0; attempt < 200; attempt++) {
-        if (await predicate()) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error('Timed out waiting for condition.');
-    };
+  async function startQueuedConversation() {
     const state = fixture();
-    const firstStarted = deferred<void>();
-    let modelCalls = 0;
+    const firstStarted = deferred<() => void>();
+    const nextStarted = deferred<() => void>();
+    let nextAborted = false;
     const resolveModel = state.dependencies.resolveModel;
     state.dependencies.resolveModel = async (...args) => ({
       ...(await resolveModel(...args)),
-      streamFn: (_model, _context, options) => {
-        modelCalls++;
-        const call = modelCalls;
+      streamFn: (_model, context, options) => {
+        state.requests.push(context);
         const stream = new AssistantMessageEventStream();
-        if (call === 1) {
-          options?.signal?.addEventListener(
-            'abort',
-            () => {
-              stream.push({
-                type: 'error',
-                reason: 'aborted',
-                error: {
-                  ...emptyAssistantMessage(wire),
-                  stopReason: 'aborted',
-                  content: [{ type: 'text', text: 'Partial first answer' }],
-                },
-              });
-              stream.end();
+        const finish = () => {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...emptyAssistantMessage(wire),
+              stopReason: 'stop',
+              content: [{ type: 'text', text: 'Answer' }],
             },
-            { once: true },
-          );
-          firstStarted.resolve();
-          return stream;
-        }
-        stream.push({
-          type: 'done',
-          reason: 'stop',
-          message: {
-            ...emptyAssistantMessage(wire),
-            stopReason: 'stop',
-            content: [{ type: 'text', text: `Manual answer ${call}` }],
-          },
-        });
-        stream.end();
-        return stream;
-      },
-    });
-
-    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
-      resolve: async () => ({ tools: [], pluginGuides: [] }),
-    });
-    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
-    try {
-      await host.initialize();
-      const firstAssistantId = uuid();
-      await host.startSession({
-        sessionId,
-        agentId,
-        userMessageId: uuid(),
-        assistantMessageId: firstAssistantId,
-        parts: [{ type: 'text', text: 'First question' }],
-      });
-      await firstStarted.promise;
-
-      const firstCancelled = deferred<void>();
-      const secondCompleted = deferred<void>();
-      const firstFollowUpUserId = uuid();
-      const firstFollowUpAssistantId = uuid();
-      const secondFollowUpUserId = uuid();
-      const secondFollowUpAssistantId = uuid();
-
-      observation = await host.observeSession(sessionId, (event) => {
-        if (
-          event.type === 'message.finalized' &&
-          event.message.id === firstAssistantId &&
-          event.message.status === 'cancelled'
-        )
-          firstCancelled.resolve();
-        if (
-          event.type === 'message.finalized' &&
-          event.message.id === firstFollowUpAssistantId &&
-          event.message.status === 'success'
-        )
-          secondCompleted.resolve();
-      });
-      const activeTurnId = observation.snapshot.activeTurn!.id;
-
-      const firstFollowUp = await host.submitMessage({
-        sessionId,
-        userMessageId: firstFollowUpUserId,
-        assistantMessageId: firstFollowUpAssistantId,
-        parts: [{ type: 'text', text: 'First queued follow-up' }],
-      });
-      const secondFollowUp = await host.submitMessage({
-        sessionId,
-        userMessageId: secondFollowUpUserId,
-        assistantMessageId: secondFollowUpAssistantId,
-        parts: [{ type: 'text', text: 'Second queued follow-up' }],
-      });
-
-      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
-        firstFollowUp.turnId,
-        secondFollowUp.turnId,
-      ]);
-
-      await host.cancelTurn({ sessionId, turnId: activeTurnId });
-      await firstCancelled.promise;
-      await waitUntil(
-        async () =>
-          (await harness.store.getMessage(sessionId, firstAssistantId))?.status === 'cancelled',
-      );
-      await new Promise((resolve) => setTimeout(resolve, 40));
-
-      // Active turn is cancelled, no second model call started, and both queued follow-ups stay paused.
-      expect(modelCalls).toBe(1);
-      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
-        firstFollowUp.turnId,
-        secondFollowUp.turnId,
-      ]);
-      const pausedObservation = await host.observeSession(sessionId, () => {});
-      try {
-        expect(pausedObservation.snapshot.activeTurn).toBeNull();
-        expect(pausedObservation.snapshot.queuedInputs.map((item) => item.turnId)).toEqual([
-          firstFollowUp.turnId,
-          secondFollowUp.turnId,
-        ]);
-      } finally {
-        pausedObservation.unsubscribe();
-      }
-
-      // User can withdraw one queued message while idle.
-      await expect(
-        host.cancelQueuedInput({ sessionId, turnId: secondFollowUp.turnId }),
-      ).resolves.toBe('withdrawn');
-      await waitUntil(() => host.pendingTurns(sessionId).length === 1);
-      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
-        firstFollowUp.turnId,
-      ]);
-      expect(await harness.store.getMessage(sessionId, secondFollowUpUserId)).toBeNull();
-
-      // User can manually send the remaining queued message; the stopped turn remains cancelled.
-      await expect(
-        host.steerQueuedInput({ sessionId, turnId: firstFollowUp.turnId }),
-      ).resolves.toBe('accepted');
-      await secondCompleted.promise;
-      expect(modelCalls).toBe(2);
-      expect((await harness.store.getMessage(sessionId, firstAssistantId))?.status).toBe(
-        'cancelled',
-      );
-      expect((await harness.store.getMessage(sessionId, firstFollowUpAssistantId))?.status).toBe(
-        'success',
-      );
-      expect((await runtime.message(runtimeLane(sessionId), firstAssistantId))?.turn.status).toBe(
-        'cancelled',
-      );
-      expect(host.pendingTurns(sessionId)).toEqual([]);
-    } finally {
-      await observation?.unsubscribe();
-      await host.close();
-      harness.cleanup();
-    }
-  });
-
-  test('deleteSession clears held queued follow-ups left after cancelTurn', async () => {
-    const waitUntil = async (predicate: () => boolean | Promise<boolean>) => {
-      for (let attempt = 0; attempt < 200; attempt++) {
-        if (await predicate()) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error('Timed out waiting for condition.');
-    };
-    const state = fixture();
-    const firstStarted = deferred<void>();
-    const resolveModel = state.dependencies.resolveModel;
-    state.dependencies.resolveModel = async (...args) => ({
-      ...(await resolveModel(...args)),
-      streamFn: (_model, _context, options) => {
-        const stream = new AssistantMessageEventStream();
+          });
+          stream.end();
+        };
+        const isFirst = state.requests.length === 1;
         options?.signal?.addEventListener(
           'abort',
           () => {
+            if (!isFirst) nextAborted = true;
             stream.push({
               type: 'error',
               reason: 'aborted',
@@ -3442,48 +3312,193 @@ describe('Persistent Agent facade', () => {
           },
           { once: true },
         );
-        firstStarted.resolve();
+        (isFirst ? firstStarted : nextStarted).resolve(finish);
         return stream;
       },
     });
-
     const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
       resolve: async () => ({ tools: [], pluginGuides: [] }),
     });
+    let unsubscribe: (() => void) | undefined;
+    const close = async () => {
+      unsubscribe?.();
+      await host.close();
+      harness.cleanup();
+    };
     try {
       await host.initialize();
+      const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
       const firstAssistantId = uuid();
       await host.startSession({
         sessionId,
         agentId,
         userMessageId: uuid(),
         assistantMessageId: firstAssistantId,
-        parts: [{ type: 'text', text: 'First question' }],
+        parts: [{ type: 'text', text: 'A' }],
       });
-      await firstStarted.promise;
-      const obs = await host.observeSession(sessionId, () => {});
-      const activeTurnId = obs.snapshot.activeTurn!.id;
-      obs.unsubscribe();
-
-      await host.submitMessage({
+      const completeFirst = await firstStarted.promise;
+      const firstCancelled = deferred<void>();
+      const finalized = new Map<string, ReturnType<typeof deferred<void>>>();
+      const observation = await host.observeSession(sessionId, (event) => {
+        if (event.type !== 'message.finalized') return;
+        if (event.message.id === firstAssistantId && event.message.status === 'cancelled')
+          firstCancelled.resolve();
+        if (event.message.status === 'success') finalized.get(event.message.id)?.resolve();
+      });
+      unsubscribe = observation.unsubscribe;
+      const send = (text: string) =>
+        host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text }],
+        });
+      const b = await send('B');
+      const c = await send('C');
+      const stopFirst = () =>
+        host.cancelTurn({ sessionId, turnId: observation.snapshot.activeTurn!.id });
+      const pause = async () => {
+        await stopFirst();
+        await firstCancelled.promise;
+        expect((await engine.inspect()).tasks).toEqual([]);
+        expect(state.requests).toHaveLength(1);
+      };
+      const expectNext = async (text: string) => {
+        const complete = await nextStarted.promise;
+        expect(state.requests[1]?.messages.findLast(({ role }) => role === 'user')).toMatchObject({
+          content: text,
+        });
+        return complete;
+      };
+      return {
+        host,
+        runtime,
+        engine,
+        harness,
         sessionId,
-        userMessageId: uuid(),
-        assistantMessageId: uuid(),
-        parts: [{ type: 'text', text: 'Held follow-up' }],
+        send,
+        b,
+        c,
+        stopFirst,
+        pause,
+        expectNext,
+        completeFirst,
+        nextAborted: () => nextAborted,
+        finalized,
+        close,
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+
+  test.each(['edited', 'fresh'] as const)(
+    'explicitly sending a %s message starts it before the paused queue',
+    async (kind) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      try {
+        await f.pause();
+        if (kind === 'edited') {
+          await expect(
+            f.host.cancelQueuedInput({ sessionId: f.sessionId, turnId: f.b.turnId }),
+          ).resolves.toBe('withdrawn');
+          expect(await f.harness.store.getMessage(f.sessionId, f.b.userMessageId)).toBeNull();
+        }
+        const before = (await f.engine.inspect()).submissions;
+        const text = kind === 'edited' ? 'B edited' : 'New question';
+        const sent = await f.send(text);
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual(before);
+        const firstHeld = kind === 'edited' ? f.c : f.b;
+        expect(
+          await f.engine.inputParents(key, [sent.userMessageId, firstHeld.userMessageId]),
+        ).toMatchObject([
+          { userMessageId: sent.userMessageId, parentMessageId: expect.any(String) },
+          { parentMessageId: sent.assistantMessageId },
+        ]);
+        expect(
+          await f.harness.store.getMessage(f.sessionId, firstHeld.userMessageId),
+        ).toMatchObject({
+          parentId: sent.assistantMessageId,
+        });
+        expect(await f.harness.store.getSession(f.sessionId)).toMatchObject({
+          activeNodeId: f.c.assistantMessageId,
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test.each(['B', 'C'] as const)(
+    'manually sending %s starts the selected paused input',
+    async (text) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      const [selected, remaining] = text === 'B' ? [f.b, f.c] : [f.c, f.b];
+      try {
+        await f.pause();
+        const queued = await f.engine.inputRecord(key, remaining.assistantMessageId);
+        await expect(
+          f.host.steerQueuedInput({ sessionId: f.sessionId, turnId: selected.turnId }),
+        ).resolves.toBe('accepted');
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual([queued]);
+        expect(await f.engine.inputParents(key, [remaining.userMessageId])).toMatchObject([
+          { parentMessageId: selected.assistantMessageId },
+        ]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test('stopping A leaves B running when A completes during the stop request', async () => {
+    const f = await startQueuedConversation();
+    try {
+      const native = (f.engine as unknown as { harness: Harness }).harness;
+      const abortTask = native.abortTask.bind(native);
+      const racingStop = jest.spyOn(native, 'abortTask').mockImplementationOnce(async (...args) => {
+        f.completeFirst();
+        await f.expectNext('B');
+        return abortTask(...args);
       });
-
-      await host.cancelTurn({ sessionId, turnId: activeTurnId });
-      await waitUntil(
-        async () =>
-          (await harness.store.getMessage(sessionId, firstAssistantId))?.status === 'cancelled',
-      );
-      expect(host.pendingTurns(sessionId)).toHaveLength(1);
-
-      await host.deleteSession({ sessionId });
-      expect(await runtime.hasUnfinishedWork()).toBe(false);
+      await f.stopFirst();
+      expect(racingStop).toHaveBeenCalledTimes(1);
+      const finishB = await f.expectNext('B');
+      const bCompleted = deferred<void>();
+      f.finalized.set(f.b.assistantMessageId, bCompleted);
+      expect(f.nextAborted()).toBe(false);
+      finishB();
+      await bCompleted.promise;
     } finally {
-      await host.close();
-      harness.cleanup();
+      await f.close();
+    }
+  });
+
+  test('deleteSession clears held queued follow-ups left after cancelTurn', async () => {
+    const f = await startQueuedConversation();
+    try {
+      await f.pause();
+      expect((await f.engine.inspect()).submissions.map(({ status }) => status)).toEqual([
+        'queued',
+        'queued',
+      ]);
+      // The previous queue-preserving implementation could have persisted this flag.
+      await f.engine.commitConversation(laneKey(runtimeLane(f.sessionId)), async (tx, id) => {
+        const item = (await tx.doc(InboxDoc, id)).items[0]!;
+        if (item.mode !== 'write') item.onAbort = 'keep';
+      });
+      await f.host.deleteSession({ sessionId: f.sessionId });
+      expect(await f.runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await f.close();
     }
   });
 
@@ -4850,6 +4865,669 @@ describe('Persistent Agent facade', () => {
   });
 });
 
+const webUrl = 'https://example.com/ok';
+const exaIdentity = { kind: 'remote', providerId: 'exa-mcp', isOfficialDirect: true } as const;
+const jinaIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+
+function webToolFixture() {
+  const searchKeywords = jest.fn<
+    ReturnType<WebSearchService['searchKeywords']>,
+    Parameters<WebSearchService['searchKeywords']>
+  >(async ({ keywords }) => {
+    if (keywords[0] !== 'query-1')
+      throw new HttpError('Too many requests', { kind: 'http', status: 429 });
+    return {
+      query: keywords[0],
+      providerId: 'exa-mcp',
+      capability: 'searchKeywords',
+      inputs: keywords,
+      results: [
+        { title: 'Source', url: webUrl, content: 'Found source', sourceInput: keywords[0] },
+      ],
+    };
+  });
+  const fetchUrls = jest.fn<
+    ReturnType<WebSearchService['fetchUrls']>,
+    Parameters<WebSearchService['fetchUrls']>
+  >(async ({ urls }) => ({
+    query: urls[0],
+    providerId: 'jina',
+    capability: 'fetchUrls',
+    inputs: urls,
+    results: [{ title: 'Page', url: urls[0], content: 'Readable page', sourceInput: urls[0] }],
+  }));
+  return { searchKeywords, fetchUrls };
+}
+
+function realWebSearch(overrides: Partial<PreferenceSchema> = {}) {
+  const preferences = { ...PreferenceDefaults, ...overrides };
+  return new WebSearchService({
+    get: async (key: PreferenceKeyType) => preferences[key],
+  } as PreferenceService);
+}
+
+async function configuredWebTools(service: WebSearchService) {
+  return createWebTools({
+    webSearch: service,
+    serviceIdentities: {
+      searchKeywords: await service.resolveServiceIdentity('searchKeywords'),
+      fetchUrls: await service.resolveServiceIdentity('fetchUrls'),
+    },
+  });
+}
+
+function bindRuntimeTools(state: ReturnType<typeof fixture>, tools: RuntimeTool[]) {
+  state.ports.resolveTool = async (_identity, ref) => {
+    const tool = tools.find(
+      (item) =>
+        item.ref.source === 'builtin' &&
+        ref.source === 'builtin' &&
+        item.ref.capabilityId === ref.capabilityId,
+    );
+    if (!tool) throw new Error('Tool is unavailable');
+    return tool;
+  };
+}
+
+function scriptedToolRequests(
+  state: ReturnType<typeof fixture>,
+  steps: readonly (readonly { name: string; arguments: JsonObject }[])[],
+) {
+  const resolveModel = state.dependencies.resolveModel;
+  state.dependencies.resolveModel = async (...args) => ({
+    ...(await resolveModel(...args)),
+    streamFn: (_model, context) => {
+      state.requests.push(context);
+      const requestNumber = state.requests.length;
+      const calls = steps[requestNumber - 1];
+      const reason = calls?.length ? 'toolUse' : 'stop';
+      const stream = new AssistantMessageEventStream();
+      stream.push({
+        type: 'done',
+        reason,
+        message: {
+          ...emptyAssistantMessage(wire),
+          stopReason: reason,
+          content: calls?.length
+            ? calls.map((call, index) => ({
+                type: 'toolCall',
+                id: `call-${requestNumber}-${index}`,
+                ...call,
+              }))
+            : [{ type: 'text', text: 'Done.' }],
+        },
+      });
+      stream.end();
+      return stream;
+    },
+  });
+}
+
+const searchCall = (query = 'query-2') => ({ name: 'web_search', arguments: { query } });
+const fetchCall = (url = webUrl) => ({ name: 'web_fetch', arguments: { urls: [url] } });
+
+async function runClientWebTurn(state: ReturnType<typeof fixture>, tools: RuntimeTool[]) {
+  bindRuntimeTools(state, tools);
+  const runtime = state.create();
+  await runtime.initialize(state.database, state.ports);
+  try {
+    await runtime.ensureConversation({ ...seed, configuration: { ...seed.configuration, tools } });
+    await submitAndWait(runtime, input('web'));
+    return (await runtime.message(lane, 'answer-web'))!.turn.parts;
+  } finally {
+    await runtime.close();
+  }
+}
+
+function testScriptSandbox(): RuntimeScriptSandbox {
+  return {
+    fingerprint: 'test',
+    async startBridge({ setup, data, signal, onMessage }) {
+      const context = createContext(constants.DONT_CONTEXTIFY, { microtaskMode: 'afterEvaluate' });
+      runInContext('delete globalThis.console', context);
+      const finish = deferred<string>();
+      signal.addEventListener('abort', () => finish.resolve(''), { once: true });
+      const create = runInContext(setup, context);
+      const bridge = create(onMessage, () => {}, data, 'test-vm');
+      const drain = () => {
+        do {
+          runInContext('void 0', context);
+          const state = bridge.drained();
+          if (state === 'done') finish.resolve('');
+          if (state !== 'again') break;
+        } while (!signal.aborted);
+      };
+      setImmediate(drain);
+      return {
+        post(message) {
+          bridge.deliver(message);
+          drain();
+        },
+        result: finish.promise,
+      };
+    },
+  };
+}
+
+async function parkWebTurnAtApproval(runtime: PiDurableAgentRuntime, requestId: string) {
+  const pending = deferred<RuntimePendingApproval>();
+  const observed = await runtime.observe(lane, (event) => {
+    if (event.type === 'approvals.updated' && event.approvals[0])
+      pending.resolve(event.approvals[0]);
+  });
+  try {
+    await runtime.submit(lane, input(requestId));
+    const approval = await pending.promise;
+    const idle = deferred<void>();
+    const work = await runtime.watchWork((active) => {
+      if (!active) idle.resolve();
+    });
+    try {
+      if (work.active) await idle.promise;
+    } finally {
+      await work.unsubscribe();
+    }
+    return approval;
+  } finally {
+    await observed.unsubscribe();
+  }
+}
+
+async function approveRecoveredWebTurn(runtime: PiDurableAgentRuntime, approvalId: string) {
+  const complete = deferred<RuntimeDurableTurn>();
+  const observed = await runtime.observe(lane, (event) => {
+    if (event.type === 'turn.updated' && event.turn.status === 'completed')
+      complete.resolve(event.turn);
+  });
+  try {
+    expect(await runtime.respondApproval(lane, approvalId, 'approve')).toBe(true);
+    runtime.resume();
+    return await complete.promise;
+  } finally {
+    await observed.unsubscribe();
+  }
+}
+
+describe('Client web service isolation', () => {
+  const gate: RuntimeTool = {
+    ref: { source: 'builtin', capabilityId: 'gate' },
+    providerName: 'gate',
+    displayName: 'Gate',
+    description: 'Pause for approval',
+    inputSchema: { type: 'object', properties: {} },
+    approval: 'ask',
+    execute: async () => ({ value: null, artifacts: [] }),
+  };
+
+  beforeEach(() => {
+    jest.mocked(mobileWebSearchTransport.request).mockReset();
+    jest.mocked(downloadWebPage).mockReset();
+  });
+
+  test('retains same-batch citations, stops the failed search service, and runs independent fetch until it fails', async () => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    webSearch.fetchUrls
+      .mockImplementationOnce(async () => ({
+        query: webUrl,
+        providerId: 'jina',
+        capability: 'fetchUrls',
+        inputs: [webUrl],
+        results: [{ title: 'Page', url: webUrl, content: 'Page body', sourceInput: webUrl }],
+      }))
+      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
+    const tools = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    scriptedToolRequests(state, [
+      [searchCall('query-1'), searchCall('query-2')],
+      [searchCall('query-3')],
+      [fetchCall()],
+      [fetchCall('https://example.com/fails')],
+      [fetchCall('https://example.com/blocked')],
+    ]);
+    const parts = await runClientWebTurn(state, tools);
+    const successfulResult = state.requests[1].messages.find(
+      (message) => message.role === 'toolResult' && message.toolCallId === 'call-1-0',
+    );
+    expect(successfulResult).toMatchObject({ role: 'toolResult', isError: false });
+    if (successfulResult?.role !== 'toolResult')
+      throw new Error('Missing successful search result');
+    const content = successfulResult.content[0];
+    if (content.type !== 'text') throw new Error('Missing search result content');
+    const searchResult = JSON.parse(content.text).value[0];
+    expect(searchResult).toMatchObject({ url: webUrl, id: expect.any(String) });
+    expect(searchResult.id).toMatch(/^.+$/);
+    expect(JSON.stringify(state.requests[2].messages)).toContain(searchResult.id);
+    expect(JSON.stringify(state.requests[2].messages)).toContain(webUrl);
+    expect(parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ providerName: 'web_search', state: 'denied' }),
+        expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
+      ]),
+    );
+    expect(webSearch.searchKeywords.mock.calls.map(([request]) => request)).toEqual([
+      { providerId: 'exa-mcp', keywords: ['query-1'] },
+      { providerId: 'exa-mcp', keywords: ['query-2'] },
+    ]);
+    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+  });
+
+  test('requires approval before an independent fetch after a search failure', async () => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    const [search, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    fetch.approval = 'ask';
+    const tools = [search, fetch];
+    bindRuntimeTools(state, tools);
+    scriptedToolRequests(state, [[searchCall()], [fetchCall()]]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    const pending = deferred<RuntimePendingApproval>();
+    const completed = deferred<void>();
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools },
+      });
+      const observation = await runtime.observe(lane, (event) => {
+        if (event.type === 'approvals.updated' && event.approvals[0])
+          pending.resolve(event.approvals[0]);
+        if (event.type === 'turn.updated' && event.turn.status === 'completed') completed.resolve();
+      });
+      try {
+        await runtime.submit(lane, input('approval'));
+        const approval = await pending.promise;
+        expect(webSearch.fetchUrls).not.toHaveBeenCalled();
+        expect(await runtime.respondApproval(lane, approval.id, 'approve')).toBe(true);
+        await completed.promise;
+        expect(webSearch.fetchUrls).toHaveBeenCalledTimes(1);
+      } finally {
+        await observation.unsubscribe();
+      }
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each([
+    [
+      'shared Exa',
+      {
+        'chat.web_search.default_search_keywords_provider': 'exa',
+        'chat.web_search.default_fetch_urls_provider': 'exa-mcp',
+        'chat.web_search.provider_overrides': { exa: { apiKeys: ['test-key'] } },
+      },
+      ['web:exa', 'web:exa'],
+    ],
+    [
+      'custom hosts',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'https://a.custom.test' } } },
+          jina: { capabilities: { fetchUrls: { apiHost: 'https://b.custom.test' } } },
+        },
+      },
+      ['web', 'web'],
+    ],
+    [
+      'same host, different path',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'https://mcp.exa.ai/other' } } },
+        },
+      },
+      ['web', 'web:jina'],
+    ],
+    [
+      'unresolved endpoint',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'ftp://mcp.exa.ai/mcp' } } },
+        },
+      },
+      ['web', 'web:jina'],
+    ],
+  ] satisfies [string, Partial<PreferenceSchema>, string[]][])(
+    'blocks the second service after failure with %s',
+    async (name, preferences, groups) => {
+      const state = fixture();
+      const service = realWebSearch(preferences);
+      const [search, fetch] = await configuredWebTools(service);
+      const executeFetch = jest.spyOn(fetch, 'execute');
+      const transport = jest.mocked(mobileWebSearchTransport.request);
+      transport.mockResolvedValue({ status: 429, headers: {}, bodyText: '{}' });
+      expect([search.failureGroup, fetch.failureGroup]).toEqual(groups);
+      scriptedToolRequests(state, [[searchCall()], [fetchCall()]]);
+      const parts = await runClientWebTurn(state, [search, fetch]);
+      expect(parts).toContainEqual(
+        expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
+      );
+      expect(executeFetch).not.toHaveBeenCalled();
+      expect(transport).toHaveBeenCalledTimes(name === 'unresolved endpoint' ? 0 : 1);
+      if (name !== 'unresolved endpoint') expect(JSON.stringify(parts)).toContain('429');
+    },
+  );
+
+  test.each([
+    ['independent', exaIdentity, jinaIdentity, true],
+    ['shared', exaIdentity, exaIdentity, false],
+    ['unknown', { ...exaIdentity, isOfficialDirect: false }, jinaIdentity, false],
+  ] as const)(
+    'Code Mode continues only through an independent web service (%s)',
+    async (_name, searchIdentity, fetchIdentity, independent) => {
+      const state = fixture();
+      state.ports.scriptSandbox = testScriptSandbox();
+      const webSearch = webToolFixture();
+      const tools = [
+        ...createWebTools({
+          webSearch,
+          serviceIdentities: {
+            searchKeywords: searchIdentity,
+            fetchUrls: fetchIdentity,
+          },
+        }),
+        createRunJsTool(),
+      ];
+      const code = `
+      try { await tools.web_search({ query: 'query-2' }); } catch {}
+      return await tools.web_fetch({ urls: ['${webUrl}'] });
+    `;
+      scriptedToolRequests(state, [[{ name: 'codemode', arguments: { code } }]]);
+      const parts = await runClientWebTurn(state, tools);
+      expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(independent ? 1 : 0);
+      expect(JSON.stringify(parts)).toContain(
+        independent ? 'Readable page' : 'This tool group stopped after an earlier failure.',
+      );
+    },
+  );
+
+  test.each([
+    ['precise recovery and OTA rollback', undefined, false],
+    ['configuration drift after recovery', undefined, true],
+    ['global then precise from budget alone', ['web', 'web:exa'], false],
+    ['precise then global from budget alone', ['web:exa', 'web'], false],
+  ] as const)('restores an unfinished web turn with %s', async (_name, writes, drift) => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    const [search, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    // Distinct writer tools exercise onResult in the chosen order without either web group
+    // blocking the second write. The follow-up read must honor only the persisted budget.
+    const writers =
+      writes?.map((group, index): RuntimeTool => {
+        const name = `writer_${index}`;
+        return {
+          ...gate,
+          ref: { source: 'builtin', capabilityId: name },
+          providerName: name,
+          approval: 'auto',
+          execute: async () => ({
+            value: null,
+            artifacts: [],
+            failure: {
+              scope: 'tool',
+              failureGroup: group,
+              error: {
+                code: 'web_lookup_failed',
+                message: 'Lookup failed',
+                origin: 'tool',
+                retryable: false,
+              },
+            },
+          }),
+        };
+      }) ?? [];
+    const tools = [search, fetch, gate, ...writers];
+    bindRuntimeTools(state, tools);
+    scriptedToolRequests(state, [
+      ...(writes
+        ? writers.map((writer) => [{ name: writer.providerName, arguments: {} }])
+        : [[searchCall()]]),
+      [{ name: 'gate', arguments: {} }],
+      [searchCall('query-3')],
+      [fetchCall()],
+    ]);
+    let runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    let restoreEntries: (() => void) | undefined;
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools },
+      });
+      const approval = await parkWebTurnAtApproval(runtime, 'recover-web');
+      await runtime.close();
+
+      const inspection = await PiDurableRuntime.open(state.storage, {
+        models: createModels({
+          authContext: { env: async () => undefined, fileExists: async () => false },
+        }),
+        registry: createRegistry(),
+      });
+      try {
+        const conversation = (await inspection.conversation('session'))!;
+        const record = (await inspection.inputRecord('session', 'recover-web'))!;
+        const result = writes
+          ? undefined
+          : (await inspection.turnEntries('session', record))
+              .flatMap((entry) => entry.model ?? [])
+              .find(
+                (message) => message.role === 'toolResult' && message.toolName === 'web_search',
+              );
+        await conversation.commit(async (tx) => {
+          const budget = await tx.doc(PiToolBudget, conversation.id);
+          expect(budget).toMatchObject({
+            inputId: record.id,
+            failedGroups: ['web'],
+            webFailureGroups: writes ?? ['web:exa'],
+            webFailureGroupsInputId: record.id,
+          });
+          if (!writes) {
+            expect(result).toMatchObject({
+              details: { failureGroup: 'web', webFailureGroup: 'web:exa' },
+            });
+            if (result?.role !== 'toolResult') throw new Error('Missing saved web tool result');
+            expect(result.details).not.toHaveProperty('output.failure.failureGroup');
+            const legacyGroup = (result.details as { failureGroup: string }).failureGroup;
+            const legacyFailed = new Set([...budget.failedGroups, legacyGroup]);
+            const legacySearch = jest.fn();
+            if (!legacyFailed.has('web')) legacySearch();
+            expect(legacySearch).not.toHaveBeenCalled();
+          }
+        }, BACKGROUND_CONTEXT);
+      } finally {
+        await inspection.close();
+      }
+      if (writes) {
+        const turnEntries = PiDurableRuntime.prototype.turnEntries;
+        const stub = jest
+          .spyOn(PiDurableRuntime.prototype, 'turnEntries')
+          .mockImplementation(async function (this: PiDurableRuntime, ...args) {
+            return (await turnEntries.apply(this, args)).map((entry) => ({
+              ...entry,
+              model: entry.model?.filter(
+                (message) =>
+                  message.role !== 'toolResult' || !message.toolName.startsWith('writer_'),
+              ),
+            }));
+          });
+        restoreEntries = () => stub.mockRestore();
+      }
+      if (drift)
+        bindRuntimeTools(state, [search, { ...fetch, failureGroup: 'web:firecrawl' }, gate]);
+      runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      const turn = await approveRecoveredWebTurn(runtime, approval.id);
+      expect(turn.parts).toContainEqual(
+        expect.objectContaining({ providerName: 'web_search', state: 'denied' }),
+      );
+      expect(webSearch.searchKeywords).toHaveBeenCalledTimes(writes ? 0 : 1);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(writes || drift ? 0 : 1);
+      if (drift)
+        expect(JSON.stringify(turn.parts)).toContain('Tool settings changed since it was offered.');
+      if (writes)
+        expect(turn.parts).toContainEqual(
+          expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
+        );
+    } finally {
+      restoreEntries?.();
+      await runtime.close();
+    }
+  });
+
+  test.each([
+    ['files', true],
+    ['web', false],
+  ] as const)(
+    'ignores stale webFailureGroups after an older runtime writes turn 2 with %s',
+    async (legacyGroup, searchRuns) => {
+      const state = fixture();
+      const webSearch = webToolFixture();
+      const tools = [
+        ...createWebTools({
+          webSearch,
+          serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+        }),
+        gate,
+      ];
+      bindRuntimeTools(state, tools);
+      scriptedToolRequests(state, [
+        [searchCall()],
+        [],
+        [{ name: 'gate', arguments: {} }],
+        [searchRuns ? searchCall('query-1') : fetchCall()],
+      ]);
+      let runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: { ...seed.configuration, tools },
+        });
+        await submitAndWait(runtime, input('first-web'));
+        expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+        const approval = await parkWebTurnAtApproval(runtime, 'second-web');
+        await runtime.close();
+
+        const inspection = await PiDurableRuntime.open(state.storage, {
+          models: createModels({
+            authContext: { env: async () => undefined, fileExists: async () => false },
+          }),
+          registry: createRegistry(),
+        });
+        try {
+          const conversation = (await inspection.conversation('session'))!;
+          const first = (await inspection.inputRecord('session', 'first-web'))!;
+          const second = (await inspection.inputRecord('session', 'second-web'))!;
+          await conversation.commit(async (tx) => {
+            const budget = await tx.doc(PiToolBudget, conversation.id);
+            expect(budget).toMatchObject({
+              inputId: first.id,
+              failedGroups: ['web'],
+              webFailureGroups: ['web:exa'],
+              webFailureGroupsInputId: first.id,
+            });
+            // The embedded runtime only writes the fields it knows about.
+            budget.inputId = second.id;
+            budget.failedGroups = [legacyGroup];
+          }, BACKGROUND_CONTEXT);
+        } finally {
+          await inspection.close();
+        }
+
+        webSearch.searchKeywords.mockClear();
+        runtime = state.create();
+        await runtime.initialize(state.database, state.ports);
+        const turn = await approveRecoveredWebTurn(runtime, approval.id);
+        if (searchRuns) {
+          expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+        } else {
+          expect(webSearch.fetchUrls).not.toHaveBeenCalled();
+          expect(turn.parts).toContainEqual(
+            expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
+          );
+        }
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test.each([
+    ['peer reset', 'local', 'ECONNRESET', true],
+    ['platform network error', 'local', AxiosError.ERR_NETWORK, false],
+    ['remote transport offline', 'remote', '', false],
+  ] as const)(
+    'isolates or escalates %s after the real web service error conversion',
+    async (_name, first, code, secondRuns) => {
+      const state = fixture();
+      const isLocal = first === 'local';
+      const service = realWebSearch(
+        isLocal ? { 'chat.web_search.default_fetch_urls_provider': 'fetch' } : {},
+      );
+      const tools = await configuredWebTools(service);
+      const transport = jest.mocked(mobileWebSearchTransport.request);
+      if (isLocal) {
+        jest
+          .mocked(downloadWebPage)
+          .mockRejectedValueOnce(
+            mapAxiosError(
+              new AxiosError(code === 'ECONNRESET' ? 'socket hang up' : 'Network Error', code),
+            ),
+          );
+        transport.mockResolvedValue({
+          status: 200,
+          headers: {},
+          bodyText: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: `Title: Example
+URL: ${webUrl}
+Highlights: Found`,
+                },
+              ],
+            },
+          }),
+        });
+      } else {
+        transport.mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
+      }
+      scriptedToolRequests(
+        state,
+        isLocal ? [[fetchCall()], [searchCall()]] : [[searchCall()], [fetchCall()]],
+      );
+      const parts = await runClientWebTurn(state, tools);
+      if (isLocal) {
+        expect(downloadWebPage).toHaveBeenCalledTimes(1);
+        expect(transport).toHaveBeenCalledTimes(secondRuns ? 1 : 0);
+      } else {
+        expect(transport).toHaveBeenCalledTimes(1);
+        expect(transport.mock.calls[0][0].url).toBe('https://mcp.exa.ai/mcp');
+      }
+      expect(
+        parts.some(
+          (part) =>
+            part.type === 'tool' &&
+            part.providerName === (isLocal ? 'web_search' : 'web_fetch') &&
+            part.state === 'denied',
+        ),
+      ).toBe(!secondRuns);
+    },
+  );
+});
+
 describe('Native web tools', () => {
   const webTool = (name: string): RuntimeTool => ({
     ref: { source: 'builtin', capabilityId: name },
@@ -4934,11 +5612,18 @@ describe('Native web tools', () => {
     },
     api: Api = 'openai-responses',
     adapter: PiStreamFn = streamResponses as PiStreamFn,
+    modelOverrides: Partial<Model<Api>> = {},
   ) {
     const state = fixture();
     const payloads: Payload[] = [];
     const resolveModel = state.dependencies.resolveModel;
-    const model = { ...wire, api, reasoning: true, baseUrl: 'https://provider.example.test/v1' };
+    const model = {
+      ...wire,
+      api,
+      reasoning: true,
+      baseUrl: 'https://provider.example.test/v1',
+      ...modelOverrides,
+    };
     const fetch = async (_url: unknown, init?: { body?: unknown }) => {
       payloads.push(JSON.parse(String(init?.body)));
       return new Response(responses[payloads.length - 1], {
@@ -4969,6 +5654,18 @@ describe('Native web tools', () => {
       },
       ...blocks.flatMap((content_block, index) => [
         { type: 'content_block_start', index, content_block },
+        ...(content_block.type === 'tool_use' && content_block.input
+          ? [
+              {
+                type: 'content_block_delta',
+                index,
+                delta: {
+                  type: 'input_json_delta',
+                  partial_json: JSON.stringify(content_block.input),
+                },
+              },
+            ]
+          : []),
         { type: 'content_block_stop', index },
       ]),
       { type: 'message_delta', delta: { stop_reason: reason }, usage: { output_tokens: 5 } },
@@ -5474,6 +6171,268 @@ describe('Native web tools', () => {
           expect.objectContaining({ type: 'tool', providerName: 'web_fetch', state: 'denied' }),
         ]),
       );
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each([
+    ['official OpenAI', 'web:openai', 'web:jina', true],
+    ['unknown aggregator', undefined, 'web:jina', false],
+  ] as const)(
+    'applies %s native search failure to the correct client group',
+    async (_name, failureGroup, clientGroup, allowed) => {
+      const state = nativeFixture(
+        [
+          sse([
+            ...item(0, search('failed')),
+            ...item(1, {
+              type: 'function_call',
+              id: 'fc_1',
+              call_id: 'call_1',
+              name: 'web_fetch',
+              arguments: '{}',
+            }),
+            completed,
+          ]),
+          sse([...item(0, answer), completed]),
+        ],
+        {
+          search: true,
+          fetch: false,
+          functionToolMixing: true,
+          dialect: 'openai-responses',
+          failureGroup,
+        },
+      );
+      const fetch = { ...webTool('web_fetch'), failureGroup: clientGroup };
+      const tools = [webTool('web_search'), fetch, webTool('read_file')];
+      bindRuntimeTools(state, tools);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({ ...seed, configuration: { ...configuration, tools } });
+        await submitAndWait(runtime, input('web'));
+        expect(toolNames(state.payloads[1]!)).toEqual(['web_fetch', 'read_file']);
+        expect(fetch.execute).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('blocks client DeepSeek fetch after shared DeepSeek V4 Pro native search fails', async () => {
+    const native = {
+      search: true,
+      fetch: false,
+      functionToolMixing: true,
+      dialect: 'anthropic',
+      failureGroup: 'web:deepseek',
+    } as const;
+    const fetch = { ...webTool('web_fetch'), failureGroup: 'web:deepseek' };
+    const tools = [webTool('web_search'), fetch];
+    expect(resolvePiWebToolRoutes(configuration.webTools, native, tools)).toEqual({
+      search: 'server',
+      fetch: 'client',
+      nativeFailureGroup: 'web:deepseek',
+    });
+    const state = nativeFixture(
+      [
+        anthropicResponse(
+          [
+            {
+              type: 'server_tool_use',
+              id: 'srv_1',
+              name: 'web_search',
+              input: { query: 'cherry' },
+            },
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srv_1',
+              content: { type: 'web_search_tool_result_error', error_code: 'service_unavailable' },
+            },
+            { type: 'tool_use', id: 'tool_1', name: 'web_fetch', input: {} },
+          ],
+          'tool_use',
+        ),
+        anthropicResponse([{ type: 'text', text: 'Done.' }]),
+      ],
+      native,
+      'anthropic-messages',
+      streamAnthropic as PiStreamFn,
+      {
+        id: 'deepseek-v4-pro',
+        provider: 'deepseek',
+        baseUrl: 'https://api.deepseek.com/anthropic',
+      },
+    );
+    bindRuntimeTools(state, tools);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({ ...seed, configuration: { ...configuration, tools } });
+      await submitAndWait(runtime, input('web'));
+      expect(state.payloads[0].tools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'web_search_20250305' }),
+          expect.objectContaining({ name: 'web_fetch', input_schema: expect.any(Object) }),
+        ]),
+      );
+      expect(state.payloads[1].tools).not.toContainEqual(
+        expect.objectContaining({ type: 'web_search_20250305' }),
+      );
+      expect(fetch.execute).not.toHaveBeenCalled();
+      expect((await runtime.message(lane, 'answer-web'))?.turn.parts).toContainEqual(
+        expect.objectContaining({ type: 'tool', providerName: 'web_fetch', state: 'denied' }),
+      );
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each([false, true])(
+    'preserves Anthropic native fetch only for a service-scoped Exa failure (offline=%s)',
+    async (offline) => {
+      const state = nativeFixture(
+        [
+          anthropicResponse(
+            [{ type: 'tool_use', id: 'tool_1', name: 'web_search', input: { query: 'query-2' } }],
+            'tool_use',
+          ),
+          anthropicResponse([{ type: 'text', text: 'Done.' }]),
+        ],
+        { ...nativeAnthropic, failureGroup: 'web:anthropic' },
+        'anthropic-messages',
+        streamAnthropic as PiStreamFn,
+      );
+      const webSearch = offline ? realWebSearch() : webToolFixture();
+      if (offline)
+        jest
+          .mocked(mobileWebSearchTransport.request)
+          .mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
+      const [searchTool] = createWebTools({
+        webSearch,
+        serviceIdentities: { searchKeywords: exaIdentity },
+      });
+      const tools = [searchTool];
+      bindRuntimeTools(state, tools);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: {
+            ...configuration,
+            tools,
+            webTools: {
+              modelTools: 'fallback',
+              clientSearchAvailable: true,
+              clientFetchAvailable: false,
+            },
+          },
+        });
+        await submitAndWait(runtime, input('web'));
+        const hasNativeFetch = (payload: Payload) =>
+          payload.tools.some(({ type }) => type === 'web_fetch_20250910');
+        expect(hasNativeFetch(state.payloads[0])).toBe(true);
+        expect(hasNativeFetch(state.payloads[1])).toBe(!offline);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('withdraws both native Anthropic capabilities after a native lookup fails', async () => {
+    const state = nativeFixture(
+      [
+        anthropicResponse(
+          [
+            {
+              type: 'server_tool_use',
+              id: 'srv_1',
+              name: 'web_search',
+              input: { query: 'cherry' },
+            },
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srv_1',
+              content: { type: 'web_search_tool_result_error', error_code: 'service_unavailable' },
+            },
+            { type: 'tool_use', id: 'tool_1', name: 'read_file', input: {} },
+          ],
+          'tool_use',
+        ),
+        anthropicResponse([{ type: 'text', text: 'Done.' }]),
+      ],
+      { ...nativeAnthropic, failureGroup: 'web:anthropic' },
+      'anthropic-messages',
+      streamAnthropic as PiStreamFn,
+    );
+    const tools = [webTool('read_file')];
+    bindRuntimeTools(state, tools);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({ ...seed, configuration: { ...configuration, tools } });
+      await submitAndWait(runtime, input('web'));
+      expect(toolNames(state.payloads[0])).toEqual(['read_file', 'web_search', 'web_fetch']);
+      expect(toolNames(state.payloads[1])).toEqual(['read_file']);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('withdraws native routes when the frozen official endpoint drifts to a custom endpoint', async () => {
+    const state = nativeFixture(
+      [
+        sse([
+          ...item(0, {
+            type: 'function_call',
+            id: 'fc_1',
+            call_id: 'call_1',
+            name: 'read_file',
+            arguments: '{}',
+          }),
+          completed,
+        ]),
+        sse([...item(0, answer), completed]),
+      ],
+      {
+        search: true,
+        fetch: false,
+        functionToolMixing: true,
+        dialect: 'openai-responses',
+        failureGroup: 'web:openai',
+      },
+    );
+    const tools = [
+      webTool('web_search'),
+      webTool('web_fetch'),
+      { ...webTool('read_file'), approval: 'ask' as const },
+    ];
+    bindRuntimeTools(state, tools);
+    let runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({ ...seed, configuration: { ...configuration, tools } });
+      const approval = await parkWebTurnAtApproval(runtime, 'web');
+      expect(toolNames(state.payloads[0])).toEqual(['web_fetch', 'read_file', 'web_search']);
+      await runtime.close();
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.resolveModel = async (...args) => {
+        const resolved = await resolveModel(...args);
+        return {
+          ...resolved,
+          model: { ...resolved.model, baseUrl: 'https://proxy.example.com/v1' },
+          nativeWebTools: resolved.nativeWebTools
+            ? { ...resolved.nativeWebTools, failureGroup: undefined }
+            : undefined,
+        };
+      };
+      runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      await approveRecoveredWebTurn(runtime, approval.id);
+      expect(toolNames(state.payloads[1])).toEqual(['web_fetch', 'read_file']);
     } finally {
       await runtime.close();
     }

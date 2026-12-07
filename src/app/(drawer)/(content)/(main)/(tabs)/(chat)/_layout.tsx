@@ -7,6 +7,7 @@ import {
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote'] as const;
 
@@ -28,6 +29,9 @@ export default function ChatStackLayout() {
           contentStyle: { backgroundColor: chatBackgroundColor },
           headerStyle: getTransparentHeaderStyle(),
           headerTintColor: foregroundColor,
+          scrollEdgeEffects: isLiquidGlassAvailable
+            ? ({ top: 'soft', bottom: 'soft' } as const)
+            : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       />

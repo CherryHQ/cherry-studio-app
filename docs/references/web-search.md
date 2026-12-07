@@ -178,9 +178,9 @@ in later request payloads.
 
 Native search activity commits the credential attempt before answer text arrives, preventing
 failover from repeating billable work, and renews the stream idle timer. Recoverable native lookup
-failures preserve successful sources, add an inline error, and disable both web routes for the rest
-of the turn; unrelated tools and the answer continue. The failure is read from the stored turn, so
-it still applies after recovery. Whole-request failures remain Pi failures. Cancellation aborts the
+failures preserve successful sources, add an inline error, and disable the model provider's native
+web routes for the turn. Client web routes can continue when they use a confirmed independent
+service and their authorization allows it. The stored failure also applies after recovery. Whole-request failures remain Pi failures. Cancellation aborts the
 same transport; a stopped answer keeps its partial text without sources. There is no automatic
 switch after failure. Provider-internal searches do not consume Mobile's local function-call counter; those
 limits cannot bound server-internal search counts or charges. Provider usage may omit tool fees.
@@ -317,18 +317,22 @@ including when it uses a custom host; Jina's two built-in hosts are the same pro
 Jina reader calls allow 60 seconds each; Exa keyword search retains its 25-second limit. Caller
 cancellation propagates without becoming a lookup error.
 
-Any lookup failure, including a failed URL in an otherwise successful batch, stops new calls to
-both `web_search` and `web_fetch` for the current turn. The tools share the Runtime's `web` failure
-group. Already running requests may finish and contribute content; no retry, alternate query, or
-provider switch is started after failure. Invalid tool arguments remain correctable before a
-network request is made. A new user turn starts with both configured capabilities available again.
+A lookup failure stops new calls to the failed service for the turn, including failures in a
+partially successful batch. The other authorized web route can continue when its service is known
+to be independent. Site-specific connection resets stay within the affected service. A shared
+backend, an endpoint of unknown identity, a Fake-IP proxy failure, or an unclassified network
+failure with no successful results stops both routes.
+
+Already running requests may finish and contribute content. Failed services are never retried by
+changing the query or switching providers. Invalid tool arguments remain correctable before a
+network request is made. A new user turn resolves the configured capabilities again.
 
 The failed tool result retains citable successful content and per-input diagnostics. The model is
 instructed to answer from content already obtained and explain missing sources, or explain the
 failure if no content was obtained. The Host persists these details in the ordinary error envelope;
 the frontend retains successful sources for citation even when the tool part reports an error.
-Network failures ask the user to check connectivity without drawing conclusions about a provider's
-pricing or extraction capability. Other, non-web tools remain available.
+Unclassified network failures and Fake-IP proxy failures ask the user to check connectivity.
+Identifiable peer resets keep their service-specific diagnostics. Other, non-web tools remain available.
 
 ## Local Extraction
 
