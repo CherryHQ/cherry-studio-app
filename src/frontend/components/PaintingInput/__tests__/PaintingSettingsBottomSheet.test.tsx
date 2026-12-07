@@ -333,4 +333,61 @@ describe('PaintingSettingsBottomSheet', () => {
     dirty.press('painting-settings-reset');
     expect(onReset).toHaveBeenCalledTimes(1);
   });
+
+  it('clears an active subpage and restores the root page when the updated mode drops that field', () => {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <PaintingSettingsBottomSheet
+          onDismiss={jest.fn()}
+          onValueChange={jest.fn()}
+          resolvedMode={{
+            mode: 'generate',
+            definition: {
+              supports: {
+                quality,
+                background: { type: 'enum', options: ['auto', 'transparent'] },
+              },
+            },
+          }}
+          values={{}}
+        />,
+      );
+    });
+
+    act(() => renderer.root.findByProps({ testID: 'painting-setting-background' }).props.onPress());
+    expect(
+      renderer.root.findAllByProps({ testID: 'painting-setting-options-background' }).length,
+    ).toBeGreaterThan(0);
+    expect(renderer.root.findByProps({ testID: 'painting-settings' }).props.title).toBe(
+      'painting.settings.param.background',
+    );
+
+    act(() => {
+      renderer.update(
+        <PaintingSettingsBottomSheet
+          onDismiss={jest.fn()}
+          onValueChange={jest.fn()}
+          resolvedMode={{
+            mode: 'edit',
+            definition: {
+              supports: { quality },
+            },
+          }}
+          values={{}}
+        />,
+      );
+    });
+
+    expect(
+      renderer.root.findAllByProps({ testID: 'painting-setting-options-background' }),
+    ).toHaveLength(0);
+    expect(renderer.root.findByProps({ testID: 'painting-settings' }).props.title).toBe(
+      'painting.settings.title',
+    );
+    expect(
+      renderer.root.findByProps({ testID: 'painting-settings' }).props.backAction,
+    ).toBeUndefined();
+    act(() => renderer.unmount());
+  });
 });

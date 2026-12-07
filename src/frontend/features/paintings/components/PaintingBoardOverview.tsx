@@ -54,13 +54,12 @@ function cardImageSize(aspectRatio: number): Dimensions {
   return { height, width };
 }
 
-function nodeRequestedAspectRatio(node: PaintingBoardNode): number | undefined {
+function nodeRequestedAspectRatio(node: PaintingBoardNode): number {
   const jobParams =
     node.status.kind === 'generating' || node.status.kind === 'stopped'
       ? paintingJobParamValues(node.status.job)
       : undefined;
-  const params = jobParams ?? node.painting?.params;
-  return params ? imageParamsAspectRatio(params) : undefined;
+  return imageParamsAspectRatio(jobParams ?? node.painting?.params);
 }
 
 /**
@@ -110,9 +109,7 @@ export function PaintingBoardOverview({
       if (!node) continue;
       const loaded = pixelSizes[ref.id];
       const ratio =
-        loaded && loaded.height > 0
-          ? loaded.width / loaded.height
-          : (nodeRequestedAspectRatio(node) ?? 1);
+        loaded && loaded.height > 0 ? loaded.width / loaded.height : nodeRequestedAspectRatio(node);
       const imageSize = cardImageSize(ratio);
       const hasPrompt = Boolean(node.painting?.brief ?? node.painting?.prompt);
       const footerHeight = hasPrompt ? CAPTION_GAP + labelHeight : 0;

@@ -31,12 +31,14 @@ export function useImageZoom({
   resetNotification: 'immediate' | 'animation-end';
 }) {
   const scale = useSharedValue(1);
-  const savedScale = useSharedValue(1);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
   const pinchActive = useSharedValue(false);
+  const panNeedsRebase = useSharedValue(false);
+  const panOriginX = useSharedValue(0);
+  const panOriginY = useSharedValue(0);
   const wasZoomed = useSharedValue(false);
   const pinchStartScale = useSharedValue(1);
   const pinchStartX = useSharedValue(0);
@@ -59,24 +61,27 @@ export function useImageZoom({
     'worklet';
     const notifyOnEnd = resetNotificationShared.get() === 'animation-end';
     const shouldNotify = wasZoomed.get();
-    wasZoomed.set(false);
+    if (!notifyOnEnd) {
+      wasZoomed.set(false);
+      if (shouldNotify) scheduleOnRN(notifyZoomChange, false);
+    }
     scale.set(
       notifyOnEnd && shouldNotify
         ? withTiming(1, ZOOM_TIMING, (finished) => {
-            if (finished) scheduleOnRN(notifyZoomChange, false);
+            if (finished) {
+              wasZoomed.set(false);
+              scheduleOnRN(notifyZoomChange, false);
+            }
           })
         : withTiming(1, ZOOM_TIMING),
     );
-    savedScale.set(1);
     translateX.set(withTiming(0, ZOOM_TIMING));
     translateY.set(withTiming(0, ZOOM_TIMING));
     savedX.set(0);
     savedY.set(0);
-    if (!notifyOnEnd && shouldNotify) scheduleOnRN(notifyZoomChange, false);
   }, [
     notifyZoomChange,
     resetNotificationShared,
-    savedScale,
     savedX,
     savedY,
     scale,
@@ -87,16 +92,37 @@ export function useImageZoom({
 
   const beginPan = useCallback(() => {
     'worklet';
+    if (pinchActive.get()) return;
+    cancelAnimation(scale);
     cancelAnimation(translateX);
     cancelAnimation(translateY);
+    panNeedsRebase.set(false);
     savedX.set(translateX.get());
     savedY.set(translateY.get());
-  }, [savedX, savedY, translateX, translateY]);
+    panOriginX.set(0);
+    panOriginY.set(0);
+  }, [
+    panNeedsRebase,
+    panOriginX,
+    panOriginY,
+    pinchActive,
+    savedX,
+    savedY,
+    scale,
+    translateX,
+    translateY,
+  ]);
 
   const settlePan = useCallback(() => {
     'worklet';
-    const { height: h, width: w } = dimensions.get();
+    if (pinchActive.get()) return;
+    panNeedsRebase.set(false);
     const s = scale.get();
+    if (s <= 1.01) {
+      resetZoom();
+      return;
+    }
+    const { height: h, width: w } = dimensions.get();
     const maxX = Math.max(0, (w * (s - 1)) / 2);
     const maxY = Math.max(0, (h * (s - 1)) / 2);
     const currentX = translateX.get();
@@ -107,16 +133,47 @@ export function useImageZoom({
     savedY.set(targetY);
     if (targetX !== currentX) translateX.set(withSpring(targetX, ZOOM_SPRING));
     if (targetY !== currentY) translateY.set(withSpring(targetY, ZOOM_SPRING));
-  }, [dimensions, savedX, savedY, scale, translateX, translateY]);
+  }, [
+    dimensions,
+    panNeedsRebase,
+    pinchActive,
+    resetZoom,
+    savedX,
+    savedY,
+    scale,
+    translateX,
+    translateY,
+  ]);
 
   const panBy = useCallback(
     (x: number, y: number) => {
       'worklet';
       if (pinchActive.get()) return;
-      translateX.set(savedX.get() + x);
-      translateY.set(savedY.get() + y);
+      if (panNeedsRebase.get()) {
+        cancelAnimation(scale);
+        cancelAnimation(translateX);
+        cancelAnimation(translateY);
+        savedX.set(translateX.get());
+        savedY.set(translateY.get());
+        panOriginX.set(x);
+        panOriginY.set(y);
+        panNeedsRebase.set(false);
+        return;
+      }
+      translateX.set(savedX.get() + (x - panOriginX.get()));
+      translateY.set(savedY.get() + (y - panOriginY.get()));
     },
-    [pinchActive, savedX, savedY, translateX, translateY],
+    [
+      panNeedsRebase,
+      panOriginX,
+      panOriginY,
+      pinchActive,
+      savedX,
+      savedY,
+      scale,
+      translateX,
+      translateY,
+    ],
   );
 
   const pinch = useMemo(
@@ -159,6 +216,7 @@ export function useImageZoom({
         .onFinalize(() => {
           if (!pinchActive.get()) return;
           pinchActive.set(false);
+          panNeedsRebase.set(true);
           const currentScale = scale.get();
           if (currentScale <= 1.01) {
             resetZoom();
@@ -184,7 +242,6 @@ export function useImageZoom({
           const targetX = Math.min(maxX, Math.max(-maxX, rawX));
           const targetY = Math.min(maxY, Math.max(-maxY, rawY));
 
-          savedScale.set(targetScale);
           savedX.set(targetX);
           savedY.set(targetY);
           if (targetScale !== currentScale) {
@@ -204,6 +261,7 @@ export function useImageZoom({
     [
       dimensions,
       notifyZoomChange,
+      panNeedsRebase,
       pinchActive,
       pinchLastFocalX,
       pinchLastFocalY,
@@ -213,7 +271,6 @@ export function useImageZoom({
       pinchStartX,
       pinchStartY,
       resetZoom,
-      savedScale,
       savedX,
       savedY,
       scale,
@@ -244,7 +301,6 @@ export function useImageZoom({
             Math.max(-maxY, -(event.y - h / 2) * (DOUBLE_TAP_SCALE - 1)),
           );
           scale.set(withTiming(DOUBLE_TAP_SCALE, ZOOM_TIMING));
-          savedScale.set(DOUBLE_TAP_SCALE);
           translateX.set(withTiming(targetX, ZOOM_TIMING));
           translateY.set(withTiming(targetY, ZOOM_TIMING));
           savedX.set(targetX);
@@ -258,7 +314,6 @@ export function useImageZoom({
       dimensions,
       notifyZoomChange,
       resetZoom,
-      savedScale,
       savedX,
       savedY,
       scale,

@@ -95,12 +95,7 @@ export function partitionPaintingSettingsFields(
   };
 }
 
-export function isVisualDimensionField(
-  field: ImageParamField,
-  fields: readonly ImageParamField[],
-): boolean {
-  // A temporary restriction can leave a visual enum with no selectable ratio.
-  const spec = fields.find(({ key }) => key === field.key)?.spec ?? field.spec;
+export function isVisualDimensionField({ spec }: ImageParamField): boolean {
   return (
     spec.type === 'enum' &&
     spec.render === 'chips' &&

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -197,21 +197,32 @@ function PaintingFocusCanvasContent({
   });
 
   // Zoomed: pan the image freely. At rest: a horizontal swipe changes the image.
+  const isPanningZoomed = useSharedValue(false);
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .minDistance(6)
       .maxPointers(1)
       .onStart(() => {
-        if (pinchActive.get() || scale.get() <= 1) return;
+        if (pinchActive.get() || scale.get() <= 1) {
+          isPanningZoomed.set(false);
+          return;
+        }
+        isPanningZoomed.set(true);
         beginPan();
       })
       .onUpdate((event) => {
-        if (pinchActive.get() || scale.get() <= 1) return;
+        if (pinchActive.get()) return;
+        if (!isPanningZoomed.get()) {
+          if (scale.get() <= 1) return;
+          isPanningZoomed.set(true);
+        }
         panBy(event.translationX, event.translationY);
       })
       .onEnd((event) => {
+        const wasPanning = isPanningZoomed.get();
+        isPanningZoomed.set(false);
         if (pinchActive.get()) return;
-        if (scale.get() > 1) {
+        if (wasPanning || scale.get() > 1) {
           settlePan();
           return;
         }
@@ -221,6 +232,9 @@ function PaintingFocusCanvasContent({
         ) {
           scheduleOnRN(triggerSwipe, event.translationX < 0 ? 1 : -1);
         }
+      })
+      .onFinalize(() => {
+        isPanningZoomed.set(false);
       });
 
     const singleTap = Gesture.Tap().onEnd((event) => {
@@ -248,6 +262,7 @@ function PaintingFocusCanvasContent({
   }, [
     beginPan,
     doubleTap,
+    isPanningZoomed,
     panBy,
     pinch,
     pinchActive,

@@ -94,8 +94,6 @@ export function useCanvasCamera({
   const scale = useSharedValue(initialScale);
   const translateX = useSharedValue(initialX);
   const translateY = useSharedValue(initialY);
-  const savedX = useSharedValue(initialX);
-  const savedY = useSharedValue(initialY);
   const pinchStartScale = useSharedValue(initialScale);
   const pinchStartX = useSharedValue(initialX);
   const pinchStartY = useSharedValue(initialY);
@@ -188,8 +186,6 @@ export function useCanvasCamera({
       const targetY = Math.min(maxY, Math.max(minY, centerY - focusY * s));
       translateX.set(withTiming(targetX, CAMERA_TIMING));
       translateY.set(withTiming(targetY, CAMERA_TIMING));
-      savedX.set(targetX);
-      savedY.set(targetY);
       return;
     }
 
@@ -198,11 +194,9 @@ export function useCanvasCamera({
       const clampedY = Math.min(maxY, Math.max(minY, translateY.get()));
       if (clampedX !== translateX.get()) {
         translateX.set(withTiming(clampedX, CAMERA_TIMING));
-        savedX.set(clampedX);
       }
       if (clampedY !== translateY.get()) {
         translateY.set(withTiming(clampedY, CAMERA_TIMING));
-        savedY.set(clampedY);
       }
     }
   }, [
@@ -213,8 +207,6 @@ export function useCanvasCamera({
     focusX,
     focusY,
     itemCount,
-    savedX,
-    savedY,
     scale,
     translateX,
     translateY,
@@ -242,6 +234,10 @@ export function useCanvasCamera({
       .onUpdate((event) => {
         if (pinchActive.get()) return;
         if (panNeedsRebase.get()) {
+          if (!panActive.get()) {
+            panActive.set(true);
+            scheduleOnRN(markGestureStart);
+          }
           cancelAnimation(translateX);
           cancelAnimation(translateY);
           panBaseX.set(translateX.get());
@@ -275,58 +271,36 @@ export function useCanvasCamera({
 
         if (hadPinch.get()) {
           if (currentX < minX || currentX > maxX) {
-            const clampedX = clampPan(currentX, minX, maxX);
-            savedX.set(clampedX);
-            translateX.set(withSpring(clampedX, SETTLE_SPRING));
-          } else {
-            savedX.set(currentX);
+            translateX.set(withSpring(clampPan(currentX, minX, maxX), SETTLE_SPRING));
           }
           if (currentY < minY || currentY > maxY) {
-            const clampedY = clampPan(currentY, minY, maxY);
-            savedY.set(clampedY);
-            translateY.set(withSpring(clampedY, SETTLE_SPRING));
-          } else {
-            savedY.set(currentY);
+            translateY.set(withSpring(clampPan(currentY, minY, maxY), SETTLE_SPRING));
           }
           return;
         }
 
         if (currentX < minX || currentX > maxX) {
-          const clampedX = clampPan(currentX, minX, maxX);
-          savedX.set(clampedX);
-          translateX.set(withSpring(clampedX, SETTLE_SPRING));
+          translateX.set(withSpring(clampPan(currentX, minX, maxX), SETTLE_SPRING));
         } else {
           translateX.set(
-            withDecay(
-              {
-                clamp: [minX, maxX],
-                deceleration: 0.994,
-                reduceMotion: ReduceMotion.System,
-                velocity: event.velocityX,
-              },
-              (finished) => {
-                if (finished) savedX.set(translateX.get());
-              },
-            ),
+            withDecay({
+              clamp: [minX, maxX],
+              deceleration: 0.994,
+              reduceMotion: ReduceMotion.System,
+              velocity: event.velocityX,
+            }),
           );
         }
         if (currentY < minY || currentY > maxY) {
-          const clampedY = clampPan(currentY, minY, maxY);
-          savedY.set(clampedY);
-          translateY.set(withSpring(clampedY, SETTLE_SPRING));
+          translateY.set(withSpring(clampPan(currentY, minY, maxY), SETTLE_SPRING));
         } else {
           translateY.set(
-            withDecay(
-              {
-                clamp: [minY, maxY],
-                deceleration: 0.994,
-                reduceMotion: ReduceMotion.System,
-                velocity: event.velocityY,
-              },
-              (finished) => {
-                if (finished) savedY.set(translateY.get());
-              },
-            ),
+            withDecay({
+              clamp: [minY, maxY],
+              deceleration: 0.994,
+              reduceMotion: ReduceMotion.System,
+              velocity: event.velocityY,
+            }),
           );
         }
       })
@@ -386,8 +360,6 @@ export function useCanvasCamera({
         const targetX = clampPan(targetRawX, b.centerX - b.canvasWidth * targetScale, b.centerX);
         const targetY = clampPan(targetRawY, b.centerY - b.canvasHeight * targetScale, b.centerY);
 
-        savedX.set(targetX);
-        savedY.set(targetY);
         if (targetScale !== currentScale) {
           scale.set(withSpring(targetScale, SETTLE_SPRING));
         }
@@ -406,8 +378,6 @@ export function useCanvasCamera({
         scale.set(withTiming(b.initialScale, CAMERA_TIMING));
         translateX.set(withTiming(b.initialX, CAMERA_TIMING));
         translateY.set(withTiming(b.initialY, CAMERA_TIMING));
-        savedX.set(b.initialX);
-        savedY.set(b.initialY);
       });
 
     return Gesture.Simultaneous(pan, pinch, reset);
@@ -430,8 +400,6 @@ export function useCanvasCamera({
     pinchStartScale,
     pinchStartX,
     pinchStartY,
-    savedX,
-    savedY,
     scale,
     translateX,
     translateY,

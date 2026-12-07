@@ -198,6 +198,30 @@ describe('useCanvasCamera', () => {
     expect(sharedValues[2].get()).toBe(initialY);
   });
 
+  it('keeps shouldIgnorePress active during post-pinch rebase pan and clears after finalize cooldown', () => {
+    let now = 1000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    mockPinchHandlers.onStart?.({ focalX: 150, focalY: 200 });
+    mockPinchHandlers.onUpdate?.({ focalX: 150, focalY: 200, numberOfPointers: 2, scale: 1.5 });
+    mockPinchHandlers.onFinalize?.();
+
+    now = 1250;
+    expect(latestCamera.shouldIgnorePress()).toBe(false);
+
+    mockPanHandlers.onUpdate?.({ translationX: 10, translationY: 12 });
+    expect(latestCamera.shouldIgnorePress()).toBe(true);
+
+    now = 1500;
+    expect(latestCamera.shouldIgnorePress()).toBe(true);
+
+    mockPanHandlers.onFinalize?.();
+    expect(latestCamera.shouldIgnorePress()).toBe(true);
+
+    now = 1700;
+    expect(latestCamera.shouldIgnorePress()).toBe(false);
+  });
+
   it('computes center-origin equivalent transform without relying on transformOrigin', () => {
     sharedValues[0].set(2);
     sharedValues[1].set(30);

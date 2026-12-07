@@ -107,8 +107,16 @@ export function PaintingSettingsBottomSheet({
 }: PaintingSettingsBottomSheetProps) {
   const { t } = useTranslation();
   const [stack, setStack] = useState<{ page: Subpage; exiting: boolean } | null>(null);
-  const activeSubpage = stack?.exiting ? null : (stack?.page ?? null);
+  const [droppedCount, setDroppedCount] = useState(0);
   const fields = getImageParamFields(resolvedMode, values);
+  const page = stack?.page;
+  const field = page ? fields.find((candidate) => candidate.key === page.key) : undefined;
+  if (stack && !field) {
+    setStack(null);
+    setDroppedCount((count) => count + 1);
+  }
+  const activeStack = stack && field ? stack : null;
+  const activeSubpage = activeStack && !activeStack.exiting ? activeStack.page : null;
   const gif = getGifParamConstraints(resolvedMode, values);
   const { onLayout, width } = useLayoutWidth();
   const reduced = useReducedMotion();
@@ -132,8 +140,8 @@ export function PaintingSettingsBottomSheet({
     transform: [{ translateX: travel * (1 - progress.get()) }],
   }));
 
-  const push = (page: Subpage) => {
-    setStack({ page, exiting: false });
+  const push = (nextPage: Subpage) => {
+    setStack({ page: nextPage, exiting: false });
     progress.set(width > 0 ? withTiming(1, timing) : 1);
   };
   const pop = () => {
@@ -154,8 +162,11 @@ export function PaintingSettingsBottomSheet({
     );
   };
 
-  const page = stack?.page;
-  const field = page && fields.find((candidate) => candidate.key === page.key);
+  useEffect(() => {
+    if (droppedCount > 0) {
+      progress.set(0);
+    }
+  }, [droppedCount, progress]);
 
   return (
     <BottomSheet
@@ -280,7 +291,7 @@ function PaintingSettingsRootPage({
               ? 'background'
               : undefined
         }
-        isVisualDimension={isVisualDimensionField(field, fields)}
+        isVisualDimension={isVisualDimensionField(field)}
         key={field.key}
         onPush={onPush}
         onValueChange={onValueChange}

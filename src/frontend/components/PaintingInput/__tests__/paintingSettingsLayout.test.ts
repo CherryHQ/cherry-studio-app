@@ -83,8 +83,8 @@ describe('painting settings layout', () => {
       key: 'imageResolution',
       spec: { type: 'enum', render: 'chips', options: ['1K', '2K', '4K'] },
     };
-    expect(isVisualDimensionField(dimensions, [dimensions, tiers])).toBe(true);
-    expect(isVisualDimensionField(tiers, [dimensions, tiers])).toBe(false);
+    expect(isVisualDimensionField(dimensions)).toBe(true);
+    expect(isVisualDimensionField(tiers)).toBe(false);
     expect(isInlineStepperRange({ type: 'range', min: 1, max: 10 })).toBe(true);
     expect(isInlineStepperRange({ type: 'range', min: 1, max: 11 })).toBe(false);
     expect(isInlineStepperRange({ type: 'range', min: 0, max: 1, step: 0.1 })).toBe(false);

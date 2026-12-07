@@ -20,7 +20,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useComposerActions } from '@/frontend/components/Composer';
@@ -220,25 +220,8 @@ export function TemplateStage({
   );
 
   const dismiss = useCallback(() => {
-    if (closing.get()) return;
-    closing.set(true);
-    if (reducedMotion) {
-      handleClose();
-      return;
-    }
-    cancelAnimation(presence);
-    cancelAnimation(backdropOpacity);
-    cancelAnimation(drag);
-    backdropOpacity.set(withTiming(0, { duration: exitDuration, easing: easeOut }));
-    if (hasOrigin) {
-      drag.set(withTiming(0, { duration: exitDuration, easing: easeOut }));
-    }
-    presence.set(
-      withTiming(0, { duration: exitDuration, easing: easeOut }, (finished) => {
-        if (finished) scheduleOnRN(handleClose);
-      }),
-    );
-  }, [backdropOpacity, closing, drag, handleClose, hasOrigin, presence, reducedMotion]);
+    scheduleOnUI(startDismiss);
+  }, [startDismiss]);
   const enterUse = useCallback(() => {
     setMode('use');
     useProgress.set(reducedMotion ? 1 : withTiming(1, { duration: modeDuration, easing: easeOut }));

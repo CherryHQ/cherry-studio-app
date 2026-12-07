@@ -1,6 +1,6 @@
 import { Image } from '@cherrystudio/ui/components';
 import { type ComponentProps, useMemo, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
@@ -41,6 +41,7 @@ export function ZoomableImage({
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .enabled(isZoomed)
+      .maxPointers(1)
       .onStart(() => {
         beginPan();
       })
@@ -55,19 +56,21 @@ export function ZoomableImage({
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[{ height, width }, animatedStyle]}>
-        <Image
-          accessibilityLabel={accessibilityLabel}
-          allowDownscaling={sourceResolution !== 'original'}
-          cachePolicy={sourceResolution === 'original' ? 'disk' : 'memory-disk'}
-          contentFit="contain"
-          onError={onError}
-          onLoad={onLoad}
-          source={uri}
-          style={styles.image}
-          transition={120}
-        />
-      </Animated.View>
+      <View style={{ height, width }}>
+        <Animated.View style={[{ height, width }, animatedStyle]}>
+          <Image
+            accessibilityLabel={accessibilityLabel}
+            allowDownscaling={sourceResolution !== 'original'}
+            cachePolicy={sourceResolution === 'original' ? 'disk' : 'memory-disk'}
+            contentFit="contain"
+            onError={onError}
+            onLoad={onLoad}
+            source={uri}
+            style={styles.image}
+            transition={120}
+          />
+        </Animated.View>
+      </View>
     </GestureDetector>
   );
 }
