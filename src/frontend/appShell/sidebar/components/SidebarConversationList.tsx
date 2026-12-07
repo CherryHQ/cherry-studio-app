@@ -360,7 +360,7 @@ function SidebarAgentNewChatItem({ agent }: { agent: AgentSummary }) {
     <SidebarAgentNewChatRow
       accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
       disabled={disabled}
-      label={t('session.list.newChat')}
+      label={t('session.list.newSession')}
       leading={<SidebarAgentIconSlot />}
       onPress={() => startNewConversation({ source: source.ref, agentId: agent.id })}
       testID={`sidebar-agent-new-chat-${agent.id}`}
@@ -611,11 +611,13 @@ function SidebarSessionList({
       </View>,
     );
   if (query.isSuccess && !shownSessions.length)
-    return renderState(
-      <View className="px-5 py-4">
-        <ContentState.Empty description={t('session.list.empty')} />
-      </View>,
-    );
+    return agentRef && !onSelect
+      ? null
+      : renderState(
+          <View className="px-5 py-4">
+            <ContentState.Empty description={t('session.list.empty')} />
+          </View>,
+        );
 
   const listHeader = (
     <>

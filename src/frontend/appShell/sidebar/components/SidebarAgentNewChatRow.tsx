@@ -1,6 +1,6 @@
 import { cn } from '@cherrystudio/ui/utils';
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
 import NewConversationIcon from '../../icons/NewConversationIcon';
@@ -41,13 +41,12 @@ export function SidebarAgentNewChatRow({
           className={cn('w-full', pressed && 'bg-sidebar-accent', disabled && 'opacity-40')}
           leading={leading}
         >
-          <NewConversationIcon
-            accessible={false}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
           <Text className="min-w-0 flex-1 text-base text-muted-foreground" numberOfLines={1}>
             {label}
           </Text>
+          <View className="w-5 shrink-0 items-center">
+            <NewConversationIcon accessible={false} className="size-4 text-muted-foreground" />
+          </View>
         </SidebarRowContent>
       )}
     </Pressable>

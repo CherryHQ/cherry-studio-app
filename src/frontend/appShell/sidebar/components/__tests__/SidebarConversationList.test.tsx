@@ -128,7 +128,15 @@ jest.mock('@cherrystudio/ui/components', () => ({
     return children ?? (mockRetainDisclosureContent ? retained : null) ?? null;
   },
   DisclosureChevron: () => null,
-  ContentState: { Loading: () => null, Empty: () => null, Error: () => null },
+  ContentState: {
+    Loading: () => null,
+    Empty: ({ description }: { description?: string }) =>
+      (jest.requireActual('react') as typeof import('react')).createElement('ContentStateEmpty', {
+        testID: 'content-state-empty',
+        description,
+      }),
+    Error: () => null,
+  },
   ContextMenu: { Trigger: jest.requireActual('react-native').Pressable },
   SelectionIndicator: () => null,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
@@ -636,17 +644,51 @@ it('renders the New chat item for a desktop Agent group and dispatches with the 
 it.each([
   ['empty', { data: {}, items: [], isPending: false, isSuccess: true, isError: false }],
   ['loading', { data: undefined, items: [], isPending: true, isLoading: true, isSuccess: false }],
-])('still shows the Agent group New chat item when sessions are %s', (_state, queryState) => {
+])(
+  'shows the Agent group New session item when sessions are %s without empty placeholder',
+  (_state, queryState) => {
+    mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+    mockSessions.mockReturnValue(queryState);
+    act(() => {
+      renderer.update(
+        <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+      );
+    });
+
+    press('sidebar-agent-agent-1');
+    const newSessionItem = renderer.root.findByProps({ testID: 'sidebar-agent-new-chat-agent-1' });
+    expect(newSessionItem).toBeDefined();
+    expect(renderer.root.findByProps({ children: 'session.list.newSession' })).toBeDefined();
+    expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(0);
+  },
+);
+
+it('still renders the empty placeholder in sessions mode and destination picker when empty', () => {
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
-  mockSessions.mockReturnValue(queryState);
-  act(() => {
-    renderer.update(
-      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
-    );
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
   });
 
-  press('sidebar-agent-agent-1');
-  expect(renderer.root.findByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toBeDefined();
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+
+  act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
+  press('share-agent-expand-agent-1');
+  expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
 });
 
 it('disables the Agent New chat item during selection mode and omits it in destination and sessions modes', () => {
