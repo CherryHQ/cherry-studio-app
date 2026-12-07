@@ -275,8 +275,14 @@ export const SkillPackageIssueCodeSchema = z.enum([
 ]);
 export type SkillPackageIssueCode = z.infer<typeof SkillPackageIssueCodeSchema>;
 
+export const SkillSizeUnitSchema = z.enum(['bytes', 'chars', 'files']);
+export type SkillSizeUnit = z.infer<typeof SkillSizeUnitSchema>;
+
 export const SkillPackageIssueSchema = z.strictObject({
   code: SkillPackageIssueCodeSchema,
   subject: z.string().nullable(),
+  actual: z.number().int().nonnegative().optional(),
+  limit: z.number().int().positive().optional(),
+  unit: SkillSizeUnitSchema.optional(),
 });
 export type SkillPackageIssue = z.infer<typeof SkillPackageIssueSchema>;

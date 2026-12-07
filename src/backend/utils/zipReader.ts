@@ -43,7 +43,7 @@ type ZipFormatOptions = {
 };
 
 export type ZipDirectoryOptions = ZipFormatOptions & {
-  tooLarge(): Error;
+  tooLarge(expandedBytes?: number): Error;
   maxRecords: number;
   /** Bound on the sum of declared file sizes. */
   maxExpandedBytes: number;
@@ -185,7 +185,7 @@ export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions
         offset,
       });
       expanded += entrySize;
-      if (expanded > options.maxExpandedBytes) throw options.tooLarge();
+      if (expanded > options.maxExpandedBytes) throw options.tooLarge(expanded);
     }
   }
   if (position !== directoryEnd) throw invalid();

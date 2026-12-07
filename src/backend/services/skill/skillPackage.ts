@@ -90,7 +90,13 @@ export async function validateSkillPackage(
   const issues: SkillPackageIssue[] = [];
 
   if (files.size > SKILL_PACKAGE_MAX_FILES) {
-    issues.push({ code: 'too-many-files', subject: String(files.size) });
+    issues.push({
+      code: 'too-many-files',
+      subject: String(files.size),
+      actual: files.size,
+      limit: SKILL_PACKAGE_MAX_FILES,
+      unit: 'files',
+    });
   }
   let totalBytes = 0;
   const normalizedPaths = new Set<string>();
@@ -106,7 +112,13 @@ export async function validateSkillPackage(
     normalizedPaths.add(folded);
     totalBytes += bytes.byteLength;
     if (bytes.byteLength > SKILL_FILE_MAX_BYTES) {
-      issues.push({ code: 'file-too-large', subject: path });
+      issues.push({
+        code: 'file-too-large',
+        subject: path,
+        actual: bytes.byteLength,
+        limit: SKILL_FILE_MAX_BYTES,
+        unit: 'bytes',
+      });
     }
   }
   for (const path of normalizedPaths) {
@@ -119,7 +131,13 @@ export async function validateSkillPackage(
     }
   }
   if (totalBytes > SKILL_PACKAGE_MAX_BYTES) {
-    issues.push({ code: 'package-too-large', subject: String(totalBytes) });
+    issues.push({
+      code: 'package-too-large',
+      subject: String(totalBytes),
+      actual: totalBytes,
+      limit: SKILL_PACKAGE_MAX_BYTES,
+      unit: 'bytes',
+    });
   }
 
   const entryBytes = files.get(SKILL_ENTRY_FILENAME);
@@ -142,8 +160,15 @@ export async function validateSkillPackage(
     return { ok: false, issues };
   }
   const { frontmatter, body } = parsed;
-  if ([...body.trim()].length > SKILL_INSTRUCTIONS_MAX_CHARACTERS) {
-    issues.push({ code: 'file-too-large', subject: SKILL_ENTRY_FILENAME });
+  const instructionChars = [...body.trim()].length;
+  if (instructionChars > SKILL_INSTRUCTIONS_MAX_CHARACTERS) {
+    issues.push({
+      code: 'file-too-large',
+      subject: SKILL_ENTRY_FILENAME,
+      actual: instructionChars,
+      limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS,
+      unit: 'chars',
+    });
   }
   for (const key of ['disable-model-invocation', 'user-invocable']) {
     if (frontmatter[key] !== undefined && typeof frontmatter[key] !== 'boolean') {

@@ -16,11 +16,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { CherryinSkillLibraryDetail } from '@/shared/contracts/skillMarketplace';
-import {
-  isSkillsError,
-  type SkillInspection,
-  type SkillsErrorCode,
-} from '@/shared/contracts/skills';
+import type { SkillInspection } from '@/shared/contracts/skills';
 import {
   cherryinSkillUrl,
   marketplaceText,
@@ -28,11 +24,14 @@ import {
 } from '@/shared/utils/cherryinSkills';
 import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
+import {
+  formatSkillError,
+  formatSkillIssue,
+  type SkillErrorSummary,
+  toSkillErrorSummary,
+} from '../skillFeedback';
 import { SkillPage } from '../SkillPage';
 import { planCherryinSkillAction } from './cherryinInstallPlan';
-
-const errorCode = (error: unknown): SkillsErrorCode =>
-  isSkillsError(error) ? error.code : 'source-unreachable';
 
 export function CherryinSkillScreen() {
   const params = useLocalSearchParams<{ marketplaceId?: string | string[] }>();
@@ -48,8 +47,8 @@ function CherryinSkill({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const [inspections, setInspections] = useState<SkillInspection[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [failures, setFailures] = useState<Record<string, SkillsErrorCode>>({});
-  const [operationError, setOperationError] = useState<SkillsErrorCode | null>(null);
+  const [failures, setFailures] = useState<Record<string, SkillErrorSummary>>({});
+  const [operationError, setOperationError] = useState<SkillErrorSummary | null>(null);
   const [visibleMembers, setVisibleMembers] = useState(20);
   const {
     isRunning: busy,
@@ -99,7 +98,7 @@ function CherryinSkill({ id }: { id: string }) {
   }
 
   async function install(items: SkillInspection[], signal: AbortSignal) {
-    const failed: Record<string, SkillsErrorCode> = {};
+    const failed: Record<string, SkillErrorSummary> = {};
     const installed = new Map<string, string>();
     for (const item of items) {
       if (signal.aborted) break;
@@ -130,14 +129,14 @@ function CherryinSkill({ id }: { id: string }) {
         }
       } catch (error) {
         if (signal.aborted) break;
-        failed[item.candidate.candidateId] = errorCode(error);
+        failed[item.candidate.candidateId] = toSkillErrorSummary(error);
       }
     }
     void queryClient.invalidateQueries({ queryKey, exact: true });
     if (signal.aborted) return;
     setFailures(failed);
-    if (Object.values(failed).includes('candidate-expired')) {
-      setOperationError('candidate-expired');
+    if (Object.values(failed).some((entry) => entry.code === 'candidate-expired')) {
+      setOperationError({ code: 'candidate-expired' });
       setInspections(null);
       setSelected(new Set());
       return;
@@ -181,7 +180,7 @@ function CherryinSkill({ id }: { id: string }) {
           await install(plan.items, signal);
           return;
         case 'feedback':
-          if (checked.length === 0) setOperationError('package-invalid');
+          if (checked.length === 0) setOperationError({ code: 'package-invalid' });
           toast.show({ label: t(plan.messageKey), variant: plan.variant });
           return;
         case 'reveal_collection':
@@ -189,9 +188,9 @@ function CherryinSkill({ id }: { id: string }) {
       }
     });
     if (outcome.status === 'failed') {
-      const code = errorCode(outcome.error);
-      setOperationError(code);
-      if (code === 'candidate-expired') {
+      const summary = toSkillErrorSummary(outcome.error);
+      setOperationError(summary);
+      if (summary.code === 'candidate-expired') {
         setInspections(null);
         setSelected(new Set());
       }
@@ -205,7 +204,7 @@ function CherryinSkill({ id }: { id: string }) {
           <ContentState.Loading title={t('skills.loading')} />
         ) : (
           <ContentState.Error
-            title={t(`skills.error.${errorCode(detail.error)}`)}
+            title={formatSkillError(detail.error, t, language)}
             primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
           />
         )}
@@ -341,12 +340,12 @@ function CherryinSkill({ id }: { id: string }) {
                     ) : null}
                     {item.issues.map((issue) => (
                       <Text key={`${issue.code}:${issue.subject}`} className="text-sm text-error">
-                        {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
+                        {formatSkillIssue(issue, t, language)}
                       </Text>
                     ))}
                     {failures[candidateId] ? (
                       <Text className="text-sm text-error">
-                        {t(`skills.error.${failures[candidateId]}`)}
+                        {formatSkillError(failures[candidateId], t, language)}
                       </Text>
                     ) : null}
                   </View>
@@ -362,7 +361,7 @@ function CherryinSkill({ id }: { id: string }) {
         </Button>
       ) : null}
       {operationError ? (
-        <Text className="text-sm text-error">{t(`skills.error.${operationError}`)}</Text>
+        <Text className="text-sm text-error">{formatSkillError(operationError, t, language)}</Text>
       ) : null}
       {data.installed.length > 0 && !singleInstalled ? (
         <Section title={t('skills.library')}>

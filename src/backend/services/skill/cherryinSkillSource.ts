@@ -1,5 +1,6 @@
+import { isHttpError } from '@/backend/services/http';
 import { SkillsError } from '@/shared/contracts/skills';
-import { SkillNameSchema } from '@/shared/data/types/skill';
+import { SkillNameSchema, type SkillPackageIssue } from '@/shared/data/types/skill';
 import {
   cherryinSkillLocator,
   cherryinSkillUrl,
@@ -8,9 +9,20 @@ import {
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import type { CherryinSkillClient } from './cherryinSkillClient';
-import { readSkillArchive, SKILL_ARCHIVE_MAX_BYTES } from './skillArchive';
-import { decodeUtf8, parseSkillEntry } from './skillPackage';
-import type { SkillSourceAdapter, SkillSourceCandidate } from './skillSources';
+import {
+  openSkillCollectionArchive,
+  SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES,
+} from './skillArchive';
+import {
+  decodeUtf8,
+  parseSkillEntry,
+  SKILL_FILE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_FILES,
+} from './skillPackage';
+import type { SkillAcquisition, SkillSourceAdapter, SkillSourceCandidate } from './skillSources';
+
+const MAX_COLLECTION_SKILLS = 256;
 
 export function createCherryinSkillSource(marketplace: CherryinSkillClient): SkillSourceAdapter & {
   resolveUrl(url: string, signal?: AbortSignal): Promise<SkillSourceCandidate[]>;
@@ -20,8 +32,18 @@ export function createCherryinSkillSource(marketplace: CherryinSkillClient): Ski
     if (!location) throw new SkillsError('source-invalid', 'Provide a CherryIN Skill URL.');
     const detail = await marketplace.detail(location.id, signal);
     if (!detail.hasPackage) throw new SkillsError('not-found', 'This Skill has no package.');
-    if ((detail.packageSize ?? 0) > SKILL_ARCHIVE_MAX_BYTES)
-      throw new SkillsError('package-too-large', 'The Skill archive exceeds 32 MiB.');
+    if ((detail.packageSize ?? 0) > SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES)
+      throw new SkillsError(
+        'package-too-large',
+        `The Skill archive exceeds ${SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES} bytes.`,
+        {
+          details: {
+            actual: detail.packageSize!,
+            limit: SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES,
+            unit: 'bytes',
+          },
+        },
+      );
     let archive: Uint8Array;
     try {
       const response = await marketplace.client.request<ArrayBuffer>({
@@ -31,32 +53,64 @@ export function createCherryinSkillSource(marketplace: CherryinSkillClient): Ski
         responseType: 'arraybuffer',
         signal,
         timeoutMs: 60_000,
-        maxResponseBytes: SKILL_ARCHIVE_MAX_BYTES,
+        maxResponseBytes: SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES,
       });
       archive = new Uint8Array(response.data);
     } catch (error) {
       signal?.throwIfAborted();
+      if (isHttpError(error) && error.code === 'RESPONSE_TOO_LARGE') {
+        throw new SkillsError(
+          'package-too-large',
+          `The Skill archive exceeds ${SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES} bytes.`,
+          {
+            cause: error,
+            details: {
+              limit: SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES,
+              unit: 'bytes',
+            },
+          },
+        );
+      }
       throw new SkillsError('source-unreachable', 'The CherryIN package could not be downloaded.', {
         cause: error,
       });
     }
-    const files = await readSkillArchive(archive, signal);
-    const entries = [...files.keys()].filter((path) => path.split('/').pop() === 'SKILL.md').sort();
-    if (!entries.length) throw new SkillsError('package-invalid', 'The package has no SKILL.md.');
-    if (entries.length > 256)
+    // Preflight the archive directory without inflating the whole collection at once.
+    const opened = openSkillCollectionArchive(archive);
+    const skillEntries = opened.entries
+      .filter((entry) => entry.name.split('/').pop() === 'SKILL.md')
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    if (!skillEntries.length)
+      throw new SkillsError('package-invalid', 'The package has no SKILL.md.');
+    if (skillEntries.length > MAX_COLLECTION_SKILLS)
       throw new SkillsError(
         'package-too-large',
         'Choose a smaller collection or a specific GitHub Skill directory.',
+        {
+          details: {
+            actual: skillEntries.length,
+            limit: MAX_COLLECTION_SKILLS,
+            unit: 'files',
+          },
+        },
       );
-    const common = entries[0]!.split('/').slice(0, -1);
-    while (common.length && !entries.every((path) => path.startsWith(`${common.join('/')}/`)))
+    const paths = skillEntries.map((entry) => entry.name);
+    const common = paths[0]!.split('/').slice(0, -1);
+    while (common.length && !paths.every((path) => path.startsWith(`${common.join('/')}/`)))
       common.pop();
     const wrapper = common.length ? `${common.join('/')}/` : '';
     const revision = sha256Hex(archive);
-    const candidates = entries.map((path): SkillSourceCandidate => {
+
+    // Inflate only SKILL.md entries within the per-file ceiling to read candidate metadata.
+    const readableEntries = skillEntries.filter((entry) => entry.size <= SKILL_FILE_MAX_BYTES);
+    const entryFiles = await opened.extract(readableEntries, { signal });
+
+    const candidates = skillEntries.map((skillEntry): SkillSourceCandidate => {
+      const path = skillEntry.name;
       const root = path.slice(0, -'SKILL.md'.length);
       const entryPath = path.slice(wrapper.length);
-      const text = decodeUtf8(files.get(path)!);
+      const bytes = entryFiles.get(path);
+      const text = bytes ? decodeUtf8(bytes) : null;
       const parsed = text === null ? null : parseSkillEntry(text);
       const metadata = parsed && 'frontmatter' in parsed ? parsed.frontmatter : {};
       const declaredName = SkillNameSchema.safeParse(metadata.name);
@@ -70,6 +124,7 @@ export function createCherryinSkillSource(marketplace: CherryinSkillClient): Ski
         .slice(0, 64)
         .replace(/-$/, '');
       const name = declaredName.success ? declaredName.data : fallback || 'invalid-skill';
+      const memberEntries = opened.entries.filter((entry) => entry.name.startsWith(root));
       return {
         candidateId: `cherryin:${encodeURIComponent(location.id)}:${revision}:${entryPath}`,
         name,
@@ -86,13 +141,57 @@ export function createCherryinSkillSource(marketplace: CherryinSkillClient): Ski
           url: cherryinSkillUrl(location.id, entryPath),
           revision,
         },
-        acquisition: {
-          expectedName: name,
-          files: new Map(
-            [...files]
-              .filter(([name]) => name.startsWith(root))
-              .map(([name, bytes]) => [name.slice(root.length), bytes]),
-          ),
+        retainedBuffer: archive,
+        acquire: async (acquireSignal): Promise<SkillAcquisition> => {
+          acquireSignal?.throwIfAborted();
+          const preflightIssues: SkillPackageIssue[] = [];
+          if (memberEntries.length > SKILL_PACKAGE_MAX_FILES) {
+            preflightIssues.push({
+              code: 'too-many-files',
+              subject: String(memberEntries.length),
+              actual: memberEntries.length,
+              limit: SKILL_PACKAGE_MAX_FILES,
+              unit: 'files',
+            });
+          }
+          let totalBytes = 0;
+          for (const entry of memberEntries) {
+            totalBytes += entry.size;
+            if (entry.size > SKILL_FILE_MAX_BYTES) {
+              preflightIssues.push({
+                code: 'file-too-large',
+                subject: entry.name.slice(root.length),
+                actual: entry.size,
+                limit: SKILL_FILE_MAX_BYTES,
+                unit: 'bytes',
+              });
+            }
+          }
+          if (totalBytes > SKILL_PACKAGE_MAX_BYTES) {
+            preflightIssues.push({
+              code: 'package-too-large',
+              subject: String(totalBytes),
+              actual: totalBytes,
+              limit: SKILL_PACKAGE_MAX_BYTES,
+              unit: 'bytes',
+            });
+          }
+          if (preflightIssues.length > 0) {
+            return { expectedName: name, files: new Map(), preflightIssues };
+          }
+          const extracted = await opened.extract(memberEntries, {
+            maxExpandedBytes: SKILL_PACKAGE_MAX_BYTES,
+            signal: acquireSignal,
+          });
+          return {
+            expectedName: name,
+            files: new Map(
+              [...extracted].map(([entryName, entryBytes]) => [
+                entryName.slice(root.length),
+                entryBytes,
+              ]),
+            ),
+          };
         },
       };
     });
@@ -119,6 +218,7 @@ export function createCherryinSkillSource(marketplace: CherryinSkillClient): Ski
     },
     async acquire(candidate, signal) {
       signal?.throwIfAborted();
+      if (candidate.acquire) return candidate.acquire(signal);
       if (!candidate.acquisition)
         throw new SkillsError('candidate-expired', 'Resolve the CherryIN package again.');
       return candidate.acquisition;

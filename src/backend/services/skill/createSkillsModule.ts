@@ -104,19 +104,32 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     return { skill, ...adapted, previousInstructions: original.package.instructions };
   }
 
+  function retainedCandidateBytes(): number {
+    const buffers = new Set<Uint8Array>();
+    let bytes = 0;
+    for (const entry of candidates.values()) {
+      const value = entry.candidate;
+      if (value.retainedBuffer && !buffers.has(value.retainedBuffer)) {
+        buffers.add(value.retainedBuffer);
+        bytes += value.retainedBuffer.byteLength;
+      }
+      if (value.acquisition) {
+        for (const file of value.acquisition.files.values()) {
+          bytes += file.byteLength;
+        }
+      }
+    }
+    return bytes;
+  }
+
   function remember(candidate: SkillSourceCandidate): SkillSourceCandidate {
     for (const [id, entry] of candidates) {
       if (Date.now() - entry.resolvedAt > CANDIDATE_TTL_MS) candidates.delete(id);
     }
     candidates.set(candidate.candidateId, { candidate, resolvedAt: Date.now() });
-    const size = (value: SkillSourceCandidate) =>
-      value.acquisition
-        ? [...value.acquisition.files.values()].reduce((sum, file) => sum + file.byteLength, 0)
-        : 0;
-    let bytes = [...candidates.values()].reduce((sum, entry) => sum + size(entry.candidate), 0);
-    while (candidates.size > 256 || bytes > CANDIDATE_MAX_BYTES) {
+    while (candidates.size > 256 || retainedCandidateBytes() > CANDIDATE_MAX_BYTES) {
       const oldest = candidates.keys().next().value!;
-      bytes -= size(candidates.get(oldest)!.candidate);
+      if (oldest === candidate.candidateId) break;
       candidates.delete(oldest);
     }
     return candidate;
@@ -170,6 +183,19 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
   }> {
     const acquisition = await sourceFor(candidate).acquire(candidate, signal);
     signal?.throwIfAborted();
+    if (acquisition.preflightIssues?.length) {
+      const publicCandidate = await toPublicCandidate(candidate);
+      return {
+        inspection: {
+          candidate: publicCandidate,
+          package: null,
+          issues: acquisition.preflightIssues,
+          limitations: null,
+        },
+        package: null,
+        files: null,
+      };
+    }
     const validation = await validateSkillPackage(acquisition.files, {
       expectedName: acquisition.expectedName,
     });

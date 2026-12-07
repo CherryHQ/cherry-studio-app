@@ -7,14 +7,16 @@ import { Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
+import { SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
+import { formatSkillError, formatSkillIssue } from './skillFeedback';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
 
 export function SkillCandidateScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const params = useLocalSearchParams<{
     candidateId?: string | string[];
     url?: string | string[];
@@ -61,12 +63,11 @@ export function SkillCandidateScreen() {
     );
   }
   if (inspection.isError || !inspection.data) {
-    const code = isSkillsError(inspection.error) ? inspection.error.code : 'source-unreachable';
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
           primaryAction={{ children: t('common.retry'), onPress: () => void inspection.refetch() }}
-          title={t(`skills.error.${code}`)}
+          title={formatSkillError(inspection.error, t, language)}
         />
       </SkillPage>
     );
@@ -75,7 +76,8 @@ export function SkillCandidateScreen() {
 }
 
 function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const { toast } = useToast();
   const skillsModule = useBackendModule('skills');
@@ -89,8 +91,7 @@ function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
       toast.show({ label: t('skills.toast.installed'), variant: 'success' });
       router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
     } catch (error) {
-      const code = isSkillsError(error) ? error.code : 'source-unreachable';
-      toast.show({ label: t(`skills.error.${code}`), variant: 'danger' });
+      toast.show({ label: formatSkillError(error, t, language), variant: 'danger' });
     } finally {
       setIsInstalling(false);
     }
@@ -140,7 +141,7 @@ function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
             className="text-sm text-muted-foreground"
             key={`${issue.code}:${issue.subject ?? ''}`}
           >
-            {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
+            {formatSkillIssue(issue, t, language)}
           </Text>
         ))}
       </View>

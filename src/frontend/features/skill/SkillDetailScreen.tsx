@@ -12,11 +12,11 @@ import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { isSkillsError } from '@/shared/contracts/skills';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
+import { formatSkillError } from './skillFeedback';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
 
@@ -54,7 +54,8 @@ export function SkillDetailScreen() {
 }
 
 function SkillDetailView({ skill }: { skill: SkillListItem }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -77,8 +78,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
         variant: result.outcome === 'rejected' ? 'danger' : 'success',
       });
     } catch (error) {
-      const code = isSkillsError(error) ? error.code : 'source-unreachable';
-      toast.show({ label: t(`skills.error.${code}`), variant: 'danger' });
+      toast.show({ label: formatSkillError(error, t, language), variant: 'danger' });
     } finally {
       setIsBusy(false);
     }
