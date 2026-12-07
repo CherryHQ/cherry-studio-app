@@ -70,7 +70,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 93
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 96
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -91,6 +91,7 @@ block leaves when upstream ships an equivalent.
 | iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.1.1 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
 | Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.1.1 | Upstream emits escaped Markdown link labels without changing literal prose |
 | iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.1.1 | Upstream fits nested display math |
+| Android horizontal scrolling, drawer-swipe touch guard, and shared height measurement for isolated display math in lists and quotes | Bug fix | #2132 | 1.1.1 leaves isolated math inside list text, estimates quote math height as a single line, and leaves overflowing math competing with the drawer gesture | Upstream segments isolated display math, measures it consistently in quotes, and cancels drawer swipes on touch-down |
 | Android 8.1 table and math accessibility | Bug fix | #1466 | Not fixed in 1.1.1 | Upstream supports API 27 accessibility |
 | Android display math retained during R8 shrinking | Bug fix | [Upstream #1042](https://github.com/software-mansion/enriched-markdown/issues/1042) | Backports [#1101](https://github.com/software-mansion/enriched-markdown/pull/1101); 1.1.1 still keeps the old class package | Upstream ships the `segments.MathContainerView` keep rule |
 | Inline math beside CJK text, resolved before emphasis (shared md4c) | Bug fix | #1837 | md4c requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream md4c delimits math at CJK neighbours and keeps math spans literal |

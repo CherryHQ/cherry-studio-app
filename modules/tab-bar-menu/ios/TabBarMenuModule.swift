@@ -26,5 +26,31 @@ public class TabBarMenuModule: Module {
         view.updateItems(value)
       }
     }
+
+    View(TabBarScrollBindingView.self) {
+      Prop("enabled") { (view: TabBarScrollBindingView, value: Bool) in
+        view.isBindingEnabled = value
+      }
+
+      Prop("edgeEffect") { (view: TabBarScrollBindingView, value: String) in
+        view.edgeEffectStyle = value
+      }
+
+      Prop("bindingKey") { (view: TabBarScrollBindingView, value: String) in
+        view.bindingKey = value
+      }
+    }
+
+    View(TabBarStateObserverView.self) {
+      Events("onStateChange")
+
+      Prop("enabled") { (view: TabBarStateObserverView, value: Bool) in
+        view.isObservingEnabled = value
+      }
+
+      Prop("outerBottomInset") { (view: TabBarStateObserverView, value: Double) in
+        view.outerBottomInset = CGFloat(value)
+      }
+    }
   }
 }

@@ -24,7 +24,11 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
-import { useChatSource, useConversationTarget } from '@/frontend/appShell/navigation/chat';
+import {
+  createNewConversationHref,
+  useChatSource,
+  useConversationTarget,
+} from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import type { AppSearchPanelProps } from '@/frontend/appShell/search';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
@@ -327,6 +331,31 @@ function SidebarContent({
     [closeDrawer, drawer, returnToChat],
   );
 
+  const startNewConversation = useCallback<SidebarActions['startNewConversation']>(
+    (target) => {
+      const { isOnSettings, isOverlay, router } = route.current;
+      const href = createNewConversationHref(target);
+      Keyboard.dismiss();
+      if (isOnSettings) {
+        cancelPending();
+        drawer?.closeDrawer();
+        router.dismissTo(href);
+        return;
+      }
+      if (isOverlay) {
+        drawer?.closeDrawer();
+        startTransition(() => {
+          returnToChat();
+          router.navigate(href);
+        });
+        return;
+      }
+      returnToChat();
+      router.navigate(href);
+    },
+    [cancelPending, drawer, returnToChat],
+  );
+
   const openSearch = useCommittedCallback(() => {
     cancelPending();
     // A wide window searches in the column, beside the chat its results open.
@@ -340,6 +369,7 @@ function SidebarContent({
     () => ({
       closeDrawer,
       navigateToSession,
+      startNewConversation,
       prepareExternalNavigation: waitForClose,
       returnToChat,
       openSearch: source === 'local' ? openSearch : undefined,
@@ -349,6 +379,7 @@ function SidebarContent({
     [
       closeDrawer,
       navigateToSession,
+      startNewConversation,
       openScheduledTasks,
       openSearch,
       openSettings,

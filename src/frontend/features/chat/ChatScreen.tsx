@@ -48,6 +48,7 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
+import { ChatTabBarMinimizeGuard } from './components/ChatTabBarMinimizeGuard';
 import {
   AssistantMessageUsage,
   ChatComposerClearance,
@@ -114,6 +115,12 @@ function ChatRouteContent() {
       <ResolvedChatContent target={target} />
     </>
   );
+}
+
+/** Leaf observer bridging local message-edit mode into the shared minimize lock. */
+function LocalChatTabBarMinimizeGuard({ locked }: { locked: boolean }) {
+  const { editing } = useChatEditing();
+  return <ChatTabBarMinimizeGuard locked={locked || Boolean(editing)} />;
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
@@ -297,8 +304,9 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     (height: number) => composerHeight.set(height),
     [composerHeight],
   );
-  const composerDockBackgroundClassName =
-    isLiquidGlassAvailable && dockClearance > 0 ? undefined : ('bg-chat-background' as const);
+  const composerDockBackgroundClassName = isLiquidGlassAvailable
+    ? undefined
+    : ('bg-chat-background' as const);
   const composerDockProps = useMemo(
     () => ({
       backgroundClassName: composerDockBackgroundClassName,
@@ -376,7 +384,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
     () => (
-      <View>
+      <View pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
         <ChatInput
           agentId={resolvedAgentId}
@@ -421,6 +429,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
         isFocused={isFocused}
       >
         <ChatEditingProvider>
+          <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
             <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
           ) : null}

@@ -1,13 +1,49 @@
 import { useGlobalSearchParams, usePathname } from 'expo-router';
+import { v7 as uuidv7 } from 'uuid';
 
 import type { ConversationRef, ConversationSourceRef } from '@/frontend/appShell/conversation';
 
-import { chatHref, parseChatRoute } from './chatRoute';
+import { chatHref, invalidateLocalDraftHandoffs, parseChatRoute } from './chatRoute';
 import {
+  invalidateRemoteDraftHandoffs,
   remoteChatHref,
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
 } from './remoteChatRoute';
+
+export type NewConversationTarget = {
+  source: ConversationSourceRef;
+  agentId: string;
+};
+
+function createLocalNewConversationHref(agentId: string) {
+  invalidateLocalDraftHandoffs();
+  return chatHref({
+    agentId,
+    kind: 'draft',
+    draftId: uuidv7(),
+  });
+}
+
+function createDesktopNewConversationHref(connectionId: string, agentId: string) {
+  invalidateRemoteDraftHandoffs();
+  return remoteChatHref({
+    connectionId,
+    agentId,
+    sessionId: undefined,
+    draftId: uuidv7(),
+  });
+}
+
+/**
+ * Builds a source-specific draft route for starting a new conversation under an Agent.
+ * Call imperatively on user action because local/desktop drafts allocate fresh per-action tokens.
+ */
+export function createNewConversationHref(target: NewConversationTarget) {
+  return target.source.kind === 'local'
+    ? createLocalNewConversationHref(target.agentId)
+    : createDesktopNewConversationHref(target.source.connectionId, target.agentId);
+}
 
 /** Route encoding is confined to navigation; consumers hold source-independent addresses. */
 export function conversationHref(ref: ConversationRef) {
