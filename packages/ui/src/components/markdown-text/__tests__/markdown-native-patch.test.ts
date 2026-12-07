@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const patch = readFileSync(
@@ -336,4 +337,33 @@ test('ships the Android rich-text clipboard fallback in the selected-text copy a
   );
   expect(selection).toContain('if (textView.copyWithHTML())');
   expect(selection).toContain('return copySelection(plainText, html, clipboard::setPrimaryClip)');
+});
+
+describe('native Markdown Android parent interception patch', () => {
+  test('releases only interception disallowed by the GFM text view', () => {
+    const source = readFileSync(
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt',
+      'utf8',
+    );
+
+    expect(source).not.toContain('reallowParentInterceptIfLinkReleased()');
+    expect(source).toContain('private var parentInterceptDisallowed = false');
+    expect(source).toMatch(
+      /override fun onTouchEvent\(event: MotionEvent\): Boolean \{\s*if \(event\.action == MotionEvent\.ACTION_DOWN\) \{\s*parentInterceptDisallowed = false\s*\}/,
+    );
+    expect(source).toMatch(
+      /MotionEvent\.ACTION_UP, MotionEvent\.ACTION_CANCEL -> \{\s*if \(parentInterceptDisallowed\) \{\s*parent\?\.requestDisallowInterceptTouchEvent\(false\)\s*parentInterceptDisallowed = false/,
+    );
+    expect(source).toMatch(
+      /if \(parentInterceptDisallowed && \(movementMethod as\? LinkLongPressMovementMethod\)\?\.isLinkTouchActive != true\) \{\s*parent\?\.requestDisallowInterceptTouchEvent\(false\)\s*parentInterceptDisallowed = false/,
+    );
+  });
+
+  test('pins the native Markdown patch to its current SHA-256', () => {
+    const hash = createHash('sha256').update(patch).digest('hex');
+
+    expect(readFileSync('pnpm-lock.yaml', 'utf8')).toContain(
+      `  react-native-enriched-markdown@1.1.1: ${hash}\n`,
+    );
+  });
 });

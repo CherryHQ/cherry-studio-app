@@ -5502,3 +5502,235 @@ index 000000000..f10b5410f
 +    assertSame(node, segment.nodes.single())
 +  }
 +}
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+@@ -19,7 +19,6 @@
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForCheckboxTap
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForLinkTap
+ import com.swmansion.enriched.markdown.utils.text.view.createSelectionActionModeCallback
+-import com.swmansion.enriched.markdown.utils.text.view.reallowParentInterceptIfLinkReleased
+ import com.swmansion.enriched.markdown.utils.text.view.setupAsMarkdownTextView
+ 
+ class EnrichedMarkdownInternalText
+@@ -34,6 +33,7 @@
+     var lastElementMarginBottom: Float = 0f
+ 
+     private val checkboxTouchHelper = CheckboxTouchHelper(this)
++    private var parentInterceptDisallowed = false
+ 
+     var onTaskListItemPressCallback: ((taskIndex: Int, checked: Boolean, itemText: String) -> Unit)?
+       get() = checkboxTouchHelper.onCheckboxTap
+@@ -109,16 +109,36 @@
+     }
+ 
+     override fun onTouchEvent(event: MotionEvent): Boolean {
++      if (event.action == MotionEvent.ACTION_DOWN) {
++        parentInterceptDisallowed = false
++      }
+       if (checkboxTouchHelper.onTouchEvent(event)) {
+-        if (event.action == MotionEvent.ACTION_DOWN) {
+-          cancelJSTouchForCheckboxTap(event)
++        when (event.action) {
++          MotionEvent.ACTION_DOWN -> {
++            cancelJSTouchForCheckboxTap(event)
++            parentInterceptDisallowed = true
++          }
++          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
++            if (parentInterceptDisallowed) {
++              parent?.requestDisallowInterceptTouchEvent(false)
++              parentInterceptDisallowed = false
++            }
++          }
+         }
+         return true
+       }
+       val result = super.onTouchEvent(event)
+       when (event.action) {
+-        MotionEvent.ACTION_DOWN -> cancelJSTouchForLinkTap(event)
+-        else -> reallowParentInterceptIfLinkReleased()
++        MotionEvent.ACTION_DOWN -> {
++          cancelJSTouchForLinkTap(event)
++          parentInterceptDisallowed = (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive == true
++        }
++        else -> {
++          if (parentInterceptDisallowed && (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive != true) {
++            parent?.requestDisallowInterceptTouchEvent(false)
++            parentInterceptDisallowed = false
++          }
++        }
+       }
+       return result
+     }
+diff --git a/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+new file mode 100644
+--- /dev/null
++++ b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+@@ -0,0 +1,167 @@
++package com.swmansion.enriched.markdown
++
++import android.content.Context
++import android.graphics.Color
++import android.os.SystemClock
++import android.text.SpannableString
++import android.text.Spanned
++import android.view.ContextThemeWrapper
++import android.view.MotionEvent
++import android.view.View.MeasureSpec
++import android.view.ViewConfiguration
++import android.widget.FrameLayout
++import com.facebook.react.bridge.JavaOnlyMap
++import com.facebook.react.uimanager.DisplayMetricsHolder
++import com.swmansion.enriched.markdown.renderer.BlockStyle
++import com.swmansion.enriched.markdown.renderer.SpanStyleCache
++import com.swmansion.enriched.markdown.spans.LinkSpan
++import com.swmansion.enriched.markdown.spans.TaskListSpan
++import com.swmansion.enriched.markdown.styles.StyleConfig
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35])
++class EnrichedMarkdownInternalTextTouchTest {
++  private val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), androidx.appcompat.R.style.Theme_AppCompat)
++  private val parent = RecordingParent(context)
++  private val view = EnrichedMarkdownInternalText(context).also(parent::addView)
++
++  @Test fun keepsTheEditorsParentInterceptLockDuringPlainTextDrag() {
++    layoutText("Plain Markdown text")
++    touch(MotionEvent.ACTION_DOWN)
++    assertEquals(emptyList<Boolean>(), parent.interceptRequests)
++
++    parent.requestDisallowInterceptTouchEvent(true)
++    touch(MotionEvent.ACTION_MOVE, x = 2f)
++    touch(MotionEvent.ACTION_MOVE, x = 3f)
++    touch(MotionEvent.ACTION_UP, x = 3f)
++
++    assertEquals(listOf(true), parent.interceptRequests)
++  }
++
++  @Test fun releasesALinkDragOnlyWhenItExceedsTouchSlop() {
++    layoutText(linkText())
++    touch(MotionEvent.ACTION_DOWN)
++    assertEquals(listOf(true), parent.interceptRequests)
++
++    touch(MotionEvent.ACTION_MOVE, x = 2f)
++    assertEquals(listOf(true), parent.interceptRequests)
++
++    touch(MotionEvent.ACTION_MOVE, x = beyondTouchSlop)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++    touch(MotionEvent.ACTION_MOVE, x = beyondTouchSlop + 1f)
++    touch(MotionEvent.ACTION_UP, x = beyondTouchSlop + 1f)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++  }
++
++  @Test fun releasesACheckboxDragWithoutTappingAndReleasesACheckboxTap() {
++    val style = fixtureStyle()
++    val task = TaskListSpan(style.taskListStyle, style.listStyle, 0, context, SpanStyleCache(style), 0, false)
++    val taps = mutableListOf<Triple<Int, Boolean, String>>()
++    view.onTaskListItemPressCallback = { index, checked, text -> taps.add(Triple(index, checked, text)) }
++    layoutText(SpannableString("Task").apply { setSpan(task, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) })
++    touch(MotionEvent.ACTION_DOWN)
++    assertEquals(listOf(true), parent.interceptRequests)
++    touch(MotionEvent.ACTION_MOVE, x = beyondTouchSlop)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++    touch(MotionEvent.ACTION_UP, x = beyondTouchSlop)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++    assertEquals(emptyList<Triple<Int, Boolean, String>>(), taps)
++
++    parent.interceptRequests.clear()
++    touch(MotionEvent.ACTION_DOWN)
++    assertEquals(listOf(true), parent.interceptRequests)
++    touch(MotionEvent.ACTION_UP)
++    assertEquals(listOf(Triple(0, false, "Task")), taps)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++  }
++
++  @Test fun doesNotCarryTheLinkLockIntoTheNextPlainTextGesture() {
++    layoutText(linkText())
++    touch(MotionEvent.ACTION_DOWN)
++    touch(MotionEvent.ACTION_CANCEL)
++    assertEquals(listOf(true, false), parent.interceptRequests)
++
++    parent.interceptRequests.clear()
++    layoutText("Plain Markdown text")
++    touch(MotionEvent.ACTION_DOWN)
++    touch(MotionEvent.ACTION_MOVE, x = 2f)
++    touch(MotionEvent.ACTION_CANCEL)
++    assertEquals(emptyList<Boolean>(), parent.interceptRequests)
++  }
++
++  private val beyondTouchSlop: Float get() = ViewConfiguration.get(context).scaledTouchSlop + 2f
++
++  private fun linkText(): SpannableString =
++    SpannableString("Link").apply {
++      val link = LinkSpan(
++        "https://example.com",
++        null,
++        null,
++        SpanStyleCache(fixtureStyle()),
++        BlockStyle(16f, "", "normal", Color.BLACK),
++        context,
++      )
++      setSpan(link, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++    }
++
++  private fun fixtureStyle(): StyleConfig {
++    DisplayMetricsHolder.initDisplayMetricsIfNotInitialized(context)
++    val color = Color.BLACK
++    val script = JavaOnlyMap.of("fontScale", 0.8, "baselineOffsetScale", 0.3)
++    val styles = JavaOnlyMap.of(
++      "paragraph", JavaOnlyMap.of("fontSize", 16, "marginTop", 0, "marginBottom", 0, "lineHeight", 0, "color", color),
++      "strong", JavaOnlyMap(),
++      "em", JavaOnlyMap(),
++      "strikethrough", JavaOnlyMap.of("color", color),
++      "link", JavaOnlyMap.of("color", color, "underline", true, "backgroundColor", Color.TRANSPARENT),
++      "code", JavaOnlyMap.of("color", color, "backgroundColor", Color.TRANSPARENT, "borderColor", color),
++      "taskList", JavaOnlyMap.of(
++        "checkedColor", color, "borderColor", color, "checkboxSize", 16, "checkboxBorderRadius", 2,
++        "checkmarkColor", Color.WHITE, "checkedTextColor", color, "checkedStrikethrough", false,
++      ),
++      "list", JavaOnlyMap.of(
++        "fontSize", 16, "color", color, "marginTop", 0, "marginBottom", 0, "lineHeight", 0,
++        "bulletColor", color, "bulletSize", 6, "markerMinWidth", 16, "markerColor", color,
++        "gapWidth", 8, "marginLeft", 16, "itemSpacing", 0,
++      ),
++      "spoiler", JavaOnlyMap.of(
++        "color", color, "particles", JavaOnlyMap.of("density", 1, "speed", 1),
++        "solid", JavaOnlyMap.of("borderRadius", 0),
++      ),
++      "superscript", script,
++      "subscript", script,
++      "highlight", JavaOnlyMap.of("color", color, "backgroundColor", Color.YELLOW),
++    )
++    return StyleConfig(styles, context, false, 0f)
++  }
++
++  private fun layoutText(text: CharSequence) {
++    view.applyStyledText(text)
++    parent.measure(MeasureSpec.makeMeasureSpec(320, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(100, MeasureSpec.EXACTLY))
++    parent.layout(0, 0, 320, 100)
++  }
++
++  private fun touch(action: Int, x: Float = 1f) {
++    val event = MotionEvent.obtain(0, SystemClock.uptimeMillis(), action, x, view.totalPaddingTop + 1f, 0)
++    try {
++      view.onTouchEvent(event)
++    } finally {
++      event.recycle()
++    }
++  }
++
++  private class RecordingParent(context: Context) : FrameLayout(context) {
++    val interceptRequests = mutableListOf<Boolean>()
++
++    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
++      interceptRequests.add(disallowIntercept)
++      super.requestDisallowInterceptTouchEvent(disallowIntercept)
++    }
++  }
++}
