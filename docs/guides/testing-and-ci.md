@@ -138,10 +138,6 @@ Full test coverage runs automatically outside ordinary PRs:
   Root Jest covers Mobile registry loading, compatibility projections, and consumed behavior.
 - `scripts/__tests__/` suites are enabled in both `pnpm test:changed` and remote full CI runs
   (nightly, release tags, `ci:full`, and manual `workflow_dispatch`).
-  `scripts/__tests__/patchReapplication.test.ts` remains temporarily excluded in `jest.config.js`
-  because `virtualStoreDirMaxLength: 40` short-hashes `.pnpm` virtual-store directories and
-  `patches/react-native-enriched-markdown@1.1.1.patch` has pre-existing `EventEmitters.cpp`
-  reapplication findings tracked separately.
 - `scripts/__tests__/enrichedMarkdownInputMeasurement.test.ts` guards the iOS input measurement
   patch; its native `.mm` regression requires an explicitly selected simulator as described in
   [Development](./development.md#enriched-markdown-patch).
