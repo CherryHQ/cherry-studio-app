@@ -17,18 +17,17 @@ which permits switching between text and image models. It also supplies `menu` t
 tools sheet, including conversation workspace selection, while composing images. Without this slot,
 the image composer keeps its camera and photo-library menu.
 
-`PaintingWorkspaceInput` uses the shared compact-to-editing composer. At rest it keeps one row:
-the + menu, a reference thumbnail without a remove badge, the field, and send. The thumbnail focuses
-the field; reference attachments alone never expand it. Editing or draft text opens the full-width
-field above the toolbar, revealing `Composer.EditorSecondary` with `<ComposerModelPill>` and a
-monochrome generation-settings pill aligned with chat, plus an optional `headerBanner` floating pill
-banner above the workspace composer (used when re-editing a failed/canceled node) and reference images
-in the ordinary attachment area for preview,
-Skia crop replacement (`onAttachmentReplace`), and removal. The upper-right expand action opens the
-same mounted field in the large editor; its collapse action shares the top attachment row, matching
-chat. Short localized placeholders keep the resting field compact. The + menu offers photos, camera,
-and generation settings. `TemplateUsePanel` reuses `PaintingSettingsBottomSheet` and supports
-expanding full prompt previews.
+`PaintingWorkspaceInput` uses the shared compact-to-editing composer. Its resting row includes the
+photo and camera menu, reference thumbnail, prompt, settings icon when the model has adjustable
+parameters, and send. The thumbnail focuses the field, while the settings icon opens the sheet
+directly. Reference attachments alone keep the editor compact. Editing or draft text reveals the
+full-width prompt, model pill, and attachment area for preview, crop replacement
+(`onAttachmentReplace`), and removal. The expanded toolbar shows one short settings label when
+both labels fit. As space shrinks, settings returns to an icon first, then a long model name fades
+at its edge, and the model pill becomes icon-only at the narrowest widths. Both controls retain
+their full accessibility labels. The expand and collapse actions move the same mounted field
+between sizes. The workspace can also show a `headerBanner` for a failed or canceled edit.
+`TemplateUsePanel` reuses `PaintingSettingsBottomSheet` and supports expanding full prompt previews.
 
 While references are attached, `PaintingRatioShortcuts` adds a single scrolling row above the
 composer: a shape and short ratio label per supported choice, with the selected ratio emphasized.
@@ -37,15 +36,24 @@ the large editor's close transition. Choosing a ratio updates parameters and rep
 `onRatioChange`; the board owns whole-image prompt preparation and still requires an explicit send.
 Exact pixel sizes stay in settings rather than the visible shortcut labels.
 
-The settings sheet is the full parameter surface: the model row first (opening the model picker
-and returning to settings when dismissed or selected), followed by primary controls (shape, count,
-quality, background) and a collapsible Advanced section (`painting.settings.advanced`) plus Reset
-(`painting.settings.reset`) to restore defaults. Choices of up to four options are segmented controls;
-longer lists open an auto-returning selection page (`EnumSelectionPage`). Ratio cells show the shape
-and ratio, and pixel sizes add their exact pixels beneath. Pixel sizes read as their nominal ratio,
-since vendors round them (`1664x928` is 16:9). The grid holds up to five columns and drops columns,
-balancing rows, until the widest text fits; text is never truncated or shrunk. An unset parameter
-shows the value the model will use.
+The settings sheet reads the active model's parameter definitions and edits the current draft.
+Common controls appear first, with reference and strength controls promoted in edit mode.
+Advanced controls are grouped by purpose and show a changed-field count or a correction status.
+An invalid advanced value expands the section so it can be corrected. Reset appears when the draft
+differs from the model defaults. The optional model row opens the model picker and returns to
+settings after selection or dismissal.
+
+Ratio choices appear in a bounded horizontal strip with equal-height cards. The cards show
+proportional shapes, short ratios, and exact pixels when available. The first custom choice opens
+the dimension editor if either side needs attention. The root row then shows both dimensions or
+their correction status. When GIF limits size or background, the affected row links directly to
+the output format choices.
+
+Ordinary enums open a selection page and return after a choice. Text and custom dimensions use
+dedicated editors with a Done action. Switches, small integer steppers, and sliders are edited in
+place. The sheet keeps the same large height, and its root remains mounted across the directional
+page transition, preserving scroll position and the Advanced section. Reduce Motion uses a short
+opacity transition. Parameter values continue through the same draft and request validation path.
 
 A caller that attaches its own reference image passes `adoptSubmittedReference={false}` so a sent
 image is not adopted as the next turn's reference; Agent chat keeps the default and continues from

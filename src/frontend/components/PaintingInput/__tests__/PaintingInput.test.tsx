@@ -1,12 +1,17 @@
 import type { ImageGenerationSupport } from '@cherrystudio/provider-registry';
 import { useEffect, type ComponentProps, type ReactNode } from 'react';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ComposerSurface } from '@/frontend/components/Composer';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
 import type { Model } from '@/shared/data/types/model';
 
-import { PaintingInput, type PaintingPromptPreparation } from '../PaintingInput';
+import {
+  PaintingInput,
+  PaintingWorkspaceInput,
+  type PaintingPromptPreparation,
+} from '../PaintingInput';
 import { PaintingInputProvider, usePaintingInputSession } from '../PaintingInputProvider';
 
 let mockSurfaceProps: ComponentProps<typeof ComposerSurface>;
@@ -17,6 +22,7 @@ let mockComposerState: {
   isSubmitting?: boolean;
 };
 let mockModel: Model;
+let mockSelectedModelId: string | null = 'provider::image';
 const mockGenerate = jest.fn(async (_input: unknown) => undefined);
 const mockReplaceComposerAttachment = jest.fn(() => true);
 const mockPrepareAttachments = jest.fn(
@@ -42,11 +48,15 @@ const support: ImageGenerationSupport = {
 };
 
 jest.mock('@cherrystudio/app-icons/icons/settings-2', () => () => null);
+jest.mock('@react-native-masked-view/masked-view', () => () => null);
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {
     Button: Object.assign(children, { Label: children }),
-    Composer: { Action: children, Send: () => null, Toolbar: children },
+    Composer: { Action: children, EditorSecondary: children, Send: () => null, Toolbar: children },
+    Image: () => null,
+    useComposerExpansion: () => null,
   };
 });
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -57,11 +67,14 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ prepareAttachments: mockPrepareAttachments }),
   queryKeys: { files: { uri: (id: string) => ['file-uri', id] } },
 }));
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['provider::image'] }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockSelectedModelId] }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ModelPickerDrawer: () => null,
   ModelPickerIcon: () => null,
-  useModelPickerData: () => ({ getModelItem: () => ({ model: mockModel }), isLoading: false }),
+  useModelPickerData: () => ({
+    getModelItem: (id: string | null) => (id ? { model: mockModel } : undefined),
+    isLoading: false,
+  }),
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   FileEntryPreview: () => null,
@@ -70,16 +83,25 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
     isLoading: false,
   }),
 }));
-jest.mock('../PaintingSettingsBottomSheet', () => ({ PaintingSettingsBottomSheet: () => null }));
+jest.mock('../PaintingSettingsBottomSheet', () => ({
+  PaintingSettingsBottomSheet: () =>
+    jest.requireActual('react').createElement('settings-sheet', { testID: 'mock-settings-sheet' }),
+}));
+jest.mock('../PaintingRatioShortcuts', () => ({ PaintingRatioShortcuts: () => null }));
+jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachmentStrip: (props: Record<string, unknown>) =>
     jest
       .requireActual('react')
       .createElement('attachment-strip', { ...props, testID: 'painting-input-attachments' }),
   ComposerField: () => null,
+  ComposerEditor: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('composer-editor', props, props.children),
+  ComposerEditorAccessories: () => null,
   ComposerMenu: (props: Record<string, unknown>) =>
     jest.requireActual('react').createElement('default-composer-menu', props),
-  ComposerModelPill: () => null,
+  ComposerModelPill: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('model-pill', props),
   ComposerSurface: (props: ComponentProps<typeof ComposerSurface>) => {
     mockSurfaceProps = props;
     return props.children;
@@ -89,7 +111,9 @@ jest.mock('@/frontend/components/Composer', () => ({
     removeAttachment: jest.fn(),
     replaceAttachment: mockReplaceComposerAttachment,
   }),
-  useComposerPresentationActions: () => ({ runInputReplacement: jest.fn() }),
+  useComposerMeta: () => ({ inputRef: { current: null } }),
+  useComposerPresentationActions: () => ({ runInputReplacement: (open: () => void) => open() }),
+  useComposerPresentationState: () => ({ isEditing: false }),
   useComposerState: () => ({ isSubmitting: false, ...mockComposerState }),
 }));
 
@@ -102,6 +126,7 @@ type HarnessProps = {
   showText?: boolean;
   preparePrompt?: PaintingPromptPreparation;
   onSubmissionSettled?: () => void;
+  workspace?: boolean;
 };
 function Probe({
   attachmentsEnabled,
@@ -111,22 +136,27 @@ function Probe({
   showText,
   preparePrompt,
   onSubmissionSettled,
+  workspace,
 }: HarnessProps) {
   const session = usePaintingInputSession();
   useEffect(() => {
     mockSession = session;
   }, [session]);
-  return showText ? null : (
-    <PaintingInput
-      attachmentsEnabled={attachmentsEnabled}
-      canSend={canSend}
-      menu={menu}
-      onCancel={() => undefined}
-      onGenerate={mockGenerate}
-      preparePrompt={preparePrompt}
-      onSubmissionSettled={onSubmissionSettled}
-      status={status}
-    />
+  const props = {
+    attachmentsEnabled,
+    canSend,
+    menu,
+    onCancel: () => undefined,
+    onGenerate: mockGenerate,
+    preparePrompt,
+    onSubmissionSettled,
+    status,
+  };
+  if (showText) return null;
+  return workspace ? (
+    <PaintingWorkspaceInput {...props} onRatioChange={jest.fn()} />
+  ) : (
+    <PaintingInput {...props} />
   );
 }
 const initialOutputs = ['first'];
@@ -156,6 +186,7 @@ describe('capability-aware painting input', () => {
   };
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSelectedModelId = 'provider::image';
     mockComposerState = { attachments: [], draft: 'Make it blue' };
     mockModel = {
       id: 'provider::image',
@@ -173,6 +204,78 @@ describe('capability-aware painting input', () => {
     });
   });
   afterEach(() => act(() => renderer.unmount()));
+
+  it('keeps a compact settings action tappable at rest and leaves the plus menu for media', () => {
+    mockComposerState = { attachments: [], draft: '' };
+    mockModel = {
+      ...mockModel,
+      imageGeneration: {
+        modes: {
+          generate: {
+            supports: { size: { type: 'enum', options: ['1536x1024'], default: '1536x1024' } },
+          },
+        },
+      },
+    };
+    update({ workspace: true, outputs: [] });
+    const menu = renderer.root.findByType('default-composer-menu' as never);
+    expect(menu.props).toEqual({ media: 'images' });
+    const editor = renderer.root.findByType('composer-editor' as never);
+    expect(editor.props).toMatchObject({ active: false, restingTrailingActionCount: 2 });
+    const settings = renderer.root.findByProps({ testID: 'painting-workspace-settings-button' });
+    expect(settings.props.className).toContain('size-8');
+    expect(settings.props.accessibilityLabel).toBe('painting.settings.open: 3:2');
+    act(() => settings.props.onPress());
+    expect(renderer.root.findByProps({ testID: 'mock-settings-sheet' })).toBeTruthy();
+  });
+
+  it('drops the settings summary before the model label as the expanded toolbar narrows', () => {
+    mockModel = {
+      ...mockModel,
+      imageGeneration: {
+        modes: {
+          generate: {
+            supports: { size: { type: 'enum', options: ['1536x1024'], default: '1536x1024' } },
+          },
+        },
+      },
+    };
+    update({ workspace: true, outputs: [] });
+    const measureLabel = (label: string, width: number) => {
+      const measure = renderer.root
+        .findAllByType(Text)
+        .find((node) => node.props.children === label && typeof node.props.onLayout === 'function');
+      act(() => measure?.props.onLayout({ nativeEvent: { layout: { width } } }));
+    };
+    const toolbar = renderer.root
+      .findAllByType(View)
+      .find(
+        (node) =>
+          node.props.onLayout && node.findAllByType('default-composer-menu' as never).length > 0,
+      );
+    const resize = (width: number) =>
+      act(() => toolbar?.props.onLayout({ nativeEvent: { layout: { width } } }));
+    const settings = () =>
+      renderer.root.findByProps({ testID: 'painting-workspace-settings-button' });
+    const model = () => renderer.root.findByType('model-pill' as never);
+
+    measureLabel(mockModel.name, 136);
+    measureLabel('3:2', 16);
+    resize(350);
+    expect(settings().props.className).toContain('h-8');
+    resize(255);
+    expect(settings().props.className).toContain('size-8');
+    expect(model().props.hideLabel).toBe(false);
+    resize(175);
+    expect(model().props.hideLabel).toBe(true);
+  });
+
+  it('leaves workspace model label unset so ComposerModelPill uses its select-model fallback', () => {
+    mockSelectedModelId = null;
+    update({ workspace: true, outputs: [] });
+    const model = renderer.root.findByType('model-pill' as never);
+    expect(model.props.label).toBeUndefined();
+  });
 
   it('releases the captured quote attempt when asynchronous attachment preparation rejects', async () => {
     const order: string[] = [];

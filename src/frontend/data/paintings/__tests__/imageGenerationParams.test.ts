@@ -7,6 +7,7 @@ import {
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import {
+  getGifParamConstraints,
   getImageParamFields,
   imageParamsAspectRatio,
   parseImageRatio,
@@ -296,6 +297,54 @@ describe('GIF parameter constraints', () => {
     },
   } satisfies ImageGenerationSupport;
   const defaultGifMode = resolveImageGenerationMode(defaultGifSupport, 'generate');
+
+  it('reports which raw options GIF removes, using the selected format or its default', () => {
+    expect(getGifParamConstraints(undefined)).toEqual({ size: false, background: false });
+    expect(getGifParamConstraints(mode)).toEqual({ size: false, background: false });
+    expect(getGifParamConstraints(mode, { outputFormat: 'gif' })).toEqual({
+      size: true,
+      background: true,
+    });
+    expect(getGifParamConstraints(defaultGifMode, { outputFormat: '' })).toEqual({
+      size: true,
+      background: true,
+    });
+    expect(getGifParamConstraints(defaultGifMode, { outputFormat: 'png' })).toEqual({
+      size: false,
+      background: false,
+    });
+  });
+
+  it('does not report restrictions on options the model never offered', () => {
+    expect(
+      getGifParamConstraints(
+        {
+          mode: 'generate',
+          definition: {
+            supports: {
+              size: { type: 'enum', options: ['auto'] },
+              background: { type: 'enum', options: ['opaque'] },
+            },
+          },
+        },
+        { outputFormat: 'gif' },
+      ),
+    ).toEqual({ size: false, background: false });
+    expect(
+      getGifParamConstraints(
+        {
+          mode: 'generate',
+          definition: {
+            supports: {
+              size: { type: 'enum', options: ['1024x1024', '1536x1024'] },
+              background: { type: 'enum', options: ['transparent'] },
+            },
+          },
+        },
+        { outputFormat: 'gif' },
+      ),
+    ).toEqual({ size: false, background: true });
+  });
 
   it('submits the default GIF format with compatible initial controls', () => {
     const draft = reconcileImageParamDraft(
