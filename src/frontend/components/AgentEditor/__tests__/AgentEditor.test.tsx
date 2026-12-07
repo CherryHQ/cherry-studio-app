@@ -1,17 +1,26 @@
 import type { ReactNode } from 'react';
-import { TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { LoginRoute } from '@/frontend/appShell/account';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import type { SshProfile } from '@/shared/data/types/ssh';
 
 import { AgentEditor } from '../AgentEditor';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
+const mockUpdateAgent = jest.fn();
+const mockToast = { show: jest.fn() };
+const mockTranslate = (key: string) => key;
 let mockPathname: string;
 let mockFocused: boolean;
 let mockLoginParams: { returnTo: string; cancelTo: string };
+let mockDefaultSshProfileId: string | null;
+let mockSshProfiles: {
+  data?: Pick<SshProfile, 'id' | 'name' | 'fingerprint' | 'isEnabled'>[];
+  isLoading: boolean;
+};
 
 const mockCloudState: CloudState = {
   phase: 'signed_out',
@@ -41,34 +50,60 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ dismissTo: mockDismissTo, push: mockPush }),
 }));
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Pressable } = jest.requireActual('react-native');
+  const { Pressable, Text } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,
-    OptionPickerBottomSheet: () => null,
+    OptionPickerBottomSheet: ({
+      onValueChange,
+      open,
+      options,
+    }: {
+      onValueChange: (value: string) => void;
+      open: boolean;
+      options: { value: string }[];
+    }) =>
+      open
+        ? options.map(({ value }) => (
+            <Pressable key={value} testID={value} onPress={() => onValueChange(value)} />
+          ))
+        : null,
     SearchField: () => null,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
       Item: () => null,
-      SelectItem: ({ label, onPress }: { label: string; onPress: () => void }) => (
-        <Pressable testID={label} onPress={onPress} />
+      SelectItem: ({
+        label,
+        onPress,
+        value,
+      }: {
+        label: string;
+        onPress: () => void;
+        value?: ReactNode;
+      }) => (
+        <Pressable testID={label} onPress={onPress}>
+          <Text>{value}</Text>
+        </Pressable>
       ),
     }),
     useAlert: () => ({ alert: { show: jest.fn() } }),
     useFieldText: (value: string, onChangeText: (text: string) => void) => [value, onChangeText],
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    useToast: () => ({ toast: mockToast }),
   };
 });
 jest.mock('@/frontend/appShell/header/RouteHeader', () => ({ RouteHeader: () => null }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useOpenProviderSetup: () => jest.fn() }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({}));
-jest.mock('@/frontend/hooks/ssh', () => ({ useSshProfiles: () => ({ data: [] }) }));
+jest.mock('@/frontend/hooks/ssh', () => ({
+  formatSshTarget: () => '',
+  useSshProfiles: () => mockSshProfiles,
+}));
 jest.mock('@/frontend/appShell/account', () => ({
   accountSignInHref: jest.requireActual('@/frontend/appShell/account/accountRoute')
     .accountSignInHref,
@@ -149,26 +184,34 @@ jest.mock('@/frontend/components/ModelPicker/components/ModelPickerList', () => 
 });
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [null] }));
 jest.mock('@/frontend/hooks/agent', () => ({
-  useAgentApiById: (id?: string) => ({ agent: id ? { id, name: 'Existing Agent' } : undefined }),
-  useAgentMutations: () => ({}),
+  useAgentApiById: (id?: string) => ({
+    agent: id
+      ? { id, name: 'Existing Agent', defaultSshProfileId: mockDefaultSshProfileId }
+      : undefined,
+  }),
+  useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
 }));
 jest.mock('@/frontend/hooks/mcp/useMcpServers', () => ({
   useMcpServersApi: () => ({ servers: [] }),
 }));
-jest.mock('@/frontend/hooks/skill', () => ({ useAgentSkillsApi: () => ({ skills: [] }) }));
+jest.mock('@/frontend/hooks/skill', () => ({
+  useAgentSkillsApi: () => ({ skills: [] }),
+  useSkillMutations: () => ({}),
+}));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ state: mockCloudState, cloud: mockCloud }),
 }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
-jest.mock('../hooks/useAgentAutoSave', () => ({
-  useAgentAutoSave: () => ({ saveField: jest.fn(), skillBindingUpdates: [] }),
-}));
-
 let renderer: ReactTestRenderer;
+beforeEach(() => {
+  mockUpdateAgent.mockReset().mockResolvedValue(undefined);
+  mockDefaultSshProfileId = null;
+  mockSshProfiles = { data: [], isLoading: false };
+});
 afterEach(() => act(() => renderer?.unmount()));
 
 const agentTemplate = {
@@ -250,3 +293,86 @@ test.each([
     expect(input().props.value).toBe('Unsaved draft');
   },
 );
+
+describe('default SSH profile', () => {
+  const profile = {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'Router',
+    fingerprint: 'SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDE12',
+    isEnabled: true,
+  };
+  const replacement = {
+    ...profile,
+    id: '00000000-0000-4000-8000-000000000002',
+    name: 'Server',
+  };
+  const editor = <AgentEditor agentId="agent-1" />;
+  const row = () =>
+    renderer.root
+      .findAllByProps({ testID: 'agent.form.defaultSsh' })
+      .find((node) => typeof node.props.onPress === 'function')!;
+  const value = () => row().findByType(Text).props.children;
+  const refresh = () => act(() => renderer.update(<AgentEditor agentId="agent-1" />));
+
+  beforeEach(() => {
+    mockPathname = '/agents/agent-1/edit';
+    mockFocused = true;
+    mockDefaultSshProfileId = profile.id;
+    mockSshProfiles.data = [profile, replacement];
+  });
+
+  test.each([
+    ['disabled', { ...profile, isEnabled: false }],
+    ['untrusted', { ...profile, fingerprint: null }],
+  ] as const)('treats a %s SSH profile as unavailable', (_, unavailable) => {
+    mockSshProfiles.data = [unavailable];
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('agent.form.defaultSshUnavailable');
+  });
+
+  test('shows loading while the configured profile is being fetched', () => {
+    mockSshProfiles = { isLoading: true };
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('ssh.loading');
+
+    mockSshProfiles = { isLoading: false, data: [profile] };
+    refresh();
+    expect(value()).toBe(profile.name);
+  });
+
+  test('reflects an external clear without writing back to the Agent', () => {
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe(profile.name);
+
+    mockDefaultSshProfileId = null;
+    refresh();
+    expect(value()).toBe('agent.form.defaultSshNone');
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  test('keeps a local selection through an external clear while its save is in flight or failed', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    act(() => {
+      renderer = create(editor);
+    });
+    act(() => row().props.onPress());
+    act(() => renderer.root.findAllByProps({ testID: replacement.id })[0]!.props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
+      defaultSshProfileId: replacement.id,
+    });
+
+    mockDefaultSshProfileId = null;
+    refresh();
+    expect(value()).toBe(replacement.name);
+
+    await act(async () => save.reject(new Error('Save failed')));
+    expect(value()).toBe(replacement.name);
+  });
+});

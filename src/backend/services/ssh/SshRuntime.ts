@@ -268,6 +268,7 @@ export class SshRuntime extends BaseService implements SshModule {
     }, 15000);
   }
   getTarget = (sessionId: string) => this.targets.get(sessionId) ?? null;
+  isTargetCleared = (sessionId: string) => this.targets.get(sessionId) === null;
   subscribeTargets = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -539,7 +540,6 @@ export class SshRuntime extends BaseService implements SshModule {
     if (!reference) {
       if (!sessionId.startsWith('draft:')) return this.forgetSession(sessionId);
       return this.serialize(async () => {
-        this.assertTargetCapacity(sessionId);
         this.clearActiveTargetState(sessionId);
         this.targets.set(sessionId, null);
         this.notifyTargets();
@@ -681,7 +681,12 @@ export class SshRuntime extends BaseService implements SshModule {
     });
 
   private assertTargetCapacity(sessionId: string) {
-    if (!this.targets.has(sessionId) && this.targets.size >= 64) throw new SshError('busy');
+    if (this.targets.get(sessionId)) return;
+    let liveTargets = 0;
+    for (const target of this.targets.values()) {
+      if (target) liveTargets++;
+    }
+    if (liveTargets >= 64) throw new SshError('busy');
   }
 
   private newTarget(profile: SshProfile, defaultAgentId?: string): SshTarget {

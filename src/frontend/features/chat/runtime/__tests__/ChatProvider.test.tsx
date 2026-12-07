@@ -282,6 +282,73 @@ describe('ChatProvider Draft handoff', () => {
     expect(mockStartSession).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['preparation', 'attachment'] as const)(
+    'stops during draft SSH %s and preserves the draft',
+    async (phase) => {
+      const waiting = deferred<void>();
+      const operation =
+        phase === 'preparation' ? mockSsh.prepareDefaultDraftTarget : mockSsh.attachDraftTarget;
+      operation.mockReturnValueOnce(waiting.promise);
+      await act(async () => {
+        renderer = create(<Harness initialDraft="Status?" sshDraftId="draft-ssh" />);
+      });
+      const rejected = jest.fn();
+      await act(async () => {
+        void currentControls()
+          .sendMessage({ parts: [{ type: 'text', text: 'Status?' }] })
+          .catch(rejected);
+      });
+      expect(operation).toHaveBeenCalled();
+      expect(currentControls().isBusy).toBe(true);
+
+      await act(() => currentControls().cancel());
+
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }));
+      expect(currentControls().composer.draft.text.get()).toBe('Status?');
+      expect(currentControls().pendingSend).toBeUndefined();
+      expect(currentControls().isBusy).toBe(false);
+      expect(mockCancelTurn).not.toHaveBeenCalled();
+      expect(mockSsh.releaseDraftTarget).not.toHaveBeenCalled();
+      if (phase === 'attachment') {
+        expect(mockSsh.selectTarget).toHaveBeenCalledWith(
+          mockSsh.attachDraftTarget.mock.calls[0]![1],
+          null,
+        );
+      } else {
+        expect(mockSsh.selectTarget).not.toHaveBeenCalled();
+      }
+
+      await act(async () => waiting.resolve());
+      expect(mockSsh.attachDraftTarget).toHaveBeenCalledTimes(phase === 'attachment' ? 1 : 0);
+      expect(mockStartSession).not.toHaveBeenCalled();
+      expect(mockSubmitMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['image generation', { imageGeneration: { mode: 'generate', paramValues: {} } }],
+    ['parallel model replies', { additionalModelIds: ['p::second'] }],
+  ] as const)(
+    'sends %s without preparing or attaching the default SSH target',
+    async (_, input) => {
+      mockSsh.prepareDefaultDraftTarget.mockRejectedValue(new Error('SSH host unreachable'));
+      const admissionError = new Error('Session admission failed');
+      mockStartSession.mockRejectedValueOnce(admissionError);
+      await act(async () => {
+        renderer = create(<Harness isFocused={false} sshDraftId="draft-ssh" />);
+      });
+      const message = { ...input, parts: [{ type: 'text' as const, text: 'Hello' }] };
+      await act(async () => {
+        await expect(currentControls().sendMessage(message)).rejects.toBe(admissionError);
+        await currentControls().sendMessage(message);
+      });
+      expect(mockStartSession).toHaveBeenCalledTimes(2);
+      expect(mockSsh.prepareDefaultDraftTarget).not.toHaveBeenCalled();
+      expect(mockSsh.attachDraftTarget).not.toHaveBeenCalled();
+      expect(mockSsh.selectTarget).not.toHaveBeenCalled();
+    },
+  );
+
   it('enables send when the host finishes recovery', () => {
     mockHostAccepting = false;
     act(() => {
@@ -858,16 +925,17 @@ describe('ChatProvider Draft handoff', () => {
     expect(currentControls().canSend).toBeUndefined();
   });
 
-  it('stops first-message preparation by the pending session ID and restores the draft without navigation', async () => {
+  it('stops first-message admission after SSH attachment and restores the draft without navigation', async () => {
     const admission = deferred<void>();
     mockStartSession.mockImplementationOnce(() => admission.promise);
     act(() => {
-      renderer = create(<Harness />);
+      renderer = create(<Harness sshDraftId="draft-ssh" />);
     });
     let sending!: Promise<void>;
-    act(() => {
+    await act(async () => {
       sending = currentControls().sendMessage({ parts: [{ type: 'text', text: 'Hello' }] });
     });
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
     const pendingSessionId = currentControls().pendingSend!.sessionId;
     await act(async () => {
       await currentControls().cancel();

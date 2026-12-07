@@ -328,6 +328,7 @@ export function useAgentChatControls(
   );
   const ssh = useBackendModule('ssh');
   const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, isFocused);
+  const draftSshWait = useRef<AbortController | null>(null);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -387,6 +388,10 @@ export function useAgentChatControls(
   }, [composer, isSendReconciled, pending]);
   const cancellationSessionId = sessionId ?? pendingSend?.sessionId;
   const cancel = useCallback(() => {
+    if (draftSshWait.current) {
+      draftSshWait.current.abort();
+      return Promise.resolve();
+    }
     if (!cancellationSessionId) return Promise.resolve();
     const state = client.getState(cancellationSessionId);
     const messageId = selectRunningAnswerId(state);
@@ -446,10 +451,25 @@ export function useAgentChatControls(
         // A follow-up behind a running answer waits in the queue, which displays it.
         ...(state && selectRunningAnswerId(state) ? {} : { send: pending }),
       });
+      let startedSshAttachment = false;
       try {
-        if (!sessionId && sshDraftId) {
-          await prepareDraftSsh();
-          await ssh.attachDraftTarget(sshDraftId, request.sessionId);
+        if (!sessionId && sshDraftId && !message.imageGeneration && !additionalModelIds?.length) {
+          const controller = new AbortController();
+          draftSshWait.current = controller;
+          const { signal } = controller;
+          const { promise: aborted, reject } = Promise.withResolvers<never>();
+          const onAbort = () => reject(signal.reason);
+          signal.addEventListener('abort', onAbort, { once: true });
+          try {
+            await Promise.race([prepareDraftSsh(), aborted]);
+            signal.throwIfAborted();
+            startedSshAttachment = true;
+            await Promise.race([ssh.attachDraftTarget(sshDraftId, request.sessionId), aborted]);
+          } finally {
+            signal.removeEventListener('abort', onAbort);
+            draftSshWait.current = null;
+          }
+          signal.throwIfAborted();
         }
         await sendMessage({
           ...request,
@@ -462,8 +482,8 @@ export function useAgentChatControls(
         if (!sessionId && sshDraftId) void ssh.releaseDraftTarget(sshDraftId).catch(() => {});
         composer.finish(request.userMessageId, true);
       } catch (error) {
-        if (!sessionId && sshDraftId)
-          void ssh.selectTarget(request.sessionId, null).catch(() => {});
+        // The SSH runtime queues this behind any attachment still in progress.
+        if (startedSshAttachment) void ssh.selectTarget(request.sessionId, null).catch(() => {});
         composer.finish(request.userMessageId, false);
         if (!sessionId && composers.get(request.sessionId) === composer)
           composers.delete(request.sessionId);

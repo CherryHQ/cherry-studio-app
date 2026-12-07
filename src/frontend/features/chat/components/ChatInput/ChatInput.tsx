@@ -43,7 +43,7 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
-import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
+import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -141,6 +141,9 @@ export const ChatInput = memo(function ChatInput({
   );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
+  const isDraftSshCleared = useSshTargetCleared(
+    !sessionId && sshDraftId ? `draft:${sshDraftId}` : undefined,
+  );
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
     mode === 'standard' && /skill:\/\//i.test(draft)
@@ -418,7 +421,9 @@ export const ChatInput = memo(function ChatInput({
         ) : (
           <TextChatInput
             sessionId={sessionId}
-            canClearDefaultSsh={Boolean(!sessionId && agent?.defaultSshProfileId)}
+            canClearDefaultSsh={Boolean(
+              !sessionId && agent?.defaultSshProfileId && !isDraftSshCleared,
+            )}
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}

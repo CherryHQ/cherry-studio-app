@@ -270,6 +270,7 @@ function AgentEditForm({
   const {
     flush,
     hasFailedSave,
+    hasUnsavedDefaultSshProfile,
     retry,
     saveField,
     saveSkillBindings,
@@ -291,8 +292,19 @@ function AgentEditForm({
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content),
   );
+  if (
+    agent &&
+    !agent.defaultSshProfileId &&
+    form.defaultSshProfileId &&
+    !hasUnsavedDefaultSshProfile
+  ) {
+    setForm({ ...form, defaultSshProfileId: null });
+  }
   const sshProfiles = useSshProfiles(form.mode === 'standard');
-  const selectedSshProfile = sshProfiles.data?.find(({ id }) => id === form.defaultSshProfileId);
+  const selectedSshProfile = sshProfiles.data?.find(
+    (profile) =>
+      profile.id === form.defaultSshProfileId && profile.isEnabled && Boolean(profile.fingerprint),
+  );
   const creating = useRef(false);
   const [toolBindings, setToolBindings] = useState<WriteAgentToolBinding[]>(() =>
     createAgentToolBindingDraft(originalToolBindings),
@@ -720,7 +732,9 @@ function AgentEditForm({
                       selectedSshProfile?.name ??
                       t(
                         form.defaultSshProfileId
-                          ? 'agent.form.defaultSshUnavailable'
+                          ? sshProfiles.isLoading
+                            ? 'ssh.loading'
+                            : 'agent.form.defaultSshUnavailable'
                           : 'agent.form.defaultSshNone',
                       )
                     }

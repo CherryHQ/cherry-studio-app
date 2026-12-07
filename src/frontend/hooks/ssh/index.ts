@@ -6,4 +6,5 @@ export {
   useSshAuthentication,
   useSshProfiles,
   useSshTarget,
+  useSshTargetCleared,
 } from './useSsh';

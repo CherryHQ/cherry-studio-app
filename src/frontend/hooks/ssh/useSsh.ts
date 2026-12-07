@@ -63,6 +63,13 @@ export function useSshTarget(contextId: string | undefined) {
   );
 }
 
+export function useSshTargetCleared(contextId: string | undefined) {
+  const ssh = useBackendModule('ssh');
+  return useSyncExternalStore(ssh.subscribeTargets, () =>
+    contextId ? ssh.isTargetCleared(contextId) : false,
+  );
+}
+
 /** One owner for an in-place action, its cancellation and user-facing failures. */
 export function useSshAction() {
   const { t } = useTranslation();

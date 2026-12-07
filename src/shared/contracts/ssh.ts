@@ -66,6 +66,7 @@ export interface SshModule {
   /** Copies the live draft binding to the session allocated by its first send. */
   attachDraftTarget(draftId: string, sessionId: string): Promise<void>;
   getTarget(sessionId: string): SshTarget | null;
+  isTargetCleared(sessionId: string): boolean;
   /** Returns the previous selection only when it is still valid and needs confirmation. */
   getRememberedTarget(sessionId: string): Promise<SshProfile | null>;
   decideRememberedTarget(

@@ -825,8 +825,12 @@ describe('Agent default draft target', () => {
     expect(runtime.getTarget(`draft:${nextDraftId}`)?.profile.id).toBe(profile.id);
   });
 
-  test('a clear during the host probe wins over its completion', async () => {
-    defaultSshProfileId = (await trusted()).id;
+  test('a clear at live capacity cancels the draft host probe', async () => {
+    const profile = await trusted();
+    defaultSshProfileId = profile.id;
+    for (let index = 0; index < 64; index++) {
+      await runtime.selectTarget(`draft:live-${index}`, profile);
+    }
     const started = Promise.withResolvers<void>();
     const checked = Promise.withResolvers<string>();
     native.run.mockImplementationOnce(async () => {
@@ -836,10 +840,13 @@ describe('Agent default draft target', () => {
     const draftId = mockRandomUUID();
     const binding = prepare(draftId);
     await started.promise;
+    expect(runtime.isTargetCleared(`draft:${draftId}`)).toBe(false);
     await runtime.selectTarget(`draft:${draftId}`, null);
+    expect(native.cancel).toHaveBeenCalledWith(native.run.mock.calls.at(-1)![0]);
     checked.resolve(outcome('probed'));
     await binding;
     expect(runtime.getTarget(`draft:${draftId}`)).toBeNull();
+    expect(runtime.isTargetCleared(`draft:${draftId}`)).toBe(true);
     expect(clearDefaultSshProfile).not.toHaveBeenCalled();
   });
 
@@ -996,6 +1003,21 @@ test('clearing the selected server revokes the live target even when removing th
 
   await expect(runtime.selectTarget(sessionId, null)).rejects.toMatchObject({ code: 'storage' });
   expect(runtime.getTarget(sessionId)).toBeNull();
+});
+
+test('explicit draft opt-outs do not take up live target slots', async () => {
+  const profile = await trusted();
+  for (let index = 0; index < 64; index++) {
+    await runtime.selectTarget(`draft:cleared-${index}`, null);
+    await runtime.selectTarget(`draft:live-${index}`, profile);
+  }
+
+  await expect(runtime.selectTarget('draft:cleared-0', profile)).rejects.toMatchObject({
+    code: 'busy',
+  });
+  await runtime.selectTarget('draft:live-0', null);
+  await runtime.selectTarget('draft:cleared-0', profile);
+  expect(runtime.getTarget('draft:cleared-0')?.profile.id).toBe(profile.id);
 });
 
 test('forgetSession clears in-memory target, MMKV binding, and 64-slot capacity', async () => {

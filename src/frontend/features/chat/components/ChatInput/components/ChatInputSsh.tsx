@@ -13,7 +13,13 @@ import {
 } from '@/frontend/components/Composer';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { useBackendModule } from '@/frontend/data';
-import { formatSshTarget, useSshAction, useSshProfiles, useSshTarget } from '@/frontend/hooks/ssh';
+import {
+  formatSshTarget,
+  useSshAction,
+  useSshProfiles,
+  useSshTarget,
+  useSshTargetCleared,
+} from '@/frontend/hooks/ssh';
 import type { SshProfile } from '@/shared/data/types/ssh';
 
 import {
@@ -46,6 +52,7 @@ export function ChatInputSshSheet({
   const { setDraft } = useComposerActions();
   const profiles = useSshProfiles();
   const target = useSshTarget(contextId);
+  const isTargetCleared = useSshTargetCleared(contextId);
   const action = useSshAction();
   const initialFocusRef = useRef<ViewInstance>(null);
   const { admit, close: closeSession } = useComposerPickerSession({ open, scope: contextId });
@@ -123,7 +130,7 @@ export function ChatInputSshSheet({
       keyboardDismissMode="none"
       keyboardShouldPersistTaps="always"
     >
-      {target || canClearDefault ? (
+      {(target || canClearDefault) && !isTargetCleared ? (
         <Button disabled={action.busy} variant="ghost" onPress={() => void select(null)}>
           {t('ssh.clearTarget')}
         </Button>
