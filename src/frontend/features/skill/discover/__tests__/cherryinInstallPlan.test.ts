@@ -1,6 +1,10 @@
 import type { SkillInspection } from '@/shared/contracts/skills';
 
-import { planCherryinSkillAction } from '../cherryinInstallPlan';
+import {
+  planCherryinSkillAction,
+  skillErrorTranslationKey,
+  summarizeCherryinInstallOutcome,
+} from '../cherryinInstallPlan';
 
 function inspection(
   candidateId: string,
@@ -137,5 +141,109 @@ describe('planCherryinSkillAction', () => {
         selected: new Set(['b']),
       }),
     ).toEqual({ kind: 'install', items: [b] });
+  });
+});
+
+describe('summarizeCherryinInstallOutcome', () => {
+  test('reports candidate-expired with danger toast and footer error key', () => {
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 1,
+        installedSkillIds: [],
+        failures: { 'cand-1': 'candidate-expired' },
+        isCollection: false,
+      }),
+    ).toEqual({
+      kind: 'expired',
+      errorKey: 'skills.error.candidate-expired',
+      toast: { labelKey: 'skills.error.candidate-expired', variant: 'danger' },
+    });
+  });
+
+  test('opens a newly installed single non-collection skill with success toast', () => {
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 1,
+        installedSkillIds: ['skill-1'],
+        failures: {},
+        isCollection: false,
+      }),
+    ).toEqual({
+      kind: 'opened_single',
+      skillId: 'skill-1',
+      toast: { labelKey: 'skills.toast.installed', variant: 'success' },
+    });
+  });
+
+  test('surfaces concrete failure key when a single skill install fails', () => {
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 1,
+        installedSkillIds: [],
+        failures: { 'cand-1': 'already-installed' },
+        isCollection: false,
+      }),
+    ).toEqual({
+      kind: 'single_failed',
+      errorKey: 'skills.error.already-installed',
+      failedIds: ['cand-1'],
+      toast: { labelKey: 'skills.error.already-installed', variant: 'danger' },
+    });
+
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 1,
+        installedSkillIds: [],
+        failures: { 'cand-2': 'package-invalid' },
+        isCollection: true,
+      }),
+    ).toEqual({
+      kind: 'single_failed',
+      errorKey: 'skills.error.package-invalid',
+      failedIds: ['cand-2'],
+      toast: { labelKey: 'skills.error.package-invalid', variant: 'danger' },
+    });
+  });
+
+  test('returns aggregate installResult for multi-item batches and single collection successes', () => {
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 2,
+        installedSkillIds: ['skill-a'],
+        failures: { 'cand-b': 'source-unreachable' },
+        isCollection: true,
+      }),
+    ).toEqual({
+      kind: 'batch_result',
+      failedIds: ['cand-b'],
+      toast: {
+        labelKey: 'skills.marketplace.installResult',
+        params: { installed: 1, failed: 1 },
+        variant: 'danger',
+      },
+    });
+
+    expect(
+      summarizeCherryinInstallOutcome({
+        itemsCount: 1,
+        installedSkillIds: ['skill-a'],
+        failures: {},
+        isCollection: true,
+      }),
+    ).toEqual({
+      kind: 'batch_result',
+      failedIds: [],
+      toast: {
+        labelKey: 'skills.marketplace.installResult',
+        params: { installed: 1, failed: 0 },
+        variant: 'success',
+      },
+    });
+  });
+
+  test('maps every SkillsErrorCode to a valid translated skills.error.* key', () => {
+    expect(skillErrorTranslationKey('package-too-large')).toBe('skills.error.package-too-large');
+    expect(skillErrorTranslationKey('storage-unavailable')).toBe('skills.error.source-unreachable');
+    expect(skillErrorTranslationKey('content-changed')).toBe('skills.error.package-invalid');
   });
 });
