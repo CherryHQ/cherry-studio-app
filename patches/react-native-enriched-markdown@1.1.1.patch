@@ -2107,7 +2107,7 @@ index 138435033005771ce0bb194f273316a5328e3057..1f4dc09df07134d34ce259ca59d3b158
  {
    CGPoint point = [recognizer locationInView:self];
 diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
-index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d66e9d3cc7 100644
+index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..713e79ff092e6bee9f0e38e75886065c7c2a8c27 100644
 --- a/ios/segments/TableContainerView.m
 +++ b/ios/segments/TableContainerView.m
 @@ -29,6 +29,15 @@ @interface TableCellData : NSObject
@@ -2126,25 +2126,31 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
  // Cell rendering and layout are view-free statics so the instance path
  // (applyTableNode:/computeLayout) and the shadow-measurement class method
  // (+measureHeightForTableNode:...) share one implementation and cannot drift
-@@ -244,6 +253,9 @@ @implementation TableContainerView {
+@@ -244,6 +253,11 @@ @implementation TableContainerView {
    NSMutableArray<NSNumber *> *_rowHeights;
    CGFloat _totalTableWidth;
    CGFloat _totalTableHeight;
 +#if !TARGET_OS_OSX
 +  BOOL _gridColumnsAreRTL;
++  BOOL _hasInitializedOverflowOffset;
++  BOOL _lastOverflowOffsetWasRTL;
 +#endif
  
    NSString *_cachedMarkdown;
  
-@@ -453,6 +465,7 @@ - (void)renderGridMacOS
+@@ -453,6 +467,11 @@ - (void)renderGridMacOS
  
  - (void)renderGridIOS
  {
++  BOOL previousGridColumnsAreRTL = _gridColumnsAreRTL;
 +  _gridColumnsAreRTL = _resolvedLayoutDirection == NSWritingDirectionRightToLeft;
++  if (_gridColumnsAreRTL != previousGridColumnsAreRTL) {
++    [self setNeedsLayout];
++  }
    _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
    _gridContainer.layer.cornerRadius = self.config.tableBorderRadius;
    _gridContainer.layer.masksToBounds = YES;
-@@ -465,7 +478,8 @@ - (void)renderGridIOS
+@@ -465,7 +484,8 @@ - (void)renderGridIOS
  
      ENRMTableIOSRowData *rowData = [[ENRMTableIOSRowData alloc] init];
      rowData.backgroundColor = [self backgroundColorForRowIsHeader:isHeaderRow bodyRowIndex:bodyRowIndex];
@@ -2154,7 +2160,7 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
      [rowDataArray addObject:rowData];
  
      if (!isHeaderRow) {
-@@ -474,8 +488,9 @@ - (void)renderGridIOS
+@@ -474,8 +494,9 @@ - (void)renderGridIOS
    }
  
    ENRMTableIOSGridView *gridView = (ENRMTableIOSGridView *)_gridContainer;
@@ -2165,7 +2171,7 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
                   rowHeights:_rowHeights
                  borderColor:self.config.tableBorderColor
                  borderWidth:self.config.tableBorderWidth
-@@ -537,12 +552,44 @@ - (void)remeasureForCellImage
+@@ -537,12 +558,44 @@ - (void)remeasureForCellImage
  }
  
  #if !TARGET_OS_OSX
@@ -2210,7 +2216,7 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
    return [UIContextMenuConfiguration
        configurationWithIdentifier:nil
                    previewProvider:nil
-@@ -559,7 +606,27 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
+@@ -559,7 +612,27 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
                                          identifier:nil
                                             handler:^(__kindof UIAction *action) { [self copyTableToPasteboard]; }];
  
@@ -2239,7 +2245,7 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
                     }];
  }
  #endif // !TARGET_OS_OSX
-@@ -647,13 +714,7 @@ - (NSString *)buildPlainTextFromRows
+@@ -647,13 +720,7 @@ - (NSString *)buildPlainTextFromRows
    NSMutableString *result = [NSMutableString string];
  
    for (NSArray<TableCellData *> *row in _rows) {
@@ -2254,7 +2260,7 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
    }
  
    return [result copy];
-@@ -705,11 +766,17 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
+@@ -705,22 +772,35 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
  - (void)layoutSubviews
  {
    [super layoutSubviews];
@@ -2273,7 +2279,27 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..9cd69d4d1678b3e09932cb9d96b930d6
  
    if (tableOverflows) {
      UIEdgeInsets inset = UIEdgeInsetsMake(0, overhang, 0, overhang);
-@@ -728,6 +795,10 @@ - (void)layoutSubviews
+-    if (!UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset)) {
++    BOOL insetChanged = !UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset);
++    if (insetChanged) {
+       _scrollView.contentInset = inset;
+-      _scrollView.contentOffset = CGPointMake(-overhang, 0);
+     }
+     _scrollView.contentSize = CGSizeMake(_totalTableWidth, _totalTableHeight);
+     _scrollView.scrollEnabled = YES;
+     _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
++    if (containerWidth > 0 &&
++        (!_hasInitializedOverflowOffset || _lastOverflowOffsetWasRTL != _gridColumnsAreRTL || insetChanged)) {
++      _scrollView.contentOffset = CGPointMake(_gridColumnsAreRTL ? (_totalTableWidth - containerWidth + overhang) : -overhang, 0);
++      _hasInitializedOverflowOffset = YES;
++      _lastOverflowOffsetWasRTL = _gridColumnsAreRTL;
++    }
+   } else {
++    _hasInitializedOverflowOffset = NO;
+     CGFloat alignOffset = [self alignOffsetForFreeSpace:containerWidth - overhang * 2 - _totalTableWidth];
+     _scrollView.contentInset = UIEdgeInsetsZero;
+     _scrollView.contentOffset = CGPointZero;
+@@ -728,6 +808,10 @@ - (void)layoutSubviews
      _scrollView.scrollEnabled = (_totalTableWidth > containerWidth);
      _gridContainer.frame = CGRectMake(overhang + alignOffset, 0, _totalTableWidth, _totalTableHeight);
    }

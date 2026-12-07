@@ -236,6 +236,14 @@ describe('native Markdown table interaction patch', () => {
     expect(patch).toContain('+  BOOL tableOverflows = (_totalTableWidth > containerWidth);');
   });
 
+  test('initializes overflowing RTL iOS tables at the right edge', () => {
+    expect(patch).toContain(
+      '+    if (containerWidth > 0 &&\n' +
+        '+        (!_hasInitializedOverflowOffset || _lastOverflowOffsetWasRTL != _gridColumnsAreRTL || insetChanged)) {\n' +
+        '+      _scrollView.contentOffset = CGPointMake(_gridColumnsAreRTL ? (_totalTableWidth - containerWidth + overhang) : -overhang, 0);',
+    );
+  });
+
   test('reveals native horizontal scroll indicators for overflowing tables', () => {
     expect(patch).toContain('+  _scrollView.showsHorizontalScrollIndicator = tableOverflows;');
     expect(patch).toContain('+    [_scrollView flashScrollIndicators];');
