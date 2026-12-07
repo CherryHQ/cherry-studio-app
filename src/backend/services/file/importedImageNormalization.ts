@@ -145,25 +145,29 @@ function resolveSourceMediaType(
     source.type ||
     imageMediaTypeFromExtension(source.extension?.replace(/^\./, ''))
   ).toLowerCase();
-  if (mediaType !== FALLBACK_MEDIA_TYPE && mediaType !== 'image/*') return mediaType;
+  const isGeneric = mediaType === FALLBACK_MEDIA_TYPE || mediaType === 'image/*';
+  if (!isGeneric && !OUTPUT_FORMATS[mediaType]?.alwaysConvert) return mediaType;
 
-  // Recover HEIC/HEIF from generic picker metadata while preserving detection for other formats.
+  // Check the bytes before trusting metadata that could send a sequence to the still encoder.
+  const handle = source.open(FileMode.ReadOnly);
+  let headerMediaType: string | undefined;
+  try {
+    headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(64));
+  } finally {
+    handle.close();
+  }
+
+  if (headerMediaType) {
+    return OUTPUT_FORMATS[headerMediaType]?.alwaysConvert ? headerMediaType : FALLBACK_MEDIA_TYPE;
+  }
+  if (!isGeneric) return mediaType;
+
   const inferredMediaType = [
     source.type?.toLowerCase(),
     imageMediaTypeFromExtension(source.extension?.replace(/^\./, '')),
     imageMediaTypeFromExtension(input.name ? filenameExtension(input.name) : undefined),
   ].find((candidate) => candidate && OUTPUT_FORMATS[candidate]?.alwaysConvert);
-  if (inferredMediaType) return inferredMediaType;
-
-  const handle = source.open(FileMode.ReadOnly);
-  try {
-    const headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(64));
-    return headerMediaType && OUTPUT_FORMATS[headerMediaType]?.alwaysConvert
-      ? headerMediaType
-      : mediaType;
-  } finally {
-    handle.close();
-  }
+  return inferredMediaType ?? mediaType;
 }
 
 async function normalize(input: {
@@ -182,7 +186,12 @@ async function normalize(input: {
       return undefined;
     }
 
-    const uri = await encodeWithinLimit(input.uri, output.format, IMPORTED_IMAGE_MAX_BYTES);
+    const uri = await encodeWithinLimit(
+      input.uri,
+      output.format,
+      IMPORTED_IMAGE_MAX_BYTES,
+      sourceSize <= IMPORTED_IMAGE_MAX_BYTES,
+    );
     if (!uri) return undefined;
     return {
       mediaType: output.mediaType,
@@ -258,15 +267,24 @@ async function encodeWithinLimit(
   uri: string,
   format: SaveFormat,
   maxBytes: number,
+  useNativeResolution = false,
 ): Promise<string | undefined> {
-  const sourceContext = ImageManipulator.manipulate(uri, {
-    maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
-    maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
-  });
+  const sourceContext = useNativeResolution
+    ? ImageManipulator.manipulate(uri)
+    : ImageManipulator.manipulate(uri, {
+        maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
+        maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
+      });
   let sourceImage: ManipulatedSourceImage | undefined;
   try {
     sourceImage = await sourceContext.renderAsync();
-    return await encodeSourceWithinLimit(sourceImage, format, maxBytes);
+    return await encodeSourceWithinLimit(
+      sourceImage,
+      format,
+      maxBytes,
+      undefined,
+      useNativeResolution,
+    );
   } finally {
     sourceImage?.release();
     sourceContext.release();
@@ -278,6 +296,7 @@ async function encodeSourceWithinLimit(
   format: SaveFormat,
   maxBytes: number,
   cropRect?: CropRect,
+  useNativeResolution = false,
 ): Promise<string | undefined> {
   const { width, height } = sourceImage;
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -285,9 +304,11 @@ async function encodeSourceWithinLimit(
   }
   const targetWidth = cropRect?.width ?? width;
   const targetHeight = cropRect?.height ?? height;
-  let scale = Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
+  let scale = useNativeResolution
+    ? 1
+    : Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    // Reuse the bounded source pixels, never an already lossy derivative.
+    // Reuse the source pixels to avoid repeated lossy encoding.
     const context = ImageManipulator.manipulate(sourceImage);
     let rendered: Awaited<ReturnType<typeof context.renderAsync>> | undefined;
     let encoded: File | undefined;
@@ -296,7 +317,7 @@ async function encodeSourceWithinLimit(
       if (cropRect) {
         context.crop(cropRect);
       }
-      if (!cropRect || scale < 1) {
+      if (scale < 1 || (!cropRect && !useNativeResolution)) {
         context.resize({
           height: Math.max(1, Math.round(targetHeight * scale)),
           width: Math.max(1, Math.round(targetWidth * scale)),
@@ -327,9 +348,9 @@ async function encodeSourceWithinLimit(
 /** The stored name must agree with the encoded bytes, or the on-disk suffix lies about them. */
 export function withExtension(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
+  const maxBaseLength = 255 - extension.length - 1; // Reserve the suffix within SafeNameSchema's limit.
   // A bare name borrows its suffix from the encoded file during filename projection.
-  if (dot <= 0) return name;
-  return isImageFileExtension(name.slice(dot + 1))
-    ? `${name.slice(0, dot)}.${extension}`
-    : `${name}.${extension}`;
+  if (dot <= 0) return name.slice(0, maxBaseLength);
+  const base = isImageFileExtension(name.slice(dot + 1)) ? name.slice(0, dot) : name;
+  return `${base.slice(0, maxBaseLength)}.${extension}`;
 }
