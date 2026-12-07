@@ -19,7 +19,6 @@ export type McpErrorPhase = 'connect' | 'load' | 'save' | 'tools';
 export type McpErrorPresentation = {
   summaryKey: string;
   summaryParams?: Record<string, string>;
-  technicalDetail?: string;
 };
 
 /** A user-chosen local name takes precedence over remote discovery metadata. */
@@ -68,84 +67,35 @@ export function hasMcpUnsavedChanges(
   );
 }
 
-/**
- * Preserves underlying HTTP status, transport code, and cause chain for structured
- * diagnostic logging instead of discarding them.
- */
-export function extractMcpErrorDetail(error: unknown): string | undefined {
-  const parts: string[] = [];
-  const seen = new Set<unknown>();
-
-  const pushUnique = (text: string | undefined) => {
-    const trimmed = text?.trim();
-    if (!trimmed || parts.includes(trimmed)) return;
-    parts.push(trimmed);
-  };
-
-  const visit = (value: unknown, depth: number) => {
-    if (value == null || depth > 4 || seen.has(value)) return;
-    if (typeof value === 'string') {
-      pushUnique(value);
-      return;
-    }
-    if (typeof value !== 'object') return;
-    seen.add(value);
-
-    if (value instanceof McpLegacyFallbackError) {
-      visit(value.negotiationError, depth + 1);
-      visit(value.cause, depth + 1);
-      return;
-    }
-
-    const record = value as {
-      cause?: unknown;
-      code?: unknown;
-      message?: unknown;
-      status?: unknown;
-      statusCode?: unknown;
-    };
-    const status = readHttpStatus(record);
-    const code =
-      typeof record.code === 'string' && record.code.trim().length > 0
-        ? record.code.trim()
-        : undefined;
-    const message =
-      typeof record.message === 'string' && record.message.trim().length > 0
-        ? record.message.trim()
-        : undefined;
-
-    const prefixes: string[] = [];
-    if (status !== undefined) prefixes.push(`HTTP ${status}`);
-    if (code && (!message || !message.includes(code))) prefixes.push(code);
-
-    if (prefixes.length > 0 && message) {
-      pushUnique(`${prefixes.join(' · ')}: ${message}`);
-    } else if (message) {
-      pushUnique(message);
-    } else if (prefixes.length > 0) {
-      pushUnique(prefixes.join(' · '));
-    }
-
-    if (record.cause !== undefined) {
-      visit(record.cause, depth + 1);
-    }
-  };
-
-  visit(error, 0);
-  return parts.length > 0 ? parts.join('\n') : undefined;
+export function getMcpErrorLogContext(error: unknown) {
+  return error instanceof McpAuthorizationError
+    ? {
+        code: error.code,
+        phase: error.stage,
+        reasonCode: error.reason,
+        statusCode: error.statusCode,
+      }
+    : { error };
 }
 
-/**
- * Maps an MCP error to actionable localized user-facing copy while preserving
- * underlying HTTP/transport facts instead of exposing raw `error.message`.
- */
+/** User-facing copy comes from known failure categories and numeric HTTP statuses. */
 export function describeMcpError(error: unknown, phase: McpErrorPhase): McpErrorPresentation {
   if (error instanceof McpAuthorizationError) {
-    const technicalDetail = extractMcpErrorDetail(error.cause);
-    return {
-      summaryKey: `settings.mcp.oauth.errors.${error.code}`,
-      ...(technicalDetail ? { technicalDetail } : {}),
-    };
+    switch (error.reason) {
+      case 'authorization_header_conflict':
+        return { summaryKey: 'settings.mcp.oauth.errors.authorizationHeaderConflict' };
+      case 'redirect_uri_rejected':
+        return { summaryKey: 'settings.mcp.oauth.errors.redirectUriRejected' };
+      case 'registration_unsupported':
+        return { summaryKey: 'settings.mcp.oauth.errors.registrationUnsupported' };
+      case 'timeout':
+        return { summaryKey: 'settings.mcp.error.timeout' };
+    }
+    if (error.stage === 'discovery' && error.code !== 'cancelled')
+      return { summaryKey: 'settings.mcp.oauth.errors.discoveryFailed' };
+    if (error.code === 'network' && error.statusCode !== undefined)
+      return httpError(error.statusCode);
+    return { summaryKey: `settings.mcp.oauth.errors.${error.code}` };
   }
   if (error instanceof McpRedirectError) {
     return {
@@ -153,50 +103,42 @@ export function describeMcpError(error: unknown, phase: McpErrorPhase): McpError
       summaryParams: { url: error.location },
     };
   }
-  if (error instanceof McpLegacyFallbackError) {
-    const technicalDetail = extractMcpErrorDetail(error);
-    return {
-      summaryKey: 'settings.mcp.tools.legacyFallbackFailed',
-      ...(technicalDetail ? { technicalDetail } : {}),
-    };
+  if (error instanceof McpLegacyFallbackError)
+    return { summaryKey: 'settings.mcp.tools.legacyFallbackFailed' };
+  if (phase === 'save' || (phase === 'connect' && error instanceof DataApiError)) {
+    return { summaryKey: getMcpServerSaveErrorKey(error) };
   }
-  if (phase === 'save' && error instanceof DataApiError && error.code === ErrorCode.CONFLICT) {
-    return {
-      summaryKey: getMcpServerSaveErrorKey(error),
-    };
-  }
-
-  const technicalDetail = extractMcpErrorDetail(error);
   if (phase === 'connect' || phase === 'tools') {
-    const httpStatus = findHttpStatus(error);
-    if (httpStatus !== undefined) {
-      return {
-        summaryKey: 'settings.mcp.error.httpStatus',
-        summaryParams: { status: String(httpStatus) },
-        ...(technicalDetail ? { technicalDetail } : {}),
-      };
-    }
-    if (isTimeoutError(error)) {
-      return {
-        summaryKey: 'settings.mcp.error.timeout',
-        ...(technicalDetail ? { technicalDetail } : {}),
-      };
-    }
+    if (inErrorChain(error, (record) => record.name === 'InsufficientScopeError' || undefined))
+      return { summaryKey: 'settings.mcp.oauth.errors.reauthorize' };
+    const status = inErrorChain(error, readHttpStatus);
+    if (status !== undefined) return httpError(status);
+    if (inErrorChain(error, isTimeoutError)) return { summaryKey: 'settings.mcp.error.timeout' };
+    if (
+      inErrorChain(
+        error,
+        (record) =>
+          record.kind === 'invalid_response' ||
+          record.code === 'CLIENT_HTTP_UNEXPECTED_CONTENT' ||
+          undefined,
+      )
+    )
+      return { summaryKey: 'settings.mcp.error.invalidResponse' };
+    if (inErrorChain(error, (record) => record.kind === 'network' || undefined))
+      return { summaryKey: 'settings.mcp.error.network' };
   }
-
-  const summaryKey =
-    phase === 'connect'
-      ? 'settings.mcp.toast.connectFailed'
-      : phase === 'save'
-        ? getMcpServerSaveErrorKey(error)
-        : phase === 'load'
-          ? 'settings.mcp.detail.loadFailedDescription'
-          : 'settings.mcp.tools.loadFailedDescription';
-
   return {
-    summaryKey,
-    ...(technicalDetail ? { technicalDetail } : {}),
+    summaryKey:
+      phase === 'load'
+        ? 'settings.mcp.detail.loadFailedDescription'
+        : phase === 'tools'
+          ? 'settings.mcp.tools.loadFailedDescription'
+          : 'settings.mcp.toast.connectFailed',
   };
+}
+
+function httpError(status: number): McpErrorPresentation {
+  return { summaryKey: 'settings.mcp.error.httpStatus', summaryParams: { status: String(status) } };
 }
 
 function readHttpStatus(value: { status?: unknown; statusCode?: unknown }): number | undefined {
@@ -211,30 +153,28 @@ function readHttpStatus(value: { status?: unknown; statusCode?: unknown }): numb
     : undefined;
 }
 
-function findHttpStatus(error: unknown, depth = 0, seen = new Set<unknown>()): number | undefined {
-  if (error == null || typeof error !== 'object' || depth > 4 || seen.has(error)) return undefined;
-  seen.add(error);
-  const record = error as {
-    cause?: unknown;
-    status?: unknown;
-    statusCode?: unknown;
-  };
-  const direct = readHttpStatus(record);
-  if (direct !== undefined) return direct;
-  return record.cause !== undefined ? findHttpStatus(record.cause, depth + 1, seen) : undefined;
+function inErrorChain<T>(
+  error: unknown,
+  match: (record: Record<string, unknown>) => T | undefined,
+): T | undefined {
+  for (let depth = 0; error && typeof error === 'object' && depth < 5; depth += 1) {
+    const record = error as Record<string, unknown>;
+    const result = match(record);
+    if (result !== undefined) return result;
+    error = record.cause;
+  }
+  return undefined;
 }
 
-function isTimeoutError(error: unknown, depth = 0, seen = new Set<unknown>()): boolean {
-  if (error == null || typeof error !== 'object' || depth > 4 || seen.has(error)) return false;
-  seen.add(error);
-  const record = error as { cause?: unknown; code?: unknown; name?: unknown };
-  if (
+function isTimeoutError(record: Record<string, unknown>) {
+  return (
     record.name === 'TimeoutError' ||
+    record.name === 'McpTimeoutError' ||
+    record.kind === 'timeout' ||
     record.code === 'ETIMEDOUT' ||
+    record.code === 'REQUEST_TIMEOUT' ||
     record.code === 'UND_ERR_CONNECT_TIMEOUT' ||
-    record.code === 'UND_ERR_HEADERS_TIMEOUT'
-  ) {
-    return true;
-  }
-  return record.cause !== undefined ? isTimeoutError(record.cause, depth + 1, seen) : false;
+    record.code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    undefined
+  );
 }
