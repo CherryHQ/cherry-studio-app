@@ -1,11 +1,23 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { loggerService } from '@logger';
 import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
+
+import {
+  buildPhotoSaveFailureLog,
+  classifyPhotoUri,
+  normalizePhotoSaveUri,
+  PhotoSaveError,
+  type PhotoUriKind,
+  type SavePhotoStage,
+} from './photoSaveDiagnostics';
+
+const logger = loggerService.withContext('SaveImageToPhotos');
 
 /** Shared add-only Photos permission flow for generated and managed images. */
 export function useSaveImageToPhotos({ uri }: { uri: string }) {
@@ -33,6 +45,10 @@ export function useSaveImagesToPhotos() {
       if (saving.current || !mounted.current) return;
       const controller = new AbortController();
       saving.current = controller;
+      let stage: SavePhotoStage = 'wait-active';
+      let uriKind: PhotoUriKind | undefined;
+      let imageCount: number | undefined;
+      let imageIndex: number | undefined;
       try {
         // A system permission promise can settle before the foreground event arrives.
         if (AppState.currentState !== 'active') {
@@ -51,17 +67,36 @@ export function useSaveImagesToPhotos() {
           });
         }
         controller.signal.throwIfAborted();
+        stage = 'read';
         const images = await read(controller.signal);
         if (images === null) return;
-        for (const image of images) {
+        stage = 'validate-uri';
+        imageCount = images.length;
+        if (images.length === 0) {
+          throw new PhotoSaveError('empty-images', 'No images to save.');
+        }
+        for (const [index, image] of images.entries()) {
           controller.signal.throwIfAborted();
-          await MediaLibrary.Asset.create(image.uri);
+          imageIndex = index;
+          stage = 'validate-uri';
+          uriKind = classifyPhotoUri(image.uri);
+          const normalized = normalizePhotoSaveUri(image.uri);
+          stage = 'create-asset';
+          await MediaLibrary.Asset.create(normalized.uri);
         }
         controller.signal.throwIfAborted();
         toast.show({ label: t('imageActions.saved'), variant: 'success' });
-      } catch {
-        if (!controller.signal.aborted)
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const failure = buildPhotoSaveFailureLog(error, {
+            stage,
+            uriKind,
+            imageCount,
+            imageIndex,
+          });
+          logger.error('Failed to save image to Photos', failure.error, failure.metadata);
           toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       } finally {
         if (saving.current === controller) saving.current = undefined;
       }
@@ -74,7 +109,9 @@ export function useSaveImagesToPhotos() {
       confirmLabel: t('settings.permissions.openSystemSettings'),
       description: t('imageActions.savePermissionDenied'),
       onConfirm: () =>
-        permissions.openSystemSettings('photos').catch(() => {
+        permissions.openSystemSettings('photos').catch((error) => {
+          const failure = buildPhotoSaveFailureLog(error, { stage: 'open-settings' });
+          logger.warn('Failed to open photo library settings', failure.error, failure.metadata);
           toast.show({ label: t('imageActions.openSettingsFailed'), variant: 'danger' });
         }),
       title: t('settings.permissions.accessRequired'),
@@ -95,8 +132,12 @@ export function useSaveImagesToPhotos() {
         } else {
           toast.show({ label: t('imageActions.saveAccessDenied'), variant: 'danger' });
         }
-      } catch {
-        if (mounted.current) toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+      } catch (error) {
+        if (mounted.current) {
+          const failure = buildPhotoSaveFailureLog(error, { stage: 'permission-request' });
+          logger.error('Failed to request photo save permission', failure.error, failure.metadata);
+          toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       }
     },
     [permissions, saveToPhotos, showOpenSettingsAlert, t, toast],
@@ -123,10 +164,24 @@ export function useSaveImagesToPhotos() {
         } else if (permission?.state === 'denied') {
           showOpenSettingsAlert();
         } else {
+          logger.warn('Photo library write permission unavailable', {
+            operation: 'saveToPhotos',
+            stage: 'permission-check',
+            platform: Platform.OS,
+            platformVersion: Platform.Version,
+            permissionState: permission?.state ?? 'missing',
+            ...(permission && 'reason' in permission && permission.reason
+              ? { permissionReason: permission.reason }
+              : {}),
+          });
           toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
         }
-      } catch {
-        if (mounted.current) toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+      } catch (error) {
+        if (mounted.current) {
+          const failure = buildPhotoSaveFailureLog(error, { stage: 'permission-check' });
+          logger.error('Failed to check photo save permission', failure.error, failure.metadata);
+          toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       }
     },
     [alert, permissions, requestPhotoAccessAndSave, saveToPhotos, showOpenSettingsAlert, t, toast],
