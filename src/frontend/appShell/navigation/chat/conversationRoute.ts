@@ -3,7 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import type { ConversationRef, ConversationSourceRef } from '@/frontend/appShell/conversation';
 
-import { chatHref, parseChatRoute } from './chatRoute';
+import { chatHref, invalidateLocalDraftHandoffs, parseChatRoute } from './chatRoute';
 import {
   invalidateRemoteDraftHandoffs,
   remoteChatHref,
@@ -17,6 +17,7 @@ export type NewConversationTarget = {
 };
 
 function createLocalNewConversationHref(agentId: string) {
+  invalidateLocalDraftHandoffs();
   return chatHref({
     agentId,
     kind: 'draft',

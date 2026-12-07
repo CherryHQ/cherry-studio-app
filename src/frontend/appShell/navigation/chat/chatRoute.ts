@@ -82,6 +82,17 @@ export function chatRouteParams(target: ChatTarget) {
       };
 }
 
+let localDraftNavigationEpoch = 0;
+
+/** Synchronously disarms any active local draft handoff before navigating to a new draft. */
+export function invalidateLocalDraftHandoffs() {
+  localDraftNavigationEpoch += 1;
+}
+
+export function getLocalDraftNavigationEpoch() {
+  return localDraftNavigationEpoch;
+}
+
 export function chatHref(target: ChatTarget) {
   return {
     params: chatRouteParams(target),

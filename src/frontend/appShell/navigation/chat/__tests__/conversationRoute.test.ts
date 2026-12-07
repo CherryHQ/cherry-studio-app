@@ -1,3 +1,4 @@
+import { getLocalDraftNavigationEpoch } from '../chatRoute';
 import { conversationHref, createNewConversationHref } from '../conversationRoute';
 import { getRemoteDraftNavigationEpoch } from '../remoteChatRoute';
 
@@ -32,16 +33,19 @@ describe('conversationRoute', () => {
     });
   });
 
-  test('builds a local draft route with a distinct draftId and does not touch desktop epochs', () => {
-    const epochBefore = getRemoteDraftNavigationEpoch();
+  test('builds a local draft route with a distinct draftId and advances local epoch only', () => {
+    const localEpochBefore = getLocalDraftNavigationEpoch();
+    const remoteEpochBefore = getRemoteDraftNavigationEpoch();
     const first = createNewConversationHref({
       source: { kind: 'local' },
       agentId: 'agent-1',
     });
+    const localEpochAfterFirst = getLocalDraftNavigationEpoch();
     const second = createNewConversationHref({
       source: { kind: 'local' },
       agentId: 'agent-1',
     });
+    const localEpochAfterSecond = getLocalDraftNavigationEpoch();
 
     expect(first).toEqual({
       pathname: '/',
@@ -61,10 +65,13 @@ describe('conversationRoute', () => {
       throw new Error('Expected local chat route');
     }
     expect(first.params.draftId).not.toBe(second.params.draftId);
-    expect(getRemoteDraftNavigationEpoch()).toBe(epochBefore);
+    expect(localEpochAfterFirst).toBe(localEpochBefore + 1);
+    expect(localEpochAfterSecond).toBe(localEpochBefore + 2);
+    expect(getRemoteDraftNavigationEpoch()).toBe(remoteEpochBefore);
   });
 
-  test('builds a desktop draft route with a fresh draftId, clears sessionId, and advances epoch', () => {
+  test('builds a desktop draft route with a fresh draftId, clears sessionId, and advances remote epoch only', () => {
+    const localEpochBefore = getLocalDraftNavigationEpoch();
     const epochBefore = getRemoteDraftNavigationEpoch();
     const first = createNewConversationHref({
       source: { kind: 'desktop', connectionId: 'pc-1' },
@@ -92,5 +99,6 @@ describe('conversationRoute', () => {
     expect(first.params.draftId).not.toBe(second.params.draftId);
     expect(epochAfterFirst).toBe(epochBefore + 1);
     expect(epochAfterSecond).toBe(epochBefore + 2);
+    expect(getLocalDraftNavigationEpoch()).toBe(localEpochBefore);
   });
 });

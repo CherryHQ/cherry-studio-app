@@ -4,6 +4,8 @@ export {
   chatRouteParams,
   type ChatRouteParamsInput,
   type ChatTarget,
+  getLocalDraftNavigationEpoch,
+  invalidateLocalDraftHandoffs,
   parseChatRoute,
   parseChatPreviewSource,
 } from './chatRoute';
