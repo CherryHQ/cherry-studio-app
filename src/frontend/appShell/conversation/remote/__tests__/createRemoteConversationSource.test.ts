@@ -669,7 +669,7 @@ it.each(['TARGET_UNAVAILABLE', 'MODEL_UNAVAILABLE'])(
     const workspace = (await source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
       .ref;
     const draft = await source.catalog.prepareDraft(
-      { agent, workspace, draftId: 'new-draft' as DraftId },
+      { agent, agentConfiguration: 'unavailable', workspace, draftId: 'new-draft' as DraftId },
       signal(),
     );
     const undelivered = draft.state.getSnapshot().undelivered!;
@@ -1617,10 +1617,14 @@ test.each(['refresh', 'session model'] as const)(
     const required = { state: 'disabled', reason: 'agent-model-required' };
     expect(blocked.attachmentPreparation!.availability).toEqual(required);
     expect(blocked.start.availability).toEqual(required);
+    const changed = jest.fn();
+    const unsubscribe = catalog.subscribe!(changed);
     await expect(blocked.start.execute(input)).resolves.toEqual({
       state: 'rejected',
       failure: { code: 'agent-model-required', retry: 'revise-input' },
     });
+    expect(changed).toHaveBeenCalledWith('agents');
+    unsubscribe();
     expect(test.remote.start).not.toHaveBeenCalled();
     draft.dispose();
 

@@ -463,7 +463,6 @@ export function RemoteConversationBody({
                       draftId={activeDraftId}
                       draftKey={draftKey}
                       agent={agent}
-                      agentCatalog={agents}
                       modelSelection={modelSelection}
                       draft={draft}
                       workspaces={workspaces}

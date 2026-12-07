@@ -299,7 +299,10 @@ export function createRemoteConversationSource(
               // A text-only start never reuses the attachment session.
               const sessionId = preparedInput.attachments?.length ? stagedSessionId : undefined;
               const failure = agentModelFailure(target.model, sessionId);
-              if (failure) return { state: 'rejected', failure };
+              if (failure) {
+                for (const listener of catalogListeners) listener('agents');
+                return { state: 'rejected', failure };
+              }
             }
             pending = true;
             state.set(snapshot());

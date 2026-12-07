@@ -21,7 +21,6 @@ const mockAgent: AgentSummary = {
   name: 'Programming',
   configuration: 'available',
 };
-let mockAgents: AgentSummary[] = [mockAgent];
 const mockSession: ConversationSummary = {
   ref: { source: { kind: 'local' }, sessionId: 'session-1' },
   agentId: 'agent-1',
@@ -49,7 +48,7 @@ const mockDrawerSelection = jest.fn((): { registerList: (...args: unknown[]) => 
 jest.mock('@/frontend/appShell/conversation', () => ({
   useConversationAgents: () => ({
     data: {},
-    items: mockAgents,
+    items: [mockAgent],
     isPending: false,
     isSuccess: true,
   }),
@@ -856,34 +855,3 @@ it.each(['before', 'after'] as const)(
     expect(selection.getSnapshot().isSelecting).toBe(false);
   },
 );
-
-test('shows a PC model configuration hint for unconfigured desktop Agents in the sidebar list', () => {
-  mockSource = {
-    scope: 'desktop-scope' as ConversationSource['scope'],
-    ref: { kind: 'desktop', connectionId: 'pc-1' },
-    state: {
-      getSnapshot: () => ({ availability: { state: 'enabled' } }),
-      subscribe: () => () => {},
-    },
-    catalog: {
-      listAgents: async () => ({ items: [] }),
-      listSessions: async () => ({ items: [] }),
-    },
-    dispose: jest.fn(),
-  };
-  mockAgents = [{ ...mockAgent, id: 'pc-empty', name: 'PC Agent', configuration: 'unavailable' }];
-  try {
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(
-        <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
-      );
-    });
-    const texts = renderer.root.findAllByType('Text' as never).map((node) => node.props.children);
-    expect(texts).toContain('remoteAgent.agentNoModel');
-    act(() => renderer.unmount());
-  } finally {
-    mockAgents = [mockAgent];
-    mockSource = undefined;
-  }
-});

@@ -6,7 +6,6 @@ import { Text, View } from 'react-native';
 
 import {
   type AgentSummary,
-  type useConversationAgents,
   type useConversationWorkspaces,
   type WorkspaceSummary,
 } from '@/frontend/appShell/conversation';
@@ -46,7 +45,6 @@ import { UndeliveredMessageRow } from './UndeliveredMessageRow';
 
 export function RemoteComposer({
   agent,
-  agentCatalog,
   modelSelection,
   session,
   snapshot,
@@ -60,7 +58,6 @@ export function RemoteComposer({
   onSessionCreated,
 }: {
   agent?: AgentSummary;
-  agentCatalog: Pick<ReturnType<typeof useConversationAgents>, 'isFetching' | 'refetch'>;
   modelSelection: ReturnType<typeof useRemoteDraftModel>;
   session?: RemoteConversationSession;
   snapshot: RemoteConversationSnapshot;
@@ -199,13 +196,6 @@ export function RemoteComposer({
     if (canStageDraftAttachments) stageDeferredAttachments();
   }, [canStageDraftAttachments, draftKey]);
 
-  const refreshAgent = async () => {
-    try {
-      await agentCatalog.refetch({ cancelRefetch: false, throwOnError: true });
-    } catch {
-      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-    }
-  };
   const uploadsReady =
     !attachments.length ||
     Boolean(
@@ -257,29 +247,6 @@ export function RemoteComposer({
           </Text>
         </View>
       ) : null}
-      {agentModelRequired ? (
-        <View
-          className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3 py-1.5"
-          testID="remote-agent-no-model-notice"
-        >
-          <View className="size-2 shrink-0 rounded-full bg-warning" />
-          <Text
-            accessibilityLiveRegion="polite"
-            className="min-w-0 flex-1 text-sm text-muted-foreground"
-            numberOfLines={2}
-          >
-            {t('remoteAgent.agentNoModel')}
-          </Text>
-          <Button
-            size="xs"
-            variant="ghost"
-            loading={agentCatalog.isFetching}
-            onPress={refreshAgent}
-          >
-            <Button.Label numberOfLines={1}>{t('common.retry')}</Button.Label>
-          </Button>
-        </View>
-      ) : null}
       <ComposerSurface
         allowFollowUp={allowFollowUp}
         getSendErrorLabel={(error) =>
@@ -288,16 +255,17 @@ export function RemoteComposer({
             : undefined
         }
         canSend={
-          action?.availability.state === 'enabled' &&
+          (action?.availability.state === 'enabled' || agentModelRequired) &&
           !upload &&
-          uploadsReady &&
+          (uploadsReady || agentModelRequired) &&
           hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
         dismissKeyboardOnSend={false}
         onSend={async (input) => {
-          if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
+          if (!action || (action.availability.state !== 'enabled' && !agentModelRequired))
+            throw new Error('UNAVAILABLE');
           const result = await action.execute({ parts: toAgentInputParts(input) });
           // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
           if (result.state === 'rejected' && !result.operationId)

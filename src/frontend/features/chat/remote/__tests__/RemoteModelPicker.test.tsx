@@ -17,7 +17,7 @@ import { createComposerValue } from '@/frontend/components/Composer/ComposerDraf
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
-import { conversationFailureKey } from '../../runtime/conversationFailure';
+import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposer } from '../RemoteComposer';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
@@ -106,7 +106,6 @@ jest.mock('react-i18next', () => ({
 const first = { providerId: 'a', providerName: 'First', modelId: 'chat', name: 'Chat' };
 const second = { ...first, providerId: 'b', providerName: 'Second' };
 const agent = 'desktop-agent' as AgentRef;
-const agentCatalog = { isFetching: false, refetch: jest.fn() };
 let screen: ReactTestRenderer;
 const select = jest.fn();
 const fetchNextPage = jest.fn();
@@ -198,7 +197,6 @@ test('remote draft persistence receives each edit while sendability updates only
     screen = create(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        agentCatalog={agentCatalog}
         snapshot={{ executions: [] } as unknown as Props['snapshot']}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
@@ -235,7 +233,6 @@ test('remote composer retains the full-height picker through closing while its n
     return (
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        agentCatalog={agentCatalog}
         snapshot={{ executions: [] } as unknown as Props['snapshot']}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
@@ -302,15 +299,19 @@ test('an older desktop asks for confirmation before resending with the default, 
 test('RemoteComposer keeps local attachments while blocked and stages them after the Agent refresh', async () => {
   type Props = ComponentProps<typeof RemoteComposer>;
   type DraftState = NonNullable<Props['draft']['state']>;
-  mockText.set('Hello PC');
-  const refetch = jest.fn();
+  const text = 'Hello PC';
+  mockText.set(text);
   const stage = jest.fn();
+  const execute = jest.fn().mockResolvedValue({
+    state: 'rejected',
+    failure: { code: 'agent-model-required', retry: 'revise-input' },
+  });
   const required = { state: 'disabled', reason: 'agent-model-required' } as const;
   const enabled = { state: 'enabled' } as const;
   const blocked: DraftState = {
     sessionModelSelection: true,
     inputPolicy: { attachments: true, pluginReferences: false, modelSelection: true },
-    start: { availability: required, execute: jest.fn() },
+    start: { availability: required, execute },
     attachmentPreparation: { availability: required, stage },
   };
   const file = {
@@ -318,10 +319,16 @@ test('RemoteComposer keeps local attachments while blocked and stages them after
     name: 'image.png',
     mediaType: 'image/png',
   };
+  const attachment = {
+    ...file,
+    id: 'local-file',
+    kind: 'image',
+    status: 'ready',
+    uri: 'file:///image.png',
+  } as const;
   const composer = (state: DraftState, configuration: 'available' | 'unavailable') => (
     <RemoteComposer
       agent={{ ref: agent, id: 'a', name: 'Agent', configuration }}
-      agentCatalog={{ isFetching: false, refetch }}
       snapshot={{ executions: [] } as unknown as Props['snapshot']}
       draftId={'d' as Props['draftId']}
       draftKey="draft:d"
@@ -337,21 +344,31 @@ test('RemoteComposer keeps local attachments while blocked and stages them after
   });
 
   act(() => {
-    mockAttachments = [
-      { ...file, id: 'local-file', kind: 'image', status: 'ready', uri: 'file:///image.png' },
-    ];
+    mockAttachments = [attachment];
     jest.mocked(useComposerEvents).mock.lastCall![0].onAttachmentsChange!(mockAttachments);
     screen.update(composer(blocked, 'unavailable'));
   });
+  expect(screen.root.findAllByProps({ testID: 'remote-agent-no-model-notice' })).toHaveLength(0);
   expect(stage).not.toHaveBeenCalled();
-  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
   expect(screen.root.findByType(ComposerModelPillButton).props.disabled).toBe(false);
-  const texts = screen.root.findAllByType('Text' as never).map((node) => node.props.children);
-  expect(texts).toContain('remoteAgent.agentNoModel');
-  const retry = screen.root.findByType(Button);
-  expect(retry.findByType(Button.Label).props.children).toBe('common.retry');
-  await act(async () => retry.props.onPress());
-  expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false, throwOnError: true });
+  const { canSend, onSend, getSendErrorLabel } = screen.root.findByType(ComposerSurface)
+    .props as ComponentProps<typeof ComposerSurface>;
+  expect(canSend).toBe(true);
+  const error = await onSend({ text, attachments: [attachment] }).catch((error: unknown) => error);
+  expect(execute).toHaveBeenCalledWith({
+    parts: [
+      { type: 'text', text },
+      {
+        type: 'file',
+        fileEntryId: file.fileEntryId,
+        filename: file.name,
+        mediaType: file.mediaType,
+      },
+    ],
+  });
+  expect(error).toBeInstanceOf(ConversationActionError);
+  expect(error).toMatchObject({ failure: { code: 'agent-model-required' } });
+  expect(getSendErrorLabel?.(error)).toBe('remoteAgent.agentNoModel');
 
   const ready: DraftState = {
     ...blocked,
@@ -362,7 +379,6 @@ test('RemoteComposer keeps local attachments while blocked and stages them after
   expect(stage).toHaveBeenCalledTimes(1);
   expect(stage).toHaveBeenCalledWith([file]);
   expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
-  expect(screen.root.findAllByProps({ testID: 'remote-agent-no-model-notice' })).toHaveLength(0);
 
   act(() =>
     screen.update(
@@ -384,7 +400,7 @@ test('RemoteComposer keeps local attachments while blocked and stages them after
       ),
     ),
   );
-  expect(useRemoteDraftPersistence).toHaveBeenLastCalledWith('draft:d', 'Hello PC');
+  expect(useRemoteDraftPersistence).toHaveBeenLastCalledWith('draft:d', text);
   expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(true);
   expect(stage).toHaveBeenCalledTimes(1);
 });
@@ -453,7 +469,6 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
     screen = create(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        agentCatalog={agentCatalog}
         snapshot={snapshot}
         draftKey="session:s1"
         modelSelection={{ model: undefined, setModel: jest.fn() }}
@@ -480,7 +495,6 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
     screen.update(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        agentCatalog={agentCatalog}
         snapshot={busySnapshot}
         draftKey="session:s1"
         modelSelection={{ model: undefined, setModel: jest.fn() }}
