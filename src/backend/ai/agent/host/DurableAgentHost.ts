@@ -32,6 +32,7 @@ import {
   AgentSessionSnapshotSchema,
   AgentStartSessionInputSchema,
   AgentSubmitMessageInputSchema,
+  AgentToolResultSchema,
   AgentUserAnswersSchema,
   validateUserAnswers,
   type AgentApprovalView,
@@ -2046,7 +2047,7 @@ export class DurableAgentHost implements AgentProtocol {
         through: parent,
       });
       const nestedToolParents = collectNestedToolParents(assistant.parts);
-      const retainedToolCallIds = new Set<string>();
+      const retainedTopLevelToolIds = new Set<string>();
       let lastTool = -1;
       for (const [index, part] of assistant.parts.entries()) {
         if (
@@ -2056,22 +2057,38 @@ export class DurableAgentHost implements AgentProtocol {
           part.output !== undefined
         ) {
           lastTool = index;
-          retainedToolCallIds.add(part.toolCallId);
+          retainedTopLevelToolIds.add(part.toolCallId);
+        }
+      }
+      const retainedTools = new Set<AgentMessagePart>();
+      const retainedArtifactFileIds = new Set<string>();
+      for (const part of assistant.parts) {
+        if (part.type !== 'dynamic-tool') continue;
+        const parent = nestedToolParents.get(part.id);
+        const retain =
+          parent === undefined
+            ? part.input !== undefined && part.output !== undefined
+            : parent !== null && retainedTopLevelToolIds.has(parent);
+        if (!retain) continue;
+
+        retainedTools.add(part);
+        const output = AgentToolResultSchema.safeParse(part.output);
+        if (!output.success) continue;
+        for (const artifact of output.data.artifacts) {
+          if (artifact.ref.kind === 'managed-file') {
+            retainedArtifactFileIds.add(artifact.ref.fileEntryId);
+          }
         }
       }
       const retained =
         lastTool < 0
           ? []
           : assistant.parts.filter((part, index) => {
-              if (part.type !== 'dynamic-tool') {
-                return index <= lastTool && part.type !== 'data-error';
+              if (part.type === 'dynamic-tool') return retainedTools.has(part);
+              if (part.type === 'file' && part.purpose === 'artifact') {
+                return index <= lastTool || retainedArtifactFileIds.has(part.fileEntryId);
               }
-              const parent = nestedToolParents.get(part.id);
-              if (parent !== undefined) {
-                // Display receipts can follow the last completed top-level tool.
-                return parent !== null && retainedToolCallIds.has(parent);
-              }
-              return part.input !== undefined && part.output !== undefined;
+              return index <= lastTool && part.type !== 'data-error';
             });
       if (retained.length) {
         plan.history.push(user, { ...assistant, parts: retained });

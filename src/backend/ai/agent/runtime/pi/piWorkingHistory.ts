@@ -12,7 +12,11 @@ import { fitImages } from '@earendil-works/pi-durable/images/fit';
 
 import type { RuntimeImageLimits, RuntimeImageProcessor } from '../durableTypes';
 import type { RuntimeContextCheckpoint, RuntimeJsonValue } from '../types';
-import { type PiConversationInput, toPiConversation } from './modelMessages';
+import {
+  type PiConversationInput,
+  stripRebuiltNestedCodemodeCalls,
+  toPiConversation,
+} from './modelMessages';
 import { parseCheckpointPayload } from './piLegacyCheckpoint';
 
 const DEFAULT_IMAGE_LIMITS: RuntimeImageLimits = {
@@ -110,7 +114,7 @@ export function createWorkingPiEntries(
   if (working)
     return [
       { kind: ResetEntry.kind, head: 'self' },
-      ...working.map(historyEntry),
+      ...stripRebuiltNestedCodemodeCalls(working).map(historyEntry),
       ...conversation.historyTurns.flatMap((turn) => turn.messages.map(historyEntry)),
     ];
   const payload = parseCheckpointPayload(checkpoint?.payload);

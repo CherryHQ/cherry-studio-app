@@ -5893,6 +5893,92 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
+  test('retry keeps late file parts for retained tools and nested receipts', async () => {
+    const state = fixture();
+    const original = await state.reserve('failed');
+    const written: RuntimeArtifact = {
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      mediaType: 'text/plain',
+      name: 'notes.txt',
+      kind: 'created',
+    };
+    const nestedArtifact: RuntimeArtifact = {
+      ...written,
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      name: 'receipt.txt',
+    };
+    const writtenFile = {
+      id: 'written-file',
+      type: 'file',
+      purpose: 'artifact',
+      name: written.name,
+      mediaType: written.mediaType,
+      ref: written.ref,
+    } as const;
+    const nestedFile = {
+      ...writtenFile,
+      id: 'nested-file',
+      name: nestedArtifact.name,
+      ref: nestedArtifact.ref,
+    };
+    state.emit({
+      ...original,
+      parts: [
+        {
+          ...runJs,
+          id: 'write-part',
+          toolCallId: 'write-call',
+          toolRef: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          input: { filename: written.name, content: 'Notes' },
+          output: { value: 'Saved notes', artifacts: [written] },
+        },
+        runJs,
+        {
+          ...nestedSearch,
+          parentToolCallId: runJs.toolCallId,
+          output: { ...nestedSearch.output, artifacts: [nestedArtifact] },
+        },
+        writtenFile,
+        nestedFile,
+        {
+          ...writtenFile,
+          id: 'unrelated-file',
+          ref: { kind: 'managed-file', fileEntryId: uuid() },
+        },
+      ],
+      error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+    });
+    const submit = jest.spyOn(state.conversations, 'submit');
+    await state.host.initialize();
+    try {
+      await state.host.retryMessage({
+        sessionId: state.sessionId,
+        messageId: original.assistantMessageId,
+      });
+
+      const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+      expect(retried?.parts).toMatchObject([
+        { type: 'dynamic-tool', toolCallId: 'write-call' },
+        { type: 'dynamic-tool', toolCallId: runJs.toolCallId },
+        { type: 'dynamic-tool', toolCallId: nestedSearch.toolCallId },
+        { type: 'file', fileEntryId: written.ref.fileEntryId },
+        { type: 'file', fileEntryId: nestedArtifact.ref.fileEntryId },
+      ]);
+      const request = submit.mock.lastCall![1];
+      expect(request.metadata.retainedParts).toEqual(retried?.parts);
+      expect(request.resume).toMatchObject([
+        { type: 'tool-call', toolCallId: 'write-call' },
+        { type: 'tool-result', toolCallId: 'write-call' },
+        { type: 'tool-call', toolCallId: runJs.toolCallId },
+        { type: 'tool-result', toolCallId: runJs.toolCallId },
+      ]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('regenerating a completed answer adds a selected sibling in the same Session', async () => {
     const state = fixture();
     const original = await state.reserve('completed');

@@ -63,17 +63,27 @@ export function collectNestedToolParents(
   const tools = parts
     .filter((part) => part.type === 'dynamic-tool')
     .sort((left, right) => left.toolCallId.length - right.toolCallId.length);
-  const topLevelCallIds = new Set<string>();
+  const topLevelCodemodeCallIds = new Set<string>();
   const parentsByPartId = new Map<string, string | null>();
   for (const part of tools) {
+    if (part.parentToolCallId !== undefined) {
+      parentsByPartId.set(part.id, part.parentToolCallId);
+      continue;
+    }
     const legacyPrefix = /^(.+)\/c\d+$/.exec(part.toolCallId)?.[1];
     const parent =
-      part.parentToolCallId ??
-      (legacyPrefix !== undefined && topLevelCallIds.has(legacyPrefix) ? legacyPrefix : null);
-    if (parent !== null || /^pi:\d+:mcp-result$/.test(part.id)) {
+      legacyPrefix !== undefined && topLevelCodemodeCallIds.has(legacyPrefix) ? legacyPrefix : null;
+    if (
+      /^pi:\d+:mcp-result$/.test(part.id) ||
+      (parent !== null && part.toolRef.source === 'mcp' && !/^pi:\d+:block:\d+$/.test(part.id))
+    ) {
       parentsByPartId.set(part.id, parent);
-    } else {
-      topLevelCallIds.add(part.toolCallId);
+    } else if (
+      (part.toolRef.source === 'builtin' && part.toolRef.capabilityId === 'run_js') ||
+      part.toolName === 'run_js' ||
+      part.toolName === 'codemode'
+    ) {
+      topLevelCodemodeCallIds.add(part.toolCallId);
     }
   }
   return parentsByPartId;

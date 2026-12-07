@@ -1179,36 +1179,45 @@ describe('Pi turn projection', () => {
     });
   });
 
-  test('projects a durable Code Mode MCP result as a receipt linked to its parent', () => {
-    const assistant: AssistantMessage = {
-      ...call('', 2_000),
-      content: [{ type: 'toolCall', id: 'script', name: 'codemode', arguments: { code: '' } }],
-    };
-    const data = {
-      parentCallId: 'script',
-      callId: 'script/c1',
-      ref: { source: 'mcp', serverId: 'server', rawToolName: 'lookup' },
-      providerName: 'mcp_lookup',
-      displayName: 'Lookup',
-      input: {},
-      output: { value: 'done', artifacts: [] },
-    };
-    const turn = projectTerminal(assistant, {
-      entries: [
-        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [assistant] },
-        { id: 3, conversationId: 1, kind: 'cherry.codemode-mcp-result', data },
-      ] as unknown as EntryRecord[],
-    });
-    expect(turn.parts).toContainEqual(
-      expect.objectContaining({
+  test.each(['script', ''])(
+    'projects a durable Code Mode MCP receipt with parent ID %p',
+    (parentId) => {
+      const assistant: AssistantMessage = {
+        ...call('', 2_000),
+        content: [{ type: 'toolCall', id: parentId, name: 'codemode', arguments: { code: '' } }],
+      };
+      const data = {
+        parentCallId: parentId,
+        callId: `${parentId}/c1`,
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'lookup' },
+        providerName: 'mcp_lookup',
+        displayName: 'Lookup',
+        input: {},
+        output: { value: 'done', artifacts: [] },
+      };
+      const turn = projectTerminal(assistant, {
+        entries: [
+          { id: 2, conversationId: 1, kind: 'pi.assistant', model: [assistant] },
+          { id: 3, conversationId: 1, kind: 'cherry.codemode-mcp-result', data },
+        ] as unknown as EntryRecord[],
+      });
+      const receipt = turn.parts.find((part) => part.id === 'pi:3:mcp-result');
+      if (receipt?.type !== 'tool') throw new Error('Expected a nested MCP receipt');
+      const projected = toAgentMessagePart(receipt);
+      expect(projected).toMatchObject({
         id: 'pi:3:mcp-result',
-        type: 'tool',
+        type: 'dynamic-tool',
         toolCallId: data.callId,
-        parentToolCallId: data.parentCallId,
         output: data.output,
-      }),
-    );
-  });
+      });
+      if (parentId) {
+        expect(projected).toHaveProperty('parentToolCallId', parentId);
+      } else {
+        expect(receipt).not.toHaveProperty('parentToolCallId');
+        expect(projected).not.toHaveProperty('parentToolCallId');
+      }
+    },
+  );
 
   test('live child status is progress, never a final tool output', () => {
     const turn = projectPiTurn({

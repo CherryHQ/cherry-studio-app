@@ -458,6 +458,46 @@ describe('Turn Runtime input assembly', () => {
     );
   });
 
+  test.each([
+    { parentName: 'lookup', childId: 'second-tool', childRef: TOOL_REF },
+    { parentName: 'codemode', childId: 'pi:42:block:0', childRef: TOOL_REF },
+    {
+      parentName: 'codemode',
+      childId: 'second-tool',
+      childRef: { source: 'builtin', capabilityId: 'write_file' } as const,
+    },
+  ])(
+    'replays both batch calls for $parentName and $childId ($childRef.source)',
+    ({ parentName, childId, childRef }) => {
+      const message = answer('assistant', 'turn', undefined);
+      const topLevelTool = {
+        type: 'dynamic-tool' as const,
+        toolRef: TOOL_REF,
+        title: 'Tool',
+        state: 'output-available' as const,
+        input: {},
+        output: { value: 'done', artifacts: [] } as JsonValue,
+      };
+      message.parts = [
+        { ...topLevelTool, id: 'first-tool', toolCallId: 'batch', toolName: parentName },
+        {
+          ...topLevelTool,
+          id: childId,
+          toolCallId: 'batch/c1',
+          toolName: 'lookup_child',
+          toolRef: childRef,
+        },
+      ];
+
+      expect(toRuntimeHistory([message])[0]?.messages[0]?.parts).toMatchObject([
+        { type: 'tool-call', toolCallId: 'batch' },
+        { type: 'tool-result', toolCallId: 'batch' },
+        { type: 'tool-call', toolCallId: 'batch/c1' },
+        { type: 'tool-result', toolCallId: 'batch/c1' },
+      ]);
+    },
+  );
+
   test('replays persisted meta activity without turning it into a capability ref', () => {
     const metaRef = { source: 'meta', name: 'tool_search' } as const;
     const output: JsonValue = { value: { matchedNamespaces: [] }, artifacts: [] };
