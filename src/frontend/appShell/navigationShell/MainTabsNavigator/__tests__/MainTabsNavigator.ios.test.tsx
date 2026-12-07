@@ -369,7 +369,7 @@ describe('MainTabsNavigator on iOS', () => {
     update();
 
     expect(host().props.ios).toMatchObject({
-      tabBarMinimizeBehavior: 'onScrollDown',
+      tabBarMinimizeBehavior: 'onScrollUp',
     });
     expect(host().props.ios.bottomAccessory).toBeUndefined();
     const stateObserver = renderer.root.findByType('TabBarStateObserverView' as never);

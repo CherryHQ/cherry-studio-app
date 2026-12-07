@@ -70,18 +70,27 @@ public final class TabBarScrollBindingView: ExpoView {
 
   private func refreshBinding(allowDelayedRetry: Bool) {
     guard isBindingEnabled, window != nil else { return }
+    retryGeneration += 1
     if bindIfPossible() {
       return
     }
     guard allowDelayedRetry else { return }
-    retryGeneration += 1
-    let currentGeneration = retryGeneration
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-      guard let self, self.retryGeneration == currentGeneration, self.isBindingEnabled,
+    scheduleBindingRetry(delays: [0.1, 0.3, 0.7], index: 0, generation: retryGeneration)
+  }
+
+  private func scheduleBindingRetry(delays: [TimeInterval], index: Int, generation: Int) {
+    guard index < delays.count else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delays[index]) { [weak self] in
+      guard let self,
+            self.retryGeneration == generation,
+            self.isBindingEnabled,
             self.window != nil else {
         return
       }
-      _ = self.bindIfPossible()
+      if self.bindIfPossible() {
+        return
+      }
+      self.scheduleBindingRetry(delays: delays, index: index + 1, generation: generation)
     }
   }
 
@@ -113,6 +122,7 @@ public final class TabBarScrollBindingView: ExpoView {
   }
 
   private func clearBinding() {
+    retryGeneration += 1
     if #available(iOS 15.0, *), let scrollView = boundScrollView {
       if let controller = boundViewController,
          controller.contentScrollView(for: .bottom) === scrollView {
@@ -220,6 +230,11 @@ public final class TabBarScrollBindingView: ExpoView {
   }
 }
 
+private struct TabBarGeometryKey: Equatable {
+  let width: Int
+  let bottomInset: Int
+}
+
 private struct TabBarInlineStateSnapshot: Equatable {
   let minimized: Bool
   let orbLeadingExtent: Double
@@ -233,6 +248,13 @@ private struct TabBarInlineStateSnapshot: Equatable {
     orbHeight: 0
   )
 
+  func isApproximatelyEqual(to other: TabBarInlineStateSnapshot?, tolerance: Double) -> Bool {
+    guard let other, minimized == other.minimized else { return false }
+    return abs(orbLeadingExtent - other.orbLeadingExtent) <= tolerance &&
+      abs(orbCenterFromBottom - other.orbCenterFromBottom) <= tolerance &&
+      abs(orbHeight - other.orbHeight) <= tolerance
+  }
+
   var payload: [String: Any] {
     [
       "minimized": minimized,
@@ -240,6 +262,15 @@ private struct TabBarInlineStateSnapshot: Equatable {
       "orbCenterFromBottom": orbCenterFromBottom,
       "orbHeight": orbHeight,
     ]
+  }
+}
+
+private final class TabBarGuideProbeView: UIView {
+  var onLayout: (() -> Void)?
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    onLayout?()
   }
 }
 
@@ -255,8 +286,16 @@ public final class TabBarStateObserverView: ExpoView {
   private weak var observedController: UITabBarController?
   private weak var observedTabBar: UITabBar?
   private var tabBarObservations: [NSKeyValueObservation] = []
-  private var observedViewIDs: [ObjectIdentifier] = []
+  private var observedViewIDs: Set<ObjectIdentifier> = []
+  private var observerAttachGeneration = 0
+  private var guideProbeView: TabBarGuideProbeView?
+  private var guideProbeConstraints: [NSLayoutConstraint] = []
   private var lastEmittedState: TabBarInlineStateSnapshot?
+  private var cachedOrbMetrics: TabBarInlineStateSnapshot?
+  private var cachedGeometryKey: TabBarGeometryKey?
+  private var hasVerifiedOrbForGeometry = false
+  private var refinementGeneration = 0
+  private var isEvaluationScheduled = false
   private var isEvaluating = false
 
   var isObservingEnabled = true {
@@ -307,11 +346,14 @@ public final class TabBarStateObserverView: ExpoView {
 
   public override func layoutSubviews() {
     super.layoutSubviews()
-    refreshObservation()
+    scheduleCoalescedEvaluation()
   }
 
   public override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
+    if let controller = observedController ?? findEnclosingTabBarController() {
+      syncObservers(controller: controller, tabBar: controller.tabBar)
+    }
     evaluateTabBarState()
   }
 
@@ -327,48 +369,118 @@ public final class TabBarStateObserverView: ExpoView {
   }
 
   private func detachObservers() {
+    observerAttachGeneration += 1
     tabBarObservations.forEach { $0.invalidate() }
     tabBarObservations.removeAll()
     observedViewIDs.removeAll()
+    NSLayoutConstraint.deactivate(guideProbeConstraints)
+    guideProbeConstraints.removeAll()
+    guideProbeView?.removeFromSuperview()
+    guideProbeView = nil
+    refinementGeneration += 1
+    isEvaluationScheduled = false
     observedController = nil
     observedTabBar = nil
   }
 
+  private func makeCoalescedNotifyHandler() -> @Sendable () -> Void {
+    { [weak self] in
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          self?.scheduleCoalescedEvaluation()
+        }
+      } else {
+        DispatchQueue.main.async { [weak self] in
+          self?.scheduleCoalescedEvaluation()
+        }
+      }
+    }
+  }
+
   private func syncObservers(controller: UITabBarController, tabBar: UITabBar) {
-    let shallowViews = collectShallowTabBarSubviews(in: tabBar, maxDepth: 4, limit: 36)
-    let nextViewIDs = [ObjectIdentifier(tabBar)] + shallowViews.map(ObjectIdentifier.init)
-    if observedController === controller && observedTabBar === tabBar && observedViewIDs == nextViewIDs {
+    if observedController === controller && observedTabBar === tabBar {
       return
     }
 
     detachObservers()
     observedController = controller
     observedTabBar = tabBar
-    observedViewIDs = nextViewIDs
 
-    let notify: @Sendable () -> Void = { [weak self] in
-      if Thread.isMainThread {
-        MainActor.assumeIsolated {
-          self?.handleTabBarGeometryDidChange()
-        }
-      } else {
-        DispatchQueue.main.async { [weak self] in
-          self?.handleTabBarGeometryDidChange()
-        }
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *), let controllerView = controller.view, isDescendant(of: controllerView) {
+      let probe = TabBarGuideProbeView()
+      probe.isUserInteractionEnabled = false
+      probe.isAccessibilityElement = false
+      probe.backgroundColor = .clear
+      probe.translatesAutoresizingMaskIntoConstraints = false
+      probe.onLayout = { [weak self] in
+        self?.scheduleCoalescedEvaluation()
       }
+      addSubview(probe)
+      let bottomConstraint = probe.bottomAnchor.constraint(
+        equalTo: controller.contentLayoutGuide.bottomAnchor
+      )
+      bottomConstraint.priority = .defaultHigh
+      let constraints = [
+        probe.topAnchor.constraint(equalTo: topAnchor),
+        probe.leadingAnchor.constraint(equalTo: leadingAnchor),
+        probe.widthAnchor.constraint(equalToConstant: 1),
+        bottomConstraint,
+      ]
+      NSLayoutConstraint.activate(constraints)
+      guideProbeView = probe
+      guideProbeConstraints = constraints
     }
+    #endif
 
+    let notify = makeCoalescedNotifyHandler()
     tabBarObservations.append(tabBar.observe(\.bounds, options: [.new]) { _, _ in notify() })
     tabBarObservations.append(tabBar.observe(\.frame, options: [.new]) { _, _ in notify() })
     tabBarObservations.append(tabBar.observe(\.isHidden, options: [.new]) { _, _ in notify() })
-    tabBarObservations.append(tabBar.observe(\.alpha, options: [.new]) { _, _ in notify() })
+    attachShallowSubviewObservers(in: tabBar, notify: notify)
 
-    for view in shallowViews {
-      tabBarObservations.append(view.observe(\.frame, options: [.new]) { _, _ in notify() })
-      tabBarObservations.append(view.observe(\.bounds, options: [.new]) { _, _ in notify() })
-      tabBarObservations.append(view.observe(\.center, options: [.new]) { _, _ in notify() })
-      tabBarObservations.append(view.observe(\.isHidden, options: [.new]) { _, _ in notify() })
-      tabBarObservations.append(view.observe(\.alpha, options: [.new]) { _, _ in notify() })
+    if observedViewIDs.count < 2 {
+      let attachGeneration = observerAttachGeneration
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak tabBar] in
+        guard let self,
+              let tabBar,
+              self.observerAttachGeneration == attachGeneration,
+              self.observedTabBar === tabBar,
+              self.isObservingEnabled,
+              self.window != nil else {
+          return
+        }
+        self.attachShallowSubviewObservers(in: tabBar)
+      }
+    }
+  }
+
+  private func attachShallowSubviewObservers(
+    in tabBar: UITabBar,
+    notify: (@Sendable () -> Void)? = nil
+  ) {
+    guard observedViewIDs.count < 24 else { return }
+    let notifyHandler = notify ?? makeCoalescedNotifyHandler()
+    let entries = collectShallowTabBarSubviewsWithDepth(in: tabBar, maxDepth: 3, limit: 24)
+    for (view, depth) in entries {
+      guard observedViewIDs.count < 24 else { break }
+      let viewID = ObjectIdentifier(view)
+      guard observedViewIDs.insert(viewID).inserted else { continue }
+      tabBarObservations.append(view.observe(\.frame, options: [.new]) { _, _ in notifyHandler() })
+      tabBarObservations.append(view.observe(\.isHidden, options: [.new]) { _, _ in notifyHandler() })
+      if depth <= 2 {
+        tabBarObservations.append(view.observe(\.alpha, options: [.new]) { _, _ in notifyHandler() })
+      }
+    }
+  }
+
+  private func scheduleCoalescedEvaluation() {
+    guard !isEvaluationScheduled, isObservingEnabled, window != nil else { return }
+    isEvaluationScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.isEvaluationScheduled = false
+      self.handleTabBarGeometryDidChange()
     }
   }
 
@@ -389,12 +501,14 @@ public final class TabBarStateObserverView: ExpoView {
           bounds.width > 1,
           bounds.height > 1,
           let controller = findEnclosingTabBarController() else {
+      refinementGeneration += 1
       emitState(.expanded)
       return
     }
 
     let tabBar = controller.tabBar
     if isTabBarHidden(for: controller, tabBar: tabBar) {
+      refinementGeneration += 1
       emitState(.expanded)
       return
     }
@@ -403,6 +517,93 @@ public final class TabBarStateObserverView: ExpoView {
     let containerHeight = bounds.height
     let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
 
+    let geometryKey = TabBarGeometryKey(
+      width: Int(containerWidth.rounded()),
+      bottomInset: Int(outerBottomInset.rounded())
+    )
+    if geometryKey != cachedGeometryKey {
+      cachedGeometryKey = geometryKey
+      cachedOrbMetrics = nil
+      hasVerifiedOrbForGeometry = false
+    }
+
+    let (isMinimized, selectedTabRect) = inspectMinimizeSignal(
+      controller: controller,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight
+    )
+
+    if lastEmittedState?.minimized != isMinimized && observedViewIDs.count < 24 {
+      attachShallowSubviewObservers(in: tabBar)
+    }
+
+    guard isMinimized else {
+      refinementGeneration += 1
+      emitState(.expanded)
+      return
+    }
+
+    if let selectedRect = selectedTabRect,
+       isCompactLeadingOrbRect(selectedRect, containerWidth: containerWidth, isRTL: isRTL) {
+      let snapshot = makeSnapshot(
+        from: selectedRect,
+        containerWidth: containerWidth,
+        containerHeight: containerHeight,
+        isRTL: isRTL
+      )
+      cachedOrbMetrics = snapshot
+      hasVerifiedOrbForGeometry = true
+      refinementGeneration += 1
+      emitState(snapshot)
+      return
+    }
+
+    if let cached = cachedOrbMetrics {
+      emitState(cached)
+      if !hasVerifiedOrbForGeometry {
+        refinementGeneration += 1
+        scheduleOrbRefinement(delays: [0.25], index: 0, generation: refinementGeneration)
+      }
+      return
+    }
+
+    if let exactRect = findCompactLeadingOrbRect(
+      in: tabBar,
+      containerWidth: containerWidth,
+      containerHeight: containerHeight,
+      isRTL: isRTL
+    ) {
+      let snapshot = makeSnapshot(
+        from: exactRect,
+        containerWidth: containerWidth,
+        containerHeight: containerHeight,
+        isRTL: isRTL
+      )
+      cachedOrbMetrics = snapshot
+      hasVerifiedOrbForGeometry = true
+      refinementGeneration += 1
+      emitState(snapshot)
+      return
+    }
+
+    let canonicalFallback = TabBarInlineStateSnapshot(
+      minimized: true,
+      orbLeadingExtent: 83,
+      orbCenterFromBottom: roundHalfPoint(outerBottomInset + 18),
+      orbHeight: 62
+    )
+    cachedOrbMetrics = canonicalFallback
+    hasVerifiedOrbForGeometry = false
+    refinementGeneration += 1
+    emitState(canonicalFallback)
+    scheduleOrbRefinement(delays: [0.18, 0.36], index: 0, generation: refinementGeneration)
+  }
+
+  private func inspectMinimizeSignal(
+    controller: UITabBarController,
+    containerWidth: CGFloat,
+    containerHeight: CGFloat
+  ) -> (isMinimized: Bool, selectedTabRect: CGRect?) {
     let extraBottomInset = safeAreaInsets.bottom - outerBottomInset
     let guideBottomInset = resolveContentGuideBottomInset(
       controller: controller,
@@ -422,12 +623,30 @@ public final class TabBarStateObserverView: ExpoView {
       }
     }
 
+    let isMinimized =
+      (!tabsUnionRect.isNull && tabsUnionRect.width <= containerWidth * 0.42) ||
+      extraBottomInset < 44 ||
+      guideBottomInset < 44
+    return (isMinimized, selectedTabRect)
+  }
+
+  private func findCompactLeadingOrbRect(
+    in tabBar: UITabBar,
+    containerWidth: CGFloat,
+    containerHeight: CGFloat,
+    isRTL: Bool
+  ) -> CGRect? {
     var hasWideExpandedPill = false
     var bestOrbRect: CGRect?
     var bestOrbArea: CGFloat = 0
 
-    let subviews = collectShallowTabBarSubviews(in: tabBar, maxDepth: 4, limit: 48, visibleOnly: true)
-    for view in subviews {
+    let entries = collectShallowTabBarSubviewsWithDepth(
+      in: tabBar,
+      maxDepth: 3,
+      limit: 24,
+      visibleOnly: true
+    )
+    for (view, _) in entries {
       let rect = view.convert(view.bounds, to: self)
       guard isUsableRect(rect),
             rect.maxY <= containerHeight + 2,
@@ -452,31 +671,81 @@ public final class TabBarStateObserverView: ExpoView {
       }
     }
 
-    if let selectedRect = selectedTabRect,
-       isCompactLeadingOrbRect(selectedRect, containerWidth: containerWidth, isRTL: isRTL) {
-      bestOrbRect = selectedRect
-    }
+    return hasWideExpandedPill ? nil : bestOrbRect
+  }
 
-    let hasMinimizedSignal =
-      (!tabsUnionRect.isNull && tabsUnionRect.width <= containerWidth * 0.42) ||
-      extraBottomInset < 44 ||
-      guideBottomInset < 44
-
-    guard let orbRect = bestOrbRect, !hasWideExpandedPill, hasMinimizedSignal else {
-      emitState(.expanded)
-      return
-    }
-
+  private func makeSnapshot(
+    from orbRect: CGRect,
+    containerWidth: CGFloat,
+    containerHeight: CGFloat,
+    isRTL: Bool
+  ) -> TabBarInlineStateSnapshot {
     let rawLeadingExtent = isRTL ? (containerWidth - orbRect.minX) : orbRect.maxX
     let rawCenterFromBottom = containerHeight - orbRect.midY
-    emitState(
-      TabBarInlineStateSnapshot(
-        minimized: true,
-        orbLeadingExtent: roundHalfPoint(rawLeadingExtent),
-        orbCenterFromBottom: roundHalfPoint(rawCenterFromBottom),
-        orbHeight: roundHalfPoint(orbRect.height)
-      )
+    return TabBarInlineStateSnapshot(
+      minimized: true,
+      orbLeadingExtent: roundHalfPoint(rawLeadingExtent),
+      orbCenterFromBottom: roundHalfPoint(rawCenterFromBottom),
+      orbHeight: roundHalfPoint(orbRect.height)
     )
+  }
+
+  private func scheduleOrbRefinement(delays: [TimeInterval], index: Int, generation: Int) {
+    guard index < delays.count else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delays[index]) { [weak self] in
+      guard let self,
+            self.refinementGeneration == generation,
+            self.isObservingEnabled,
+            self.window != nil,
+            self.bounds.width > 1,
+            self.bounds.height > 1,
+            let controller = self.findEnclosingTabBarController() else {
+        return
+      }
+
+      let tabBar = controller.tabBar
+      guard !self.isTabBarHidden(for: controller, tabBar: tabBar) else { return }
+
+      let containerWidth = self.bounds.width
+      let containerHeight = self.bounds.height
+      let isRTL = self.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let (isMinimized, selectedTabRect) = self.inspectMinimizeSignal(
+        controller: controller,
+        containerWidth: containerWidth,
+        containerHeight: containerHeight
+      )
+      guard isMinimized else { return }
+
+      let resolvedRect: CGRect?
+      if let selectedRect = selectedTabRect,
+         self.isCompactLeadingOrbRect(selectedRect, containerWidth: containerWidth, isRTL: isRTL) {
+        resolvedRect = selectedRect
+      } else {
+        resolvedRect = self.findCompactLeadingOrbRect(
+          in: tabBar,
+          containerWidth: containerWidth,
+          containerHeight: containerHeight,
+          isRTL: isRTL
+        )
+      }
+
+      if let orbRect = resolvedRect {
+        let exactSnapshot = self.makeSnapshot(
+          from: orbRect,
+          containerWidth: containerWidth,
+          containerHeight: containerHeight,
+          isRTL: isRTL
+        )
+        self.cachedOrbMetrics = exactSnapshot
+        self.hasVerifiedOrbForGeometry = true
+        if !exactSnapshot.isApproximatelyEqual(to: self.lastEmittedState, tolerance: 0.5) {
+          self.emitState(exactSnapshot)
+        }
+        return
+      }
+
+      self.scheduleOrbRefinement(delays: delays, index: index + 1, generation: generation)
+    }
   }
 
   private func emitState(_ snapshot: TabBarInlineStateSnapshot) {
@@ -533,13 +802,13 @@ public final class TabBarStateObserverView: ExpoView {
     !rect.isNull && !rect.isInfinite && !rect.isEmpty && rect.width > 1 && rect.height > 1
   }
 
-  private func collectShallowTabBarSubviews(
+  private func collectShallowTabBarSubviewsWithDepth(
     in tabBar: UITabBar,
     maxDepth: Int,
     limit: Int,
     visibleOnly: Bool = false
-  ) -> [UIView] {
-    var result: [UIView] = []
+  ) -> [(view: UIView, depth: Int)] {
+    var result: [(view: UIView, depth: Int)] = []
     var queue: [(view: UIView, depth: Int)] = tabBar.subviews.map { ($0, 1) }
     var index = 0
 
@@ -549,7 +818,7 @@ public final class TabBarStateObserverView: ExpoView {
       if visibleOnly && (view.isHidden || view.alpha <= 0.05) {
         continue
       }
-      result.append(view)
+      result.append((view, depth))
 
       if depth < maxDepth {
         for child in view.subviews {

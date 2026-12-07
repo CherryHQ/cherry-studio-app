@@ -157,9 +157,11 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
   // Let the router reconcile a native tap before sending the next controlled selection.
   const deferredRequest = useDeferredValue(navStateRequest);
   const tabBarMinimizeBehavior =
-    isLiquidGlassAvailable && activeDockTab !== 'drawings' && !isTabBarMinimizeLocked
-      ? 'onScrollDown'
-      : 'never';
+    !isLiquidGlassAvailable || activeDockTab === 'drawings' || isTabBarMinimizeLocked
+      ? 'never'
+      : activeDockTab === 'chat'
+        ? 'onScrollUp'
+        : 'onScrollDown';
   useEffect(() => {
     if (tabBarMinimizeBehavior === 'never') {
       reportTabBarInlineMetrics(DEFAULT_TAB_BAR_INLINE_METRICS);

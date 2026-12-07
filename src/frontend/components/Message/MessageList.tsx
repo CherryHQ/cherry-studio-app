@@ -5,17 +5,27 @@ import {
 } from '@cherrystudio/ui/components';
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { type LayoutChangeEvent, Platform, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
+  type SharedValue,
   runOnJS,
   useAnimatedReaction,
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { useIsTabBarMinimizeLocked } from '@/frontend/appShell/navigationShell/state';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { TabBarScrollBindingView } from '../../../../modules/tab-bar-menu';
@@ -36,6 +46,115 @@ import type { MessageListItem, MessageListProps } from './types';
 
 const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 12;
 const FULL_WIDTH = { width: '100%' } as const;
+
+const MessageListTabBarScrollBinding = memo(function MessageListTabBarScrollBinding({
+  baseKey,
+  hasScrollableLayout,
+}: {
+  baseKey: string;
+  hasScrollableLayout: boolean;
+}) {
+  const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();
+  const [rebindEpoch, setRebindEpoch] = useState(0);
+
+  useEffect(() => {
+    if (!hasScrollableLayout || isTabBarMinimizeLocked) return;
+    // Wait one frame so LegendList's UIScrollView bounds and Tabs.Host's updated
+    // tabBarMinimizeBehavior ('never' -> 'onScrollUp') commit before rebinding.
+    const frameId = requestAnimationFrame(() => {
+      setRebindEpoch((current) => current + 1);
+    });
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
+  }, [baseKey, hasScrollableLayout, isTabBarMinimizeLocked]);
+
+  if (!TabBarScrollBindingView) return null;
+  return (
+    <TabBarScrollBindingView bindingKey={`${baseKey}:${rebindEpoch}`} edgeEffect="soft" enabled />
+  );
+});
+
+const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
+  bottomAccessoryHeight,
+  contentHeight,
+  dataKey,
+  hasMessages,
+  hasNewerMessages,
+  isFollowing,
+  isKeyboardTransitioning,
+  keyboardLift,
+  label,
+  onPress,
+  scrollButtonBottom,
+  scrollOffset,
+  viewportHeight,
+}: {
+  bottomAccessoryHeight?: SharedValue<number>;
+  contentHeight: SharedValue<{ dataKey: string | undefined; height: number }>;
+  dataKey: string | undefined;
+  hasMessages: boolean;
+  hasNewerMessages: boolean;
+  isFollowing: boolean;
+  isKeyboardTransitioning: SharedValue<boolean>;
+  keyboardLift: SharedValue<number>;
+  label: string;
+  onPress: () => void;
+  scrollButtonBottom: SharedValue<number>;
+  scrollOffset: SharedValue<number>;
+  viewportHeight: SharedValue<number>;
+}) {
+  const [bottomState, setBottomState] = useState({ dataKey, isAtBottom: true });
+  const syncScrollButtonVisibility = useCallback((key: string | undefined, isAtBottom: boolean) => {
+    setBottomState({ dataKey: key, isAtBottom });
+  }, []);
+
+  useAnimatedReaction(
+    () => {
+      if (isKeyboardTransitioning.get()) return null;
+      const content = contentHeight.get();
+      const viewport = viewportHeight.get();
+      // Match the keyboard adapter's capped inset, including short conversations
+      // that become scrollable only once the keyboard covers part of the list.
+      const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
+      return {
+        dataKey,
+        isAtBottom:
+          content.dataKey !== dataKey ||
+          viewport <= 0 ||
+          isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport),
+      };
+    },
+    (current, previous) => {
+      if (!current) return;
+      if (
+        previous === null ||
+        current.dataKey !== previous.dataKey ||
+        current.isAtBottom !== previous.isAtBottom
+      ) {
+        runOnJS(syncScrollButtonVisibility)(current.dataKey, current.isAtBottom);
+      }
+    },
+  );
+
+  if (!hasMessages) return null;
+
+  return (
+    <ScrollToBottomButton
+      accessibilityLabel={label}
+      bottomAccessoryHeight={scrollButtonBottom}
+      gap={SCROLL_BUTTON_GAP_ABOVE_ACCESSORY}
+      isAtBottom={
+        !hasNewerMessages &&
+        (isFollowing || bottomState.dataKey !== dataKey || bottomState.isAtBottom)
+      }
+      // The press only enters following mode, which already hides the
+      // button. Mirroring an optimistic at-end state here would stick at
+      // `true` whenever the scroll does not actually land at the end.
+      onPress={onPress}
+    />
+  );
+});
 
 export function MessageList({
   bottomAccessoryHeight,
@@ -133,15 +252,12 @@ export function MessageList({
       viewportHeight,
     ],
   );
-  const [bottomState, setBottomState] = useState({ dataKey, isAtBottom: true });
-  const syncScrollButtonVisibility = useCallback((key: string | undefined, isAtBottom: boolean) => {
-    setBottomState({ dataKey: key, isAtBottom });
-  }, []);
   const [liveTailState, setLiveTailState] = useState({ dataKey, isInView: true });
   const syncLiveTailVisibility = useCallback((key: string | undefined, isInView: boolean) => {
     setLiveTailState({ dataKey: key, isInView });
   }, []);
   const isLiveTailInView = useSharedValue(true);
+  const [hasListLayout, setHasListLayout] = useState(false);
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {
       contentHeight.set({ dataKey, height });
@@ -151,38 +267,12 @@ export function MessageList({
   );
   const handleListLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      viewportHeight.set(event.nativeEvent.layout.height);
+      const height = event.nativeEvent.layout.height;
+      viewportHeight.set(height);
+      if (height > 0) setHasListLayout(true);
       handleLayout(event);
     },
     [handleLayout, viewportHeight],
-  );
-
-  useAnimatedReaction(
-    () => {
-      if (isKeyboardTransitioning.get()) return null;
-      const content = contentHeight.get();
-      const viewport = viewportHeight.get();
-      // Match the keyboard adapter's capped inset, including short conversations
-      // that become scrollable only once the keyboard covers part of the list.
-      const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
-      return {
-        dataKey,
-        isAtBottom:
-          content.dataKey !== dataKey ||
-          viewport <= 0 ||
-          isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport),
-      };
-    },
-    (current, previous) => {
-      if (!current) return;
-      if (
-        previous === null ||
-        current.dataKey !== previous.dataKey ||
-        current.isAtBottom !== previous.isAtBottom
-      ) {
-        runOnJS(syncScrollButtonVisibility)(current.dataKey, current.isAtBottom);
-      }
-    },
   );
 
   useAnimatedReaction(
@@ -346,23 +436,26 @@ export function MessageList({
               </MarkdownStyleProvider>
             )}
           </ScrollInteractionBoundary>
-          {messages.length > 0 ? (
-            <ScrollToBottomButton
-              accessibilityLabel={t('chat.message.scrollToBottom')}
-              bottomAccessoryHeight={scrollButtonBottom}
-              gap={SCROLL_BUTTON_GAP_ABOVE_ACCESSORY}
-              isAtBottom={
-                !hasNewerMessages &&
-                (isFollowing || bottomState.dataKey !== dataKey || bottomState.isAtBottom)
-              }
-              // The press only enters following mode, which already hides the
-              // button. Mirroring an optimistic at-end state here would stick at
-              // `true` whenever the scroll does not actually land at the end.
-              onPress={handleScrollToEnd}
-            />
-          ) : null}
+          <MessageListScrollToBottom
+            bottomAccessoryHeight={bottomAccessoryHeight}
+            contentHeight={contentHeight}
+            dataKey={dataKey}
+            hasMessages={messages.length > 0}
+            hasNewerMessages={hasNewerMessages}
+            isFollowing={isFollowing}
+            isKeyboardTransitioning={isKeyboardTransitioning}
+            keyboardLift={keyboardLift}
+            label={t('chat.message.scrollToBottom')}
+            onPress={handleScrollToEnd}
+            scrollButtonBottom={scrollButtonBottom}
+            scrollOffset={scrollOffset}
+            viewportHeight={viewportHeight}
+          />
           {Platform.OS === 'ios' && isLiquidGlassAvailable && TabBarScrollBindingView ? (
-            <TabBarScrollBindingView bindingKey={dataKey ?? 'live'} edgeEffect="soft" enabled />
+            <MessageListTabBarScrollBinding
+              baseKey={dataKey ?? messages[0]?.id ?? 'live'}
+              hasScrollableLayout={hasListLayout && messages.length > 0}
+            />
           ) : null}
         </View>
       </MessageListLiveTailProvider>

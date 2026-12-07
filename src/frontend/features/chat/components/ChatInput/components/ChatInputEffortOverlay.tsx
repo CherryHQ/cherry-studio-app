@@ -390,6 +390,7 @@ export function ChatInputEffortOverlay({
         accessibilityElementsHidden={Boolean(layout)}
         collapsable={false}
         importantForAccessibility={layout ? 'no-hide-descendants' : 'auto'}
+        pointerEvents="box-none"
         testID="chat-input-effort-morph"
       >
         {children(gauge)}

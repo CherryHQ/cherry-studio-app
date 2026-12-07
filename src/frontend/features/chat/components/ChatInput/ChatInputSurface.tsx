@@ -160,7 +160,7 @@ function ChatInputLayout({
       submitOnReturn={submitOnReturn}
       testID="chat-composer"
     >
-      {leadingAction ?? <View className="w-8" />}
+      <Composer.EditorLeading>{leadingAction ?? <View className="w-8" />}</Composer.EditorLeading>
       {status ?? <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>}
       <View className="ml-auto flex-row items-center gap-1.5" pointerEvents="box-none">
         {trailingAction ? (

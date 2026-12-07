@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
 import {
@@ -172,7 +173,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     !isOnboardingBlocking && shellMode === 'vertical-rail' && isAtRoot && hideDockCount === 0;
   const restingDockClearance =
     shellMode === 'compact-dock'
-      ? resolveFloatingDockClearance(restingDockHeight, insets.bottom, platform)
+      ? resolveFloatingDockClearance(
+          restingDockHeight,
+          insets.bottom,
+          platform,
+          isLiquidGlassAvailable,
+        )
       : 0;
   const dockClearance = isAtRoot && !isOnboardingBlocking ? restingDockClearance : 0;
 

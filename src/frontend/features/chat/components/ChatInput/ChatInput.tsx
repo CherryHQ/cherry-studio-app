@@ -343,7 +343,7 @@ export const ChatInput = memo(function ChatInput({
 
   return (
     <PaintingInputProvider result={latestImageResult}>
-      <View className="gap-2">
+      <View className="gap-2" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
@@ -718,7 +718,7 @@ const TextChatInput = memo(function TextChatInput({
       <View
         accessibilityElementsHidden={isApprovalPending}
         importantForAccessibility={isApprovalPending ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isApprovalPending ? 'none' : 'auto'}
+        pointerEvents={isApprovalPending ? 'none' : 'box-none'}
       >
         <ChatInputEffortOverlay
           onChange={selectReasoningEffort}

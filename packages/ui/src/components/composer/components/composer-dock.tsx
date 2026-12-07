@@ -1,7 +1,9 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  createContext,
   type PropsWithChildren,
   type RefObject,
+  use,
   useCallback,
   useEffect,
   useMemo,
@@ -22,7 +24,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { spring } from '../../../motion';
 import {
   composerHorizontalScreenInset,
   getComposerBottomPadding,
@@ -31,6 +32,18 @@ import {
 import { useComposerExpansion } from './composer-expansion';
 
 const INLINE_MAX_CONTENT_HEIGHT = 64;
+const INLINE_SPRING = {
+  duration: 300,
+  dampingRatio: 1,
+  reduceMotion: ReduceMotion.System,
+} as const;
+
+const ComposerInlineInsetContext = createContext<SharedValue<number> | null>(null);
+
+/** Reads the UI-thread horizontal inset reserved when docking beside a minimized tab orb. */
+export function useComposerInlineLeadingOffset(): SharedValue<number> | null {
+  return use(ComposerInlineInsetContext);
+}
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
 const COMPOSER_DOCK_FADE_OVERLAP = 1;
@@ -183,12 +196,16 @@ export function ComposerDock({
     return inlineLayout.get().active ? 1 : 0;
   });
 
-  const inlineProgress = useDerivedValue(() =>
-    withSpring(inlineTarget.get(), {
-      ...spring.settle,
-      reduceMotion: ReduceMotion.System,
-    }),
-  );
+  const inlineProgress = useDerivedValue(() => withSpring(inlineTarget.get(), INLINE_SPRING));
+
+  const inlineLeadingOffset = useDerivedValue(() => {
+    if (!inlineLayout) return 0;
+    const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
+    const targetLeading = Math.max(composerHorizontalScreenInset, inlineLayout.get().leadingInset);
+    return (
+      (targetLeading - composerHorizontalScreenInset) * inlineProgress.get() * (1 - expandProgress)
+    );
+  });
 
   const stickyTranslation = useDerivedValue(() => {
     const isTracking = keyboardTracking?.get() ?? true;
@@ -233,19 +250,9 @@ export function ComposerDock({
     const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
     const restingOffset = restingExtraOffset * (1 - expandProgress);
     const baseHorizontal = composerHorizontalScreenInset * (1 - expandProgress);
-    if (!inlineLayout) {
-      return {
-        paddingBottom: bottomPadding + restingOffset,
-        paddingHorizontal: baseHorizontal,
-      };
-    }
-    const targetLeading = Math.max(composerHorizontalScreenInset, inlineLayout.get().leadingInset);
-    const extraLeading =
-      (targetLeading - composerHorizontalScreenInset) * inlineProgress.get() * (1 - expandProgress);
     return {
       paddingBottom: bottomPadding + restingOffset,
-      paddingEnd: baseHorizontal,
-      paddingStart: baseHorizontal + extraLeading,
+      paddingHorizontal: baseHorizontal,
     };
   });
 
@@ -306,10 +313,14 @@ export function ComposerDock({
             pointerEvents="none"
             style={backdropStyle}
           />
-          {children}
+          <ComposerInlineInsetContext value={inlineLayout ? inlineLeadingOffset : null}>
+            {children}
+          </ComposerInlineInsetContext>
         </Animated.View>
       ) : (
-        children
+        <ComposerInlineInsetContext value={inlineLayout ? inlineLeadingOffset : null}>
+          {children}
+        </ComposerInlineInsetContext>
       )}
     </Animated.View>
   );
