@@ -21,13 +21,18 @@ import { fileEntryUrl } from '@/shared/data/types/file';
 import { useChatQuoteActions } from '../../../quotes/ChatQuoteContext';
 import { messageQuoteLine } from '../../../quotes/MessageQuotePreview';
 import { restoreQuoteMentions } from '../../../quotes/quoteMentions';
-import { useAgentChatClient, useAgentQueuedInputs } from '../../../runtime';
+import {
+  useAgentChatClient,
+  useAgentQueuedInputs,
+  useAgentSessionExecuting,
+} from '../../../runtime';
 import { QueuedInputPreview } from './QueuedInputSheets';
 
 const EMPTY_QUOTE_FIELDS: QuoteFields = {};
 
 export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sessionId?: string }) {
   const inputs = useAgentQueuedInputs(sessionId);
+  const isExecuting = useAgentSessionExecuting(sessionId);
   useLockTabBarMinimize(inputs.length > 0);
   const { t } = useTranslation();
   const { client } = useAgentChatClient();
@@ -38,15 +43,19 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
   const [preview, setPreview] = useState<AgentQueuedInput>();
   const [expanded, setExpanded] = useState(true);
   const [pending, setPending] = useState<Record<string, 'steer' | 'withdraw' | false>>({});
-  const locks = useRef(new Set<string>());
+  const locks = useRef(new Map<string, 'locked' | 'steered'>());
   const withdrawn = useRef(new Set<string>());
-  const latest = useRef({ sessionId, mounted: true });
+  const latest = useRef({ sessionId, isExecuting, mounted: true });
   useLayoutEffect(() => {
-    latest.current = { sessionId, mounted: true };
+    latest.current = { sessionId, isExecuting, mounted: true };
+    // An accepted steer can become a sendable queue row again after stopping the run.
+    if (!isExecuting)
+      for (const [key, status] of locks.current)
+        if (status === 'steered') locks.current.delete(key);
     return () => {
       latest.current.mounted = false;
     };
-  }, [sessionId]);
+  }, [isExecuting, sessionId]);
   const [previewSession, setPreviewSession] = useState(sessionId);
   if (previewSession !== sessionId) {
     setPreviewSession(sessionId);
@@ -60,7 +69,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
       const targetSession = sessionId;
       const key = JSON.stringify([targetSession, input.turnId]);
       if (locks.current.has(key) || (!restore && withdrawn.current.has(key))) return;
-      locks.current.add(key);
+      locks.current.set(key, 'locked');
       setPending((previous) => ({ ...previous, [input.turnId]: 'withdraw' }));
       const beforeQuote = quoteActions?.getFields() ?? EMPTY_QUOTE_FIELDS;
       let completed = false;
@@ -168,7 +177,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
       if (!sessionId) return;
       const key = JSON.stringify([sessionId, input.turnId]);
       if (locks.current.has(key)) return;
-      locks.current.add(key);
+      locks.current.set(key, 'locked');
       setPending((previous) => ({ ...previous, [input.turnId]: 'steer' }));
       let accepted = false;
       try {
@@ -183,13 +192,18 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
           });
         if (latest.current.sessionId === sessionId) setPreview(undefined);
       } catch {
-        toast.show({ label: t('chat.queue.steerFailed'), variant: 'danger' });
+        toast.show({
+          label: t('chat.input.sendFailed'),
+          variant: 'danger',
+        });
       } finally {
-        if (!accepted) locks.current.delete(key);
+        if (accepted && (!isExecuting || latest.current.isExecuting))
+          locks.current.set(key, 'steered');
+        else locks.current.delete(key);
         setPending((previous) => ({ ...previous, [input.turnId]: false }));
       }
     },
-    [client, sessionId, t, toast],
+    [client, isExecuting, sessionId, t, toast],
   );
 
   const handleToggleExpanded = useCallback(() => {
@@ -244,6 +258,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
                     <QueuedInputRow
                       key={input.turnId}
                       input={input}
+                      isExecuting={isExecuting}
                       position={index + 1}
                       pending={!!pending[input.turnId]}
                       steering={pending[input.turnId] === 'steer'}
@@ -271,6 +286,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
 
 const QueuedInputRow = memo(function QueuedInputRow({
   input,
+  isExecuting,
   position,
   pending,
   steering,
@@ -279,6 +295,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
   onSteer,
 }: {
   input: AgentQueuedInput;
+  isExecuting: boolean;
   position: number;
   pending: boolean;
   steering: boolean;
@@ -287,6 +304,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
   onSteer: (input: AgentQueuedInput) => void;
 }) {
   const { t } = useTranslation();
+  const sendLabel = isExecuting ? t('chat.queue.steer') : t('chat.interaction.send');
   const text = input.userMessage.parts
     .flatMap((part) => (part.type === 'text' ? [part.text.slice(0, 240)] : []))
     .join('\n')
@@ -333,7 +351,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
         ) : null}
       </Pressable>
       <Button
-        accessibilityLabel={t('chat.queue.steer')}
+        accessibilityLabel={sendLabel}
         disabled={pending}
         loading={steering}
         icon={<ArrowUpIcon className="text-muted-foreground" />}
@@ -342,7 +360,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
         variant="ghost"
         testID={`chat-input-queue-steer-${input.turnId}`}
       >
-        {t('chat.queue.steer')}
+        {sendLabel}
       </Button>
       <Button
         accessibilityLabel={t('chat.queue.remove', { position })}

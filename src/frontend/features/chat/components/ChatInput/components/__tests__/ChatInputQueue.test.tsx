@@ -26,6 +26,7 @@ const mockOpenFile = jest.fn();
 let mockQueueSurfaceRenders = 0;
 let mockEnterToSend = true;
 let mockIsFocused = true;
+let mockIsExecuting = true;
 let mockInputs: AgentQueuedInput[];
 let composer: ReturnType<typeof useComposerState>;
 let actions: ReturnType<typeof useComposerActions>;
@@ -86,6 +87,16 @@ jest.mock('../../../../runtime', () => ({
         return () => mockQueueListeners.delete(listener);
       },
       () => mockInputs,
+    );
+  },
+  useAgentSessionExecuting: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockQueueListeners.add(listener);
+        return () => mockQueueListeners.delete(listener);
+      },
+      () => mockIsExecuting,
     );
   },
 }));
@@ -276,7 +287,7 @@ function Harness({
       <Probe />
       <ChatInputQueue sessionId="session-1" />
       <ChatInputComposer
-        streaming
+        streaming={mockIsExecuting}
         onStop={mockStop}
         onSend={async (payload) => {
           await mockSubmit(toAgentInputParts(payload));
@@ -292,7 +303,7 @@ function Harness({
           ];
         }}
       >
-        <ChatInputSurface streaming onStop={mockStop} />
+        <ChatInputSurface streaming={mockIsExecuting} onStop={mockStop} />
       </ChatInputComposer>
     </ComposerTestProvider>
   );
@@ -358,6 +369,7 @@ beforeEach(() => {
   mockQuoteFields = {};
   mockEnterToSend = true;
   mockIsFocused = true;
+  mockIsExecuting = true;
   mockInputs = [input(), input('turn-2')];
   mockCancel.mockImplementation(async (_sessionId: string, turnId: string) => {
     mockInputs = mockInputs.filter((queued) => queued.turnId !== turnId);
@@ -630,7 +642,7 @@ it('allows one in-flight cancellation for repeated take-back and Remove taps', a
   expect(mockCancel).toHaveBeenCalledTimes(1);
 });
 
-it('resends through the normal composer send path and appends after waiting messages', async () => {
+it('resends through the normal composer and appends behind waiting messages while streaming', async () => {
   render();
   open();
   await press('queue-take-back');
@@ -857,4 +869,42 @@ it('does not re-render queued chrome while typing in the composer draft', () => 
     act(() => actions.editDraft(next));
   }
   expect(mockQueueSurfaceRenders).toBe(initialRenders);
+});
+
+it('offers manual Send instead of Steer when paused after stop, and keeps take-back and remove working', async () => {
+  mockIsExecuting = false;
+  mockSteer.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue('accepted');
+  render();
+  const action = tree.root.findByProps({ testID: 'chat-input-queue-steer-turn-1' });
+  expect(action.props.children).toBe('Send');
+  expect(action.props.accessibilityLabel).toBe('Send');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'Message was not sent. Try again.',
+    variant: 'danger',
+  });
+  expect(queueCount()).toBe('2');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(2);
+  expect(mockSteer).toHaveBeenLastCalledWith('session-1', 'turn-1');
+
+  await press('chat-input-queue-remove-turn-2');
+  expect(mockCancel).toHaveBeenCalledWith('session-1', 'turn-2');
+});
+
+it('sends a previously accepted steer when stopping puts its row back in the queue', async () => {
+  mockSteer.mockResolvedValue('accepted');
+  render();
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(1);
+
+  mockIsExecuting = false;
+  refresh();
+  expect(tree.root.findByProps({ testID: 'chat-input-queue-steer-turn-1' }).props.children).toBe(
+    'Send',
+  );
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(2);
 });

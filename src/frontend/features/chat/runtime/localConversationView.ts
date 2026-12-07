@@ -24,6 +24,7 @@ import {
   type AgentSessionChatClient,
   type AgentSessionChatState,
   isAgentSessionBusy,
+  isAgentSessionExecuting,
 } from './AgentSessionChatClient';
 import { localImageResult } from './localImageResult';
 
@@ -379,7 +380,7 @@ export function createLocalConversationProjector(input: {
               {
                 id: turn.id,
                 state: turn.status === 'cancelling' ? 'finalizing' : turn.status,
-                ...(isAgentSessionBusy(state)
+                ...(isAgentSessionExecuting(state) || state.isSubmitting
                   ? {
                       cancel: action<void, void>(state, false, async () => {
                         if (client.getState(sessionId).activeTurn?.id !== turn.id)

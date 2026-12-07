@@ -512,14 +512,28 @@ export class PiDurableObserver {
     }
   }
 
-  private queueKey() {
+  private queuedInputs() {
+    const inbox = (this.view?.docs['pi.inbox'] as Readonly<InboxState> | undefined)?.items ?? [];
+    const order = new Map(inbox.map((item, index) => [item.id, index]));
     return [...this.inputs.values()]
       .filter((input) => input.record.status === 'queued')
+      .sort(
+        (a, b) =>
+          (order.get(a.record.id) ?? inbox.length) - (order.get(b.record.id) ?? inbox.length) ||
+          a.record.id - b.record.id,
+      );
+  }
+
+  private isPendingSteer(input: InputView) {
+    return this.live.run !== undefined && this.storedSubmission(input).metadata.steer === true;
+  }
+
+  private queueKey() {
+    return this.queuedInputs()
       .map((input) => {
         const stored = this.storedSubmission(input);
-        const steer = stored.metadata.steer === true ? 1 : 0;
         const parent = stored.metadata.parentMessageId;
-        return `${input.record.id}:${stored.requestId}:${steer}:${typeof parent === 'string' ? parent : ''}`;
+        return `${input.record.id}:${stored.requestId}:${Number(this.isPendingSteer(input))}:${typeof parent === 'string' ? parent : ''}`;
       })
       .join(',');
   }
@@ -533,14 +547,11 @@ export class PiDurableObserver {
       contextUsage: this.contextUsage,
       pendingApprovals: this.pendingApprovals,
       pendingQuestion: this.pendingQuestion,
-      queue: [...this.inputs.values()]
-        .filter((input) => input.record.status === 'queued')
-        .sort(
-          (a, b) =>
-            Number(this.storedSubmission(b).metadata.steer === true) -
-              Number(this.storedSubmission(a).metadata.steer === true) || a.record.id - b.record.id,
-        )
-        .map((input) => this.project(input)),
+      queue: this.queuedInputs().map((input) => {
+        const turn = this.project(input);
+        if (turn.metadata.steer !== true || this.isPendingSteer(input)) return turn;
+        return { ...turn, metadata: { ...turn.metadata, steer: false } };
+      }),
     };
   }
 
