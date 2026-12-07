@@ -54,6 +54,7 @@ import {
 } from '@/frontend/data/paintings/usePaintingJobs';
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -168,6 +169,7 @@ function PaintingBoardContent({
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [editingRetryTarget, setEditingRetryTarget] = useState<Painting | null>(null);
   const pendingAnnotationSnapshotRef = useRef<CreationAnnotationSnapshot | undefined>(undefined);
+  const { cancel: cancelRecipeLoad, run: runRecipeLoad } = useAsyncAction({ mode: 'replace' });
   const [pending, setPending] = useState<{
     paintingId: string;
     paramValues: ImageParamDraft;
@@ -209,15 +211,23 @@ function PaintingBoardContent({
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
   const updateBoard = usePaintingBoardUpdate(boardId, focusedPaintingId);
 
-  const focusNode = useCallback((nodeId: string, nextImageIndex = 0) => {
-    setFocus({ imageIndex: nextImageIndex, nodeId });
-    setPreviewNodeId(null);
-    setMode('focus');
-  }, []);
-  const selectNode = useCallback((nodeId: string) => {
-    setFocus({ imageIndex: 0, nodeId });
-    setIsSelectionCleared(false);
-  }, []);
+  const focusNode = useCallback(
+    (nodeId: string, nextImageIndex = 0) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: nextImageIndex, nodeId });
+      setPreviewNodeId(null);
+      setMode('focus');
+    },
+    [cancelRecipeLoad],
+  );
+  const selectNode = useCallback(
+    (nodeId: string) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: 0, nodeId });
+      setIsSelectionCleared(false);
+    },
+    [cancelRecipeLoad],
+  );
   const openCanvas = useCallback(() => {
     setIsSelectionCleared(false);
     setMode('overview');
@@ -225,6 +235,7 @@ function PaintingBoardContent({
 
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
+      cancelRecipeLoad();
       const activeRetryId = editingRetryTarget?.id;
       const annotationSnapshot = pendingAnnotationSnapshotRef.current;
       pendingAnnotationSnapshotRef.current = undefined;
@@ -246,6 +257,7 @@ function PaintingBoardContent({
     [
       annotation,
       annotationKey,
+      cancelRecipeLoad,
       editingRetryTarget,
       focusNode,
       generation,
@@ -257,6 +269,7 @@ function PaintingBoardContent({
 
   const handlePaintingRemoved = useCallback(
     (paintingId: string) => {
+      cancelRecipeLoad();
       const parents = paintingNodeParents(board.graph, paintingNodeId(paintingId));
       const nextPainting =
         board.paintings.find(({ id }) => parents.includes(paintingNodeId(id))) ??
@@ -265,49 +278,55 @@ function PaintingBoardContent({
       setFocus(nextPainting ? { imageIndex: 0, nodeId: paintingNodeId(nextPainting.id) } : null);
       onReceipt(nextPainting?.id);
     },
-    [board.graph, board.paintings, onReceipt],
+    [board.graph, board.paintings, cancelRecipeLoad, onReceipt],
+  );
+
+  const applyRecipeModelAndParams = useCallback(
+    (source: Painting, inputCount: number) => {
+      if (!source.modelId || !isUniqueModelId(source.modelId)) return;
+      selectLocalModel(source.modelId);
+      const resolvedMode = createPaintingGenerationStrategy(
+        models.getModelItem(source.modelId)?.model,
+      ).resolveMode(inputCount);
+      const fallbackMode =
+        source.mode === 'edit' || source.mode === 'generate'
+          ? source.mode
+          : inputCount > 0
+            ? 'edit'
+            : 'generate';
+      const targetMode = resolvedMode ?? fallbackMode;
+      if (Object.keys(source.params).length > 0) {
+        applyParameterDraft(source.modelId, targetMode, source.params);
+      }
+    },
+    [applyParameterDraft, models, selectLocalModel],
   );
 
   const loadRecipeIntoComposer = useCallback(
     async (source: Painting, options: { mode: 'retry' | 'remix' }) => {
-      try {
-        const resolved = await paintingsBackend.resolveFiles(source);
-        const inputDrafts = resolved.inputs.map((file) =>
-          createPaintingOutputAttachmentDraft({
-            fileEntryId: file.entry.id,
-            uri: file.uri,
-          }),
-        );
-        if (source.modelId && isUniqueModelId(source.modelId)) {
-          selectLocalModel(source.modelId);
-          const resolvedMode = createPaintingGenerationStrategy(
-            models.getModelItem(source.modelId)?.model,
-          ).resolveMode(inputDrafts.length);
-          const fallbackMode =
-            source.mode === 'edit' || source.mode === 'generate'
-              ? source.mode
-              : inputDrafts.length > 0
-                ? 'edit'
-                : 'generate';
-          const targetMode = resolvedMode ?? fallbackMode;
-          if (Object.keys(source.params).length > 0) {
-            applyParameterDraft(source.modelId, targetMode, source.params);
-          }
-        }
-        setAttachments(inputDrafts);
-        setEditingRetryTarget(options.mode === 'retry' ? source : null);
-        setDraft(source.brief ?? source.prompt);
-        inputRef.current?.focus();
-      } catch {
+      const outcome = await runRecipeLoad(() => paintingsBackend.resolveFiles(source));
+      if (outcome.status === 'cancelled' || outcome.status === 'ignored') return;
+      if (outcome.status === 'failed') {
         toast.show({ label: t('painting.input.generateFailed'), variant: 'danger' });
+        return;
       }
+      const inputDrafts = outcome.value.inputs.map((file) =>
+        createPaintingOutputAttachmentDraft({
+          fileEntryId: file.entry.id,
+          uri: file.uri,
+        }),
+      );
+      applyRecipeModelAndParams(source, inputDrafts.length);
+      setAttachments(inputDrafts);
+      setEditingRetryTarget(options.mode === 'retry' ? source : null);
+      setDraft(source.brief ?? source.prompt);
+      inputRef.current?.focus();
     },
     [
-      applyParameterDraft,
+      applyRecipeModelAndParams,
       inputRef,
-      models,
       paintingsBackend,
-      selectLocalModel,
+      runRecipeLoad,
       setAttachments,
       setDraft,
       t,
@@ -317,6 +336,7 @@ function PaintingBoardContent({
 
   const handleCancel = useCallback(() => {
     if (!focusedPainting) return;
+    cancelRecipeLoad();
     const cancelled = focusedPainting;
     const resolvedPromise = paintingsBackend.resolveFiles(cancelled).catch(() => null);
     void resolvedPromise.then((resolved) =>
@@ -324,22 +344,7 @@ function PaintingBoardContent({
         .cancel(cancelled.id, board.paintings.length === 1)
         .then(() => {
           handlePaintingRemoved(cancelled.id);
-          if (cancelled.modelId && isUniqueModelId(cancelled.modelId)) {
-            selectLocalModel(cancelled.modelId);
-            const resolvedMode = createPaintingGenerationStrategy(
-              models.getModelItem(cancelled.modelId)?.model,
-            ).resolveMode(cancelled.files.input.length);
-            const fallbackMode =
-              cancelled.mode === 'edit' || cancelled.mode === 'generate'
-                ? cancelled.mode
-                : cancelled.files.input.length > 0
-                  ? 'edit'
-                  : 'generate';
-            const targetMode = resolvedMode ?? fallbackMode;
-            if (Object.keys(cancelled.params).length > 0) {
-              applyParameterDraft(cancelled.modelId, targetMode, cancelled.params);
-            }
-          }
+          applyRecipeModelAndParams(cancelled, cancelled.files.input.length);
           if (cancelled.annotations && cancelled.files.input[0]) {
             annotation.restoreSnapshot(cancelled.files.input[0], cancelled.annotations);
           } else {
@@ -370,17 +375,16 @@ function PaintingBoardContent({
     );
   }, [
     annotation,
-    applyParameterDraft,
+    applyRecipeModelAndParams,
     board.graph,
     board.paintings,
+    cancelRecipeLoad,
     focusedPainting,
     generation,
     handlePaintingRemoved,
-    models,
     paintingsBackend,
     reportError,
     restoreAttachments,
-    selectLocalModel,
     setDraft,
   ]);
 
