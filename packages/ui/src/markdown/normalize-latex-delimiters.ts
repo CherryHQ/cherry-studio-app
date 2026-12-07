@@ -10,12 +10,12 @@ const BLANK_LINE = /\n[ \t]*\r?\n/g;
 const TEX_SIGNAL = /[\\^_={}+<>]/;
 const TEXT_FRAGMENT_OPENER = '$\\text{';
 
-/** Adapt TeX delimiters when enabled and make malformed `\text` fragments readable in both modes. */
-export function normalizeLatexDelimiters(
-  markdown: string,
-  isStreaming = false,
-  mathEnabled = true,
-): string {
+/**
+ * Adapt TeX `\(...\)` and `\[...\]` delimiters to dollar math and recover malformed
+ * inline `\text` fragments without rewriting stored messages. Withhold undecidable
+ * tails while streaming so each output remains a prefix of the next one.
+ */
+export function normalizeLatexDelimiters(markdown: string, isStreaming = false): string {
   if (!markdown.includes('\\') && !(isStreaming && markdown.endsWith('$'))) return markdown;
 
   const parts: string[] = [];
@@ -46,13 +46,17 @@ export function normalizeLatexDelimiters(
         continue;
       }
 
-      if (match && (match[1][0] !== '`' || !match[2].includes('`'))) {
+      // Another backtick on an unfinished line can turn a fence opener into inline code.
+      if (
+        match &&
+        (match[1][0] !== '`' || (!match[2].includes('`') && (!isStreaming || nextLine !== -1)))
+      ) {
         fence = match[1];
         index = lineEnd + 1;
         continue;
       }
 
-      const block = mathEnabled && BLOCK_OPENER.exec(line);
+      const block = BLOCK_OPENER.exec(line);
       if (block) {
         const opener = index + line.indexOf('\\[');
         const closing = findBlockEnd(markdown, lineEnd);
@@ -77,9 +81,11 @@ export function normalizeLatexDelimiters(
     const character = markdown[index];
     if (character === '`') {
       const end = runEnd(markdown, index);
-      const closing = findCodeSpanEnd(markdown, end, end - index, paragraphEnd);
-      if (closing !== -1) {
-        index = closing + (end - index);
+      const length = end - index;
+      const closing = findCodeSpanEnd(markdown, end, length, paragraphEnd);
+      // A closing run at the streaming tail can still grow and stop matching.
+      if (closing !== -1 && (!isStreaming || closing + length < markdown.length)) {
+        index = closing + length;
         continue;
       }
       if (isStreaming && paragraphEnd === markdown.length) pendingCodeSpan = true;
@@ -114,7 +120,7 @@ export function normalizeLatexDelimiters(
 
     if (character === '\\') {
       const next = markdown[index + 1];
-      if (mathEnabled && (next === '(' || next === '[')) {
+      if (next === '(' || next === '[') {
         const closing = findClosingDelimiter(markdown, index + 2, next, paragraphEnd);
         // Streaming withholds the tail while a later chunk could still change
         // this formula, which keeps Streamdown's input append-only.
@@ -144,7 +150,7 @@ export function normalizeLatexDelimiters(
       }
 
       // A chunk can end between the backslash and its opening bracket.
-      if (next === undefined && isStreaming && mathEnabled) {
+      if (next === undefined && isStreaming) {
         return parts.join('') + markdown.slice(copiedUntil, index);
       }
       index += 2;
@@ -271,9 +277,9 @@ function findMalformedTextFragment(
       continue;
     }
     if (character === '$') {
-      // Recover a missing or displaced outer brace only.
+      // A dollar before a nonspace could open a separate formula or price.
       const next = text[index + 1];
-      if (depth !== 1 || next === '$') return null;
+      if (depth !== 1 || (next !== undefined && next !== '}' && /\S/.test(next))) return null;
       if (isStreaming && next === undefined) return undefined;
       return { bodyEnd: index, end: index + (next === '}' ? 2 : 1) };
     }

@@ -164,7 +164,7 @@ test('a failed write reports failure without claiming the feature is enabled', a
   mockSet.mockRejectedValueOnce(new Error('disk full'));
   act(() => hint.show(0));
   await act(async () => options().actions![0].onPress());
-  expect(options()).toMatchObject({ label: 'settings.saveFailed', variant: 'danger' });
+  expect(options()).toMatchObject({ label: 'settings.privacy.saveFailed', variant: 'danger' });
   expect(mockPreference.enabled).toBe(false);
 });
 

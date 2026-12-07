@@ -135,13 +135,3 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
 });
-
-test('math formula rendering defaults on and is a portable, inheritable preference', () => {
-  const key = 'chat.math_rendering.enabled';
-  expect(isPreferenceKey(key)).toBe(true);
-  expect(getPreferenceKeys()).toContain(key);
-  expect(key).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
-  expect(getDefaultValue(key)).toBe(true);
-  expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
-  expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
-});

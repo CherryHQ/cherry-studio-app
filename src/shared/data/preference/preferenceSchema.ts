@@ -99,7 +99,6 @@ export interface PreferenceSchema {
   /** iOS presentation only; unfinished conversation execution is always protected. */
   'chat.background_reply.enabled': boolean;
   'chat.completion_notifications.enabled': boolean;
-  'chat.math_rendering.enabled': boolean;
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
   'agent.default_model_id': string | null;
@@ -171,7 +170,6 @@ export const PreferenceDefaults = {
 
   'chat.background_reply.enabled': true,
   'chat.completion_notifications.enabled': true,
-  'chat.math_rendering.enabled': true,
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
   'agent.default_model_id': null,
@@ -227,7 +225,6 @@ export const INHERITABLE_PREFERENCE_KEYS = [
   'app.privacy.policy_version',
   'chat.background_reply.enabled',
   'chat.completion_notifications.enabled',
-  'chat.math_rendering.enabled',
   'file.document_parser.mode',
   'file.export.watermark_enabled',
   'ui.chat.assistant_toolbar_actions',

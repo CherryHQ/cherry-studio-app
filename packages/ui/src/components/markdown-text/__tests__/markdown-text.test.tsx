@@ -364,52 +364,6 @@ describe('MarkdownText', () => {
     expect(renderer.root.findByType('MermaidDiagram').props.source).toBe('flowchart LR\nA --> B\n');
     act(() => renderer.unmount());
   });
-
-  test.each([
-    [false, 'EnrichedMarkdownText'],
-    [true, 'StreamdownText'],
-  ] as const)(
-    'isStreaming=%p degrades malformed text and enables formula parsing by default',
-    (isStreaming, rendererType) => {
-      const valid = String.raw`Inline \(x\) and $x^2$ and \[y^2\] and $$z^2$$`;
-      const raw = valid + String.raw` and l $\text{＋$}`;
-      const onLinkPress = jest.fn();
-      const renderer = render(
-        <MarkdownText
-          fontSizeStep={0}
-          isStreaming={isStreaming}
-          markdown={raw}
-          mathEnabled={false}
-          onLinkPress={onLinkPress}
-        />,
-      );
-      const node = renderer.root.findByType(rendererType);
-      expect(node.props.md4cFlags).toEqual({
-        latexMath: false,
-        superscript: true,
-        underline: false,
-      });
-      expect(node.props.markdown).toBe(`${valid} and l ＋`);
-
-      act(() => {
-        renderer.update(
-          <MarkdownText
-            fontSizeStep={0}
-            isStreaming={isStreaming}
-            markdown={raw}
-            onLinkPress={onLinkPress}
-          />,
-        );
-      });
-      expect(node.props.md4cFlags).toEqual({
-        latexMath: true,
-        superscript: true,
-        underline: false,
-      });
-      expect(node.props.markdown).toBe('Inline $x$ and $x^2$ and $$y^2$$ and $$z^2$$ and l ＋');
-      act(() => renderer.unmount());
-    },
-  );
 });
 
 function MermaidDiagram(props: { source: string }) {

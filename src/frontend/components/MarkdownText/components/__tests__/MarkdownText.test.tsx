@@ -5,7 +5,6 @@ import { MarkdownText } from '../MarkdownText';
 const mockCherryMarkdownText = jest.fn((_props: Record<string, unknown>) => null);
 const mockOpenExternalUrl = jest.fn();
 let mockStoredFontSizeStep = 1;
-let mockStoredMathRenderingEnabled = true;
 
 jest.mock('@cherrystudio/ui/components', () => ({
   MarkdownText: (props: Record<string, unknown>) => mockCherryMarkdownText(props),
@@ -14,11 +13,7 @@ jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: (key: string) => {
-    if (key === 'ui.font_size_step') return [mockStoredFontSizeStep, jest.fn()];
-    if (key === 'chat.math_rendering.enabled') return [mockStoredMathRenderingEnabled, jest.fn()];
-    throw new Error(`Unexpected preference: ${key}`);
-  },
+  usePreference: () => [mockStoredFontSizeStep, jest.fn()],
 }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openExternalUrl: (url: string) => mockOpenExternalUrl(url),
@@ -28,7 +23,6 @@ describe('MarkdownText adapter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStoredFontSizeStep = 1;
-    mockStoredMathRenderingEnabled = true;
   });
 
   it('passes the stored preference and external-link action to CherryUI', () => {
@@ -42,7 +36,6 @@ describe('MarkdownText adapter', () => {
         fontSizeStep: 1,
         isStreaming: false,
         markdown: '[Cherry](https://cherry-ai.com)',
-        mathEnabled: true,
       }),
     );
     const onLinkPress = mockCherryMarkdownText.mock.calls[0]?.[0].onLinkPress as
@@ -50,16 +43,6 @@ describe('MarkdownText adapter', () => {
       | undefined;
     act(() => onLinkPress?.('https://cherry-ai.com'));
     expect(mockOpenExternalUrl).toHaveBeenCalledWith('https://cherry-ai.com');
-  });
-
-  it('uses the saved math rendering preference when disabled', () => {
-    mockStoredMathRenderingEnabled = false;
-    act(() => {
-      create(<MarkdownText markdown="Formula $x^2$" />);
-    });
-    expect(mockCherryMarkdownText).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mathEnabled: false }),
-    );
   });
 
   it('uses an explicit preview step without changing renderer mode', () => {

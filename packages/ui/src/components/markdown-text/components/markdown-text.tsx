@@ -22,8 +22,7 @@ import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
 
-const MD4C_FLAGS_WITH_MATH = { latexMath: true, superscript: true, underline: false } as const;
-const MD4C_FLAGS_WITHOUT_MATH = { latexMath: false, superscript: true, underline: false } as const;
+const MD4C_FLAGS = { latexMath: true, superscript: true, underline: false } as const;
 
 const markdownThemeVariables = [
   '--color-foreground',
@@ -67,8 +66,6 @@ export type MarkdownTextProps = {
   fontSizeStep: TypographySizeStep;
   isStreaming?: boolean;
   markdown: string;
-  /** Whether LaTeX math delimiters and native formula parsing are active. Defaults to true. */
-  mathEnabled?: boolean;
   onLinkPress: (url: string) => void;
   /**
    * Presents a complete top-level Mermaid fence. `fallback` is the fence as an ordinary code
@@ -364,7 +361,6 @@ function ThemedMarkdownContent({
   fontSizeStep,
   isStreaming = false,
   markdown,
-  mathEnabled = true,
   onLinkPress,
   renderMermaid,
   selectable = true,
@@ -410,10 +406,9 @@ function ThemedMarkdownContent({
   const { mutedForeground, secondary } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
-    () => normalizeLatexDelimiters(markdown, isStreaming, mathEnabled),
-    [isStreaming, markdown, mathEnabled],
+    () => normalizeLatexDelimiters(markdown, isStreaming),
+    [isStreaming, markdown],
   );
-  const md4cFlags = mathEnabled ? MD4C_FLAGS_WITH_MATH : MD4C_FLAGS_WITHOUT_MATH;
 
   const parts = useMemo(
     () => (renderMermaid ? splitMermaidBlocks(normalizedMarkdown, isStreaming) : undefined),
@@ -430,7 +425,7 @@ function ThemedMarkdownContent({
       flavor="github"
       markdown={markdown}
       markdownStyle={markdownStyle}
-      md4cFlags={md4cFlags}
+      md4cFlags={MD4C_FLAGS}
       onLinkPress={handleLinkPress}
       selectable={selectable}
       // iOS derives the translucent highlight and handles from one opaque tint.
