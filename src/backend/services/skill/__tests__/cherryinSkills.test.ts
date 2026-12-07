@@ -7,7 +7,11 @@ import { createCherryinSkillClient } from '../cherryinSkillClient';
 import { createCherryinSkillSource } from '../cherryinSkillSource';
 import { SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES } from '../skillArchive';
 import { createSkillMarketplace } from '../skillMarketplace';
-import { SKILL_FILE_MAX_BYTES, SKILL_PACKAGE_MAX_BYTES } from '../skillPackage';
+import {
+  SKILL_FILE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_FILES,
+} from '../skillPackage';
 import type { createGithubSkillSource } from '../skillSources';
 
 const mockRequest = jest.fn();
@@ -120,8 +124,14 @@ it('pins collection bytes and distinct member identities during resolution', asy
   ]);
   mockRequest.mockRejectedValue(new Error('Upstream changed or went offline'));
   const acquired = await source.acquire(candidates[0]!);
-  expect([...acquired.files.keys()]).toEqual(['SKILL.md', 'references/a.md']);
-  expect(acquired.files.get('SKILL.md')).toEqual(entry('alpha'));
+  expect(acquired).toEqual({
+    ok: true,
+    expectedName: 'alpha',
+    files: new Map([
+      ['SKILL.md', entry('alpha')],
+      ['references/a.md', strToU8('Reference')],
+    ]),
+  });
   expect(mockRequest).toHaveBeenCalledTimes(2);
 });
 
@@ -131,30 +141,6 @@ it.each([
   'https://skills.cherryin.ai/?detail=notes#NOT-SKILL.md',
 ])('rejects an unsupported or unsafe member URL: %s', (url) => {
   expect(parseCherryinSkillUrl(url)).toBeNull();
-});
-
-it('resolves and acquires individual skills from a collection exceeding 32 MiB total uncompressed', async () => {
-  // 18 skills * 2 MiB stored = 36 MiB total uncompressed (> old 32 MiB archive ceiling),
-  // while every individual skill stays well within the 8 MiB per-skill and 2 MiB per-file limits.
-  const payload = new Uint8Array(2 * 1024 * 1024);
-  const archiveEntries: Record<string, Uint8Array> = {};
-  for (let i = 0; i < 18; i++) {
-    const id = `skill-${i}`;
-    archiveEntries[`bundle/${id}/SKILL.md`] = entry(id);
-    archiveEntries[`bundle/${id}/assets/data.bin`] = payload;
-  }
-  const archive = zipSync(archiveEntries, { level: 0 });
-  mockRequest.mockResolvedValueOnce({ data: { ...listing, packageSize: archive.byteLength } });
-  mockRequest.mockResolvedValueOnce({ data: archive.buffer });
-
-  const source = createCherryinSkillSource(createCherryinSkillClient());
-  const candidates = await source.resolveUrl(cherryinSkillUrl(listing.id));
-  expect(candidates).toHaveLength(18);
-
-  const acquired = await source.acquire(candidates[0]!);
-  expect(acquired.preflightIssues).toBeUndefined();
-  expect(acquired.files.get('SKILL.md')).toEqual(entry('skill-0'));
-  expect(acquired.files.get('assets/data.bin')?.byteLength).toBe(payload.byteLength);
 });
 
 it('isolates an oversized skill inside a collection with structured preflight issues while keeping valid siblings installable', async () => {
@@ -175,21 +161,20 @@ it('isolates an oversized skill inside a collection with structured preflight is
   const good = candidates.find((item) => item.name === 'good-skill')!;
   const huge = candidates.find((item) => item.name === 'huge-skill')!;
 
-  const goodAcquired = await source.acquire(good);
-  expect(goodAcquired.preflightIssues).toBeUndefined();
-  expect(goodAcquired.files.get('SKILL.md')).toEqual(entry('good-skill'));
-
-  const hugeAcquired = await source.acquire(huge);
-  expect(hugeAcquired.preflightIssues).toEqual([
-    {
-      code: 'file-too-large',
-      subject: 'assets/model.bin',
-      actual: oversizedFile.byteLength,
-      limit: SKILL_FILE_MAX_BYTES,
-      unit: 'bytes',
-    },
-  ]);
-  expect(hugeAcquired.files.size).toBe(0);
+  await expect(source.acquire(good)).resolves.toMatchObject({
+    ok: true,
+    files: new Map([['SKILL.md', entry('good-skill')]]),
+  });
+  await expect(source.acquire(huge)).resolves.toEqual({
+    ok: false,
+    issues: [
+      {
+        code: 'file-too-large',
+        subject: 'assets/model.bin',
+        size: { actual: oversizedFile.byteLength, limit: SKILL_FILE_MAX_BYTES, unit: 'bytes' },
+      },
+    ],
+  });
 });
 
 it('maps download RESPONSE_TOO_LARGE to package-too-large with structured limit details', async () => {
@@ -205,38 +190,80 @@ it('maps download RESPONSE_TOO_LARGE to package-too-large with structured limit 
   await expect(source.resolveUrl(cherryinSkillUrl(listing.id))).rejects.toMatchObject({
     code: 'package-too-large',
     details: {
+      archive: true,
+      actual: undefined,
       limit: SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES,
       unit: 'bytes',
     },
   });
 });
 
-it('reports structured package-too-large preflight issue when a collection member exceeds 8 MiB total', async () => {
-  const chunk = new Uint8Array(2 * 1024 * 1024);
+it('reports full member totals when its expanded bytes and file count exceed limits', async () => {
+  const chunk = new Uint8Array(SKILL_FILE_MAX_BYTES);
   const skillMd = entry('heavy-skill');
-  const archive = zipSync(
-    {
-      'bundle/heavy-skill/SKILL.md': skillMd,
-      'bundle/heavy-skill/a.bin': chunk,
-      'bundle/heavy-skill/b.bin': chunk,
-      'bundle/heavy-skill/c.bin': chunk,
-      'bundle/heavy-skill/d.bin': chunk,
-    },
-    { level: 0 },
+  const emptyFiles = Object.fromEntries(
+    Array.from({ length: SKILL_PACKAGE_MAX_FILES }, (_, index) => [
+      `bundle/heavy-skill/empty-${index}.txt`,
+      new Uint8Array(),
+    ]),
   );
+  const archive = zipSync({
+    ...emptyFiles,
+    'bundle/heavy-skill/SKILL.md': skillMd,
+    'bundle/heavy-skill/a.bin': chunk,
+    'bundle/heavy-skill/b.bin': chunk,
+    'bundle/heavy-skill/c.bin': chunk,
+    'bundle/heavy-skill/d.bin': chunk,
+  });
+
   mockRequest.mockResolvedValueOnce({ data: { ...listing, packageSize: archive.byteLength } });
   mockRequest.mockResolvedValueOnce({ data: archive.buffer });
 
   const source = createCherryinSkillSource(createCherryinSkillClient());
-  const candidates = await source.resolveUrl(cherryinSkillUrl(listing.id));
-  const acquired = await source.acquire(candidates[0]!);
-  expect(acquired.preflightIssues).toEqual([
-    {
-      code: 'package-too-large',
-      subject: String(skillMd.byteLength + 4 * chunk.byteLength),
-      actual: skillMd.byteLength + 4 * chunk.byteLength,
-      limit: SKILL_PACKAGE_MAX_BYTES,
-      unit: 'bytes',
-    },
-  ]);
+  const [candidate] = await source.resolveUrl(cherryinSkillUrl(listing.id));
+  await expect(source.acquire(candidate!)).resolves.toEqual({
+    ok: false,
+    issues: [
+      {
+        code: 'too-many-files',
+        subject: null,
+        size: {
+          actual: SKILL_PACKAGE_MAX_FILES + 5,
+          limit: SKILL_PACKAGE_MAX_FILES,
+          unit: 'files',
+        },
+      },
+      {
+        code: 'package-too-large',
+        subject: null,
+        size: {
+          actual: skillMd.byteLength + 4 * chunk.byteLength,
+          limit: SKILL_PACKAGE_MAX_BYTES,
+          unit: 'bytes',
+        },
+      },
+    ],
+  });
+});
+
+it('resolves a specified member even when catalog size and unrelated expanded size exceed the old ceilings', async () => {
+  const archive = zipSync({
+    'bundle/bad/SKILL.md': entry('bad'),
+    'bundle/good/SKILL.md': entry('good'),
+  });
+  const view = new DataView(archive.buffer);
+  const directory = view.getUint32(archive.length - 6, true);
+  view.setUint32(directory + 24, 300 * 1024 * 1024, true);
+  mockRequest.mockResolvedValueOnce({
+    data: { ...listing, packageSize: SKILL_COLLECTION_ARCHIVE_MAX_COMPRESSED_BYTES + 1 },
+  });
+  mockRequest.mockResolvedValueOnce({ data: archive.buffer });
+
+  const source = createCherryinSkillSource(createCherryinSkillClient());
+  const [candidate, other] = await source.resolveUrl(cherryinSkillUrl(listing.id, 'good/SKILL.md'));
+  expect(other).toBeUndefined();
+  await expect(source.acquire(candidate!)).resolves.toMatchObject({
+    ok: true,
+    expectedName: 'good',
+  });
 });

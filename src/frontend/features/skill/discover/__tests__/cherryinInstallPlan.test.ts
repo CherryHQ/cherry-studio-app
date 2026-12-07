@@ -1,141 +1,61 @@
-import type { SkillInspection } from '@/shared/contracts/skills';
+import type { SkillCandidate } from '@/shared/data/types/skill';
 
 import { planCherryinSkillAction } from '../cherryinInstallPlan';
 
-function inspection(
-  candidateId: string,
-  options: { hasPackage?: boolean; url?: string } = {},
-): SkillInspection {
-  const { hasPackage = true, url = `https://cherryin.example/skills/${candidateId}` } = options;
-  return {
-    candidate: {
-      candidateId,
-      description: 'Desc',
-      name: candidateId,
-      source: { kind: 'cherryin', url },
-    },
-    issues: [],
-    package: hasPackage
-      ? {
-          description: 'Desc',
-          files: [],
-          name: candidateId,
-        }
-      : null,
-  } as unknown as SkillInspection;
-}
+const candidate = (name: string): SkillCandidate => ({
+  candidateId: name,
+  name,
+  description: 'Desc',
+  source: { registry: 'cherryin', locator: name, revision: '1', url: null },
+  tags: [],
+  author: null,
+  version: null,
+  installedSkillId: null,
+});
 
-describe('planCherryinSkillAction', () => {
-  const neverInstalled = () => undefined;
+const notInstalled = () => undefined;
 
-  test('returns feedback when resolution yields no installable candidates', () => {
-    expect(
-      planCherryinSkillAction({
-        checked: [],
-        hadInspections: false,
-        isCollection: false,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({
-      kind: 'feedback',
-      messageKey: 'skills.marketplace.noInstallablePackage',
-      variant: 'danger',
-    });
+test('returns feedback if no Skill package was found', () => {
+  expect(
+    planCherryinSkillAction({
+      members: [],
+      isCollection: false,
+      isInstalled: notInstalled,
+      selected: new Set(),
+    }),
+  ).toMatchObject({ kind: 'feedback', messageKey: 'skills.marketplace.noInstallablePackage' });
+});
+
+test('opens an installed single Skill and installs a new one', () => {
+  const single = {
+    members: [candidate('notes')],
+    isCollection: false,
+    selected: new Set<string>(),
+  };
+  expect(planCherryinSkillAction({ ...single, isInstalled: () => 'installed' })).toEqual({
+    kind: 'open',
+    skillId: 'installed',
   });
-
-  test('returns invalidPackage feedback instead of doing nothing when a single skill has no package', () => {
-    expect(
-      planCherryinSkillAction({
-        checked: [inspection('broken', { hasPackage: false })],
-        hadInspections: false,
-        isCollection: false,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({
-      kind: 'feedback',
-      messageKey: 'skills.candidate.invalidPackage',
-      variant: 'danger',
-    });
+  expect(planCherryinSkillAction({ ...single, isInstalled: notInstalled })).toEqual({
+    kind: 'install',
+    items: single.members,
   });
+});
 
-  test('opens an already-installed single skill or installs a valid single skill', () => {
-    const valid = inspection('ok');
-    expect(
-      planCherryinSkillAction({
-        checked: [valid],
-        hadInspections: false,
-        isCollection: false,
-        isInstalled: () => 'skill-123',
-        selected: new Set(),
-      }),
-    ).toEqual({ kind: 'open', skillId: 'skill-123' });
-
-    expect(
-      planCherryinSkillAction({
-        checked: [valid],
-        hadInspections: false,
-        isCollection: false,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({ kind: 'install', items: [valid] });
+test('reveals a collection from candidate metadata and installs only selected new members', () => {
+  const a = candidate('a');
+  const b = candidate('b');
+  const c = candidate('c');
+  const collection = {
+    members: [a, b, c],
+    isCollection: true,
+    isInstalled: (item: SkillCandidate) => (item === c ? 'installed-c' : undefined),
+  };
+  expect(planCherryinSkillAction({ ...collection, selected: new Set() })).toEqual({
+    kind: 'reveal_collection',
   });
-
-  test('reveals a valid collection on first tap, or reports feedback when nothing is installable', () => {
-    const a = inspection('a');
-    const b = inspection('b');
-    expect(
-      planCherryinSkillAction({
-        checked: [a, b],
-        hadInspections: false,
-        isCollection: true,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({ kind: 'reveal_collection' });
-
-    expect(
-      planCherryinSkillAction({
-        checked: [inspection('x', { hasPackage: false }), inspection('y', { hasPackage: false })],
-        hadInspections: false,
-        isCollection: true,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({
-      kind: 'feedback',
-      messageKey: 'skills.candidate.invalidPackage',
-      variant: 'danger',
-    });
-  });
-
-  test('returns feedback instead of installing zero items when no collection skills are selected', () => {
-    const a = inspection('a');
-    const b = inspection('b');
-    expect(
-      planCherryinSkillAction({
-        checked: [a, b],
-        hadInspections: true,
-        isCollection: true,
-        isInstalled: neverInstalled,
-        selected: new Set(),
-      }),
-    ).toEqual({
-      kind: 'feedback',
-      messageKey: 'skills.marketplace.selectSkillToInstall',
-      variant: 'danger',
-    });
-
-    expect(
-      planCherryinSkillAction({
-        checked: [a, b],
-        hadInspections: true,
-        isCollection: true,
-        isInstalled: neverInstalled,
-        selected: new Set(['b']),
-      }),
-    ).toEqual({ kind: 'install', items: [b] });
+  expect(planCherryinSkillAction({ ...collection, selected: new Set(['b', 'c']) })).toEqual({
+    kind: 'install',
+    items: [b],
   });
 });

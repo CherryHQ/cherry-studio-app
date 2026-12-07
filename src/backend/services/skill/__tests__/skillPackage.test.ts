@@ -222,9 +222,7 @@ Run scripts/extract.py and follow references/format.md.
         {
           code: 'file-too-large',
           subject: 'assets/large.bin',
-          actual: oversizedFileBytes,
-          limit: SKILL_FILE_MAX_BYTES,
-          unit: 'bytes',
+          size: { actual: oversizedFileBytes, limit: SKILL_FILE_MAX_BYTES, unit: 'bytes' },
         },
       ],
     });
@@ -241,9 +239,11 @@ Run scripts/extract.py and follow references/format.md.
         {
           code: 'file-too-large',
           subject: 'SKILL.md',
-          actual: SKILL_INSTRUCTIONS_MAX_CHARACTERS + 25,
-          limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS,
-          unit: 'chars',
+          size: {
+            actual: SKILL_INSTRUCTIONS_MAX_CHARACTERS + 25,
+            limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS,
+            unit: 'chars',
+          },
         },
       ],
     });
@@ -264,10 +264,12 @@ Run scripts/extract.py and follow references/format.md.
       issues: [
         {
           code: 'package-too-large',
-          subject: String(entryBytes.byteLength + 4 * chunk.byteLength),
-          actual: entryBytes.byteLength + 4 * chunk.byteLength,
-          limit: SKILL_PACKAGE_MAX_BYTES,
-          unit: 'bytes',
+          subject: null,
+          size: {
+            actual: entryBytes.byteLength + 4 * chunk.byteLength,
+            limit: SKILL_PACKAGE_MAX_BYTES,
+            unit: 'bytes',
+          },
         },
       ],
     });

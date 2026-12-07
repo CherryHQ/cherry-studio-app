@@ -15,21 +15,19 @@ import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import {
+  formatSkillError,
+  type SkillErrorSummary,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 import type { CherryinSkillLibraryDetail } from '@/shared/contracts/skillMarketplace';
-import type { SkillInspection } from '@/shared/contracts/skills';
+import type { SkillCandidate } from '@/shared/data/types/skill';
 import {
   cherryinSkillUrl,
   marketplaceText,
   parseCherryinSkillUrl,
 } from '@/shared/utils/cherryinSkills';
-import { yieldToRuntime } from '@/shared/utils/yieldToRuntime';
 
-import {
-  formatSkillError,
-  formatSkillIssue,
-  type SkillErrorSummary,
-  toSkillErrorSummary,
-} from '../skillFeedback';
 import { SkillPage } from '../SkillPage';
 import { planCherryinSkillAction } from './cherryinInstallPlan';
 
@@ -45,7 +43,7 @@ function CherryinSkill({ id }: { id: string }) {
   const { toast } = useToast();
   const skills = useBackendModule('skills');
   const queryClient = useQueryClient();
-  const [inspections, setInspections] = useState<SkillInspection[] | null>(null);
+  const [members, setMembers] = useState<SkillCandidate[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [failures, setFailures] = useState<Record<string, SkillErrorSummary>>({});
   const [operationError, setOperationError] = useState<SkillErrorSummary | null>(null);
@@ -77,38 +75,29 @@ function CherryinSkill({ id }: { id: string }) {
 
   const data = detail.data;
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const isCollection =
+  const isCollection = Boolean(
     data?.tags.includes('collection') ||
     data?.installed.some((item) => item.entryPath !== 'SKILL.md') ||
-    (inspections?.length ?? 0) > 1;
+    (members?.length ?? 0) > 1,
+  );
   const installedByEntry = new Map(data?.installed.map((item) => [item.entryPath, item.skillId]));
-  const isInstalled = (item: SkillInspection) =>
-    installedByEntry.get(parseCherryinSkillUrl(item.candidate.source.url ?? '')?.entryPath ?? '');
+  const isInstalled = (candidate: SkillCandidate) =>
+    installedByEntry.get(parseCherryinSkillUrl(candidate.source.url ?? '')?.entryPath ?? '');
+  const isRejected = (candidate: SkillCandidate) =>
+    failures[candidate.candidateId]?.code === 'package-invalid';
 
-  async function prepare(signal: AbortSignal): Promise<SkillInspection[]> {
-    const candidates = await skills.resolve(cherryinSkillUrl(id), signal);
-    const checked: SkillInspection[] = [];
-    for (const candidate of candidates) {
-      checked.push(await skills.inspect(candidate.candidateId, signal));
-      await yieldToRuntime();
-    }
-    signal.throwIfAborted();
-    setInspections(checked);
-    return checked;
-  }
-
-  async function install(items: SkillInspection[], signal: AbortSignal) {
+  async function install(items: SkillCandidate[], signal: AbortSignal) {
     const failed: Record<string, SkillErrorSummary> = {};
     const installed = new Map<string, string>();
     for (const item of items) {
       if (signal.aborted) break;
       try {
-        const skill = await skills.install({ candidateId: item.candidate.candidateId }, signal);
-        installed.set(item.candidate.candidateId, skill.id);
+        const skill = await skills.install({ candidateId: item.candidateId }, signal);
+        installed.set(item.candidateId, skill.id);
         setSelected((current) => {
-          if (!current.has(item.candidate.candidateId)) return current;
+          if (!current.has(item.candidateId)) return current;
           const next = new Set(current);
-          next.delete(item.candidate.candidateId);
+          next.delete(item.candidateId);
           return next;
         });
         const entryPath = parseCherryinSkillUrl(skill.sourceUrl ?? '')?.entryPath;
@@ -129,19 +118,25 @@ function CherryinSkill({ id }: { id: string }) {
         }
       } catch (error) {
         if (signal.aborted) break;
-        failed[item.candidate.candidateId] = toSkillErrorSummary(error);
+        failed[item.candidateId] = toSkillErrorSummary(error);
       }
     }
     void queryClient.invalidateQueries({ queryKey, exact: true });
     if (signal.aborted) return;
-    setFailures(failed);
+    setFailures((current) => {
+      const next = { ...current };
+      for (const item of items) delete next[item.candidateId];
+      return { ...next, ...failed };
+    });
     if (Object.values(failed).some((entry) => entry.code === 'candidate-expired')) {
       setOperationError({ code: 'candidate-expired' });
-      setInspections(null);
+      setMembers(null);
       setSelected(new Set());
       return;
     }
-    setSelected(new Set(Object.keys(failed)));
+    setSelected(
+      new Set(Object.keys(failed).filter((key) => failed[key]?.code !== 'package-invalid')),
+    );
     if (items.length === 1 && installed.size === 1 && !isCollection) {
       toast.show({ label: t('skills.toast.installed'), variant: 'success' });
       router.replace({
@@ -162,13 +157,17 @@ function CherryinSkill({ id }: { id: string }) {
   async function act() {
     const outcome = await runSkillAction(async ({ signal }) => {
       setOperationError(null);
-      const hadInspections = inspections !== null;
-      const checked = inspections ?? (await prepare(signal));
+      const resolved = members ?? (await skills.resolve(cherryinSkillUrl(id), signal));
       signal.throwIfAborted();
+      if (!members) {
+        setFailures({});
+        setMembers(resolved);
+      }
       const plan = planCherryinSkillAction({
-        checked,
-        hadInspections,
-        isCollection: Boolean(isCollection),
+        members: resolved.filter(
+          (candidate) => !members || !isRejected(candidate) || isInstalled(candidate),
+        ),
+        isCollection: isCollection || resolved.length > 1,
         isInstalled,
         selected,
       });
@@ -180,21 +179,14 @@ function CherryinSkill({ id }: { id: string }) {
           await install(plan.items, signal);
           return;
         case 'feedback':
-          if (checked.length === 0) setOperationError({ code: 'package-invalid' });
+          if (resolved.length === 0) setOperationError({ code: 'package-invalid' });
           toast.show({ label: t(plan.messageKey), variant: plan.variant });
           return;
         case 'reveal_collection':
           return;
       }
     });
-    if (outcome.status === 'failed') {
-      const summary = toSkillErrorSummary(outcome.error);
-      setOperationError(summary);
-      if (summary.code === 'candidate-expired') {
-        setInspections(null);
-        setSelected(new Set());
-      }
-    }
+    if (outcome.status === 'failed') setOperationError(toSkillErrorSummary(outcome.error));
   }
 
   if (!data)
@@ -204,7 +196,7 @@ function CherryinSkill({ id }: { id: string }) {
           <ContentState.Loading title={t('skills.loading')} />
         ) : (
           <ContentState.Error
-            title={formatSkillError(detail.error, t, language)}
+            title={formatSkillError(toSkillErrorSummary(detail.error), t, language)}
             primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
           />
         )}
@@ -217,8 +209,8 @@ function CherryinSkill({ id }: { id: string }) {
   const singleInstalled =
     !isCollection && data.installed.length === 1 ? data.installed[0]!.skillId : null;
   const selectedCount =
-    inspections?.filter(
-      (item) => selected.has(item.candidate.candidateId) && item.package && !isInstalled(item),
+    members?.filter(
+      (item) => selected.has(item.candidateId) && !isRejected(item) && !isInstalled(item),
     ).length ?? 0;
 
   return (
@@ -240,14 +232,14 @@ function CherryinSkill({ id }: { id: string }) {
             loading={busy}
             disabled={
               !data.hasPackage ||
-              (Boolean(inspections) && Boolean(isCollection) && selectedCount === 0) ||
-              (inspections?.length === 1 && !inspections[0]?.package)
+              (Boolean(members) && isCollection && selectedCount === 0) ||
+              (members?.length === 1 && isRejected(members[0]!))
             }
             onPress={() => void act()}
           >
             {!data.hasPackage
               ? t('skills.marketplace.noPackage')
-              : inspections && isCollection
+              : members && isCollection
                 ? t('skills.marketplace.installSelected', { total: selectedCount })
                 : isCollection
                   ? t('skills.marketplace.viewCollection')
@@ -288,17 +280,16 @@ function CherryinSkill({ id }: { id: string }) {
           {body}
         </Text>
       ) : null}
-      {inspections ? (
+      {members ? (
         <Section title={t('skills.marketplace.contents')}>
-          {inspections.slice(0, visibleMembers).map((item) => {
-            const candidateId = item.candidate.candidateId;
-            const entryPath = parseCherryinSkillUrl(item.candidate.source.url!)?.entryPath ?? '';
-            const installedId = installedByEntry.get(entryPath);
-            const disabled = busy || !item.package;
+          {members.slice(0, visibleMembers).map((item) => {
+            const candidateId = item.candidateId;
+            const installedId = isInstalled(item);
+            const disabled = busy || (!installedId && isRejected(item));
             return (
               <Section.Item
                 key={candidateId}
-                label={item.package?.name ?? item.candidate.name}
+                label={item.name}
                 accessibilityRole={installedId ? 'button' : 'checkbox'}
                 showChevron={Boolean(installedId)}
                 accessibilityState={
@@ -331,18 +322,13 @@ function CherryinSkill({ id }: { id: string }) {
                 description={
                   <View className="gap-1">
                     <Text className="text-sm text-muted-foreground" numberOfLines={2}>
-                      {item.package?.description ?? item.candidate.description}
+                      {item.description}
                     </Text>
                     {installedId ? (
                       <Text className="text-sm text-muted-foreground">
                         {t('skills.candidate.openInstalled')}
                       </Text>
                     ) : null}
-                    {item.issues.map((issue) => (
-                      <Text key={`${issue.code}:${issue.subject}`} className="text-sm text-error">
-                        {formatSkillIssue(issue, t, language)}
-                      </Text>
-                    ))}
                     {failures[candidateId] ? (
                       <Text className="text-sm text-error">
                         {formatSkillError(failures[candidateId], t, language)}
@@ -355,7 +341,7 @@ function CherryinSkill({ id }: { id: string }) {
           })}
         </Section>
       ) : null}
-      {inspections && visibleMembers < inspections.length ? (
+      {members && visibleMembers < members.length ? (
         <Button variant="ghost" onPress={() => setVisibleMembers((value) => value + 20)}>
           {t('skills.loadMore')}
         </Button>

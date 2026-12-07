@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
+import { formatSkillError, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import { isSkillsError } from '@/shared/contracts/skills';
 
 import { MarketplaceList } from '../components/MarketplaceList';
 import { MarketplaceSection } from '../components/MarketplaceSection';
@@ -89,13 +91,18 @@ export function SkillDiscoveryState({
   discovery: ReturnType<typeof useSkillDiscovery>;
   isSettling?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { hasQuery, query } = discovery;
+  const language = i18n.resolvedLanguage ?? i18n.language;
   return query.isPending || isSettling ? (
     <ContentState.Loading title={t('skills.loading')} />
   ) : query.isError ? (
     <ContentState.Error
-      title={t('skills.error.search-unavailable')}
+      title={
+        isSkillsError(query.error)
+          ? formatSkillError(toSkillErrorSummary(query.error), t, language)
+          : t('skills.error.search-unavailable')
+      }
       primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
     />
   ) : (

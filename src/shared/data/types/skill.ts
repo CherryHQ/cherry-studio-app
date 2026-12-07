@@ -268,6 +268,7 @@ export const SkillPackageIssueCodeSchema = z.enum([
   'compatibility-too-long',
   'path-unsafe',
   'path-collision',
+  'package-invalid',
   'package-too-large',
   'too-many-files',
   'file-too-large',
@@ -275,14 +276,16 @@ export const SkillPackageIssueCodeSchema = z.enum([
 ]);
 export type SkillPackageIssueCode = z.infer<typeof SkillPackageIssueCodeSchema>;
 
-export const SkillSizeUnitSchema = z.enum(['bytes', 'chars', 'files']);
-export type SkillSizeUnit = z.infer<typeof SkillSizeUnitSchema>;
+const SkillSizeDetailsSchema = z.strictObject({
+  actual: z.number().int().nonnegative().optional(),
+  limit: z.number().int().positive(),
+  unit: z.enum(['bytes', 'chars', 'files']),
+});
+export type SkillSizeDetails = z.infer<typeof SkillSizeDetailsSchema>;
 
 export const SkillPackageIssueSchema = z.strictObject({
   code: SkillPackageIssueCodeSchema,
   subject: z.string().nullable(),
-  actual: z.number().int().nonnegative().optional(),
-  limit: z.number().int().positive().optional(),
-  unit: SkillSizeUnitSchema.optional(),
+  size: SkillSizeDetailsSchema.optional(),
 });
 export type SkillPackageIssue = z.infer<typeof SkillPackageIssueSchema>;

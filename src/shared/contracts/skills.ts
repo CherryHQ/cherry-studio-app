@@ -6,7 +6,7 @@ import type {
   SkillLimitations,
   SkillManifestEntry,
   SkillPackageIssue,
-  SkillSizeUnit,
+  SkillSizeDetails,
 } from '@/shared/data/types/skill';
 
 import type {
@@ -80,24 +80,21 @@ export type SkillsErrorCode =
   | 'content-changed'
   | 'not-found';
 
-export type SkillSizeDetails = {
-  actual?: number;
-  limit: number;
-  unit: SkillSizeUnit;
-  subject?: string | null;
-};
+type SkillErrorDetails = SkillSizeDetails & { subject?: string; archive?: true };
 
 export class SkillsError extends Error {
-  readonly details?: SkillSizeDetails;
+  readonly details?: SkillErrorDetails;
+  readonly issues?: SkillPackageIssue[];
 
   constructor(
     readonly code: SkillsErrorCode,
     message: string,
-    options?: { cause?: unknown; details?: SkillSizeDetails },
+    options?: { cause?: unknown; details?: SkillErrorDetails; issues?: SkillPackageIssue[] },
   ) {
     super(message, options);
     this.name = 'SkillsError';
     this.details = options?.details;
+    this.issues = options?.issues;
   }
 }
 

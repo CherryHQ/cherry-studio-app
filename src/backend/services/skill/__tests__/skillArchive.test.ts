@@ -4,7 +4,6 @@ import {
   openSkillCollectionArchive,
   readSkillArchive,
   SKILL_ARCHIVE_MAX_BYTES,
-  SKILL_COLLECTION_ARCHIVE_MAX_EXPANDED_BYTES,
 } from '../skillArchive';
 
 function directoryOffset(bytes: Uint8Array) {
@@ -41,7 +40,7 @@ describe('Skill ZIP packages', () => {
     view.setUint32(offset + 38, 0o120777 << 16, true);
     await expect(readSkillArchive(symlink)).rejects.toMatchObject({ code: 'package-invalid' });
 
-    const oversized = zipSync({ 'SKILL.md': strToU8('Skill') });
+    const oversized = zipSync({ 'SKILL.md': strToU8('Skill'), 'reference.md': strToU8('More') });
     new DataView(oversized.buffer).setUint32(
       directoryOffset(oversized) + 24,
       SKILL_ARCHIVE_MAX_BYTES + 1,
@@ -66,8 +65,8 @@ describe('Skill ZIP packages', () => {
     ).rejects.toBe(controller.signal.reason);
   });
 
-  it('attaches structured size details when single-skill archive exceeds expanded limit', async () => {
-    const oversized = zipSync({ 'SKILL.md': strToU8('Skill') });
+  it('reports only the limit when the directory scan stops at the first oversized entry', async () => {
+    const oversized = zipSync({ 'SKILL.md': strToU8('Skill'), 'reference.md': strToU8('More') });
     new DataView(oversized.buffer).setUint32(
       directoryOffset(oversized) + 24,
       SKILL_ARCHIVE_MAX_BYTES + 1,
@@ -76,57 +75,44 @@ describe('Skill ZIP packages', () => {
     await expect(readSkillArchive(oversized)).rejects.toMatchObject({
       code: 'package-too-large',
       details: {
-        actual: SKILL_ARCHIVE_MAX_BYTES + 1,
+        actual: undefined,
         limit: SKILL_ARCHIVE_MAX_BYTES,
         unit: 'bytes',
+        archive: true,
       },
     });
   });
 
-  it('opens collection archives over 32 MiB expanded and extracts only selected entries while blocking zip bombs', async () => {
-    // 1. Zip bomb (2 MiB of zeros deflated to ~2 KiB -> ratio ~1000x > 100x) rejected before inflation
-    const bomb = zipSync(
-      { 'a/SKILL.md': strToU8('Skill'), 'a/zero.bin': new Uint8Array(2 * 1024 * 1024) },
-      { level: 9 },
-    );
-    expect(() => openSkillCollectionArchive(bomb)).toThrow(
-      expect.objectContaining({
-        code: 'package-too-large',
-        details: expect.objectContaining({ unit: 'bytes', subject: 'a/zero.bin' }),
-      }),
-    );
+  it('accepts a highly compressible 2 MiB attachment in both archive modes', async () => {
+    const attachment = new Uint8Array(2 * 1024 * 1024);
+    const archive = zipSync({ 'SKILL.md': strToU8('Skill'), 'zero.bin': attachment }, { level: 9 });
+    expect(archive.byteLength).toBeLessThan(attachment.byteLength / 100);
+    const opened = openSkillCollectionArchive(archive);
+    const fromCollection = await opened.extract(opened.entries);
+    const fromSingleArchive = await readSkillArchive(archive);
+    expect(Buffer.compare(fromCollection.get('zero.bin')!, attachment)).toBe(0);
+    expect(Buffer.compare(fromSingleArchive.get('zero.bin')!, attachment)).toBe(0);
+  });
 
-    // 2. Collection declaring > SKILL_COLLECTION_ARCHIVE_MAX_EXPANDED_BYTES rejected with details
-    const hugeHeader = zipSync({ 'a/SKILL.md': strToU8('Skill') }, { level: 0 });
-    new DataView(hugeHeader.buffer).setUint32(
-      directoryOffset(hugeHeader) + 24,
-      SKILL_COLLECTION_ARCHIVE_MAX_EXPANDED_BYTES + 1,
-      true,
-    );
-    expect(() => openSkillCollectionArchive(hugeHeader)).toThrow(
-      expect.objectContaining({
-        code: 'package-too-large',
-        details: {
-          actual: SKILL_COLLECTION_ARCHIVE_MAX_EXPANDED_BYTES + 1,
-          limit: SKILL_COLLECTION_ARCHIVE_MAX_EXPANDED_BYTES,
-          unit: 'bytes',
-        },
-      }),
-    );
+  it('rejects overlapping local ranges across collection members before extraction', () => {
+    const archive = zipSync({ 'a/SKILL.md': strToU8('Alpha'), 'b/SKILL.md': strToU8('Beta') });
+    const view = new DataView(archive.buffer);
+    const directory = directoryOffset(archive);
+    const overlappingSize = view.getUint32(directory + 20, true) + 1;
+    view.setUint32(directory + 20, overlappingSize, true);
+    view.setUint32(18, overlappingSize, true);
 
-    // 3. Selective extraction extracts only requested skill entries
-    const collection = zipSync(
-      {
-        'a/SKILL.md': strToU8('Alpha'),
-        'a/ref.txt': strToU8('A-ref'),
-        'b/SKILL.md': strToU8('Beta'),
-        'b/ref.txt': strToU8('B-ref'),
-      },
-      { level: 0 },
+    expect(() => openSkillCollectionArchive(archive)).toThrow(
+      expect.objectContaining({ code: 'package-invalid' }),
     );
-    const opened = openSkillCollectionArchive(collection);
-    const onlyB = await opened.extract(opened.entries.filter((item) => item.name.startsWith('b/')));
-    expect([...onlyB.keys()]).toEqual(['b/SKILL.md', 'b/ref.txt']);
-    expect(onlyB.get('b/SKILL.md')).toEqual(strToU8('Beta'));
+  });
+
+  it('rejects inflation past the declared output size', async () => {
+    const archive = zipSync({ 'payload.bin': new Uint8Array(2 * 1024 * 1024) });
+    const view = new DataView(archive.buffer);
+    view.setUint32(directoryOffset(archive) + 24, 1, true);
+    view.setUint32(22, 1, true);
+
+    await expect(readSkillArchive(archive)).rejects.toMatchObject({ code: 'package-invalid' });
   });
 });

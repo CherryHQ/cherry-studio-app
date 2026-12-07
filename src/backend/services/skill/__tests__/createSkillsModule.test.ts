@@ -1,12 +1,16 @@
+import { strToU8, zipSync } from 'fflate';
+
 import type {
   AgentGlobalSkillService,
   SkillInstallRecord,
 } from '@/backend/data/services/AgentGlobalSkillService';
+import type { HttpClient } from '@/backend/services/http';
 import type { Skill } from '@/shared/data/types/skill';
 import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
+import { createCherryinSkillSource } from '../cherryinSkillSource';
 import { createSkillsModule } from '../createSkillsModule';
-import type { SkillPackageFiles } from '../skillPackage';
+import { SKILL_FILE_MAX_BYTES, type SkillPackageFiles } from '../skillPackage';
 import type { SkillSourceCandidate } from '../skillSources';
 import type { SkillStorage } from '../skillStorage';
 
@@ -135,7 +139,11 @@ const marketplace = {
   },
 };
 
-function createModule(fakes: Fakes, packages: TestPackage[]) {
+function createModule(
+  fakes: Fakes,
+  packages: TestPackage[],
+  cherryin?: ReturnType<typeof createCherryinSkillSource>,
+) {
   const candidates = (): SkillSourceCandidate[] =>
     packages.map((pkg) => ({
       candidateId: `github:${pkg.name}`,
@@ -153,11 +161,12 @@ function createModule(fakes: Fakes, packages: TestPackage[]) {
     }));
   return createSkillsModule({
     readAuthor: async () => 'Current user',
-    marketplace: { ...marketplace, resolveUrl: async () => candidates() },
+    marketplace: { ...marketplace, resolveUrl: cherryin?.resolveUrl ?? (async () => candidates()) },
     db: fakes.db,
     skills: fakes.skills,
     storage: fakes.storage,
     sources: {
+      cherryin,
       github: {
         registry: 'github',
         resolve: async () => {
@@ -167,6 +176,7 @@ function createModule(fakes: Fakes, packages: TestPackage[]) {
           const pkg = packages.find((item) => item.name === candidate.name);
           if (!pkg) throw new Error('not found');
           return {
+            ok: true,
             expectedName: pkg.name,
             files: new Map(
               Object.entries(pkg.files).map(([path, text]) => [
@@ -187,7 +197,99 @@ function createModule(fakes: Fakes, packages: TestPackage[]) {
   });
 }
 
+function cherryinArchive(archive: Uint8Array) {
+  return createCherryinSkillSource({
+    detail: async (id) => ({
+      id,
+      name: { en: id, zh: null },
+      author: 'CherryIN',
+      version: '1',
+      tags: ['collection'],
+      description: { en: 'Notes', zh: null },
+      longDescription: { en: '', zh: null },
+      mobileSupport: 'supported',
+      downloads: 1,
+      hasPackage: true,
+      packageSize: null,
+      sourceUrl: null,
+    }),
+    list: async () => ({ items: [], nextOffset: null }),
+    client: { request: async () => ({ data: archive.slice().buffer }) } as unknown as HttpClient,
+  });
+}
+
+const skillEntry = (name: string) =>
+  strToU8(
+    `---
+name: ${name}
+description: Take notes
+---
+Write notes.`,
+  );
+
 describe('createSkillsModule', () => {
+  it('keeps all 18 candidates live when opening the same 36 MiB collection twice', async () => {
+    const payload = new Uint8Array(SKILL_FILE_MAX_BYTES);
+    const files: Record<string, Uint8Array> = {};
+    for (let index = 0; index < 18; index++) {
+      const name = `skill-${index}`;
+      files[`bundle/${name}/SKILL.md`] = skillEntry(name);
+      files[`bundle/${name}/data.bin`] = payload;
+    }
+    const source = cherryinArchive(zipSync(files, { level: 0 }));
+    const module = createModule(createFakes(), [], source);
+    const url = cherryinSkillUrl('large-collection');
+    const first = await module.resolve(url);
+    const second = await module.resolve(url);
+
+    expect(first).toHaveLength(18);
+    expect(second).toEqual(first);
+    for (const { candidateId, name } of second) {
+      await expect(module.inspect(candidateId)).resolves.toMatchObject({
+        issues: [],
+        package: {
+          name,
+          manifest: [{ path: 'SKILL.md' }, { path: 'data.bin', size: payload.length }],
+        },
+      });
+    }
+  }, 30_000);
+
+  it.each(['SKILL.md', 'reference.txt'])(
+    'isolates a CRC failure in %s and still installs the sibling Skill',
+    async (path) => {
+      const archive = zipSync(
+        {
+          [`bundle/bad/${path}`]: path === 'SKILL.md' ? skillEntry('bad') : strToU8('Reference'),
+          'bundle/bad/SKILL.md': skillEntry('bad'),
+          'bundle/good/SKILL.md': skillEntry('good'),
+        },
+        { level: 0 },
+      );
+      const view = new DataView(archive.buffer);
+      const dataStart = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+      archive[dataStart] = archive[dataStart]! ^ 1;
+
+      const module = createModule(createFakes(), [], cherryinArchive(archive));
+      const [bad, good] = await module.resolve(cherryinSkillUrl('mixed-collection'));
+      const issues = [{ code: 'package-invalid', subject: null }];
+      await expect(module.inspect(bad!.candidateId)).resolves.toMatchObject({
+        package: null,
+        issues,
+      });
+      await expect(module.install({ candidateId: bad!.candidateId })).rejects.toMatchObject({
+        issues,
+      });
+      await expect(module.inspect(good!.candidateId)).resolves.toMatchObject({
+        issues: [],
+        package: { name: 'good' },
+      });
+      await expect(module.install({ candidateId: good!.candidateId })).resolves.toMatchObject({
+        name: 'good',
+      });
+    },
+  );
+
   it('preserves a CherryIN installation when an upstream update changes its declared name', async () => {
     const fakes = createFakes();
     let name = 'notes';
@@ -226,6 +328,7 @@ describe('createSkillsModule', () => {
           registry: 'cherryin',
           resolve: async () => candidate(),
           acquire: async () => ({
+            ok: true,
             expectedName: name,
             files: new Map([
               [
@@ -419,9 +522,16 @@ describe('createSkillsModule', () => {
       ...reviewed,
       files: { 'SKILL.md': '---\nname: notes\n---\nMissing description.' },
     };
-    expect(await module.update(installed.id)).toMatchObject({
+    const invalidUpdate = await module.update(installed.id);
+    expect(invalidUpdate).toMatchObject({
       outcome: 'rejected',
       skill: { contentHash: pythonUpdate.skill.contentHash },
+    });
+    if (invalidUpdate.outcome !== 'rejected') throw new Error('Expected a rejected update');
+    await expect(
+      module.inspect(invalidUpdate.inspection.candidate.candidateId),
+    ).resolves.toMatchObject({
+      issues: [{ code: 'description-invalid' }],
     });
     expect(fakes.published).toHaveLength(3);
 
@@ -464,6 +574,7 @@ describe('createSkillsModule', () => {
         github: {
           registry: 'github',
           acquire: async () => ({
+            ok: true,
             expectedName: 'notes',
             files: new Map(
               Object.entries(files).map(([path, text]) => [path, new TextEncoder().encode(text)]),

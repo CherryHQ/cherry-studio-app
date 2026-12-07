@@ -28,6 +28,7 @@ import type { Skill, SkillCandidate } from '@/shared/data/types/skill';
 import { cherryinSkillUrl, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
 import { adaptSkillPackage } from './skillAdaptation';
+import type { SkillCollectionArchive } from './skillArchive';
 import { authorSkillPackage } from './skillAuthoring';
 import { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';
 import type { SkillMarketplace } from './skillMarketplace';
@@ -35,6 +36,7 @@ import {
   decodeUtf8,
   parseSkillEntry,
   validateSkillPackage,
+  type SkillPackageFiles,
   type ValidatedSkillPackage,
 } from './skillPackage';
 import {
@@ -62,7 +64,11 @@ export type SkillsModuleDependencies = {
   readAuthor(): Promise<string>;
 };
 
-type ResolvedCandidate = { candidate: SkillSourceCandidate; resolvedAt: number };
+type CandidateGroup = {
+  candidates: Map<string, SkillSourceCandidate>;
+  archive?: SkillCollectionArchive;
+  expiresAt: number;
+};
 
 export type SkillsBackend = SkillsModule & {
   availability: SkillAvailabilityReader;
@@ -72,7 +78,7 @@ export type SkillsBackend = SkillsModule & {
 };
 
 export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBackend {
-  const candidates = new Map<string, ResolvedCandidate>();
+  const candidateGroups = new Map<string, CandidateGroup>();
   const changes = new Emitter<void>();
 
   async function prepareAdaptation(input: AdaptSkillInput, signal?: AbortSignal) {
@@ -104,44 +110,51 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
     return { skill, ...adapted, previousInstructions: original.package.instructions };
   }
 
-  function retainedCandidateBytes(): number {
-    const buffers = new Set<Uint8Array>();
-    let bytes = 0;
-    for (const entry of candidates.values()) {
-      const value = entry.candidate;
-      if (value.retainedBuffer && !buffers.has(value.retainedBuffer)) {
-        buffers.add(value.retainedBuffer);
-        bytes += value.retainedBuffer.byteLength;
-      }
-      if (value.acquisition) {
-        for (const file of value.acquisition.files.values()) {
-          bytes += file.byteLength;
-        }
-      }
+  function remember(resolved: readonly SkillSourceCandidate[]) {
+    const now = Date.now();
+    for (const [key, group] of candidateGroups) {
+      if (group.expiresAt <= now) candidateGroups.delete(key);
     }
-    return bytes;
-  }
+    const batch = new Set<string>();
+    for (const candidate of resolved) {
+      const member = candidate.archiveMember;
+      const key = member?.key ?? candidate.candidateId;
+      const group = candidateGroups.get(key) ?? {
+        candidates: new Map<string, SkillSourceCandidate>(),
+        archive: member?.archive,
+        expiresAt: now + CANDIDATE_TTL_MS,
+      };
+      if (member && group.archive) member.archive = group.archive;
+      group.candidates.set(candidate.candidateId, candidate);
+      if (batch.has(key)) continue;
+      batch.add(key);
+      group.expiresAt = now + CANDIDATE_TTL_MS;
+      candidateGroups.delete(key);
+      candidateGroups.set(key, group);
+    }
 
-  function remember(candidate: SkillSourceCandidate): SkillSourceCandidate {
-    for (const [id, entry] of candidates) {
-      if (Date.now() - entry.resolvedAt > CANDIDATE_TTL_MS) candidates.delete(id);
+    let bytes = 0;
+    for (const group of candidateGroups.values()) bytes += group.archive?.byteLength ?? 0;
+    // All groups touched by this resolution are newest and stay live as a batch.
+    for (const [key, group] of candidateGroups) {
+      if (candidateGroups.size <= 256 && bytes <= CANDIDATE_MAX_BYTES) break;
+      if (batch.has(key)) break;
+      candidateGroups.delete(key);
+      bytes -= group.archive?.byteLength ?? 0;
     }
-    candidates.set(candidate.candidateId, { candidate, resolvedAt: Date.now() });
-    while (candidates.size > 256 || retainedCandidateBytes() > CANDIDATE_MAX_BYTES) {
-      const oldest = candidates.keys().next().value!;
-      if (oldest === candidate.candidateId) break;
-      candidates.delete(oldest);
-    }
-    return candidate;
   }
 
   function requireCandidate(candidateId: string): SkillSourceCandidate {
-    const entry = candidates.get(candidateId);
-    if (!entry || Date.now() - entry.resolvedAt > CANDIDATE_TTL_MS) {
-      candidates.delete(candidateId);
-      throw new SkillsError('candidate-expired', 'Resolve the Skill again before installing it.');
+    const now = Date.now();
+    for (const [key, group] of candidateGroups) {
+      if (group.expiresAt <= now) {
+        candidateGroups.delete(key);
+        continue;
+      }
+      const candidate = group.candidates.get(candidateId);
+      if (candidate) return candidate;
     }
-    return entry.candidate;
+    throw new SkillsError('candidate-expired', 'Resolve the Skill again before installing it.');
   }
 
   function sourceFor(candidate: SkillSourceCandidate): SkillSourceAdapter {
@@ -179,26 +192,12 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
   ): Promise<{
     inspection: SkillInspection;
     package: ValidatedSkillPackage | null;
-    files: Awaited<ReturnType<SkillSourceAdapter['acquire']>>['files'] | null;
+    files: SkillPackageFiles | null;
   }> {
     const acquisition = await sourceFor(candidate).acquire(candidate, signal);
-    signal?.throwIfAborted();
-    if (acquisition.preflightIssues?.length) {
-      const publicCandidate = await toPublicCandidate(candidate);
-      return {
-        inspection: {
-          candidate: publicCandidate,
-          package: null,
-          issues: acquisition.preflightIssues,
-          limitations: null,
-        },
-        package: null,
-        files: null,
-      };
-    }
-    const validation = await validateSkillPackage(acquisition.files, {
-      expectedName: acquisition.expectedName,
-    });
+    const validation = acquisition.ok
+      ? await validateSkillPackage(acquisition.files, { expectedName: acquisition.expectedName })
+      : acquisition;
     signal?.throwIfAborted();
     const publicCandidate = await toPublicCandidate(candidate);
     if (!validation.ok) {
@@ -237,7 +236,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         }),
       },
       package: pkg,
-      files: acquisition.files,
+      files: acquisition.ok ? acquisition.files : null,
     };
   }
 
@@ -306,7 +305,10 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
 
     async resolve(url, signal) {
       const resolved = await deps.marketplace.resolveUrl(url, signal);
-      return Promise.all(resolved.map((candidate) => toPublicCandidate(remember(candidate))));
+      const publicCandidates = await Promise.all(resolved.map(toPublicCandidate));
+      signal?.throwIfAborted();
+      remember(resolved);
+      return publicCandidates;
     },
 
     async inspect(candidateId, signal) {
@@ -326,9 +328,11 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         );
       if (existing && !input.agentIds?.length)
         throw new SkillsError('already-installed', 'This Skill is already installed.');
-      const { package: pkg, files } = await acquireAndInspect(candidate, signal);
+      const { inspection, package: pkg, files } = await acquireAndInspect(candidate, signal);
       if (!pkg || !files) {
-        throw new SkillsError('package-invalid', 'The Skill package failed validation.');
+        throw new SkillsError('package-invalid', 'The Skill package failed validation.', {
+          issues: inspection.issues,
+        });
       }
       for (const agentId of input.agentIds ?? []) {
         if (!(await deps.agentExists(agentId)))
@@ -363,7 +367,12 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
           });
           return deps.skills.createTx(tx, toRecord(candidate, pkg), input.agentIds ?? []);
         });
-        candidates.delete(input.candidateId);
+        const key = candidate.archiveMember?.key ?? candidate.candidateId;
+        const group = candidateGroups.get(key);
+        if (group?.candidates.get(candidate.candidateId) === candidate) {
+          group.candidates.delete(candidate.candidateId);
+          if (group.candidates.size === 0) candidateGroups.delete(key);
+        }
         changes.fire();
         return skill;
       } catch (error) {
@@ -377,16 +386,17 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       const current = await deps.skills.getById(skillId);
       const locator = installedSkillLocator(current);
       if (!locator) throw new SkillsError('source-invalid', 'This Skill source is unavailable.');
-      const resolved =
+      const candidate =
         locator.startsWith('cherryin:') && deps.sources.cherryin
           ? await deps.sources.cherryin.resolve(locator, signal)
           : await deps.sources.github.resolveUrl(current.sourceUrl!, signal);
-      const candidate = remember(resolved);
       const { inspection, package: pkg, files } = await acquireAndInspect(candidate, signal);
       if (!pkg || !files) {
+        remember([candidate]);
         return { outcome: 'rejected', skill: current, inspection };
       }
       if (pkg.name !== current.folderName) {
+        remember([candidate]);
         return {
           outcome: 'rejected',
           skill: current,

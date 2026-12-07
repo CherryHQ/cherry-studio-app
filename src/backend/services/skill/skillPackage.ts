@@ -92,10 +92,8 @@ export async function validateSkillPackage(
   if (files.size > SKILL_PACKAGE_MAX_FILES) {
     issues.push({
       code: 'too-many-files',
-      subject: String(files.size),
-      actual: files.size,
-      limit: SKILL_PACKAGE_MAX_FILES,
-      unit: 'files',
+      subject: null,
+      size: { actual: files.size, limit: SKILL_PACKAGE_MAX_FILES, unit: 'files' },
     });
   }
   let totalBytes = 0;
@@ -115,9 +113,7 @@ export async function validateSkillPackage(
       issues.push({
         code: 'file-too-large',
         subject: path,
-        actual: bytes.byteLength,
-        limit: SKILL_FILE_MAX_BYTES,
-        unit: 'bytes',
+        size: { actual: bytes.byteLength, limit: SKILL_FILE_MAX_BYTES, unit: 'bytes' },
       });
     }
   }
@@ -133,10 +129,8 @@ export async function validateSkillPackage(
   if (totalBytes > SKILL_PACKAGE_MAX_BYTES) {
     issues.push({
       code: 'package-too-large',
-      subject: String(totalBytes),
-      actual: totalBytes,
-      limit: SKILL_PACKAGE_MAX_BYTES,
-      unit: 'bytes',
+      subject: null,
+      size: { actual: totalBytes, limit: SKILL_PACKAGE_MAX_BYTES, unit: 'bytes' },
     });
   }
 
@@ -165,9 +159,7 @@ export async function validateSkillPackage(
     issues.push({
       code: 'file-too-large',
       subject: SKILL_ENTRY_FILENAME,
-      actual: instructionChars,
-      limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS,
-      unit: 'chars',
+      size: { actual: instructionChars, limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS, unit: 'chars' },
     });
   }
   for (const key of ['disable-model-invocation', 'user-invocable']) {

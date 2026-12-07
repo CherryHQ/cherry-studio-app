@@ -12,11 +12,11 @@ import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import { formatSkillError, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
-import { formatSkillError } from './skillFeedback';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
 
@@ -78,7 +78,10 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
         variant: result.outcome === 'rejected' ? 'danger' : 'success',
       });
     } catch (error) {
-      toast.show({ label: formatSkillError(error, t, language), variant: 'danger' });
+      toast.show({
+        label: formatSkillError(toSkillErrorSummary(error), t, language),
+        variant: 'danger',
+      });
     } finally {
       setIsBusy(false);
     }

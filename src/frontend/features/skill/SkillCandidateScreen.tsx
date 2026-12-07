@@ -7,10 +7,14 @@ import { Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import {
+  formatSkillError,
+  formatSkillIssue,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 import { SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
-import { formatSkillError, formatSkillIssue } from './skillFeedback';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
 
@@ -67,7 +71,7 @@ export function SkillCandidateScreen() {
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
           primaryAction={{ children: t('common.retry'), onPress: () => void inspection.refetch() }}
-          title={formatSkillError(inspection.error, t, language)}
+          title={formatSkillError(toSkillErrorSummary(inspection.error), t, language)}
         />
       </SkillPage>
     );
@@ -91,7 +95,10 @@ function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
       toast.show({ label: t('skills.toast.installed'), variant: 'success' });
       router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
     } catch (error) {
-      toast.show({ label: formatSkillError(error, t, language), variant: 'danger' });
+      toast.show({
+        label: formatSkillError(toSkillErrorSummary(error), t, language),
+        variant: 'danger',
+      });
     } finally {
       setIsInstalling(false);
     }
