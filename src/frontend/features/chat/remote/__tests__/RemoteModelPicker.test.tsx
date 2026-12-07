@@ -386,6 +386,98 @@ test('RemoteComposer stages attachments and sends for an Agent with configuratio
   });
 });
 
+test('RemoteComposer stages locally ready draft attachments once attachmentPreparation becomes available', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  type DraftState = NonNullable<Props['draft']['state']>;
+  const text = 'Hello PC';
+  mockText.set(text);
+  const stage = jest.fn();
+  const baseState: DraftState = {
+    sessionModelSelection: true,
+    inputPolicy: { attachments: true, pluginReferences: false, modelSelection: true },
+    start: { availability: { state: 'enabled' }, execute: jest.fn() },
+  };
+  const readyFile = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  const readyAttachment = {
+    ...readyFile,
+    id: 'local-file',
+    kind: 'image',
+    status: 'ready',
+    uri: 'file:///image.png',
+  } as const;
+  const importingAttachment = {
+    id: 'importing-file',
+    kind: 'image',
+    status: 'importing',
+    uri: 'file:///importing.png',
+    name: 'importing.png',
+    mediaType: 'image/png',
+  } as const;
+  const composer = (state: DraftState) => (
+    <RemoteComposer
+      agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
+      snapshot={{ executions: [] } as unknown as Props['snapshot']}
+      draftId={'d' as Props['draftId']}
+      draftKey="draft:d"
+      modelSelection={{ model: undefined, setModel: jest.fn() }}
+      draft={{ draft: undefined, state, error: undefined }}
+      workspaces={{ items: [] } as unknown as Props['workspaces']}
+      supportsAttachments={Boolean(state.attachmentPreparation)}
+      onSelectWorkspace={jest.fn()}
+    />
+  );
+
+  act(() => {
+    screen = create(composer(baseState));
+  });
+
+  act(() => {
+    mockAttachments = [readyAttachment, importingAttachment];
+    jest.mocked(useComposerEvents).mock.lastCall![0].onAttachmentsChange!(mockAttachments);
+    screen.update(composer(baseState));
+  });
+  expect(stage).not.toHaveBeenCalled();
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+
+  act(() => {
+    screen.update(composer({ ...baseState, attachmentPreparation: { stage } }));
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledWith([readyFile]);
+
+  act(() => {
+    mockAttachments = [readyAttachment];
+    screen.update(
+      composer({
+        ...baseState,
+        attachmentPreparation: {
+          stage,
+          draft: {
+            id: 'selection',
+            key: 'draft:d',
+            sessionId: 'created',
+            items: [
+              {
+                ...readyFile,
+                attachmentId: 'uploaded',
+                sent: 1,
+                total: 1,
+                state: 'ready',
+              },
+            ],
+          },
+        },
+      }),
+    );
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(true);
+});
+
 test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent model from other target-unavailable errors', () => {
   type Message = NonNullable<ComponentProps<typeof UndeliveredMessageRow>['message']>;
   const noModelFailure = {

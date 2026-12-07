@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { Button, Composer, useToast } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -174,6 +174,21 @@ export function RemoteComposer({
     stageAttachments(restored.attachments);
   });
   useComposerEvents({ onAttachmentsChange: stageAttachments });
+  const stageDeferredAttachments = useEffectEvent(() => {
+    if (
+      attachments.some(
+        (file) =>
+          file.status === 'ready' &&
+          !preparation?.draft?.items.some((item) => item.fileEntryId === file.fileEntryId),
+      )
+    ) {
+      stageAttachments(attachments);
+    }
+  });
+  const canStageDraftAttachments = !existing && !starting && Boolean(preparation);
+  useLayoutEffect(() => {
+    if (canStageDraftAttachments) stageDeferredAttachments();
+  }, [canStageDraftAttachments, draftKey]);
 
   const uploadsReady =
     !attachments.length ||

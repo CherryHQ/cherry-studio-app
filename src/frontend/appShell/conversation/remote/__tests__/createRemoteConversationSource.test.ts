@@ -1617,11 +1617,23 @@ test('allows attachment staging and start for agents returning model: null, whil
     [file],
   );
 
+  const createdSessionId = 'created-empty-session';
   const rejectedStart = {
     id: 'start-rejected',
     draftId: target.draftId,
     agentId: agent.id,
     workspace: { kind: 'registered' as const, id: workspace.id! },
+    sessionId: createdSessionId,
+    text: 'hello',
+    attachments: [file],
+    status: 'rejected' as const,
+    error: 'TARGET_UNAVAILABLE',
+    errorMessage: 'Agent empty has no model configured',
+  };
+  const handedOffSend = {
+    id: 'send-rejected',
+    kind: 'send' as const,
+    sessionId: createdSessionId,
     text: 'hello',
     attachments: [file],
     status: 'rejected' as const,
@@ -1630,32 +1642,84 @@ test('allows attachment staging and start for agents returning model: null, whil
   };
   jest.mocked(test.remote.start).mockImplementationOnce(async () => {
     test.remote.getStarts = () => [rejectedStart];
+    test.publishOperations();
     return rejectedStart;
   });
+  jest.mocked(test.remote.release).mockImplementationOnce(() => {
+    test.remote.getStarts = () => [];
+    test.remote.getCommands = () => [handedOffSend];
+    test.publishOperations();
+  });
 
+  const failure = {
+    code: 'agent-model-required',
+    retry: 'revise-input',
+    detail: {
+      code: 'TARGET_UNAVAILABLE',
+      message: 'Agent empty has no model configured',
+    },
+  };
   await expect(ready.start.execute(input)).resolves.toMatchObject({
     state: 'rejected',
     operationId: expect.any(String),
-    failure: {
-      code: 'agent-model-required',
-      retry: 'revise-input',
-      detail: {
-        code: 'TARGET_UNAVAILABLE',
-        message: 'Agent empty has no model configured',
-      },
-    },
+    failure,
   });
-  expect(draft.state.getSnapshot().undelivered).toMatchObject({
+  expect(draft.state.getSnapshot().undelivered).toBeUndefined();
+  const created = draft.state.getSnapshot().created!;
+  expect(created).toMatchObject({
+    conversation: {
+      source: { kind: 'desktop', connectionId: 'pc' },
+      sessionId: createdSessionId,
+    },
+    agentId: agent.id,
+  });
+
+  created.release();
+  expect(test.remote.release).toHaveBeenCalledWith('start-rejected');
+
+  const createdSession = {
+    ...session,
+    id: createdSessionId,
+    agentId: agent.id,
+    workspaceId: workspace.id!,
+  };
+  jest.mocked(test.remote.readSession).mockResolvedValueOnce(createdSession);
+  jest.mocked(test.remote.send).mockResolvedValueOnce({
+    id: 'resend',
+    kind: 'send',
+    status: 'pending',
+    sessionId: createdSessionId,
+  });
+  const handle = await test.source.openSession(created.conversation, signal());
+  const stop = handle.activate();
+  test.publish({
+    ...test.snapshot,
+    session: createdSession,
+    sendTarget: 'idle-1',
+  });
+  const sessionUndelivered = handle.state.getSnapshot().undelivered!;
+  expect(sessionUndelivered).toMatchObject({
     state: 'rejected',
-    failure: {
-      code: 'agent-model-required',
-      retry: 'revise-input',
-      detail: {
-        code: 'TARGET_UNAVAILABLE',
-        message: 'Agent empty has no model configured',
-      },
+    failure,
+    input: {
+      parts: [
+        { type: 'text', text: 'hello' },
+        {
+          type: 'file',
+          fileEntryId: file.fileEntryId,
+          filename: file.name,
+          mediaType: file.mediaType,
+        },
+      ],
     },
   });
+  await expect(sessionUndelivered.resend.execute(undefined)).resolves.toMatchObject({
+    state: 'pending',
+  });
+  expect(test.remote.send).toHaveBeenCalledWith('idle-1', 'hello', [file]);
+
+  stop();
+  handle.dispose();
   draft.dispose();
   test.source.dispose();
 });
