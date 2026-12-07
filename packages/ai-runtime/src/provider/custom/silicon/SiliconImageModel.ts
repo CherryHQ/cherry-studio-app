@@ -28,7 +28,7 @@ export interface SiliconImageModelConfig {
   };
 }
 
-type ImageItem = { url?: string; b64_json?: string };
+type ImageItem = { url?: string; b64_json?: string; base64_json?: string };
 type ImageResponseBody = {
   images?: ImageItem[];
   data?: ImageItem[];
@@ -167,6 +167,7 @@ export class SiliconImageModel implements ImageModelV3 {
     const items = parsed.images ?? parsed.data ?? [];
     const images: string[] = items.flatMap((item) => {
       if (typeof item.b64_json === 'string') return [item.b64_json];
+      if (typeof item.base64_json === 'string') return [item.base64_json];
       if (typeof item.url === 'string') return [item.url];
       return [];
     });

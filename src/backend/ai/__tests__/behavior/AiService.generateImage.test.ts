@@ -1207,6 +1207,250 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(call.abortSignal).toMatchObject({ aborted: true, reason: abortReason });
     expect(error).toBe(abortReason);
   });
+
+  test('accepts OpenAI-compatible HTTP 200 payloads returning base64_json', async () => {
+    restoreProvider = installProviderFactory('openai-compatible', createOpenAICompatible);
+    const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+    const fixture = createContractFixture({
+      modelId: 'custom-image-model',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        endpointConfigs: {
+          [endpoint]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        },
+      },
+    });
+    jest
+      .mocked(globalThis.fetch)
+      .mockResolvedValueOnce(Response.json({ data: [{ base64_json: PNG_BASE64 }] }));
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+  });
+
+  test('authenticates AiHubMix /ai/v1/ content downloads on same origin and strips credentials on cross-origin redirect', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+    const origin = 'https://aihubmix.com';
+    const contentUrl = `${origin}/ai/v1/images/task_1/content/res_1`;
+    const cdnUrl = 'https://cdn.example.com/generated.png';
+    const fixture = createContractFixture({
+      modelId: 'gpt-image-2.6-sunburst',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        id: 'aihubmix',
+        presetProviderId: 'aihubmix',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'aihubmix',
+            baseUrl: `${origin}/v1`,
+          },
+          [endpoint]: {
+            adapterFamily: 'aihubmix',
+            baseUrl: `${origin}/v1`,
+          },
+        },
+      },
+    });
+    jest.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        id: 'task_1',
+        object: 'image',
+        status: 'completed',
+        output: [{ index: 0, type: 'file', content_url: contentUrl }],
+      }),
+    );
+    nativeFetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: cdnUrl } }))
+      .mockResolvedValueOnce(
+        new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+      );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+        apiKeyOverride: 'aihubmix-secret',
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+    expect(jest.mocked(globalThis.fetch).mock.calls[0]?.[0]).toBe(
+      `${origin}/ai/v1/images/generations`,
+    );
+    const downloads = nativeFetch.mock.calls.map(([input, init]) => new Request(input, init));
+    expect(downloads.map(({ url }) => url)).toEqual([contentUrl, cdnUrl]);
+    expect(downloads[0].headers.get('authorization')).toBe('Bearer aihubmix-secret');
+    expect(downloads[1].headers.get('authorization')).toBeNull();
+  });
+
+  test('reports download HTTP status when all generated image URLs fail to download', async () => {
+    const fixture = imageFixture();
+    nativeFetch.mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: ['https://cdn.example.com/expired.png'],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/download failed.*403/i),
+      detail: {
+        retryable: false,
+        failure: {
+          reasonCode: 'permission',
+          context: {
+            statusCode: 403,
+            providerId: fixture.provider.id,
+            modelId: fixture.model.modelId,
+          },
+        },
+      },
+    });
+  });
+
+  test('reports invalid media type when downloaded image body is HTML instead of an image', async () => {
+    const fixture = imageFixture();
+    nativeFetch.mockResolvedValueOnce(
+      new Response('<html>Expired</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+    );
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: ['https://cdn.example.com/expired.png'],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/not a supported image.*text\/html/i),
+      detail: {
+        retryable: false,
+        failure: {
+          reasonCode: 'parse',
+        },
+      },
+    });
+  });
+
+  test('reports missing image fields when provider returns an empty images array', async () => {
+    const fixture = imageFixture();
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({ ...imageResult(0), images: [] }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/no usable image data/i),
+      detail: {
+        retryable: false,
+        failure: {
+          reasonCode: 'parse',
+        },
+      },
+    });
+  });
+
+  test('records sanitized requestUrl and protocol in failure diagnostics without leaking credentials', async () => {
+    const fixture = imageFixture();
+    const modelError = Object.assign(
+      new APICallError({
+        message: 'This model does not support the legacy protocol.',
+        url: 'https://user:pass@aihubmix.com/v1/images/generations?api_key=contract-key&foo=bar#frag',
+        requestBodyValues: {},
+        statusCode: 400,
+        responseBody: '{"error":{"message":"legacy protocol"}}',
+      }),
+      { protocol: 'openai-images' },
+    );
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => {
+          throw modelError;
+        },
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Fail.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      detail: {
+        failure: {
+          context: {
+            statusCode: 400,
+            providerId: fixture.provider.id,
+            modelId: fixture.model.modelId,
+            requestUrl: 'https://aihubmix.com/v1/images/generations',
+            protocol: 'openai-images',
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(error)).not.toContain('contract-key');
+    expect(JSON.stringify(error)).not.toContain('user:pass');
+    expect(JSON.stringify(error)).not.toContain('foo=bar');
+  });
 });
 
 function installProviderFactory<TSettings>(

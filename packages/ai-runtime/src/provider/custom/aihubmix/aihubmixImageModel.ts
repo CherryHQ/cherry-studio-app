@@ -29,6 +29,14 @@ import * as z from 'zod';
 
 import { readErrorMessage } from '../readErrorMessage';
 import { fileToDataUrl } from '../transportUtils';
+import {
+  extractAihubmixAsyncEnvelope,
+  isAihubmixLegacyProtocolError,
+  isAihubmixUnifiedImageModel,
+  resolveAihubmixParsedResponse,
+  runAihubmixUnifiedImageGeneration,
+  tryRecoverAihubmixCompatParseError,
+} from './aihubmixAsyncImages';
 import { createAihubmixFluxTransport } from './aihubmixFlux';
 
 const AIHUBMIX_IMAGE_PROVIDER = 'aihubmix.image' as const;
@@ -509,27 +517,109 @@ export function createAihubmixImageModel(
       // V_3 upscale falls through to the bespoke Ideogram upscale FormData path below.
     }
 
+    // ---- Unified AiHubMix /ai/v1/images/generations branch ----
+    // Models that no longer support legacy `/v1/images/generations`
+    // (gpt-image-2.6-*, gpt-image-2.5-*, doubao-seedream-5.0-pro, doubao-seedream-5.5*).
+    if (mode !== 'remix' && mode !== 'upscale' && isAihubmixUnifiedImageModel(modelId)) {
+      return runAihubmixUnifiedImageGeneration({
+        apiRoot,
+        modelId,
+        options,
+        headers,
+        fetch: fetchImpl,
+      });
+    }
+
     // ---- Doubao Seedream (OpenAI-compat custom family) ----
     // Same `/images/generations` endpoint as the default branch, but with an
     // explicit `response_format` + url/b64 parsing the inner model can't produce
     // (it forces `b64_json`, which Doubao rejects).
     if (mode === 'generate' && isDoubaoSeedreamModel(modelId)) {
+      const doubaoUrl = `${withoutTrailingSlash(baseURL)}/images/generations`;
       const doubaoBody = buildDoubaoBody(modelId, options);
       const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      const pollHeaders: Record<string, string> = {};
       for (const [key, value] of Object.entries(headers())) {
-        if (value != null) reqHeaders[key] = value;
+        if (value != null) {
+          reqHeaders[key] = value;
+          pollHeaders[key] = value;
+        }
       }
-      const response = await fetchImpl(`${withoutTrailingSlash(baseURL)}/images/generations`, {
+      const response = await fetchImpl(doubaoUrl, {
         method: 'POST',
         headers: reqHeaders,
         body: JSON.stringify(doubaoBody),
         signal: abortSignal,
       });
       if (!response.ok) {
-        const message = await readErrorMessage(response, 'paintings.generate_failed');
-        throw createPaintingGenerateError('REMOTE_ERROR', { message });
+        const responseBody = await response.text().catch(() => '');
+        let message = 'paintings.generate_failed';
+        if (responseBody) {
+          try {
+            const parsedError = JSON.parse(responseBody) as {
+              error?: { message?: string };
+              message?: string;
+            };
+            message =
+              parsedError.error?.message ||
+              parsedError.message ||
+              responseBody.slice(0, 300) ||
+              message;
+          } catch {
+            message = responseBody.slice(0, 300) || message;
+          }
+        }
+        const remoteError = Object.assign(
+          createPaintingGenerateError('REMOTE_ERROR', { message }),
+          {
+            url: doubaoUrl,
+            statusCode: response.status,
+            responseBody,
+            protocol: 'aihubmix-doubao-images',
+          },
+        );
+        if (isAihubmixLegacyProtocolError(remoteError)) {
+          return runAihubmixUnifiedImageGeneration({
+            apiRoot,
+            modelId,
+            options,
+            headers,
+            fetch: fetchImpl,
+          });
+        }
+        throw remoteError;
       }
-      const data = await response.json();
+      const responseBody = await response.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(responseBody);
+      } catch {
+        throw Object.assign(
+          createPaintingGenerateError('REMOTE_ERROR', {
+            message: 'Image response parse failed: response body is not valid JSON',
+          }),
+          {
+            url: doubaoUrl,
+            statusCode: response.status,
+            responseBody,
+            protocol: 'aihubmix-doubao-images',
+          },
+        );
+      }
+      if (extractAihubmixAsyncEnvelope(data)) {
+        const images = await resolveAihubmixParsedResponse({
+          apiRoot,
+          url: doubaoUrl,
+          parsed: data,
+          responseHeaders: {},
+          responseBody,
+          pollHeaders,
+          defaultRoute: 'legacy-async',
+          fetch: fetchImpl,
+          signal: abortSignal,
+        });
+        return wrap(images);
+      }
       return wrap(parseOpenAIImageResults(data));
     }
 
@@ -541,6 +631,7 @@ export function createAihubmixImageModel(
     // `safetyTolerance`. Rename camelCase → snake_case before delegating so
     // the gateway sees the wire-format the bespoke service produced.
     if (isDefaultModel(modelId, mode)) {
+      const legacyUrl = `${withoutTrailingSlash(baseURL)}/images/generations`;
       const inner = new OpenAICompatibleImageModel(modelId, {
         provider: AIHUBMIX_IMAGE_PROVIDER,
         url: ({ path }: { path: string; modelId: string }) =>
@@ -548,10 +639,37 @@ export function createAihubmixImageModel(
         headers,
         fetch: customFetch,
       });
-      return inner.doGenerate({
-        ...options,
-        providerOptions: wireNameAihubmixBag(options.providerOptions),
-      });
+      try {
+        return await inner.doGenerate({
+          ...options,
+          providerOptions: wireNameAihubmixBag(options.providerOptions),
+        });
+      } catch (error) {
+        if (isAihubmixLegacyProtocolError(error)) {
+          return runAihubmixUnifiedImageGeneration({
+            apiRoot,
+            modelId,
+            options,
+            headers,
+            fetch: fetchImpl,
+          });
+        }
+        const recovered = await tryRecoverAihubmixCompatParseError({
+          error,
+          apiRoot,
+          url: legacyUrl,
+          modelId,
+          headers,
+          requestHeaders: options.headers,
+          fetch: fetchImpl,
+          signal: abortSignal,
+        });
+        if (recovered) return recovered;
+        if (error && typeof error === 'object' && !('protocol' in error)) {
+          (error as { protocol?: string }).protocol = 'openai-images';
+        }
+        throw error;
+      }
     }
 
     // ---- Ideogram V_1/V_2 (non-default) + V_3 upscale branch (relocated verbatim) ----

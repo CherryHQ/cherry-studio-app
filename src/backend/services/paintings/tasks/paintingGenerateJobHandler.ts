@@ -21,8 +21,9 @@ import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 import { JOB_ERROR_CODES } from '@/shared/data/api/schemas/jobs';
 import { type FileEntry, type FileEntryId, readableFilename } from '@/shared/data/types/file';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
+import { createAiFailure } from '@/shared/utils/createAiFailure';
 import { generatedImageExtension } from '@/shared/utils/imageFileTypes';
 
 import type { CreateInternalEntryInput } from '../../file/fileStorage';
@@ -177,7 +178,25 @@ export function createPaintingGenerateJobHandler(
         throwIfAborted(ctx.signal);
 
         if (result.images.length === 0) {
-          throw new Error('Image provider returned no image');
+          const parsedModel = parseUniqueModelId(modelId);
+          const message =
+            'Image provider returned no image (response parsing yielded no usable image fields)';
+          const { failure } = createAiFailure({
+            code: 'invalid_response',
+            message,
+            origin: 'provider',
+            retryable: false,
+            context: {
+              providerId: parsedModel.providerId,
+              modelId: parsedModel.modelId,
+            },
+          });
+          throw new JobExecutionError({
+            code: JOB_ERROR_CODES.HANDLER_THREW,
+            message,
+            retryable: false,
+            params: { failure },
+          });
         }
         ctx.reportProgress(50);
 

@@ -61,6 +61,8 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
   addFact('chat.errorPart.detail.status', readInteger(context?.statusCode));
   addFact('chat.errorPart.detail.provider', readText(context?.providerId));
   addFact('chat.errorPart.detail.model', readText(context?.modelId));
+  addFact('chat.errorPart.detail.protocol', readText(context?.protocol));
+  addFact('chat.errorPart.detail.requestUrl', readText(context?.requestUrl));
   addFact('chat.errorPart.detail.finishReason', readText(context?.finishReason));
 
   return {

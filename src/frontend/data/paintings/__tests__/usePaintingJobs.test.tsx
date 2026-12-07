@@ -6,7 +6,11 @@ import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import type { ApiClient } from '@/shared/data/api/types';
 
-import { paintingJobInterruptionReason, usePaintingJobs } from '../usePaintingJobs';
+import {
+  paintingJobFailureReason,
+  paintingJobInterruptionReason,
+  usePaintingJobs,
+} from '../usePaintingJobs';
 
 function jobSnapshot(overrides: Partial<JobSnapshot>): JobSnapshot {
   return {
@@ -202,5 +206,56 @@ describe('paintingJobInterruptionReason', () => {
       ),
     ).toBe('interrupted');
     expect(paintingJobInterruptionReason(undefined)).toBe('interrupted');
+  });
+});
+
+describe('paintingJobFailureReason', () => {
+  it('prefers the structured failure snapshot reason over generic failure status', () => {
+    expect(
+      paintingJobFailureReason(
+        jobSnapshot({
+          status: 'failed',
+          error: {
+            code: 'JOB_HANDLER_THREW',
+            message: 'HTTP 200 payload missing data',
+            retryable: false,
+            params: {
+              failure: {
+                version: 1,
+                reasonCode: 'parse',
+                source: { layer: 'provider', code: 'invalid_response' },
+              },
+            },
+          },
+        }),
+      ),
+    ).toBe('parse');
+  });
+
+  it('classifies legacy failed job messages when no snapshot is attached', () => {
+    expect(
+      paintingJobFailureReason(
+        jobSnapshot({
+          status: 'failed',
+          error: { code: 'JOB_HANDLER_THREW', message: 'Invalid JSON response', retryable: false },
+        }),
+      ),
+    ).toBe('parse');
+    expect(
+      paintingJobFailureReason(
+        jobSnapshot({
+          status: 'failed',
+          error: { code: 'JOB_HANDLER_THREW', message: 'Some opaque failure', retryable: false },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      paintingJobFailureReason(
+        jobSnapshot({
+          status: 'cancelled',
+          error: { code: 'JOB_CANCELLED', message: 'Invalid JSON response', retryable: false },
+        }),
+      ),
+    ).toBeUndefined();
   });
 });

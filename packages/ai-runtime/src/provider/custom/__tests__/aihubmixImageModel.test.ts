@@ -434,5 +434,268 @@ describe('AihubmixImageModel', () => {
       await make('V_2').doGenerate(callOptions());
       expect(innerDoGenerate).not.toHaveBeenCalled();
     });
+
+    it('falls back to /ai/v1/images/generations when a legacy model rejects with legacy-protocol 400', async () => {
+      const legacyError = Object.assign(
+        new Error(
+          'This model does not support the legacy protocol. Use POST /ai/v1/images/generations. See https://docs.aihubmix.com/cn/api/async-tasks',
+        ),
+        {
+          statusCode: 400,
+          url: 'https://aihubmix.com/v1/images/generations',
+        },
+      );
+      innerDoGenerate.mockRejectedValueOnce(legacyError);
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          id: 'task_fallback_1',
+          object: 'image',
+          status: 'completed',
+          output: [
+            {
+              index: 0,
+              type: 'file',
+              content_url: 'https://aihubmix.com/ai/v1/images/task_fallback_1/content/res_1',
+            },
+          ],
+        }),
+      );
+      const model = createAihubmixImageModel('future-model-x', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      const result = await model.doGenerate(callOptions());
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
+      expect(result.images).toEqual([
+        'https://aihubmix.com/ai/v1/images/task_fallback_1/content/res_1',
+      ]);
+    });
+  });
+
+  describe('unified /ai/v1/images/generations & async task protocol (#1624, #1619)', () => {
+    it.each(['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'doubao-seedream-5.0-pro'])(
+      'routes %s directly to POST /ai/v1/images/generations and extracts completed output',
+      async (modelId) => {
+        const fetchMock = vi.fn().mockResolvedValue(
+          okJson({
+            id: 'task_sync_1',
+            object: 'image',
+            model: modelId,
+            status: 'completed',
+            output: [
+              {
+                index: 0,
+                type: 'file',
+                content_url: 'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
+              },
+              {
+                index: 1,
+                type: 'file',
+                base64_json: 'QUJD',
+              },
+            ],
+          }),
+        );
+        const model = createAihubmixImageModel(modelId, {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const result = await model.doGenerate(
+          callOptions({
+            size: '1024x1024',
+            providerOptions: {
+              aihubmix: { quality: 'high', background: 'transparent', outputFormat: 'png' },
+            } as any,
+          }),
+        );
+
+        expect(innerDoGenerate).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(init.method).toBe('POST');
+        const body = JSON.parse(init.body as string);
+        expect(body).toMatchObject({
+          model: modelId,
+          prompt: 'a fox',
+          n: 1,
+          size: '1024x1024',
+          output_format: 'png',
+        });
+        expect(result.images).toEqual([
+          'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
+          'QUJD',
+        ]);
+      },
+    );
+
+    it('polls GET /ai/v1/images/{id} when gpt-image-2.6-sunburst returns pending status', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'pending',
+              output: [],
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'in_progress',
+              output: [],
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'completed',
+              output: [
+                {
+                  index: 0,
+                  type: 'file',
+                  content_url: 'https://aihubmix.com/ai/v1/images/task_async_1/content/res_0',
+                },
+              ],
+            }),
+          );
+        const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const promise = model.doGenerate(callOptions());
+        await vi.advanceTimersByTimeAsync(5000);
+        const result = await promise;
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(fetchMock.mock.calls[1]![0]).toBe('https://aihubmix.com/ai/v1/images/task_async_1');
+        expect(fetchMock.mock.calls[2]![0]).toBe('https://aihubmix.com/ai/v1/images/task_async_1');
+        expect(result.images).toEqual([
+          'https://aihubmix.com/ai/v1/images/task_async_1/content/res_0',
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('polls GET /api/async/tasks/{task_id} when gpt-image-2.5-flare returns a legacy async task envelope', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(
+            okJson({
+              task_id: 'legacy_task_99',
+              status: 'pending',
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              task: {
+                task_id: 'legacy_task_99',
+                status: 'completed',
+                images: ['https://cdn.aihubmix.com/out/flare.png'],
+              },
+            }),
+          );
+        const model = createAihubmixImageModel('gpt-image-2.5-flare', {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const promise = model.doGenerate(callOptions());
+        await vi.advanceTimersByTimeAsync(3000);
+        const result = await promise;
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(fetchMock.mock.calls[1]![0]).toBe(
+          'https://aihubmix.com/api/async/tasks/legacy_task_99',
+        );
+        expect(result.images).toEqual(['https://cdn.aihubmix.com/out/flare.png']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails immediately with structured error metadata when an async image task fails', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          id: 'task_err_1',
+          object: 'image',
+          status: 'failed',
+          output: [],
+          error: {
+            code: 'output_blocked',
+            message: 'The model provider blocked the generated output.',
+          },
+        }),
+      );
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringContaining('output_blocked'),
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a specific parse failure with url and protocol when HTTP 200 body is not JSON', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(new Response('<html>502 Gateway</html>', { status: 200 }));
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringMatching(/not valid json/i),
+      });
+    });
+
+    it('reports missing image fields when HTTP 200 JSON carries neither data[] nor output[]', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(okJson({ ok: true }));
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringMatching(/missing expected image fields/i),
+      });
+    });
   });
 });

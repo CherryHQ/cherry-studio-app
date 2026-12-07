@@ -36,6 +36,21 @@ function sanitizeErrorText(value: string, secrets: readonly string[], maxChars: 
   return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
 }
 
+function sanitizeDiagnosticUrl(value: unknown, secrets: readonly string[]): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    // Strip userinfo, query parameters, and hash so credentials/tokens never enter diagnostics.
+    const safeUrl = `${parsed.origin}${parsed.pathname}`;
+    return sanitizeErrorText(safeUrl, secrets, 512) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function readErrorStatus(record: Record<string, unknown> | undefined): number | undefined {
   const value = record?.statusCode ?? record?.status;
   const status =
@@ -76,7 +91,7 @@ function isRetryableProviderFailure(
 export function normalizeAiError(
   error: unknown,
   secrets: readonly string[] = [],
-  model?: { providerId: string; modelId: string },
+  model?: { providerId: string; modelId: string; protocol?: string; requestUrl?: string },
 ): AiFailureInput {
   const record = errorRecord(error);
   const rawMessage =
@@ -111,6 +126,15 @@ export function normalizeAiError(
     typeof record?.responseBody === 'string'
       ? sanitizeErrorText(record.responseBody, secrets, MAX_EXECUTION_ERROR_MESSAGE_CHARS)
       : undefined;
+  const requestUrl = sanitizeDiagnosticUrl(
+    record?.url ?? record?.requestUrl ?? model?.requestUrl,
+    secrets,
+  );
+  const rawProtocol = record?.protocol ?? record?.requestProtocol ?? model?.protocol;
+  const protocol =
+    typeof rawProtocol === 'string'
+      ? sanitizeErrorText(rawProtocol, secrets, 128) || undefined
+      : undefined;
   const explicitRetryable =
     typeof record?.isRetryable === 'boolean'
       ? record.isRetryable
@@ -125,13 +149,15 @@ export function normalizeAiError(
     retryable,
     origin: 'provider',
     ...(name ? { name } : {}),
-    ...(model || statusCode !== undefined || finishReason || responseBody
+    ...(model || statusCode !== undefined || finishReason || responseBody || requestUrl || protocol
       ? {
           context: {
             ...(statusCode !== undefined ? { statusCode } : {}),
             ...(model ? { providerId: model.providerId, modelId: model.modelId } : {}),
             ...(finishReason ? { finishReason } : {}),
             ...(responseBody ? { responseBody } : {}),
+            ...(requestUrl ? { requestUrl } : {}),
+            ...(protocol ? { protocol } : {}),
           },
         }
       : {}),

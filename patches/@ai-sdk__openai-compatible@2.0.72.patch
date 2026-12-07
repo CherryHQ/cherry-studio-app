@@ -25,20 +25,21 @@ diff --git a/dist/index.js b/dist/index.js
  var OpenAICompatibleImageModel = class {
    constructor(modelId, config) {
      this.modelId = modelId;
-@@ -1667,7 +1677,11 @@
+@@ -1667,7 +1677,12 @@
          fetch: this.config.fetch
        });
        return {
 -        images: response2.data.map((item) => item.b64_json),
 +        images: response2.data.flatMap((item) => {
 +          if (typeof item.b64_json === 'string') return [item.b64_json];
++          if (typeof item.base64_json === 'string') return [item.base64_json];
 +          if (typeof item.url === 'string') return [item.url];
 +          return [];
 +        }),
          warnings,
          response: {
            timestamp: currentDate,
-@@ -1676,7 +1690,7 @@
+@@ -1676,7 +1691,7 @@
          }
        };
      }
@@ -47,7 +48,7 @@ diff --git a/dist/index.js b/dist/index.js
        url: this.config.url({
          path: "/images/generations",
          modelId: this.modelId
-@@ -1687,8 +1701,8 @@
+@@ -1687,8 +1702,8 @@
          prompt,
          n,
          size,
@@ -58,7 +59,7 @@ diff --git a/dist/index.js b/dist/index.js
        },
        failedResponseHandler: (0, import_provider_utils5.createJsonErrorResponseHandler)(
          (_e = this.config.errorStructure) != null ? _e : defaultOpenAICompatibleErrorStructure
-@@ -1699,8 +1713,28 @@
+@@ -1699,8 +1714,29 @@
        abortSignal,
        fetch: this.config.fetch
      });
@@ -82,18 +83,19 @@ diff --git a/dist/index.js b/dist/index.js
 -      images: response.data.map((item) => item.b64_json),
 +      images: response.data.flatMap((item) => {
 +        if (typeof item.b64_json === 'string') return [item.b64_json];
++        if (typeof item.base64_json === 'string') return [item.base64_json];
 +        if (typeof item.url === 'string') return [item.url];
 +        return [];
 +      }),
        warnings,
        response: {
          timestamp: currentDate,
-@@ -1711,7 +1745,7 @@
+@@ -1711,7 +1747,7 @@
    }
  };
  var openaiCompatibleImageResponseSchema = import_v48.z.object({
 -  data: import_v48.z.array(import_v48.z.object({ b64_json: import_v48.z.string() }))
-+  data: import_v48.z.array(import_v48.z.object({ b64_json: import_v48.z.string().nullish(), url: import_v48.z.string().nullish() }))
++  data: import_v48.z.array(import_v48.z.object({ b64_json: import_v48.z.string().nullish(), base64_json: import_v48.z.string().nullish(), url: import_v48.z.string().nullish() }))
  });
  async function fileToBlob(file) {
    if (file.type === "url") {
@@ -117,20 +119,21 @@ diff --git a/dist/index.mjs b/dist/index.mjs
  var OpenAICompatibleImageModel = class {
    constructor(modelId, config) {
      this.modelId = modelId;
-@@ -1680,7 +1690,11 @@
+@@ -1680,7 +1690,12 @@
          fetch: this.config.fetch
        });
        return {
 -        images: response2.data.map((item) => item.b64_json),
 +        images: response2.data.flatMap((item) => {
 +          if (typeof item.b64_json === 'string') return [item.b64_json];
++          if (typeof item.base64_json === 'string') return [item.base64_json];
 +          if (typeof item.url === 'string') return [item.url];
 +          return [];
 +        }),
          warnings,
          response: {
            timestamp: currentDate,
-@@ -1689,7 +1703,7 @@
+@@ -1689,7 +1704,7 @@
          }
        };
      }
@@ -139,7 +142,7 @@ diff --git a/dist/index.mjs b/dist/index.mjs
        url: this.config.url({
          path: "/images/generations",
          modelId: this.modelId
-@@ -1700,8 +1714,8 @@
+@@ -1700,8 +1715,8 @@
          prompt,
          n,
          size,
@@ -150,7 +153,7 @@ diff --git a/dist/index.mjs b/dist/index.mjs
        },
        failedResponseHandler: createJsonErrorResponseHandler4(
          (_e = this.config.errorStructure) != null ? _e : defaultOpenAICompatibleErrorStructure
-@@ -1712,8 +1726,28 @@
+@@ -1712,8 +1727,29 @@
        abortSignal,
        fetch: this.config.fetch
      });
@@ -174,18 +177,19 @@ diff --git a/dist/index.mjs b/dist/index.mjs
 -      images: response.data.map((item) => item.b64_json),
 +      images: response.data.flatMap((item) => {
 +        if (typeof item.b64_json === 'string') return [item.b64_json];
++        if (typeof item.base64_json === 'string') return [item.base64_json];
 +        if (typeof item.url === 'string') return [item.url];
 +        return [];
 +      }),
        warnings,
        response: {
          timestamp: currentDate,
-@@ -1724,7 +1758,7 @@
+@@ -1724,7 +1760,7 @@
    }
  };
  var openaiCompatibleImageResponseSchema = z8.object({
 -  data: z8.array(z8.object({ b64_json: z8.string() }))
-+  data: z8.array(z8.object({ b64_json: z8.string().nullish(), url: z8.string().nullish() }))
++  data: z8.array(z8.object({ b64_json: z8.string().nullish(), base64_json: z8.string().nullish(), url: z8.string().nullish() }))
  });
  async function fileToBlob(file) {
    if (file.type === "url") {
