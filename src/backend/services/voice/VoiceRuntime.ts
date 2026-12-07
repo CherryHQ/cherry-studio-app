@@ -263,7 +263,9 @@ export function createVoiceRuntime({
     if (expectedEngine && effective?.id !== expectedEngine)
       throw new VoiceError(
         'failed',
-        'The transcription engine changed. Start a new turn to retry.',
+        capability === 'speech'
+          ? 'The speech engine changed. Open the voice picker to retry.'
+          : 'The transcription engine changed. Start a new turn to retry.',
       );
     if (!effective && capability === 'dictation')
       throw new VoiceError('not-configured', 'Select a dictation engine first.');
@@ -304,7 +306,7 @@ export function createVoiceRuntime({
   }
 
   const unsubscribeBackground = onBackground(() => {
-    if (current?.activity.kind === 'speaking') {
+    if (current?.activity.kind === 'speaking' && !current.activity.preview) {
       if (current.backgroundPlayback) return;
       if (current.playbackSession && !current.admissionSettled && !current.backgroundRevoked) {
         current.backgroundedDuringAdmission = true;
@@ -400,7 +402,8 @@ export function createVoiceRuntime({
 
     async speak(text, options) {
       const prose = options?.inputFormat === 'plainText' ? text.trim() : speakableText(text);
-      if (!prose) return;
+      const preview = options?.preview;
+      if (!prose || (preview && isBackgrounded())) return;
       if (current && current.activity.kind !== 'speaking')
         throw new VoiceError('busy', 'Reading aloud cannot start during recognition.');
       const activity = claim(
@@ -408,6 +411,7 @@ export function createVoiceRuntime({
           kind: 'speaking',
           key: options?.key ?? null,
           phase: 'preparing',
+          ...(preview ? { preview: true } : {}),
           ...(options?.metadata ? { metadata: options.metadata } : {}),
         },
         options?.signal,
@@ -415,7 +419,7 @@ export function createVoiceRuntime({
       try {
         await activity.ready;
         activity.signal.throwIfAborted();
-        if (beginBackgroundPlayback && options?.systemLabels) {
+        if (!preview && beginBackgroundPlayback && options?.systemLabels) {
           const session = beginBackgroundPlayback(options.systemLabels, {
             onPause: () => pauseOwner(activity.owner, 'user'),
             onResume: () => resumeOwner(activity.owner, 'user'),
@@ -454,11 +458,14 @@ export function createVoiceRuntime({
             }
           }
         }
-        const engine = await track(resolve<SpeechEngine>('speech', activity.signal));
+        const engine = await track(
+          resolve<SpeechEngine>('speech', activity.signal, preview?.engine),
+        );
         await track(
           engine.speak({
             text: prose,
             language: language(),
+            voiceId: preview?.voiceId,
             signal: activity.signal,
             backgroundPlayback: () =>
               Boolean(activity.owner.backgroundPlayback && !activity.owner.backgroundRevoked),
@@ -489,7 +496,8 @@ export function createVoiceRuntime({
                 }
               },
               onInterrupted() {
-                pauseOwner(activity.owner, 'interruption');
+                if (preview) activity.owner.controller.abort();
+                else pauseOwner(activity.owner, 'interruption');
               },
             },
           }),
