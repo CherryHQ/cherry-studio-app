@@ -1,9 +1,14 @@
-import { File } from 'expo-file-system';
+import { File, FileMode } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import type { ImageEditInput } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { imageMediaTypeFromExtension, isImageFileExtension } from '@/shared/utils/imageFileTypes';
+import { FALLBACK_MEDIA_TYPE, filenameExtension } from '@/shared/data/types/file';
+import {
+  imageMediaTypeFromExtension,
+  imageMediaTypeFromHeader,
+  isImageFileExtension,
+} from '@/shared/utils/imageFileTypes';
 
 const logger = loggerService.withContext('importedImageNormalization');
 
@@ -17,10 +22,28 @@ export const IMPORTED_IMAGE_MAX_DIMENSION = 2048;
 const MAX_ATTEMPTS = 5;
 
 // PNG ignores encoder quality, so an oversized PNG can only shrink as a JPEG.
+// HEIC and HEIF become JPEG even when they already fit because models may not support them.
 // Animated GIFs and formats the encoder cannot write are stored untouched.
 const OUTPUT_FORMATS: Readonly<
-  Partial<Record<string, { extension: string; format: SaveFormat; mediaType: string }>>
+  Partial<
+    Record<
+      string,
+      { extension: string; format: SaveFormat; mediaType: string; alwaysConvert?: true }
+    >
+  >
 > = {
+  'image/heic': {
+    extension: 'jpg',
+    format: SaveFormat.JPEG,
+    mediaType: 'image/jpeg',
+    alwaysConvert: true,
+  },
+  'image/heif': {
+    extension: 'jpg',
+    format: SaveFormat.JPEG,
+    mediaType: 'image/jpeg',
+    alwaysConvert: true,
+  },
   'image/jpeg': { extension: 'jpg', format: SaveFormat.JPEG, mediaType: 'image/jpeg' },
   'image/png': { extension: 'jpg', format: SaveFormat.JPEG, mediaType: 'image/jpeg' },
   'image/webp': { extension: 'webp', format: SaveFormat.WEBP, mediaType: 'image/webp' },
@@ -43,9 +66,8 @@ function enqueueImageWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Bounds an imported still image to what a model request can carry, once, before it becomes a
- * managed file. Returns undefined when the source already fits or cannot be re-encoded; import
- * then keeps the original and send-time admission remains the only guard.
+ * Converts HEIC/HEIF to JPEG and bounds oversized still images before they become managed files.
+ * Returns undefined when no conversion is needed or encoding fails, so import keeps the original.
  */
 export function normalizeImportedImage(input: {
   mediaType?: string;
@@ -114,6 +136,36 @@ export function discardNormalizedImage(image: NormalizedImportedImage): void {
   }
 }
 
+function resolveSourceMediaType(
+  source: File,
+  input: { mediaType?: string; name?: string },
+): string {
+  const mediaType = (
+    input.mediaType ||
+    source.type ||
+    imageMediaTypeFromExtension(source.extension?.replace(/^\./, ''))
+  ).toLowerCase();
+  if (mediaType !== FALLBACK_MEDIA_TYPE && mediaType !== 'image/*') return mediaType;
+
+  // Recover HEIC/HEIF from generic picker metadata while preserving detection for other formats.
+  const inferredMediaType = [
+    source.type?.toLowerCase(),
+    imageMediaTypeFromExtension(source.extension?.replace(/^\./, '')),
+    imageMediaTypeFromExtension(input.name ? filenameExtension(input.name) : undefined),
+  ].find((candidate) => candidate && OUTPUT_FORMATS[candidate]?.alwaysConvert);
+  if (inferredMediaType) return inferredMediaType;
+
+  const handle = source.open(FileMode.ReadOnly);
+  try {
+    const headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(64));
+    return headerMediaType && OUTPUT_FORMATS[headerMediaType]?.alwaysConvert
+      ? headerMediaType
+      : mediaType;
+  } finally {
+    handle.close();
+  }
+}
+
 async function normalize(input: {
   mediaType?: string;
   name?: string;
@@ -121,14 +173,12 @@ async function normalize(input: {
 }): Promise<NormalizedImportedImage | undefined> {
   try {
     const source = new File(input.uri);
-    const sourceMediaType = (
-      input.mediaType ||
-      source.type ||
-      imageMediaTypeFromExtension(source.extension.replace(/^\./, ''))
-    ).toLowerCase();
-    const output = OUTPUT_FORMATS[sourceMediaType];
     const sourceSize = source.size;
-    if (!output || !Number.isSafeInteger(sourceSize) || sourceSize <= IMPORTED_IMAGE_MAX_BYTES) {
+    if (!Number.isSafeInteger(sourceSize) || sourceSize <= 0) return undefined;
+
+    const sourceMediaType = resolveSourceMediaType(source, input);
+    const output = OUTPUT_FORMATS[sourceMediaType];
+    if (!output || (!output.alwaysConvert && sourceSize <= IMPORTED_IMAGE_MAX_BYTES)) {
       return undefined;
     }
 
