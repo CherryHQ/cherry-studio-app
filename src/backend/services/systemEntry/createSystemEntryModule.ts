@@ -1,4 +1,9 @@
-import type { SystemAction, SystemEntryModule, SystemSharedFile } from '@/shared/contracts';
+import type {
+  PendingSystemShare,
+  SystemAction,
+  SystemEntryModule,
+  SystemSharedFile,
+} from '@/shared/contracts';
 
 import {
   getSystemIntegration,
@@ -21,6 +26,7 @@ export function createSystemEntryModule(dependencies: Dependencies): {
 } {
   const native = dependencies.native === undefined ? getSystemIntegration() : dependencies.native;
   const claims = new Set<{ controller: AbortController; settled: Promise<void> }>();
+  const reserved = new Map<string, NativeSystemEntry>();
   const receivingListeners = new Set<() => void>();
   let disposed = false;
 
@@ -37,7 +43,7 @@ export function createSystemEntryModule(dependencies: Dependencies): {
           receivingListeners.delete(listener);
         };
       },
-      async claimNext(): Promise<SystemAction | null> {
+      async claimNext(): Promise<PendingSystemShare | null> {
         if (!native || disposed) return null;
         while (true) {
           const value = await native.claimNextEntry();
@@ -57,14 +63,40 @@ export function createSystemEntryModule(dependencies: Dependencies): {
             await native.releaseEntry(value.id);
             return null;
           }
-          return await importClaim(parsed.data);
+          reserved.set(parsed.data.id, parsed.data);
+          return { kind: 'share.receive', id: parsed.data.id };
         }
+      },
+      async accept(id: string): Promise<SystemAction> {
+        const entry = reserved.get(id);
+        if (!entry) {
+          throw new Error(`System share is unavailable: ${id}`);
+        }
+        reserved.delete(id);
+        if (!native || disposed) {
+          await native?.releaseEntry(entry.id).catch(() => {});
+          throw new Error('System share import failed');
+        }
+        return await importClaim(entry);
+      },
+      async discard(id: string): Promise<void> {
+        const hadEntry = reserved.delete(id);
+        if (!native || disposed) {
+          if (hadEntry) await native?.releaseEntry(id).catch(() => {});
+          return;
+        }
+        await native.completeEntry(id);
       },
     },
     async dispose() {
       disposed = true;
       for (const claim of claims) claim.controller.abort();
       await Promise.allSettled([...claims].map((claim) => claim.settled));
+      const pending = [...reserved.keys()];
+      reserved.clear();
+      if (native) {
+        await Promise.allSettled(pending.map((id) => native.releaseEntry(id)));
+      }
     },
   };
 

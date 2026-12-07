@@ -19,7 +19,7 @@ import {
   isComposerImageMediaType,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useBackendModule } from '@/frontend/data';
-import type { SystemAction, SystemSharedFile } from '@/shared/contracts';
+import type { PendingSystemShare, SystemSharedFile } from '@/shared/contracts';
 
 import { useSystemEntryClaims } from './useSystemEntryClaims';
 
@@ -51,11 +51,25 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     !(account.isEnterprise && account.needsSignIn);
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [pendingAction, setPendingAction] = useState<SystemAction>();
+  const [pendingShare, setPendingShare] = useState<PendingSystemShare>();
   // The phase prevents same-pass deliveries and double taps before React commits state.
   const phase = useRef<'idle' | 'choosing' | 'leaving'>('idle');
+  const settledIdRef = useRef<string | undefined>(undefined);
+  const mountedRef = useRef(true);
   const hasEnteredDestination = useRef(false);
   const isDestination = pathname === '/share-destination';
+  const isDestinationRef = useRef(isDestination);
+
+  useEffect(() => {
+    isDestinationRef.current = isDestination;
+  }, [isDestination]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (isDestination) {
@@ -63,30 +77,51 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     } else if (hasEnteredDestination.current && accountReady) {
       hasEnteredDestination.current = false;
       phase.current = 'idle';
-      setPendingAction(undefined);
+      setPendingShare(undefined);
+      if (pendingShare && settledIdRef.current !== pendingShare.id) {
+        settledIdRef.current = pendingShare.id;
+        void module.discard(pendingShare.id).catch(() => {});
+      } else {
+        settledIdRef.current = undefined;
+      }
     }
-  }, [accountReady, isDestination]);
+  }, [accountReady, isDestination, module, pendingShare]);
 
-  const deliver = (action: SystemAction) => {
+  const deliver = (share: PendingSystemShare) => {
     if (!accountReady || !navigation?.key || phase.current !== 'idle' || isDestination)
       return false;
     phase.current = 'choosing';
-    setPendingAction(action);
+    settledIdRef.current = undefined;
+    setPendingShare(share);
     router.push('/share-destination');
     return true;
   };
 
   const select = useCallback(
     (destination: ShareDestination) => {
-      if (!pendingAction || phase.current !== 'choosing') return;
+      if (!pendingShare || phase.current !== 'choosing') return;
       phase.current = 'leaving';
-      const composerHandoff = createChatComposerHandoff({
-        attachments: pendingAction.files.map(toShareAttachment),
-        draft: pendingAction.text,
-      });
-      router.dismissTo(chatHref({ ...destination, composerHandoff }));
+      settledIdRef.current = pendingShare.id;
+      void (async () => {
+        try {
+          const action = await module.accept(pendingShare.id);
+          if (!mountedRef.current) return;
+          const composerHandoff = createChatComposerHandoff({
+            attachments: action.files.map(toShareAttachment),
+            draft: action.text,
+          });
+          router.dismissTo(chatHref({ ...destination, composerHandoff }));
+        } catch {
+          if (!mountedRef.current) return;
+          toast.show({ label: t('systemEntry.failed'), variant: 'danger' });
+          if (isDestinationRef.current) {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }
+        }
+      })();
     },
-    [pendingAction, router],
+    [module, pendingShare, router, t, toast],
   );
 
   const cancel = useCallback(() => {
@@ -97,13 +132,13 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   }, [router]);
   const startupShareCheck = useSystemEntryClaims({
     deliver,
-    isReady: Boolean(accountReady && navigation?.key && !pendingAction && !isDestination),
+    isReady: Boolean(accountReady && navigation?.key && !pendingShare && !isDestination),
     module,
     onFailure: () => toast.show({ label: t('systemEntry.failed'), variant: 'danger' }),
   });
   const context = useMemo(
-    () => ({ isPending: Boolean(pendingAction), startupShareCheck, select, cancel }),
-    [pendingAction, startupShareCheck, select, cancel],
+    () => ({ isPending: Boolean(pendingShare), startupShareCheck, select, cancel }),
+    [pendingShare, startupShareCheck, select, cancel],
   );
 
   return <SystemShareContext value={context}>{children}</SystemShareContext>;

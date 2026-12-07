@@ -55,13 +55,18 @@ class ShareReceiverActivity : Activity() {
   }
 
   private fun stage(text: String, uris: List<Uri>) {
-    val preparing = AlertDialog.Builder(this).setMessage(R.string.cherry_share_preparing)
-      .setNegativeButton(R.string.cherry_share_close, null)
-      .setOnCancelListener { isStagingCancelled = true }.show()
-    dialog = preparing
-    preparing.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+    lateinit var preparing: AlertDialog
+    val cancelStaging = {
       isStagingCancelled = true
       preparing.dismiss()
+      if (!isFinishing) finish()
+    }
+    preparing = AlertDialog.Builder(this).setMessage(R.string.cherry_share_preparing)
+      .setNegativeButton(R.string.cherry_share_close, null)
+      .setOnCancelListener { cancelStaging() }.show()
+    dialog = preparing
+    preparing.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+      cancelStaging()
     }
     val context = applicationContext
     scope.launch {
