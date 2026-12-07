@@ -7,7 +7,13 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import { BackgroundPressExclusion, Button, Input, Spinner } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Input,
+  Spinner,
+  Surface,
+} from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -236,19 +242,21 @@ export function CollapsedInteractionBar({
 
   return (
     <BackgroundPressExclusion>
-      <View
-        className="flex-row items-center justify-between gap-2.5 rounded-full border border-border bg-popover py-1.5 pr-1.5 pl-3.5 shadow-sm"
-        testID="interaction-dock-collapsed"
-      >
-        <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
-          {t('chat.interaction.pendingBanner', { title })}
-        </Text>
-        <View className="shrink-0">
-          <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
-            <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
-          </Button>
+      <Surface className="border border-border bg-popover shadow-sm" shape="pill" tone="popover">
+        <View
+          className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
+          testID="interaction-dock-collapsed"
+        >
+          <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
+            {t('chat.interaction.pendingBanner', { title })}
+          </Text>
+          <View className="shrink-0">
+            <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
+              <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
+            </Button>
+          </View>
         </View>
-      </View>
+      </Surface>
     </BackgroundPressExclusion>
   );
 }

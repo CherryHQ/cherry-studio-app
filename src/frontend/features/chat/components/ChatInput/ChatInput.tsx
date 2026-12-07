@@ -14,6 +14,7 @@ import {
   parseChatRoute,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
+import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerAttachments,
   type ComposerSendPayload,
@@ -331,10 +332,18 @@ export const ChatInput = memo(function ChatInput({
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
   );
+  const isPaintingMode = Boolean(
+    mode === 'standard' &&
+    !replyModels &&
+    selectedModelItem &&
+    isImageGenerationModel(selectedModelItem.model) &&
+    !skillAction,
+  );
+  useLockTabBarMinimize(isPaintingMode);
 
   return (
     <PaintingInputProvider result={latestImageResult}>
-      <View className="gap-2">
+      <View className="gap-2" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
@@ -384,11 +393,7 @@ export const ChatInput = memo(function ChatInput({
             </View>
           </BackgroundPressExclusion>
         ) : null}
-        {mode === 'standard' &&
-        !replyModels &&
-        selectedModelItem &&
-        isImageGenerationModel(selectedModelItem.model) &&
-        !skillAction ? (
+        {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
             canSend={editing ? canSendEdit && canSend : canSend}
@@ -713,7 +718,7 @@ const TextChatInput = memo(function TextChatInput({
       <View
         accessibilityElementsHidden={isApprovalPending}
         importantForAccessibility={isApprovalPending ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isApprovalPending ? 'none' : 'auto'}
+        pointerEvents={isApprovalPending ? 'none' : 'box-none'}
       >
         <ChatInputEffortOverlay
           onChange={selectReasoningEffort}
