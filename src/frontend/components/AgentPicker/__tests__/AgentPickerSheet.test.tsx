@@ -121,16 +121,16 @@ describe('AgentPickerSheet dismissal', () => {
     expect(props.onEdit).not.toHaveBeenCalled();
   });
 
-  it('shows the custom unavailable model label when an Agent has no model configured', () => {
+  it('shows agent.model.none when an Agent has configuration unavailable and no modelName', () => {
     update({
       catalog: {
         ...catalog,
         items: [{ id: 'no-model', name: 'PC Agent', configuration: 'unavailable' }],
       },
-      unavailableModelLabel: 'remoteAgent.agentNoModel',
     });
 
     const texts = tree.root.findAllByType('Text' as never).map((node) => node.props.children);
-    expect(texts).toContain('remoteAgent.agentNoModel');
+    expect(texts).toContain('agent.model.none');
+    expect(texts).not.toContain('remoteAgent.agentNoModel');
   });
 });
