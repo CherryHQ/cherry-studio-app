@@ -20,6 +20,7 @@ import {
 import {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,
+  getLocalDraftNavigationEpoch,
   useAgentChatDraftHandoffReceipt,
   chatHref,
   chatRouteParams,
@@ -409,7 +410,9 @@ export function useAgentChatControls(
         throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
           name: 'AbortError',
         });
-      const isCurrent = () => mountedComposer.current === composer;
+      const sendEpoch = getLocalDraftNavigationEpoch();
+      const isCurrent = () =>
+        mountedComposer.current === composer && sendEpoch === getLocalDraftNavigationEpoch();
       const request = {
         ...message,
         sessionId: sessionId ?? uuidv7(),
@@ -637,6 +640,12 @@ export function useAgentRuntimeStatus(sessionId: string | undefined): AgentRunti
 export function useAgentQueuedInputs(sessionId: string | undefined): readonly AgentQueuedInput[] {
   const { client } = useAgentChatContext();
   return useAgentSessionSelection(client, sessionId, selectQueuedInputs);
+}
+
+/** Whether any answer is actively generating in this Session; stable across streamed text deltas. */
+export function useAgentSessionExecuting(sessionId: string | undefined): boolean {
+  const { client } = useAgentChatContext();
+  return useAgentSessionSelection(client, sessionId, isAgentSessionExecuting);
 }
 
 function selectQueuedInputs(state: AgentSessionChatState) {

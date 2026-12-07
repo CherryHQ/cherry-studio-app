@@ -182,7 +182,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtimeOptions = {
@@ -279,7 +283,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtime = await PiDurableRuntime.open(new MemoryStorage(), {
@@ -325,6 +333,17 @@ describe('PiDurableRuntime identity and handoff', () => {
       });
       const guided = await runtime.inputRecord(seed.sessionId, 'guided:steer');
       expect(guided).toMatchObject({ entry: expect.any(Number) });
+      // Starting a queued input while idle is a fresh turn, not a steer of an earlier turn.
+      expect(await runtime.submissionMetadata(guided!)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      expect(
+        (
+          (await runtime.submissionMetadata(guided!))?.metadata as
+            | Record<string, unknown>
+            | undefined
+        )?.steer,
+      ).toBeUndefined();
       expect(await runtime.inputRecord(seed.sessionId, 'waiting')).toMatchObject({
         status: 'queued',
       });
@@ -345,6 +364,103 @@ describe('PiDurableRuntime identity and handoff', () => {
         id: guided!.id,
         entry: guided!.entry,
       });
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('task-scoped stop keeps pre-upgrade inputs and restores a pending steer in place', async () => {
+    class ReopenableStorage extends MemoryStorage {
+      override async close() {}
+    }
+    const storage = new ReopenableStorage();
+    const configuration = options();
+    const hold = defineTask({
+      name: 'test.stop-keep',
+      version: 1,
+      initial: () => ({ phase: 'wait' as const }),
+      phases: {
+        wait: (_task, taskRuntime, context) =>
+          taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
+      },
+      abort: (_task, taskRuntime, context) =>
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          for (const id of live.run!.inputs)
+            tx.settleSubmission(id, { status: 'unanswered', reason: 'aborted' });
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
+    });
+    configuration.registry.install({ name: 'test.stop-keep', tasks: [hold] });
+    let runtime = await PiDurableRuntime.open(storage, configuration);
+    try {
+      const conversation = await runtime.ensureConversation(seed);
+      await conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id);
+        const taskId = await tx.createTask(
+          hold,
+          {},
+          { ownership: { kind: 'conversation' }, conversationId: conversation.id },
+        );
+        const entry = await tx.appendEntry(UserEntry, conversation.id, {
+          model: [{ role: 'user', content: 'active', timestamp: 1 }],
+        });
+        const active = await tx.createSubmission({
+          conversationId: conversation.id,
+          requestId: 'active',
+          type: 'input',
+          status: 'placed',
+          entry: entry.id,
+        });
+        live.run = { taskId, inputs: [active.id], turns: 0 };
+      }, BACKGROUND_CONTEXT);
+      for (const [id, parent] of [
+        ['older', 'active-answer'],
+        ['guided', 'older-answer'],
+      ]) {
+        await runtime.submit(
+          seed.sessionId,
+          { type: 'input', requestId: id, content: id, whenBusy: 'followUp' },
+          {
+            requestId: id,
+            userMessageId: `${id}-user`,
+            assistantMessageId: `${id}-answer`,
+            metadata: { parentMessageId: parent },
+          },
+          { userMessageId: `${id}-user`, assistantMessageId: `${id}-answer` },
+        );
+      }
+      expect(await runtime.steerInput(seed.sessionId, 'guided')).toMatchObject({
+        status: 'accepted',
+      });
+      const before = (await runtime.snapshotDocument(InboxDoc, conversation.id))!.items;
+      expect(before.map((item) => item.mode)).toEqual(['steer', 'followUp']);
+      expect(before.every((item) => !('onAbort' in item))).toBe(true);
+      await runtime.close();
+      runtime = await PiDurableRuntime.open(storage, configuration);
+
+      await runtime.stop(seed.sessionId, 'active');
+      expect(await runtime.inputRecord(seed.sessionId, 'active')).toMatchObject({
+        status: 'unanswered',
+        reason: 'aborted',
+      });
+      expect((await runtime.snapshotDocument(InboxDoc, conversation.id))?.items).toEqual(
+        before.map((item) => ({ ...item, mode: 'followUp' })),
+      );
+      const guided = (await runtime.inputRecord(seed.sessionId, 'guided:steer'))!;
+      expect(guided).toMatchObject({ id: before[0]!.id, status: 'queued' });
+      expect(await runtime.submissionMetadata(guided)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      expect((await runtime.submissionMetadata(guided))?.metadata).not.toHaveProperty('steer');
+      expect(await runtime.inputRecord(seed.sessionId, 'older')).toMatchObject({
+        id: before[1]!.id,
+        status: 'queued',
+      });
+      expect(await runtime.inputParents(seed.sessionId, ['older-user'])).toMatchObject([
+        { parentMessageId: 'guided-answer' },
+      ]);
     } finally {
       await runtime.close();
     }
@@ -405,7 +521,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     const configuration = options();
     configuration.registry.install({ name: 'test.steer', tasks: [hold] });

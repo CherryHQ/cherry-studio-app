@@ -215,6 +215,48 @@ describe('useChatComposerSession', () => {
     });
     expect(current()).toBe(original);
   });
+
+  it('resets the composer when opening a new draftId for the same or another Agent, while preserving share appends', () => {
+    const initialDraft = { agentId: 'agent-1', kind: 'draft', draftId: 'draft-1' } as const;
+    act(() => {
+      renderer = create(<Probe target={initialDraft} />);
+    });
+    const initialKey = current().key;
+
+    // A system share handoff without draftId appends onto the mounted draft composer.
+    act(() => {
+      renderer?.update(
+        <Probe target={{ agentId: 'agent-1', kind: 'draft', composerHandoff: 'share-1' }} />,
+      );
+    });
+    expect(current()).toMatchObject({
+      key: initialKey,
+      appendHandoff: 'share-1',
+      pendingAppend: 'share-1',
+    });
+
+    // Header Agent switch (no draftId) keeps the mounted composer.
+    act(() => {
+      renderer?.update(<Probe target={{ agentId: 'agent-2', kind: 'draft' }} />);
+    });
+    expect(current().key).toBe(initialKey);
+
+    // Explicit new session with a fresh draftId resets the composer even for the same Agent.
+    act(() => {
+      renderer?.update(
+        <Probe target={{ agentId: 'agent-2', kind: 'draft', draftId: 'draft-2' }} />,
+      );
+    });
+    expect(current().key).toBe(initialKey + 1);
+
+    // Another new session under a different Agent also gets a fresh composer.
+    act(() => {
+      renderer?.update(
+        <Probe target={{ agentId: 'agent-3', kind: 'draft', draftId: 'draft-3' }} />,
+      );
+    });
+    expect(current().key).toBe(initialKey + 2);
+  });
 });
 
 function current() {

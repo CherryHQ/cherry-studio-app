@@ -13,6 +13,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockDismissTo = jest.fn();
 const mockNavigate = jest.fn();
+const mockNavigateToDestination = jest.fn();
 const mockCloseDrawer = jest.fn();
 const mockCancelPending = jest.fn();
 const mockWaitForClose = jest.fn(async () => true);
@@ -100,9 +101,32 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: (tokens: string | string[]) => tokens,
 }));
 
+const mockCreateNewConversationHref = jest.fn(
+  (target: {
+    source: { kind: 'local' } | { kind: 'desktop'; connectionId: string };
+    agentId: string;
+  }) =>
+    target.source.kind === 'local'
+      ? {
+          pathname: '/' as const,
+          params: { agentId: target.agentId, composerHandoff: 'handoff-1' },
+        }
+      : {
+          pathname: '/remote' as const,
+          params: {
+            connectionId: target.source.connectionId,
+            agentId: target.agentId,
+            sessionId: undefined,
+            draftId: 'draft-1',
+          },
+        },
+);
+
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useConversationTarget: () => ({}),
   chatHref: ({ sessionId }: { sessionId: string }) => ({ pathname: '/', params: { sessionId } }),
+  createNewConversationHref: (target: Parameters<typeof mockCreateNewConversationHref>[0]) =>
+    mockCreateNewConversationHref(target),
   useChatSource: () => ({
     source: mockSource,
     remoteTarget: { connectionId: mockConnectionId },
@@ -110,7 +134,13 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
   }),
 }));
 
+let mockUseShellActions = false;
+
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
+jest.mock('@/frontend/appShell/navigationShell/state', () => ({
+  useOptionalNavigationShellActions: () =>
+    mockUseShellActions ? { navigateToDestination: mockNavigateToDestination } : undefined,
+}));
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({
     column:
@@ -179,6 +209,7 @@ describe('Sidebar', () => {
     mockCoverVisible = false;
     mockColumnKind = undefined;
     mockBodyMountCount = 0;
+    mockUseShellActions = false;
   });
 
   afterEach(() => {
@@ -246,6 +277,94 @@ describe('Sidebar', () => {
     expect(mockCloseDrawer.mock.invocationCallOrder[0]!).toBeLessThan(
       mockNavigate.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it.each([
+    {
+      label: 'local',
+      target: { source: { kind: 'local' as const }, agentId: 'agent-1' },
+      expectedHref: { pathname: '/', params: { agentId: 'agent-1', composerHandoff: 'handoff-1' } },
+    },
+    {
+      label: 'desktop',
+      target: { source: { kind: 'desktop' as const, connectionId: 'pc-1' }, agentId: 'agent-2' },
+      expectedHref: {
+        pathname: '/remote',
+        params: {
+          connectionId: 'pc-1',
+          agentId: 'agent-2',
+          sessionId: undefined,
+          draftId: 'draft-1',
+        },
+      },
+    },
+  ])(
+    'starts a $label conversation in compact overlay by closing the drawer before navigating',
+    ({ target, expectedHref }) => {
+      mockContentStack = { index: 1, key: 'main' };
+      render();
+      const initialActions = mockActions;
+
+      act(() => mockActions.startNewConversation(target));
+
+      expect(mockCreateNewConversationHref).toHaveBeenCalledWith(target);
+      expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+      expect(mockDispatch).toHaveBeenCalledWith({ target: 'main', type: 'POP_TO_TOP' });
+      expect(mockNavigate).toHaveBeenCalledWith(expectedHref);
+      expect(mockCloseDrawer.mock.invocationCallOrder[0]!).toBeLessThan(
+        mockNavigate.mock.invocationCallOrder[0]!,
+      );
+      expect(mockActions).toBe(initialActions);
+    },
+  );
+
+  it('starts a conversation in wide docked sidebar by returning to chat and navigating', () => {
+    mockCanDock = true;
+    mockUseShellActions = true;
+    mockContentStack = { index: 1, key: 'main' };
+    render();
+
+    const target = {
+      source: { kind: 'desktop' as const, connectionId: 'pc-1' },
+      agentId: 'agent-2',
+    };
+    act(() => mockActions.startNewConversation(target));
+
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+    expect(mockNavigateToDestination).toHaveBeenCalledWith('chat');
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: {
+        connectionId: 'pc-1',
+        agentId: 'agent-2',
+        sessionId: undefined,
+        draftId: 'draft-1',
+      },
+    });
+    expect(mockNavigateToDestination.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockNavigate.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('starts a conversation from Settings by cancelling pending closes, closing overlay, and dismissing to chat', () => {
+    mockPage = ['settings', 'profile'];
+    render();
+    const initialActions = mockActions;
+
+    const target = { source: { kind: 'local' as const }, agentId: 'agent-1' };
+    act(() => mockActions.startNewConversation(target));
+
+    expect(mockCancelPending).toHaveBeenCalledTimes(1);
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockDismissTo).toHaveBeenCalledWith({
+      pathname: '/',
+      params: { agentId: 'agent-1', composerHandoff: 'handoff-1' },
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    mockPage = ['(chat)'];
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
   });
 
   test('opens scheduled tasks on the main stack and pushes Settings above it', () => {

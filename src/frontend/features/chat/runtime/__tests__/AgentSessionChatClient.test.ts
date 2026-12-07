@@ -125,6 +125,39 @@ test('observes a removable queue without inventing an active execution and recon
   }
 });
 
+test('moves an unplaced steer from the live transcript back to the ordinary queue', async () => {
+  let listener!: (event: AgentEvent) => void;
+  const protocol = protocolWithObservation(async (_sessionId, next) => {
+    listener = next;
+    return { snapshot: snapshot(), unsubscribe() {} };
+  });
+  const client = new AgentSessionChatClient(protocol);
+  const unsubscribe = client.subscribe('session-1', () => {});
+  try {
+    await client.observe('session-1');
+    const user = userMessage();
+    const assistant = assistantMessage();
+    listener({ type: 'message.created', message: user });
+    listener({ type: 'message.created', message: assistant });
+    expect(client.getState('session-1').liveMessages).toEqual([user, assistant]);
+
+    const queued = { turnId: 'turn-1', userMessage: user, assistantMessageId: assistant.id };
+    listener({ type: 'queue.updated', inputs: [queued] });
+    expect(client.getState('session-1')).toMatchObject({
+      liveMessages: [],
+      queuedInputs: [queued],
+      enteringUserMessageId: undefined,
+    });
+
+    listener({ type: 'queue.updated', inputs: [] });
+    listener({ type: 'message.created', message: user });
+    expect(client.getState('session-1').liveMessages).toEqual([user]);
+  } finally {
+    unsubscribe();
+    client.dispose();
+  }
+});
+
 function userMessage(): AgentMessageView {
   return {
     createdAt: '2026-08-25T00:00:00.000Z',

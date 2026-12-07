@@ -34,12 +34,20 @@ export function createAiFailure(error: AiFailureInput) {
   const modelId = boundedOptional(error.context?.modelId, 256);
   const finishReason = boundedOptional(error.context?.finishReason, 256);
   const responseBody = boundedOptional(error.context?.responseBody, MAX_ERROR_CONTEXT_CHARS);
+  const requestUrl = boundedOptional(error.context?.requestUrl, 512);
+  const protocol = boundedOptional(error.context?.protocol, 128);
+  const stage = error.context?.stage;
+  const taskId = boundedOptional(error.context?.taskId, 256);
   const context = {
     ...(statusCode !== undefined ? { statusCode } : {}),
     ...(providerId !== undefined ? { providerId } : {}),
     ...(modelId !== undefined ? { modelId } : {}),
     ...(finishReason !== undefined ? { finishReason } : {}),
     ...(responseBody !== undefined ? { responseBody } : {}),
+    ...(requestUrl !== undefined ? { requestUrl } : {}),
+    ...(protocol !== undefined ? { protocol } : {}),
+    ...(stage ? { stage } : {}),
+    ...(taskId ? { taskId } : {}),
   };
   const name = boundedOptional(error.name, 256);
   const failure = AiFailureSnapshotSchema.parse({
@@ -47,6 +55,7 @@ export function createAiFailure(error: AiFailureInput) {
     reasonCode: classifyAiFailureReason({
       code,
       message,
+      stage,
       ...(name !== undefined ? { name } : {}),
       ...(statusCode !== undefined ? { statusCode } : {}),
       ...(finishReason !== undefined ? { finishReason } : {}),

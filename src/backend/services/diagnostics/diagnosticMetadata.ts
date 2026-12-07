@@ -24,6 +24,7 @@ const LOG_MESSAGES = new Set([
   'Promise rejection handled',
   'HTTP request failed.',
   'HTTP transport failed unexpectedly.',
+  'Failed to save image to Photos',
   'DeepSeek import failed',
   'DeepSeek import skipped archive entries',
   'DeepSeek import completed with skips',

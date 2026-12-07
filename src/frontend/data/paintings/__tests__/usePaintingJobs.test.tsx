@@ -6,7 +6,11 @@ import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
 import type { ApiClient } from '@/shared/data/api/types';
 
-import { paintingJobInterruptionReason, usePaintingJobs } from '../usePaintingJobs';
+import {
+  readPaintingJobFailure,
+  paintingJobInterruptionReason,
+  usePaintingJobs,
+} from '../usePaintingJobs';
 
 function jobSnapshot(overrides: Partial<JobSnapshot>): JobSnapshot {
   return {
@@ -202,5 +206,29 @@ describe('paintingJobInterruptionReason', () => {
       ),
     ).toBe('interrupted');
     expect(paintingJobInterruptionReason(undefined)).toBe('interrupted');
+  });
+});
+
+describe('readPaintingJobFailure', () => {
+  it('prefers the structured failure snapshot reason over generic failure status', () => {
+    expect(
+      readPaintingJobFailure(
+        jobSnapshot({
+          status: 'failed',
+          error: {
+            code: 'JOB_HANDLER_THREW',
+            message: 'HTTP 200 payload missing data',
+            retryable: false,
+            params: {
+              failure: {
+                version: 1,
+                reasonCode: 'parse',
+                source: { layer: 'provider', code: 'invalid_response' },
+              },
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({ reasonCode: 'parse' });
   });
 });

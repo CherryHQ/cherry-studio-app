@@ -20,6 +20,17 @@ export function parseRemoteChatRoute(params: RemoteChatRouteParams): RemoteChatT
   };
 }
 
+let remoteDraftNavigationEpoch = 0;
+
+/** Synchronously disarms any active remote draft handoff before navigating to a new draft. */
+export function invalidateRemoteDraftHandoffs() {
+  remoteDraftNavigationEpoch += 1;
+}
+
+export function getRemoteDraftNavigationEpoch() {
+  return remoteDraftNavigationEpoch;
+}
+
 export function remoteChatHref(target: RemoteChatTarget) {
   return { pathname: '/remote' as const, params: target };
 }

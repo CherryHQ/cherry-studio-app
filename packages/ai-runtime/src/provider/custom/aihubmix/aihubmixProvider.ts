@@ -18,7 +18,10 @@ import {
   gatewayEndpointUrl,
   type GatewayProvider,
 } from '../gateway/gatewayModels';
-import { createAihubmixImageModel } from './aihubmixImageModel';
+import {
+  createAihubmixImageModel,
+  type CreateAihubmixImageModelOptions,
+} from './aihubmixImageModel';
 import { resolveAihubmixChatFamily } from './aihubmixRouting';
 
 export const AIHUBMIX_PROVIDER_NAME = 'aihubmix' as const;
@@ -30,6 +33,7 @@ export interface AihubmixProviderSettings {
   endpointBaseURLs?: Partial<Record<EndpointType, string>>;
   headers?: Record<string, string>;
   fetch?: FetchFunction;
+  onImageTaskResult?: CreateAihubmixImageModelOptions['onImageTaskResult'];
 }
 
 export type AihubmixProvider = GatewayProvider;
@@ -105,6 +109,7 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
     createAihubmixImageModel(modelId, {
       baseURL: chatBaseURL,
       geminiBaseURL,
+      onImageTaskResult: options.onImageTaskResult,
       resolveApiKey,
       headers: authHeaders,
       fetch: customFetch,

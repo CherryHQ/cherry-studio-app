@@ -6,7 +6,7 @@ import type {
   FileAttachmentReport,
   FileAttachmentTarget,
 } from './fileAttachment';
-import type { EditFileImageInput } from './fileImageEdit';
+import type { EditFileImageInput, ImageEditInput } from './fileImageEdit';
 
 export type ResolvedFile = {
   entry: FileEntry;
@@ -32,6 +32,7 @@ export type ResolvedFileUris = {
 };
 
 export type CreateInternalEntryInput = {
+  crop?: ImageEditInput['crop'];
   workspaceSessionId?: string;
   folderId?: string | null;
   /** Authoritative media type from the picker; extension inference is the fallback. */
@@ -63,7 +64,7 @@ export interface FileModule {
    * Calls back immediately, then on change. Undefined when idle.
    */
   observeFileOcr(key: string, observer: (state: FileOcrState | undefined) => void): () => void;
-  /** Copies the transient source URI into managed storage and creates the entry. */
+  /** Imports a transient source into managed storage, optionally cropping it first. */
   createInternalEntry(input: CreateInternalEntryInput): Promise<ResolvedFile>;
   /** Reuse a workspace file or copy an explicitly attached outside version into it. */
   prepareWorkspaceAttachment(

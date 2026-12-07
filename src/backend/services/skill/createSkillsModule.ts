@@ -295,7 +295,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         occupant && installedSkillLocator(occupant) === candidate.source.locator ? occupant : null;
       if (occupant && !existing)
         throw new SkillsError(
-          'already-installed',
+          'name-conflict',
           `A different Skill named ${candidate.name} is already installed.`,
         );
       if (existing && !input.agentIds?.length)
@@ -343,6 +343,15 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
       } catch (error) {
         deps.storage.discardStaging(handle);
         // Startup reconciliation removes a revision no committed row references.
+        if (isDataApiError(error) && error.code === ErrorCode.CONFLICT) {
+          if (await findInstalled(candidate))
+            throw new SkillsError('already-installed', 'This Skill is already installed.', {
+              cause: error,
+            });
+          throw new SkillsError('name-conflict', 'A Skill with this name already exists.', {
+            cause: error,
+          });
+        }
         throw error;
       }
     },

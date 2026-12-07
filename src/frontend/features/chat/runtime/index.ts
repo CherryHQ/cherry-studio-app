@@ -9,6 +9,7 @@ export {
   useAgentChatClient,
   useAgentQueuedInputs,
   useAgentRuntimeStatus,
+  useAgentSessionExecuting,
   useAgentSessionState,
 } from './ChatProvider';
 export { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';
