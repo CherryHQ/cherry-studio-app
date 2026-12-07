@@ -8,6 +8,7 @@ export const FILES_MASTER_WIDTH = 288;
 export const DEFAULT_FLOATING_DOCK_ROW_HEIGHT = 46;
 export const DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT = 56;
 export const FLOATING_DOCK_CLEARANCE_GAP = 12;
+export const IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP = 2;
 const FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
 export const FLOATING_DOCK_ANDROID_BOTTOM_GAP = 8;
 export const FLOATING_DOCK_MIN_BOTTOM_PADDING = 12;
@@ -29,14 +30,16 @@ export function resolveFloatingDockBottomPadding(
   return Math.max(bottomInset - FLOATING_DOCK_SAFE_AREA_OFFSET, FLOATING_DOCK_MIN_BOTTOM_PADDING);
 }
 
-/** Bottom clearance above `bottomInset` needed for overlays/composers to rest 12pt clear of the dock. */
+/** Bottom clearance above `bottomInset` needed for overlays/composers to rest clear of the dock. */
 export function resolveFloatingDockClearance(
   rowHeight: number,
   bottomInset: number,
   platform: string = 'ios',
+  liquidGlass: boolean = false,
 ): number {
   if (usesNativeCompactTabBar(platform)) {
-    return Math.max(0, rowHeight) + FLOATING_DOCK_CLEARANCE_GAP;
+    const gap = liquidGlass ? IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP : FLOATING_DOCK_CLEARANCE_GAP;
+    return Math.max(0, rowHeight) + gap;
   }
   return (
     Math.max(0, resolveFloatingDockBottomPadding(bottomInset, platform) + rowHeight - bottomInset) +
