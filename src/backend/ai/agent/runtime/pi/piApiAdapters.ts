@@ -297,6 +297,15 @@ function withRetryableBodyFailure(
   };
 }
 
+function redactResponsesFileEcho(text: string): string {
+  return text
+    .replace(
+      /(\bfile_data(?:\\?["'])?\s*[:=]\s*)(?:(\\?["'])(?:(?!\2)[^\r\n])*(?:\2|$)|[^\s"',}\]]+)/gi,
+      '$1$2[REDACTED]$2',
+    )
+    .replace(/data:[^,\s"'<>\\]*;base64,[a-z0-9+/_=%-]+/gi, '[REDACTED]');
+}
+
 async function* classifyRequestRejections(
   source: AsyncIterable<AssistantMessageEvent>,
   api: SupportedPiApi,
@@ -305,9 +314,11 @@ async function* classifyRequestRejections(
 ) {
   for await (const event of source) {
     if (event.type === 'error' && event.reason === 'error') {
-      const failure = event.error.diagnostics?.findLast(
-        (entry) => entry.type === 'provider_response_failure',
-      );
+      const failureIndex =
+        event.error.diagnostics?.findLastIndex(
+          (entry) => entry.type === 'provider_response_failure',
+        ) ?? -1;
+      const failure = event.error.diagnostics?.[failureIndex];
       const status = failure?.details?.statusCode ?? failure?.details?.status;
       const message = failure?.error?.message ?? '';
       if (
@@ -317,13 +328,27 @@ async function* classifyRequestRejections(
           message,
         )
       ) {
-        yield providerErrorEvent(event.error, {
-          code: 'attachment_model_unsupported',
-          message,
-          status,
-          body: failure?.details?.body,
-          retryable: false,
-        });
+        const diagnostics = JSON.parse(
+          JSON.stringify(event.error.diagnostics ?? [], (key, value: unknown) => {
+            if (key === 'file_data') return '[REDACTED]';
+            return typeof value === 'string' ? redactResponsesFileEcho(value) : value;
+          }),
+        ) as NonNullable<typeof event.error.diagnostics>;
+        yield providerErrorEvent(
+          {
+            ...event.error,
+            errorMessage:
+              event.error.errorMessage && redactResponsesFileEcho(event.error.errorMessage),
+            diagnostics,
+          },
+          {
+            code: 'attachment_model_unsupported',
+            message: redactResponsesFileEcho(message),
+            status,
+            body: diagnostics[failureIndex]?.details?.body,
+            retryable: false,
+          },
+        );
         return;
       }
       // Only explicit mode rejections qualify. Preserve normal API error handling otherwise.

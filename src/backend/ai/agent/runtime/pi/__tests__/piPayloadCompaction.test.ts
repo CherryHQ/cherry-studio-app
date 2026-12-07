@@ -427,6 +427,108 @@ describe('Pi serialized request limit', () => {
 
   const model: Model<Api> = { ...wire, api: 'openai-responses', reasoning: true };
 
+  test('sends queued and later follow-ups after the provider rejects a historical PDF', async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const queuedSettled = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const readPdf = jest.fn(async () => 'JVBERg==');
+    const stream = await responses(
+      async (_url, init) => {
+        const body = String(init?.body);
+        sent.push(body);
+        if (sent.length === 1) {
+          started.resolve();
+          await release.promise;
+        }
+        if (body.includes('"type":"input_file"')) {
+          return rejected(400, 'invalid_value', "Invalid value: 'input_file'.");
+        }
+        const events = [
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: {
+              id: 'msg-1',
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: 'Answered', annotations: [] }],
+            },
+          },
+          { type: 'response.completed', response: { id: 'resp-1', status: 'completed' } },
+        ];
+        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      },
+      undefined,
+      readPdf,
+    );
+    const runtime = await startRuntime(model, stream);
+    const observation = await runtime.observe(lane, (event) => {
+      if (
+        event.type === 'turn.updated' &&
+        event.turn.identity.requestId === 'queued' &&
+        (event.turn.status === 'completed' || event.turn.status === 'failed')
+      )
+        queuedSettled.resolve();
+    });
+    try {
+      const first = submitAndWait(runtime, 'Read report', lane, [
+        {
+          type: 'text-attachment',
+          inlinePdf: true,
+          fileEntryId: '00000000-0000-7000-8000-000000000001',
+          revision: 42,
+          mediaType: 'application/pdf',
+          name: 'report.pdf',
+          text: 'Managed PDF: report.pdf',
+          truncated: false,
+          trust: 'untrusted-user-content',
+          attachmentReport: {
+            mode: 'provider-document',
+            sourceTruncated: false,
+            requestTruncated: false,
+          },
+        },
+      ]);
+      await started.promise;
+      const queued = await runtime.submit(lane, {
+        requestId: 'queued',
+        turnId: 'turn-queued',
+        userMessageId: 'user-queued',
+        assistantMessageId: 'answer-queued',
+        createdAt: 2,
+        input: [{ type: 'text', text: 'Queued question' }],
+        metadata: {},
+      });
+      expect(queued.status).toBe('queued');
+      release.resolve();
+      expect(await first).toMatchObject({
+        status: 'failed',
+        error: { code: 'attachment_model_unsupported' },
+      });
+      await queuedSettled.promise;
+      expect((await runtime.message(lane, 'answer-queued'))?.turn.status).toBe('completed');
+      expect((await submitAndWait(runtime, 'Later question')).status).toBe('completed');
+
+      expect(sent).toHaveLength(3);
+      expect(sent[0]).toContain('"type":"input_file"');
+      expect(sent[1]).toContain('Queued question');
+      expect(sent[2]).toContain('Later question');
+      for (const body of sent.slice(1)) {
+        expect(body).toContain('Read report');
+        expect(body).not.toContain('"type":"input_file"');
+        expect(body).not.toContain('data:application/pdf;base64,');
+      }
+      expect(readPdf).toHaveBeenCalledTimes(1);
+    } finally {
+      release.resolve();
+      await observation.unsubscribe();
+      await runtime.close();
+    }
+  });
+
   test('lets Hugging Face send a request whose oversized historical reasoning is removed', async () => {
     const fetch = jest.fn(
       async (_url: unknown, _init?: RequestInit) =>

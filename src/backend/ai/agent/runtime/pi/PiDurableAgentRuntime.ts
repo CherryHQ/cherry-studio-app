@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context';
-import type { Api, Model } from '@earendil-works/pi-ai';
+import type { Api, Message, Model } from '@earendil-works/pi-ai';
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { CodemodeSandboxBase } from '@earendil-works/pi-codemode/native';
 import {
@@ -12,6 +12,7 @@ import {
   StorageRequestError,
   section,
   type AgentChange,
+  type Cursor,
   type EntryId,
   type Extension,
   CompactionEntry,
@@ -88,7 +89,9 @@ import {
   ToolApprovalSignal,
   UserQuestionAnswerSignal,
 } from './piPendingInteractions';
+import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
+import { isPiResponsesFileRejection } from './piResponsesFiles';
 import { PiToolBudget } from './piToolBudget';
 import {
   PI_WEB_FAILURE_GROUP,
@@ -140,6 +143,66 @@ function readBudgetFailureGroups(
         ? [WEB_FAILURE_GROUP]
         : []),
   ];
+}
+
+async function omitRejectedInlinePdfs(
+  messages: readonly Message[],
+  api: HookApi,
+  context: Context,
+) {
+  if (
+    !messages.some(
+      (message) =>
+        message.role === 'user' &&
+        Array.isArray(message.content) &&
+        message.content.some(
+          (part) => (part as PiProviderDocument).cherryProviderDocument?.inlinePdfName,
+        ),
+    )
+  )
+    return;
+
+  // Pi's model view excludes failed assistants. The committed entries retain the rejection.
+  let trailingUsers = 0;
+  let head: EntryId | undefined;
+  let cursor: Cursor | undefined;
+  do {
+    const page = await api.entries({ order: 'descending' }, 256, cursor, context);
+    for (const entry of page.items) {
+      if (head !== undefined && entry.id < head) return;
+      if (entry.head !== undefined) {
+        // Pi puts the newest marker at the start of the view and excludes older markers.
+        head ??= entry.head;
+        continue;
+      }
+      if (entry.model?.some(isPiResponsesFileRejection)) {
+        let boundary = messages.length;
+        while (boundary > 0 && trailingUsers > 0) {
+          boundary--;
+          if (messages[boundary]?.role === 'user') trailingUsers--;
+        }
+        return {
+          messages: messages.map((message, index) => {
+            if (index >= boundary || message.role !== 'user' || !Array.isArray(message.content))
+              return message;
+            return {
+              ...message,
+              content: message.content.map((part) => {
+                const document = (part as PiProviderDocument).cherryProviderDocument;
+                if (!document?.inlinePdfName) return part;
+                const { inlinePdfName: _inlinePdfName, ...metadata } = document;
+                return { ...part, cherryProviderDocument: metadata };
+              }),
+            };
+          }),
+        };
+      }
+      for (const message of entry.model ?? []) {
+        if (message.role === 'user') trailingUsers++;
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
 }
 
 /** Persistent, runtime-neutral facade. Pi owns execution, its working context, queue and recovery. */
@@ -1278,7 +1341,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           },
         }),
         hook(GenerationTask, {
-          beforeRequest: async (_request, api, context) => {
+          beforeRequest: async (request, api, context) => {
             // The harness derives this context from the same invocation signal it forwards to Models.
             const signal = requireSignal(context);
             this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
@@ -1289,6 +1352,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
             )
               this.webRequests.set(signal, routes);
+            return omitRejectedInlinePdfs(request.messages, api, context);
           },
           planOverflowCompaction: (message) =>
             planPiOverflowCompaction(message, this.maxRequestPayloadBytes),

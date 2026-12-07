@@ -1,4 +1,4 @@
-import type { TranscriptContext } from '@earendil-works/pi-ai';
+import type { Message, TranscriptContext } from '@earendil-works/pi-ai';
 
 import { MAX_INLINE_PDF_BASE64_LENGTH } from '@/shared/utils/fileAttachmentPolicy';
 
@@ -14,6 +14,25 @@ export type ReadPiResponsesPdf = (
   signal?: AbortSignal,
 ) => Promise<string | undefined>;
 
+class PiResponsesPdfUnavailableError extends Error {
+  readonly code = 'attachment_unavailable';
+  readonly retryable = false;
+
+  constructor() {
+    super('The attached PDF could not be sent.');
+    this.name = 'PiResponsesPdfUnavailableError';
+  }
+}
+
+export function isPiResponsesFileRejection(message: Message): boolean {
+  return (
+    message.role === 'assistant' &&
+    message.stopReason === 'error' &&
+    message.diagnostics?.some(({ error }) => error?.code === 'attachment_model_unsupported') ===
+      true
+  );
+}
+
 function isRecord(value: unknown): value is PayloadRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -24,11 +43,15 @@ export function preparePiResponsesFiles(
   readPdf: ReadPiResponsesPdf,
   signal?: AbortSignal,
 ) {
-  const current = context.messages.findLast((message) => message.role === 'user');
+  const lastBoundary = context.messages.findLastIndex(
+    (message) => message.role === 'assistant' || message.role === 'toolResult',
+  );
+  const lastRejection = context.messages.findLastIndex(isPiResponsesFileRejection);
   const references = new Map<string, { reference: PdfReference; text: string; current: boolean }>();
   let nonce: string | undefined;
-  const messages = context.messages.map((message) => {
-    if (message.role !== 'user' || !Array.isArray(message.content)) return message;
+  const messages = context.messages.map((message, index) => {
+    if (index < lastRejection || message.role !== 'user' || !Array.isArray(message.content))
+      return message;
     const content = message.content.map((part) => {
       if (part.type !== 'text') return part;
       const metadata = PiProviderDocumentSchema.safeParse(
@@ -47,7 +70,7 @@ export function preparePiResponsesFiles(
       references.set(marker, {
         reference: { fileEntryId, revision, name },
         text: part.text,
-        current: message === current,
+        current: index > lastBoundary,
       });
       return { ...part, text: marker };
     });
@@ -58,7 +81,12 @@ export function preparePiResponsesFiles(
   return {
     context: { ...context, messages },
     async apply(payload: unknown): Promise<unknown> {
-      if (!isRecord(payload) || !Array.isArray(payload.input)) return payload;
+      signal?.throwIfAborted();
+      if (!isRecord(payload) || !Array.isArray(payload.input)) {
+        if ([...references.values()].some(({ current }) => current))
+          throw new PiResponsesPdfUnavailableError();
+        return payload;
+      }
       const partsByMarker = new Map<string, PayloadRecord>();
       for (const message of payload.input) {
         if (!isRecord(message) || message.role !== 'user' || !Array.isArray(message.content)) {
@@ -79,16 +107,21 @@ export function preparePiResponsesFiles(
       let remaining = MAX_INLINE_PDF_BASE64_LENGTH;
       // Read retained blocks newest first, so earlier PDFs cannot displace the current input.
       const replacements = new Map<string, InlinePdf | PayloadRecord>();
+      const unconsumed = new Map<string, string>();
       for (const [marker, { reference, text, current }] of [...references].toReversed()) {
         const part = partsByMarker.get(marker);
-        if (!part) continue;
+        if (!part) {
+          if (current) throw new PiResponsesPdfUnavailableError();
+          unconsumed.set(marker, text);
+          continue;
+        }
         signal?.throwIfAborted();
         let data: string | undefined;
         try {
           data = await readPdf(reference, remaining, signal);
-        } catch (error) {
+        } catch {
           signal?.throwIfAborted();
-          if (current) throw error;
+          if (current) throw new PiResponsesPdfUnavailableError();
         }
         signal?.throwIfAborted();
         if (data && data.length <= remaining) {
@@ -99,27 +132,31 @@ export function preparePiResponsesFiles(
             file_data: `data:application/pdf;base64,${data}`,
           });
         } else {
-          if (current)
-            throw new Error(
-              'The attached PDF could not be sent. Attach it again or reduce its size.',
-            );
+          if (current) throw new PiResponsesPdfUnavailableError();
           replacements.set(marker, { ...part, text });
         }
       }
+      const restoreText = (text: string) => {
+        for (const [marker, fallback] of unconsumed) text = text.replaceAll(marker, () => fallback);
+        return text;
+      };
       return {
         ...payload,
-        input: payload.input.map((message: unknown) =>
-          isRecord(message) && message.role === 'user' && Array.isArray(message.content)
-            ? {
-                ...message,
-                content: message.content.map((part: unknown) =>
-                  isRecord(part) && part.type === 'input_text' && typeof part.text === 'string'
-                    ? (replacements.get(part.text) ?? part)
-                    : part,
-                ),
-              }
-            : message,
-        ),
+        input: payload.input.map((message: unknown) => {
+          if (!isRecord(message)) return message;
+          if (typeof message.content === 'string')
+            return { ...message, content: restoreText(message.content) };
+          if (!Array.isArray(message.content)) return message;
+          return {
+            ...message,
+            content: message.content.map((part: unknown) => {
+              if (!isRecord(part) || part.type !== 'input_text' || typeof part.text !== 'string')
+                return part;
+              const replacement = message.role === 'user' ? replacements.get(part.text) : undefined;
+              return replacement ?? { ...part, text: restoreText(part.text) };
+            }),
+          };
+        }),
       };
     },
   };

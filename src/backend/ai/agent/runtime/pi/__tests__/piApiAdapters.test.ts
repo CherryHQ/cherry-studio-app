@@ -6,6 +6,7 @@ import {
 } from '@cherrystudio/provider-registry';
 import type { AssistantMessage, FetchFunction, Model as PiModel } from '@earendil-works/pi-ai';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
+import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { modelService } from '@/backend/data/services/ModelService';
@@ -26,6 +27,7 @@ import {
 import { piModelPayloadAttributes } from '../piModelDiagnostics';
 import { createPiModelResolver } from '../piModelResolver';
 import type { PiStreamFn } from '../piModelTypes';
+import type { PiProviderDocument } from '../piProviderDocument';
 import { emptyAssistantMessage } from '../piStreamEvents';
 import { applyPiWebReplay } from '../PiWebResponse';
 
@@ -222,12 +224,19 @@ describe('Pi API adapters', () => {
     expect(wire).toContain('data:image/png;base64,cGl4ZWxz');
   });
 
-  test.each([true, false])(
-    'the Responses wire payload includes managed PDFs alongside text and images (streaming: %s)',
-    async (shouldStream) => {
-      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+  test.each([
+    ['openai', true],
+    ['openai', false],
+    ['azure-responses', true],
+  ] as const)(
+    'the %s Responses wire payload includes managed PDFs alongside text and images (streaming: %s)',
+    async (family, shouldStream) => {
+      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES, family);
+      const azure = family === 'azure-responses';
       const { streamSimple } = jest.requireActual<{ streamSimple: PiStreamFn }>(
-        '@earendil-works/pi-ai/api/openai-responses',
+        azure
+          ? '@earendil-works/pi-ai/api/azure-openai-responses'
+          : '@earendil-works/pi-ai/api/openai-responses',
       );
       jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(streamSimple);
       const payloads: Record<string, unknown>[] = [];
@@ -248,18 +257,19 @@ describe('Pi API adapters', () => {
       const stream = await bindPiStream(adapter, {
         shouldStream,
         apiKey: 'test',
+        ...(azure ? { azureApiVersion: '2025-04-01-preview' } : {}),
         fetch,
         headers: {},
         maxRetries: 0,
         maxTokens: 256,
         readResponsesPdf,
       });
-      const model: PiModel<'openai-responses'> = {
-        api: 'openai-responses',
-        provider: 'openai',
+      const model: PiModel<SupportedPiApi> = {
+        api: adapter.api,
+        provider: azure ? 'azure' : 'openai',
         id: 'model',
         name: 'Model',
-        baseUrl: 'https://provider.test/v1',
+        baseUrl: azure ? 'https://resource.openai.azure.com/openai' : 'https://provider.test/v1',
         input: ['text', 'image'],
         reasoning: false,
         contextWindow: 4096,
@@ -355,6 +365,90 @@ describe('Pi API adapters', () => {
       expect(rejected.diagnostics?.at(-1)?.error?.code).toBe('attachment_model_unsupported');
       expect(JSON.stringify(payloads[0])).not.toContain('[[cherry-pdf:');
       expect(JSON.stringify(messages)).not.toContain('JVBERg==');
+    },
+  );
+
+  test.each([400, 422])(
+    'redacts echoed PDF bytes from the %s rejection diagnostics',
+    async (status) => {
+      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+      const uri = 'data:application/pdf;base64,JVBERg==';
+      const bareData = 'ZmlsZS1kYXRh';
+      const message = `Invalid input_file: ${uri}; file_data="${bareData}"`;
+      const body = { error: { message, input: [{ file_data: bareData, echo: uri }] } };
+      const bodyText = JSON.stringify(body);
+      jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue((model) => {
+        const source = new AssistantMessageEventStream();
+        source.push({
+          type: 'error',
+          reason: 'error',
+          error: {
+            ...emptyAssistantMessage(model),
+            stopReason: 'error',
+            errorMessage: message,
+            diagnostics: [
+              {
+                type: 'provider_response_failure',
+                timestamp: 1,
+                error: { message },
+                details: { body: status === 400 ? bodyText : body },
+              },
+              {
+                type: 'provider_response_failure',
+                timestamp: 2,
+                error: { message, stack: `Error: ${message}\n    at provider` },
+                details: { status, body: status === 400 ? body : bodyText },
+              },
+            ],
+          },
+        });
+        source.end();
+        return source;
+      });
+      const stream = await bindPiStream(adapter, {
+        shouldStream: true,
+        headers: {},
+        fetch: mockFetch,
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf: async () => 'JVBERg==',
+      });
+      const part: PiProviderDocument = {
+        type: 'text',
+        text: 'Attached PDF',
+        cherryProviderDocument: {
+          fileEntryId: '00000000-0000-7000-8000-000000000001',
+          mediaType: 'application/pdf',
+          inlinePdfName: 'scan.pdf',
+        },
+      };
+      const model = {
+        api: 'openai-responses',
+        input: ['text', 'image'],
+      } as PiModel<SupportedPiApi>;
+      const source = await stream(
+        model,
+        normalizeContext({ messages: [{ role: 'user', content: [part], timestamp: 1 }] }),
+      );
+      const result = await source.result();
+
+      expect(result.errorMessage).toBe('Invalid input_file: [REDACTED]; file_data="[REDACTED]"');
+      expect(result.diagnostics).toHaveLength(3);
+      for (const diagnostic of result.diagnostics ?? []) {
+        expect(JSON.stringify(diagnostic)).not.toContain('data:application/pdf;base64,');
+        expect(JSON.stringify(diagnostic)).not.toContain('JVBERg==');
+        expect(JSON.stringify(diagnostic)).not.toContain(bareData);
+      }
+      const rejection = result.diagnostics?.at(-1);
+      expect(rejection).toMatchObject({
+        error: { code: 'attachment_model_unsupported' },
+        details: { status, retryable: false },
+      });
+      const cleanBody = rejection?.details?.body;
+      expect(typeof cleanBody).toBe(status === 400 ? 'object' : 'string');
+      expect(typeof cleanBody === 'string' ? JSON.parse(cleanBody) : cleanBody).toMatchObject({
+        error: { input: [{ file_data: '[REDACTED]', echo: '[REDACTED]' }] },
+      });
     },
   );
 

@@ -80,14 +80,19 @@ const readPiResponsesPdf: ReadPiResponsesPdf = async (reference, maxLength, sign
   if (
     !source ||
     source.entry.mediaType !== 'application/pdf' ||
-    source.entry.filename !== reference.name ||
     (reference.revision !== undefined && source.entry.updatedAt !== reference.revision)
   ) {
     return undefined;
   }
   const file = new File(source.uri);
   if (!file.exists || !file.size || Math.ceil(file.size / 3) * 4 > maxLength) return undefined;
-  const data = await file.base64();
+  let data: string;
+  try {
+    data = await file.base64();
+  } catch {
+    signal?.throwIfAborted();
+    return undefined;
+  }
   signal?.throwIfAborted();
   const current = await fileContent.resolve(id);
   signal?.throwIfAborted();
