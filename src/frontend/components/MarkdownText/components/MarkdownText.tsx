@@ -33,7 +33,12 @@ export function MarkdownText({
   // The renderer presents its own copy menus natively, so it needs the labels up
   // front rather than reporting a press back to product code.
   const selectionMenuLabels = useMemo(
-    () => ({ copy: t('common.copy'), copyAsMarkdown: t('common.copyAsMarkdown') }),
+    () => ({
+      copy: t('common.copy'),
+      copyAsMarkdown: t('common.copyAsMarkdown'),
+      copyCell: t('common.copyCell'),
+      copyRow: t('common.copyRow'),
+    }),
     [t],
   );
 

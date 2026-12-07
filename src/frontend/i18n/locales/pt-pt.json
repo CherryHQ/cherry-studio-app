@@ -914,6 +914,8 @@
   "common.close": "Fechar",
   "common.copy": "Copiar",
   "common.copyAsMarkdown": "Copiar como Markdown",
+  "common.copyCell": "Copiar célula",
+  "common.copyRow": "Copiar linha",
   "common.delete": "Eliminar",
   "common.discard": "Descartar",
   "common.done": "Concluído",

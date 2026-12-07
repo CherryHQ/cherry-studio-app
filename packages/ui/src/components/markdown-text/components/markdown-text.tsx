@@ -48,6 +48,8 @@ const markdownThemeVariables = [
 export type MarkdownSelectionMenuLabels = {
   copy: string;
   copyAsMarkdown: string;
+  copyCell?: string;
+  copyRow?: string;
 };
 
 /** One app action shown beside Copy in the native menu of selected text. */
@@ -384,6 +386,14 @@ function ThemedMarkdownContent({
       selectionMenuLabels && {
         copy: { label: selectionMenuLabels.copy },
         copyAsMarkdown: { label: selectionMenuLabels.copyAsMarkdown },
+        copyCell:
+          selectionMenuLabels.copyCell === undefined
+            ? undefined
+            : { label: selectionMenuLabels.copyCell },
+        copyRow:
+          selectionMenuLabels.copyRow === undefined
+            ? undefined
+            : { label: selectionMenuLabels.copyRow },
       },
     [selectionMenuLabels],
   );

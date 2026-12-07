@@ -914,6 +914,8 @@
   "common.close": "Închide",
   "common.copy": "Copiază",
   "common.copyAsMarkdown": "Copiază ca Markdown",
+  "common.copyCell": "Copiază celula",
+  "common.copyRow": "Copiază rândul",
   "common.delete": "Șterge",
   "common.discard": "Renunțați",
   "common.done": "Gata",

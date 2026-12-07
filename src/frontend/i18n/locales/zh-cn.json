@@ -890,6 +890,8 @@
   "common.close": "关闭",
   "common.copy": "复制",
   "common.copyAsMarkdown": "复制为 Markdown",
+  "common.copyCell": "复制单元格",
+  "common.copyRow": "复制该行",
   "common.delete": "删除",
   "common.discard": "放弃",
   "common.done": "完成",

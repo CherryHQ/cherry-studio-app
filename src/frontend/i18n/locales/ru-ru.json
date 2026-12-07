@@ -926,6 +926,8 @@
   "common.close": "Закрыть",
   "common.copy": "Копировать",
   "common.copyAsMarkdown": "Копировать как Markdown",
+  "common.copyCell": "Копировать ячейку",
+  "common.copyRow": "Копировать строку",
   "common.delete": "Удалить",
   "common.discard": "Отбросить",
   "common.done": "Готово",
