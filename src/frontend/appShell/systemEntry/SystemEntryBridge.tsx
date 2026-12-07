@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AppState } from 'react-native';
 
 import { isAccountRoute, useAccount } from '@/frontend/appShell/account';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -19,7 +20,7 @@ import {
   isComposerImageMediaType,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useBackendModule } from '@/frontend/data';
-import type { SystemAction, SystemSharedFile } from '@/shared/contracts';
+import type { PendingSystemShare, SystemSharedFile } from '@/shared/contracts';
 
 import { useSystemEntryClaims } from './useSystemEntryClaims';
 
@@ -51,59 +52,119 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     !(account.isEnterprise && account.needsSignIn);
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [pendingAction, setPendingAction] = useState<SystemAction>();
+  const [pendingShare, setPendingShare] = useState<PendingSystemShare>();
+  const [reclaimPaused, setReclaimPaused] = useState(false);
   // The phase prevents same-pass deliveries and double taps before React commits state.
-  const phase = useRef<'idle' | 'choosing' | 'leaving'>('idle');
+  const phase = useRef<'idle' | 'choosing' | 'accepting' | 'cancelling'>('idle');
+  const activeShareIdRef = useRef<string | undefined>(undefined);
   const hasEnteredDestination = useRef(false);
   const isDestination = pathname === '/share-destination';
+  const isDestinationRef = useRef(isDestination);
+
+  useEffect(() => {
+    isDestinationRef.current = isDestination;
+  }, [isDestination]);
+
+  useEffect(() => {
+    return () => {
+      activeShareIdRef.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!reclaimPaused) return;
+    const clearPause = () => setReclaimPaused(false);
+    const stopPending = module.subscribePending(clearPause);
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') clearPause();
+    });
+    return () => {
+      stopPending();
+      foreground.remove();
+    };
+  }, [module, reclaimPaused]);
 
   useEffect(() => {
     if (isDestination) {
       hasEnteredDestination.current = true;
     } else if (hasEnteredDestination.current && accountReady) {
+      const shouldDiscard = phase.current !== 'accepting';
       hasEnteredDestination.current = false;
       phase.current = 'idle';
-      setPendingAction(undefined);
+      if (activeShareIdRef.current === pendingShare?.id) {
+        activeShareIdRef.current = undefined;
+      }
+      setPendingShare(undefined);
+      if (pendingShare && shouldDiscard) {
+        void module.discard(pendingShare.id).catch(() => {});
+      }
     }
-  }, [accountReady, isDestination]);
+  }, [accountReady, isDestination, module, pendingShare]);
 
-  const deliver = (action: SystemAction) => {
+  const deliver = (share: PendingSystemShare) => {
     if (!accountReady || !navigation?.key || phase.current !== 'idle' || isDestination)
       return false;
     phase.current = 'choosing';
-    setPendingAction(action);
+    activeShareIdRef.current = share.id;
+    setReclaimPaused(false);
+    setPendingShare(share);
     router.push('/share-destination');
     return true;
   };
 
   const select = useCallback(
     (destination: ShareDestination) => {
-      if (!pendingAction || phase.current !== 'choosing') return;
-      phase.current = 'leaving';
-      const composerHandoff = createChatComposerHandoff({
-        attachments: pendingAction.files.map(toShareAttachment),
-        draft: pendingAction.text,
-      });
-      router.dismissTo(chatHref({ ...destination, composerHandoff }));
+      if (!pendingShare || phase.current !== 'choosing') return;
+      const targetShareId = pendingShare.id;
+      phase.current = 'accepting';
+      void (async () => {
+        try {
+          const action = await module.accept(targetShareId);
+          if (activeShareIdRef.current !== targetShareId || !isDestinationRef.current) {
+            return;
+          }
+          const composerHandoff = createChatComposerHandoff({
+            attachments: action.files.map(toShareAttachment),
+            draft: action.text,
+          });
+          router.dismissTo(chatHref({ ...destination, composerHandoff }));
+        } catch {
+          if (activeShareIdRef.current !== targetShareId) {
+            return;
+          }
+          activeShareIdRef.current = undefined;
+          hasEnteredDestination.current = false;
+          phase.current = 'idle';
+          setReclaimPaused(true);
+          setPendingShare(undefined);
+          toast.show({ label: t('systemEntry.failed'), variant: 'danger' });
+          if (isDestinationRef.current) {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }
+        }
+      })();
     },
-    [pendingAction, router],
+    [module, pendingShare, router, t, toast],
   );
 
   const cancel = useCallback(() => {
     if (phase.current !== 'choosing') return;
-    phase.current = 'leaving';
+    phase.current = 'cancelling';
     if (router.canGoBack()) router.back();
     else router.replace('/');
   }, [router]);
   const startupShareCheck = useSystemEntryClaims({
     deliver,
-    isReady: Boolean(accountReady && navigation?.key && !pendingAction && !isDestination),
+    isReady: Boolean(
+      accountReady && navigation?.key && !pendingShare && !isDestination && !reclaimPaused,
+    ),
     module,
     onFailure: () => toast.show({ label: t('systemEntry.failed'), variant: 'danger' }),
   });
   const context = useMemo(
-    () => ({ isPending: Boolean(pendingAction), startupShareCheck, select, cancel }),
-    [pendingAction, startupShareCheck, select, cancel],
+    () => ({ isPending: Boolean(pendingShare), startupShareCheck, select, cancel }),
+    [pendingShare, startupShareCheck, select, cancel],
   );
 
   return <SystemShareContext value={context}>{children}</SystemShareContext>;

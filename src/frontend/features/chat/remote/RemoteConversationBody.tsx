@@ -314,7 +314,7 @@ export function RemoteConversationBody({
   const inputAllowsAttachments =
     (existing ? snapshot.actions.inputPolicy : draft.state?.inputPolicy)?.attachments === true;
   const supportsAttachments = inputAllowsAttachments && Boolean(preparation);
-  const hasAgentsError = !existing && !agent && agents.isError;
+  const hasAgentsError = hasRemoteDraftAgentsError(existing, agents.isError, Boolean(agent));
   const hasNoAgents = !existing && agents.isSuccess && !agents.items.length;
   const hasComposer = !isPreview && !opened.error && !hasAgentsError && !hasNoAgents;
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
@@ -482,4 +482,13 @@ export function RemoteConversationBody({
       </ChatShareSelectionProvider>
     </ChatScreenFrame>
   );
+}
+
+/** Keep cached resolved Agents usable on drafts even when a subsequent catalog refresh fails. */
+export function hasRemoteDraftAgentsError(
+  existing: boolean,
+  isError: boolean,
+  hasResolvedAgent: boolean,
+) {
+  return !existing && isError && !hasResolvedAgent;
 }
