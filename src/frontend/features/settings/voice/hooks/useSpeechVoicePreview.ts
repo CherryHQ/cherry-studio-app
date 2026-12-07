@@ -23,6 +23,7 @@ export function useSpeechVoicePreview(engine: VoiceEngineId) {
     deactivate,
   } = useAsyncAction<string>({
     autoActivate: false,
+    cancelOnBackground: true,
     mode: 'replace',
     resetKey: i18n.resolvedLanguage,
   });

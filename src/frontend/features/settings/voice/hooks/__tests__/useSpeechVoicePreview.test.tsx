@@ -1,3 +1,4 @@
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
@@ -35,6 +36,7 @@ function Harness({ engine = 'system' }: { engine?: 'system' | 'deepseek' }) {
 
 describe('useSpeechVoicePreview', () => {
   let renderer: ReactTestRenderer;
+  let appStateListener: ((state: AppStateStatus) => void) | undefined;
   const controls = () => renderer.root.findByType(Control).props;
   const signal = (call: number) => mockSpeak.mock.calls[call]![1].signal!;
 
@@ -42,6 +44,11 @@ describe('useSpeechVoicePreview', () => {
     mockFocused = true;
     mockShow.mockClear();
     mockSpeak.mockReset().mockImplementation(() => new Promise(() => {}));
+    appStateListener = undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      appStateListener = listener;
+      return { remove: jest.fn() };
+    });
     act(() => {
       renderer = create(<Harness />);
     });
@@ -49,6 +56,7 @@ describe('useSpeechVoicePreview', () => {
 
   afterEach(() => {
     act(() => renderer.unmount());
+    jest.restoreAllMocks();
   });
 
   test('speaks the tapped voice with a sample for its language and resets after playback', async () => {
@@ -125,6 +133,16 @@ describe('useSpeechVoicePreview', () => {
     act(() => void controls().toggle('second'));
     act(() => renderer.unmount());
     expect(signal(1).aborted).toBe(true);
+  });
+
+  test.each(['inactive', 'background'] as const)('cancels an active preview on %s', (state) => {
+    act(() => void controls().toggle('first'));
+    expect(controls().activeVoice).toBe('first');
+
+    act(() => appStateListener?.(state));
+
+    expect(signal(0).aborted).toBe(true);
+    expect(controls().activeVoice).toBeNull();
   });
 
   test.each([

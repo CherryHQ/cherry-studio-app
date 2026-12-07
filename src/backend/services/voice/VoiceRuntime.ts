@@ -77,6 +77,7 @@ type Activity = {
 };
 
 const IDLE: VoiceActivity = { kind: 'idle' };
+const SPEECH_ENGINE_CHANGED = 'The speech engine changed. Open the voice picker to retry.';
 
 /**
  * Chooses live voice engines and owns the single dictation, speech or transcription activity.
@@ -264,7 +265,7 @@ export function createVoiceRuntime({
       throw new VoiceError(
         'failed',
         capability === 'speech'
-          ? 'The speech engine changed. Open the voice picker to retry.'
+          ? SPEECH_ENGINE_CHANGED
           : 'The transcription engine changed. Start a new turn to retry.',
       );
     if (!effective && capability === 'dictation')
@@ -401,11 +402,25 @@ export function createVoiceRuntime({
     },
 
     async speak(text, options) {
+      lifetime.signal.throwIfAborted();
       const prose = options?.inputFormat === 'plainText' ? text.trim() : speakableText(text);
       const preview = options?.preview;
+      const callerSignal = options?.signal;
       if (!prose || (preview && isBackgrounded())) return;
       if (current && current.activity.kind !== 'speaking')
         throw new VoiceError('busy', 'Reading aloud cannot start during recognition.');
+      if (preview) {
+        const effective = await run(options, (signal) => effectiveEngine('speech', signal)).catch(
+          (error) => {
+            if (lifetime.signal.aborted || callerSignal?.aborted) return null;
+            throw error;
+          },
+        );
+        if (lifetime.signal.aborted || callerSignal?.aborted || isBackgrounded()) return;
+        if (effective?.id !== preview.engine) throw new VoiceError('failed', SPEECH_ENGINE_CHANGED);
+        if (current && current.activity.kind !== 'speaking')
+          throw new VoiceError('busy', 'Reading aloud cannot start during recognition.');
+      }
       const activity = claim(
         {
           kind: 'speaking',
@@ -414,7 +429,7 @@ export function createVoiceRuntime({
           ...(preview ? { preview: true } : {}),
           ...(options?.metadata ? { metadata: options.metadata } : {}),
         },
-        options?.signal,
+        callerSignal,
       );
       try {
         await activity.ready;
