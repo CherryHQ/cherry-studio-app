@@ -7,6 +7,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Text, View } from 'react-native';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -70,13 +71,27 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
-  const { data, isLoading } = useResolvedFile(entryId);
+  const { t } = useTranslation();
+  const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
     return <FileEntryAttachmentSkeleton aspectRatio={initialAspectRatio} />;
   }
 
-  if (!data) return null;
+  if (!data) {
+    if (entry && fileEntryPreviewKind(entry) === 'image') {
+      return (
+        <View
+          className="w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-secondary p-4"
+          style={{ aspectRatio: initialAspectRatio ?? 1 }}
+        >
+          <Text className="text-base text-foreground">{entry.filename}</Text>
+          <Text className="text-sm text-muted-foreground">{t('fileViewer.previewFailed')}</Text>
+        </View>
+      );
+    }
+    return null;
+  }
 
   if (fileEntryPreviewKind(data.entry) === 'image') {
     return (

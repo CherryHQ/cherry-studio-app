@@ -66,6 +66,18 @@ describe('GeneratedFileStrip', () => {
 
     expect(renderer.root.findAllByType('FileEntryAttachment')).toHaveLength(1);
   });
+
+  it('keeps the block when an existing generated image has unreadable bytes so the error renders', () => {
+    const entryId = '00000000-0000-7000-8000-000000000001';
+    mockUseResolvedFile.mockReturnValue({
+      data: null,
+      entry: { id: entryId, filename: 'broken.png', mediaType: 'image/png' },
+      isLoading: false,
+    });
+    const renderer = render(<GeneratedFileStrip parts={[filePart('broken.png', entryId)]} />);
+
+    expect(renderer.root.findAllByType('FileEntryAttachment')).toHaveLength(1);
+  });
 });
 
 function filePart(

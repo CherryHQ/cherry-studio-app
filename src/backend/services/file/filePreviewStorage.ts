@@ -13,12 +13,16 @@ import {
   createInternalEntry,
   type CreateInternalEntryInput,
   discardInternalEntries,
+  extractFileErrorCode,
   getInternalFileUri,
+  probeManagedFileReadability,
 } from './fileStorage';
 
 const logger = loggerService.withContext('FilePreviewStorage');
 const thumbnailDirectory = filePreviewDirectory();
 const maxConcurrentGenerations = 2;
+const maxDataUriRecoveryBytes = 12 * 1024 * 1024;
+const readPermissionErrorCode = 'ERR_FILE_SYSTEM_READ_PERMISSION';
 const thumbnailMaxDimension = 512;
 const webpQuality = 0.78;
 const pendingThumbnails = new Map<string, Promise<string>>();
@@ -41,8 +45,8 @@ export async function createInternalEntryWithPreview(
     const { previewUri, uri } = await resolveFilePreviewUris(entry);
     signal?.throwIfAborted();
     if (
-      ((input.source === 'base64' && input.provenance === 'generated') ||
-        (input.source === 'bytes' && entry.mediaType.startsWith('image/'))) &&
+      isRasterPreviewImage(entry.mediaType) &&
+      (input.provenance === 'generated' || input.source === 'bytes') &&
       (!previewUri || previewUri === uri)
     ) {
       // A thumbnail failure is harmless only if the renderer can display the original.
@@ -89,12 +93,12 @@ export function resolveCachedFilePreviewUris(entry: FileEntry): ResolvedFileUris
   if (!uri) {
     return { previewUri: undefined, uri: undefined };
   }
-  if (!entry.mediaType.startsWith('image/')) {
+  if (!isRasterPreviewImage(entry.mediaType)) {
     return { previewUri: uri, uri };
   }
 
   const destination = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
-  return { previewUri: destination.exists ? destination.uri : undefined, uri };
+  return { previewUri: isUsableCachedThumbnail(destination) ? destination.uri : undefined, uri };
 }
 
 export async function generateFilePreviewUri(entry: FileEntry): Promise<string | undefined> {
@@ -106,16 +110,23 @@ export async function generateFilePreviewUri(entry: FileEntry): Promise<string |
   try {
     return await getImageThumbnailUri(entry, resolved.uri);
   } catch (error) {
-    logger.warn('Failed to generate an image preview; using the original file', error as Error, {
+    const probe = probeManagedFileReadability(new File(resolved.uri), { requireNonEmpty: true });
+    logger.warn('Failed to generate an image preview', error as Error, {
+      errorCode: extractFileErrorCode(error),
+      fileSize: probe.size,
       id: entry.id,
+      mediaType: entry.mediaType,
+      provenance: entry.provenance,
+      readable: probe.readable,
+      reason: probe.readable ? 'decode-failed' : probe.reason,
     });
-    return resolved.uri;
+    return probe.readable ? resolved.uri : undefined;
   }
 }
 
 async function getImageThumbnailUri(entry: FileEntry, sourceUri: string): Promise<string> {
   const destination = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
-  if (destination.exists) {
+  if (isUsableCachedThumbnail(destination)) {
     return destination.uri;
   }
 
@@ -124,31 +135,35 @@ async function getImageThumbnailUri(entry: FileEntry, sourceUri: string): Promis
     return pending;
   }
 
-  const generation = scheduleGeneration(() => generateThumbnail(sourceUri, destination)).finally(
-    () => {
-      pendingThumbnails.delete(destination.uri);
-    },
-  );
+  const generation = scheduleGeneration(() =>
+    generateThumbnail(sourceUri, destination, entry),
+  ).finally(() => {
+    pendingThumbnails.delete(destination.uri);
+  });
   pendingThumbnails.set(destination.uri, generation);
   return generation;
 }
 
-async function generateThumbnail(sourceUri: string, destination: File): Promise<string> {
+async function generateThumbnail(
+  sourceUri: string,
+  destination: File,
+  entry: FileEntry,
+): Promise<string> {
   if (!thumbnailDirectory.exists) {
     thumbnailDirectory.create({ intermediates: true });
   }
 
-  const sourceContext = ImageManipulator.manipulate(sourceUri, {
-    maxHeight: thumbnailMaxDimension,
-    maxWidth: thumbnailMaxDimension,
-  });
-  let sourceImage: Awaited<ReturnType<typeof sourceContext.renderAsync>> | undefined;
+  let sourceImage:
+    | Awaited<ReturnType<ReturnType<typeof ImageManipulator.manipulate>['renderAsync']>>
+    | undefined;
   let outputContext: ReturnType<typeof ImageManipulator.manipulate> | undefined;
-  let outputImage: Awaited<ReturnType<typeof sourceContext.renderAsync>> | undefined;
+  let outputImage:
+    | Awaited<ReturnType<ReturnType<typeof ImageManipulator.manipulate>['renderAsync']>>
+    | undefined;
   let temporaryFile: File | undefined;
 
   try {
-    sourceImage = await sourceContext.renderAsync();
+    sourceImage = await loadThumbnailSourceImage(sourceUri, entry);
     const longestDimension = Math.max(sourceImage.width, sourceImage.height);
     if (!Number.isFinite(longestDimension) || longestDimension <= 0) {
       throw new Error('Image preview source has invalid dimensions');
@@ -164,7 +179,12 @@ async function generateThumbnail(sourceUri: string, destination: File): Promise<
     const result = await outputImage.saveAsync({ compress: webpQuality, format: SaveFormat.WEBP });
     temporaryFile = new File(result.uri);
 
-    if (destination.exists) {
+    if (typeof temporaryFile.size === 'number' && temporaryFile.size <= 0) {
+      if (temporaryFile.exists) temporaryFile.delete();
+      throw new Error('Generated image preview is empty');
+    }
+
+    if (isUsableCachedThumbnail(destination)) {
       if (temporaryFile.exists) {
         temporaryFile.delete();
       }
@@ -177,8 +197,86 @@ async function generateThumbnail(sourceUri: string, destination: File): Promise<
     outputImage?.release();
     outputContext?.release();
     sourceImage?.release();
+  }
+}
+
+async function loadThumbnailSourceImage(sourceUri: string, entry: FileEntry) {
+  const sourceContext = ImageManipulator.manipulate(sourceUri, {
+    maxHeight: thumbnailMaxDimension,
+    maxWidth: thumbnailMaxDimension,
+  });
+  try {
+    return await sourceContext.renderAsync();
+  } catch (error) {
+    if (extractFileErrorCode(error) === readPermissionErrorCode) {
+      const recovered = await tryLoadSourceViaDataUri(sourceUri, entry);
+      if (recovered) {
+        return recovered;
+      }
+    }
+    throw error;
+  } finally {
     sourceContext.release();
   }
+}
+
+async function tryLoadSourceViaDataUri(sourceUri: string, entry: FileEntry) {
+  const sourceFile = new File(sourceUri);
+  const probe = probeManagedFileReadability(sourceFile, { requireNonEmpty: true });
+  if (
+    !probe.readable ||
+    typeof sourceFile.base64 !== 'function' ||
+    (probe.size !== undefined && probe.size > maxDataUriRecoveryBytes)
+  ) {
+    return undefined;
+  }
+
+  let base64: string;
+  try {
+    base64 = (await sourceFile.base64()).trim();
+  } catch {
+    return undefined;
+  }
+  if (!base64) {
+    return undefined;
+  }
+
+  const dataUri = `data:${normalizeMediaType(entry.mediaType)};base64,${base64}`;
+  const recoveryContext = ImageManipulator.manipulate(dataUri, {
+    maxHeight: thumbnailMaxDimension,
+    maxWidth: thumbnailMaxDimension,
+  });
+  try {
+    return await recoveryContext.renderAsync();
+  } catch {
+    return undefined;
+  } finally {
+    recoveryContext.release();
+  }
+}
+
+function normalizeMediaType(mediaType: string): string {
+  return mediaType.split(';')[0].trim().toLowerCase();
+}
+
+function isRasterPreviewImage(mediaType: string): boolean {
+  const normalized = normalizeMediaType(mediaType);
+  return normalized.startsWith('image/') && normalized !== 'image/svg+xml';
+}
+
+function isUsableCachedThumbnail(destination: File): boolean {
+  if (!destination.exists) {
+    return false;
+  }
+  if (typeof destination.size === 'number' && destination.size <= 0) {
+    try {
+      destination.delete();
+    } catch {
+      // Ignore cleanup errors for stale empty thumbnails.
+    }
+    return false;
+  }
+  return true;
 }
 
 function scheduleGeneration<T>(task: () => Promise<T>): Promise<T> {

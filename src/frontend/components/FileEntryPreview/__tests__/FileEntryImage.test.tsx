@@ -5,8 +5,23 @@ import { FileEntrySchema } from '@/shared/data/types/file';
 
 import { FileEntryImage } from '../FileEntryImage';
 
+const mockUseQuery = jest.fn(() => ({
+  data: { previewUri: 'file:///preview.png' as string | undefined },
+  isError: false,
+  isPending: false,
+}));
+const mockLoggerWarn = jest.fn();
+
 jest.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: { previewUri: 'file:///preview.png' }, isPending: false }),
+  useQuery: () => mockUseQuery(),
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('@/shared/core/logger/LoggerService', () => ({
+  loggerService: {
+    withContext: () => ({ warn: (...args: unknown[]) => mockLoggerWarn(...args) }),
+  },
 }));
 jest.mock('@/frontend/data', () => ({
   queryKeys: { files: { previewUri: () => ['preview'] } },
@@ -78,4 +93,41 @@ test('continues to size other images from their decoded dimensions', () => {
     });
   });
   expect(renderer!.root.findByType(View).props.style.aspectRatio).toBe(16 / 9);
+});
+
+test('shows an explicit error state instead of falling back to a raw unreadable URI', () => {
+  mockUseQuery.mockReturnValueOnce({
+    data: { previewUri: undefined },
+    isError: false,
+    isPending: false,
+  });
+  let renderer: ReactTestRenderer;
+  act(() => {
+    renderer = create(<FileEntryImage entry={entry} uri="file:///unreadable.png" />);
+  });
+
+  expect(renderer!.root.findAllByType('PreviewImage')).toHaveLength(0);
+  const texts = renderer!.root.findAllByType('Text' as never).map((node) => node.props.children);
+  expect(texts).toContain(entry.filename);
+  expect(texts).toContain('fileViewer.previewFailed');
+});
+
+test('logs structured diagnostics when PreviewImage fails to render', () => {
+  let renderer: ReactTestRenderer;
+  act(() => {
+    renderer = create(<FileEntryImage entry={entry} uri="file:///image.png" />);
+  });
+
+  act(() => {
+    renderer!.root.findByType('PreviewImage').props.onError({ error: 'decode error' });
+  });
+
+  expect(mockLoggerWarn).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      entryId: entry.id,
+      mediaType: entry.mediaType,
+      provenance: entry.provenance,
+    }),
+  );
 });

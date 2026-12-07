@@ -7,9 +7,12 @@ import { useExportWatermarkStyle } from '@/frontend/appShell/fileExport';
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileExportOptions } from '@/shared/contracts/fileExport';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { createFileShareRequest, finishShareRequest } from './shareRequest';
+
+const logger = loggerService.withContext('FileSharing');
 
 type FileShareOptions = FileExportOptions & {
   /** Library shares keep the selected bytes and expose no conversion choices. */
@@ -74,9 +77,11 @@ export function useShareFiles(options: FileShareOptions = {}) {
           throw error;
         }
         await request.outcome;
-      } catch {
-        if (!controller.signal.aborted && mounted.current)
+      } catch (error) {
+        if (!controller.signal.aborted && mounted.current) {
+          logger.warn('Failed to start file sharing', error as Error);
           toast.show({ label: t('fileViewer.shareFailed'), variant: 'danger' });
+        }
       } finally {
         if (pending.current === controller) pending.current = undefined;
         if (mounted.current) setIsSharing(false);

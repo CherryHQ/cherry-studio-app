@@ -1,4 +1,4 @@
-import { Directory, File } from 'expo-file-system';
+import { Directory, File, FileMode } from 'expo-file-system';
 
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { createOrderedUuid } from '@/backend/data/db/schemas';
@@ -149,7 +149,11 @@ async function writeInternalFile(
     const ext = SafeExtSchema.parse(generatedImageExtension(mediaType));
     const name = SafeNameSchema.parse(input.name ?? `painting-${id}`);
     filename = filenameExtension(name) ? name : `${name}.${ext}`;
-    const payload = input.data.includes(',') ? (input.data.split(',', 2)[1] ?? '') : input.data;
+    const rawPayload = input.data.includes(',') ? (input.data.split(',', 2)[1] ?? '') : input.data;
+    const payload = rawPayload.trim();
+    if (payload.length === 0) {
+      throw new Error('Cannot write an empty base64 file');
+    }
     write = (destination) => destination.write(payload, { encoding: 'base64' });
   } else {
     mediaType = resolveMediaType(input.mediaType);
@@ -181,6 +185,9 @@ async function writeInternalFile(
     const size = destination.size;
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`Internal file has an invalid size: ${destination.uri}`);
+    }
+    if ((input.source === 'base64' || isImageMediaType(mediaType)) && size === 0) {
+      throw new Error(`Internal image file is empty after write: ${destination.uri}`);
     }
 
     return { filename, id, mediaType, provenance: input.provenance, size };
@@ -414,9 +421,106 @@ export function deleteInternalFile(entry: Pick<FileEntry, 'filename' | 'id'>): b
   return true;
 }
 
-export function getInternalFileUri(entry: Pick<FileEntry, 'filename' | 'id'>): string | undefined {
+export type ManagedFileReadability =
+  | { readable: true; size?: number }
+  | {
+      error?: unknown;
+      readable: false;
+      reason: 'empty' | 'missing' | 'unreadable';
+      size?: number;
+    };
+
+export function extractFileErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' && code.length > 0 ? code : undefined;
+  }
+  return undefined;
+}
+
+function isImageMediaType(mediaType: string | null | undefined): boolean {
+  return Boolean(mediaType && mediaType.split(';')[0].trim().toLowerCase().startsWith('image/'));
+}
+
+/**
+ * Verifies that a local file not only exists in directory metadata, but can also be opened for
+ * reading (catching iOS file-protection/permission errors) and is non-empty when required.
+ */
+export function probeManagedFileReadability(
+  file: File,
+  options?: { requireNonEmpty?: boolean },
+): ManagedFileReadability {
+  try {
+    if (!file.exists) {
+      return { readable: false, reason: 'missing' };
+    }
+  } catch (error) {
+    return { error, readable: false, reason: 'unreadable' };
+  }
+
+  let size: number | undefined;
+  try {
+    if (typeof file.size === 'number') {
+      size = file.size;
+    }
+  } catch (error) {
+    return { error, readable: false, reason: 'unreadable' };
+  }
+
+  if (options?.requireNonEmpty && size !== undefined && size <= 0) {
+    return { readable: false, reason: 'empty', size };
+  }
+
+  if (typeof file.open === 'function') {
+    let handle: ReturnType<File['open']> | undefined;
+    try {
+      const readOnly = (FileMode as typeof FileMode | undefined)?.ReadOnly;
+      handle = file.open(readOnly);
+      if (options?.requireNonEmpty) {
+        const sample = handle.readBytesSync(1);
+        if (sample.length === 0) {
+          return { readable: false, reason: 'empty', size: 0 };
+        }
+      }
+    } catch (error) {
+      return { error, readable: false, reason: 'unreadable', size };
+    } finally {
+      try {
+        handle?.close();
+      } catch {
+        // Ignore close errors after probing readability.
+      }
+    }
+  }
+
+  return { readable: true, size };
+}
+
+export function getInternalFileUri(
+  entry: Pick<FileEntry, 'filename' | 'id'> & Partial<Pick<FileEntry, 'mediaType'>>,
+): string | undefined {
   const file = managedFileForEntry(entry);
-  return file.exists ? file.uri : undefined;
+  const probe = probeManagedFileReadability(file, {
+    requireNonEmpty: isImageMediaType(entry.mediaType),
+  });
+  if (!probe.readable) {
+    if (probe.reason !== 'missing') {
+      const meta = {
+        errorCode: extractFileErrorCode(probe.error),
+        id: entry.id,
+        mediaType: entry.mediaType,
+        reason: probe.reason,
+        size: probe.size,
+      };
+      if (probe.error instanceof Error) {
+        logger.warn('Managed file is not readable', probe.error, meta);
+      } else {
+        logger.warn('Managed file is not readable', meta);
+      }
+    }
+    return undefined;
+  }
+  return file.uri;
 }
 
 export async function imageUriToDataUrl(

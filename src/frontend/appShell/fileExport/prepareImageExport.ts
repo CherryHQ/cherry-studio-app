@@ -17,6 +17,7 @@ import {
   type ExportSignature,
   type ExportWatermark,
 } from '@/shared/contracts/fileExport';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   EXPORT_SIGNATURE_STYLE,
   exportSignatureColumns,
@@ -24,6 +25,7 @@ import {
 } from '@/shared/utils/exportSignature';
 import { imageMediaTypeFromExtension } from '@/shared/utils/imageFileTypes';
 
+const logger = loggerService.withContext('FileExport');
 type PreparedImage = { uri: string; release(): void };
 
 /** Apply the selected sharing treatment to a disposable copy of a source image. */
@@ -46,7 +48,7 @@ export async function prepareImageExport(
   };
   let output: File | undefined;
   try {
-    const data = keep(await Skia.Data.fromURI(source.uri));
+    const data = keep(await loadEncodedImageData(source.uri));
     const image = Skia.Image.MakeImageFromEncoded(data);
     if (!image) throw new Error('Cannot decode image for export');
     keep(image);
@@ -190,5 +192,27 @@ function createParagraph(
     // Skia's native ParagraphBuilder omits dispose even though its TS interface declares it.
     // The web implementation exposes it; native builders are released by the host object's GC.
     builder.dispose?.();
+  }
+}
+
+async function loadEncodedImageData(uri: string) {
+  try {
+    return await Skia.Data.fromURI(uri);
+  } catch (uriError) {
+    const sourceFile = new File(uri);
+    if (typeof sourceFile.base64 === 'function') {
+      try {
+        const base64 = (await sourceFile.base64()).trim();
+        if (base64.length > 0) {
+          return Skia.Data.fromBase64(base64);
+        }
+      } catch (fallbackError) {
+        logger.warn(
+          'Fallback base64 read failed while preparing image export',
+          fallbackError as Error,
+        );
+      }
+    }
+    throw uriError;
   }
 }

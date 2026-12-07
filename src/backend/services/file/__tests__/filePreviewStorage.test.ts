@@ -21,6 +21,9 @@ jest.mock('expo-image', () => ({ Image: { loadAsync: jest.fn() } }));
 jest.mock('expo-file-system', () => {
   const directories = new Set<string>();
   const files = new Set<string>();
+  const fileSizes = new Map<string, number>();
+  const base64Contents = new Map<string, string>();
+  const openFailures = new Map<string, Error>();
   const joinUri = (parts: (string | { uri: string })[], isDirectory: boolean) => {
     const [first, ...rest] = parts.map((part) => (typeof part === 'string' ? part : part.uri));
     let uri = first?.replace(/\/+$/, '') ?? '';
@@ -57,21 +60,50 @@ jest.mock('expo-file-system', () => {
       return files.has(this.uri);
     }
 
+    get size() {
+      return fileSizes.has(this.uri) ? fileSizes.get(this.uri) : files.has(this.uri) ? 1024 : 0;
+    }
+
+    async base64() {
+      const error = openFailures.get(this.uri);
+      if (error) {
+        throw error;
+      }
+      return base64Contents.get(this.uri) ?? '';
+    }
+
+    open() {
+      const error = openFailures.get(this.uri);
+      if (error) {
+        throw error;
+      }
+      const size = this.size ?? 0;
+      return {
+        close: jest.fn(),
+        readBytesSync: (length: number) => new Uint8Array(Math.min(length, size)),
+      };
+    }
+
     delete() {
       files.delete(this.uri);
+      fileSizes.delete(this.uri);
     }
 
     async move(destination: MockFile) {
+      const size = fileSizes.get(this.uri);
       files.delete(this.uri);
+      fileSizes.delete(this.uri);
       files.add(destination.uri);
+      if (size !== undefined) fileSizes.set(destination.uri, size);
     }
   }
 
   return {
     Directory: MockDirectory,
     File: MockFile,
+    FileMode: { ReadOnly: 'r', WriteOnly: 'w' },
     Paths: { cache: { uri: 'file:///cache/' }, document: { uri: 'file:///documents/' } },
-    testState: { directories, files },
+    testState: { base64Contents, directories, fileSizes, files, openFailures },
   };
 });
 
@@ -80,8 +112,9 @@ jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { WEBP: 'webp' },
 }));
 
+const mockLoggerWarn = jest.fn();
 jest.mock('@/shared/core/logger/LoggerService', () => ({
-  loggerService: { withContext: () => ({ warn: jest.fn() }) },
+  loggerService: { withContext: () => ({ warn: (...args: unknown[]) => mockLoggerWarn(...args) }) },
 }));
 
 const entry = FileEntrySchema.parse({
@@ -96,7 +129,13 @@ const entry = FileEntrySchema.parse({
 const sourceUri = `file:///documents/Data/Files/${entry.id}.jpg`;
 const temporaryUri = 'file:///cache/manipulator/photo.webp';
 const { testState } = jest.requireMock<{
-  testState: { directories: Set<string>; files: Set<string> };
+  testState: {
+    base64Contents: Map<string, string>;
+    directories: Set<string>;
+    fileSizes: Map<string, number>;
+    files: Set<string>;
+    openFailures: Map<string, Error>;
+  };
 }>('expo-file-system');
 const { ImageManipulator } = jest.requireMock<{
   ImageManipulator: { manipulate: jest.Mock };
@@ -105,8 +144,11 @@ const { ImageManipulator } = jest.requireMock<{
 describe('filePreviewStorage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    testState.base64Contents.clear();
     testState.directories.clear();
+    testState.fileSizes.clear();
     testState.files.clear();
+    testState.openFailures.clear();
   });
 
   it('reuses the retained image thumbnail for the matching deletion timestamp', async () => {
@@ -347,5 +389,142 @@ describe('filePreviewStorage', () => {
       uri: documentUri,
     });
     expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+  });
+
+  it('passes SVG images through without calling ImageManipulator', async () => {
+    const svg = FileEntrySchema.parse({
+      ...entry,
+      filename: 'diagram.svg',
+      mediaType: 'image/svg+xml',
+      provenance: 'generated',
+    });
+    const svgUri = `file:///documents/Data/Files/${svg.id}.svg`;
+    testState.files.add(svgUri);
+
+    await expect(resolveFilePreviewUris(svg)).resolves.toEqual({
+      previewUri: svgUri,
+      uri: svgUri,
+    });
+    expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+  });
+
+  it('recovers from ERR_FILE_SYSTEM_READ_PERMISSION by decoding a bounded data URI from file bytes', async () => {
+    const generated = { ...entry, provenance: 'generated' as const };
+    testState.files.add(sourceUri);
+    testState.fileSizes.set(sourceUri, 1024);
+    testState.base64Contents.set(sourceUri, 'AQIDBA==');
+    testState.files.add(temporaryUri);
+
+    const permissionError = Object.assign(new Error('File cannot be read'), {
+      code: 'ERR_FILE_SYSTEM_READ_PERMISSION',
+    });
+    const failedUrlContext = {
+      release: jest.fn(),
+      renderAsync: jest.fn().mockRejectedValue(permissionError),
+    };
+    const recoveredSourceImage = { height: 1024, release: jest.fn(), width: 1024 };
+    const recoveredOutputImage = {
+      release: jest.fn(),
+      saveAsync: jest.fn(async () => ({ uri: temporaryUri })),
+    };
+    const recoveredDataContext = {
+      release: jest.fn(),
+      renderAsync: jest.fn(async () => recoveredSourceImage),
+    };
+    const outputContext = {
+      release: jest.fn(),
+      renderAsync: jest.fn(async () => recoveredOutputImage),
+      resize: jest.fn(),
+    };
+    ImageManipulator.manipulate
+      .mockReturnValueOnce(failedUrlContext)
+      .mockReturnValueOnce(recoveredDataContext)
+      .mockReturnValueOnce(outputContext);
+
+    const resolved = await resolveFilePreviewUris(generated);
+
+    expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(
+      2,
+      'data:image/jpeg;base64,AQIDBA==',
+      { maxHeight: 512, maxWidth: 512 },
+    );
+    expect(resolved).toEqual({
+      previewUri: `file:///cache/FilePreviewImages/${imageThumbnailCacheKey(generated)}`,
+      uri: sourceUri,
+    });
+    expect(failedUrlContext.release).toHaveBeenCalledTimes(1);
+    expect(recoveredDataContext.release).toHaveBeenCalledTimes(1);
+    expect(recoveredSourceImage.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns undefined instead of silently falling back to an unreadable raw URI', async () => {
+    const generated = { ...entry, provenance: 'generated' as const };
+    testState.files.add(sourceUri);
+    const permissionError = Object.assign(new Error('Permission denied'), {
+      code: 'ERR_FILE_SYSTEM_READ_PERMISSION',
+    });
+    ImageManipulator.manipulate.mockReturnValue({
+      release: jest.fn(),
+      renderAsync: jest.fn(async () => {
+        // Simulate file becoming unreadable during thumbnail read (e.g. iOS file protection).
+        testState.openFailures.set(sourceUri, permissionError);
+        throw permissionError;
+      }),
+    });
+
+    await expect(resolveFilePreviewUris(generated)).resolves.toEqual({
+      previewUri: undefined,
+      uri: sourceUri,
+    });
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      expect.any(String),
+      permissionError,
+      expect.objectContaining({
+        errorCode: 'ERR_FILE_SYSTEM_READ_PERMISSION',
+        id: generated.id,
+        mediaType: generated.mediaType,
+        provenance: generated.provenance,
+        readable: false,
+      }),
+    );
+  });
+
+  it('evicts a 0-byte cached thumbnail and regenerates it', async () => {
+    const thumbnailUri = `file:///cache/FilePreviewImages/${imageThumbnailCacheKey(entry)}`;
+    testState.files.add(sourceUri);
+    testState.files.add(thumbnailUri);
+    testState.fileSizes.set(thumbnailUri, 0);
+    testState.files.add(temporaryUri);
+
+    expect(resolveCachedFilePreviewUris(entry)).toEqual({
+      previewUri: undefined,
+      uri: sourceUri,
+    });
+    expect(testState.files.has(thumbnailUri)).toBe(false);
+  });
+
+  it('rejects an unreadable generated image created from a local URI', async () => {
+    const generated = { ...entry, provenance: 'generated' as const };
+    const entries = { create: jest.fn(), delete: jest.fn() };
+    jest.mocked(createInternalEntry).mockResolvedValueOnce(generated);
+    testState.files.add(sourceUri);
+    ImageManipulator.manipulate.mockReturnValue({
+      release: jest.fn(),
+      renderAsync: jest.fn().mockRejectedValue(new Error('decode failed')),
+    });
+    const decodeError = new Error('Image cannot be decoded');
+    jest.mocked(Image.loadAsync).mockRejectedValueOnce(decodeError);
+
+    await expect(
+      createInternalEntryWithPreview(entries, {
+        mediaType: generated.mediaType,
+        provenance: 'generated',
+        source: 'uri',
+        uri: 'file:///staged/generated.jpg',
+      }),
+    ).rejects.toBe(decodeError);
+
+    expect(entries.delete).toHaveBeenCalledWith(generated.id);
+    expect(testState.files.has(sourceUri)).toBe(false);
   });
 });

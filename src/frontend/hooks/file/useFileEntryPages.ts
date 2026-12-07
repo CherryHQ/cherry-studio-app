@@ -102,10 +102,14 @@ export function useFileEntryPages({
           // Retain the original URI even before an image thumbnail is ready.
           initialData: item,
           initialDataUpdatedAt: needsPreview ? 0 : undefined,
-          queryFn: async (): Promise<ResolvedFileEntry> => ({
-            ...item,
-            previewUri: await file.generatePreviewUri(item.entry),
-          }),
+          queryFn: async (): Promise<ResolvedFileEntry> => {
+            const previewUri = await file.generatePreviewUri(item.entry);
+            return {
+              ...item,
+              previewUri,
+              ...(previewUri ? {} : { uri: undefined }),
+            };
+          },
           queryKey: queryKeys.files.previewUri(item.entry),
           retry: false,
           staleTime: (query) => (query.state.dataUpdatedAt === 0 ? 0 : Infinity),

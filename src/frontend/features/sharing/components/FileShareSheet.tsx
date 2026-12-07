@@ -1,4 +1,4 @@
-import { CardStack, ContentState, Image } from '@cherrystudio/ui/components';
+import { CardStack, ContentState } from '@cherrystudio/ui/components';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -9,13 +9,17 @@ import { useFileShareConversionPreview } from '@/frontend/appShell/sharing/previ
 import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
+  PreviewImage,
 } from '@/frontend/components/FileEntryPreview';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { useShareDelivery } from '../hooks/useShareDelivery';
 import { ShareFormatTabs, type ShareFormat } from './ShareFormatTabs';
 import { ShareSheet } from './ShareSheet';
+
+const logger = loggerService.withContext('FileShareSheet');
 
 type Request = Extract<NonNullable<ReturnType<typeof getShareRequest>>, { kind: 'files' }>;
 type Preview = { uri: string; name: string; original?: ResolvedFile };
@@ -110,11 +114,19 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
         </Text>
       </View>
     ) : (
-      <Image
+      <PreviewImage
+        label={item.name}
         source={{ uri: item.uri }}
         contentFit="contain"
         className="h-full w-full bg-card"
         recyclingKey={item.uri}
+        onError={(event) => {
+          logger.warn('Failed to render image in share sheet', {
+            entryId: item.original?.entry.id,
+            error: event.error,
+            mediaType: item.original?.entry.mediaType,
+          });
+        }}
       />
     );
   }, []);

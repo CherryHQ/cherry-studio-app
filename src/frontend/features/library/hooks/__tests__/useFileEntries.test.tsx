@@ -580,6 +580,28 @@ describe('useFileEntries', () => {
     await flushQueryNotifications();
     expect(dataApi.get).toHaveBeenCalledTimes(2);
   });
+
+  test('marks an image entry unavailable when preview generation finds it unreadable', async () => {
+    await act(async () => {
+      renderer = create(
+        <Providers>
+          <Probe enabled />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+    expect(generatePreviewUri).toHaveBeenCalledWith(entry);
+
+    await act(async () => {
+      completePreview?.(undefined);
+    });
+    await flushQueryNotifications();
+
+    const imageItem = latestResult?.entries.find((item) => item.entry.id === entry.id);
+    expect(imageItem?.previewUri).toBeUndefined();
+    expect(imageItem?.uri).toBeUndefined();
+  });
 });
 
 function notifyFileChange(entryId: FileEntryId) {

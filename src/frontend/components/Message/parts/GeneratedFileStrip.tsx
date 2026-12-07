@@ -48,9 +48,13 @@ function GeneratedFile({
   entryId: FileEntryId;
   initialAspectRatio?: number;
 }) {
-  // Shares the attachment's queries; the wrapper must disappear with the hidden file.
-  const { data, isLoading } = useResolvedFile(entryId);
-  if (!isLoading && !data) return null;
+  // Shares the attachment's queries; the wrapper must disappear with a deleted/unavailable file,
+  // while keeping an existing image entry whose bytes became unreadable so its error state renders.
+  const { data, entry, isLoading } = useResolvedFile(entryId);
+  const isUnreadableImage = Boolean(
+    !data && entry?.mediaType?.split(';')[0].trim().toLowerCase().startsWith('image/'),
+  );
+  if (!isLoading && !data && !isUnreadableImage) return null;
 
   return (
     <BackgroundPressExclusion>

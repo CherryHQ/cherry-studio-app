@@ -4,9 +4,12 @@ import * as Sharing from 'expo-sharing';
 
 import type { FilePreviewSource } from '@/shared/contracts/file';
 import type { ExportFile, ExportWatermark } from '@/shared/contracts/fileExport';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { prepareFileExport } from './prepareImageExport';
+
+const logger = loggerService.withContext('FileSharing');
 
 export type ShareableFile = FilePreviewSource | ExportFile;
 
@@ -120,12 +123,35 @@ export async function prepareSharedFile(
         : `${managed ? file.entry.updatedAt : 'temporary'}-${hashWatermark(watermark)}`,
     );
     const exported = new File(directory, prepared.filename);
+    const isImage = prepared.mediaType.split(';')[0].trim().toLowerCase().startsWith('image/');
+    const sourceFile = new File(prepared.uri);
+    if (isImage && typeof sourceFile.size === 'number' && sourceFile.size <= 0) {
+      const emptyError = new Error(`Cannot export empty image file: ${prepared.filename}`);
+      logger.warn('Export source image is empty', emptyError, {
+        mediaType: prepared.mediaType,
+      });
+      throw emptyError;
+    }
+
     directory.create({ idempotent: true, intermediates: true });
-    if (!exported.exists) {
+    const hasValidExport =
+      exported.exists && (!isImage || typeof exported.size !== 'number' || exported.size > 0);
+    if (exported.exists && !hasValidExport) {
+      exported.delete();
+    }
+    if (!hasValidExport) {
       try {
-        await new File(prepared.uri).copy(exported, { overwrite: true });
+        await copyToExportFile(sourceFile, exported, isImage, prepared.mediaType);
       } catch (error) {
-        if (exported.exists) exported.delete();
+        try {
+          if (exported.exists) exported.delete();
+        } catch {
+          // Ignore cleanup failure after a failed export copy.
+        }
+        logger.warn('Failed to prepare shared file copy', error as Error, {
+          errorCode: extractErrorCode(error),
+          mediaType: prepared.mediaType,
+        });
         throw error;
       }
     }
@@ -134,6 +160,46 @@ export async function prepareSharedFile(
   } finally {
     prepared.release();
   }
+}
+
+async function copyToExportFile(
+  sourceFile: File,
+  exported: File,
+  isImage: boolean,
+  mediaType: string,
+): Promise<void> {
+  try {
+    await sourceFile.copy(exported, { overwrite: true });
+  } catch (copyError) {
+    if (typeof sourceFile.bytes !== 'function' || typeof exported.write !== 'function') {
+      throw copyError;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await sourceFile.bytes();
+    } catch {
+      throw copyError;
+    }
+    if (isImage && bytes.length === 0) {
+      throw new Error('Cannot export empty image file', { cause: copyError });
+    }
+    await exported.write(bytes);
+    logger.warn('Recovered shared file copy via byte read', copyError as Error, {
+      errorCode: extractErrorCode(copyError),
+      mediaType,
+    });
+  }
+  if (isImage && typeof exported.size === 'number' && exported.size <= 0) {
+    throw new Error('Prepared image export is empty');
+  }
+}
+
+function extractErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' && code.length > 0 ? code : undefined;
+  }
+  return undefined;
 }
 
 /** FNV-1a over the resolved treatment; it names a cache path and is not a security boundary. */
