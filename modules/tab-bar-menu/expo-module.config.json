@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "podspecPath": "ios/TabBarMenu.podspec",
+    "modules": ["TabBarMenuModule"]
+  }
+}

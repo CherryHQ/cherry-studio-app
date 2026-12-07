@@ -1,10 +1,11 @@
 import { listModels } from '@cherrystudio/ai-runtime/provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import type { Model as PiModel } from '@earendil-works/pi-ai';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import type { PiOAuthProviderId } from '@/shared/data/providerOAuth';
-import type { Model, ReasoningEffort } from '@/shared/data/types/model';
+import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import type { SupportedPiApi } from './piApiAdapters';
@@ -89,13 +90,9 @@ export async function listPiOAuthModels(
 }
 
 function modelReasoning(model: PiModel<SupportedPiApi>): NonNullable<Model['reasoning']> {
-  const levels = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-  const efforts: ReasoningEffort[] = levels.filter(
-    (level) =>
-      model.thinkingLevelMap?.[level] !== null &&
-      (level === 'xhigh' || level === 'max' ? model.thinkingLevelMap?.[level] !== undefined : true),
+  const efforts = getSupportedThinkingLevels(model).map((level) =>
+    level === 'off' ? 'none' : level,
   );
-  if (!model.thinkingLevelMap || model.thinkingLevelMap.off !== null) efforts.unshift('none');
   return {
     selectableEfforts: efforts,
     supportedEfforts: efforts,

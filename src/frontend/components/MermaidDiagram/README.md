@@ -8,7 +8,7 @@ behavior. Rendering uses the offline page in
 ## Public Interface
 
 - `MermaidBlock` presents one fence inside Markdown, with the fence's code block as its fallback.
-- `MermaidRendererHost` is mounted once in the root layout, before the navigator.
+- `host` exports only `MermaidRendererHost`, mounted once in the root layout before the navigator.
 - `MermaidSvgView`, `useMermaidRender`, and `readMermaidViewerHandoff` serve the
   [viewer page](../../features/mermaidDiagram/MermaidDiagramScreen.tsx).
 

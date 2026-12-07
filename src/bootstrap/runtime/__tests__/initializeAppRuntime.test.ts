@@ -4,7 +4,8 @@ import { initializeAppRuntime } from '../initializeAppRuntime';
 
 const mockSetTheme = jest.fn();
 const mockUpdateCSSVariables = jest.fn();
-const mockInitI18n = jest.fn(async (..._args: unknown[]) => undefined);
+const mockInitI18n = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
+const mockHasLocalAgent = jest.fn(async () => false);
 const mockCreateInitialAgent = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock('uniwind', () => ({
@@ -31,6 +32,7 @@ function createServices(message?: {
   return {
     agentData: {
       createInitialAgent: mockCreateInitialAgent,
+      hasLocalAgent: mockHasLocalAgent,
     },
     message,
     preference: {
@@ -49,6 +51,7 @@ describe('initializeAppRuntime', () => {
     mockUpdateCSSVariables.mockClear();
     mockInitI18n.mockClear();
     mockCreateInitialAgent.mockClear();
+    mockHasLocalAgent.mockClear();
   });
 
   test('applies boot preferences and initializes i18n', async () => {
@@ -64,6 +67,30 @@ describe('initializeAppRuntime', () => {
       mockCreateInitialAgent.mock.invocationCallOrder[0],
     );
   });
+
+  test.each([true, false])(
+    'checks for a local Agent alongside translation (exists: %s)',
+    async (hasLocalAgent) => {
+      const language = Promise.withResolvers<void>();
+      mockInitI18n.mockReturnValueOnce(language.promise);
+      mockHasLocalAgent.mockResolvedValueOnce(hasLocalAgent);
+
+      const initializing = initializeAppRuntime(createServices());
+      expect(mockInitI18n).toHaveBeenCalled();
+      expect(mockHasLocalAgent).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+      expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+      expect(mockSetTheme).not.toHaveBeenCalled();
+
+      language.resolve();
+      await initializing;
+      if (hasLocalAgent) {
+        expect(mockCreateInitialAgent).not.toHaveBeenCalled();
+      } else {
+        expect(mockCreateInitialAgent).toHaveBeenCalledWith({ name: 'Cherry Agent' });
+      }
+    },
+  );
 
   test('does not run post-ready reconciliation on the startup critical path', async () => {
     const message = {

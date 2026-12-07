@@ -1,5 +1,7 @@
+export { AppStatusBar } from './AppStatusBar';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
+export { MainTabsNavigator } from './MainTabsNavigator';
 export {
   mainModuleStackRouterOverride,
   mainTabsRouterOverride,
@@ -14,6 +16,7 @@ export {
   canPinTab,
   canUnpinTab,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   DEFAULT_PINNED_TABS,
   type DockDragPreviewInput,
   type DockDragPreviewState,
@@ -22,7 +25,6 @@ export {
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  FLOATING_DOCK_SAFE_AREA_OFFSET,
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
@@ -47,6 +49,7 @@ export {
   type NavigationShellLayoutState,
   type NavigationShellMode,
   type NavigationShellState,
+  type NavigationShellVisibilityState,
   type NavPinPopoverState,
   type NavRouteSpec,
   type NavTabId,
@@ -70,11 +73,14 @@ export {
   useNavigationShellActions,
   useNavigationShellInteraction,
   useNavigationShellLayout,
+  useNavigationShellVisibility,
   useOptionalNavigationShell,
   useOptionalNavigationShellActions,
   useOptionalNavigationShellLayout,
+  useOptionalNavigationShellVisibility,
   useReportMiddleColumnWidth,
   useRootNavigationDockClearance,
+  usesNativeCompactTabBar,
   VERTICAL_RAIL_WIDTH,
   WIDE_RAIL_DESTINATIONS,
   WIDE_RAIL_WIDTH,

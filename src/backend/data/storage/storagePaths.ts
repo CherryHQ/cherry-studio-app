@@ -12,6 +12,7 @@ import {
 } from './storageControl';
 
 let boot: ReturnType<typeof selectBootStorage> | undefined;
+let cleanedProcessId: string | undefined;
 
 /** The active profile's root. The local profile keeps the original Documents layout. */
 export function profileRoot(): Directory {
@@ -160,24 +161,26 @@ export function cleanupStorageAfterBoot(): void {
     state.restoring ||
     state.restartRequired ||
     state.control.pending ||
+    cleanedProcessId === processId ||
     state.control.cleanupProcessId === processId
   )
     return;
-  const control = { ...state.control, cleanupProcessId: processId };
-  writeControl(control);
-  boot = { ...state, control };
+  cleanedProcessId = processId;
+  let didDelete = false;
   const stores = new Directory(profileRoot(), 'stores');
   if (stores.exists) {
     for (const entry of stores.list()) {
       if (
         entry instanceof Directory &&
         StorageIdSchema.safeParse(entry.name).success &&
-        entry.name !== control.current
-      )
+        entry.name !== state.control.current
+      ) {
         entry.delete();
+        didDelete = true;
+      }
     }
   }
-  if (control.current !== 'legacy') {
+  if (state.control.current !== 'legacy') {
     // Never delete Documents, a profile root or the shared SQLite directory themselves.
     for (const name of [
       'cherry.db',
@@ -188,7 +191,10 @@ export function cleanupStorageAfterBoot(): void {
       'pi-agent.db-shm',
     ]) {
       const file = new File(databaseDirectory('legacy'), name);
-      if (file.exists) file.delete();
+      if (file.exists) {
+        file.delete();
+        didDelete = true;
+      }
     }
     for (const parts of [
       ['Data', 'Files'],
@@ -199,17 +205,32 @@ export function cleanupStorageAfterBoot(): void {
       ['ssh'],
     ]) {
       const directory = new Directory(profileRoot(), ...parts);
-      if (directory.exists) directory.delete();
+      if (directory.exists) {
+        directory.delete();
+        didDelete = true;
+      }
     }
   }
   const cache = new Directory(Paths.cache, 'backups');
   if (cache.exists) {
     for (const entry of cache.list()) {
-      if (entry instanceof Directory && entry.name !== processId) entry.delete();
+      if (entry instanceof Directory && entry.name !== processId) {
+        entry.delete();
+        didDelete = true;
+      }
     }
   }
   for (const entry of Paths.cache.list()) {
-    if (entry instanceof Directory && entry.name.startsWith('backup-schema-')) entry.delete();
+    if (entry instanceof Directory && entry.name.startsWith('backup-schema-')) {
+      entry.delete();
+      didDelete = true;
+    }
+  }
+  // Only persist the cleanup marker when stale files were removed; clean boots avoid 3x sync fsync.
+  if (didDelete) {
+    const control = { ...state.control, cleanupProcessId: processId };
+    writeControl(control);
+    boot = { ...state, control };
   }
 }
 

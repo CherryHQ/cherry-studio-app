@@ -15,20 +15,10 @@ import {
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 const EMPTY_PARTS: readonly CherryMessagePart[] = [];
-const citationIdsCache = new WeakMap<readonly CherryMessagePart[], readonly string[]>();
 const rowMemoCache = new WeakMap<
   ConversationMessage,
   { sources: readonly CitationSource[]; row: ConversationMessage }
 >();
-
-function readCachedCitationIds(parts: readonly CherryMessagePart[]): readonly string[] {
-  let cached = citationIdsCache.get(parts);
-  if (!cached) {
-    cached = citationIds(parts);
-    citationIdsCache.set(parts, cached);
-  }
-  return cached;
-}
 
 function areSourcesEqual(
   left: readonly CitationSource[],
@@ -55,7 +45,7 @@ export function useMessageCitationSources(
 ) {
   const tasks = useMemo(() => {
     const lastCitation = messages.findLastIndex(
-      (message) => readCachedCitationIds(message.display.data.parts ?? EMPTY_PARTS).length > 0,
+      (message) => citationIds(message.display.data.parts ?? EMPTY_PARTS).length > 0,
     );
     return messages
       .slice(0, lastCitation + 1)
@@ -108,11 +98,13 @@ export function useMessageCitationSources(
     () =>
       messages.flatMap((message) => {
         const parts = message.display.data.parts ?? EMPTY_PARTS;
+        const citations = citationIds(parts);
+        if (citations.length === 0) return [];
         const known = new Set([
           ...(loadedRegistry.get(message.key) ?? []).map((source) => source.id),
           ...parts.flatMap((part) => (part.type === 'source-url' ? [part.sourceId] : [])),
         ]);
-        const ids = readCachedCitationIds(parts).filter((id) => !known.has(id));
+        const ids = citations.filter((id) => !known.has(id));
         return ids.length ? [{ messageId: message.key, ids }] : [];
       }),
     [loadedRegistry, messages],

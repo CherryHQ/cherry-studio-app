@@ -740,3 +740,11 @@ test('keeps full model catalog disabled on initial single-model mount until user
   expect(mockUseSelectedModelItemCalls).toContainEqual({ enabled: true, modelId: 'p::m' });
   expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(true);
 });
+
+test('treats uppercase SKILL:// action mentions identically to lowercase in draft selector', async () => {
+  mockImageMode = true;
+  mockDraft = '[Find skills](SKILL://builtin/find-skills)';
+  await mount();
+  expect(renderer.root.findAllByType('PaintingInput' as never)).toHaveLength(0);
+  expect(renderer.root.findByType('TextComposer' as never)).toBeDefined();
+});

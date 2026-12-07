@@ -4,6 +4,8 @@ import { application } from '@/backend/core/application/Application';
 import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
+import type { RelayGrantProvider } from '@/backend/services/cloud';
+import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
@@ -12,8 +14,15 @@ const mockAgentHostDependencies = { configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
+let mockAgentAccepting = false;
+const mockAgentListeners = new Set<() => void>();
 const mockAgent = {
   kind: 'agent',
+  isAccepting: () => mockAgentAccepting,
+  subscribeAccepting: (listener: () => void) => {
+    mockAgentListeners.add(listener);
+    return () => mockAgentListeners.delete(listener);
+  },
   quiesce: jest.fn(),
   interrupt: jest.fn(async (_reason: Error) => {}),
   hasPendingStorageWork: () => false,
@@ -29,6 +38,7 @@ const mockTrash = { entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
 const mockCloud = {
   configure: jest.fn(),
+  getRelayGrant: jest.fn<ReturnType<RelayGrantProvider>, Parameters<RelayGrantProvider>>(),
   hasPendingStorageWork: jest.fn(() => false),
 };
 const mockEnterpriseSync = {
@@ -60,7 +70,11 @@ const mockFailStorageBoot = jest.fn();
 const mockRejectStorageCandidate = jest.fn();
 const mockValidateRestoringStorage = jest.fn(async () => {});
 const mockDocumentExport = { kind: 'document-export' };
-const mockRemoteAgent = { kind: 'agent-controller', configure: jest.fn() };
+const mockRemoteAgent = {
+  kind: 'agent-controller',
+  configure: jest.fn(),
+  peekDispatch: jest.fn(() => ({ status: 'pending' })),
+};
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
@@ -72,7 +86,14 @@ const mockPreference = {
   readCached: jest.fn(() => false),
   subscribeChange: jest.fn((_key: string) => (_listener: () => void) => () => {}),
 };
-const mockDesktopConnectionManager = { kind: 'desktop-connection-manager', configure: jest.fn() };
+const mockDesktopConnectionManager = {
+  kind: 'desktop-connection-manager',
+  configure: jest.fn(),
+  configureRelayGrantProvider: jest.fn<
+    void,
+    Parameters<DesktopConnectionManager['configureRelayGrantProvider']>
+  >(),
+};
 const mockProviderAccounts = { kind: 'provider-accounts', configure: jest.fn() };
 const mockProviderRegistryUpdater = { kind: 'provider-registry-updater' };
 const mockRegion = { getRegion: jest.fn(async () => 'GLOBAL') };
@@ -107,7 +128,7 @@ const mockDisposeUuRemote = jest.fn(async () => {});
 const mockDisposeDiagnostics = jest.fn(async () => {});
 const mockDisposeDeepseekImport = jest.fn(async () => {});
 const mockHasPendingDeepseekImport = jest.fn(() => false);
-const mockInitializeSkills = jest.fn(async () => undefined);
+const mockInitializeSkills = jest.fn(async (): Promise<void> => undefined);
 const mockCleanupStorageAfterBoot = jest.fn();
 const mockCreateBackendServices = jest.fn((_infrastructure: unknown) => mockServices);
 const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) => ({
@@ -147,7 +168,7 @@ jest.mock('@/backend/services/file/fileTextCache', () => ({
   resetFileTextCacheForRestore: jest.fn(),
 }));
 jest.mock('@/backend/data/api/handlers/apiHandlers', () => ({
-  createDataApiHandlers: jest.fn(() => mockDataApiHandlers),
+  createLazyDataApiRoutes: jest.fn(() => mockDataApiHandlers),
 }));
 jest.mock('@/bootstrap/profile/installationAccount', () => ({
   installationAccount: () => mockEnterpriseAccount,
@@ -240,6 +261,8 @@ const createRuntime = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockAccountListeners.clear();
+  mockAgentListeners.clear();
+  mockAgentAccepting = false;
   mockAccountState.needsSignIn = false;
   mockIsEnterpriseProfile.mockReturnValue(false);
   mockProviderCatalog.hasPendingStorageWork.mockReturnValue(false);
@@ -254,6 +277,7 @@ afterEach(async () => {
 
 describe('createAppBootstrapRuntime', () => {
   const postReadyServices = [
+    'RemoteAgentRuntime',
     'AgentHostDependencies',
     'AgentRuntime',
     'AiService',
@@ -281,7 +305,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockEnterpriseSync.stop).not.toHaveBeenCalled();
   });
 
-  test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
+  function createRuntimeWithRealComposition() {
     const realServices = jest.requireActual<
       typeof import('@/bootstrap/composition/createBackendServices')
     >('@/bootstrap/composition/createBackendServices');
@@ -301,22 +325,110 @@ describe('createAppBootstrapRuntime', () => {
           infra as Parameters<typeof realBackend.createBackend>[1],
         ) as unknown as ReturnType<typeof mockCreateBackend>,
     );
+    return createRuntime();
+  }
+
+  test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
     const get = jest.spyOn(ServiceContainer.prototype, 'get');
-    const runtime = createRuntime();
+    const runtime = createRuntimeWithRealComposition();
     try {
       const agent = runtime.backend.agent;
+      const ssh = runtime.backend.ssh;
+      const cloud = runtime.backend.cloud;
       for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+      expect(cloud).toBeDefined();
 
-      expect(runtime.backend.ssh).toBe(mockSsh);
+      expect((ssh as unknown as typeof mockSsh).hasPendingStorageWork()).toBe(false);
       expect(get).toHaveBeenCalledWith('SshRuntime');
       expect(get).not.toHaveBeenCalledWith('MobileAgentHost');
       expect(agent.getSessionStatusIds()).toEqual(['session']);
       expect(get).toHaveBeenCalledWith('AgentRuntime');
       expect(get).toHaveBeenCalledWith('MobileAgentHost');
       expect(get).not.toHaveBeenCalledWith('McpRuntimeService');
+      expect(mockRemoteAgent.configure).not.toHaveBeenCalled();
       expect(agent.getSessionStatusIds()).toEqual(['session']);
       expect(mockAgent.configureSkills).toHaveBeenCalledTimes(1);
       expect(mockAgentHostDependencies.configureVoice).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test.each([false, true])(
+    'observes Agent readiness without loading services (host ready before wiring: %s)',
+    async (alreadyAccepting) => {
+      const get = jest.spyOn(ServiceContainer.prototype, 'get');
+      const runtime = createRuntimeWithRealComposition();
+      const agent = runtime.backend.agent;
+      const onAccepting = jest.fn(() => agent.isAccepting());
+      const unsubscribe = agent.subscribeAccepting(onAccepting);
+
+      try {
+        expect(agent.isAccepting()).toBe(false);
+        for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+        expect(mockAgent.configureSkills).not.toHaveBeenCalled();
+        expect(mockAgentHostDependencies.configureVoice).not.toHaveBeenCalled();
+
+        await runtime.initialize();
+        mockAgentAccepting = alreadyAccepting;
+        await runtime.runPostReadyTasks();
+        expect(get).toHaveBeenCalledWith('MobileAgentHost');
+        expect(agent.isAccepting()).toBe(alreadyAccepting);
+        expect(onAccepting).toHaveBeenCalledTimes(alreadyAccepting ? 1 : 0);
+
+        if (!alreadyAccepting) {
+          mockAgentAccepting = true;
+          for (const listener of mockAgentListeners) listener();
+        }
+        expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true]);
+        expect(agent.isAccepting()).toBe(true);
+      } finally {
+        unsubscribe();
+        await runtime.dispose();
+      }
+    },
+  );
+
+  test('captures the remote Agent port without resolving its services', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      const remoteAgent = runtime.backend.remoteAgent;
+      expect(remoteAgent).toBe(runtime.backend.remoteAgent);
+      for (const name of [
+        'RemoteAgentRuntime',
+        'DesktopConnectionManager',
+        'BackgroundReplyRuntime',
+        'KeepAliveCoordinator',
+      ]) {
+        expect(get).not.toHaveBeenCalledWith(name);
+      }
+      const result = remoteAgent.peekDispatch?.('desktop', 'draft', 'operation');
+      expect(get).toHaveBeenCalledWith('RemoteAgentRuntime');
+      expect(mockRemoteAgent.peekDispatch).toHaveBeenCalledWith('desktop', 'draft', 'operation');
+      expect(result).toBe(mockRemoteAgent.peekDispatch.mock.results[0]?.value);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test('defers Cloud resolution until a configured Relay grant is requested', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntime();
+    try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as {
+        desktopConnectionManager: unknown;
+      };
+      expect(infrastructure.desktopConnectionManager).toBe(mockDesktopConnectionManager);
+      expect(get).not.toHaveBeenCalledWith('CloudRuntime');
+
+      const grant = { value: 'grant.signature', signal: new AbortController().signal };
+      mockCloud.getRelayGrant.mockResolvedValueOnce(grant);
+      const getGrant = mockDesktopConnectionManager.configureRelayGrantProvider.mock.lastCall![0];
+      const audience = 'https://cherry-studio-relay.cherryai.com';
+      await expect(getGrant(audience, 'rejected.signature')).resolves.toBe(grant);
+      expect(mockCloud.configure).toHaveBeenCalledTimes(1);
+      expect(mockCloud.getRelayGrant).toHaveBeenCalledWith(audience, 'rejected.signature');
     } finally {
       await runtime.dispose();
     }
@@ -339,6 +451,9 @@ describe('createAppBootstrapRuntime', () => {
       await runtime.runPostReadyTasks();
       expect(get.mock.calls.filter(([token]) => token === 'CloudRuntime')).toHaveLength(1);
       expect(get).toHaveBeenCalledWith('MobileAgentHost');
+      expect(mockRemoteAgent.configure.mock.invocationCallOrder[0]).toBeLessThan(
+        runPostReady.mock.invocationCallOrder[0]!,
+      );
       expect(mockEnterpriseSync.configure.mock.invocationCallOrder[0]).toBeLessThan(
         runPostReady.mock.invocationCallOrder[0]!,
       );
@@ -346,6 +461,62 @@ describe('createAppBootstrapRuntime', () => {
       await runtime.dispose();
     }
     expect(mockEnterpriseSync.stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('cleans storage after the PostReady yield while network work is pending', async () => {
+    const runtime = createRuntime();
+    await runtime.initialize();
+    const runPostReady = jest.spyOn(ApplicationHost.prototype, 'runPostReady');
+    const skills = Promise.withResolvers<void>();
+    const verification = Promise.withResolvers<void>();
+    const verifying = Promise.withResolvers<void>();
+    mockInitializeSkills.mockReturnValueOnce(skills.promise);
+    mockEnterpriseAccount.verify.mockImplementationOnce(() => {
+      verifying.resolve();
+      return verification.promise;
+    });
+
+    const postReady = runtime.runPostReadyTasks();
+    try {
+      expect(runPostReady).toHaveBeenCalledTimes(1);
+      expect(mockInitializeSkills).not.toHaveBeenCalled();
+      expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
+
+      await verifying.promise;
+      expect(mockInitializeSkills).toHaveBeenCalledTimes(1);
+      expect(mockCleanupStorageAfterBoot).toHaveBeenCalledTimes(1);
+    } finally {
+      skills.resolve();
+      verification.resolve();
+      await postReady;
+      await runtime.dispose();
+    }
+  });
+
+  test('skips later tiers if disposal begins after phase start', async () => {
+    const runtime = createRuntime();
+    await runtime.initialize();
+    const postReady = runtime.runPostReadyTasks();
+    await runtime.dispose();
+    await postReady;
+    expect(mockInitializeSkills).not.toHaveBeenCalled();
+    expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
+  });
+
+  test('signals the gate after the enterprise sync and before app initialization', async () => {
+    mockIsEnterpriseProfile.mockReturnValue(true);
+    mockEnterpriseSync.hasSynced.mockResolvedValueOnce(false);
+    const runtime = createRuntime();
+    const onGateReady = jest.fn(() => {
+      expect(application.hasHost).toBe(true);
+      expect(mockEnterpriseSync.syncResources).toHaveBeenCalledTimes(1);
+      expect(mockInitializeAppRuntime).not.toHaveBeenCalled();
+    });
+
+    await runtime.initialize({ onGateReady });
+    expect(onGateReady).toHaveBeenCalledTimes(1);
+    expect(mockInitializeAppRuntime).toHaveBeenCalledTimes(1);
+    await runtime.dispose();
   });
 
   test('does not start enterprise work after disposal begins during gate initialization', async () => {
@@ -371,6 +542,9 @@ describe('createAppBootstrapRuntime', () => {
 
   test('loads Live Activity modules when their presenter first needs them', async () => {
     const runtime = createRuntime();
+    expect(mockBackgroundActivityEnvironment.configure).toHaveBeenCalledTimes(1);
+    await runtime.initialize();
+    await runtime.runPostReadyTasks();
     const config = mockBackgroundActivityEnvironment.configure.mock
       .calls[0]![0] as BackgroundActivityEnvironmentConfig;
     try {
@@ -389,6 +563,8 @@ describe('createAppBootstrapRuntime', () => {
   test('includes a pending DeepSeek import in backup admission', async () => {
     const runtime = createRuntime();
     try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as { backup: unknown };
+      expect(infrastructure.backup).toBe(mockBackup);
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
       mockHasPendingDeepseekImport.mockReturnValue(true);
@@ -426,6 +602,8 @@ describe('createAppBootstrapRuntime', () => {
   test('includes initial provider seeding in backup admission', async () => {
     const runtime = createRuntime();
     try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as { backup: unknown };
+      expect(infrastructure.backup).toBe(mockBackup);
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
       mockProviderCatalog.hasPendingStorageWork.mockReturnValue(true);
@@ -438,6 +616,8 @@ describe('createAppBootstrapRuntime', () => {
   test('includes pending MCP authorization writes in backup admission', async () => {
     const runtime = createRuntime();
     try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as { backup: unknown };
+      expect(infrastructure.backup).toBe(mockBackup);
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
       mockMcpRuntime.hasPendingStorageWork.mockReturnValue(true);
@@ -451,6 +631,8 @@ describe('createAppBootstrapRuntime', () => {
   test('includes pending enterprise sync in backup admission', async () => {
     const runtime = createRuntime();
     try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as { backup: unknown };
+      expect(infrastructure.backup).toBe(mockBackup);
       const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
       expect(hasActiveWork()).toBe(false);
       mockEnterpriseSync.hasPendingStorageWork.mockReturnValue(true);
@@ -670,22 +852,21 @@ describe('createAppBootstrapRuntime', () => {
       agentHostDependencies: mockAgentHostDependencies,
       resourceScopes: mockResourceScopes,
       backgroundExecution: mockKeepAlive,
-      remoteBackground: {
-        replies: mockBackgroundReply,
-        keepAlive: mockKeepAlive,
-        translate: expect.any(Function),
-      },
       backup: mockBackup,
       dbService: mockDb,
       desktopConnections: mockDesktopConnections,
       ssh: mockSsh,
+      isSshAvailable: expect.any(Function),
       remoteAgent: mockRemoteAgent,
       desktopConnectionManager: mockDesktopConnectionManager,
+      desktopStore: expect.any(Object),
       diagnostics: mockDiagnostics,
       documentExport: mockDocumentExport,
       account: mockEnterpriseAccount,
       cloud: mockCloud,
       languageServing: mockAgentRuntime,
+      supportsLanguageModel: expect.any(Function),
+      prepareLanguageServing: expect.any(Function),
       screenAwake: mockScreenAwake,
       providerAccounts: mockProviderAccounts,
       providerRegistryUpdater: mockProviderRegistryUpdater,
@@ -696,6 +877,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockCloud.configure).toHaveBeenCalledWith(
       {
         getIdentity: mockEnterpriseAccount.getCommunityIdentity,
+        isRestoring: expect.any(Function),
         getGuestCatalogOrigin: expect.any(Function),
         getTokens: mockEnterpriseAccount.getCommunityTokens,
         refreshServices: mockEnterpriseAccount.refreshCommunityServices,
@@ -727,9 +909,11 @@ describe('createAppBootstrapRuntime', () => {
     mockAccountState.needsSignIn = false;
   });
 
-  test('applies the shared presentation switch only to iOS Live Activities', () => {
+  test('applies the shared presentation switch only to iOS Live Activities', async () => {
     const originalPlatform = Platform.OS;
     const runtime = createRuntime();
+    await runtime.initialize();
+    await runtime.runPostReadyTasks();
     const config = mockBackgroundActivityEnvironment.configure.mock
       .calls[0]![0] as BackgroundActivityEnvironmentConfig;
     try {

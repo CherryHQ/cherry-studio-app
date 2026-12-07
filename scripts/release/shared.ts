@@ -56,6 +56,10 @@ function redactKnownSecrets(
   }
   return (
     redacted
+      .replace(
+        /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+        '[private key redacted]',
+      )
       .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
       // The fallback includes escaped or incomplete quotes in raw server diagnostics.
       .replace(

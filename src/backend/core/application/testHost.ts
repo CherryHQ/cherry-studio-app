@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from '../lifecycle/types';
+import type { ServiceRegistration } from '../lifecycle/types';
 import { application } from './Application';
 import { ApplicationHost, type HostProfile } from './ApplicationHost';
 
@@ -31,7 +31,7 @@ import { ApplicationHost, type HostProfile } from './ApplicationHost';
  */
 export async function installTestHost(
   overrides: NonNullable<HostProfile['overrides']> = {},
-  services: readonly ServiceConstructor[] = [],
+  services: readonly ServiceRegistration[] = [],
 ): Promise<ApplicationHost> {
   const host = new ApplicationHost({ overrides, services });
   await application.install(host);

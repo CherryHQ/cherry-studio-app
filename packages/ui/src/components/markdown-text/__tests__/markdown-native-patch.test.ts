@@ -289,6 +289,35 @@ describe('native Markdown streaming work patch', () => {
   });
 });
 
+test('ships Android split measurement with the same text layout inputs as the rendered views', () => {
+  const androidRoot =
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
+  const paint = readFileSync(`${androidRoot}/utils/text/extensions/TextPaintExtensions.kt`, 'utf8');
+  const setup = readFileSync(`${androidRoot}/utils/text/view/TextViewSetup.kt`, 'utf8');
+  const measurement = readFileSync(`${androidRoot}/MeasurementStore.kt`, 'utf8');
+  const view = readFileSync(`${androidRoot}/EnrichedMarkdown.kt`, 'utf8');
+
+  expect(paint).toContain('typefaceCache = ConcurrentHashMap<String, Typeface>()');
+  expect(paint).toContain('fontWeightCache = ConcurrentHashMap<String, Int>()');
+  expect(setup).toContain('internal fun wrapInsertionOrderedSpannable(');
+  expect(measurement).toContain('val paint =\n      TextPaint(Paint.ANTI_ALIAS_FLAG)');
+  expect(measurement).not.toMatch(/private val measure(?:Paint|Renderer)/);
+  expect(measurement).toContain('val wrappedText = wrapInsertionOrderedSpannable(text)');
+  expect(measurement).toContain('style.paragraphStyle.fontSize, widthPx, id)');
+  expect(measurement).toContain('private data class SplitHeightOverride(');
+  expect(view).toContain('syncRenderedHeightWithFabric(alreadyForcingHeight = forceHeight');
+  expect(view).toContain(
+    'syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)',
+  );
+  expect(view).toContain('MeasurementStore.storeSplitHeight(');
+  expect(view).toMatch(
+    /fun setMarkdownStyle\([\s\S]*?if \(markdownStyle == newConfig\) return\n\s+styleFingerprint = MeasurementStore\.computeLayoutStyleFingerprint\(style\)\n\s+MeasurementStore\.clearSplitHeight\(id\)/,
+  );
+  expect(view).toMatch(
+    /if \(!alreadyForcingHeight && stateWrapper == null\) return[\s\S]*?MeasurementStore\.storeSplitHeight\(/,
+  );
+});
+
 test('ships the Android rich-text clipboard fallback in the selected-text copy action', () => {
   const selection = readFileSync(
     'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt',

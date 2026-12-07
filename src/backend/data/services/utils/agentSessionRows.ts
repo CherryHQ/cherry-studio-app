@@ -26,8 +26,13 @@ import { timestampToISO } from './rowMappers';
 
 const logger = loggerService.withContext('agentSessionRows');
 
-export function toAgentSessionView(row: AgentSessionRow): AgentSessionView {
-  return AgentSessionViewSchema.parse({
+export type AgentSessionViewRow = Omit<
+  AgentSessionRow,
+  'lastPos' | 'rootSessionId' | 'familyLastActivityAt'
+>;
+
+function toSessionViewInput(row: AgentSessionViewRow) {
+  return {
     id: row.id,
     agentId: row.agentId,
     ...(row.model ? { model: row.model } : {}),
@@ -39,12 +44,16 @@ export function toAgentSessionView(row: AgentSessionRow): AgentSessionView {
     activeNodeId: row.activeNodeId,
     createdAt: timestampToISO(row.createdAt),
     updatedAt: timestampToISO(row.updatedAt),
-  });
+  };
 }
 
-export function toAgentSessionEntity(row: AgentSessionRow): AgentSessionEntity {
+export function toAgentSessionView(row: AgentSessionViewRow): AgentSessionView {
+  return AgentSessionViewSchema.parse(toSessionViewInput(row));
+}
+
+export function toAgentSessionEntity(row: AgentSessionViewRow): AgentSessionEntity {
   return AgentSessionEntitySchema.parse({
-    ...toAgentSessionView(row),
+    ...toSessionViewInput(row),
     lastActivityAt: timestampToISO(row.lastActivityAt),
   });
 }
@@ -70,13 +79,15 @@ export const agentMessageViewColumns = {
   updatedAt: agentSessionMessageTable.updatedAt,
 };
 
-export type AgentMessageViewRow = Pick<
+export type StoredAgentMessageViewRow = Pick<
   AgentSessionMessageRow,
   keyof typeof agentMessageViewColumns
 >;
 
+export type AgentMessageViewRow = StoredAgentMessageViewRow & { parts: unknown[] };
+
 export type AgentMessageViewSqlRow = Omit<
-  AgentMessageViewRow,
+  StoredAgentMessageViewRow,
   'data' | 'inferenceSnapshot' | 'stats'
 > & {
   data: string;
@@ -92,10 +103,10 @@ export const agentMessageViewSqlColumns = sql`message.id, message.session_id AS 
   message.created_at AS "createdAt", message.updated_at AS "updatedAt"`;
 
 /** Decodes the JSON columns of an {@link agentMessageViewSqlColumns} row, as Drizzle would. */
-export function fromAgentMessageViewSqlRow(row: AgentMessageViewSqlRow): AgentMessageViewRow {
+export function fromAgentMessageViewSqlRow(row: AgentMessageViewSqlRow): StoredAgentMessageViewRow {
   return {
     ...row,
-    data: JSON.parse(row.data) as AgentMessageViewRow['data'],
+    data: JSON.parse(row.data) as StoredAgentMessageViewRow['data'],
     inferenceSnapshot: parseNullableJson(row.inferenceSnapshot),
     stats: parseNullableJson(row.stats),
   };
@@ -106,7 +117,7 @@ function parseNullableJson<TValue>(value: string | null): TValue | null {
 }
 
 export function toAgentMessageView(row: AgentMessageViewRow): AgentMessageView {
-  const translations = readMessageTranslations(row.data.translations);
+  const translations = readMessageTranslations(row.data?.translations);
   return AgentMessageViewSchema.parse({
     id: row.id,
     sessionId: row.sessionId,
@@ -115,7 +126,7 @@ export function toAgentMessageView(row: AgentMessageViewRow): AgentMessageView {
     turnId: row.turnId,
     role: row.role,
     status: row.status,
-    parts: row.data.parts,
+    parts: row.parts,
     ...(translations ? { translations } : {}),
     stats: row.stats ?? null,
     modelId: row.modelId,
@@ -139,7 +150,7 @@ export function toReadableAgentMessageViews(
       // Only malformed history needs the per-part recovery pass below.
     }
     try {
-      const parts: unknown[] = Array.isArray(row.data?.parts) ? row.data.parts : [null];
+      const { parts } = row;
       const invalidCarriers = new Set(invalidQuoteCarriers(parts, row.role));
       const readableParts = parts.map((part, index): AgentMessagePart => {
         const parsed = AgentMessagePartSchema.safeParse(part);
@@ -162,7 +173,7 @@ export function toReadableAgentMessageViews(
           },
         };
       });
-      return [toAgentMessageView({ ...row, data: { ...row.data, parts: readableParts } })];
+      return [toAgentMessageView({ ...row, parts: readableParts })];
     } catch (error) {
       logger.warn('Skipping unreadable agent message', error as Error, {
         messageId: row.id,

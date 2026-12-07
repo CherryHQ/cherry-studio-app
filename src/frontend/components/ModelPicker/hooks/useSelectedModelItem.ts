@@ -33,11 +33,14 @@ export function useSelectedModelItem({
   isLoading: boolean;
   item: ModelPickerModelItem | undefined;
 } {
-  const { state: cloud } = useCloud();
   const hasValidModelId =
     typeof modelId === 'string' && UniqueModelIdSchema.safeParse(modelId).success;
   const active = enabled && hasValidModelId;
   const queryId = active ? (modelId as UniqueModelId) : undefined;
+  const isCloudModelCandidate = Boolean(
+    active && !isEnterpriseProfile() && queryId?.startsWith(`${CLOUD_PROVIDER_ID}::`),
+  );
+  const { state: cloud } = useCloud({ enabled: isCloudModelCandidate });
   const {
     isLoading: isModelsLoading,
     models,

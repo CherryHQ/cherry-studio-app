@@ -8,6 +8,10 @@ selection, notification permission, and device permissions into the main chat co
 - Fresh installation (or cleared simulator app state) launches directly into welcome (`testID:onboarding-welcome`, start button `testID:onboarding-start`) and privacy consent (`testID:onboarding-privacy`, analytics toggle `testID:onboarding-analytics`, continue `testID:onboarding-privacy-continue`).
 - Subsequent setup steps:
   - Account step (`testID:onboarding-account`): `testID:onboarding-sign-in`, `testID:onboarding-private-login`, or `testID:onboarding-skip-login`.
+    Private sign-in enters `testID:account-private-address` and continues with
+    `testID:onboarding-private-continue`; the reached server then offers `testID:onboarding-sso`
+    when it has single sign-on, and `testID:onboarding-sign-in` for its password.
+    `testID:account-private-change-server` returns to address entry.
   - Model source step (`testID:onboarding-model-source`): `testID:onboarding-connect`, `testID:onboarding-desktop-sync`, or `testID:onboarding-model-source-skip`.
   - Notifications step (`testID:onboarding-notifications-continue` / `testID:onboarding-notifications-skip`).
   - Permissions step (`testID:onboarding-permissions` -> `testID:onboarding-permissions-continue`).

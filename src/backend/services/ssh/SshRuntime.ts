@@ -26,6 +26,7 @@ import type {
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { SshHostProbe, SshModule } from '@/shared/contracts/ssh';
+import { profileScopedName } from '@/shared/data/activeProfile';
 import {
   DEFAULT_SSH_AI_PERMISSIONS,
   SaveSshProfileSchema,
@@ -60,7 +61,7 @@ import {
 } from './sshFileStorage';
 
 const STORAGE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
-const secretKey = (id: string) => `ssh-secret.${id}`;
+const secretKey = (id: string) => profileScopedName(`ssh-secret.${id}`);
 const createNativeResultSchema = () =>
   z.object({
     state: z.enum(['not-started', 'exited', 'unknown', 'probed', 'completed']),

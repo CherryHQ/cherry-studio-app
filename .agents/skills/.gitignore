@@ -20,8 +20,6 @@
 !expo-deployment/**
 !expo-dev-client/
 !expo-dev-client/**
-!expo-tailwind-setup/
-!expo-tailwind-setup/**
 !gh-stack/
 !gh-stack/**
 !improve-react/

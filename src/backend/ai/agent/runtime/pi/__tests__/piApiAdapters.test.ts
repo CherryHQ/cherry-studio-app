@@ -693,6 +693,212 @@ describe('Pi API adapters', () => {
     });
   });
 
+  test('sanitizes shorthand and historical tool declarations without mutating the source schemas', async () => {
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT);
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockGoogleStreamSimple);
+    const stream = await bindPiStream(adapter, {
+      shouldStream: true,
+      apiKey: 'key',
+      fetch: mockFetch,
+      headers: {},
+      maxRetries: 0,
+      maxTokens: 256,
+    });
+    const shorthand = {
+      name: 'shorthand',
+      description: '',
+      parameters: { type: 'object', additionalProperties: false },
+    };
+    const laterTool = {
+      name: 'later',
+      description: '',
+      parameters: { type: 'object', properties: { choice: { const: 'ready' } } },
+    };
+    const transcript = normalizeContext({
+      tools: [shorthand],
+      messages: [
+        { role: 'user', content: 'Find it', timestamp: 1 },
+        { role: 'system', content: 'Additional tool', toolsAdded: [laterTool], timestamp: 2 },
+      ],
+    });
+    const original = structuredClone(transcript);
+    await stream({ api: 'google-generative-ai' } as PiModel<SupportedPiApi>, transcript);
+
+    const outbound = mockGoogleStreamSimple.mock.calls.at(-1)![1];
+    expect(outbound.messages[0].toolsAdded[0].parameters).toEqual({
+      type: 'object',
+      properties: {},
+    });
+    expect(outbound.messages[2].toolsAdded[0].parameters.properties.choice).toEqual({
+      enum: ['ready'],
+    });
+    expect(transcript).toEqual(original);
+  });
+
+  test('sends Anthropic adaptive block binding and its SDK beta header for signed replay', async () => {
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.ANTHROPIC_MESSAGES);
+    const { streamSimple } = jest.requireActual<{ streamSimple: PiStreamFn }>(
+      '@earendil-works/pi-ai/api/anthropic-messages',
+    );
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(streamSimple);
+    const capture = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+      async () => new Response(null, { status: 400 }),
+    );
+    const model: PiModel<'anthropic-messages'> = {
+      api: 'anthropic-messages',
+      id: 'claude-opus-5-5',
+      provider: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      name: 'Claude',
+      input: ['text'],
+      reasoning: true,
+      compat: { forceAdaptiveThinking: true },
+      contextWindow: 64_000,
+      maxTokens: 4096,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const stream = await bindPiStream(adapter, {
+      shouldStream: true,
+      apiKey: 'key',
+      fetch: capture,
+      headers: { 'anthropic-beta': 'files-api-2025-04-14' },
+      maxRetries: 0,
+      maxTokens: 256,
+    });
+    const replay: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [
+        { type: 'thinking', thinking: 'Find the record', thinkingSignature: 'opaque-signature' },
+        { type: 'text', text: 'Found it' },
+      ],
+    };
+
+    const source = await stream(
+      model,
+      normalizeContext({
+        messages: [
+          { role: 'user', content: 'Look it up', timestamp: 0 },
+          replay,
+          { role: 'user', content: 'What next?', timestamp: 2 },
+        ],
+      }),
+      { reasoning: 'high' },
+    );
+    await source.result();
+
+    expect(capture).toHaveBeenCalledTimes(1);
+    const [, init] = capture.mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+    });
+    expect(new Headers(init?.headers).get('anthropic-beta')?.split(',')).toEqual([
+      'files-api-2025-04-14',
+      'thinking-binding-controls-2026-08-01',
+    ]);
+  });
+
+  test('serializes DeepSeek Responses calls after narration, strips HuggingFace reasoning, and prices the requested tier', async () => {
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+    const { stream: streamResponses } = jest.requireActual<
+      typeof import('@earendil-works/pi-ai/api/openai-responses')
+    >('@earendil-works/pi-ai/api/openai-responses');
+    jest.spyOn(adapter, 'loadResponsesStream').mockResolvedValue(streamResponses);
+    const model: PiModel<'openai-responses'> = {
+      api: 'openai-responses',
+      id: 'deepseek-flash',
+      provider: 'relay',
+      baseUrl: 'https://relay.test/v1',
+      name: 'DeepSeek',
+      input: ['text'],
+      reasoning: true,
+      contextWindow: 64_000,
+      maxTokens: 4096,
+      cost: { input: 2, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const completed = {
+      type: 'response.completed',
+      response: {
+        id: 'resp_1',
+        output: [],
+        status: 'completed',
+        usage: { input_tokens: 1_000, output_tokens: 0, total_tokens: 1_000 },
+      },
+    };
+    const capture = jest.fn<ReturnType<FetchFunction>, Parameters<FetchFunction>>(
+      async () =>
+        new Response(
+          `data: ${JSON.stringify(completed)}
+
+`,
+          {
+            headers: { 'Content-Type': 'text/event-stream' },
+          },
+        ),
+    );
+    const stream = await bindPiStream(adapter, {
+      shouldStream: true,
+      apiKey: 'key',
+      fetch: capture,
+      headers: {},
+      maxRetries: 0,
+      maxTokens: 256,
+      providerId: 'huggingface',
+      serviceTier: 'flex',
+    });
+    const reasoningItem = { type: 'reasoning', id: 'rs_1', summary: [] };
+    const messages = normalizeContext({
+      messages: [
+        {
+          ...emptyAssistantMessage(model),
+          stopReason: 'toolUse',
+          content: [
+            {
+              type: 'thinking',
+              thinking: 'Look up the record',
+              thinkingSignature: JSON.stringify(reasoningItem),
+            },
+            { type: 'toolCall', id: 'call_1', name: 'lookup', arguments: {} },
+            { type: 'text', text: 'I will check' },
+          ],
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 'call_1',
+          toolName: 'lookup',
+          isError: false,
+          timestamp: 1,
+          content: [{ type: 'text', text: 'Found it' }],
+        },
+      ],
+    });
+    const source = await stream(model, messages, {
+      onPayload: (payload) => {
+        const request = payload as { input: { type: string }[] };
+        expect(request.input.map((item) => item.type)).toEqual([
+          'message',
+          'function_call',
+          'function_call_output',
+        ]);
+        return { ...request, input: [reasoningItem, ...request.input] };
+      },
+    });
+
+    const output = await source.result();
+    expect(capture).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(capture.mock.calls[0][1]?.body));
+    expect(body.service_tier).toBe('flex');
+    expect(body.input.map((item: { type: string }) => item.type)).toEqual([
+      'message',
+      'function_call',
+      'function_call_output',
+    ]);
+    expect(output.stopReason).toBe('stop');
+    expect(output.usage.cost.input).toBe(0.001);
+    expect(messages.messages[0]).toMatchObject({
+      content: [{ type: 'thinking' }, { type: 'toolCall' }, { type: 'text' }],
+    });
+  });
+
   test.each([
     {
       provider: 'custom',
@@ -978,12 +1184,12 @@ describe('Pi API adapters', () => {
       )!;
       const calls = assistant.tool_calls as {
         id: string;
-        extra_content: { google: { thought_signature: string } };
+        extra_content?: { google: { thought_signature: string } };
       }[];
-      expect(calls.map((call) => [call.id, call.extra_content.google.thought_signature])).toEqual([
+      expect(calls.map((call) => [call.id, call.extra_content?.google.thought_signature])).toEqual([
         ['signed', replay.signed ? 'real-google-signature' : 'skip_thought_signature_validator'],
-        ['unsigned', 'skip_thought_signature_validator'],
-        ['legacy', 'skip_thought_signature_validator'],
+        ['unsigned', undefined],
+        ['legacy', undefined],
       ]);
       if (replay.signed) expect(assistant.reasoning_details).toEqual([legacy]);
       else expect(assistant).not.toHaveProperty('reasoning_details');

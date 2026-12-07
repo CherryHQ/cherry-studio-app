@@ -9,7 +9,12 @@ import {
 import { type PropsWithChildren, useEffect, useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 
-import { accountSessionReturnTo, accountSignInHref, isAccountRoute } from './accountRoute';
+import {
+  accountSessionReturnTo,
+  accountSignInHref,
+  isAccountCallbackRoute,
+  isAccountRoute,
+} from './accountRoute';
 import { useAccount } from './useAccount';
 
 /** Covers refused data without unmounting its navigator, pages or unsent drafts. */
@@ -28,7 +33,7 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
   const returnTo = accountSessionReturnTo(pathname, params, segments);
   // Callback redemption repairs credentials; other pages wait until restoration settles.
   const covered =
-    (state.isRestoringSession && pathname !== '/auth/callback') ||
+    (state.isRestoringSession && !isAccountCallbackRoute(pathname)) ||
     (needsSignIn && !isAccountRoute(pathname));
 
   useEffect(() => {

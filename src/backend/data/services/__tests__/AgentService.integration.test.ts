@@ -47,6 +47,7 @@ describe('AgentService persistence', () => {
     ) as unknown as Database;
     dbService = {
       getDb: () => database,
+      withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -486,6 +487,18 @@ describe('AgentService persistence', () => {
 
     await expect(agentService.createInitialAgent({ name: 'Cherry Agent' })).resolves.toBeNull();
     expect((await agentService.list()).items).toEqual([existing]);
+  });
+
+  it('detects local Agents even after deletion and ignores managed Agents', async () => {
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+    const managed = await agentService.create({ name: 'Organization Agent' });
+    sqlite.prepare('UPDATE agent SET managed_remote_id = ? WHERE id = ?').run('7', managed.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+
+    const local = await agentService.create({ name: 'Researcher' });
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
+    await agentService.delete(local.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
   });
 
   it('adds the initial Agent beside organization-managed Agents', async () => {

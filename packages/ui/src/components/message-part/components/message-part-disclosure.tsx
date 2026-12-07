@@ -17,6 +17,7 @@ import type {
 } from '../message-part.types';
 import { MessagePartCollapsible } from './message-part-collapsible';
 import { MessagePartStatus, MessagePartStatusDensityScope } from './message-part-status';
+import { MessagePartStreamingContext } from './message-part-streaming-context';
 
 const SOURCE_LIST_DETAIL_SIZES = ['large'] as const;
 const TOOL_DETAIL_SIZES = ['compact', 'large'] as const;
@@ -180,7 +181,7 @@ export function MessagePartToolGroup({
         ) : null}
       </MessagePartStatus>
       <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-steps`}>
-        {children}
+        <MessagePartStreamingContext value={isRunning}>{children}</MessagePartStreamingContext>
       </MessagePartCollapsible>
     </View>
   );

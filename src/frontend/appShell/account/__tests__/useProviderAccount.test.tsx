@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setStringAsync } from 'expo-clipboard';
 import { useFocusEffect } from 'expo-router';
+import { Linking } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { queryKeys } from '@/frontend/data';
@@ -15,6 +16,9 @@ import {
 import { useProviderAccount } from '../useProviderAccount';
 
 const mockToast = jest.fn();
+const mockDismissBrowser = jest.fn();
+const mockOpenAuthSessionAsync = jest.fn();
+const mockOpenBrowserAsync = jest.fn();
 const mockAccounts = {
   getStatus: jest.fn<ReturnType<ProviderAccountsModule['getStatus']>, [string]>(),
   refresh: jest.fn<ReturnType<ProviderAccountsModule['refresh']>, [string]>(),
@@ -31,8 +35,11 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('expo-web-browser', () => ({
-  openAuthSessionAsync: jest.fn(),
-  openBrowserAsync: jest.fn(),
+  dismissBrowser: () => mockDismissBrowser(),
+  openAuthSessionAsync: (url: string, redirectUrl?: string | null, options?: unknown) =>
+    mockOpenAuthSessionAsync(url, redirectUrl, options),
+  openBrowserAsync: (url: string, options?: unknown) => mockOpenBrowserAsync(url, options),
+  WebBrowserPresentationStyle: { PAGE_SHEET: 'pageSheet' },
 }));
 jest.mock('expo-linking', () => ({ clearInitialURL: jest.fn() }));
 jest.mock('expo-router', () => ({ useFocusEffect: jest.fn() }));
@@ -328,4 +335,70 @@ describe('provider account interactions', () => {
       expect(mockToast.mock.calls).toEqual([[reject ? failureToast : successToast]]);
     },
   );
+
+  it('opens device-code login in the shared in-app browser and dismisses it when sign-in finishes', async () => {
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    let resolveBrowser!: (result: { type: string }) => void;
+    mockOpenBrowserAsync.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBrowser = resolve;
+        }),
+    );
+
+    try {
+      await startLogin();
+      let pendingOpen!: Promise<void>;
+      await act(async () => {
+        pendingOpen = account.openLoginBrowser();
+      });
+
+      expect(mockOpenBrowserAsync).toHaveBeenCalledWith(
+        deviceCode.url,
+        expect.objectContaining({
+          createTask: false,
+          showInRecents: false,
+          presentationStyle: 'pageSheet',
+        }),
+      );
+      expect(openUrlSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        finishSignIn?.();
+        await pendingLogin;
+      });
+
+      expect(mockDismissBrowser).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveBrowser({ type: 'dismiss' });
+        await pendingOpen;
+      });
+    } finally {
+      openUrlSpy.mockRestore();
+    }
+  });
+
+  it('opens browser-type login via Linking without launching the in-app browser', async () => {
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await startLogin({ type: 'browser', url: 'https://example.com/oauth' });
+      await act(async () => account.openLoginBrowser());
+
+      expect(openUrlSpy).toHaveBeenCalledWith('https://example.com/oauth');
+      expect(mockOpenBrowserAsync).not.toHaveBeenCalled();
+    } finally {
+      openUrlSpy.mockRestore();
+    }
+  });
+
+  it('sets a request error when opening the device-code browser returns locked', async () => {
+    mockOpenBrowserAsync.mockResolvedValueOnce({ type: 'locked' });
+
+    await startLogin();
+    await act(async () => account.openLoginBrowser());
+
+    expect(mockOpenBrowserAsync).toHaveBeenCalledWith(deviceCode.url, expect.any(Object));
+    expect(account.error).toBe('request');
+  });
 });

@@ -85,21 +85,19 @@ export class AgentService {
     return this.hostPreferenceService ?? application.get('PreferenceService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async getById(id: string, options: { includeDeleted?: boolean } = {}): Promise<Agent> {
     const conditions: SQL[] = [eq(agentTable.id, id)];
     if (!options.includeDeleted) {
       conditions.push(isNull(agentTable.deletedAt));
     }
 
-    const [row] = await this.db
-      .select()
-      .from(agentTable)
-      .where(and(...conditions))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(agentTable)
+        .where(and(...conditions))
+        .limit(1),
+    );
 
     if (!row) {
       throw DataApiErrorFactory.notFound('Agent', id);
@@ -141,19 +139,21 @@ export class AgentService {
       sortBy === 'updatedAt'
         ? [orderFn(sortColumn), asc(agentTable.id)]
         : [orderFn(sortColumn), asc(agentTable.createdAt)];
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select()
-        .from(agentTable)
-        .where(whereClause)
-        .orderBy(...orderByClauses)
-        .limit(query.limit)
-        .offset(offset),
-      this.db
-        .select({ count: sql<number>`count(*)` })
-        .from(agentTable)
-        .where(whereClause),
-    ]);
+    const [rows, countRows] = await this.dbService.withReadDb((db) =>
+      Promise.all([
+        db
+          .select()
+          .from(agentTable)
+          .where(whereClause)
+          .orderBy(...orderByClauses)
+          .limit(query.limit)
+          .offset(offset),
+        db
+          .select({ count: sql<number>`count(*)` })
+          .from(agentTable)
+          .where(whereClause),
+      ]),
+    );
 
     const modelNames = await modelService.getNamesByUniqueIds(rows.map((row) => row.model));
 
@@ -175,21 +175,25 @@ export class AgentService {
     return rowToAgent(row, await this.getModelName(row.model));
   }
 
+  /** Includes deleted local Agents so startup can honor a user's decision to remove one. */
+  async hasLocalAgent(): Promise<boolean> {
+    const [existing] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(isNull(agentTable.managedRemoteId))
+        .limit(1),
+    );
+    return existing !== undefined;
+  }
+
   /**
    * Seeds the profile's own Agent without recreating one the user deleted. Organization-managed
    * Agents are not the user's, so they never replace it.
    */
   async createInitialAgent(dto: CreateAgentDto): Promise<Agent | null> {
     this.validateName(dto.name);
-
-    const [existingBeforeTx] = await this.db
-      .select({ id: agentTable.id })
-      .from(agentTable)
-      .where(isNull(agentTable.managedRemoteId))
-      .limit(1);
-    if (existingBeforeTx) {
-      return null;
-    }
+    if (await this.hasLocalAgent()) return null;
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx

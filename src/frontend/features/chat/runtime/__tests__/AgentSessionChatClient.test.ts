@@ -170,6 +170,8 @@ function protocolWithObservation(
       Parameters<AgentProtocol['cancelQueuedInput']>
     >(async () => 'withdrawn'),
     clearWorkingStorage: jest.fn(),
+    isAccepting: jest.fn(() => true),
+    subscribeAccepting: jest.fn((_listener: () => void) => () => {}),
     deleteSession: jest.fn(),
     deleteTurn: jest.fn(),
     editUserMessage: jest.fn(),
@@ -177,6 +179,7 @@ function protocolWithObservation(
     retryMessage: jest.fn(),
     editMessage: jest.fn(),
     readReasoning: jest.fn(),
+    readToolOutput: jest.fn(),
     selectMessage: jest.fn(),
     getWorkingStorageSize: jest.fn(),
     getSessionStatus: jest.fn<
@@ -1166,8 +1169,10 @@ describe('AgentSessionChatClient', () => {
   });
 
   test.each([
-    [400_000, 200],
-    [8_000_000, 3000],
+    [2_000, 100],
+    [30_000, 200],
+    [75_000, 500],
+    [600_000, 3000],
   ])(
     'spaces out %i characters without postponing an existing %i ms deadline',
     async (length, interval) => {
@@ -1663,5 +1668,30 @@ describe('AgentSessionChatClient', () => {
       error: new Error('observation failed'),
       status: 'error',
     });
+  });
+
+  test('getState returns a shared frozen idle snapshot without creating a session entry', () => {
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: snapshot(),
+      unsubscribe: jest.fn(),
+    }));
+    const client = new AgentSessionChatClient(protocol);
+
+    const first = client.getState('unobserved-session');
+    const second = client.getState('unobserved-session');
+    const other = client.getState('another-unobserved-session');
+
+    expect(first).toBe(second);
+    expect(first).toBe(other);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(first).toMatchObject({
+      activeTurn: null,
+      liveMessages: [],
+      pendingApprovals: [],
+      pendingQuestion: null,
+      queuedInputs: [],
+      status: 'idle',
+    });
+    expect(client['sessions'].size).toBe(0);
   });
 });

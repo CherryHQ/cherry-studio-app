@@ -8,6 +8,7 @@ import {
 import type { AssistantMessage, FetchFunction } from '@earendil-works/pi-ai';
 import { streamSimple as streamOpenaiCompletions } from '@earendil-works/pi-ai/api/openai-completions';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
+import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
 import { GITHUB_COPILOT_MODELS } from '@earendil-works/pi-ai/providers/github-copilot.models';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
 import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models';
@@ -25,11 +26,13 @@ import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import type { Model } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
+import { RuntimeOptionsSchema } from '../../runtimeSchemas';
 import { generatePiText } from '../generatePiText';
 import { createPiModelResolver, toPiModelPreflight } from '../piModelResolver';
 import type { PiRuntimeDependencies } from '../piModelTypes';
 import * as piOAuthModels from '../piOAuthModels';
 import { resolvePiConversationOutputBudget } from '../piOutputReservation';
+import { applyPiRequestParameters } from '../piRequestParameters';
 import { emptyAssistantMessage } from '../piStreamEvents';
 
 type BindPiStream = typeof import('../piApiAdapters').bindPiStream;
@@ -129,9 +132,11 @@ describe('Pi model resolver', () => {
     {
       providerOverrides,
       reasoningEffort,
+      temperature,
     }: {
       providerOverrides?: Partial<Provider>;
-      reasoningEffort?: 'high';
+      reasoningEffort?: 'high' | 'none';
+      temperature?: number;
     } = {},
   ) {
     const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
@@ -183,7 +188,7 @@ describe('Pi model resolver', () => {
 
     const resolution = await resolver.resolveModel(
       { modelId, providerId },
-      { reasoningEffort },
+      { reasoningEffort, temperature },
       'session-1',
     );
     const maxTokens = resolvePiConversationOutputBudget(
@@ -196,8 +201,12 @@ describe('Pi model resolver', () => {
       {
         maxTokens,
         reasoning:
-          reasoningEffort ??
-          (resolution.defaultThinkingLevel === 'off' ? undefined : resolution.defaultThinkingLevel),
+          reasoningEffort === 'none'
+            ? undefined
+            : (reasoningEffort ??
+              (resolution.defaultThinkingLevel === 'off'
+                ? undefined
+                : resolution.defaultThinkingLevel)),
       },
     );
     await stream.result();
@@ -212,6 +221,43 @@ describe('Pi model resolver', () => {
       maxTokens,
     };
   }
+
+  test.each([
+    [undefined, { type: 'adaptive', display: 'summarized' }, undefined],
+    ['high', { type: 'adaptive', display: 'summarized' }, { effort: 'high' }],
+    ['none', { type: 'between_tools' }, undefined],
+  ] as const)(
+    'serializes Sonnet 5.5 adaptive reasoning for %s',
+    async (reasoningEffort, thinking, effort) => {
+      const { body } = await captureAnthropicRequest('anthropic', 'claude-sonnet-5-5', {
+        reasoningEffort,
+        temperature: 0.7,
+      });
+      expect(body.thinking).toEqual(thinking);
+      expect(body.output_config).toEqual(effort);
+      expect(body).not.toHaveProperty('temperature');
+    },
+  );
+
+  test('preserves ultra through saved runtime options, defaults and request serialization', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+    mockGetProviderById.mockResolvedValue(
+      makeProvider(endpoint, 'https://responses.test', 'openai'),
+    );
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        reasoning: { defaultEffort: 'ultra', selectableEfforts: ['high', 'ultra'] },
+      }),
+    );
+
+    const options = RuntimeOptionsSchema.parse({ reasoningEffort: 'ultra' });
+    const resolution = await resolve(resolver, options);
+    expect(resolution.defaultThinkingLevel).toBe('ultra');
+    const binding = mockBindPiStream.mock.calls.at(-1)![1];
+    expect(
+      applyPiRequestParameters({}, 'openai-responses', binding.requestParameters!, 4096, undefined),
+    ).toEqual({ reasoning: { effort: 'ultra' } });
+  });
 
   test.each([
     ['302ai', undefined],
@@ -367,6 +413,117 @@ describe('Pi model resolver', () => {
     expect(createModelFetch).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ['openrouter', ' fast ', 'priority'],
+    ['openrouter', ' default ', 'default'],
+    ['openrouter', undefined, 'default'],
+    ['groq', 'standard', 'on_demand'],
+    ['groq', 'flex', 'flex'],
+    ['groq', 'unsupported', 'on_demand'],
+  ])(
+    'maps %s service tier selection %s to %s on Chat Completions',
+    async (presetProviderId, selection, serviceTier) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      const provider = makeProvider(endpoint, 'https://relay.test', 'openai-compatible');
+      mockGetProviderById.mockResolvedValue({
+        ...provider,
+        presetProviderId,
+        settings: { ...provider.settings, serviceTier: selection },
+      });
+      mockGetModelById.mockResolvedValue(makeModel(endpoint));
+      await resolve(resolver);
+
+      expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({
+        serviceTier,
+        serviceTierKey: 'service_tier',
+        requestParameters: { serviceTier, serviceTierKey: 'service_tier' },
+      });
+    },
+  );
+
+  test('does not borrow the preset default endpoint tier control for another endpoint', async () => {
+    const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+    const provider = makeProvider(endpoint, 'https://relay.test', 'anthropic');
+    mockGetProviderById.mockResolvedValue({
+      ...provider,
+      presetProviderId: 'groq',
+      defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      settings: { ...provider.settings, serviceTier: 'fast' },
+    });
+    mockGetModelById.mockResolvedValue(makeModel(endpoint));
+    await resolve(resolver);
+
+    expect(mockBindPiStream.mock.calls[0][0].api).toBe('anthropic-messages');
+    expect(mockBindPiStream.mock.calls[0][1].serviceTier).toBeUndefined();
+  });
+
+  test.each([
+    [ENDPOINT_TYPE.OPENAI_RESPONSES, 'openai', true, ' flex ', 'flex'],
+    [ENDPOINT_TYPE.OPENAI_RESPONSES, 'azure-responses', true, ' priority ', 'priority'],
+    [ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'anthropic', true, ' standard ', 'standard'],
+    [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'openai-compatible', false, 'flex', undefined],
+    [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'openai-compatible', true, ' ', undefined],
+    [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT, 'google', true, 'flex', undefined],
+  ] as const)(
+    'forwards legacy service tiers only on supported endpoints (%s, %s, %s, %s)',
+    async (endpoint, family, enabled, selection, expected) => {
+      const provider = makeProvider(endpoint, 'https://relay.test', family);
+      if (family === 'azure-responses') provider.authType = 'iam-azure';
+      mockGetProviderById.mockResolvedValue({
+        ...provider,
+        apiFeatures: { ...provider.apiFeatures, serviceTier: enabled },
+        settings: { ...provider.settings, serviceTier: selection },
+      });
+      mockGetModelById.mockResolvedValue(makeModel(endpoint));
+      await resolve(resolver);
+
+      const [adapter, binding] = mockBindPiStream.mock.calls[0];
+      if (family === 'azure-responses') expect(adapter.api).toBe('azure-openai-responses');
+      expect(binding.serviceTier).toBe(expected);
+      expect(binding.requestParameters?.serviceTier).toBe(expected);
+    },
+  );
+
+  test('OpenRouter OAuth key exchange keeps the configured Pi request parameters', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const oauthModel = jest
+      .spyOn(piOAuthModels, 'resolveOAuthPiModel')
+      .mockResolvedValueOnce(undefined);
+    const provider = makeProvider(endpoint, 'https://openrouter.ai/api/v1', 'openai-compatible');
+    provider.presetProviderId = 'openrouter';
+    provider.authMethods = ['oauth'];
+    provider.settings.summaryText = 'detailed';
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(makeModel(endpoint));
+    const oauthResolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'openrouter',
+        auth: { apiKey: 'exchanged-api-key' },
+        availableModelIds: undefined,
+      }),
+    });
+
+    const resolved = await resolve(oauthResolver, { temperature: 0.35, reasoningEffort: 'high' });
+
+    expect(oauthModel).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'openrouter' }),
+      'models/test-model',
+    );
+    expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({
+      apiKey: 'exchanged-api-key',
+      temperature: 0.35,
+      requestParameters: {
+        model: { modelId: 'test-model', reasoning: expect.any(Object) },
+        profile: expect.any(Object),
+        providerId: 'openrouter',
+        selection: 'high',
+        summary: 'detailed',
+      },
+    });
+    expect(resolved.model.api).toBe('openai-completions');
+    expect(mockResolveApiKey).not.toHaveBeenCalled();
+  });
+
   test('OAuth finite completions carry the mode without requestParameters and preserve compatibility metadata', async () => {
     const oauthModel = Object.values(KIMI_CODING_MODELS)[0];
     jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce({
@@ -449,9 +606,15 @@ describe('Pi model resolver', () => {
   ])(
     'resolves $family tokens per invocation without selecting keys or persisting tokens',
     async ({ endpoint, family, api, modelId, expectedModelId, expectedBaseUrl }) => {
-      jest.spyOn(providerRegistryService, 'resolveServerTools').mockReturnValue(['web-search']);
+      // A native declaration alone must never allow Vertex Anthropic search.
+      if (api === 'anthropic-messages') {
+        jest.spyOn(providerRegistryService, 'resolveServerTools').mockReturnValue(['web-search']);
+      }
       const provider = makeProvider(endpoint, '', family);
       provider.authType = 'iam-gcp';
+      provider.presetProviderId = 'vertexai';
+      provider.apiFeatures.serviceTier = true;
+      provider.settings.serviceTier = 'flex';
       provider.settings.extraHeaders = {
         Authorization: 'wrong-auth',
         'X-Goog-Api-Key': 'wrong-key',
@@ -473,6 +636,14 @@ describe('Pi model resolver', () => {
         .mockResolvedValueOnce('token-one')
         .mockResolvedValueOnce('token-two');
       const vertexResolver = createPiModelResolver(undefined, { getAccessToken });
+      const native = await vertexResolver.nativeWebTools?.(
+        {
+          modelId: 'test-model',
+          providerId: 'test-provider',
+        },
+        {},
+      );
+      expect(getAccessToken).not.toHaveBeenCalled();
       const first = await resolve(vertexResolver);
       const second = await resolve(vertexResolver);
       expect(mockResolveApiKey).not.toHaveBeenCalled();
@@ -491,12 +662,14 @@ describe('Pi model resolver', () => {
         attribution: 'auth',
         method: 'iam-gcp',
       });
-      expect(first.nativeWebTools).toEqual({
-        search: false,
-        fetch: false,
-        functionToolMixing: false,
-      });
+      expect(native).toEqual(
+        api === 'google-vertex'
+          ? { search: true, fetch: true, functionToolMixing: false, dialect: 'google' }
+          : { search: false, fetch: false, functionToolMixing: false },
+      );
+      expect(first.nativeWebTools).toEqual(native);
       expect(second.redactionValues).toContain('token-two');
+      expect(mockBindPiStream.mock.calls.at(-1)?.[1].serviceTier).toBeUndefined();
       expect(mockBindPiStream).toHaveBeenLastCalledWith(
         expect.objectContaining({ api, supportsCustomFetch: true }),
         expect.objectContaining({
@@ -521,6 +694,8 @@ describe('Pi model resolver', () => {
     );
     provider.presetProviderId = 'openai-codex';
     provider.authMethods = ['oauth'];
+    provider.apiFeatures.serviceTier = true;
+    provider.settings.serviceTier = 'priority';
     mockGetProviderById.mockResolvedValue(provider);
     mockGetModelById.mockResolvedValue(
       makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, { apiModelId: oauthModel.id }),
@@ -553,6 +728,7 @@ describe('Pi model resolver', () => {
       expect.objectContaining({ api: 'openai-codex-responses' }),
       expect.objectContaining({ apiKey: 'oauth-access', temperature: undefined }),
     );
+    expect(mockBindPiStream.mock.calls[0][1].serviceTier).toBeUndefined();
     const [sentModel, context] = mockBoundStreamFn.mock.calls[0];
     expect(sentModel.provider).toBe('openai-codex');
     expect(context.messages).toEqual([
@@ -1313,13 +1489,38 @@ describe('Pi model resolver', () => {
   );
 
   test.each([ENDPOINT_TYPE.OPENAI_RESPONSES, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS])(
-    'keeps system updates inline only for official DeepSeek %s endpoints',
+    'keeps system updates inline only for flash wire models on the official DeepSeek %s endpoint',
     async (endpoint) => {
-      mockGetModelById.mockResolvedValue(makeModel(endpoint, { name: 'DeepSeek Flash' }));
-      for (const baseUrl of ['https://api.deepseek.com/v1', 'https://relay.example.test/v1']) {
+      for (const { baseUrl, apiModelId, modelId, inline } of [
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-flash',
+          modelId: 'custom-flash',
+          inline: true,
+        },
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-v4-flash',
+          modelId: 'deepseek-v4-flash',
+          inline: true,
+        },
+        {
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiModelId: 'deepseek-v4-pro',
+          modelId: 'deepseek-flash',
+          inline: false,
+        },
+        {
+          baseUrl: 'https://relay.example.test/v1',
+          apiModelId: 'deepseek-flash',
+          modelId: 'deepseek-flash',
+          inline: false,
+        },
+      ]) {
+        mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId, modelId }));
         mockGetProviderById.mockResolvedValue(makeProvider(endpoint, baseUrl, 'openai-compatible'));
-        const resolution = await resolve(resolver, {});
-        if (baseUrl === 'https://api.deepseek.com/v1') {
+        const resolution = await resolve(resolver);
+        if (inline) {
           expect(resolution.model.compat).toMatchObject({ supportsMidConvoSystemMessages: true });
         } else {
           expect(resolution.model.compat).not.toHaveProperty('supportsMidConvoSystemMessages');
@@ -1673,7 +1874,7 @@ describe('Pi model resolver', () => {
       presetProviderId: 'openai',
     });
     mockGetModelById.mockResolvedValue(
-      makeModel(endpoint, { apiModelId: 'gpt-5', modelId: 'gpt-5' }),
+      makeModel(endpoint, { apiModelId: 'gpt-5', modelId: 'gpt-5', presetModelId: 'gpt-5' }),
     );
     const model = { modelId: 'test-model', providerId: 'test-provider' };
     mockResolveApiKey.mockClear();
@@ -1710,6 +1911,111 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test('disables native web function-tool mixing on Vertex while preserving it on Gemini 3 AI Studio', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        apiModelId: 'gemini-3-flash-preview',
+        modelId: 'gemini-3-flash-preview',
+      }),
+    );
+
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://aiplatform.googleapis.com', 'google-vertex'),
+      authType: 'iam-gcp',
+      authMethods: ['iam-gcp'],
+      presetProviderId: 'vertexai',
+    });
+    expect(
+      await resolver.nativeWebTools?.(
+        { modelId: 'gemini-3-flash-preview', providerId: 'test-provider' },
+        {},
+      ),
+    ).toEqual({
+      search: true,
+      fetch: true,
+      functionToolMixing: false,
+      dialect: 'google',
+    });
+
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://gemini.test', 'gemini'),
+      presetProviderId: 'gemini',
+    });
+    expect(
+      await resolver.nativeWebTools?.(
+        { modelId: 'gemini-3-flash-preview', providerId: 'test-provider' },
+        {},
+      ),
+    ).toEqual({
+      search: true,
+      fetch: true,
+      functionToolMixing: true,
+      dialect: 'google',
+    });
+  });
+
+  test('preserves ultra thinking support on openai-codex OAuth models declared with ultra in the registry', async () => {
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'https://chatgpt.com/backend-api',
+      'openai-codex',
+    );
+    provider.id = 'openai-codex';
+    provider.presetProviderId = 'openai-codex';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    resolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'openai-codex',
+        auth: { apiKey: 'oauth-access' },
+        availableModelIds: ['gpt-6-sol', 'gpt-6-luna'],
+      }),
+    });
+
+    const solOAuthModel = OPENAI_CODEX_MODELS['gpt-6-sol'];
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(solOAuthModel);
+    mockGetModelById.mockResolvedValue(
+      makeModel(undefined, {
+        apiModelId: 'gpt-6-sol',
+        endpointTypes: undefined,
+        id: 'openai-codex::gpt-6-sol',
+        modelId: 'gpt-6-sol',
+        presetModelId: 'gpt-6-sol',
+        providerId: 'openai-codex',
+        reasoning: undefined,
+      }),
+    );
+    const solResolution = await resolver.resolveModel(
+      { modelId: 'gpt-6-sol', providerId: 'openai-codex' },
+      { reasoningEffort: 'ultra' },
+      'session-1',
+    );
+    expect(solResolution.model.thinkingLevelMap?.ultra).toBe('ultra');
+    expect(clampThinkingLevel(solResolution.model, 'ultra')).toBe('ultra');
+
+    const lunaOAuthModel = OPENAI_CODEX_MODELS['gpt-6-luna'];
+    jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(lunaOAuthModel);
+    mockGetModelById.mockResolvedValue(
+      makeModel(undefined, {
+        apiModelId: 'gpt-6-luna',
+        endpointTypes: undefined,
+        id: 'openai-codex::gpt-6-luna',
+        modelId: 'gpt-6-luna',
+        presetModelId: 'gpt-6-luna',
+        providerId: 'openai-codex',
+        reasoning: undefined,
+      }),
+    );
+    const lunaResolution = await resolver.resolveModel(
+      { modelId: 'gpt-6-luna', providerId: 'openai-codex' },
+      { reasoningEffort: 'ultra' },
+      'session-1',
+    );
+    expect(lunaResolution.model.thinkingLevelMap?.ultra).toBeUndefined();
+    expect(clampThinkingLevel(lunaResolution.model, 'ultra')).toBe('max');
+  });
+
   test.each([
     ['gemini-3-flash-preview', true],
     ['gemini-2.5-flash', false],
@@ -1737,13 +2043,17 @@ describe('Pi model resolver', () => {
     ['grok', ENDPOINT_TYPE.OPENAI_RESPONSES, 'grok-4-1-fast', 'xai', false],
     ['poe', ENDPOINT_TYPE.OPENAI_RESPONSES, 'gpt-5', 'openai-preview', false],
     ['doubao', ENDPOINT_TYPE.OPENAI_RESPONSES, 'doubao-seed-2-0-pro', 'openai-responses', false],
-    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'qwen3-max', 'openai-responses', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'qwen3-max', 'dashscope-responses', true],
     ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'qwen-plus', undefined, false],
-    ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen-plus', 'dashscope', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen-plus', 'dashscope', true],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen-turbo', 'dashscope', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen3-max', 'dashscope', true],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen3.8-max', 'dashscope', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'qwen3.8-max', 'dashscope-responses', true],
     ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'glm-5-2', undefined, false],
     ['dashscope', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'kimi-k3', undefined, false],
-    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'glm-5.2', 'openai-responses', false],
-    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'kimi-k3', 'openai-responses', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'glm-5.2', 'dashscope-responses', false],
+    ['dashscope', ENDPOINT_TYPE.OPENAI_RESPONSES, 'kimi-k3', 'dashscope-responses', false],
     ['dashscope', ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'qwen3.8-flash', 'qwen-anthropic', true],
     ['dashscope', ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'qwen-plus', undefined, false],
     ['dashscope', ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'deepseek-v4-flash', undefined, false],
@@ -1757,6 +2067,20 @@ describe('Pi model resolver', () => {
     ['qwencloud', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen3.8-flash', 'qwencloud', false],
     ['qwencloud', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'qwen3.8-max-preview', undefined, false],
     ['qwencloud', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'glm-5.2', undefined, false],
+    [
+      'qwencloud',
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'deepseek-v4.1-flash-1017',
+      undefined,
+      false,
+    ],
+    [
+      'qwencloud',
+      ENDPOINT_TYPE.OPENAI_RESPONSES,
+      'deepseek-v4.1-flash-1017',
+      'openai-responses',
+      false,
+    ],
     ['qwencloud', ENDPOINT_TYPE.OPENAI_RESPONSES, 'glm-5.2', 'openai-responses', false],
     ['qwencloud', ENDPOINT_TYPE.OPENAI_RESPONSES, 'qwen3.8-flash', undefined, false],
     ['qwencloud', ENDPOINT_TYPE.ANTHROPIC_MESSAGES, 'qwen3.8-max', 'qwen-anthropic', true],
@@ -1798,19 +2122,56 @@ describe('Pi model resolver', () => {
     },
   );
 
-  test('does not enable native search for minimal reasoning', async () => {
-    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
-    mockGetProviderById.mockResolvedValue({
-      ...makeProvider(endpoint, 'https://openai.test', 'openai'),
-      presetProviderId: 'openai',
-    });
-    mockGetModelById.mockResolvedValue(
-      makeModel(endpoint, { apiModelId: 'gpt-5', modelId: 'gpt-5' }),
-    );
-    expect((await resolve(resolver, { reasoningEffort: 'minimal' })).nativeWebTools?.search).toBe(
-      false,
-    );
-  });
+  test.each([
+    ['openai', 'openai', 'api-key', 'openai-responses'],
+    ['azure-openai', 'azure-responses', 'iam-azure', 'openai-preview'],
+  ] as const)(
+    'gates %s native search using the effort that will be sent',
+    async (presetProviderId, family, authType, dialect) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, 'https://openai.test', family),
+        authType,
+        presetProviderId,
+      });
+      mockGetModelById.mockResolvedValue(
+        makeModel(endpoint, { apiModelId: 'gpt-5', modelId: 'gpt-5', presetModelId: 'gpt-5' }),
+      );
+      const runtimeModel = { modelId: 'test-model', providerId: 'test-provider' };
+      expect(
+        await resolver.nativeWebTools?.(runtimeModel, { reasoningEffort: 'minimal' }),
+      ).toMatchObject({ search: false, dialect });
+
+      // A saved selection is projected to the known high tier when the target has no minimal tier.
+      mockGetModelById.mockResolvedValue(
+        makeModel(endpoint, { apiModelId: 'gpt-5', modelId: 'gpt-5' }),
+      );
+      expect(
+        await resolver.nativeWebTools?.(runtimeModel, { reasoningEffort: 'minimal' }),
+      ).toMatchObject({ search: true, dialect });
+    },
+  );
+
+  test.each([ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, ENDPOINT_TYPE.OPENAI_RESPONSES])(
+    'keeps DashScope search available when thinking-dependent fetch is off on %s',
+    async (endpoint) => {
+      const modelId = 'qwen3-max';
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, 'https://dashscope.test', 'openai'),
+        presetProviderId: 'dashscope',
+      });
+      mockGetModelById.mockResolvedValue(
+        makeModel(endpoint, {
+          apiModelId: modelId,
+          modelId,
+          presetModelId: modelId,
+        }),
+      );
+      const resolution = await resolve(resolver, { reasoningEffort: 'none' });
+      expect(resolution.nativeWebTools).toMatchObject({ search: true, fetch: false });
+      expect(resolution.supportsTools).toBe(true);
+    },
+  );
 
   test('bounds the independent input limit by the total context window', () => {
     expect(

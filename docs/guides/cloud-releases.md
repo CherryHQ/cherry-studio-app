@@ -23,26 +23,35 @@
      directly to the Feishu version page (do not generate a separate operations update HTML).
      Prepare any changed store assets, replies to prior rejections, and `release-status.md` in the
      same window.
-4. While the builds run, verify the release commit is present in the GitCode mirror and that any
-   existing GitCode release tag resolves to the tagged GitHub commit. If the mirror is behind, use
-   the existing pull mirror with branch overwrites disabled and verify the refs after syncing.
+4. As soon as the tag is pushed, trigger GitCode pull-mirror synchronization from the
+   maintainer workstation browser (GitCode's pull mirror cannot be triggered from GitHub Actions)
+   with branch overwrites disabled, and verify that the release commit and tag resolve on GitCode
+   before `stage-gitcode` runs.
 5. For iOS, check the tagged build's encryption dependencies against the actual App Store countries
    and the existing app encryption declaration, if any. Raise any change that needs the app owner's
    decision during the build window. See [Apple's export compliance guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation).
 
 ## 2. Build and stage deliverables on Mac Studio
 
-The tag dispatches the remaining jobs to the shared `[self-hosted, macOS, ARM64, release]`
-runner. Android builds the public APK followed by the stable-only Play AAB. iOS builds in
-parallel. Each delivery job consumes its own verified archive for the tagged commit and **stages**
-deliverables without making public announcements yet.
+The tag dispatches `build-native` to the shared `[self-hosted, macOS, ARM64, release]` runner.
+Android builds the public APK followed by the stable-only Play AAB, while iOS builds in parallel.
+`build-native` disables EAS's duplicate eager JS pre-bundling (`EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1`),
+moves embedded OTA bundle uploads out of the build critical path (`EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`),
+and preserves each Android build's raw Gradle HTML profile (`gradle-profile.html`) and stage timings (`timings.json`).
 
-| Channel | Mac Studio job | Staged result |
+After `build-native`, Mac Studio uploads each verified store binary directly to Google Play
+(Android Publisher v3 resumable upload) and App Store Connect (`xcrun altool --upload-package`),
+bypassing Expo Submit cloud queues, then stages the public APK on GitHub and GitCode and registers
+embedded OTA bundles. Each delivery job consumes its own verified archive for the tagged commit and
+**stages** deliverables without making public announcements yet.
+
+| Channel | Workflow job(s) | Staged result |
 | --- | --- | --- |
-| GitHub | `stage-github` | Stages the signed ARM64 APK and `SHA256SUMS` to a GitHub Draft Release (keeps existing published notes/status on retry). |
-| GitCode | `stage-gitcode` | Stages the identical APK and checksum to a GitCode `pre` release (never promotes to `latest`, so update checks do not announce it yet). |
-| Google Play | `submit-google-play` (stable tags) | Uploads the verified `production-google-play` AAB to a production-track draft. |
-| TestFlight / App Store | `submit-ios` | Verifies the `production` IPA and its debug symbols and uploads it to App Store Connect. Both destinations use that build. |
+| Google Play | `submit-google-play` (Mac) | Verifies the `production-google-play` AAB checksum, uploads directly to Google Play via `androidpublisher` v3 API, stages a `production` draft release, and records `submit-receipt.json`. |
+| TestFlight / App Store | `submit-ios` (Mac) | Verifies the `production` IPA checksum and debug symbols, uploads directly to App Store Connect via `xcrun altool --upload-package`, and records `submit-receipt.json`. |
+| GitHub | `stage-github` (Mac) | Stages the signed ARM64 APK and `SHA256SUMS` to a GitHub Draft Release (verifies existing assets via server SHA-256 digest when available). |
+| GitCode | `stage-gitcode` (Mac) | Stages the identical APK and checksum to a GitCode `pre` release (never promotes to `latest`, so update checks do not announce it yet). |
+| Embedded OTA bsdiff | `upload-embedded-updates` (Mac, non-blocking) | Registers embedded JS bundles from archived binaries after store dispatch and APK staging finish. |
 | HONOR / Xiaomi / OPPO / vivo | Disabled | Record these channels as out of scope. |
 
 Each successful target can proceed independently. Use the run summary to identify the exact
@@ -65,8 +74,9 @@ workstation's `release-status.md`.
    [Publish Release](../../.github/workflows/publish-release.yml) on GitHub-hosted `ubuntu-latest`
    runners using repository secrets (the workstation needs `gh` auth, not `GITCODE_TOKEN`). The
    workflow verifies that both staged releases already contain `cherry-studio-<version>-android.apk`
-   and valid `SHA256SUMS`, writes the English notes and publishes the GitHub draft, and writes the
-   Chinese notes and promotes stable GitCode releases to `latest`. Pass `--target github` or
+   and valid `SHA256SUMS`, titles both GitHub and GitCode releases `Cherry Studio <version>`,
+   writes the English notes and publishes the GitHub draft, and writes the Chinese notes and
+   promotes stable GitCode releases to `latest`. Pass `--target github` or
    `--target gitcode` (or run **Actions → Publish Release** in the browser) to publish one site or
    revise published notes later without rebuilding.
 2. **Complete Apple distribution:** Once Apple finishes processing the uploaded build, match the
@@ -97,29 +107,31 @@ workstation's `release-status.md`.
 
 | Location | Setting | Purpose |
 | --- | --- | --- |
-| GitHub Actions secret | `EXPO_TOKEN` | Access to this EAS project's credentials, auto-incremented native versions, Google Play draft submissions, and iOS submissions |
+| GitHub Actions secret | `EXPO_TOKEN` | Access to this EAS project's remote signing credentials, auto-incremented native versions, and OTA updates |
 | GitHub Actions secret | `GITCODE_TOKEN` | `stage-gitcode` attachment staging and `publish-gitcode` release publication |
 | GitHub `local-release` environment | Production build secrets (7 variables) | Injected at runtime into `build-native` without persisting plaintext secrets on the Mac runner |
+| GitHub `local-release` environment | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google Service Account JSON (raw or base64) used by `scripts/release/googlePlayDirect.ts` to upload AABs directly as `production` drafts for `com.cherryai.cherrystudio_app` without persisting JSON keys on the runner |
+| GitHub `local-release` environment | `ASC_API_KEY_ID` + `ASC_API_ISSUER_ID` + `ASC_API_KEY_P8` (preferred) or `ASC_APPLE_ID` + `ASC_APP_SPECIFIC_PASSWORD` (+ optional `ASC_PROVIDER_PUBLIC_ID`) | App Store Connect authentication used by `scripts/release/appStoreDirect.ts` (`xcrun altool --upload-package`) to upload IPAs directly without prompts; `.p8` keys are materialized only in a short-lived `0600` temp directory and removed on exit |
 | GitHub Actions | Built-in `GITHUB_TOKEN` | `contents: write` for staging draft assets (`stage-github`) and publishing the GitHub release (`publish-github`) |
-| EAS credentials | Android production keystore | Sign GitHub APKs, and sign AABs as the Google Play upload key |
-| EAS credentials | Google Service Account Key for Play Store Submissions | Upload Google Play production drafts for `com.cherryai.cherrystudio_app` without persisting JSON keys on the runner |
-| EAS credentials | iOS production signing and App Store Connect API key | Sign and upload iOS builds without prompts |
+| EAS credentials | Android production keystore & iOS signing | Sign GitHub APKs, Google Play upload AABs, and production iOS IPAs during `build-native` |
 
 `stage-gitcode` and `publish-gitcode` call the GitCode v5 REST API directly from
 `scripts/publishGitcodeRelease.ts` using `GITCODE_TOKEN` (and optional repository variables
-`GITCODE_API_URL`, `GITCODE_OWNER`, `GITCODE_REPO`). If the GitCode repository mirror has not yet
-synced the tagged commit when `stage-gitcode` runs, sync the mirror and re-run the failed
-`stage-gitcode` job.
+`GITCODE_API_URL`, `GITCODE_OWNER`, `GITCODE_REPO`). Because GitCode repository mirror syncing is
+not exposed via the API, trigger mirror sync from the maintainer workstation browser right after
+tagging; if `stage-gitcode` runs before the mirror catches up, sync and re-run `stage-gitcode`.
 
-`submit.production-google-play.android` in `eas.json` targets `com.cherryai.cherrystudio_app` on
-the `production` track with `releaseStatus: "draft"`. Its Google Service Account JSON key is stored
-in EAS Credentials via `eas credentials --platform android` so no service account JSON is stored on
-the Mac runner or in repository files.
+`scripts/release/googlePlayDirect.ts` targets `com.cherryai.cherrystudio_app` on the `production`
+track with `status: "draft"`. Its `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret lives in the GitHub
+`local-release` environment so no service account JSON is stored on the Mac runner or in repository
+files.
 
-`submit.production.ios.ascAppId` in `eas.json` must identify the App Store Connect app for the
-production bundle identifier in `app.json`. Set up its submission API key with
-`eas credentials --platform ios` before the first unattended submission. See [local build configuration](./local-builds.md)
-for app identities and production environment requirements.
+`scripts/release/appStoreDirect.ts` targets Apple ID `6809783714` and Bundle ID
+`com.cherryai.cherrystudio-app`. Configure either a Team API Key (`ASC_API_KEY_ID`,
+`ASC_API_ISSUER_ID`, `ASC_API_KEY_P8`) or an Apple ID with an app-specific password (`ASC_APPLE_ID`,
+`ASC_APP_SPECIFIC_PASSWORD`, and optional `ASC_PROVIDER_PUBLIC_ID`) in the `local-release`
+environment before running a release. See [local build configuration](./local-builds.md) for app
+identities and production environment requirements.
 
 `package.json` (`devDependencies["eas-cli"]`), `eas.json` (`cli.version`), and `scripts/publishUpdate.ts`
 (used by the OTA Update workflow) pin EAS CLI to `27.11.0`; update them together when upgrading it.
@@ -163,7 +175,8 @@ APK and `SHA256SUMS` for its update path to work.
 
 ### Release Notes And Channel Coverage
 
-Start each file with the version title. Use `## Download and Installation` (English) or
+Use `Cherry Studio <version>` for both the GitHub/GitCode release titles and the top-level heading
+at the start of each release-notes file. Use `## Download and Installation` (English) or
 `## 下载安装` (Simplified Chinese) as its final section heading. The in-app update dialog strips the
 title and download section, so put all user-facing changes before that heading. Describe the same
 user-facing changes and upgrade guidance in both languages. Review the net diff since the previous
@@ -207,13 +220,14 @@ GitHub and GitCode notes).
 The `build-native` job on stable tags builds a signed AAB using `production-google-play` after
 `android-public` finishes and archives it with `SHA256SUMS` on the Mac release runner under
 `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/android-google-play/`. On stable
-tags when `android_google_play_ready` is `true`, the separate `submit-google-play` job checks
-`submit-receipt.json` (`check-submit`), verifies the archived `.aab` against `SHA256SUMS` and
-`android_google_play_sha256`, runs `eas submit --platform android --profile production-google-play --path <aab-path> --non-interactive --wait`,
-and writes `submit-receipt.json` (`record-submit`). Because `eas.json` sets `track: "production"`
-and `releaseStatus: "draft"`, this AAB is uploaded as a production draft and is not distributed
-to users; maintainers complete release notes, review submission, and rollout for this release in
-Google Play Console. Because `changesNotSentForReview` stays at its default `false`, check
+tags when `android_google_play_ready` is `true`, `submit-google-play` checks `submit-receipt.json`
+(`check-submit`), verifies the archived `.aab` against `SHA256SUMS` and `android_google_play_sha256`,
+and calls `submit-store --platform android` (`scripts/release/googlePlayDirect.ts`) to upload the
+AAB directly to Google Play via the Android Publisher API v3 (resumable upload), set `track:
+"production"` with `status: "draft"`, commit the edit with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`
+(so automated draft uploads never cancel an active Play Console review), and record `submit-receipt.json`. Because the
+edit creates a `production` draft, this AAB is not distributed to users; maintainers complete
+localized release notes, review submission, and rollout for this release in Google Play Console. Check
 **Publishing overview** in Play Console first if other app changes are already pending review or
 rejected.
 
@@ -230,13 +244,12 @@ APK; the signed AAB remains retained in the build machine's local release archiv
    channels with different signing certificates, so one channel cannot update an installation from
    the other; switching channels requires uninstalling the app first. The production keystore
    signs AABs only as the Play upload key. See [Android app signing](https://developer.android.com/studio/publish/app-signing).
-3. In a company Google Cloud project, enable the **Google Play Android Developer API**
-   (`androidpublisher.googleapis.com`) and create a dedicated service account with no GCP project
-   roles and a JSON key. In Google Play Console under **Users and permissions**, invite that service
-   account with empty account-level permissions and app-level permissions scoped only to
-   `com.cherryai.cherrystudio_app` (view app information + release to production). Upload the JSON
-   key to EAS Credentials under `Google Service Account Key for Play Store Submissions` with
-   `eas credentials --platform android`.
+3. In a Google Cloud project with **Google Play Android Developer API**
+   (`androidpublisher.googleapis.com`) enabled, create a dedicated service account with no extra GCP
+   project roles and export a JSON key. In Google Play Console under **Users and permissions**, invite
+   that service account with empty account-level permissions and app-level permissions scoped only to
+   `com.cherryai.cherrystudio_app` (view app information and release to production). Save the JSON
+   key as `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` in the GitHub `local-release` environment.
 
 If a prior Play change blocks the upload, resolve its status in Play Console and retry the
 failed runner job. Once Play accepts the version code, complete its existing draft on the
@@ -254,7 +267,8 @@ versions are independent of the public APK. See [Domestic Android Store Updates]
 and runs `scripts/verifyIosSymbolPackage.ts` before marking `ios-production` ready. A separate
 `submit-ios` job checks `submit-receipt.json` (`check-submit`), verifies the archived IPA checksum
 against `ios_production_sha256` and the symbol manifest (`verify-ipa`), re-runs symbol package
-verification, and runs `eas submit --platform ios --profile production --path <ipa-path> --non-interactive --wait --no-auto-testflight-setup`.
+verification, and calls `submit-store --platform ios` (`scripts/release/appStoreDirect.ts`) to
+upload the IPA directly to App Store Connect via `xcrun altool --upload-package`.
 The workflow does not attach the IPA to a public release.
 
 ### Native crash symbols
@@ -279,7 +293,7 @@ submission once all three Cherry targets and the archived recovery package pass.
 
 The `submit-ios` job verifies the archived `.ipa` checksum and `ios-symbols` directory on the Mac
 release runner (matching build identity, manifest and archive checksums, extracted UUIDs,
-source-line coverage and remote evidence for the three targets) before calling `eas submit --path`.
+source-line coverage and remote evidence for the three targets) before calling `xcrun altool --upload-package`.
 Validation failure stops submission. Retention depends on the Mac archive pruning policy (5 newest
 stable versions and 1 prerelease; pin a version directory with `.pin` when longer retention is
 required).
@@ -321,28 +335,37 @@ not configure groups or submit the app for an App Store public release.
 
 - On failure, save the job ID, error, and logs. Retry unchanged only for a transient failure; if the
   same error recurs, change the approach instead of retrying again.
+- Prefer **Actions → [Release Retry](../../.github/workflows/release-retry.yml)** (`workflow_dispatch`
+  on `main`) to recover or retry a single step for a tag without re-running unrelated targets:
+  - `recover-ios-symbols`: auto-discovers `pending-symbols-*` (or uses an explicit `pending_dir`),
+    runs `recover-ios`, and uploads the IPA directly to App Store Connect via `submit-store`.
+  - `recover-android-public-sentry` / `recover-android-google-play-sentry`: when an Android build
+    exited nonzero after signing (for example, a transient Sentry upload error), `releaseLocalBuild.ts`
+    retains the signed APK/AAB and Gradle workspace under `pending-android-*`. These actions rerun
+    only the Sentry Gradle `--rerun` upload tasks via `recover-android`, promote the original binary
+    without burning another `versionCode`, and (for Google Play) upload directly to Play Console via
+    `submit-store`.
+  - `stage-github` / `stage-gitcode`: re-verify the archived public APK checksum and stage only the
+    selected site.
+  - `resume-google-play` / `resume-ios`: inspect `submit-receipt.json` and check Play Console
+    bundles / App Store Connect REST API `GET /v1/builds` (Team API Key mode; Apple ID fallback
+    mode cannot query `/v1/builds` for pre-upload reconciliation) before uploading—reconciling
+    already-uploaded binaries without creating duplicates, or uploading the archived binary directly
+    when missing.
+  - `upload-embedded-updates`: idempotently registers embedded JS bundles from completed archives.
+  - `rebuild-apk` / `rebuild-aab` / `rebuild-ios`: rebuilds only the selected target when no valid
+    archive or recovery directory exists.
 - If a staging or submission job (`stage-github`, `stage-gitcode`, `submit-google-play`, or
-  `submit-ios`) or a partial `build-native` run fails, fix its credentials or service error and
-  choose **Re-run failed jobs** in GitHub Actions. `build-native` reuses already-complete local
-  archives via `findCompleteBuild` for the same tag and commit SHA, and staging retries verify
-  checksums / `submit-receipt.json` without rebuilding succeeded targets.
+  `submit-ios`) or a partial `build-native` run fails, **Re-run failed jobs** in GitHub Actions
+  also reuses already-complete local archives via `findCompleteBuild` for the same tag and commit SHA.
 - If **Publish Release** fails for one site after the other succeeded, rerun
   `pnpm release:publish --tag v<version> --target github|gitcode ...` (or re-run the failed job in
   **Actions → Publish Release**) without re-staging binaries.
-- Before retrying an interrupted iOS submission, check App Store Connect and the Mac archive's
-  `submit-receipt.json`. If Apple already received the IPA, do not upload it again; `submit-ios`
-  automatically skips duplicate uploads when `submit-receipt.json` records `succeeded` for the same
-  `buildId`.
-- Before retrying an interrupted Google Play draft upload, check Play Console and the Mac archive's
-  `submit-receipt.json`. `submit-google-play` skips duplicate uploads only when the local archive's
-  `submit-receipt.json` records `succeeded` for the same `buildId`. If `submit-google-play` was
-  interrupted after Play accepted the AAB but before `record-submit` wrote the receipt, inspect the
-  EAS submission details from the job logs and verify the Play Console production draft's package ID
-  and `versionCode`; once confirmed, record the receipt on the Mac runner
-  (`node --import tsx scripts/releaseLocalBuild.ts record-submit --build-dir <archive-dir> --build-id <build-id> --status succeeded`)
-  before choosing **Re-run failed jobs** (or finish the existing draft release directly in Play
-  Console). Otherwise, fix any Play Console permission or pending-edit issue and choose
-  **Re-run failed jobs** for `submit-google-play`.
+- Before retrying an interrupted store submission manually, check App Store Connect / Play Console
+  and `submit-receipt.json`. If a store already received the build before the receipt recorded
+  `succeeded`, run
+  `node --import tsx scripts/releaseLocalBuild.ts record-submit --build-dir <archive-dir> --build-id <build-id> --status succeeded`
+  on Mac Studio (or complete the existing draft directly in the console).
 - **Re-run all jobs** reuses complete archived builds for the same tag and commit SHA by default;
   keep the original build and receipt when retrying delivery.
 - Local archives keep the 5 newest stable versions and 1 prerelease by default (honoring `.pin`
@@ -350,6 +373,41 @@ not configure groups or submit the app for an App Store public release.
   Mac archive; recover the Google Play AAB or domestic APK from the Mac archive directory under
   `${RUNNER_RELEASE_ROOT:-$HOME/releases}/cherry-studio-app/<tag>/` (using `release-manifest.json`
   for domestic store builds rather than substituting the public APK).
+
+## Release Dry-Run And Runner Verification
+
+Use **Actions → [Release Dry-Run](../../.github/workflows/release-dry-run.yml)** (`workflow_dispatch`
+from `main`) to verify the release pipeline without shipping a release—for example when onboarding a
+new Mac runner, after macOS/Xcode/NDK or proxy changes, before a major release, or when benchmarking
+build cache changes.
+
+| Mode | What it runs | External side effects |
+| --- | --- | --- |
+| `preflight` (default) | Mac runner toolchain (`xcrun altool` included), load average & disk baseline, lightweight `--ignore-scripts` install, read-only Expo/GitHub/GitCode/Sentry credential checks, read-only `verify-store-credentials` checks against Google Play API v3 & App Store Connect, and optional 25 MiB HTTP/2 upload probe | Creates and immediately deletes a temporary uncommitted Google Play edit (avoid running concurrently with another Google Play upload using the same service account; never builds, increments native version numbers, or commits store edits) |
+| `android-public` | `preflight` + isolated dry-run public APK build (`--dry-run`), Gradle HTML profile capture, and dry-run embedded bundle extraction check (`upload-embedded --dry-run`) | Remote Android `versionCode` increments by 1 (same as `Branch Build`); no store, GitHub/GitCode Release, or Sentry writes |
+| `ios-production` | `preflight` + isolated dry-run iOS IPA build (`--dry-run`), local Xcode archive dSYM check, and dry-run embedded bundle extraction check | Remote iOS `buildNumber` increments by 1; no TestFlight or Sentry writes |
+| `full` | `preflight` + full 3-target parallel dry-run (`android-public` + `android-google-play` + `ios-production`) | Remote native build numbers increment; no store submissions, GitHub/GitCode Releases, or Sentry writes |
+
+Safety guarantees built into `Release Dry-Run` and `scripts/releaseLocalBuild.ts`:
+
+- A secret-free `ubuntu-latest` `validate` job verifies `inputs.ref` is already merged into `main`
+  (`git merge-base --is-ancestor`) and supports the requested dry-run mode before any job runs on
+  the Mac Studio runner or touches `local-release` secrets.
+- Workflow permissions are strictly `contents: read`; no job dispatches store submissions or creates
+  GitHub/GitCode releases, and `dry-run-build-mac` uses a dedicated concurrency group
+  (`cherry-studio-app-release-dry-run-build`) so a dry-run can never evict a queued production
+  `Release` run.
+- Dry-run builds require an explicit isolated `--root` outside production release roots, force
+  `EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE=0`, skip `latest` symlink updates and archive pruning, write
+  under `$RUNNER_TEMP/release-dry-run` (always cleaned at job exit), upload only lightweight
+  diagnostics (`timings.json`, `gradle-profile.html`, `build-manifest.json`, `SHA256SUMS`) as a
+  7-day artifact, and stamp `dryRun: true` into `build-manifest.json`.
+- `findCompleteBuild`, `findLatestPendingBuild`, `submitStoreArtifactDirect`, `verifyArchivedApk`
+  (GitCode staging), and non-dry-run `uploadEmbeddedBundleFromArchive` structurally validate
+  `build-manifest.json` and refuse any archive marked `dryRun: true`.
+- Sentry symbol uploads are disabled by default during dry-runs (iOS dry-runs still verify main-app
+  Mach-O `.dSYM` UUID alignment against `CherryStudio.xcarchive`); only enable `test_sentry_upload`
+  when intentionally measuring real Sentry upload throughput.
 
 ## Release Status
 
@@ -370,5 +428,5 @@ tester groups and store consoles establish what their users can access.
 
 - [Local EAS builds](https://docs.expo.dev/build-reference/local-builds/)
 - [Upload an AAB to Play Console](https://developer.android.com/studio/publish/upload-bundle)
-- [EAS Android submissions](https://docs.expo.dev/submit/android/)
-- [EAS iOS submissions](https://docs.expo.dev/submit/ios/)
+- [Google Play Android Publisher API](https://developers.google.com/android-publisher)
+- [App Store Connect upload tools](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)

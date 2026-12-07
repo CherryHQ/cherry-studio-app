@@ -3,18 +3,26 @@ import { Text, View } from 'react-native';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
-import { isRecord, type ToolMessagePart } from '../toolPartState';
+import { isRecord, type ToolMessagePart, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
 import { parseToolSearchNamespaces } from './metaToolState';
 
-export function MetaToolSearchPart({ part }: { part: ToolMessagePart }) {
+export function MetaToolSearchPart(detailProps: ToolPartDetailProps) {
+  return (
+    <MetaToolFrame {...detailProps} toolName="tool_search">
+      {(resolvedPart) => <MetaToolSearchPartContent part={resolvedPart} />}
+    </MetaToolFrame>
+  );
+}
+
+function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
   const { t } = useTranslation();
   const input = isRecord(part.input) ? part.input : undefined;
   const namespaces =
     part.state === 'output-available' ? parseToolSearchNamespaces(part.output) : [];
 
   return (
-    <MetaToolFrame part={part} toolName="tool_search">
+    <>
       {part.state === 'output-available' && namespaces.length === 0 ? (
         <Text className="text-muted-foreground text-sm" selectable>
           {t('chat.metaToolSearch.noResults')}
@@ -47,6 +55,6 @@ export function MetaToolSearchPart({ part }: { part: ToolMessagePart }) {
         <MessageDetailText tone="danger" title={t('chat.tool.error')} value={part.errorText} />
       ) : null}
       <MessageDetailValue title={t('chat.tool.arguments')} value={input} />
-    </MetaToolFrame>
+    </>
   );
 }

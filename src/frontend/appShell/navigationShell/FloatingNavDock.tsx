@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { resolveDockDragPreview } from './dockTabs';
 import {
@@ -16,7 +15,7 @@ import {
   NavTabStrip,
   useMeasureNavBounds,
 } from './NavTabStrip';
-import { resolveFloatingDockBottomPadding } from './shellMode';
+import { resolveFloatingDockBottomPadding, usesNativeCompactTabBar } from './shellMode';
 import { useNavigationShell, useNavigationShellInteraction } from './state';
 
 const DOCK_FADE_START = { x: 0.5, y: 0 } as const;
@@ -51,8 +50,7 @@ function toColor(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
-/** Bottom floating navigation dock for compact windows. */
-export function FloatingNavDock() {
+function FloatingNavDockContent() {
   const insets = useSafeAreaInsets();
   const {
     activeDestination,
@@ -130,9 +128,6 @@ export function FloatingNavDock() {
   }
 
   const bottomPadding = resolveFloatingDockBottomPadding(insets.bottom, Platform?.OS ?? 'ios');
-  // Keep capsule width anchored to committed tabs while dragging so drop slot bounds stay stable.
-  const committedTabCount = pinnedTabs.length + 2;
-  const capsuleMaxWidth = committedTabCount <= 3 ? 316 : committedTabCount === 4 ? 348 : 364;
   const trayFillClassName =
     dragState?.overDock && preview.canDrop
       ? 'bg-secondary/25'
@@ -141,34 +136,6 @@ export function FloatingNavDock() {
         : dragState?.source === 'more'
           ? 'bg-secondary/10'
           : '';
-
-  const dockRow = (
-    <View
-      ref={rowRef}
-      className={
-        isLiquidGlassAvailable
-          ? 'flex-row items-center justify-center gap-1 p-1'
-          : 'flex-row items-center justify-center gap-2 px-6'
-      }
-      onLayout={handleRowLayout}
-      pointerEvents={isDockVisible ? 'auto' : 'none'}
-      testID="floating-nav-row"
-    >
-      <NavTabStrip
-        activeDockTab={activeDockTab}
-        dragState={dragState}
-        foregroundColor={foregroundColor}
-        isGlassDock={isLiquidGlassAvailable}
-        mutedForegroundColor={mutedForegroundColor}
-        onSelectDestination={navigateToDestination}
-        orientation="horizontal"
-        pinnedTabs={pinnedTabs}
-        preview={preview}
-        rippleColor={rippleColor}
-        testIDPrefix="floating-nav"
-      />
-    </View>
-  );
 
   return (
     <Animated.View
@@ -180,23 +147,19 @@ export function FloatingNavDock() {
       style={[animatedContainerStyle, { paddingBottom: bottomPadding }]}
       testID="floating-nav-dock"
     >
-      {!isLiquidGlassAvailable ? (
-        <>
-          <LinearGradient
-            colors={defaultFadeColors}
-            end={DOCK_FADE_END}
-            locations={DOCK_FADE_LOCATIONS}
-            pointerEvents="none"
-            start={DOCK_FADE_START}
-            style={isChatSurface ? DOCK_FADE_HIDDEN_STYLE : DOCK_FADE_VISIBLE_STYLE}
-          />
-          <View
-            className="absolute inset-0 bg-chat-background"
-            pointerEvents="none"
-            style={isChatSurface ? DOCK_CHAT_VISIBLE_STYLE : DOCK_CHAT_HIDDEN_STYLE}
-          />
-        </>
-      ) : null}
+      <LinearGradient
+        colors={defaultFadeColors}
+        end={DOCK_FADE_END}
+        locations={DOCK_FADE_LOCATIONS}
+        pointerEvents="none"
+        start={DOCK_FADE_START}
+        style={isChatSurface ? DOCK_FADE_HIDDEN_STYLE : DOCK_FADE_VISIBLE_STYLE}
+      />
+      <View
+        className="absolute inset-0 bg-chat-background"
+        pointerEvents="none"
+        style={isChatSurface ? DOCK_CHAT_VISIBLE_STYLE : DOCK_CHAT_HIDDEN_STYLE}
+      />
       <NavDragStatusPill
         containerClassName="items-center"
         dragState={dragState}
@@ -204,42 +167,46 @@ export function FloatingNavDock() {
         preview={preview}
         style={{ bottom: 60 + bottomPadding, left: 16, position: 'absolute', right: 16 }}
       />
-      {isLiquidGlassAvailable ? (
-        <View className="w-full px-5" pointerEvents="box-none">
-          <View
-            className="w-full self-center"
-            pointerEvents="box-none"
-            style={{ maxWidth: capsuleMaxWidth }}
-          >
-            <Surface interactive shape="pill" tone="chrome" testID="floating-nav-glass-capsule">
-              <View className="relative" pointerEvents="box-none">
-                {dragState ? (
-                  <View
-                    className={`absolute inset-0 rounded-full ${trayFillClassName}`}
-                    pointerEvents="none"
-                    testID="floating-dock-drop-tray"
-                  />
-                ) : null}
-                {dockRow}
-              </View>
+      <View className="relative" pointerEvents="box-none">
+        {dragState ? (
+          <View pointerEvents="none" style={DOCK_TRAY_STYLE}>
+            <Surface shape="pill">
+              <View
+                className={`h-14 w-full rounded-full ${trayFillClassName}`}
+                testID="floating-dock-drop-tray"
+              />
             </Surface>
           </View>
+        ) : null}
+        <View
+          ref={rowRef}
+          className="flex-row items-center justify-center gap-2 px-6"
+          onLayout={handleRowLayout}
+          pointerEvents={isDockVisible ? 'auto' : 'none'}
+          testID="floating-nav-row"
+        >
+          <NavTabStrip
+            activeDockTab={activeDockTab}
+            dragState={dragState}
+            foregroundColor={foregroundColor}
+            mutedForegroundColor={mutedForegroundColor}
+            onSelectDestination={navigateToDestination}
+            orientation="horizontal"
+            pinnedTabs={pinnedTabs}
+            preview={preview}
+            rippleColor={rippleColor}
+            testIDPrefix="floating-nav"
+          />
         </View>
-      ) : (
-        <View className="relative" pointerEvents="box-none">
-          {dragState ? (
-            <View pointerEvents="none" style={DOCK_TRAY_STYLE}>
-              <Surface shape="pill">
-                <View
-                  className={`h-14 w-full rounded-full ${trayFillClassName}`}
-                  testID="floating-dock-drop-tray"
-                />
-              </Surface>
-            </View>
-          ) : null}
-          {dockRow}
-        </View>
-      )}
+      </View>
     </Animated.View>
   );
+}
+
+/** Bottom floating navigation dock for compact non-iOS windows (iOS uses native `UITabBar`). */
+export function FloatingNavDock() {
+  if (usesNativeCompactTabBar(Platform?.OS ?? 'ios')) {
+    return null;
+  }
+  return <FloatingNavDockContent />;
 }

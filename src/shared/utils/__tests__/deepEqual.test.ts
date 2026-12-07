@@ -17,7 +17,20 @@ describe('deepEqual', () => {
 
   test('key order does not matter, extra keys do', () => {
     expect(deepEqual({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true);
+    expect(deepEqual({ outer: { a: 1, b: 2 } }, { outer: { b: 2, a: 1 } })).toBe(true);
     expect(deepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+  });
+
+  test('requires the same own keys when values are undefined', () => {
+    expect(deepEqual({ a: undefined }, { b: undefined })).toBe(false);
+    expect(deepEqual({ a: undefined }, { a: undefined })).toBe(true);
+  });
+
+  test('compares plain objects with a null prototype', () => {
+    const left = Object.assign(Object.create(null), { a: 1, b: undefined });
+    const right = Object.assign(Object.create(null), { b: undefined, a: 1 });
+    expect(deepEqual(left, right)).toBe(true);
+    expect(deepEqual(left, { b: undefined, a: 1 })).toBe(true);
   });
 
   test('non-plain objects compare unequal unless reference-identical', () => {

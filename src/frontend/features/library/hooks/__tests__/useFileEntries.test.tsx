@@ -488,27 +488,36 @@ describe('useFileEntries', () => {
       }, [detail.data, text.data]);
       return null;
     }
-    queryClient.setQueryData(affectedPage, []);
+    dataApi.get.mockImplementationOnce(async () => ({
+      items: [currentEntry, documentEntry].map(libraryFile),
+    }));
     queryClient.setQueryData(otherTextKey, 'unchanged');
     await act(async () => {
       renderer = create(
         <Providers>
           <DraftProbe />
+          <Probe enabled />
         </Providers>,
       );
     });
     await flushQueryNotifications();
     expect(displayedText).toBe('old content');
+    expect(queryClient.getQueryData(affectedPage)).toBeDefined();
+    expect(resolveUris).toHaveBeenCalledTimes(1);
 
     content = 'rewritten content';
     currentEntry = FileEntrySchema.parse({ ...generatedEntry, size: 1024 });
+    dataApi.get.mockImplementationOnce(async () => ({
+      items: [currentEntry, documentEntry].map(libraryFile),
+    }));
     await act(async () => notifyFileChange(generatedEntry.id));
     await flushFileChange();
 
     expect(displayedText).toBe('rewritten content');
     expect(readText).toHaveBeenCalledTimes(2);
     expect(queryClient.getQueryData(detailKey)).toEqual(currentEntry);
-    expect(queryClient.getQueryState(affectedPage)?.isInvalidated).toBe(true);
+    expect(resolveUris).toHaveBeenCalledTimes(2);
+    expect(latestResult?.entries[0].entry).toEqual(currentEntry);
     expect(queryClient.getQueryState(otherTextKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryData(otherTextKey)).toBe('unchanged');
   });

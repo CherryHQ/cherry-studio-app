@@ -4,6 +4,7 @@ import type { DrawerContentComponentProps } from 'expo-router/drawer';
 import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
 import {
   type ComponentType,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -27,6 +28,7 @@ import { useChatSource, useConversationTarget } from '@/frontend/appShell/naviga
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import type { AppSearchPanelProps } from '@/frontend/appShell/search';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
@@ -107,7 +109,9 @@ function DeferredOverlaySidebar({
 
   useEffect(() => {
     if (mounted || coverVisible) return;
-    const timer = setTimeout(() => setMounted(true), SIDEBAR_WARMUP_DELAY_MS);
+    const timer = setTimeout(() => {
+      startTransition(() => setMounted(true));
+    }, SIDEBAR_WARMUP_DELAY_MS);
     return () => clearTimeout(timer);
   }, [coverVisible, mounted]);
 
@@ -132,6 +136,10 @@ const readyForNavigation = (signal: AbortSignal) => Promise.resolve(!signal.abor
 export function DockedSidebar({ searchPanel }: SidebarProps) {
   const { column } = useSidebarColumn();
   const isVisible = column.kind === 'permanent';
+  const [mounted, setMounted] = useState(isVisible);
+  if (isVisible && !mounted) {
+    setMounted(true);
+  }
   const { theme } = useUniwind();
   const [backgroundColor, borderColor] = useThemeColor([
     theme === 'dark' ? 'sidebar' : 'background',
@@ -148,11 +156,13 @@ export function DockedSidebar({ searchPanel }: SidebarProps) {
         width: isVisible ? column.width : 0,
       }}
     >
-      <SidebarContent
-        cancelPending={cancelNothing}
-        waitForClose={readyForNavigation}
-        searchPanel={searchPanel}
-      />
+      {mounted ? (
+        <SidebarContent
+          cancelPending={cancelNothing}
+          waitForClose={readyForNavigation}
+          searchPanel={searchPanel}
+        />
+      ) : null}
     </View>
   );
 }
@@ -181,13 +191,25 @@ function SidebarContent({
   const canDock = useCanDockSidebar();
   const { column, setContent } = useSidebarColumn();
   const navigateToDestination = useOptionalNavigationShellActions()?.navigateToDestination;
-  const currentConversation = useConversationTarget({ kind: 'local' });
   const { theme } = useUniwind();
   const surfaceColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
 
   const isOverlay = column.kind === 'overlay';
   const isOnSettings = page === '/settings' || page.startsWith('/settings/');
   const pageIdentity = JSON.stringify([page, Object.entries(params).sort()]);
+  const connectionId = remoteTarget.connectionId;
+  const route = useRef({
+    page,
+    params,
+    isOnSettings,
+    pageIdentity,
+    connectionId,
+    isOverlay,
+    router,
+  });
+  useLayoutEffect(() => {
+    route.current = { page, params, isOnSettings, pageIdentity, connectionId, isOverlay, router };
+  }, [page, params, isOnSettings, pageIdentity, connectionId, isOverlay, router]);
   const settingsOrigin = useRef<{ identity: string; covered: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!drawer) return;
@@ -210,6 +232,7 @@ function SidebarContent({
   // Conversation actions assume the chat is on screen. Beside a wide window's page, return to the
   // chat first; pages above it are dismissed, as their own back steps would.
   const returnToChat = useCallback(() => {
+    const { isOnSettings } = route.current;
     cancelPending();
     if (!drawer || isOnSettings) {
       if (isOnSettings) drawer?.closeDrawer();
@@ -231,12 +254,12 @@ function SidebarContent({
     if (isNonChatTabActive && tabsState?.key) {
       drawer.dispatch({ ...TabActions.replace('(chat)'), target: tabsState.key });
     }
-  }, [cancelPending, drawer, isOnSettings, navigateToDestination]);
+  }, [cancelPending, drawer, navigateToDestination]);
 
   // From the chat a destination opens above it; from another destination it takes that one's place,
   // so moving between sidebar entries never builds a back history.
   const openScheduledTasks = useCallback(() => {
-    const connectionId = remoteTarget.connectionId;
+    const { connectionId, page, params, isOnSettings, router } = route.current;
     if (!connectionId) return;
     cancelPending();
     drawer?.closeDrawer();
@@ -247,17 +270,10 @@ function SidebarContent({
     if (isOnSettings) router.dismissTo(href);
     else if (stack && stack.index > 0) router.replace(href);
     else router.push(href);
-  }, [
-    cancelPending,
-    drawer,
-    isOnSettings,
-    page,
-    params.connectionId,
-    remoteTarget.connectionId,
-    router,
-  ]);
+  }, [cancelPending, drawer]);
 
   const openSettings = useCallback(() => {
+    const { page, isOnSettings, pageIdentity, isOverlay, router } = route.current;
     cancelPending();
     if (page === '/settings') return;
     if (isOnSettings) {
@@ -266,10 +282,11 @@ function SidebarContent({
     }
     if (drawer && isOverlay) settingsOrigin.current = { identity: pageIdentity, covered: false };
     router.push('/settings');
-  }, [cancelPending, drawer, isOnSettings, isOverlay, page, pageIdentity, router]);
+  }, [cancelPending, drawer]);
 
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
+      const { isOnSettings, router } = route.current;
       Keyboard.dismiss();
       const href = sessionSearchResultHref(result);
       if (isOnSettings) {
@@ -279,7 +296,7 @@ function SidebarContent({
         router.navigate(href);
       }
     },
-    [isOnSettings, returnToChat, router],
+    [returnToChat],
   );
   const closeDrawerForSearchResult = useCallback(() => drawer?.closeDrawer(), [drawer]);
   const openSessionSearch = useSessionSearch(
@@ -288,38 +305,54 @@ function SidebarContent({
     closeDrawerForSearchResult,
   );
 
+  const closeDrawer = useCallback(() => {
+    drawer?.closeDrawer();
+    returnToChat();
+  }, [drawer, returnToChat]);
+
+  const navigateToSession = useCallback<SidebarActions['navigateToSession']>(
+    (href, event) => {
+      const { isOverlay, router } = route.current;
+      if (isOverlay) {
+        event?.preventDefault?.();
+        drawer?.closeDrawer();
+        startTransition(() => {
+          returnToChat();
+          router.navigate(href);
+        });
+      } else {
+        closeDrawer();
+      }
+    },
+    [closeDrawer, drawer, returnToChat],
+  );
+
+  const openSearch = useCommittedCallback(() => {
+    cancelPending();
+    // A wide window searches in the column, beside the chat its results open.
+    if (canDock && SearchPanel) {
+      drawer?.closeDrawer();
+      setContent('search');
+    } else openSessionSearch();
+  });
+
   const actions = useMemo<SidebarActions>(
     () => ({
-      closeDrawer: () => {
-        drawer?.closeDrawer();
-        returnToChat();
-      },
+      closeDrawer,
+      navigateToSession,
       prepareExternalNavigation: waitForClose,
       returnToChat,
-      openSearch:
-        source === 'local'
-          ? () => {
-              cancelPending();
-              // A wide window searches in the column, beside the chat its results open.
-              if (canDock && SearchPanel) {
-                drawer?.closeDrawer();
-                setContent('search');
-              } else openSessionSearch();
-            }
-          : undefined,
+      openSearch: source === 'local' ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
     }),
     [
-      cancelPending,
-      canDock,
-      drawer,
+      closeDrawer,
+      navigateToSession,
       openScheduledTasks,
-      openSessionSearch,
+      openSearch,
       openSettings,
       returnToChat,
-      SearchPanel,
-      setContent,
       source,
       waitForClose,
     ],
@@ -329,12 +362,6 @@ function SidebarContent({
     Keyboard.dismiss();
     setContent('sidebar');
   }, [setContent]);
-  // The conversation target exists only while the chat itself is on screen.
-  const isOpenResult = useCallback(
-    (result: SessionSearchResult) =>
-      result.kind === 'session' && result.item.id === currentConversation.sessionId,
-    [currentConversation.sessionId],
-  );
   const foldGap = column.kind === 'permanent' ? column.foldGap : 0;
   const isColumnHidden = !isOverlay && column.kind !== 'permanent';
   const isSearching = Boolean(
@@ -433,8 +460,8 @@ function SidebarContent({
                     : undefined
                 }
               >
-                <SearchPanel
-                  isSelected={isOpenResult}
+                <SidebarSearchPanel
+                  SearchPanel={SearchPanel}
                   onClose={closeSearch}
                   onSelect={openSearchResult}
                   request={searchRequest}
@@ -446,4 +473,18 @@ function SidebarContent({
       </SidebarSelectionProvider>
     </SidebarActionsContext>
   );
+}
+
+function SidebarSearchPanel({
+  SearchPanel,
+  ...props
+}: Omit<AppSearchPanelProps<SessionSearchResult>, 'isSelected'> & {
+  SearchPanel: ComponentType<AppSearchPanelProps<SessionSearchResult>>;
+}) {
+  const { sessionId } = useConversationTarget({ kind: 'local' });
+  const isSelected = useCallback(
+    (result: SessionSearchResult) => result.kind === 'session' && result.item.id === sessionId,
+    [sessionId],
+  );
+  return <SearchPanel {...props} isSelected={isSelected} />;
 }

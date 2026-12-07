@@ -60,7 +60,7 @@ test('image consumers share one recognition and reuse its disk result after an i
   const image = { ...source, uri: `file:///managed/${ID}.png`, name: `${ID}.png` } as File;
   const disk = new Map<string, ExtractResult>();
   jest.mocked(readFileTextCache).mockImplementation(async (file) => disk.get(file.uri));
-  jest.mocked(writeFileTextCache).mockImplementation((file, value) => {
+  jest.mocked(writeFileTextCache).mockImplementation(async (file, value) => {
     disk.set(file.uri, value);
   });
   const started = deferred<AbortSignal>();
@@ -104,14 +104,28 @@ test('empty image recognition is cached, while an unsupported language is not', 
   expect(writeFileTextCache).not.toHaveBeenCalled();
 });
 
-test('later turns and tool reads reuse persisted text without starting OCR', async () => {
+test('an immediate follow-up read reuses text after an asynchronous cache write', async () => {
   const disk = new Map<string, ExtractResult>();
+  const writing = deferred<void>();
+  const finishWrite = deferred<void>();
   jest.mocked(readFileTextCache).mockImplementation(async (file) => disk.get(file.uri));
-  jest.mocked(writeFileTextCache).mockImplementation((file, value) => {
+  jest.mocked(writeFileTextCache).mockImplementation(async (file, value) => {
+    writing.resolve();
+    await finishWrite.promise;
     disk.set(file.uri, value);
   });
-  await expect(readPdfText(source, signal())).resolves.toEqual(result);
-  await expect(readPdfText(source, signal())).resolves.toEqual(result);
+  const resolved = jest.fn();
+  const followUp = readPdfText(source, signal()).then((value) => {
+    resolved(value);
+    return readPdfText(source, signal());
+  });
+  await writing.promise;
+  await new Promise(setImmediate);
+  const resolvedBeforeWrite = resolved.mock.calls.length;
+  finishWrite.resolve();
+  await expect(followUp).resolves.toEqual(result);
+  expect(resolvedBeforeWrite).toBe(0);
+  expect(resolved).toHaveBeenCalledWith(result);
   expect(extractPdfText).toHaveBeenCalledTimes(1);
 });
 

@@ -38,9 +38,9 @@ export function FileTextViewer({
   const textQuery = useQuery({
     gcTime: 60_000,
     networkMode: 'always',
-    queryFn: () => {
+    queryFn: async () => {
       try {
-        return readFileText(file.uri);
+        return await readFileText(file.uri);
       } catch (error) {
         logger.warn('File text read failed', error as Error, { entryId: file.entry.id });
         throw error;

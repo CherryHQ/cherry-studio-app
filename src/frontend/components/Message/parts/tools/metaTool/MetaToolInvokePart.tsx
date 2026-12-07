@@ -3,15 +3,25 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
-import { isRecord, type ToolMessagePart } from '../toolPartState';
+import { isRecord, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
 
-type MetaToolInvokePartProps = {
-  part: ToolMessagePart;
+type MetaToolInvokePartProps = ToolPartDetailProps & {
   toolName: 'tool_call' | 'tool_invoke';
 };
 
-export function MetaToolInvokePart({ part, toolName }: MetaToolInvokePartProps) {
+export function MetaToolInvokePart({ toolName, ...detailProps }: MetaToolInvokePartProps) {
+  return (
+    <MetaToolFrame {...detailProps} toolName={toolName}>
+      {(resolvedPart) => <MetaToolInvokePartContent part={resolvedPart} toolName={toolName} />}
+    </MetaToolFrame>
+  );
+}
+
+function MetaToolInvokePartContent({
+  part,
+  toolName,
+}: Pick<MetaToolInvokePartProps, 'part' | 'toolName'>) {
   const { t } = useTranslation();
   const input = isRecord(part.input) ? part.input : undefined;
   const params = isRecord(input?.params) ? input.params : undefined;
@@ -25,7 +35,7 @@ export function MetaToolInvokePart({ part, toolName }: MetaToolInvokePartProps) 
   }
 
   return (
-    <MetaToolFrame part={part} toolName={toolName}>
+    <>
       {toolName === 'tool_invoke' && part.state === 'output-available' ? (
         <MessageDetailText
           title={t('chat.tool.response')}
@@ -40,7 +50,7 @@ export function MetaToolInvokePart({ part, toolName }: MetaToolInvokePartProps) 
       {toolName === 'tool_invoke' ? (
         <MessageDetailValue title={t('chat.tool.arguments')} value={params ?? input} />
       ) : null}
-    </MetaToolFrame>
+    </>
   );
 }
 

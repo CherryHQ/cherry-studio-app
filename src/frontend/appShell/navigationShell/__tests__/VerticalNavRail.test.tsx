@@ -1,7 +1,9 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { navPreviewEnter } from '../NavTabStrip';
 import type { NavDragState } from '../state';
 import { VerticalNavRail } from '../VerticalNavRail';
 
@@ -58,8 +60,6 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: { settle: 'settle' },
-  pressMotion: { pressIn: { duration: 110, easing: 'settle' }, pressOut: { damping: 32 } },
-  spring: { tactile: { damping: 32 } },
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -217,6 +217,39 @@ describe('VerticalNavRail', () => {
       'vertical-rail-tab-more',
     ]);
     expect(renderer!.root.findByProps({ testID: 'vertical-rail-status-pill' })).toBeTruthy();
+
+    const previewMotion = navPreviewEnter({} as never);
+    expect(previewMotion.initialValues).toEqual({
+      opacity: 0,
+      transform: [{ scale: 0.94 }],
+    });
+  });
+
+  it('triggers selection haptics on inactive tab switches and includes tactile press feedback', () => {
+    act(() => {
+      renderer = create(<VerticalNavRail />);
+    });
+
+    const activeChatTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-chat' });
+    const inactiveAgentsTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-agents' });
+    const inactiveMoreTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-more' });
+
+    expect(inactiveAgentsTab.props.className).toContain('active:scale-[0.97]');
+    expect(inactiveMoreTab.props.className).toContain('active:scale-[0.97]');
+
+    act(() => {
+      activeChatTab.props.onPress();
+    });
+    expect(haptics.selection).not.toHaveBeenCalled();
+
+    act(() => {
+      inactiveAgentsTab.props.onPress();
+      inactiveMoreTab.props.onPress();
+    });
+    expect(haptics.selection).toHaveBeenCalledTimes(2);
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(1, 'chat');
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(2, 'agents');
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(3, 'more');
   });
 
   it('keeps rail mounted while fading on child screens and unmounts outside vertical-rail mode', () => {

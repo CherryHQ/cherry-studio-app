@@ -47,6 +47,10 @@ export const chatInputReasoningEffortOptions = [
     value: REASONING_EFFORT.MAX,
   },
   {
+    labelKey: 'chat.reasoning.ultra',
+    value: REASONING_EFFORT.ULTRA,
+  },
+  {
     labelKey: 'chat.reasoning.auto',
     value: REASONING_EFFORT.AUTO,
   },
@@ -61,12 +65,11 @@ const chatInputReasoningEffortCycleOrder = [
   REASONING_EFFORT.HIGH,
   REASONING_EFFORT.XHIGH,
   REASONING_EFFORT.MAX,
+  REASONING_EFFORT.ULTRA,
   REASONING_EFFORT.AUTO,
 ] as const satisfies readonly ChatInputReasoningEffort[];
 
-const reasoningEffortValueSet = new Set<string>(
-  objectValues(REASONING_EFFORT).filter((effort) => effort !== 'ultra'),
-);
+const reasoningEffortValueSet = new Set<string>(objectValues(REASONING_EFFORT));
 const reasoningEffortCycleOrderIndex = new Map<ChatInputReasoningEffort, number>(
   chatInputReasoningEffortCycleOrder.map((value, index) => [value, index]),
 );

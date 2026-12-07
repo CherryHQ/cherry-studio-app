@@ -27,6 +27,7 @@ const MAX_BATCH_BYTES = 64 * 1024;
 const MAX_RECORD_BYTES = 16 * 1024;
 const MAX_ACTIVE_TRACES = 32;
 const FLUSH_INTERVAL_MS = 1_000;
+const PRUNE_COOLDOWN_MS = 15 * 60 * 1000;
 
 type BufferedRecord = { line: string; bytes: number };
 
@@ -43,6 +44,7 @@ export class TraceStorageService extends BaseService implements TraceRecorder {
   private accepting = true;
   private queue: Promise<void> = Promise.resolve();
   private flushing: Promise<void> | undefined;
+  private lastPruneAt = 0;
 
   constructor(private readonly storage: TraceFileStorage = traceFileStorage) {
     super();
@@ -54,7 +56,7 @@ export class TraceStorageService extends BaseService implements TraceRecorder {
     this.registerAppStateListener((state) => {
       if (state !== 'active') void this.flush();
     });
-    void this.enqueue(async () => this.storage.prune(Date.now()));
+    void this.enqueue(() => this.prune(Date.now()));
   }
 
   startTrace(
@@ -82,7 +84,6 @@ export class TraceStorageService extends BaseService implements TraceRecorder {
         },
       });
       this.active.add(session.root);
-      void this.flush();
       return session.root;
     } catch {
       this.diagnostics.droppedRecords += 1;
@@ -103,20 +104,20 @@ export class TraceStorageService extends BaseService implements TraceRecorder {
           bytes += next.bytes;
         }
         this.pendingBytes -= bytes;
+        let rotated = false;
         try {
-          await this.storage.writeBatch(
+          const result = await this.storage.writeBatch(
             batch.map(({ line }) => line),
             Date.now(),
           );
+          rotated = Boolean(result && result.rotated === true);
         } catch {
           this.diagnostics.droppedRecords += batch.length;
           this.recordWriteFailure();
         }
-        try {
-          await this.storage.prune(Date.now());
-        } catch {
-          // Retention failure does not mean an already committed batch was lost.
-          this.recordWriteFailure();
+        const now = Date.now();
+        if (rotated || this.lastPruneAt === 0 || now - this.lastPruneAt >= PRUNE_COOLDOWN_MS) {
+          await this.prune(now);
         }
       }
     });
@@ -125,6 +126,16 @@ export class TraceStorageService extends BaseService implements TraceRecorder {
       if (this.pending.length > 0) void this.flush();
     });
     return this.flushing;
+  }
+
+  private async prune(now: number): Promise<void> {
+    this.lastPruneAt = now;
+    try {
+      await this.storage.prune(now);
+    } catch {
+      // Retention failure does not mean an already committed batch was lost.
+      this.recordWriteFailure();
+    }
   }
 
   /** The returned files are private copies, unaffected by subsequent capture and retention. */
