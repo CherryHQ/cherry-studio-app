@@ -181,7 +181,7 @@ export function PaintingBoardOverview({
           ),
         );
 
-  const { contentStyle, gesture } = useCanvasCamera({
+  const { contentStyle, gesture, shouldIgnorePress } = useCanvasCamera({
     canvasHeight,
     canvasWidth: layout.width,
     centerX,
@@ -198,6 +198,10 @@ export function PaintingBoardOverview({
     viewportHeight: screenHeight,
     viewportWidth: screenWidth,
   });
+  const canvasFrameStyle = useMemo(
+    () => ({ height: canvasHeight, width: layout.width }),
+    [canvasHeight, layout.width],
+  );
 
   const edges = board.graph.edges.flatMap((edge) => {
     const from = layout.nodes.get(edge.from);
@@ -224,23 +228,15 @@ export function PaintingBoardOverview({
       <View className="flex-1 overflow-hidden bg-background">
         <Pressable
           accessible={false}
-          onPress={onClearSelection}
+          onPress={() => {
+            if (!shouldIgnorePress()) onClearSelection();
+          }}
           style={StyleSheet.absoluteFill}
           testID="painting-board-canvas"
         />
         <Animated.View
           pointerEvents="box-none"
-          style={[
-            {
-              height: canvasHeight,
-              left: 0,
-              position: 'absolute',
-              top: 0,
-              transformOrigin: 'top left',
-              width: layout.width,
-            },
-            contentStyle,
-          ]}
+          style={[styles.canvasLayer, canvasFrameStyle, contentStyle]}
         >
           <Svg
             height={canvasHeight}
@@ -278,7 +274,11 @@ export function PaintingBoardOverview({
                 node={node}
                 number={number}
                 onPixelSize={handlePixelSize}
-                onPress={() => (ref.id === selectedNodeId ? onOpen(ref.id) : onSelect(ref.id))}
+                onPress={() => {
+                  if (shouldIgnorePress()) return;
+                  if (ref.id === selectedNodeId) onOpen(ref.id);
+                  else onSelect(ref.id);
+                }}
                 pixelSize={pixelSizes[ref.id]}
                 x={position.x}
                 y={position.y}
@@ -492,6 +492,7 @@ function SelectionFrame({
 }
 
 const styles = StyleSheet.create({
+  canvasLayer: { left: 0, position: 'absolute', top: 0 },
   headerFade: { left: 0, position: 'absolute', right: 0, top: 0 },
   outline: { bottom: -3, left: -3, right: -3, top: -3 },
   selection: { left: 0, position: 'absolute' },

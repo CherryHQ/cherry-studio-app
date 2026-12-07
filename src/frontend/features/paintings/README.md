@@ -29,7 +29,8 @@ from the overview.
 A board opened from the gallery lands on the canvas; opening one image (file library, notification)
 lands on that image.
 
-- **Focus** fills the screen with the focused image. A plain tap leaves the page unchanged; tapping
+- **Focus** fills the screen with the focused image over a heavily blurred `background`-scrimmed ambient
+  layer of that image (`DESIGN.md`). A plain tap leaves the page unchanged; tapping
   a note selects it. Long press drops a positional note (or removes the one under the finger),
   pinch and double tap zoom, and a horizontal swipe moves between the images of one generation.
   Annotation pins remain visible when zoomed (inversely scaled on screen, with hit coordinates

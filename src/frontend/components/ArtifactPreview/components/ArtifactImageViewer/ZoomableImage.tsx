@@ -1,5 +1,5 @@
 import { Image } from '@cherrystudio/ui/components';
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -29,7 +29,7 @@ export function ZoomableImage({
 }) {
   const [isZoomed, setIsZoomed] = useState(false);
 
-  const { animatedStyle, doubleTap, panBy, pinch, settlePan } = useImageZoom({
+  const { animatedStyle, beginPan, doubleTap, panBy, pinch, settlePan } = useImageZoom({
     height,
     width,
     onZoomChange: (zoomed) => {
@@ -38,15 +38,20 @@ export function ZoomableImage({
     },
     resetNotification: 'animation-end',
   });
-  const pan = Gesture.Pan()
-    .enabled(isZoomed)
-    .onUpdate((event) => {
-      panBy(event.translationX, event.translationY);
-    })
-    .onEnd(() => {
-      settlePan();
-    });
-  const gesture = Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(isZoomed)
+      .onStart(() => {
+        beginPan();
+      })
+      .onUpdate((event) => {
+        panBy(event.translationX, event.translationY);
+      })
+      .onEnd(() => {
+        settlePan();
+      });
+    return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+  }, [beginPan, doubleTap, isZoomed, panBy, pinch, settlePan]);
 
   return (
     <GestureDetector gesture={gesture}>

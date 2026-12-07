@@ -1,9 +1,13 @@
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
+  Button,
   Composer,
   ContentState,
   getComposerKeyboardStickyOffset,
+  Image,
   ImageGenerationLoader,
+  Surface,
   useAlert,
   useComposerExpansion,
   useToast,
@@ -11,11 +15,20 @@ import {
 import { Stack, useIsFocused } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
+  useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -137,6 +150,7 @@ function PaintingBoardContent({
   const isScreenFocused = useIsFocused();
   const { alert } = useAlert();
   const { toast } = useToast();
+  const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const generation = usePaintingBoardGeneration(initialBoardId);
@@ -553,31 +567,46 @@ function PaintingBoardContent({
     );
   } else if (shownImage && (focusedNode?.status.kind === 'ready' || previewNode)) {
     canvas = (
-      <Animated.View className="flex-1" style={canvasStyle}>
-        <PaintingFocusCanvas
-          accessibilityLabel={
-            focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
-          }
-          annotations={previewNode ? [] : annotation.annotations}
-          canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
-          imageCount={focusedNode?.images.length ?? 1}
-          key={shownImage.uri}
-          mediaType={shownImage.mediaType}
-          onAddAnnotation={annotation.addAnnotation}
-          onRemoveAnnotation={annotation.removeAnnotation}
-          onSelectAnnotation={annotation.selectAnnotation}
-          onSwipe={(direction) => {
-            if (!focusedNode || !activeFocus) return;
-            const count = focusedNode.images.length;
-            setFocus({
-              imageIndex: (imageIndex + direction + count) % count,
-              nodeId: activeFocus.nodeId,
-            });
-          }}
-          selectedAnnotationId={annotation.selectedId}
-          uri={shownImage.uri}
-        />
-      </Animated.View>
+      <View className="flex-1">
+        <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="painting-focus-backdrop">
+          <View className="absolute inset-0 bg-background" />
+          <Image
+            blurRadius={60}
+            cachePolicy="memory-disk"
+            contentFit="cover"
+            recyclingKey={`ambient:${shownImage.uri}`}
+            source={shownImage.uri}
+            style={styles.ambientBackdrop}
+            transition={reducedMotion ? 0 : 200}
+          />
+          <View className="absolute inset-0 bg-background/55" />
+        </View>
+        <Animated.View className="flex-1" style={canvasStyle}>
+          <PaintingFocusCanvas
+            accessibilityLabel={
+              focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
+            }
+            annotations={previewNode ? [] : annotation.annotations}
+            canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
+            imageCount={focusedNode?.images.length ?? 1}
+            key={shownImage.uri}
+            mediaType={shownImage.mediaType}
+            onAddAnnotation={annotation.addAnnotation}
+            onRemoveAnnotation={annotation.removeAnnotation}
+            onSelectAnnotation={annotation.selectAnnotation}
+            onSwipe={(direction) => {
+              if (!focusedNode || !activeFocus) return;
+              const count = focusedNode.images.length;
+              setFocus({
+                imageIndex: (imageIndex + direction + count) % count,
+                nodeId: activeFocus.nodeId,
+              });
+            }}
+            selectedAnnotationId={annotation.selectedId}
+            uri={shownImage.uri}
+          />
+        </Animated.View>
+      </View>
     );
   } else if (isGenerating) {
     canvas = (
@@ -765,22 +794,29 @@ function PaintingBoardContent({
           <PaintingWorkspaceInput
             headerBanner={
               editingRetryTarget ? (
-                <View
-                  className="flex-row items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-1.5"
-                  testID="painting-retry-banner"
-                >
-                  <Text className="min-w-0 flex-1 text-muted-foreground text-xs" numberOfLines={1}>
-                    {t('painting.status.editingFailed')}
-                  </Text>
-                  <Pressable
-                    accessibilityLabel={t('common.close')}
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={() => setEditingRetryTarget(null)}
-                    testID="painting-retry-banner-dismiss"
-                  >
-                    <XIcon className="size-3.5 text-muted-foreground" />
-                  </Pressable>
+                <View className="rounded-full shadow-sm">
+                  <Surface shape="pill" testID="painting-retry-banner">
+                    <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
+                      <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                        <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                        <Text
+                          className="min-w-0 shrink font-medium text-foreground text-xs"
+                          numberOfLines={1}
+                        >
+                          {t('painting.status.editingFailed')}
+                        </Text>
+                      </View>
+                      <Button
+                        accessibilityLabel={t('common.close')}
+                        icon={<XIcon className="size-4 text-muted-foreground" />}
+                        onPress={() => setEditingRetryTarget(null)}
+                        shape="pill"
+                        size="xs"
+                        testID="painting-retry-banner-dismiss"
+                        variant="ghost"
+                      />
+                    </View>
+                  </Surface>
                 </View>
               ) : undefined
             }
@@ -921,3 +957,10 @@ function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackC
       ),
   };
 }
+
+const styles = StyleSheet.create({
+  ambientBackdrop: {
+    ...StyleSheet.absoluteFill,
+    transform: [{ scale: 1.2 }],
+  },
+});

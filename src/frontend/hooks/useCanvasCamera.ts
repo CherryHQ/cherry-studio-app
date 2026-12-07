@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
   cancelAnimation,
@@ -6,11 +6,23 @@ import {
   useAnimatedStyle,
   useSharedValue,
   withDecay,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { useCommittedCallback } from './useCommittedCallback';
 
 const OVERSCROLL_MARGIN = 48;
+const PINCH_MIN_OVERSCALE = 0.8;
+const PINCH_MAX_OVERSCALE = 1.15;
+const GESTURE_PRESS_COOLDOWN_MS = 160;
 const CAMERA_TIMING = { duration: 240, reduceMotion: ReduceMotion.System } as const;
+const SETTLE_SPRING = {
+  dampingRatio: 1,
+  duration: 320,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export type UseCanvasCameraOptions = {
   canvasHeight: number;
@@ -27,6 +39,37 @@ export type UseCanvasCameraOptions = {
   viewportHeight: number;
   viewportWidth: number;
 };
+
+function clampPan(value: number, min: number, max: number) {
+  'worklet';
+  return Math.min(max, Math.max(min, value));
+}
+
+function rubberBand(value: number, min: number, max: number, limit: number) {
+  'worklet';
+  if (value < min) {
+    const delta = min - value;
+    return min - limit * (1 - 1 / (1 + delta / Math.max(1, limit)));
+  }
+  if (value > max) {
+    const delta = value - max;
+    return max + limit * (1 - 1 / (1 + delta / Math.max(1, limit)));
+  }
+  return value;
+}
+
+function rubberBandScale(value: number, min: number, max: number) {
+  'worklet';
+  if (value < min) {
+    const limit = Math.max(0.01, min * (1 - PINCH_MIN_OVERSCALE));
+    return Math.max(0.05, min - limit * (1 - 1 / (1 + (min - value) / limit)));
+  }
+  if (value > max) {
+    const limit = Math.max(0.05, max * (PINCH_MAX_OVERSCALE - 1));
+    return max + limit * (1 - 1 / (1 + (value - max) / limit));
+  }
+  return value;
+}
 
 /**
  * Top-left anchored 2D canvas camera with focal-point pinch zoom, bounded
@@ -58,19 +101,69 @@ export function useCanvasCamera({
   const pinchStartY = useSharedValue(initialY);
   const pinchStartFocalX = useSharedValue(0);
   const pinchStartFocalY = useSharedValue(0);
+  const pinchLastFocalX = useSharedValue(0);
+  const pinchLastFocalY = useSharedValue(0);
+  const panActive = useSharedValue(false);
+  const pinchActive = useSharedValue(false);
+  const hadPinch = useSharedValue(false);
+  const panNeedsRebase = useSharedValue(false);
+  const panBaseX = useSharedValue(initialX);
+  const panBaseY = useSharedValue(initialY);
+  const panOriginX = useSharedValue(0);
+  const panOriginY = useSharedValue(0);
 
-  const clampPanX = (value: number, s: number) => {
-    'worklet';
-    const min = centerX - canvasWidth * s;
-    const max = centerX;
-    return Math.min(max, Math.max(min, value));
-  };
-  const clampPanY = (value: number, s: number) => {
-    'worklet';
-    const min = centerY - canvasHeight * s;
-    const max = centerY;
-    return Math.min(max, Math.max(min, value));
-  };
+  const bounds = useSharedValue({
+    canvasHeight,
+    canvasWidth,
+    centerX,
+    centerY,
+    initialScale,
+    initialX,
+    initialY,
+    maxScale,
+    minScale,
+  });
+  useLayoutEffect(() => {
+    bounds.set({
+      canvasHeight,
+      canvasWidth,
+      centerX,
+      centerY,
+      initialScale,
+      initialX,
+      initialY,
+      maxScale,
+      minScale,
+    });
+  }, [
+    bounds,
+    canvasHeight,
+    canvasWidth,
+    centerX,
+    centerY,
+    initialScale,
+    initialX,
+    initialY,
+    maxScale,
+    minScale,
+  ]);
+
+  const activeGestureCountRef = useRef(0);
+  const lastGestureAtRef = useRef(0);
+  const markGestureStart = useCommittedCallback(() => {
+    activeGestureCountRef.current += 1;
+    lastGestureAtRef.current = Date.now();
+  });
+  const markGestureEnd = useCommittedCallback(() => {
+    activeGestureCountRef.current = Math.max(0, activeGestureCountRef.current - 1);
+    lastGestureAtRef.current = Date.now();
+  });
+  const shouldIgnorePress = useCallback(
+    () =>
+      activeGestureCountRef.current > 0 ||
+      Date.now() - lastGestureAtRef.current < GESTURE_PRESS_COOLDOWN_MS,
+    [],
+  );
 
   const focusX = focusPoint?.x;
   const focusY = focusPoint?.y;
@@ -84,7 +177,7 @@ export function useCanvasCamera({
       previousViewport.current.viewportHeight !== viewportHeight;
     previousViewport.current = { viewportHeight, viewportWidth };
 
-    const s = scale.value;
+    const s = scale.get();
     const minX = centerX - canvasWidth * s;
     const maxX = centerX;
     const minY = centerY - canvasHeight * s;
@@ -93,23 +186,23 @@ export function useCanvasCamera({
     if (itemAdded && focusX !== undefined && focusY !== undefined) {
       const targetX = Math.min(maxX, Math.max(minX, centerX - focusX * s));
       const targetY = Math.min(maxY, Math.max(minY, centerY - focusY * s));
-      translateX.value = withTiming(targetX, CAMERA_TIMING);
-      translateY.value = withTiming(targetY, CAMERA_TIMING);
-      savedX.value = targetX;
-      savedY.value = targetY;
+      translateX.set(withTiming(targetX, CAMERA_TIMING));
+      translateY.set(withTiming(targetY, CAMERA_TIMING));
+      savedX.set(targetX);
+      savedY.set(targetY);
       return;
     }
 
     if (viewportChanged) {
-      const clampedX = Math.min(maxX, Math.max(minX, translateX.value));
-      const clampedY = Math.min(maxY, Math.max(minY, translateY.value));
-      if (clampedX !== translateX.value) {
-        translateX.value = withTiming(clampedX, CAMERA_TIMING);
-        savedX.value = clampedX;
+      const clampedX = Math.min(maxX, Math.max(minX, translateX.get()));
+      const clampedY = Math.min(maxY, Math.max(minY, translateY.get()));
+      if (clampedX !== translateX.get()) {
+        translateX.set(withTiming(clampedX, CAMERA_TIMING));
+        savedX.set(clampedX);
       }
-      if (clampedY !== translateY.value) {
-        translateY.value = withTiming(clampedY, CAMERA_TIMING);
-        savedY.value = clampedY;
+      if (clampedY !== translateY.get()) {
+        translateY.set(withTiming(clampedY, CAMERA_TIMING));
+        savedY.set(clampedY);
       }
     }
   }, [
@@ -129,113 +222,234 @@ export function useCanvasCamera({
     viewportWidth,
   ]);
 
-  const pan = Gesture.Pan()
-    .minDistance(4)
-    .maxPointers(1)
-    .onStart(() => {
-      cancelAnimation(translateX);
-      cancelAnimation(translateY);
-      savedX.value = translateX.value;
-      savedY.value = translateY.value;
-    })
-    .onUpdate((event) => {
-      const s = scale.value;
-      const minX = centerX - canvasWidth * s - OVERSCROLL_MARGIN;
-      const maxX = centerX + OVERSCROLL_MARGIN;
-      const minY = centerY - canvasHeight * s - OVERSCROLL_MARGIN;
-      const maxY = centerY + OVERSCROLL_MARGIN;
-      translateX.value = Math.min(maxX, Math.max(minX, savedX.value + event.translationX));
-      translateY.value = Math.min(maxY, Math.max(minY, savedY.value + event.translationY));
-    })
-    .onEnd((event) => {
-      const s = scale.value;
-      const minX = centerX - canvasWidth * s;
-      const maxX = centerX;
-      const minY = centerY - canvasHeight * s;
-      const maxY = centerY;
-      if (translateX.value < minX || translateX.value > maxX) {
-        const clampedX = clampPanX(translateX.value, s);
-        savedX.value = clampedX;
-        translateX.value = withTiming(clampedX, CAMERA_TIMING);
-      } else {
-        translateX.value = withDecay(
-          {
-            clamp: [minX, maxX],
-            deceleration: 0.994,
-            reduceMotion: ReduceMotion.System,
-            velocity: event.velocityX,
-          },
-          (finished) => {
-            if (finished) savedX.value = translateX.value;
-          },
-        );
-      }
-      if (translateY.value < minY || translateY.value > maxY) {
-        const clampedY = clampPanY(translateY.value, s);
-        savedY.value = clampedY;
-        translateY.value = withTiming(clampedY, CAMERA_TIMING);
-      } else {
-        translateY.value = withDecay(
-          {
-            clamp: [minY, maxY],
-            deceleration: 0.994,
-            reduceMotion: ReduceMotion.System,
-            velocity: event.velocityY,
-          },
-          (finished) => {
-            if (finished) savedY.value = translateY.value;
-          },
-        );
-      }
-    });
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .minDistance(4)
+      .maxPointers(1)
+      .onStart(() => {
+        if (pinchActive.get()) return;
+        panActive.set(true);
+        scheduleOnRN(markGestureStart);
+        cancelAnimation(translateX);
+        cancelAnimation(translateY);
+        hadPinch.set(false);
+        panNeedsRebase.set(false);
+        panBaseX.set(translateX.get());
+        panBaseY.set(translateY.get());
+        panOriginX.set(0);
+        panOriginY.set(0);
+      })
+      .onUpdate((event) => {
+        if (pinchActive.get()) return;
+        if (panNeedsRebase.get()) {
+          cancelAnimation(translateX);
+          cancelAnimation(translateY);
+          panBaseX.set(translateX.get());
+          panBaseY.set(translateY.get());
+          panOriginX.set(event.translationX);
+          panOriginY.set(event.translationY);
+          panNeedsRebase.set(false);
+          return;
+        }
+        const b = bounds.get();
+        const s = scale.get();
+        const minX = b.centerX - b.canvasWidth * s;
+        const maxX = b.centerX;
+        const minY = b.centerY - b.canvasHeight * s;
+        const maxY = b.centerY;
+        const rawX = panBaseX.get() + (event.translationX - panOriginX.get());
+        const rawY = panBaseY.get() + (event.translationY - panOriginY.get());
+        translateX.set(rubberBand(rawX, minX, maxX, OVERSCROLL_MARGIN));
+        translateY.set(rubberBand(rawY, minY, maxY, OVERSCROLL_MARGIN));
+      })
+      .onEnd((event) => {
+        if (pinchActive.get()) return;
+        const b = bounds.get();
+        const s = scale.get();
+        const minX = b.centerX - b.canvasWidth * s;
+        const maxX = b.centerX;
+        const minY = b.centerY - b.canvasHeight * s;
+        const maxY = b.centerY;
+        const currentX = translateX.get();
+        const currentY = translateY.get();
 
-  const pinch = Gesture.Pinch()
-    .onStart((event) => {
-      cancelAnimation(scale);
-      cancelAnimation(translateX);
-      cancelAnimation(translateY);
-      pinchStartScale.value = scale.value;
-      pinchStartX.value = translateX.value;
-      pinchStartY.value = translateY.value;
-      pinchStartFocalX.value = event.focalX;
-      pinchStartFocalY.value = event.focalY;
-    })
-    .onUpdate((event) => {
-      const nextScale = Math.min(maxScale, Math.max(minScale, pinchStartScale.value * event.scale));
-      const ratio = nextScale / pinchStartScale.value;
-      scale.value = nextScale;
-      translateX.value = event.focalX - (pinchStartFocalX.value - pinchStartX.value) * ratio;
-      translateY.value = event.focalY - (pinchStartFocalY.value - pinchStartY.value) * ratio;
-    })
-    .onEnd(() => {
-      const s = scale.value;
-      const clampedX = clampPanX(translateX.value, s);
-      const clampedY = clampPanY(translateY.value, s);
-      savedX.value = clampedX;
-      savedY.value = clampedY;
-      if (clampedX !== translateX.value) translateX.value = withTiming(clampedX, CAMERA_TIMING);
-      if (clampedY !== translateY.value) translateY.value = withTiming(clampedY, CAMERA_TIMING);
-    });
+        if (hadPinch.get()) {
+          if (currentX < minX || currentX > maxX) {
+            const clampedX = clampPan(currentX, minX, maxX);
+            savedX.set(clampedX);
+            translateX.set(withSpring(clampedX, SETTLE_SPRING));
+          } else {
+            savedX.set(currentX);
+          }
+          if (currentY < minY || currentY > maxY) {
+            const clampedY = clampPan(currentY, minY, maxY);
+            savedY.set(clampedY);
+            translateY.set(withSpring(clampedY, SETTLE_SPRING));
+          } else {
+            savedY.set(currentY);
+          }
+          return;
+        }
 
-  const reset = Gesture.Tap()
-    .numberOfTaps(2)
-    .onEnd(() => {
-      scale.value = withTiming(initialScale, CAMERA_TIMING);
-      translateX.value = withTiming(initialX, CAMERA_TIMING);
-      translateY.value = withTiming(initialY, CAMERA_TIMING);
-      savedX.value = initialX;
-      savedY.value = initialY;
-    });
+        if (currentX < minX || currentX > maxX) {
+          const clampedX = clampPan(currentX, minX, maxX);
+          savedX.set(clampedX);
+          translateX.set(withSpring(clampedX, SETTLE_SPRING));
+        } else {
+          translateX.set(
+            withDecay(
+              {
+                clamp: [minX, maxX],
+                deceleration: 0.994,
+                reduceMotion: ReduceMotion.System,
+                velocity: event.velocityX,
+              },
+              (finished) => {
+                if (finished) savedX.set(translateX.get());
+              },
+            ),
+          );
+        }
+        if (currentY < minY || currentY > maxY) {
+          const clampedY = clampPan(currentY, minY, maxY);
+          savedY.set(clampedY);
+          translateY.set(withSpring(clampedY, SETTLE_SPRING));
+        } else {
+          translateY.set(
+            withDecay(
+              {
+                clamp: [minY, maxY],
+                deceleration: 0.994,
+                reduceMotion: ReduceMotion.System,
+                velocity: event.velocityY,
+              },
+              (finished) => {
+                if (finished) savedY.set(translateY.get());
+              },
+            ),
+          );
+        }
+      })
+      .onFinalize(() => {
+        if (!panActive.get()) return;
+        panActive.set(false);
+        scheduleOnRN(markGestureEnd);
+      });
 
-  const gesture = Gesture.Simultaneous(pan, pinch, reset);
-  // Scale around the content's top-left corner so node coordinates stay simple.
-  const contentStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value },
-      { scale: scale.value },
-    ],
-  }));
+    const pinch = Gesture.Pinch()
+      .onStart((event) => {
+        scheduleOnRN(markGestureStart);
+        cancelAnimation(scale);
+        cancelAnimation(translateX);
+        cancelAnimation(translateY);
+        pinchActive.set(true);
+        hadPinch.set(true);
+        pinchStartScale.set(scale.get());
+        pinchStartX.set(translateX.get());
+        pinchStartY.set(translateY.get());
+        pinchStartFocalX.set(event.focalX);
+        pinchStartFocalY.set(event.focalY);
+        pinchLastFocalX.set(event.focalX);
+        pinchLastFocalY.set(event.focalY);
+      })
+      .onUpdate((event) => {
+        if (event.numberOfPointers < 2) return;
+        const b = bounds.get();
+        const startScale = pinchStartScale.get();
+        const nextScale = rubberBandScale(startScale * event.scale, b.minScale, b.maxScale);
+        const ratio = nextScale / startScale;
+        scale.set(nextScale);
+        translateX.set(event.focalX - (pinchStartFocalX.get() - pinchStartX.get()) * ratio);
+        translateY.set(event.focalY - (pinchStartFocalY.get() - pinchStartY.get()) * ratio);
+        pinchLastFocalX.set(event.focalX);
+        pinchLastFocalY.set(event.focalY);
+      })
+      .onFinalize(() => {
+        if (!pinchActive.get()) return;
+        pinchActive.set(false);
+        scheduleOnRN(markGestureEnd);
+        panNeedsRebase.set(true);
 
-  return { contentStyle, gesture };
+        const b = bounds.get();
+        const currentScale = scale.get();
+        const targetScale = Math.min(b.maxScale, Math.max(b.minScale, currentScale));
+        const focalX = pinchLastFocalX.get();
+        const focalY = pinchLastFocalY.get();
+        const targetRawX =
+          targetScale !== currentScale
+            ? focalX - (focalX - translateX.get()) * (targetScale / currentScale)
+            : translateX.get();
+        const targetRawY =
+          targetScale !== currentScale
+            ? focalY - (focalY - translateY.get()) * (targetScale / currentScale)
+            : translateY.get();
+        const targetX = clampPan(targetRawX, b.centerX - b.canvasWidth * targetScale, b.centerX);
+        const targetY = clampPan(targetRawY, b.centerY - b.canvasHeight * targetScale, b.centerY);
+
+        savedX.set(targetX);
+        savedY.set(targetY);
+        if (targetScale !== currentScale) {
+          scale.set(withSpring(targetScale, SETTLE_SPRING));
+        }
+        if (targetX !== translateX.get()) {
+          translateX.set(withSpring(targetX, SETTLE_SPRING));
+        }
+        if (targetY !== translateY.get()) {
+          translateY.set(withSpring(targetY, SETTLE_SPRING));
+        }
+      });
+
+    const reset = Gesture.Tap()
+      .numberOfTaps(2)
+      .onEnd(() => {
+        const b = bounds.get();
+        scale.set(withTiming(b.initialScale, CAMERA_TIMING));
+        translateX.set(withTiming(b.initialX, CAMERA_TIMING));
+        translateY.set(withTiming(b.initialY, CAMERA_TIMING));
+        savedX.set(b.initialX);
+        savedY.set(b.initialY);
+      });
+
+    return Gesture.Simultaneous(pan, pinch, reset);
+  }, [
+    bounds,
+    hadPinch,
+    markGestureEnd,
+    markGestureStart,
+    panActive,
+    panBaseX,
+    panBaseY,
+    panNeedsRebase,
+    panOriginX,
+    panOriginY,
+    pinchActive,
+    pinchLastFocalX,
+    pinchLastFocalY,
+    pinchStartFocalX,
+    pinchStartFocalY,
+    pinchStartScale,
+    pinchStartX,
+    pinchStartY,
+    savedX,
+    savedY,
+    scale,
+    translateX,
+    translateY,
+  ]);
+
+  // Convert top-left anchored coordinates into default center-origin transforms so Fabric never
+  // desynchronizes `transformOrigin` across React commits.
+  const contentStyle = useAnimatedStyle(() => {
+    const { canvasHeight: h, canvasWidth: w } = bounds.get();
+    const s = scale.get();
+    return {
+      transform: [
+        { translateX: translateX.get() - (w / 2) * (1 - s) },
+        { translateY: translateY.get() - (h / 2) * (1 - s) },
+        { scale: s },
+      ],
+    };
+  }, [bounds, scale, translateX, translateY]);
+
+  return { contentStyle, gesture, shouldIgnorePress };
 }

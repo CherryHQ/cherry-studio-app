@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, ComposerSessionProvider } from '@/frontend/components/Composer';
 import {
@@ -48,10 +49,11 @@ function DrawingsScreenBody() {
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
   const { exitEditing } = useSelectionActions();
-  const { isEditing } = useSelectionState();
+  const { isEditing, selectedIds } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
-  useHideFloatingDock(isExpanded);
+  useHideFloatingDock(isExpanded || isEditing);
+  useFocusedBackPress(exitEditing, isEditing);
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
@@ -62,7 +64,10 @@ function DrawingsScreenBody() {
 
   return (
     <>
-      <RouteHeader onBack={isEditing ? exitEditing : undefined} title={t('navigation.paintings')} />
+      <RouteHeader
+        selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
+        title={t('navigation.paintings')}
+      />
       {/* Margins, not padding: the dock is absolutely placed and would otherwise reach under a
           side safe area, such as the status bar down an iPhone Duo's trailing edge. */}
       <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>

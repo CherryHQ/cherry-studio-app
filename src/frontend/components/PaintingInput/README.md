@@ -21,8 +21,9 @@ the image composer keeps its camera and photo-library menu.
 the + menu, a reference thumbnail without a remove badge, the field, and send. The thumbnail focuses
 the field; reference attachments alone never expand it. Editing or draft text opens the full-width
 field above the toolbar, revealing `Composer.EditorSecondary` with `<ComposerModelPill>` and a
-monochrome generation-settings pill aligned with chat, plus an optional `headerBanner` (used when
-re-editing a failed/canceled node) and reference images in the ordinary attachment area for preview,
+monochrome generation-settings pill aligned with chat, plus an optional `headerBanner` floating pill
+banner above the workspace composer (used when re-editing a failed/canceled node) and reference images
+in the ordinary attachment area for preview,
 Skia crop replacement (`onAttachmentReplace`), and removal. The upper-right expand action opens the
 same mounted field in the large editor; its collapse action shares the top attachment row, matching
 chat. Short localized placeholders keep the resting field compact. The + menu offers photos, camera,

@@ -3,17 +3,19 @@ import {
   ActionMenu,
   Button,
   ContentState,
-  ContextMenu,
   ScrollShadow,
   SelectionIndicator,
   Spinner,
 } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 import {
@@ -23,6 +25,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
+  areAllSelected,
   orderedSelection,
   useSelectionActions,
   useSelectionState,
@@ -66,8 +69,9 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const { t, i18n } = useTranslation();
   const { bottom } = useSafeAreaInsets();
   const { isEditing, selectedIds } = useSelectionState();
-  const { enterEditing, exitEditing, selectIds, toggleId } = useSelectionActions();
+  const { enterEditing, selectIds, toggleAll, toggleId } = useSelectionActions();
   const { share, isSharing } = useSharePaintingBoards();
+  const [selectionFooterHeight, setSelectionFooterHeight] = useState(0);
   const shareBoard = useCallback(
     (id: string) => {
       void share([id]);
@@ -94,9 +98,11 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
     usesNativeCompactTabBar(Platform.OS) && layout?.shellMode === 'compact-dock';
   // The list already receives the safe area and visible tab bar height from UIKit.
   const nativeTabBarHeight = isDockVisible ? (layout?.restingDockHeight ?? 0) : 0;
-  const paddingBottom = usesAutomaticBottomInset
-    ? Math.max(16, effectiveBottomInset - bottom - nativeTabBarHeight + 16)
-    : effectiveBottomInset + 16;
+  const paddingBottom = isEditing
+    ? selectionFooterHeight + 16
+    : usesAutomaticBottomInset
+      ? Math.max(16, effectiveBottomInset - bottom - nativeTabBarHeight + 16)
+      : effectiveBottomInset + 16;
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
   const galleryWidth = Math.min(width, 880);
@@ -105,8 +111,11 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const contentWidth = Math.max(0, galleryWidth - pageEdge * 2);
   const columnWidth = Math.max(1, (contentWidth - columnGap * (columns - 1)) / columns);
   const backgroundColor = useThemeColor('background');
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const boards = usePaintingBoards();
   const { cards } = usePaintingBoardCards(boards.boards);
+  const boardIds = useMemo(() => cards.map((card) => card.board.id), [cards]);
+  const allSelected = areAllSelected(selectedIds, boardIds);
   const language = i18n.resolvedLanguage ?? i18n.language;
   const dateFormatter = useMemo(
     () => new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' }),
@@ -148,13 +157,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
     <View className="mx-auto w-full max-w-[880px] gap-8 pt-2 pb-5">
       <PaintingTemplateStrip />
       <View className="gap-3">
-        <GallerySectionHeader
-          title={t('painting.home.boards')}
-          action={{
-            label: t(isEditing ? 'common.cancel' : 'library.selection.start'),
-            onPress: isEditing ? exitEditing : enterEditing,
-          }}
-        />
+        <GallerySectionHeader title={t('painting.home.boards')} />
         <View className="px-4">
           {latest ? (
             <BoardCard
@@ -193,8 +196,9 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
       <ScrollShadow
         className="flex-1"
         color={backgroundColor}
+        isEnabled={!isEditing}
         size={effectiveBottomInset}
-        visibility="bottom"
+        visibility={isEditing ? 'none' : 'bottom'}
       >
         <FlashList
           key={columns}
@@ -229,26 +233,38 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
       </ScrollShadow>
       {isEditing ? (
         <View
-          className="absolute right-0 bottom-0 left-0 flex-row items-center gap-3 border-border-subtle border-t bg-background px-4 pt-3"
+          className="absolute right-0 bottom-0 left-0 px-4 pt-7"
+          onLayout={({ nativeEvent }) => setSelectionFooterHeight(nativeEvent.layout.height)}
           style={{ paddingBottom: Math.max(bottom, 12) }}
         >
-          <Text className="flex-1 text-muted-foreground text-sm">
-            {t('common.selection.count', { count: selectedIds.size })}
-          </Text>
-          <Button
-            disabled={!selectedIds.size || isSharing}
-            loading={isSharing}
-            onPress={() =>
-              void share(
-                orderedSelection(
-                  selectedIds,
-                  cards.map((card) => card.board.id),
-                ),
-              )
-            }
-          >
-            {t('common.share')}
-          </Button>
+          <LinearGradient
+            colors={[clearBackground ?? 'transparent', backgroundColor, backgroundColor]}
+            locations={[0, 0.38, 1]}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+          <View className="flex-row items-center gap-3">
+            <Button
+              disabled={isSharing || boardIds.length === 0}
+              onPress={() => toggleAll(boardIds)}
+              shape="pill"
+              size="footer"
+              variant="tonal"
+            >
+              {t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll')}
+            </Button>
+            <View className="flex-1">
+              <Button
+                disabled={!selectedIds.size || isSharing}
+                loading={isSharing}
+                onPress={() => void share(orderedSelection(selectedIds, boardIds))}
+                shape="pill"
+                size="footer"
+              >
+                {t('common.share')}
+              </Button>
+            </View>
+          </View>
         </View>
       ) : null}
     </>
@@ -299,72 +315,81 @@ function BoardCard({
       disabled: extraData.isSharing,
       onPress: () => extraData.onShare(card.board.id),
     },
-    {
-      id: 'select',
-      label: t('library.selection.start'),
-      onPress: () => extraData.onSelect(card.board.id),
-    },
   ];
 
   return (
-    <ContextMenu items={extraData.isEditing ? [] : items}>
-      <Pressable
-        accessibilityLabel={`${card.board.title}, ${meta}`}
-        accessibilityRole={extraData.isEditing ? 'checkbox' : 'button'}
-        accessibilityState={
-          extraData.isEditing ? { checked: extraData.selectedIds.has(card.board.id) } : undefined
+    <Pressable
+      accessibilityActions={
+        extraData.isEditing ? undefined : [{ name: 'select', label: t('library.selection.start') }]
+      }
+      accessibilityLabel={`${card.board.title}, ${meta}`}
+      accessibilityRole={extraData.isEditing ? 'checkbox' : 'button'}
+      accessibilityState={
+        extraData.isEditing ? { checked: extraData.selectedIds.has(card.board.id) } : undefined
+      }
+      className="gap-2 active:opacity-75"
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'select' && !extraData.isEditing) {
+          extraData.onSelect(card.board.id);
         }
-        className="gap-2 active:opacity-75"
-        onPress={() =>
-          extraData.isEditing ? extraData.onToggle(card.board.id) : extraData.onOpen(card.board.id)
-        }
-        testID={`painting-board-${card.board.id}`}
-      >
-        <View>
-          <PaintingBoardCover
-            active={extraData.active}
-            cells={card.cells}
-            height={coverHeight}
-            moreCount={card.moreCount}
-            width={width}
-          />
-          {extraData.isEditing ? (
-            <View className="absolute top-3 right-3">
-              <SelectionIndicator
-                selected={extraData.selectedIds.has(card.board.id)}
-                variant="overlay"
+      }}
+      onLongPress={
+        extraData.isEditing
+          ? undefined
+          : () => {
+              haptics.light();
+              extraData.onSelect(card.board.id);
+            }
+      }
+      onPress={() =>
+        extraData.isEditing ? extraData.onToggle(card.board.id) : extraData.onOpen(card.board.id)
+      }
+      testID={`painting-board-${card.board.id}`}
+    >
+      <View>
+        <PaintingBoardCover
+          active={extraData.active}
+          cells={card.cells}
+          height={coverHeight}
+          moreCount={card.moreCount}
+          width={width}
+        />
+        {extraData.isEditing ? (
+          <View className="absolute top-3 right-3">
+            <SelectionIndicator
+              selected={extraData.selectedIds.has(card.board.id)}
+              variant="overlay"
+            />
+          </View>
+        ) : null}
+      </View>
+      <View className="gap-0.5">
+        <View className="flex-row items-center gap-2">
+          <Text
+            className={
+              layout === 'wide'
+                ? 'min-w-0 flex-1 font-semibold text-foreground text-lg'
+                : 'min-w-0 flex-1 font-medium text-foreground text-base'
+            }
+            numberOfLines={1}
+          >
+            {card.board.title}
+          </Text>
+          {!extraData.isEditing ? (
+            <ActionMenu items={items}>
+              <Button
+                accessibilityLabel={t('common.more')}
+                icon={<EllipsisIcon size={18} />}
+                size="xs"
+                variant="ghost"
               />
-            </View>
+            </ActionMenu>
           ) : null}
         </View>
-        <View className="gap-0.5">
-          <View className="flex-row items-center gap-2">
-            <Text
-              className={
-                layout === 'wide'
-                  ? 'min-w-0 flex-1 font-semibold text-foreground text-lg'
-                  : 'min-w-0 flex-1 font-medium text-foreground text-base'
-              }
-              numberOfLines={1}
-            >
-              {card.board.title}
-            </Text>
-            {!extraData.isEditing ? (
-              <ActionMenu items={items}>
-                <Button
-                  accessibilityLabel={t('common.more')}
-                  icon={<EllipsisIcon size={18} />}
-                  size="xs"
-                  variant="ghost"
-                />
-              </ActionMenu>
-            ) : null}
-          </View>
-          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-            {meta}
-          </Text>
-        </View>
-      </Pressable>
-    </ContextMenu>
+        <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+          {meta}
+        </Text>
+      </View>
+    </Pressable>
   );
 }

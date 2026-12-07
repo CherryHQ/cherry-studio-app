@@ -1,6 +1,11 @@
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import { type ImageGenerationMode, type ParamValues } from '@cherrystudio/provider-registry';
-import { Button, Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Composer,
+  type ComposerInputProps,
+  useComposerExpansion,
+} from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -65,7 +70,7 @@ type PaintingInputProps = {
   attachmentsEnabled?: boolean;
   canSend?: boolean;
   dismissKeyboardOnSend?: boolean;
-  /** Workspace presentation only: banner shown above the attachment strip (e.g., retry edit mode). */
+  /** Workspace presentation only: banner shown above the composer (e.g., retry edit mode). */
   headerBanner?: ReactNode;
   initialParamValues?: ImageParamDraft;
   /** Chat presentation only: caller-owned media and conversation actions. */
@@ -233,7 +238,6 @@ function PaintingInputControls({
       {presentation === 'workspace' ? (
         <PaintingWorkspaceEditor
           attachments={visibleAttachments}
-          headerBanner={headerBanner}
           onAttachmentRemove={input.removeAttachment}
           onAttachmentReplace={input.replaceAttachment}
           placeholder={placeholder ?? t('painting.workspace.placeholder')}
@@ -304,17 +308,20 @@ function PaintingInputControls({
   return (
     <>
       {presentation === 'workspace' ? (
-        <PaintingRatioShortcuts
-          mode={input.resolvedMode}
-          onSelect={(choice) => {
-            for (const [key, value] of Object.entries(choice.paramValues)) {
-              input.setParamValue(key, value);
-            }
-            onRatioChange?.(choice.ratio);
-          }}
-          values={input.paramValues}
-          visible={isReferenceVisible && input.attachments.length > 0}
-        />
+        <>
+          <PaintingRatioShortcuts
+            mode={input.resolvedMode}
+            onSelect={(choice) => {
+              for (const [key, value] of Object.entries(choice.paramValues)) {
+                input.setParamValue(key, value);
+              }
+              onRatioChange?.(choice.ratio);
+            }}
+            values={input.paramValues}
+            visible={isReferenceVisible && input.attachments.length > 0}
+          />
+          {headerBanner ? <WorkspaceHeaderBanner banner={headerBanner} /> : null}
+        </>
       ) : null}
       {composer}
       {isSettingsOpen ? (
@@ -360,6 +367,15 @@ function PaintingInputControls({
         title={modelSelection ? undefined : t('settings.model.painting.title')}
       />
     </>
+  );
+}
+
+function WorkspaceHeaderBanner({ banner }: { banner: ReactNode }) {
+  const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
+  return (
+    <Composer.ExpansionMeasure>
+      {!isEditorPresented ? <View className="pb-2">{banner}</View> : null}
+    </Composer.ExpansionMeasure>
   );
 }
 

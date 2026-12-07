@@ -1,11 +1,13 @@
 import { Image } from '@cherrystudio/ui/components';
 import { useImage, type ImageRef } from 'expo-image';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useImageZoom } from '@/frontend/hooks/useImageZoom';
 
 import {
@@ -106,15 +108,25 @@ function PaintingFocusCanvasContent({
     : { height: size.height, left: 0, top: 0, width: size.width };
 
   const { height, width } = size;
-  const { animatedStyle, doubleTap, panBy, pinch, scale, settlePan, translateX, translateY } =
-    useImageZoom({
-      height,
-      width,
-      onZoomChange: noop,
-      resetNotification: 'immediate',
-    });
+  const {
+    animatedStyle,
+    beginPan,
+    doubleTap,
+    panBy,
+    pinch,
+    pinchActive,
+    scale,
+    settlePan,
+    translateX,
+    translateY,
+  } = useImageZoom({
+    height,
+    width,
+    onZoomChange: noop,
+    resetNotification: 'immediate',
+  });
   const pinScaleStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 / Math.max(1, scale.value) }],
+    transform: [{ scale: 1 / Math.max(1, scale.get()) }],
   }));
 
   function markerAt(x: number, y: number, currentScale: number) {
@@ -176,38 +188,77 @@ function PaintingFocusCanvasContent({
     onAddAnnotation(nx, ny);
   }
 
-  // Zoomed: pan the image. At rest: a horizontal swipe changes the image.
-  const pan = Gesture.Pan()
-    .activeOffsetX([-12, 12])
-    .onUpdate((event) => {
-      if (scale.value <= 1) return;
-      panBy(event.translationX, event.translationY);
-    })
-    .onEnd((event) => {
-      if (scale.value > 1) {
-        settlePan();
-        return;
-      }
-      if (imageCount > 1 && Math.abs(event.translationX) > SWIPE_DISTANCE) {
-        runOnJS(onSwipe)(event.translationX < 0 ? 1 : -1);
-      }
-    });
-
-  const singleTap = Gesture.Tap().onEnd((event) => {
-    runOnJS(handleTap)(event.x, event.y, scale.value, translateX.value, translateY.value);
+  const triggerTap = useCommittedCallback(handleTap);
+  const triggerLongPress = useCommittedCallback(handleLongPress);
+  const triggerSwipe = useCommittedCallback((direction: 1 | -1) => {
+    if (imageCount > 1) {
+      onSwipe(direction);
+    }
   });
 
-  const longPress = Gesture.LongPress()
-    .minDuration(400)
-    .onStart((event) => {
-      runOnJS(handleLongPress)(event.x, event.y, scale.value, translateX.value, translateY.value);
+  // Zoomed: pan the image freely. At rest: a horizontal swipe changes the image.
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .minDistance(6)
+      .maxPointers(1)
+      .onStart(() => {
+        if (pinchActive.get() || scale.get() <= 1) return;
+        beginPan();
+      })
+      .onUpdate((event) => {
+        if (pinchActive.get() || scale.get() <= 1) return;
+        panBy(event.translationX, event.translationY);
+      })
+      .onEnd((event) => {
+        if (pinchActive.get()) return;
+        if (scale.get() > 1) {
+          settlePan();
+          return;
+        }
+        if (
+          Math.abs(event.translationX) > SWIPE_DISTANCE &&
+          Math.abs(event.translationX) > Math.abs(event.translationY)
+        ) {
+          scheduleOnRN(triggerSwipe, event.translationX < 0 ? 1 : -1);
+        }
+      });
+
+    const singleTap = Gesture.Tap().onEnd((event) => {
+      scheduleOnRN(triggerTap, event.x, event.y, scale.get(), translateX.get(), translateY.get());
     });
 
-  const gesture = Gesture.Race(
-    longPress,
-    Gesture.Exclusive(doubleTap, singleTap),
-    Gesture.Simultaneous(pinch, pan),
-  );
+    const longPress = Gesture.LongPress()
+      .minDuration(400)
+      .onStart((event) => {
+        scheduleOnRN(
+          triggerLongPress,
+          event.x,
+          event.y,
+          scale.get(),
+          translateX.get(),
+          translateY.get(),
+        );
+      });
+
+    return Gesture.Race(
+      longPress,
+      Gesture.Exclusive(doubleTap, singleTap),
+      Gesture.Simultaneous(pinch, pan),
+    );
+  }, [
+    beginPan,
+    doubleTap,
+    panBy,
+    pinch,
+    pinchActive,
+    scale,
+    settlePan,
+    translateX,
+    translateY,
+    triggerLongPress,
+    triggerSwipe,
+    triggerTap,
+  ]);
 
   return (
     <View
