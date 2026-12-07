@@ -4,7 +4,36 @@ import type {
   RemoteConversationSnapshot,
 } from '@/frontend/appShell/conversation/remote';
 
-import { ConversationPresenter } from '../ConversationPresenter';
+import {
+  advanceConversationPresenter,
+  type ConversationPresenterState,
+  INITIAL_CONVERSATION_PRESENTER_STATE,
+  type TerminalRowCache,
+} from '../ConversationPresenter';
+
+function createStepper() {
+  let state: ConversationPresenterState = INITIAL_CONVERSATION_PRESENTER_STATE;
+  const terminalRows: TerminalRowCache = new WeakMap();
+  return {
+    update(
+      snap: RemoteConversationSnapshot,
+      history: readonly ConversationMessage[],
+      installedVersion: HistoryVersion | undefined,
+      hasNewerMessages = false,
+    ) {
+      const next = advanceConversationPresenter(
+        state,
+        snap,
+        history,
+        installedVersion,
+        hasNewerMessages,
+        terminalRows,
+      );
+      state = next.state;
+      return next.messages;
+    },
+  };
+}
 
 const message = (key: string): ConversationMessage => ({
   key,
@@ -28,7 +57,7 @@ const snapshot = (
 });
 
 it('retains a removed live row across failed and stale history reads until the new revision installs', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const row = message('answer');
   const first = presenter.update(snapshot([row], '1'), [], version('1'));
   expect(presenter.update(snapshot([], '2'), [], undefined)).toBe(first);
@@ -39,7 +68,7 @@ it('retains a removed live row across failed and stale history reads until the n
 });
 
 it('waits for a history version advance if the live removal precedes the session revision event', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const row = message('answer');
   presenter.update(snapshot([row], '1'), [], version('1'));
   expect(presenter.update(snapshot([], '1'), [], version('1'))).toEqual([row]);
@@ -48,7 +77,7 @@ it('waits for a history version advance if the live removal precedes the session
 });
 
 it('keeps an older search window separate from live rows and clears retained data on retirement', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const row = message('answer');
   const older = [message('older')];
   presenter.update(snapshot([row], '1'), [], version('1'));
@@ -95,7 +124,7 @@ const terminal = (
 });
 
 it('shows a failure whose message was created and removed in one batch, then hands off exactly once', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   expect(presenter.update(terminal(), [], undefined)).toEqual([failed()]);
   expect(presenter.update(terminal(), [], version('2'))).toEqual([failed()]);
   const persisted = failed();
@@ -107,7 +136,7 @@ it('shows a failure whose message was created and removed in one batch, then han
 });
 
 it('retains partial text and stable part keys while a failed answer waits for history', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const live: ConversationMessage = {
     ...message('answer'),
     state: 'streaming',
@@ -138,7 +167,7 @@ it('retains partial text and stable part keys while a failed answer waits for hi
 });
 
 it('keeps the rows while an unsettled failure repeats in later snapshots', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const row = failed();
   const live = { ...message('answer'), state: 'streaming' as const };
   const failure = (liveMessages: ConversationMessage[]): RemoteConversationSnapshot => ({
@@ -158,10 +187,29 @@ it('keeps the rows while an unsettled failure repeats in later snapshots', () =>
 });
 
 it('does not let an older saved row acknowledge an unsaved terminal result', () => {
-  const presenter = new ConversationPresenter();
+  const presenter = createStepper();
   const persisted = failed();
   persisted.display = { ...persisted.display, data: { parts: [] } };
   expect(
     presenter.update(terminal([], false), [persisted], version('2'))[0].display.data.parts,
   ).toHaveLength(1);
+});
+
+it('keeps committed state immutable across aborted or repeated concurrent transitions', () => {
+  const row = message('answer');
+  const first = advanceConversationPresenter(
+    INITIAL_CONVERSATION_PRESENTER_STATE,
+    snapshot([row], '1'),
+    [],
+    version('1'),
+  );
+  expect(first.messages).toEqual([row]);
+
+  // Simulate an aborted concurrent render where live row disappears and history settles.
+  const aborted = advanceConversationPresenter(first.state, snapshot([], '2'), [], version('2'));
+  expect(aborted.messages).toEqual([]);
+
+  // Re-running from the still-committed state must observe the original retained transition.
+  const retry = advanceConversationPresenter(first.state, snapshot([], '2'), [], undefined);
+  expect(retry.messages).toEqual([row]);
 });

@@ -22,6 +22,70 @@ describe('native Markdown display math shrinking rules', () => {
   });
 });
 
+describe('native Markdown Android math overflow patch', () => {
+  const androidRoot = 'node_modules/react-native-enriched-markdown/android';
+  const sourceRoot = `${androidRoot}/src/main/java/com/swmansion/enriched/markdown`;
+
+  test('uses one display math measurement for the root and blockquotes', () => {
+    const store = readFileSync(`${sourceRoot}/MeasurementStore.kt`, 'utf8');
+    const quote = readFileSync(`${sourceRoot}/segments/BlockquoteContainerView.kt`, 'utf8');
+    const measureMathSegmentHeights = store
+      .split('internal fun measureMathSegmentHeights(')[1]
+      ?.split('private fun ')[0];
+
+    expect(measureMathSegmentHeights).toMatch(
+      /mode = MathRenderMode\.Display[^]*?measureMathOnMainThread\(context, mathRequests\)/,
+    );
+    expect(store).toContain(
+      'measureMathSegmentHeights(context, renderedSegments, style.mathStyle)',
+    );
+    expect(quote).toContain(
+      'MeasurementStore.measureMathSegmentHeights(context, rendered, config.mathStyle)',
+    );
+    expect(quote).toContain('mathHeightForIndex = { index -> mathHeightByIndex[index] ?: 0f }');
+    expect(quote).not.toContain('estimateMathHeight');
+  });
+
+  test('retains the Android display math view and measurement helper during shrinking', () => {
+    const rules = readFileSync(`${androidRoot}/consumer-rules.pro`, 'utf8');
+    expect(rules).toContain(
+      '-keep class com.swmansion.enriched.markdown.segments.MathContainerView { *; }',
+    );
+    expect(rules).toContain(
+      '-keep class com.swmansion.enriched.markdown.spans.MathMeasureHelper { *; }',
+    );
+  });
+
+  test('promotes isolated paragraph and list math while preserving list structure', () => {
+    const segments = readFileSync(`${sourceRoot}/segments/MarkdownSegment.kt`, 'utf8');
+
+    expect(segments).toContain('children[index].type == NodeType.LatexMathDisplay');
+    expect(segments).toContain(
+      'val parts = if (preserveTaskOrder) null else splitMathChildren(child)',
+    );
+    expect(segments).toContain('val parts = if (preserveTaskOrder) null else splitList(child)');
+    expect(segments).toContain('getAttribute("tight") == "true"');
+    expect(segments).toContain('if (containsTaskItem(list)) return null');
+    expect(segments).toContain('hasTaskBefore && hasTaskAfter[index]');
+    expect(segments).not.toContain('hasTaskAfterInRun');
+    expect(segments).toContain('node.type != NodeType.Paragraph');
+    expect(segments).toContain(
+      'list.attributes + ("start" to (baseStart + startIndex).toString())',
+    );
+    expect(segments).toContain('MarkdownASTNode(NodeType.Text, content = "\\u200B")');
+  });
+
+  test('cancels pending drawer swipes on overflowing Android math containers', () => {
+    const mathContainer = readFileSync(
+      `${androidRoot}/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt`,
+      'utf8',
+    );
+    expect(mathContainer).toMatch(
+      /override fun dispatchTouchEvent\(event: MotionEvent\): Boolean \{\s*if \(\s*event\.actionMasked == MotionEvent\.ACTION_DOWN &&\s*\(scrollView\.canScrollHorizontally\(-1\) \|\| scrollView\.canScrollHorizontally\(1\)\)\s*\) \{[^}]*parent\?\.requestDisallowInterceptTouchEvent\(true\)\s*parent\?\.requestDisallowInterceptTouchEvent\(false\)\s*\}\s*return super\.dispatchTouchEvent\(event\)\s*\}/,
+    );
+  });
+});
+
 // Native-source patch guards; rendering and gestures still need device acceptance.
 describe('native Markdown code-block menu patch', () => {
   test('cancels ancestor recognizers before either code target presents its menu', () => {
@@ -234,6 +298,35 @@ describe('native Markdown streaming work patch', () => {
     expect(streamingPatch).toContain('+    if (!shouldAnimateStreaming) return');
     expect(streamingPatch).not.toContain('+    streamingAnimation = false');
   });
+});
+
+test('ships Android split measurement with the same text layout inputs as the rendered views', () => {
+  const androidRoot =
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
+  const paint = readFileSync(`${androidRoot}/utils/text/extensions/TextPaintExtensions.kt`, 'utf8');
+  const setup = readFileSync(`${androidRoot}/utils/text/view/TextViewSetup.kt`, 'utf8');
+  const measurement = readFileSync(`${androidRoot}/MeasurementStore.kt`, 'utf8');
+  const view = readFileSync(`${androidRoot}/EnrichedMarkdown.kt`, 'utf8');
+
+  expect(paint).toContain('typefaceCache = ConcurrentHashMap<String, Typeface>()');
+  expect(paint).toContain('fontWeightCache = ConcurrentHashMap<String, Int>()');
+  expect(setup).toContain('internal fun wrapInsertionOrderedSpannable(');
+  expect(measurement).toContain('val paint =\n      TextPaint(Paint.ANTI_ALIAS_FLAG)');
+  expect(measurement).not.toMatch(/private val measure(?:Paint|Renderer)/);
+  expect(measurement).toContain('val wrappedText = wrapInsertionOrderedSpannable(text)');
+  expect(measurement).toContain('style.paragraphStyle.fontSize, widthPx, id)');
+  expect(measurement).toContain('private data class SplitHeightOverride(');
+  expect(view).toContain('syncRenderedHeightWithFabric(alreadyForcingHeight = forceHeight');
+  expect(view).toContain(
+    'syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)',
+  );
+  expect(view).toContain('MeasurementStore.storeSplitHeight(');
+  expect(view).toMatch(
+    /fun setMarkdownStyle\([\s\S]*?if \(markdownStyle == newConfig\) return\n\s+styleFingerprint = MeasurementStore\.computeLayoutStyleFingerprint\(style\)\n\s+MeasurementStore\.clearSplitHeight\(id\)/,
+  );
+  expect(view).toMatch(
+    /if \(!alreadyForcingHeight && stateWrapper == null\) return[\s\S]*?MeasurementStore\.storeSplitHeight\(/,
+  );
 });
 
 test('ships the Android rich-text clipboard fallback in the selected-text copy action', () => {

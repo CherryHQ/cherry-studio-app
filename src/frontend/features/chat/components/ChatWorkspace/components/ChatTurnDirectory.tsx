@@ -329,13 +329,19 @@ function ChatTurnDirectoryPanel({
       testID="chat-turn-directory"
     >
       <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
-        <View className="flex-row items-center justify-between border-border-subtle border-b py-2 pr-2.5 pl-4">
-          <View className="flex-row items-center gap-1.5">
-            <Text className="font-semibold text-popover-foreground text-xs">
+        <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
+          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+            <Text
+              className="min-w-0 shrink font-semibold text-popover-foreground text-xs"
+              numberOfLines={1}
+            >
               {t('chat.turns.title')}
             </Text>
             {!navigator.numbersFromLatest && rows.length > 0 ? (
-              <Text className="text-muted-foreground text-xs tabular-nums">
+              <Text
+                className="shrink-0 text-muted-foreground text-xs tabular-nums"
+                numberOfLines={1}
+              >
                 {rows.length.toLocaleString(i18n.resolvedLanguage)}
               </Text>
             ) : null}
@@ -343,7 +349,7 @@ function ChatTurnDirectoryPanel({
           <Pressable
             accessibilityLabel={t('common.close')}
             accessibilityRole="button"
-            className="h-7 w-7 items-center justify-center rounded-full active:bg-secondary"
+            className="h-7 w-7 shrink-0 items-center justify-center rounded-full active:bg-secondary"
             hitSlop={6}
             onPress={onClose}
             testID="chat-turn-directory-close"
@@ -422,10 +428,16 @@ function ChatTurnDirectoryPanel({
                     )
                   }
                 >
-                  <Text className="min-w-6 text-muted-foreground text-xs tabular-nums">
+                  <Text
+                    className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
+                    numberOfLines={1}
+                  >
                     {navigator.numbersFromLatest ? `−${number}` : number}
                   </Text>
-                  <Text className="flex-1 text-popover-foreground text-sm" numberOfLines={1}>
+                  <Text
+                    className="min-w-0 flex-1 text-popover-foreground text-sm"
+                    numberOfLines={1}
+                  >
                     {preview}
                   </Text>
                 </Pressable>

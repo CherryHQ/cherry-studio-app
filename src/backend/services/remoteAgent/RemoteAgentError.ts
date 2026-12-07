@@ -6,6 +6,7 @@ export class RemoteAgentError extends Error {
     readonly retryable = false,
     readonly detail?: string,
     readonly method?: AgentMethod,
+    readonly retryAfterMs?: number,
   ) {
     super(code);
     this.name = 'RemoteAgentError';

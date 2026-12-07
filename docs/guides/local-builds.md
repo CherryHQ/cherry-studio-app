@@ -88,8 +88,10 @@ before building; this replaces generated native projects, including any manual n
 
 These identity changes require new native builds. Each iOS variant needs
 matching Apple app identifiers, widget identifiers, App Groups, and provisioning profiles. The EAS
-project ID stays unchanged. Before production submission, check that `submit.production.ios.ascAppId`
-in `eas.json` points to an App Store Connect app matching the new production bundle identifier.
+project ID stays unchanged. Store uploads read the Android package and iOS bundle identifier from
+`app.json`, but the App Store Connect Apple ID is `DEFAULT_ASC_APP_ID` in
+`scripts/release/appStoreDirect.ts`. Before production submission, point it at the App Store Connect
+app for the new production bundle identifier; `verify-store-credentials` fails when they disagree.
 
 ## App Icons
 

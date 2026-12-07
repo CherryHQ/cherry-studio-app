@@ -92,6 +92,10 @@ import type {
 import { finalizeMessageStats } from './messageSettlement';
 
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
+const settledAssistantStatusSql = sql`message.status NOT IN (${sql.join(
+  UNSETTLED_MESSAGE_STATUSES.map((status) => sql`${status}`),
+  sql`, `,
+)})`;
 // 50 rows bind fewer parameters than SQLite's historical 999-variable ceiling.
 const FORK_INSERT_CHUNK_SIZE = 50;
 /**
@@ -1336,6 +1340,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         JOIN message_order ON message_order.id = message.id
         JOIN agent_session_message_part AS part ON part.message_id = message.id
         WHERE message.session_id = ${sessionId} AND message.role = 'assistant' AND ${onPath}
+          AND ${settledAssistantStatusSql}
           AND part.session_id = ${sessionId} AND part.type = 'dynamic-tool'
           AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'builtin'
           AND json_extract(${validMessagePartPayload}, '$.toolRef.capabilityId') = 'load_skill'
@@ -1374,6 +1379,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         JOIN agent_session_message_part AS part ON part.message_id = message.id
         WHERE message.session_id = ${sessionId} AND message.role = 'assistant'
           AND message.id IN (${messagePathIdsSql(sessionId, through)})
+          AND ${settledAssistantStatusSql}
           AND part.session_id = ${sessionId} AND part.type = 'dynamic-tool'
           AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'builtin'
           AND json_extract(${validMessagePartPayload}, '$.toolRef.capabilityId') = 'load_workflow'
