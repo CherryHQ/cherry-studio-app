@@ -21,7 +21,7 @@ jest.mock('heroui-native/utils', () => ({
 jest.mock('uniwind', () => {
   const variables: Record<string, number | string> = {
     '--color-muted-foreground': '#666666',
-    '--color-secondary': 'rgba(0, 0, 0, 0.05)',
+    '--color-selection-highlight': 'selection-highlight',
     '--ui-text-base--line-height': 24,
   };
 
@@ -116,6 +116,19 @@ describe('Input', () => {
       renderer!.update(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="" />);
     });
     expect(input.props.className).not.toContain('ios:pt-');
+  });
+
+  test('uses the selection color for Android', () => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      renderInput(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="Cherry" />);
+
+      const input = renderer!.root.findByProps({ mockComponent: 'hero-input' });
+      expect(input.props.selectionColor).toBe('selection-highlight');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 
   test('maps shared validation state to HeroUI', () => {

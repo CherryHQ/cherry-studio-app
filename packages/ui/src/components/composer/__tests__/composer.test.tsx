@@ -1,5 +1,5 @@
 import { createRef, useLayoutEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -28,7 +28,7 @@ jest.mock('uniwind', () => ({
   useCSSVariable: (names: string[]) => {
     const variables: Record<string, string> = {
       '--color-muted-foreground': '#666666',
-      '--color-secondary': 'rgba(0, 0, 0, 0.05)',
+      '--color-selection-highlight': 'selection-highlight',
     };
 
     return names.map((name) => variables[name]);
@@ -352,6 +352,20 @@ describe('Composer', () => {
       uris: ['file:///pasted.jpg'],
     });
     expect(onPaste).toHaveBeenNthCalledWith(2, { type: 'unsupported' });
+  });
+
+  it('uses the selection color for Android', () => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      const tree = render({ children: <Composer.Input /> });
+
+      expect(tree.root.findByType(EnrichedMarkdownTextInput).props.selectionColor).toBe(
+        'selection-highlight',
+      );
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 
   it('resolves the base typography for the native rich-text field', () => {

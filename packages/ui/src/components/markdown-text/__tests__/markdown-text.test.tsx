@@ -1,4 +1,5 @@
 import { createElement, memo, type ReactElement } from 'react';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
@@ -74,6 +75,25 @@ describe('MarkdownText', () => {
     act(() => renderer.update(tree(0)));
     expect(styles()[0]).toBe(dark);
     act(() => renderer.unmount());
+  });
+
+  test.each([
+    ['android', 'selection-highlight'],
+    ['ios', 'muted-foreground'],
+  ] as const)('uses the selection color for %s', (platform, selectionColor) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    try {
+      const renderer = render(
+        <MarkdownText fontSizeStep={0} markdown="Hello" onLinkPress={jest.fn()} />,
+      );
+      const props = renderer.root.findByType('EnrichedMarkdownText').props;
+      act(() => renderer.unmount());
+
+      expect(props.selectionColor).toBe(selectionColor);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 
   test.each([
@@ -156,6 +176,7 @@ describe('MarkdownText', () => {
           superscript: { baselineOffsetScale: 0.3, fontScale: 0.75 },
         }),
       );
+      expect(props.markdownStyle.table.headerBackgroundColor).toBe('secondary');
       expect(renderer.root.findAllByType(excluded)).toHaveLength(0);
 
       act(() => props.onLinkPress({ url: 'https://cherry-ai.com' }));

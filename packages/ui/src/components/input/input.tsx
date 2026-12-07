@@ -103,7 +103,7 @@ function NativeInput({
   });
   const [selectionTint, selectionBackground] = useCSSVariable([
     '--color-muted-foreground',
-    '--color-secondary',
+    '--color-selection-highlight',
   ]);
   const selectionColor = Platform.OS === 'ios' ? selectionTint : selectionBackground;
   const baseLineHeight = resolveCSSNumber(

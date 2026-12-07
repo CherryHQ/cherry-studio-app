@@ -58,7 +58,7 @@ export function ComposerInput({
   const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
   const [selectionTint, selectionBackground] = useCSSVariable([
     '--color-muted-foreground',
-    '--color-secondary',
+    '--color-selection-highlight',
   ]);
   const selectionColor = Platform.OS === 'ios' ? selectionTint : selectionBackground;
   const fallbackRef = useRef<ComposerInputHandle | null>(null);
