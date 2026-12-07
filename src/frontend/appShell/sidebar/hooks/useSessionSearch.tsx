@@ -71,13 +71,14 @@ export function sessionSearchResultHref(result: SessionSearchResult) {
 export function useSessionSearch(
   request: AppSearchRequest<SessionSearchResult>,
   onSelect: (result: SessionSearchResult) => void,
+  onSelectionStart: () => void,
 ) {
   const { open } = useAppSearch();
   return useCallback(() => {
-    void open(request).then((outcome) => {
+    void open(request, onSelectionStart).then((outcome) => {
       if (outcome.type === 'selected') onSelect(outcome.item);
     });
-  }, [onSelect, open, request]);
+  }, [onSelect, onSelectionStart, open, request]);
 }
 
 function SessionSearchResultRow({ result }: { result: SessionSearchResult }) {

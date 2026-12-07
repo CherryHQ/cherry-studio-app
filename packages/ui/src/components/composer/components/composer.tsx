@@ -8,6 +8,7 @@ import {
   type ComposerActionsContextValue,
   ComposerStateContext,
   type ComposerStateContextValue,
+  ComposerValueContext,
 } from '../hooks/use-composer-context';
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
@@ -62,14 +63,14 @@ function ComposerRoot({
   value,
 }: ComposerProps) {
   const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
+  const resolvedCanSend = canSend ?? value.trim().length > 0;
   const state = useMemo<ComposerStateContextValue>(
     () => ({
-      canSend: canSend ?? value.trim().length > 0,
+      canSend: resolvedCanSend,
       labels: labels ? { ...defaultLabels, ...labels } : defaultLabels,
       streaming,
-      value,
     }),
-    [canSend, labels, streaming, value],
+    [labels, resolvedCanSend, streaming],
   );
 
   // Split from the state on purpose: this half only changes when the caller's
@@ -97,22 +98,24 @@ function ComposerRoot({
         style={surfaceStyle}
       >
         <ComposerExpansionBackground />
-        <ComposerStateContext value={state}>
-          <ComposerActionsContext value={actions}>
-            {children ?? (
-              <>
-                <ComposerInput
-                  autoFocus={autoFocus}
-                  placeholder={placeholder}
-                  testID={testID ? `${testID}-input` : undefined}
-                />
-                <ComposerToolbar>
-                  <ComposerSend testID={testID ? `${testID}-send` : undefined} />
-                </ComposerToolbar>
-              </>
-            )}
-          </ComposerActionsContext>
-        </ComposerStateContext>
+        <ComposerValueContext value={value}>
+          <ComposerStateContext value={state}>
+            <ComposerActionsContext value={actions}>
+              {children ?? (
+                <>
+                  <ComposerInput
+                    autoFocus={autoFocus}
+                    placeholder={placeholder}
+                    testID={testID ? `${testID}-input` : undefined}
+                  />
+                  <ComposerToolbar>
+                    <ComposerSend testID={testID ? `${testID}-send` : undefined} />
+                  </ComposerToolbar>
+                </>
+              )}
+            </ComposerActionsContext>
+          </ComposerStateContext>
+        </ComposerValueContext>
       </SurfaceFrame>
     </View>
   );

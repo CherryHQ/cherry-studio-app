@@ -12,6 +12,7 @@ import { schema } from '@/backend/data/db/schemas';
 import { contentSearchService } from '../ContentSearchService';
 import { entitySearchService } from '../EntitySearchService';
 import { toSearchableText } from '../utils/searchSnippet';
+import { replaceMessageParts } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 jest.mock('@logger', () => ({
@@ -63,14 +64,17 @@ describe('auxiliary Data API integration', () => {
       undefined as never,
       { casing: 'snake_case', schema },
     ) as unknown as Database;
+    const sqliteReader = {
+      getAllAsync: async (query: string, params: SQLInputValue[]) => {
+        asyncReads.push({ query, params });
+        return sqlite.prepare(query).all(...params);
+      },
+    };
     dbService = {
       getDb: () => database,
-      getSqlite: () => ({
-        getAllAsync: async (query: string, params: SQLInputValue[]) => {
-          asyncReads.push({ query, params });
-          return sqlite.prepare(query).all(...params);
-        },
-      }),
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -114,19 +118,7 @@ describe('auxiliary Data API integration', () => {
       .prepare(
         'INSERT INTO agent_session_message (id, session_id, turn_id, role, data, status, searchable_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(
-        userMessageId,
-        sessionId,
-        turnId,
-        'user',
-        JSON.stringify({
-          parts: [{ id: 'question-0', text: 'first question', type: 'text', state: 'done' }],
-        }),
-        'success',
-        'first question',
-        now,
-        now,
-      );
+      .run(userMessageId, sessionId, turnId, 'user', '{}', 'success', 'first question', now, now);
     sqlite
       .prepare(
         'INSERT INTO agent_session_message (id, session_id, turn_id, role, data, status, searchable_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -136,15 +128,19 @@ describe('auxiliary Data API integration', () => {
         sessionId,
         turnId,
         'assistant',
-        JSON.stringify({
-          parts: [{ id: 'answer-0', text: '**needle** answer', type: 'text', state: 'done' }],
-        }),
+        '{}',
         'success',
         'needle answer',
         now + 1,
         now + 1,
       );
 
+    replaceMessageParts(sqlite, userMessageId, [
+      { id: 'question-0', text: 'first question', type: 'text', state: 'done' },
+    ]);
+    replaceMessageParts(sqlite, assistantMessageId, [
+      { id: 'answer-0', text: '**needle** answer', type: 'text', state: 'done' },
+    ]);
     const entityResult = await entitySearchService.search({
       q: 'Needle',
       types: ['session'],
@@ -262,11 +258,12 @@ function insertSearchMessages(
     statement.run(
       message.id,
       message.role ?? 'assistant',
-      JSON.stringify({ parts }),
+      '{}',
       toSearchableText(parts),
       message.createdAt,
       message.createdAt,
     );
+    replaceMessageParts(sqlite, message.id, parts);
   }
 }
 

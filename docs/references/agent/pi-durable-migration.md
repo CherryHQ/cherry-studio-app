@@ -4,6 +4,57 @@ The local entry uses `PiDurableAgentRuntime` behind `MobileAgentHost` and `Durab
 Cherry owns history and Pi owns disposable execution working copies. See
 [Validation Status](#validation-status) for local checks and pending device acceptance.
 
+## Pi 1.8.0 Upgrade
+
+The four direct `@earendil-works` packages (`chord`, `pi-ai`, `pi-codemode`, and `pi-durable`) and
+the transitive `pi-schema` and `pi-telemetry` are pinned to `1.8.0`. Durable adds
+`@earendil-works/pi-images@0.1.1` as a transitive dependency. `@google/genai` stays at `3.6.1` and
+`@anthropic-ai/vertex-sdk` stays at `0.22.0`. Pi `1.8.0` was published at
+`2026-12-03T12:36:16.921Z`. `pnpm-workspace.yaml` temporarily lists the six `1.8.0` packages under
+`minimumReleaseAgeExclude` for the 24-hour release-age window.
+
+- **SQLite working files.** `SqliteStorage.open()` upgrades schema v2 to v3 in one transaction.
+  Indexed task kinds, submission request IDs, document kinds, and document keys become plain text.
+  `encodeIndexedString` is gone, and `submissionByRequest` binds the plain request ID. Migration
+  refuses an indexed value with an escaped lone surrogate or NUL. For new values, kinds and request
+  IDs use `isWellFormed()`, while document keys use `toWellFormed()` to replace lone surrogates.
+  Empty or NUL-containing keys and request IDs are rejected. The empty `key_value` for singleton
+  documents is an internal sentinel. Both ordinary scans and Mobile's byte-budgeted record reads
+  use Chord's `BOUND_LIMIT` (`LIMIT +?`) for prepared-statement reuse. Schema v3 is a one-way
+  upgrade: Pi `1.7.0` cannot open a v3 database, and downgrades are not supported. See the
+  [Durable changelog](https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/CHANGELOG.md).
+- **Code Mode execution and replay.** The prelude calls a zero-argument script, so `const tools`
+  and `const console` can shadow the bindings installed on `globalThis`. Mobile's QuickJS bridge
+  uses the same wrapper. The prelude change alters the sandbox fingerprint. An unsettled
+  `1.7.0` run that has recorded the old fingerprint fails to resume under `1.8.0`. Durable also
+  attaches `nested_output_truncated` diagnostics for nested tools without an output schema, including
+  when Mobile's final store quota check changes the result. Cherry registers its tools with
+  `structuredOutputSchema`, which bypasses this truncation path.
+  [#11878](https://github.com/earendil-works/pi/pull/11878),
+  [#12594](https://github.com/earendil-works/pi/issues/12594).
+- **Native image processing.** Mobile uses its Expo-backed image processor and Durable's
+  `images/fit` helpers. The runtime's Metro module graph guard rejects `@earendil-works/pi-images`
+  and `.wasm` references so the transitive WebAssembly package stays outside the native bundle.
+- **Model compatibility and reasoning replay.** Official DeepSeek `deepseek-flash` and
+  `deepseek-v4-flash` keep mid-conversation system updates in place, while `deepseek-v4-pro` gets a
+  single leading system message.
+  Pi retains signature-only `reasoning.text` deltas and keeps entries with distinct indexes separate
+  when replaying OpenRouter and Bifrost responses. Gemini replay accepts URL-safe base64 thought signatures.
+  [#12658](https://github.com/earendil-works/pi/issues/12658),
+  [#9534](https://github.com/earendil-works/pi/issues/9534),
+  [#12615](https://github.com/earendil-works/pi/issues/12615),
+  [#12637](https://github.com/earendil-works/pi/issues/12637).
+- **Continuation, retry, and overflow.** Codex WebSocket continuation survives a shrinking
+  `max_output_tokens`. Pi retries Gemini `MALFORMED_RESPONSE`, Bedrock `Too many tokens` throttles,
+  and gateway `upstream SSE stream failed` errors. OpenRouter retries an empty `stop` when it reports
+  `MALFORMED_RESPONSE`. OpenCode Go's 48 MiB request-body rejection triggers context compaction.
+  [#12444](https://github.com/earendil-works/pi/issues/12444),
+  [#12622](https://github.com/earendil-works/pi/issues/12622),
+  [#12625](https://github.com/earendil-works/pi/issues/12625),
+  [#12574](https://github.com/earendil-works/pi/pull/12574),
+  [#12605](https://github.com/earendil-works/pi/issues/12605),
+  [#12407](https://github.com/earendil-works/pi/issues/12407).
+
 ## Pi 1.7.0 Upgrade
 
 The four direct packages (`chord`, `pi-ai`, `pi-codemode`, `pi-durable`) and transitive
@@ -419,10 +470,11 @@ Existing live runs and task-owned conversations retain their normal recovery pat
 
 The fixed application prompt is the leading `cherry-runtime` system section. The local calendar
 date is a separate `current-date` section, rendered when Pi prepares a model request rather than
-frozen at input admission. Pi records a system update only when the date changes. Official DeepSeek
-Responses and Chat Completions endpoints retain these updates in place, preserving the earlier
-request prefix across midnight, queued inputs and process restarts. Other providers retain their
-existing compatibility settings, which may fold updates back into the leading system message.
+frozen at input admission. Pi records a system update only when the date changes. On official
+DeepSeek Responses and Chat Completions endpoints, `deepseek-flash` and `deepseek-v4-flash` retain
+these updates in place, preserving the earlier request prefix across midnight, queued inputs and
+process restarts. `deepseek-v4-pro` and other models without mid-conversation system message support
+fold the updates into the leading system message.
 Compaction and history import restore the current date through Pi's normal system baseline;
 no separate date state is stored.
 
@@ -662,9 +714,9 @@ history gains revision zero through the additive migration.
 
 ## Maintained Patch Contracts
 
-The five rebased patches target the four pinned `1.7.0` Pi packages and GenAI `3.6.1`. Anthropic
-Vertex retains its `0.22.0` patch. The Mobile AI runtime
-owner maintains this inventory with [#1345](https://github.com/CherryHQ/cherry-studio-app/issues/1345).
+The four rebased Pi patches target the pinned `1.8.0` packages. GenAI and Anthropic Vertex retain
+their `3.6.1` and `0.22.0` patches. The Mobile AI runtime owner maintains this inventory with
+[#1345](https://github.com/CherryHQ/cherry-studio-app/issues/1345).
 The queue fix originated in [#1318](https://github.com/CherryHQ/cherry-studio-app/issues/1318) and
 [#1322](https://github.com/CherryHQ/cherry-studio-app/pull/1322); the 1.3.0 upgrade is
 [#1320](https://github.com/CherryHQ/cherry-studio-app/pull/1320).
@@ -678,7 +730,7 @@ The generation and startup-repair hunks were removed in the 1.4.0 upgrade:
 | `generation.js`: `failNoModel`, `failModelError`, terminal `classify` | Upstream [`a30c2a81`](https://github.com/earendil-works/pi/commit/a30c2a81df8ee89dfe47ee2855a0c1aa9a7d9533), first released in 1.4.0, with `afterFailedRun: 'continue'`; default `keep` is not equivalent | [PiDurableRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableRuntime.test.ts): admitted-run reopen with missing model and failed blocking compaction; [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts): final failure advances the queue, transient post-tool retry does not repeat the action |
 | `harness.js`: `openTasks` orphaned-inbox scan and ownership guards | No upstream replacement. The explicitly chosen clear/rebuild scope does not preserve old orphaned queues; the idle-inbox repair fixture is replaced by normal admitted-run recovery | Same runtime suite retains existing-run and task-owned conversation exclusions. This is a scope retirement, not a claim of backward-compatible orphan repair |
 
-The remaining [Pi Durable patch](../../../patches/@earendil-works__pi-durable@1.7.0.patch) contains
+The remaining [Pi Durable patch](../../../patches/@earendil-works__pi-durable@1.8.0.patch) contains
 Segmenter fallback and Han search terms, exact-name tool search, and the host Code Mode output
 hook with its final store-commit budget guard. The compaction hook can also fail the native task
 when the bounded summarizer fails, preventing a fallback to one unbounded request. The hook uses
@@ -761,6 +813,8 @@ inspection delay remains unattributed, and device performance checks remain pend
 | Pi AI structured diagnostics and retry | Product behavior: retain safe provider failure facts; subscription limits remain terminal and transient failures keep retry classification | [piProviderStreamErrors.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piProviderStreamErrors.test.ts), [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts); require candidate parity for those failure categories |
 | Pi AI Google signatures over Chat Completions | Protocol compatibility: capture streamed `extra_content.google.thought_signature` in the existing durable tool-call field and replay it only for the same provider, model and API; legacy encrypted reasoning remains in `reasoning_details` | [piApiAdapters.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piApiAdapters.test.ts); retire when upstream preserves Google tool signatures through streamed response parsing and replay, with cross-model isolation unchanged |
 | Pi AI Mistral thinking chunks over Chat Completions | Protocol compatibility: parse nested thinking/text chunk lists without coercion, retain optional reasoning signatures and closure metadata in Pi's existing signature field, and replay structured thinking only for the same provider, model and API; scalar reasoning and OpenRouter details keep their existing formats | [piMistralReasoning.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piMistralReasoning.test.ts); retire when upstream preserves streamed Mistral content and persisted reasoning through follow-up requests and tool continuations, with cross-model isolation unchanged |
+| Pi AI encrypted reasoning over Chat Completions | Visible text or a tool call closes the active thinking block. The adapter stores `encrypted_content` and optional assembled `reasoning_details` in the replay block's signature on completion or error, even when metadata arrives after the block closes. When the assistant message is included in a follow-up for the same provider, model, and API, the adapter replays these fields alongside plain `reasoning_content` when available | Retire when upstream preserves late replay metadata on completion and error, and keeps the same replay and Mistral block boundaries |
+| Pi AI `ultra` thinking level | Model schemas and OpenAI and Codex Responses effort options accept `ultra`. A reasoning model advertises the level only when its `thinkingLevelMap` provides a string for `ultra`. Google still resolves mapped values to its own supported levels | Retire when upstream supports the same declarations, schema validation, and explicit model opt-in |
 | Pi AI legacy JSON preview fast path (retired) | No production caller found in Mobile or the six published 1.5.0 Pi packages; providers use upstream `ToolCallArgumentsStream`. Final arguments still use unchanged `parseToolCallArguments` | [piStreamingJson.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piStreamingJson.test.ts) now covers the consumed incremental path, string repair and final validation |
 | Pi AI native OAuth; Pi Code Mode native exports | Platform compatibility: native code does not import Node/WASM launchers or discover credentials from a desktop environment | [piReactNativePatches.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piReactNativePatches.test.ts) and native OAuth adapter sources; require equivalent native exports and platform acceptance |
 | Pi AI Google transport and Vertex bearer authentication | Gemini and all Vertex client branches use instance-scoped `httpOptions.fetch`. Vertex resolves the service-account bearer token in Mobile for each invocation and uses the Web SDK. Google message, image, tool and thought-signature conversion stays upstream | [piProviderStreamErrors.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piProviderStreamErrors.test.ts), [piVertexNative.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts) and [piModelResolver.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piModelResolver.test.ts). The [GenAI Web patch](../../../patches/@google__genai@3.6.1.patch) supplies host authentication; retire it once the Web client accepts that authentication upstream |
@@ -774,6 +828,19 @@ Three platform hunks were retired after checking the pristine 1.4.0 packages:
 | Pi AI `utils/model-runtime.js` and adapter imports | `models.js` is now the registry, not the catalog; its auth imports are the same native-safe modules, and Mobile already imports `pi-ai/models` directly. The removed copy matched upstream `calculateCost`/`clampThinkingLevel` | Runtime graph guard in [piReactNativePatches.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piReactNativePatches.test.ts) |
 | Pi AI `provider-env.js` Bun fallback removal | The `require("node:fs")` is inside `try`; Expo's `allowOptionalDependencies` makes Metro skip it, and it runs only under Bun | The graph guard allows only that try-wrapped require; any other Node import still fails |
 | Pi Durable tool-search `Type` import | The `pi-ai` entry adds only `auth/helpers.js`, `auth/types.js` and other import-free modules; its `auth/context.js` uses the native browser-map variant | Same guard's auth module list |
+
+### Pi 1.8.0 Hunk Audit
+
+| Published file or patch group | 1.8.0 disposition |
+| --- | --- |
+| Pi Durable `storage/sqlite/storage.{js,d.ts}` | Rebased the byte budget, bounded revision replay, and conversation-scoped read error handling onto schema v3. `submissionByRequest` binds plain text. Both `readRecordSegment` queries use `BOUND_LIMIT`, while revision replay keeps its fixed chunk limit. |
+| Pi Durable `codemode/codemode.{js,d.ts}` | Retained host output writes and the atomic merged-store quota check. Upstream `nested_output_truncated` diagnostics are included on the tool result and survive the quota error path. |
+| Pi AI `api/openai-completions.js` and `api/openai-completions-reasoning.{js,d.ts}` | Added the encrypted replay signature and closed thinking blocks at text and tool boundaries. Kept upstream `parseOpenAIReasoningDetail` and indexed delta assembly, Mistral thinking capture and replay, Google `extra_content.google.thought_signature` replay and legacy decoding, and structured failure diagnostics. |
+| Pi AI `api/openai-codex-responses.js` and `utils/retry.js` | Retained Mobile's provider status, code and retryability handling alongside upstream Codex continuation and the new transient error patterns. |
+| Pi AI model schemas and provider declarations | Added opt-in `ultra` to model validation and level selection, extended the OpenAI and Codex Responses effort declarations, and excluded `ultra` from resolved Google levels. |
+| Other Pi Durable and Pi AI hunks | Carried forward the remaining storage, compaction, search, transaction, provider, and native OAuth changes. |
+| Pi Code Mode `native.{js,d.ts}` and `package.json` | Kept the `./native` entry for the protocol and new prelude used by the host QuickJS bridge. |
+| Chord `json.js` | Kept `String(index)` for Hermes array descriptor lookup. |
 
 ### Pi 1.7.0 Hunk Audit
 
@@ -826,6 +893,23 @@ All maintained patch hunks remain necessary in `1.7.0`:
    a failing check. Do not read/write private upstream SQL. Storage ownership remains unchanged.
 
 ## Validation Status
+
+For the `1.8.0` upgrade, `pnpm check:changed` (incremental `oxlint` across 10 changed files with 0
+warnings / 0 errors, incremental `expo lint`, `oxfmt --check` across 11 files, `pnpm i18n:check`
+across 13 languages, `pnpm ui:check-boundaries`, `check-app-theme`, `pnpm docs:check-links` across
+355 Markdown files, and full `pnpm typecheck`), a read-only patch non-reapplicability check across the
+four `@earendil-works/*@1.8.0.patch` files (`4 / 4`, verifying `reapplicable: []` against active
+`node_modules`), and the targeted Jest sweep across
+`src/backend/ai/agent/runtime/pi/__tests__`, `src/backend/data/db/__tests__/AgentSqlDatabase.test.ts`,
+`scripts/__tests__/metroResolution.test.ts`, and `scripts/__tests__/architectureBoundaries.test.ts`
+passed **47 / 47 suites (1,667 / 1,667 tests)**, including the new Code Mode `tools`/`console`
+shadowing, DeepSeek `supportsMidConvoSystemMessages`, `@earendil-works/pi-images`/`.wasm` Metro graph
+guard, OpenRouter `reasoning_details`, and SQLite schema v2-to-v3 migration and rollback
+regressions. Lockfile inspection confirmed single `expo@58.0.22`, `@cherrystudio/ai-sdk-provider`,
+and `@openrouter/ai-sdk-provider` resolutions alongside existing `zod@4.6.6` and `zod@4.6.7` entries.
+Native Hermes/device acceptance—including runtime verification of `String.prototype.isWellFormed` /
+`toWellFormed` on Hermes, production provider calls, and reopening an actual on-device v2 working
+file—remains `device-pending`.
 
 For the `1.7.0` upgrade, `pnpm check:changed` (running `oxlint`, `expo lint`, `oxfmt --check`,
 `check-app-theme`, `pnpm docs:check-links` across 355 Markdown files, and full `pnpm typecheck`), a

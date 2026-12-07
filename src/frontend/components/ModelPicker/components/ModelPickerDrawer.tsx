@@ -132,7 +132,7 @@ export function ModelPickerDrawer({
           : (title ?? t('modelPicker.title'))
       }
     >
-      {({ close, expand }) => (
+      {({ closeForNavigation, expand }) => (
         <ModelRegistryGate>
           <ModelPickerDrawerContent
             cloudUse={cloudUse}
@@ -144,7 +144,7 @@ export function ModelPickerDrawer({
             isModelVisible={isModelVisible}
             modelType={modelType}
             onAddProvider={onAddProvider}
-            onClose={close}
+            onClose={closeForNavigation}
             onSelect={onSelect}
             onSearchFocus={expand}
             onSearchTextChange={setSearchText}

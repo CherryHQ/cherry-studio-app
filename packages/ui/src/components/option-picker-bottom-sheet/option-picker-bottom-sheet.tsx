@@ -17,6 +17,7 @@ export type OptionPickerOption<TValue extends OptionPickerValue> = {
 export type OptionPickerBottomSheetProps<TValue extends OptionPickerValue> = {
   helperText?: ReactNode;
   onClose: () => void;
+  onClosed?: () => void;
   onValueChange: (value: TValue) => void;
   open: boolean;
   options: readonly OptionPickerOption<TValue>[];
@@ -33,6 +34,7 @@ export type OptionPickerBottomSheetProps<TValue extends OptionPickerValue> = {
 export function OptionPickerBottomSheet<TValue extends OptionPickerValue>({
   helperText,
   onClose,
+  onClosed,
   onValueChange,
   open,
   options,
@@ -42,7 +44,14 @@ export function OptionPickerBottomSheet<TValue extends OptionPickerValue>({
   title,
 }: OptionPickerBottomSheetProps<TValue>) {
   return (
-    <BottomSheet onClose={onClose} open={open} size={size} testID={testID} title={title}>
+    <BottomSheet
+      onClose={onClose}
+      onClosed={onClosed}
+      open={open}
+      size={size}
+      testID={testID}
+      title={title}
+    >
       <ScrollView contentContainerClassName="pt-2" showsVerticalScrollIndicator={false}>
         <Section footer={helperText} variant="plain">
           {options.map((option) => {

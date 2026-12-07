@@ -103,6 +103,12 @@ test('drops arbitrary values and malformed shapes even under known request field
   ).toEqual({});
 });
 
+test('reports ultra as a reviewed Responses effort', () => {
+  expect(summarizeResponsesRequestParameters({ reasoning: { effort: 'ultra' } })).toEqual({
+    'gen_ai.request.reasoning.effort': 'ultra',
+  });
+});
+
 test.each(['include', 'reasoning.effort', 'text.format.type', 'max_output_tokens'])(
   'reports only the public parameter root for %s',
   (param) => {

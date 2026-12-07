@@ -376,7 +376,19 @@ function PaintingBoardContent({
   );
 
   let canvas;
-  if (mode === 'overview' && boardId && board.isLoading) {
+  if (boardId && board.loadError && !board.board) {
+    canvas = (
+      <View className="flex-1 justify-center px-8 py-16">
+        <ContentState.Error
+          description={t('painting.board.unavailableDescription')}
+          primaryAction={{ children: t('common.retry'), onPress: board.refetch }}
+          prominence="prominent"
+          secondaryAction={{ children: t('common.back'), onPress: onClose }}
+          title={t('painting.board.unavailable')}
+        />
+      </View>
+    );
+  } else if (mode === 'overview' && boardId && board.isLoading) {
     // The canvas positions itself from the first layout it sees, so it waits for the board.
     canvas = <View className="flex-1" />;
   } else if (mode === 'overview' && boardId) {

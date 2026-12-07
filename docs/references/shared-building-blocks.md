@@ -106,6 +106,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Small ordered preview stacks | CherryUI `CardStack`; caller-owned content, index and translated controls |
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
+| Edge-anchored progressive glass blur | `ProgressiveBlur` from `@cherrystudio/ui/components`, shared by chat header (`MainHeaderView`), share sheet (`ShareSheet`), and iOS sidebar fades (`SidebarFade`) |
 | Shared motion vocabulary | `@cherrystudio/ui/motion` in `packages/ui/src/motion.ts` (4-tier curves, springs, durations, `pressMotion`, `ambientMotion`) |
 | Image zoom and translation bounds | `useImageZoom` in `src/frontend/hooks/useImageZoom.ts`; callers own gesture arbitration |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview`; shared by question review and Skill adaptation receipts |
@@ -139,7 +140,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Feedback entry and context handoff | `useFeedbackActions`, `useFeedbackSource` and safe failure projection in `src/frontend/appShell/feedback`; settings owns the form |
 | Target-language menus for text translation | `useTranslationLanguageMenu` in `src/frontend/hooks/useTranslationLanguageMenu.ts`, rendered by CherryUI `ActionMenu` |
 | List selection state and controls | `src/frontend/components/Selection`, with `SelectionIndicator` from CherryUI and `common.selection.*` copy; management pages use `RouteHeader.selection` for the count and single exit |
-| Opening external links | `openExternalUrl` in `src/frontend/utils/openExternalUrl.ts` |
+| Opening external links and in-app browsers | `openExternalUrl`, `openInAppBrowser` (with `AbortSignal`-scoped dismissal), and `openAuthBrowserSession` in `src/frontend/utils/openExternalUrl.ts` |
 | Compact counts | `formatCompactNumber` in `src/frontend/utils/compactNumber.ts` |
 | Library folder browsing, creation, and selection for moves and Session workspaces | `FileFolderPicker` and `useCreateFileFolder` in `src/frontend/components/FileFolderPicker`; `FileFolderBreadcrumbs` owns the shared path navigation |
 | Optional conversation workspace association, including unsent drafts | `useFileWorkspace` in `src/frontend/hooks/file`; chat owns `FileWorkspaceSheet`, reusing the shared file pages and `FileEntryPreview` viewer |

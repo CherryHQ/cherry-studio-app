@@ -219,6 +219,25 @@ describe('durable message timing', () => {
     ).toEqual({ startedAt: 2_000, spans: [] });
     expect(projectDurableHostTurn(turn({ status: 'queued' })).assistant?.stats).toBeNull();
   });
+
+  test('preserves the original question createdAt while keeping the new turn time on the answer', () => {
+    const questionCreatedAt = '2026-12-03T04:45:00.000Z';
+    const answerCreatedAt = Date.parse('2026-12-03T04:56:00.000Z');
+    const base = turn({});
+    const projected = projectDurableHostTurn(
+      turn({
+        createdAt: answerCreatedAt,
+        updatedAt: answerCreatedAt,
+        metadata: {
+          ...(base.metadata as Record<string, unknown>),
+          userCreatedAt: questionCreatedAt,
+        },
+      }),
+    );
+    expect(projected.user.createdAt).toBe(questionCreatedAt);
+    expect(projected.assistant?.createdAt).toBe('2026-12-03T04:56:00.000Z');
+    expect(projected.turn.startedAt).toBe('2026-12-03T04:56:00.000Z');
+  });
 });
 
 test('durable userParts retain the snapshot and reject ambiguous carriers before recovery', () => {

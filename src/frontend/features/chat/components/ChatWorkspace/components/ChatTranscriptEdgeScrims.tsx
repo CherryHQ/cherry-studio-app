@@ -1,0 +1,134 @@
+import { ProgressiveBlur } from '@cherrystudio/ui/components';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useMemo } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
+import { useResolveClassNames } from 'uniwind';
+
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
+
+const TOP_SCRIM_GRADIENT_START = { x: 0.5, y: 0 } as const;
+const TOP_SCRIM_GRADIENT_END = { x: 0.5, y: 1 } as const;
+const TOP_SCRIM_FADE_TAIL = 18;
+const BOTTOM_FADE_HEIGHT = 28;
+const BOTTOM_COMPOSER_TOP_OVERLAP = 8;
+
+type ChatTranscriptEdgeScrimsProps = {
+  /** Height of the floating bottom composer/tab chrome; undefined hides the bottom guard. */
+  bottomAccessoryHeight?: SharedValue<number>;
+  /** Full top header inset (status bar + floating header row). */
+  contentTopInset: number;
+  /** Status bar safe-area inset so scrolled content stays solid behind status text. */
+  statusBarInset: number;
+};
+
+/**
+ * Theme-aware top and bottom scrims over the scrolling transcript so content dissolves
+ * cleanly behind the floating header/status bar and never bleeds through the gap
+ * between the floating composer capsule and bottom tab bar.
+ */
+export function ChatTranscriptEdgeScrims({
+  bottomAccessoryHeight,
+  contentTopInset,
+  statusBarInset,
+}: ChatTranscriptEdgeScrimsProps) {
+  const background = useThemeColor('chat-background');
+  const { backgroundColor: resolvedMid } = useResolveClassNames('bg-chat-background/75');
+  const { backgroundColor: resolvedClear } = useResolveClassNames('bg-chat-background/0');
+  const midBackground = typeof resolvedMid === 'string' ? resolvedMid : background;
+  const clearBackground = typeof resolvedClear === 'string' ? resolvedClear : 'transparent';
+  const useIosProgressiveBlur = Platform.OS === 'ios' && isLiquidGlassAvailable;
+
+  // Keep the status bar and floating header pill row solidly veiled, then dissolve
+  // across the breathing room above the first message so no hard horizontal edge appears.
+  const topScrimHeight = contentTopInset > 0 ? contentTopInset + TOP_SCRIM_FADE_TAIL : 0;
+  const topSolidEndPx = Math.max(statusBarInset + 6, contentTopInset - 16);
+  const topSolidStop =
+    topScrimHeight > 0 ? Math.min(0.78, Math.max(0.45, topSolidEndPx / topScrimHeight)) : 0.65;
+  const topMidStop =
+    topScrimHeight > 0
+      ? Math.min(0.9, Math.max(topSolidStop + 0.08, (contentTopInset - 2) / topScrimHeight))
+      : 0.84;
+  const topColors = useMemo(
+    () => [background, background, midBackground, clearBackground] as const,
+    [background, midBackground, clearBackground],
+  );
+  const topLocations = useMemo(
+    () => [0, topSolidStop, topMidStop, 1] as const,
+    [topSolidStop, topMidStop],
+  );
+  const bottomColors = useMemo(
+    () => [clearBackground, background] as const,
+    [background, clearBackground],
+  );
+
+  const bottomScrimStyle = useAnimatedStyle(() => {
+    const rawHeight = bottomAccessoryHeight?.get() ?? 0;
+    const height = Math.max(0, rawHeight - BOTTOM_COMPOSER_TOP_OVERLAP);
+    return {
+      height,
+      opacity: height > 0 ? 1 : 0,
+    };
+  }, [bottomAccessoryHeight]);
+
+  return (
+    <>
+      {topScrimHeight > 0 ? (
+        <View
+          pointerEvents="none"
+          style={[styles.topScrim, { height: topScrimHeight }]}
+          testID="chat-transcript-top-scrim"
+        >
+          {useIosProgressiveBlur ? <ProgressiveBlur edge="top" /> : null}
+          <LinearGradient
+            colors={topColors}
+            end={TOP_SCRIM_GRADIENT_END}
+            locations={topLocations}
+            pointerEvents="none"
+            start={TOP_SCRIM_GRADIENT_START}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+      ) : null}
+      {bottomAccessoryHeight ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.bottomScrim, bottomScrimStyle]}
+          testID="chat-transcript-bottom-scrim"
+        >
+          <View pointerEvents="none" style={styles.bottomFadeBand}>
+            {useIosProgressiveBlur ? <ProgressiveBlur edge="bottom" /> : null}
+            <LinearGradient
+              colors={bottomColors}
+              end={TOP_SCRIM_GRADIENT_END}
+              pointerEvents="none"
+              start={TOP_SCRIM_GRADIENT_START}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+          <View className="flex-1 bg-chat-background" pointerEvents="none" />
+        </Animated.View>
+      ) : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  bottomFadeBand: {
+    height: BOTTOM_FADE_HEIGHT,
+  },
+  bottomScrim: {
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+    position: 'absolute',
+    right: 0,
+  },
+  topScrim: {
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+});

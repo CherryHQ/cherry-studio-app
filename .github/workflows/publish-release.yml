@@ -154,7 +154,7 @@ jobs:
 
           gh release edit "$RELEASE_TAG" \
             --tag "$RELEASE_TAG" \
-            --title "$RELEASE_TAG" \
+            --title "Cherry Studio $VERSION" \
             --notes-file "$NOTES_FILE" \
             --draft=false \
             --prerelease="$IS_PRERELEASE" \
@@ -195,6 +195,7 @@ jobs:
           GITCODE_OWNER: ${{ vars.GITCODE_OWNER }}
           GITCODE_REPO: ${{ vars.GITCODE_REPO }}
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
           ARTIFACT_NAME: ${{ needs.validate.outputs.artifact_name }}
           NOTES_ZH: ${{ inputs.notes_zh }}
         run: |
@@ -202,6 +203,7 @@ jobs:
           printf '%s' "$NOTES_ZH" > "$NOTES_FILE"
           node --import tsx scripts/publishGitcodeRelease.ts publish \
             --tag "$RELEASE_TAG" \
+            --name "Cherry Studio $VERSION" \
             --artifact-name "$ARTIFACT_NAME" \
             --notes-file "$NOTES_FILE" \
             --summary "$GITHUB_STEP_SUMMARY"

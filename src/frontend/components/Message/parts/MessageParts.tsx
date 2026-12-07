@@ -65,6 +65,21 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     isSettled &&
     (parts.some((part) => part.type === 'source-url') ||
       message.data.citationSources?.some((source) => source.url));
+  const searchSuggestions = isSettled
+    ? parts.flatMap((part, index) =>
+        part.type === 'data-search-suggestions' ? [{ index, part }] : [],
+      )
+    : [];
+  const sourceGroup = showSources ? (
+    <SourceGroup
+      citationNumberBySourceId={citations.sourceNumberById}
+      parts={parts}
+      additionalSources={message.data.citationSources}
+    />
+  ) : null;
+  const searchSuggestionViews = searchSuggestions.map(({ index, part }) => (
+    <GoogleSearchSuggestions key={getMessagePartKey(message, part, index)} html={part.data.html} />
+  ));
   const initialImageAspectRatio = message.imageGeneration
     ? imageParamsAspectRatio(message.imageGeneration.paramValues)
     : undefined;
@@ -92,45 +107,40 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               />
             </ContextMenuExclusion>
           ) : null}
-          {body.map((item) =>
-            item.part.type === 'file' ? (
+          {body.map((item) => {
+            const key = getMessagePartKey(message, item.part, item.index);
+            return item.part.type === 'file' ? (
               <GeneratedFileStrip
                 initialImageAspectRatio={initialImageAspectRatio}
-                key={getMessagePartKey(message, item.part, item.index)}
+                key={key}
                 parts={[item.part]}
-                partKeys={[getMessagePartKey(message, item.part, item.index)]}
+                partKeys={[key]}
               />
             ) : (
               <MessagePartRenderer
                 isStreaming={isStreaming}
-                key={getMessagePartKey(message, item.part, item.index)}
+                key={key}
                 messageId={message.id}
                 messageParts={parts}
                 part={item.part}
+                partId={key}
+                sessionId={message.agentSessionId}
                 renderMode={renderMode}
                 resolvedText={citations.textByPartIndex.get(item.index)}
               />
-            ),
+            );
+          })}
+          {sourceGroup && searchSuggestionViews.length > 0 ? (
+            <View className="gap-1">
+              {sourceGroup}
+              {searchSuggestionViews}
+            </View>
+          ) : (
+            <>
+              {sourceGroup}
+              {searchSuggestionViews}
+            </>
           )}
-          {showSources ? (
-            <SourceGroup
-              citationNumberBySourceId={citations.sourceNumberById}
-              parts={parts}
-              additionalSources={message.data.citationSources}
-            />
-          ) : null}
-          {isSettled
-            ? parts.flatMap((part, index) =>
-                part.type === 'data-search-suggestions'
-                  ? [
-                      <GoogleSearchSuggestions
-                        key={getMessagePartKey(message, part, index)}
-                        html={part.data.html}
-                      />,
-                    ]
-                  : [],
-              )
-            : null}
           {/* Downloadable files collect in the footer once the answer settles.
           Images stay in the body as soon as their file part arrives. */}
           {isSettled && files.length > 0 ? (

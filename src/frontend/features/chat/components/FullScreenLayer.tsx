@@ -11,15 +11,18 @@ import {
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
 
-type FullScreenLayers = Readonly<{
-  isPresented: boolean;
+type FullScreenLayerActions = Readonly<{
+  /** Returns the release; screen chrome stays hidden until every covering layer releases. */
+  coverChrome: () => () => void;
   /** Returns the release; the screen stays covered until every layer released. */
   present: () => () => void;
   /** How far the shown layer has grown over the screen, from 0 to 1. */
   progress: SharedValue<number>;
 }>;
 
-const FullScreenLayerContext = createContext<FullScreenLayers | null>(null);
+const FullScreenLayerActionsContext = createContext<FullScreenLayerActions | null>(null);
+const FullScreenLayerPresentedContext = createContext(false);
+const FullScreenLayerChromeContext = createContext(false);
 
 /**
  * The chat screen's record of content covering all of it, such as an answer opened to read in
@@ -27,33 +30,60 @@ const FullScreenLayerContext = createContext<FullScreenLayers | null>(null);
  */
 export function FullScreenLayerProvider({ children }: PropsWithChildren) {
   const [count, setCount] = useState(0);
+  const [chromeCount, setChromeCount] = useState(0);
   const progress = useSharedValue(0);
   const present = useCallback(() => {
     setCount((current) => current + 1);
     return () => setCount((current) => current - 1);
   }, []);
-  const value = useMemo(
-    () => ({ isPresented: count > 0, present, progress }),
-    [count, present, progress],
+  const coverChrome = useCallback(() => {
+    setChromeCount((current) => current + 1);
+    return () => setChromeCount((current) => current - 1);
+  }, []);
+  const actions = useMemo(
+    () => ({ coverChrome, present, progress }),
+    [coverChrome, present, progress],
   );
-  return <FullScreenLayerContext value={value}>{children}</FullScreenLayerContext>;
+  return (
+    <FullScreenLayerActionsContext value={actions}>
+      <FullScreenLayerPresentedContext value={count > 0}>
+        <FullScreenLayerChromeContext value={chromeCount > 0}>
+          {children}
+        </FullScreenLayerChromeContext>
+      </FullScreenLayerPresentedContext>
+    </FullScreenLayerActionsContext>
+  );
 }
 
 export function useIsFullScreenLayerPresented() {
-  return use(FullScreenLayerContext)?.isPresented ?? false;
+  return use(FullScreenLayerPresentedContext);
+}
+
+/** Whether a full-screen layer currently covers peripheral screen chrome (such as the floating dock). */
+export function useIsFullScreenLayerCoveringChrome() {
+  return use(FullScreenLayerChromeContext);
 }
 
 /** The screen's layer progress, which its own chrome follows; absent outside a chat screen. */
 export function useFullScreenLayerProgress() {
-  return use(FullScreenLayerContext)?.progress;
+  return use(FullScreenLayerActionsContext)?.progress;
 }
 
-/** Covers the screen while `active`; outside a chat screen there is nothing to cover. */
-export function useFullScreenLayer(active: boolean) {
-  const present = use(FullScreenLayerContext)?.present;
+/**
+ * Covers the screen while `active`; outside a chat screen there is nothing to cover. Pass
+ * `isCoveringChrome` separately when the host stays elevated longer than peripheral chrome needs
+ * to stay hidden.
+ */
+export function useFullScreenLayer(active: boolean, isCoveringChrome = active) {
+  const actions = use(FullScreenLayerActionsContext);
+  const present = actions?.present;
+  const coverChrome = actions?.coverChrome;
   useLayoutEffect(() => {
     if (active && present) return present();
   }, [active, present]);
+  useLayoutEffect(() => {
+    if (active && isCoveringChrome && coverChrome) return coverChrome();
+  }, [active, isCoveringChrome, coverChrome]);
 }
 
 /**
@@ -79,7 +109,7 @@ export function FullScreenLayerHost({ children }: PropsWithChildren) {
       ref={ref}
       style={
         isPresented && restingBottom !== undefined
-          ? { marginBottom: restingBottom - windowHeight, zIndex: 20 }
+          ? { marginBottom: Math.min(0, restingBottom - windowHeight), zIndex: 20 }
           : undefined
       }
     >

@@ -2,11 +2,12 @@ import { SearchField as HeroSearchField } from 'heroui-native/search-field';
 import { useRef } from 'react';
 import { Pressable, StyleSheet, type TextInputInstance } from 'react-native';
 
+import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';
 import type { SearchFieldProps } from './search-field.types';
 
 const groupClassNames = {
-  default: 'min-h-10 rounded-full border border-border bg-field',
+  default: 'min-h-10 rounded-full border border-border-strong bg-field dark:border-border',
   filled: 'min-h-12 rounded-full bg-card shadow-sm',
   subtle: 'min-h-10 rounded-xl border border-border bg-card shadow-none dark:bg-background',
 } satisfies Record<NonNullable<SearchFieldProps['variant']>, string>;
@@ -29,6 +30,7 @@ export function SearchField({
 }: SearchFieldProps) {
   const [text, changeText] = useFieldText(value, onChangeText);
   const inputRef = useRef<TextInputInstance>(null);
+  const autoFocusProps = useAutoFocus({ autoFocus, disabled, inputRef });
 
   return (
     <HeroSearchField
@@ -51,10 +53,11 @@ export function SearchField({
             accessibilityLabel={accessibilityLabel}
             autoCapitalize="none"
             autoCorrect={false}
-            autoFocus={autoFocus}
+            autoFocus={autoFocusProps.autoFocus}
             className="min-h-0 border-0 bg-transparent py-0 text-(length:--text-base) shadow-none ios:shadow-none ios:focus:outline-transparent android:border-0 android:shadow-none android:[elevation:0] android:focus:border-0"
             onBlur={onBlur}
             onFocus={onFocus}
+            onLayout={autoFocusProps.onLayout}
             onSubmitEditing={onSubmitEditing}
             placeholder={placeholder}
             returnKeyType="search"

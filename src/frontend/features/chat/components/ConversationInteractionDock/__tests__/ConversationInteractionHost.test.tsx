@@ -5,6 +5,10 @@ import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import {
+  type NavigationShellActions,
+  NavigationShellActionsContext,
+} from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
@@ -382,11 +386,12 @@ it('collapses the interaction dock into a pending strip above the composer and r
   });
 });
 
-it('releases dock while offline, restores drafts after recovery, and clears sensitive cache on retirement', async () => {
+it('keeps dock visible but disabled during cached freshness, re-enables on recovery, and clears sensitive cache on retirement', async () => {
   const test = fixture();
   const connected = test.snapshot;
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
 
   test.update({
     ...connected,
@@ -397,12 +402,16 @@ it('releases dock while offline, restores drafts after recovery, and clears sens
     })),
   });
   await renderHost(test);
-  expect(queryByTestID('tool-approval-dock')).toHaveLength(0);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
 
   test.update(connected);
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
 
   await act(async () =>
     test.update({
@@ -869,4 +878,251 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
   expect(renderer.root.findByProps({ children: 'Choose deployment target' })).toBeDefined();
   expect(queryHostByTestID('remote-interaction-action-cancel')).toHaveLength(1);
   expect(findHostByTestID('remote-interaction-action-submit')).toBeDefined();
+});
+
+it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const unregisterHideDock = jest.fn();
+  const registerHideDock = jest.fn(() => unregisterHideDock);
+  const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
+  const test = fixture();
+  const pendingInteractions = test.snapshot.interactions;
+  test.update({ ...test.snapshot, interactions: [] });
+
+  const renderWithNavShell = async (isSheet = false, sessionId = 'session-1') => {
+    await act(async () => {
+      const tree = (
+        <NavigationShellActionsContext value={navigationActions}>
+          <QueryClientProvider client={queryClient}>
+            <ConversationInteractionHost
+              composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              isSheet={isSheet}
+              sessionId={sessionId}
+              snapshot={test.snapshot}
+            >
+              <ComposerMarker />
+            </ConversationInteractionHost>
+          </QueryClientProvider>
+        </NavigationShellActionsContext>
+      );
+      if (renderer) renderer.update(tree);
+      else renderer = create(tree);
+      await settle();
+    });
+    await act(settle);
+  };
+
+  await renderWithNavShell();
+  expect(registerHideDock).not.toHaveBeenCalled();
+
+  test.update({ ...test.snapshot, interactions: pendingInteractions });
+  await renderWithNavShell();
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(1);
+  expect(unregisterHideDock).not.toHaveBeenCalled();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(unregisterHideDock).toHaveBeenCalledTimes(1);
+
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(registerHideDock).toHaveBeenCalledTimes(2);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(1);
+
+  await renderWithNavShell(true);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(2);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(2);
+
+  await renderWithNavShell(false);
+  expect(registerHideDock).toHaveBeenCalledTimes(3);
+
+  const localQuestion = {
+    ...pendingInteractions[0],
+    id: 'question',
+    kind: 'question' as const,
+    input: {
+      kind: 'inline' as const,
+      value: {
+        kind: 'user-question' as const,
+        question: {
+          questions: [
+            {
+              id: 'budget',
+              question: 'Budget?',
+              selection: 'single' as const,
+              options: [{ id: 'opt-1', label: 'Option 1' }],
+            },
+          ],
+        },
+      },
+    },
+  };
+  test.update({ ...test.snapshot, interactions: [localQuestion] });
+  await renderWithNavShell(false);
+  expect(findByTestID('user-question-dock')).toBeDefined();
+  expect(registerHideDock).toHaveBeenCalledTimes(3);
+  expect(unregisterHideDock).toHaveBeenCalledTimes(2);
+
+  test.update({ ...test.snapshot, interactions: [] });
+  await renderWithNavShell(false, 'session-2');
+  expect(unregisterHideDock).toHaveBeenCalledTimes(3);
+});
+
+it('keeps collapsed banner visible with a fallback title during cached freshness when form title is empty', async () => {
+  const test = fixture();
+  const untitledForm: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: '   ',
+    actions: [{ id: 'allow', label: 'Allow', tone: 'primary', submitMode: 'always' }],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form: untitledForm });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, title: '', hasForm: true })),
+  });
+  await renderHost(test);
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  expect(
+    findByTestID('interaction-dock-collapsed').findAllByProps({
+      children: 'chat.interaction.pendingBanner:remoteAgent.awaitingApproval',
+    }).length,
+  ).toBeGreaterThan(0);
+
+  // Brief network flicker keeps the collapsed recovery bar visible.
+  test.update({
+    ...test.snapshot,
+    freshness: { state: 'cached', reason: 'refreshing' },
+  });
+  await renderHost(test);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('renders retryable fallback error when a hasForm interaction resolves to an unexpected resource kind', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({ kind: 'text', text: 'unexpected', complete: true });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  expect(findByTestID('interaction-dock-loading')).toBeDefined();
+  expect(findByTestID('interaction-error-state')).toBeDefined();
+  expect(findByTestID('interaction-retry-action')).toBeDefined();
+
+  const callsBeforeRetry = test.read.mock.calls.length;
+  await act(async () => findByTestID('interaction-retry-action').props.onPress());
+  expect(test.read.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+});
+
+it('recovers a dismissed remote approval when the queued dismiss command later fails', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow shell command?',
+    dismissActionId: 'deny',
+    actions: [
+      { id: 'allow', label: 'Allow', tone: 'primary', submitMode: 'always' },
+      { id: 'deny', label: 'Deny', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.respond.mockResolvedValueOnce({
+    state: 'pending',
+    operationId: 'op-dismiss-1' as never,
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+
+  await act(async () => findByTestID('remote-interaction-action-deny').props.onPress());
+  expect(queryByTestID('remote-interaction-sheet')).toHaveLength(0);
+
+  // Queued dismiss fails later while the interaction stays pending with the same key.
+  test.update({
+    ...test.snapshot,
+    failedInteractionResponses: { decision: 'op-dismiss-1' },
+  } as ConversationSnapshot);
+  await renderHost(test);
+
+  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
+  expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
+});
+
+it('shows failure toast when a queued non-dismiss remote approval later settles as rejected (M-B11)', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow shell command?',
+    dismissActionId: 'deny',
+    actions: [
+      { id: 'allow', label: 'Allow command --force', tone: 'primary', submitMode: 'always' },
+      { id: 'deny', label: 'Deny', tone: 'destructive', submitMode: 'always', isDismiss: true },
+    ],
+  };
+  test.read.mockResolvedValue({ kind: 'interaction-form', form });
+  test.respond.mockResolvedValueOnce({
+    state: 'pending',
+    operationId: 'op-allow-1' as never,
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: test.snapshot.interactions.map((item) => ({ ...item, hasForm: true })),
+  });
+  await renderHost(test);
+
+  // Stacked approval pills allow 2-line wrapping so distinguishing suffixes stay visible (M-B14).
+  const allowLabel = findByTestID('remote-interaction-action-allow').findByProps({
+    children: 'Allow command --force',
+  });
+  expect(allowLabel.props.numberOfLines).toBe(2);
+
+  await act(async () => findByTestID('remote-interaction-action-allow').props.onPress());
+  expect(mockToast).not.toHaveBeenCalled();
+
+  test.update({
+    ...test.snapshot,
+    failedInteractionResponses: { decision: 'op-allow-1' },
+  } as ConversationSnapshot);
+  await renderHost(test);
+
+  expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
+});
+
+it('defaults an unloaded cached interaction to collapsed and keeps the fallback card collapsible (M-B5)', async () => {
+  const test = fixture();
+  test.read.mockImplementation(() => new Promise(() => {}));
+  test.update({
+    ...test.snapshot,
+    freshness: { state: 'cached', reason: 'offline' },
+    interactions: test.snapshot.interactions.map((item) => ({
+      ...item,
+      hasForm: true,
+      respond: { availability: { state: 'disabled', reason: 'offline' }, execute: test.respond },
+    })),
+  });
+  await renderHost(test);
+
+  // Composer slot (containing reconnect controls) stays visible and interactive while offline.
+  expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+  const slot = findHostByTestID('interaction-dock-composer-slot');
+  expect(slot.props.pointerEvents).toBe('box-none');
+
+  // Expanding shows the fallback loading card, which remains collapsible.
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(findByTestID('interaction-dock-loading')).toBeDefined();
+  expect(findByTestID('interaction-dock-collapse')).toBeDefined();
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
+  expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
 });

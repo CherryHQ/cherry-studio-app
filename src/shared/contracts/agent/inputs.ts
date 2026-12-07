@@ -24,6 +24,14 @@ export const AgentReadReasoningInputSchema = z.strictObject({
   partId: z.string().min(1),
 });
 export type AgentReadReasoningInput = z.infer<typeof AgentReadReasoningInputSchema>;
+
+export const AgentReadToolOutputInputSchema = z.strictObject({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  toolCallId: z.string(),
+  partId: z.string().min(1).optional(),
+});
+export type AgentReadToolOutputInput = z.infer<typeof AgentReadToolOutputInputSchema>;
 /**
  * Further models answering the same question in parallel. Each answer is an
  * ordinary assistant message in the same multi-model sibling group.

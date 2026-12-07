@@ -39,7 +39,15 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   resolvedText,
 }: MessagePartRendererProps) {
   if (isToolMessagePart(part)) {
-    return <ToolPartRenderer messageId={messageId} messageParts={messageParts} part={part} />;
+    return (
+      <ToolPartRenderer
+        messageId={messageId}
+        messageParts={messageParts}
+        part={part}
+        partId={partId}
+        sessionId={sessionId}
+      />
+    );
   }
 
   switch (part.type) {

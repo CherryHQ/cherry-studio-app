@@ -13,6 +13,7 @@ import { useComposerEvents, useComposerMeta } from '@/frontend/components/Compos
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { MessageSelectionActionProvider } from '@/frontend/components/Message';
 import { useNextFrame } from '@/frontend/hooks/useNextFrame';
+import { stripInternalCitationTokens } from '@/frontend/utils/messageCitations';
 import type { MessageQuote, QuoteFields } from '@/shared/contracts/agent';
 
 import {
@@ -24,6 +25,14 @@ import {
   State,
 } from './ChatQuoteContext';
 import { createQuoteMentionLabel, readQuoteMentions } from './quoteMentions';
+
+function ChatQuoteStateProvider({
+  children,
+  store,
+}: PropsWithChildren<{ store: ReturnType<typeof createComposerValue<QuoteState>> }>) {
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return <State value={state}>{children}</State>;
+}
 
 /** Quotes text selected in an answer into this composer session's next message. */
 export function ChatQuoteProvider({
@@ -47,8 +56,8 @@ export function ChatQuoteProvider({
   const [quoteState] = useState(
     () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
   );
-  const state = useSyncExternalStore(quoteState.subscribe, quoteState.get, quoteState.get);
   const update = quoteState.set;
+  const getFields = useCallback(() => quoteState.get().fields, [quoteState]);
   const [preview, setPreview] = useState<{
     anchor: InfoPopoverAnchor;
     text: string;
@@ -71,8 +80,10 @@ export function ChatQuoteProvider({
   );
   const quoteSelection = useCallback(
     ({ messageId, text }: { messageId: string; text: string }) => {
-      if (quoteState.get().isBusy || !text.trim()) return;
-      const quote: MessageQuote = { id: uuidv7(), sourceMessageId: messageId, text };
+      if (quoteState.get().isBusy) return;
+      const cleanedText = stripInternalCitationTokens(text);
+      if (!cleanedText.trim()) return;
+      const quote: MessageQuote = { id: uuidv7(), sourceMessageId: messageId, text: cleanedText };
       update({
         fields: {
           quotes: [...(quoteState.get().fields.quotes ?? []), quote],
@@ -84,7 +95,7 @@ export function ChatQuoteProvider({
       scheduleFocusFrame(() => {
         if (!quoteState.get().isBusy) {
           inputRef.current?.focus();
-          inputRef.current?.insertLink(createQuoteMentionLabel(text), `quote://${quote.id}`);
+          inputRef.current?.insertLink(createQuoteMentionLabel(quote.text), `quote://${quote.id}`);
           inputRef.current?.insertText(' ');
         }
       });
@@ -129,8 +140,8 @@ export function ChatQuoteProvider({
     [quoteState, t],
   );
   const actions = useMemo(
-    () => ({ clearQuote, restoreQuote, capture, openQuote, previewQuote }),
-    [clearQuote, restoreQuote, capture, openQuote, previewQuote],
+    () => ({ clearQuote, getFields, restoreQuote, capture, openQuote, previewQuote }),
+    [clearQuote, getFields, restoreQuote, capture, openQuote, previewQuote],
   );
   const selectionAction = useMemo(
     () =>
@@ -139,7 +150,7 @@ export function ChatQuoteProvider({
   );
   return (
     <Actions value={actions}>
-      <State value={state}>
+      <ChatQuoteStateProvider store={quoteState}>
         <Highlight value={highlight}>
           <MessageSelectionActionProvider action={selectionAction}>
             {children}
@@ -152,7 +163,7 @@ export function ChatQuoteProvider({
             />
           </MessageSelectionActionProvider>
         </Highlight>
-      </State>
+      </ChatQuoteStateProvider>
     </Actions>
   );
 }

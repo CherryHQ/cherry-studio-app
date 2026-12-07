@@ -40,6 +40,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@/frontend/components/Composer', () => ({
+  useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 

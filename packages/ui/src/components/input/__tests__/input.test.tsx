@@ -1,10 +1,10 @@
 import { createRef, type ReactElement } from 'react';
-import { type TextInputProps, type TextInputInstance } from 'react-native';
+import { Platform, type TextInputProps, type TextInputInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Input } from '../input';
 
-const mockNativeInputNode = { blur: jest.fn() };
+const mockNativeInputNode = { blur: jest.fn(), focus: jest.fn() };
 let mockTextFieldState: { disabled: boolean; invalid: boolean; required: boolean } | undefined;
 
 jest.mock('@cherrystudio/app-icons/icons/eye', () => () => null);
@@ -90,6 +90,7 @@ describe('Input', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockNativeInputNode.blur.mockClear();
+    mockNativeInputNode.focus.mockClear();
     mockTextFieldState = undefined;
   });
 
@@ -308,5 +309,48 @@ describe('Input', () => {
     );
 
     expect(ref.current).toBe(mockNativeInputNode);
+  });
+
+  test('defers Android autoFocus off native attach while keeping ref forwarding intact', () => {
+    const originalPlatformOS = Platform.OS;
+    let frameCallback: FrameRequestCallback | undefined;
+    const rafSpy = jest
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        frameCallback = callback;
+        return 1;
+      });
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    const ref = createRef<TextInputInstance>();
+
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      renderInput(
+        <Input
+          ref={ref}
+          accessibilityLabel="API key"
+          autoFocus
+          onChangeText={jest.fn()}
+          value=""
+        />,
+      );
+
+      const input = renderer!.root.findByProps({ mockComponent: 'hero-input' });
+      expect(ref.current).toBe(mockNativeInputNode);
+      expect(input.props.autoFocus).toBe(false);
+      expect(mockNativeInputNode.focus).not.toHaveBeenCalled();
+
+      act(() => {
+        input.props.onLayout({ nativeEvent: { layout: { height: 44, width: 320, x: 0, y: 0 } } });
+      });
+      act(() => frameCallback?.(16));
+      expect(mockNativeInputNode.focus).toHaveBeenCalledTimes(1);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 });

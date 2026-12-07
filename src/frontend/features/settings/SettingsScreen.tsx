@@ -24,6 +24,8 @@ import { usePreference } from '@/frontend/data/hooks';
 import { ProfileHero } from './components/ProfileHero';
 import { useProviderListNavigation } from './provider';
 
+const SETTINGS_BOTTOM_PADDING = 24;
+
 export default function SettingsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -45,7 +47,7 @@ export default function SettingsScreen() {
     router.push('/settings/profile');
   }, [router]);
   const contentContainerStyle = useMemo(
-    () => ({ paddingBottom: insets.bottom, paddingTop: speechInset }),
+    () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
     [insets.bottom, speechInset],
   );
 

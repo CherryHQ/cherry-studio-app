@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
-import { McpLegacyFallbackError } from '@/shared/contracts/mcp';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
 import { useMcpServerTools } from '../hooks/useMcpServerTools';
+import { describeMcpError } from '../mcpServerForm';
 
 /**
  * The tools a server exposes, each with the switch that keeps it out of the model's toolset. Only
@@ -53,32 +53,32 @@ function ToolsSection({
           <ContentState.Loading layout="row" title={t('settings.mcp.tools.loading')} />
         </View>
       ) : toolsQuery.isError ? (
-        <View className={nested ? 'px-4 py-3' : undefined}>
-          <ContentState.Error
-            // For a user's own server the reason is the whole point: an expired token and a typo'd
-            // URL are the same generic failure without it. An organization's server is not theirs
-            // to fix, so they get the next step instead.
-            description={
-              explainsFailure
-                ? t('enterprise.managed.mcpUnreachable.description')
-                : toolsQuery.error instanceof McpLegacyFallbackError
-                  ? t('settings.mcp.tools.legacyFallbackFailed')
-                  : toolsQuery.error instanceof Error
-                    ? toolsQuery.error.message
-                    : String(toolsQuery.error)
-            }
-            layout="leading"
-            primaryAction={{
-              children: t('settings.mcp.tools.retry'),
-              onPress: () => void retry(),
-            }}
-            title={
-              explainsFailure
-                ? t('enterprise.managed.mcpUnreachable.title')
-                : t('settings.mcp.tools.loadFailed')
-            }
-          />
-        </View>
+        (() => {
+          const failure = describeMcpError(toolsQuery.error, 'tools');
+          return (
+            <View className={nested ? 'px-4 py-3' : undefined}>
+              <ContentState.Error
+                // An organization's server is not the user's to fix, so managed servers
+                // stay on guided enterprise copy; user-owned servers get closed localized copy.
+                description={
+                  explainsFailure
+                    ? t('enterprise.managed.mcpUnreachable.description')
+                    : t(failure.summaryKey, failure.summaryParams)
+                }
+                layout="leading"
+                primaryAction={{
+                  children: t('settings.mcp.tools.retry'),
+                  onPress: () => void retry(),
+                }}
+                title={
+                  explainsFailure
+                    ? t('enterprise.managed.mcpUnreachable.title')
+                    : t('settings.mcp.tools.loadFailed')
+                }
+              />
+            </View>
+          );
+        })()
       ) : tools.length === 0 ? (
         <View className={nested ? 'px-4 py-3' : undefined}>
           <ContentState.Empty layout="leading" title={t('settings.mcp.tools.empty')} />

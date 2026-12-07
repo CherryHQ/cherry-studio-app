@@ -6,23 +6,25 @@ import { MessageDetailText, MessageDetailValue } from '@/frontend/components/Mes
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import {
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
   type ToolMessagePart,
+  type ToolPartDetailProps,
 } from './toolPartState';
 import { ToolProgress } from './ToolProgress';
 import { textToolResultContent, type ToolResultContent } from './toolResultContent';
 import { ToolResultContentRenderer } from './ToolResultContentRenderer';
 
-type GenericToolPartProps = {
-  part: ToolMessagePart;
+type GenericToolPartProps = ToolPartDetailProps & {
   /** Tool-specific live status, such as scan recognition progress. */
   runningStatusText?: string;
 };
 
-export function GenericToolPart({ part, runningStatusText }: GenericToolPartProps) {
+export function GenericToolPart({ runningStatusText, ...detailProps }: GenericToolPartProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
   const toolName = getToolName(part);
   const toolDisplay = getBuiltInToolDisplay(toolName);
@@ -49,7 +51,13 @@ export function GenericToolPart({ part, runningStatusText }: GenericToolPartProp
       }
     >
       {part.progress ? <ToolProgress progress={part.progress} /> : null}
-      {part.state === 'output-available' ? <GenericToolContent output={part.output} /> : null}
+      <DeferredToolOutputBoundary {...detailProps}>
+        {(resolvedPart) =>
+          resolvedPart.state === 'output-available' ? (
+            <GenericToolContent output={resolvedPart.output} />
+          ) : null
+        }
+      </DeferredToolOutputBoundary>
       {part.state === 'output-error' && isSettledByApp ? (
         <Text className="text-muted-foreground text-sm" selectable>
           {t('chat.tool.unfinishedDetail')}

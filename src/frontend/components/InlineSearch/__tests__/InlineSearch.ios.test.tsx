@@ -8,6 +8,10 @@ jest.mock('@/frontend/appShell/layout', () => ({
   useIsFormContentConstrained: () => false,
 }));
 
+jest.mock('@/frontend/hooks/useThemeColor', () => ({
+  useThemeColor: (tokens: string[]) => tokens.map((token) => `token:${token}`),
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -90,6 +94,8 @@ describe('InlineSearch.ios', () => {
     mockSetText.mockClear();
 
     const searchBar = renderer!.root.findByProps({ testID: 'search-bar' });
+    expect(searchBar.props.barTintColor).toBe('token:secondary-active');
+    expect(searchBar.props.tintColor).toBe('token:foreground');
     act(() => searchBar.props.onChangeText({ nativeEvent: { text: 'typed' } }));
     expect(onChangeText).toHaveBeenLastCalledWith('typed');
 

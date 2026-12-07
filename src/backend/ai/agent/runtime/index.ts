@@ -6,6 +6,7 @@ export type {
   RuntimeConversationSnapshot,
   RuntimeContextUsage,
   RuntimeDurableSubmission,
+  RuntimeDurableToolBlueprint,
   RuntimeDurableTurn,
   RuntimeTurnTiming,
   RuntimeExecutionIdentity,
@@ -89,3 +90,11 @@ export {
   createInterruptedToolResult,
   createImageRequestErrorToolResult,
 } from './toolResults';
+export {
+  formatDirectWebFailureGroup,
+  isFailureGroupBlocked,
+  isOverlappingFailureGroup,
+  isWebFailureGroup,
+  WEB_FAILURE_GROUP,
+  WEB_LOCAL_FAILURE_GROUP,
+} from './webFailureGroup';

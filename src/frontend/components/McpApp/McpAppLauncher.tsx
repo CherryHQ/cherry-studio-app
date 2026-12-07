@@ -2,7 +2,6 @@ import { createMcpAppHtml, createMcpAppReceiveScript } from '@cherrystudio/mcp-a
 import { BottomSheet, Button, ContentState, Dialog } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -10,6 +9,7 @@ import { WebView } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
 
 import { useBackendModule } from '@/frontend/data';
+import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import { JsonValueSchema } from '@/shared/contracts/agent';
 import {
   McpAppReferenceSchema,
@@ -115,7 +115,11 @@ function McpAppWindow({ launch, onClose }: { launch: McpAppLaunch; onClose(): vo
           openLink: async (url) => {
             await confirm('link', url);
             abort.signal.throwIfAborted();
-            await WebBrowser.openBrowserAsync(url);
+            const result = await openInAppBrowser(url, { signal: abort.signal });
+            abort.signal.throwIfAborted();
+            if (!result || result.type === 'locked') {
+              throw new Error('The in-app browser is currently busy.');
+            }
           },
           message: async (text) => {
             await confirm('message', text);

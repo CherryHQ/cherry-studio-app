@@ -26,9 +26,11 @@ import {
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
   useComposerEvents,
+  useComposerHasSendableContent,
   useComposerPresentationActions,
-  useComposerState,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
@@ -71,7 +73,8 @@ export function RemoteComposer({
   const { t } = useTranslation();
   const { toast } = useToast();
   const existing = draftId === undefined;
-  const { draft: text, attachments } = useComposerState();
+  const attachments = useComposerAttachments();
+  const hasContent = useComposerHasSendableContent();
   const files = useBackendModule('file');
   const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
@@ -189,7 +192,6 @@ export function RemoteComposer({
   const canStop = cancellations.some(
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
-  useRemoteDraftPersistence(draftKey, text);
   const stop = async (index: number) => {
     setChoosingExecution(false);
     const result = await cancellations[index]?.cancel?.execute(undefined);
@@ -198,6 +200,7 @@ export function RemoteComposer({
   };
   return (
     <>
+      <RemoteDraftPersistence draftKey={draftKey} />
       <UndeliveredMessageRow
         message={undelivered}
         onEdit={async (input) => {
@@ -212,8 +215,8 @@ export function RemoteComposer({
         }}
       />
       {draft.error ? (
-        <View className="min-h-8 flex-row items-center gap-2 px-4">
-          <View className="size-2 rounded-full bg-destructive" />
+        <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
+          <View className="size-2 shrink-0 rounded-full bg-destructive" />
           <Text
             accessibilityLiveRegion="polite"
             className="min-w-0 flex-1 text-sm text-muted-foreground"
@@ -233,7 +236,7 @@ export function RemoteComposer({
           action?.availability.state === 'enabled' &&
           !upload &&
           uploadsReady &&
-          Boolean(text.trim() || attachments.length) &&
+          hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
@@ -305,14 +308,16 @@ export function RemoteComposer({
           ) : null}
           {upload ? (
             <View className="flex-row items-center gap-2 px-4">
-              <Text className="flex-1 text-sm text-muted-foreground">
+              <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
                 {t('remoteAgent.uploadProgress', {
                   percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
                 })}
               </Text>
-              <Button size="xs" variant="ghost" onPress={upload.cancel}>
-                {t('common.cancel')}
-              </Button>
+              <View className="shrink-0">
+                <Button size="xs" variant="ghost" onPress={upload.cancel}>
+                  <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
+                </Button>
+              </View>
             </View>
           ) : null}
         </ChatInputAccessories>
@@ -355,25 +360,37 @@ export function RemoteComposer({
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
-                  <Button size="xs" variant="ghost" onPress={() => selectModel()}>
-                    {t('remoteAgent.followAgentModel')}
-                  </Button>
+                  <View className="min-w-0 shrink">
+                    <Button size="xs" variant="ghost" onPress={() => selectModel()}>
+                      <Button.Label numberOfLines={1}>
+                        {t('remoteAgent.followAgentModel')}
+                      </Button.Label>
+                    </Button>
+                  </View>
                 ) : null}
                 {isWorkspaceRequired ? (
-                  <Composer.Pill
-                    accessibilityLabel={t('remoteAgent.workspace')}
-                    disabled={!canChangeWorkspace}
-                    onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
-                    icon={<FolderIcon className="size-5 text-foreground" />}
-                    testID="composer-workspace-button"
+                  <View
+                    className={
+                      canSelectModel || needsDefaultModel
+                        ? 'min-w-0 max-w-[45%] shrink-0'
+                        : 'min-w-0 shrink'
+                    }
                   >
-                    <Text
-                      className="min-w-0 shrink font-semibold text-sm text-foreground"
-                      numberOfLines={1}
+                    <Composer.Pill
+                      accessibilityLabel={t('remoteAgent.workspace')}
+                      disabled={!canChangeWorkspace}
+                      onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
+                      icon={<FolderIcon className="size-5 text-foreground" />}
+                      testID="composer-workspace-button"
                     >
-                      {t('remoteAgent.workspace')}
-                    </Text>
-                  </Composer.Pill>
+                      <Text
+                        className="min-w-0 shrink font-semibold text-sm text-foreground"
+                        numberOfLines={1}
+                      >
+                        {t('remoteAgent.workspace')}
+                      </Text>
+                    </Composer.Pill>
+                  </View>
                 ) : null}
               </View>
             ) : undefined
@@ -428,4 +445,14 @@ export function RemoteComposer({
       ) : null}
     </>
   );
+}
+
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function RemoteDraftPersistence({ draftKey }: { draftKey: string }) {
+  const text = useComposerDraftSelector(selectDraft);
+  useRemoteDraftPersistence(draftKey, text);
+  return null;
 }

@@ -153,6 +153,52 @@ describe('catalog consumer ownership', () => {
       jest.useRealTimers();
     }
   });
+  it('reuses a fresh subscribed catalog when its consumer remounts', async () => {
+    mockSource = { ...mockSource, ref: { kind: 'local' } };
+    const read = jest.fn(async () => ({ items: [] }));
+    mockSource.catalog.listSessions = read;
+    mockSource.catalog.subscribe = () => () => {};
+    const renderSessions = (mounted: boolean) => (
+      <QueryClientProvider client={query}>{mounted ? <Sessions /> : null}</QueryClientProvider>
+    );
+
+    await act(async () => {
+      tree = create(renderSessions(true));
+    });
+    for (let i = 0; i < 20 && !sessions.isSuccess; i++) await act(tick);
+    expect(sessions.isSuccess).toBe(true);
+
+    await act(async () => tree.update(renderSessions(false)));
+    await act(async () => tree.update(renderSessions(true)));
+
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ kind: 'desktop', connectionId: 'pc' }, 2],
+    [{ kind: 'local' }, 1],
+  ] as const)(
+    'refreshes the agent catalog according to the subscribed source %j on remount',
+    async (ref, expectedReads) => {
+      mockSource = { ...mockSource, ref };
+      mockSource.catalog.subscribe = () => () => {};
+
+      await act(async () => {
+        tree = create(render(false));
+      });
+      await act(async () => requests[0].resolve({ items: [] }));
+      await waitForCatalog('b');
+      expect(results.get('b')?.isStale).toBe(false);
+      await act(async () =>
+        tree.update(<QueryClientProvider client={query}>{null}</QueryClientProvider>),
+      );
+      await act(async () => tree.update(render(false)));
+
+      expect(results.get('b')?.isSuccess).toBe(true);
+      expect(requests).toHaveLength(expectedReads);
+    },
+  );
+
   it('switches between independent flat and grouped session caches', async () => {
     mockSource = { ...mockSource, ref: { kind: 'local' } };
     const root = { ref: { source: mockSource.ref, sessionId: 'root' }, title: 'Main' };

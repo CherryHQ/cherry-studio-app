@@ -1,4 +1,4 @@
-import { Dialog as HeroDialog } from 'heroui-native';
+import { Dialog as HeroDialog } from 'heroui-native/dialog';
 import { View } from 'react-native';
 
 import { Button } from '../../../button';

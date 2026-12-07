@@ -1,6 +1,6 @@
 import { Composer, type FilePreviewTransfer } from '@cherrystudio/ui/components';
 
-import { useComposerActions, useComposerState } from '../context/ComposerProvider';
+import { useComposerActions, useComposerAttachments } from '../context/ComposerProvider';
 import type { ComposerAttachmentDraft } from '../utils/composerAttachments';
 import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 
@@ -14,7 +14,7 @@ import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 export function ComposerAttachments({
   transfer,
 }: { transfer?: (file: ComposerAttachmentDraft) => FilePreviewTransfer | undefined } = {}) {
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   const { removeAttachment, replaceAttachment } = useComposerActions();
 
   // A collapsed row keeps its last frame mounted while it animates out. File

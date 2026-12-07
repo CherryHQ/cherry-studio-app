@@ -20,29 +20,28 @@ import {
   readCherryToolMetadata,
 } from '@/shared/data/types/uiParts';
 
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { McpResourceLink } from './McpResourceLink';
 import {
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
+  isRecord,
+  type ToolPartDetailProps,
   type ToolMessagePart,
 } from './toolPartState';
 import { textToolResultContent, type ToolResultContent } from './toolResultContent';
 import { ToolResultContentRenderer } from './ToolResultContentRenderer';
 
-type McpToolPartProps = {
-  part: ToolMessagePart;
-};
-
-export function McpToolPart({ part }: McpToolPartProps) {
+export function McpToolPart(detailProps: ToolPartDetailProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
   const conversation = useMcpAppConversation();
   const toolName = getToolName(part);
   const toolMetadata = readCherryToolMetadata(part)?.tool;
   const title = getMcpToolTitle(part, toolName, toolMetadata);
-  const normalizedOutput =
-    part.state === 'output-available' ? normalizeMcpResult(part.output) : undefined;
-  const isRemoteError = normalizedOutput?.isError === true;
+  const isRemoteError =
+    part.state === 'output-available' && isRecord(part.output) && part.output.isError === true;
   const statusText = getMcpToolStatusText(part, isRemoteError, t);
 
   return (
@@ -56,28 +55,39 @@ export function McpToolPart({ part }: McpToolPartProps) {
       testID="mcp-tool-part"
       title={title}
     >
-      <McpAppConversationBridge value={conversation}>
-        {part.state === 'output-available' && part.mcpApp ? (
-          <McpAppLauncher reference={part.mcpApp} input={part.input} result={part.output} />
-        ) : null}
-        {normalizedOutput ? (
-          <McpOutputSection normalized={normalizedOutput} source={part.mcpSource} />
-        ) : null}
-        {readCherryMeta(part)?.settledByApp ? (
-          <MessageDetailText
-            tone="danger"
-            title={t('chat.mcpTool.response')}
-            value={t('chat.mcpTool.unfinishedDetail')}
-          />
-        ) : part.state === 'output-error' ? (
-          <MessageDetailText
-            tone="danger"
-            title={t('chat.mcpTool.response')}
-            value={part.errorText}
-          />
-        ) : null}
-        <MessageDetailValue title={t('chat.mcpTool.arguments')} value={part.input} />
-      </McpAppConversationBridge>
+      <DeferredToolOutputBoundary {...detailProps}>
+        {(resolvedPart) => (
+          <McpAppConversationBridge value={conversation}>
+            {resolvedPart.state === 'output-available' && resolvedPart.mcpApp ? (
+              <McpAppLauncher
+                reference={resolvedPart.mcpApp}
+                input={resolvedPart.input}
+                result={resolvedPart.output}
+              />
+            ) : null}
+            {resolvedPart.state === 'output-available' ? (
+              <McpOutputSection
+                normalized={normalizeMcpResult(resolvedPart.output)}
+                source={resolvedPart.mcpSource}
+              />
+            ) : null}
+            {readCherryMeta(resolvedPart)?.settledByApp ? (
+              <MessageDetailText
+                tone="danger"
+                title={t('chat.mcpTool.response')}
+                value={t('chat.mcpTool.unfinishedDetail')}
+              />
+            ) : resolvedPart.state === 'output-error' ? (
+              <MessageDetailText
+                tone="danger"
+                title={t('chat.mcpTool.response')}
+                value={resolvedPart.errorText}
+              />
+            ) : null}
+            <MessageDetailValue title={t('chat.mcpTool.arguments')} value={resolvedPart.input} />
+          </McpAppConversationBridge>
+        )}
+      </DeferredToolOutputBoundary>
     </MessagePart.Tool>
   );
 }

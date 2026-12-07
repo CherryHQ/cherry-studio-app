@@ -448,11 +448,17 @@ describe('provider-registry-service', () => {
   });
 });
 
-test('keeps unsupported ultra effort out of Mobile defaults and selections', () => {
-  const reasoning = projectRuntimeReasoning(
-    { defaultEffort: 'ultra', controls: [{ kind: 'effort', values: ['high', 'ultra'] }] },
-    REASONING_FORMAT_PROFILES['openai-chat'].wire,
-  );
-  expect(reasoning.selectableEfforts).toEqual(['high']);
-  expect(reasoning.defaultEffort).toBeUndefined();
-});
+test.each([
+  { supportedEfforts: ['high', 'ultra'] },
+  { controls: [{ kind: 'effort', values: ['high', 'ultra'] }] },
+] satisfies Pick<Parameters<typeof projectRuntimeReasoning>[0], 'supportedEfforts' | 'controls'>[])(
+  'keeps ultra in default and selectable efforts declared by %j',
+  (support) => {
+    const reasoning = projectRuntimeReasoning(
+      { ...support, defaultEffort: 'ultra' },
+      REASONING_FORMAT_PROFILES['openai-chat'].wire,
+    );
+    expect(reasoning.selectableEfforts).toEqual(['high', 'ultra']);
+    expect(reasoning.defaultEffort).toBe('ultra');
+  },
+);

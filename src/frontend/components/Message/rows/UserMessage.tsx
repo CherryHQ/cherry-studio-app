@@ -57,8 +57,10 @@ export const UserMessage = memo(function UserMessage({
                     </Text>
                   ) : (
                     <View className="flex-row items-start gap-1.5" key={notice.key}>
-                      <TriangleAlertIcon className="mt-0.5 size-3.5 text-warning" />
-                      <Text className="shrink text-muted-foreground text-xs">{notice.text}</Text>
+                      <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                      <Text className="min-w-0 shrink text-muted-foreground text-xs">
+                        {notice.text}
+                      </Text>
                     </View>
                   ),
                 )}

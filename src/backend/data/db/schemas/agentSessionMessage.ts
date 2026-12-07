@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -22,21 +23,9 @@ import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers'
 import { agentSessionTable } from './agentSession';
 import { userModelTable } from './userModel';
 
-/** Protocol parts and optional reading aids. The migration journal owns format upgrades. */
-export type AgentMessageData = {
-  parts: AgentMessagePart[];
-  translations?: MessageTranslations;
-};
-
-export const agentSessionMessageResourceIndex = 'agent_session_message_resource_idx';
-
-// Keep this filter conservative. SQLite still checks the structured parts on read.
-// Unicode escapes in older or restored JSON can encode either resource marker.
-export const agentSessionMessageResourceCandidate = sql`role = 'assistant' AND (
-  instr(data, '"fileEntryId"') > 0 OR
-  instr(data, '"desktop_dispatch_task"') > 0 OR
-  instr(data, char(92) || 'u') > 0
-)`;
+/** Message-owned metadata. Ordered protocol parts are stored separately. */
+export type AgentSessionMessageStoredData = { translations?: MessageTranslations };
+export type StoredAgentMessagePart = AgentMessagePart;
 
 /**
  * Agent Session Message table - one row per message-tree node
@@ -70,8 +59,10 @@ export const agentSessionMessageTable = sqliteTable(
     turnId: text(),
     // Message role: user, assistant, system — no virtual root row
     role: text().notNull(),
-    // Main content - protocol parts (inline JSON)
-    data: text({ mode: 'json' }).$type<AgentMessageData>().notNull(),
+    data: text({ mode: 'json' })
+      .$type<AgentSessionMessageStoredData>()
+      .notNull()
+      .$defaultFn(() => ({})),
     // Protocol message lifecycle status
     status: text().notNull(),
     // Message-owned runtime timing and desktop-aligned materialized statistics.
@@ -87,19 +78,22 @@ export const agentSessionMessageTable = sqliteTable(
     // Versioned Agent inference snapshot. Keep raw JSON so unknown future
     // versions can be projected as unsupported without losing the message.
     inferenceSnapshot: text({ mode: 'json' }).$type<AgentInferenceSnapshotV1 | JsonValue>(),
-    // Visible plain text of data.parts' text parts, written by the store and
+    // Visible plain text of the message's text parts, written by the store and
     // mirrored into FTS5 by triggers; mid-stream snapshots leave it unchanged.
     searchableText: text().notNull().default(''),
     // Stable integer surrogate for the FTS5 content_rowid: trigger-assigned,
     // local-only, and nullable because the AFTER INSERT trigger fills it.
     ftsRowid: integer(),
+    /** Storage order is assigned once and survives retry, edit, and parent changes. */
+    pos: integer('pos').notNull().default(0),
+    /** The user question answered by this assistant row, independent of its turn ID. */
+    replyId: text('reply_id'),
     ...createUpdateTimestamps,
   },
   (t) => [
     index('agent_session_message_session_created_idx').on(t.sessionId, t.createdAt),
-    index(agentSessionMessageResourceIndex)
-      .on(t.sessionId, t.id)
-      .where(agentSessionMessageResourceCandidate),
+    index('agent_session_message_session_pos_idx').on(t.sessionId, t.pos),
+    index('agent_session_message_model_id_idx').on(t.modelId),
     // Mobile short-word search scans bounded global history windows between input events.
     index('agent_session_message_created_id_idx').on(t.createdAt, t.id),
     index('agent_session_message_turn_id_idx').on(t.turnId),
@@ -123,6 +117,56 @@ export const agentSessionMessageTable = sqliteTable(
 
 export type AgentSessionMessageRow = typeof agentSessionMessageTable.$inferSelect;
 export type InsertAgentSessionMessageRow = typeof agentSessionMessageTable.$inferInsert;
+
+export const agentSessionMessagePartTable = sqliteTable(
+  'agent_session_message_part',
+  {
+    id: uuidPrimaryKeyOrdered(),
+    messageId: text()
+      .notNull()
+      .references(() => agentSessionMessageTable.id, { onDelete: 'cascade' }),
+    sessionId: text()
+      .notNull()
+      .references(() => agentSessionTable.id, { onDelete: 'cascade' }),
+    seq: integer().notNull(),
+    type: text().notNull(),
+    payload: text({ mode: 'json' }).$type<StoredAgentMessagePart>().notNull(),
+    pos: integer(),
+    ...createUpdateTimestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_session_message_part_message_seq_uniq').on(t.messageId, t.seq),
+    index('agent_session_message_part_session_idx').on(t.sessionId),
+    uniqueIndex('agent_session_message_part_pos_uniq').on(t.sessionId, t.pos),
+    index('agent_session_message_part_session_type_msg_idx').on(t.sessionId, t.type, t.messageId),
+  ],
+);
+
+export type AgentSessionMessagePartRow = typeof agentSessionMessagePartTable.$inferSelect;
+export type InsertAgentSessionMessagePartRow = typeof agentSessionMessagePartTable.$inferInsert;
+
+export const agentSessionToolOutputTable = sqliteTable(
+  'agent_session_tool_output',
+  {
+    messageId: text()
+      .notNull()
+      .references(() => agentSessionMessageTable.id, { onDelete: 'cascade' }),
+    toolCallId: text().notNull(),
+    partId: text().notNull().default(''),
+    sessionId: text()
+      .notNull()
+      .references(() => agentSessionTable.id, { onDelete: 'cascade' }),
+    output: text({ mode: 'json' }).$type<unknown>().notNull(),
+    ...createUpdateTimestamps,
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.toolCallId, t.partId] }),
+    index('agent_session_tool_output_session_idx').on(t.sessionId),
+  ],
+);
+
+export type AgentSessionToolOutputRow = typeof agentSessionToolOutputTable.$inferSelect;
+export type InsertAgentSessionToolOutputRow = typeof agentSessionToolOutputTable.$inferInsert;
 
 /**
  * FTS5 SQL statements for agent session message full-text search.

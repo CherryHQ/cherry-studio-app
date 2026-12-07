@@ -129,8 +129,15 @@ const directExpoHapticsImport = {
     'Use haptics or triggerHaptic from @cherrystudio/ui/haptics for cross-platform feedback.',
 };
 
+const directExpoWebBrowserImport = {
+  name: 'expo-web-browser',
+  message:
+    'Use openExternalUrl, openInAppBrowser, or openAuthBrowserSession from @/frontend/utils/openExternalUrl.',
+};
+
 const retiredImports = [
   directExpoHapticsImport,
+  directExpoWebBrowserImport,
   {
     name: 'heroui-native/toast',
     message: 'Use Toast and useToast from @cherrystudio/ui/components.',
@@ -524,7 +531,11 @@ module.exports = defineConfig([
     },
   },
   {
-    files: ['src/**/*.{js,jsx,ts,tsx}', 'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}'],
+    files: [
+      'src/**/*.{js,jsx,ts,tsx}',
+      'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+      'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+    ],
     rules: { 'no-restricted-syntax': ['error', eagerReExport] },
   },
   {
@@ -556,6 +567,22 @@ module.exports = defineConfig([
         'error',
         {
           paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
+          patterns: tombstonePatterns,
+        },
+      ],
+    },
+  },
+  {
+    name: 'open-external-url-web-browser-owner',
+    files: [
+      'src/frontend/utils/openExternalUrl.ts',
+      'src/frontend/utils/__tests__/openExternalUrl.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: retiredImports.filter((entry) => entry !== directExpoWebBrowserImport),
           patterns: tombstonePatterns,
         },
       ],

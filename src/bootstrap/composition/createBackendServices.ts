@@ -5,13 +5,11 @@ import type { AiService } from '@/backend/ai/AiService';
 import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { CacheService } from '@/backend/data/CacheService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { fileContent } from '@/backend/services/file/fileContent';
 import {
   configureFileOcrEngine,
   configureFileOcrLanguage,
 } from '@/backend/services/file/fileTextExtraction';
 import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
-import { devicePermissions } from '@/backend/services/permissions';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
@@ -44,27 +42,35 @@ export function createBackendServices(infrastructure: BackendInfrastructure) {
     ),
   );
   // Putting these accessors in an object spread would invoke them under Babel's loose transform.
-  return Object.assign(
-    {
-      get agent() {
-        return infrastructure.agent;
-      },
-      get ai() {
-        return infrastructure.ai;
-      },
-      // Module singletons, spread here only so the routing table reads one object.
-      devicePermissions,
-      fileContent,
-      get jobRuntime() {
-        return infrastructure.jobRuntime;
-      },
-      get mcpRuntime() {
-        return infrastructure.mcpRuntime;
-      },
-      get webSearch() {
-        return infrastructure.webSearch;
-      },
+  const infrastructurePorts = {
+    get agent() {
+      return infrastructure.agent;
     },
-    data,
-  );
+    get ai() {
+      return infrastructure.ai;
+    },
+    get devicePermissions() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- defer native permissions until needed
+      const permissions: typeof import('@/backend/services/permissions') = require('@/backend/services/permissions');
+      return permissions.devicePermissions;
+    },
+    get fileContent() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- only file consumers need these modules
+      const files: typeof import('@/backend/services/file/fileContent') = require('@/backend/services/file/fileContent');
+      return files.fileContent;
+    },
+    get jobRuntime() {
+      return infrastructure.jobRuntime;
+    },
+    get mcpRuntime() {
+      return infrastructure.mcpRuntime;
+    },
+    get webSearch() {
+      return infrastructure.webSearch;
+    },
+  };
+  return Object.defineProperties(
+    infrastructurePorts,
+    Object.getOwnPropertyDescriptors(data),
+  ) as typeof infrastructurePorts & typeof data;
 }

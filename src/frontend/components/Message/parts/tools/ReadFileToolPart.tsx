@@ -3,40 +3,41 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { getFileToolRejection } from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
-import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
+import {
+  getToolName,
+  isRecord,
+  type ToolPartDetailProps,
+  type ToolMessagePart,
+} from './toolPartState';
 import { useReadFileOcrStatus } from './useReadFileOcrStatus';
 
 const READ_FILE_TOOL_NAME = 'read_file';
-
-type ReadFileToolPartProps = {
-  part: ToolMessagePart;
-};
 
 /**
  * A completed read summarizes which lines or characters were returned. The text
  * itself is for the model; repeating up to 100k characters in the transcript
  * would bury the answer under its own source material.
  */
-export function ReadFileToolPart({ part }: ReadFileToolPartProps) {
+export function ReadFileToolPart(detailProps: ToolPartDetailProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
   const read = part.state === 'output-available' ? parseRead(part.output) : null;
-  const rejection = getFileToolRejection(part);
+  const isRejected = part.deferredToolResult
+    ? part.state === 'output-available' &&
+      isRecord(part.output) &&
+      part.output.status === 'error' &&
+      part.output.hasErrorMessage === true
+    : getFileToolRejection(part) !== null;
   const ocrStatus = useReadFileOcrStatus(part);
 
-  if (read === null && rejection === null) {
-    return <GenericToolPart part={part} runningStatusText={ocrStatus} />;
+  if (read === null && !isRejected) {
+    return <GenericToolPart {...detailProps} runningStatusText={ocrStatus} />;
   }
 
   if (read !== null) {
-    const details = {
-      [t('chat.builtinTool.file.filename')]: read.filename,
-      [t(
-        read.unit === 'lines' ? 'chat.builtinTool.file.lines' : 'chat.builtinTool.file.characters',
-      )]: formatRange(read),
-    };
-
     return (
       <MessagePart.Tool
         state="complete"
@@ -44,7 +45,26 @@ export function ReadFileToolPart({ part }: ReadFileToolPartProps) {
         testID="read-file-tool-part"
         title={t('chat.builtinTool.file.read')}
       >
-        <MessagePart.ValueSection title={t('chat.builtinTool.file.readDone')} value={details} />
+        <DeferredToolOutputBoundary {...detailProps}>
+          {(resolvedPart) => {
+            const resolvedRead = parseRead(resolvedPart.output);
+            if (!resolvedRead) return null;
+            const details = {
+              [t('chat.builtinTool.file.filename')]: resolvedRead.filename,
+              [t(
+                resolvedRead.unit === 'lines'
+                  ? 'chat.builtinTool.file.lines'
+                  : 'chat.builtinTool.file.characters',
+              )]: formatRange(resolvedRead),
+            };
+            return (
+              <MessagePart.ValueSection
+                title={t('chat.builtinTool.file.readDone')}
+                value={details}
+              />
+            );
+          }}
+        </DeferredToolOutputBoundary>
       </MessagePart.Tool>
     );
   }
@@ -57,7 +77,15 @@ export function ReadFileToolPart({ part }: ReadFileToolPartProps) {
       testID="read-file-tool-part"
       title={t('chat.builtinTool.file.read')}
     >
-      <MessageDetailText tone="danger" title={t('chat.tool.error')} value={rejection ?? ''} />
+      <DeferredToolOutputBoundary {...detailProps}>
+        {(resolvedPart) => (
+          <MessageDetailText
+            tone="danger"
+            title={t('chat.tool.error')}
+            value={getFileToolRejection(resolvedPart) ?? ''}
+          />
+        )}
+      </DeferredToolOutputBoundary>
     </MessagePart.Tool>
   );
 }

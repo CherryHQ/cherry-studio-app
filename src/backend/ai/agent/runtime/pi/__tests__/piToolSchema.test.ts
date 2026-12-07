@@ -1,0 +1,260 @@
+import type { Tool } from '@earendil-works/pi-ai';
+import { getCurrentTools, normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
+
+import type { SupportedPiApi } from '../piApiAdapters';
+import { sanitizePiToolSchemas } from '../piToolSchema';
+
+function sanitize(tool: Tool, api: SupportedPiApi, isGeminiChat = false) {
+  return getCurrentTools(
+    sanitizePiToolSchemas(normalizeContext({ messages: [], tools: [tool] }), api, isGeminiChat)
+      .messages,
+  )[0];
+}
+
+test.each(['google-generative-ai', 'google-vertex'] as const)(
+  '%s expands local references, normalizes nullable types and removes unsupported schema keywords',
+  (api) => {
+    const parameters = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'urn:example:tool',
+      $ref: '#/$defs/root',
+      $defs: {
+        root: {
+          type: 'object',
+          minProperties: 1,
+          maxProperties: 5,
+          additionalProperties: false,
+          propertyNames: { pattern: '^a' },
+          patternProperties: { '^a': { type: 'string' } },
+          required: ['choice', 'missing', 'empty'],
+          properties: {
+            choice: { anyOf: [{ $ref: '#/definitions/a~1b%20c' }, { type: 'null' }] },
+            other: { oneOf: [{ const: 7, exclusiveMinimum: 1, multipleOf: 1 }, { type: 'null' }] },
+            minimum: { type: ['string', 'null'] },
+            empty: { type: 'object', required: ['missing'] },
+            duplicate: { $ref: '#/definitions/a~1b%20c' },
+          },
+        },
+      },
+      definitions: { 'a/b c': { type: 'string', const: 'active' } },
+    };
+    const original = structuredClone(parameters);
+    const result = sanitize({ name: 'lookup', description: '', parameters }, api);
+    expect(result.parameters).toEqual({
+      type: 'object',
+      required: ['choice', 'empty'],
+      properties: {
+        choice: { type: 'string', enum: ['active'], nullable: true },
+        other: { enum: [7], nullable: true },
+        minimum: { type: 'string', nullable: true },
+        empty: { type: 'object', properties: {}, required: [] },
+        duplicate: { type: 'string', enum: ['active'] },
+      },
+    });
+    expect(parameters).toEqual(original);
+  },
+);
+
+test('Gemini expands sibling refs independently and terminates cycles and missing references', () => {
+  const node = { $ref: '#/$defs/node', description: 'A nested node' };
+  const result = sanitize(
+    {
+      name: 'lookup',
+      description: '',
+      parameters: {
+        type: 'object',
+        properties: { first: node, second: node, unresolved: { $ref: '#/$defs/missing' } },
+        $defs: {
+          node: { type: 'object', description: 'A node', properties: { child: node } },
+        },
+      },
+    },
+    'google-generative-ai',
+  );
+
+  const expanded = {
+    type: 'object',
+    description: 'A nested node',
+    properties: { child: { description: 'A nested node' } },
+  };
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: { first: expanded, second: expanded, unresolved: {} },
+  });
+});
+
+test('Gemini flattens Pydantic-style and multi-branch allOf schemas while preserving outer metadata', () => {
+  const result = sanitize(
+    {
+      name: 'configure',
+      description: '',
+      parameters: {
+        type: 'object',
+        properties: {
+          target: {
+            description: 'Target config',
+            allOf: [
+              { $ref: '#/$defs/BaseConfig' },
+              {
+                properties: { retries: { type: 'integer' } },
+                required: ['retries'],
+              },
+            ],
+          },
+        },
+        $defs: {
+          BaseConfig: {
+            type: 'object',
+            description: 'Default description',
+            properties: { host: { type: 'string' } },
+            required: ['host'],
+          },
+        },
+      },
+    },
+    'google-generative-ai',
+  );
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: {
+      target: {
+        type: 'object',
+        description: 'Target config',
+        properties: {
+          host: { type: 'string' },
+          retries: { type: 'integer' },
+        },
+        required: ['host', 'retries'],
+      },
+    },
+  });
+});
+
+test('Anthropic preserves explicit root properties alongside root combinator branches', () => {
+  const result = sanitize(
+    {
+      name: 'lookup',
+      description: '',
+      parameters: {
+        type: 'object',
+        properties: { common: { type: 'string' } },
+        oneOf: [
+          { properties: { a: { type: 'number' } } },
+          { properties: { b: { type: 'boolean' } } },
+        ],
+      },
+    },
+    'anthropic-messages',
+  );
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: {
+      common: { type: 'string' },
+      a: { type: 'number' },
+      b: { type: 'boolean' },
+    },
+  });
+});
+
+test('Anthropic preserves composed fields and nested validators while removing root combinators', () => {
+  const result = sanitize(
+    {
+      name: 'lookup',
+      description: '',
+      parameters: {
+        allOf: [{ properties: { first: { type: 'string' } } }],
+        oneOf: [{ properties: { second: { anyOf: [{ type: 'integer' }, { type: 'string' }] } } }],
+        anyOf: [{ properties: { third: { type: 'boolean' } } }],
+        not: { type: 'array' },
+        additionalProperties: false,
+      },
+    },
+    'anthropic-messages',
+  );
+  expect(result.parameters).toEqual({
+    type: 'object',
+    properties: {
+      first: { type: 'string' },
+      second: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
+      third: { type: 'boolean' },
+    },
+    additionalProperties: false,
+  });
+});
+
+test.each([
+  'openai-completions',
+  'openai-responses',
+  'azure-openai-responses',
+  'openai-codex-responses',
+] as const)('%s preserves references, additionalProperties and grammar sampling', (api) => {
+  const tool: Tool = {
+    name: 'query',
+    description: '',
+    parameters: {
+      $schema: 'draft-07',
+      type: 'object',
+      properties: { $schema: { $ref: '#/$defs/query' } },
+      $defs: { query: { type: 'string', pattern: '[' } },
+      additionalProperties: { type: 'string' },
+    },
+    constrainedSampling: {
+      type: 'grammar',
+      variants: { openai_lark: 'start: "hello"' },
+    },
+  };
+  expect(sanitize(tool, api)).toEqual({
+    ...tool,
+    parameters: {
+      type: 'object',
+      properties: { $schema: { $ref: '#/$defs/query' } },
+      $defs: { query: { type: 'string' } },
+      additionalProperties: { type: 'string' },
+    },
+  });
+});
+
+test('OpenAI strict sampling still belongs to Pi and keeps optional parameters optional locally', () => {
+  const constrainedSampling = { type: 'json_schema', strict: 'require' } as const;
+  const parameters = {
+    type: 'object',
+    properties: { pattern: { type: 'string', pattern: '^prefix', minLength: 3 } },
+    required: [],
+    additionalProperties: false,
+  };
+  const tool = { name: 'lookup', description: '', parameters, constrainedSampling };
+  expect(sanitize(tool, 'openai-responses')).toEqual({
+    ...tool,
+    parameters: {
+      ...parameters,
+      properties: { pattern: { type: 'string' } },
+    },
+  });
+  expect(tool.parameters.properties.pattern).toEqual({
+    type: 'string',
+    pattern: '^prefix',
+    minLength: 3,
+  });
+});
+
+test('removes record key constraints on Gemini chat relays and preserves their value schemas', () => {
+  const tool = {
+    name: 'lookup',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'object',
+          propertyNames: { pattern: '^a' },
+          additionalProperties: { type: 'string' },
+        },
+      },
+    },
+  };
+  expect(sanitize(tool, 'openai-completions', true).parameters).toEqual({
+    type: 'object',
+    properties: { query: { type: 'object', additionalProperties: { type: 'string' } } },
+  });
+  expect(sanitize(tool, 'openai-completions').parameters).toEqual(tool.parameters);
+});

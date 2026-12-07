@@ -37,9 +37,17 @@ jest.mock('../AppBootstrapProvider', () => {
 });
 
 const mockHideAsync = jest.fn(async () => undefined);
+const mockActivateKeepAwakeAsync = jest.fn(async (..._args: unknown[]) => undefined);
+const mockDeactivateKeepAwake = jest.fn(async (..._args: unknown[]) => undefined);
+let mockLastFailureError: Error | undefined;
 
 jest.mock('expo-splash-screen', () => ({
   hideAsync: () => mockHideAsync(),
+}));
+
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: (...args: unknown[]) => mockActivateKeepAwakeAsync(...args),
+  deactivateKeepAwake: (...args: unknown[]) => mockDeactivateKeepAwake(...args),
 }));
 
 jest.mock('@/frontend/appShell/observability', () => ({ recordSentryBreadcrumb: jest.fn() }));
@@ -48,8 +56,12 @@ jest.mock('@/frontend/appShell/backup', () => ({ RestoreRestartScreen: () => nul
 jest.mock('@/frontend/appShell/recovery', () => {
   const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    StartupFailureScreen: ({ onRetry }: { onRetry: () => void }) => (
-      <Text onPress={onRetry}>startup-failed</Text>
+    StartupFailureScreen: ({ error, onRetry }: { error?: Error; onRetry: () => void }) => {
+      mockLastFailureError = error;
+      return <Text onPress={onRetry}>startup-failed</Text>;
+    },
+    StartupMigrationScreen: ({ progress }: { progress: { completed: number; total: number } }) => (
+      <Text>{`migrating:${progress.completed}/${progress.total}`}</Text>
     ),
   };
 });
@@ -61,7 +73,7 @@ jest.mock('@/bootstrap/runtime/createAppBootstrapRuntime', () => ({
 }));
 
 function makeRuntime(
-  initializeImplementation: () => Promise<void>,
+  initializeImplementation: AppBootstrapRuntime['initialize'],
   dataApi: Partial<ApiClient> = {},
 ): {
   dispose: jest.Mock;
@@ -113,6 +125,9 @@ function withQueryClient(children: ReactElement) {
 
 beforeEach(() => {
   mockHideAsync.mockClear();
+  mockActivateKeepAwakeAsync.mockClear();
+  mockDeactivateKeepAwake.mockClear();
+  mockLastFailureError = undefined;
 });
 
 describe('AppBootstrapProvider startup gate', () => {
@@ -218,6 +233,7 @@ describe('AppBootstrapProvider startup gate', () => {
     await flush();
 
     expect(renderer && hasText(renderer, 'startup-failed')).toBe(true);
+    expect(mockLastFailureError?.message).toBe('migration failed');
     expect(failed.runPostReadyTasks).not.toHaveBeenCalled();
 
     const retry = renderer!.root
@@ -241,10 +257,149 @@ describe('AppBootstrapProvider startup gate', () => {
     expect(next.dispose).toHaveBeenCalledTimes(1);
   });
 
+  test('hides fast migrations under the delay threshold and surfaces slow migrations with progress', async () => {
+    jest.useFakeTimers();
+    try {
+      // Fast migration (< 300ms): never transitions to migrating.
+      const fastInit = Promise.withResolvers<void>();
+      const fast = makeRuntime(async (options) => {
+        options?.onMigrationProgress?.({ completed: 0, total: 0 });
+        await fastInit.promise;
+        options?.onGateReady?.();
+      });
+      let renderer: ReactTestRenderer | undefined;
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => fast.runtime}>
+              <StatusProbe />
+              <AppBootstrapGate>
+                <Text>gate-open</Text>
+              </AppBootstrapGate>
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      await act(async () => jest.advanceTimersByTimeAsync(150));
+      expect(hasText(renderer!, 'status:loading')).toBe(true);
+      await act(async () => fastInit.resolve());
+      expect(hasText(renderer!, 'status:ready')).toBe(true);
+      expect(hasText(renderer!, 'gate-open')).toBe(true);
+      expect(mockActivateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => renderer?.unmount());
+
+      // Slow migration (>= 300ms): shows StartupMigrationScreen and updates progress until ready.
+      mockActivateKeepAwakeAsync.mockClear();
+      mockDeactivateKeepAwake.mockClear();
+      const slowInit = Promise.withResolvers<void>();
+      let emitProgress: ((progress: { completed: number; total: number }) => void) | undefined;
+      let fireGateReady: (() => void) | undefined;
+      const slow = makeRuntime(async (options) => {
+        emitProgress = options?.onMigrationProgress;
+        fireGateReady = options?.onGateReady;
+        emitProgress?.({ completed: 0, total: 0 });
+        await slowInit.promise;
+      });
+
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => slow.runtime}>
+              <StatusProbe />
+              <AppBootstrapGate>
+                <Text>gate-open</Text>
+              </AppBootstrapGate>
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      await act(async () => jest.advanceTimersByTimeAsync(300));
+      expect(hasText(renderer!, 'status:migrating')).toBe(true);
+      expect(hasText(renderer!, 'migrating:0/0')).toBe(true);
+
+      await act(async () => {
+        emitProgress?.({ completed: 420, total: 1000 });
+      });
+      expect(hasText(renderer!, 'migrating:420/1000')).toBe(true);
+
+      await act(async () => {
+        fireGateReady?.();
+        slowInit.resolve();
+      });
+      expect(hasText(renderer!, 'status:ready')).toBe(true);
+      expect(hasText(renderer!, 'gate-open')).toBe(true);
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => renderer?.unmount());
+
+      // Fast SQL migration (< 300ms) followed by a slow post-migration step never flashes the migration screen.
+      mockActivateKeepAwakeAsync.mockClear();
+      mockDeactivateKeepAwake.mockClear();
+      const postMigrateHold = Promise.withResolvers<void>();
+      const afterFastMigrate = makeRuntime(async (options) => {
+        options?.onMigrationProgress?.({ completed: 0, total: 0 });
+        options?.onMigrationProgress?.({ completed: 1, total: 1, done: true });
+        await postMigrateHold.promise;
+        options?.onGateReady?.();
+      });
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => afterFastMigrate.runtime}>
+              <StatusProbe />
+              <AppBootstrapGate>
+                <Text>gate-open</Text>
+              </AppBootstrapGate>
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => jest.advanceTimersByTimeAsync(500));
+      expect(hasText(renderer!, 'status:migrating')).toBe(false);
+      expect(hasText(renderer!, 'status:loading')).toBe(true);
+      await act(async () => postMigrateHold.resolve());
+      expect(hasText(renderer!, 'status:ready')).toBe(true);
+      await act(async () => renderer?.unmount());
+
+      // Unmounting during pending migration cancels the timer and handles deactivateKeepAwake rejections.
+      mockActivateKeepAwakeAsync.mockClear();
+      mockDeactivateKeepAwake.mockClear();
+      mockDeactivateKeepAwake.mockRejectedValueOnce(new Error('Missing current activity'));
+      const pendingMigration = makeRuntime(async (options) => {
+        options?.onMigrationProgress?.({ completed: 0, total: 0 });
+        await new Promise<void>(() => {});
+      });
+      await act(async () => {
+        renderer = create(
+          withQueryClient(
+            <AppBootstrapProvider createRuntime={() => pendingMigration.runtime}>
+              <StatusProbe />
+            </AppBootstrapProvider>,
+          ),
+        );
+      });
+      await act(async () => renderer?.unmount());
+      expect(mockDeactivateKeepAwake).toHaveBeenCalledTimes(1);
+      await act(async () => jest.advanceTimersByTimeAsync(500));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('defers post-ready tasks until AppBootstrapPostReady marks startup ready', async () => {
     const originalRaf = globalThis.requestAnimationFrame;
     const originalCancelRaf = globalThis.cancelAnimationFrame;
+    const originalIdle = globalThis.requestIdleCallback;
+    const originalCancelIdle = globalThis.cancelIdleCallback;
+    globalThis.requestIdleCallback = jest.fn(() => 1);
+    globalThis.cancelIdleCallback = jest.fn();
     const queuedFrames = new Map<number, FrameRequestCallback>();
+    const runFrames = () => {
+      const callbacks = [...queuedFrames.values()];
+      queuedFrames.clear();
+      for (const callback of callbacks) callback(0);
+    };
     let nextFrameId = 1;
     globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
       const id = nextFrameId++;
@@ -281,26 +436,19 @@ describe('AppBootstrapProvider startup gate', () => {
       });
       expect(runPostReadyTasks).not.toHaveBeenCalled();
 
-      await act(async () => {
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
-      });
-      expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
+      await act(async () => renderer?.update(tree(false)));
+      expect(queuedFrames.size).toBe(0);
 
-      await act(async () => {
-        renderer?.update(tree(false));
-        renderer?.update(tree(true));
-        const callbacks = [...queuedFrames.values()];
-        queuedFrames.clear();
-        for (const callback of callbacks) callback(0);
-      });
+      await act(async () => renderer?.update(tree(true)));
+      await act(async () => runFrames());
       expect(runPostReadyTasks).toHaveBeenCalledTimes(1);
 
       await act(async () => renderer?.unmount());
     } finally {
       globalThis.requestAnimationFrame = originalRaf;
       globalThis.cancelAnimationFrame = originalCancelRaf;
+      globalThis.requestIdleCallback = originalIdle;
+      globalThis.cancelIdleCallback = originalCancelIdle;
     }
   });
 });
@@ -317,11 +465,15 @@ describe('last chat agent prefetch', () => {
     expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[timerIndex].value);
   }
 
-  async function mount(get: jest.Mock, child = <Text>gate-open</Text>) {
+  async function mount(
+    get: jest.Mock,
+    child = <Text>gate-open</Text>,
+    initialize: AppBootstrapRuntime['initialize'] = async () => undefined,
+  ) {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: 30_000 } },
     });
-    const { runtime, runPostReadyTasks } = makeRuntime(async () => undefined, {
+    const { runtime, runPostReadyTasks } = makeRuntime(initialize, {
       get: get as ApiClient['get'],
     });
     await act(async () => {
@@ -351,6 +503,23 @@ describe('last chat agent prefetch', () => {
     setTimer.mockRestore();
     clearTimer.mockRestore();
     jest.useRealTimers();
+  });
+
+  test('starts prefetch at the gate callback while app initialization is pending', async () => {
+    const appInitialization = Promise.withResolvers<void>();
+    const get = jest.fn(async () => ({ id: agentId }));
+    const { queryClient } = await mount(get, undefined, async (options) => {
+      options?.onGateReady?.();
+      await appInitialization.promise;
+    });
+
+    expect(get).toHaveBeenCalledWith(`/agents/${agentId}`);
+    expect(queryClient.getQueryData([`/agents/${agentId}`])).toEqual({ id: agentId });
+    expect(hasText(renderer!, 'status:loading')).toBe(true);
+
+    await act(async () => appInitialization.resolve());
+    expect(hasText(renderer!, 'status:ready')).toBe(true);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   test('the first gated commit already has the prefetched agent for the composer', async () => {

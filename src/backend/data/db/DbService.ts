@@ -1,6 +1,5 @@
 import { loggerService } from '@logger';
 import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
-import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import * as SQLite from 'expo-sqlite';
 
 import { BaseService, Injectable } from '@/backend/core/lifecycle';
@@ -10,7 +9,8 @@ import {
 } from '@/backend/data/storage/storagePaths';
 import { startStartupStage } from '@/shared/core/logger/startupDiagnostics';
 
-import { backfillSearchableText, customSqlStatements } from './customSql';
+import { backfillSearchableText, CUSTOM_SQL_JOURNAL_KEY, customSqlStatements } from './customSql';
+import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { type DatabaseSchema, schema } from './schemas';
 import { seedDatabase } from './seeding';
@@ -18,7 +18,7 @@ import { hashObject } from './seeding/hashObject';
 
 const databaseName = 'cherry.db';
 // app_state journal key for the custom (FTS) DDL; mirrors SeedRunner's `seed:` journal.
-const customSqlJournalKey = 'custom-sql:agent-session-message-fts';
+let customSqlVersion: string | undefined;
 
 /**
  * Before closing, expo-sqlite by default walks `sqlite3_next_stmt` and
@@ -32,14 +32,46 @@ const openDatabaseOptions: SQLite.SQLiteOpenOptions = {
 };
 
 const logger = loggerService.withContext('DbService');
+const DEFAULT_STOP_DRAIN_TIMEOUT_MS = 1000;
 
 export type Database = ExpoSQLiteDatabase<DatabaseSchema>;
+type DbConnection = { db: Database; sqlite: SQLite.SQLiteDatabase };
 
 @Injectable('DbService')
 export class DbService extends BaseService {
-  private connection: { db: Database; sqlite: SQLite.SQLiteDatabase } | null = null;
+  private connection: DbConnection | null = null;
+  private stopping = false;
   private disposed = false;
+  private failure: Error | null = null;
   private writeTail: Promise<void> = Promise.resolve();
+  private activeReads = 0;
+  private pendingWrites = 0;
+  private readIdleResolvers: (() => void)[] = [];
+  private readGateResolvers: (() => void)[] = [];
+  private readonly migrationProgressListeners = new Set<
+    (progress: DatabaseMigrationProgress) => void
+  >();
+
+  constructor(private readonly stopDrainTimeoutMs = DEFAULT_STOP_DRAIN_TIMEOUT_MS) {
+    super();
+  }
+
+  subscribeMigrationProgress(listener: (progress: DatabaseMigrationProgress) => void): () => void {
+    this.migrationProgressListeners.add(listener);
+    return () => {
+      this.migrationProgressListeners.delete(listener);
+    };
+  }
+
+  private emitMigrationProgress(progress: DatabaseMigrationProgress): void {
+    for (const listener of this.migrationProgressListeners) {
+      try {
+        listener(progress);
+      } catch {
+        // Progress observers must not interrupt database initialization.
+      }
+    }
+  }
 
   /**
    * The connection is opened here, not in the constructor.
@@ -51,7 +83,7 @@ export class DbService extends BaseService {
    * serializes disposal ahead of `start()`, and this hook runs inside `start()`.
    */
   protected override async onInit(): Promise<void> {
-    this.assertOpen();
+    this.assertAcceptingWork();
 
     let finish = startStartupStage('startup.database.open');
     try {
@@ -68,10 +100,18 @@ export class DbService extends BaseService {
       await this.configurePragmas();
       finish();
       finish = startStartupStage('startup.database.migrate');
-      await migrate(this.db, migrations);
+      if (!this.hasCurrentMigrations()) {
+        try {
+          await applyDatabaseMigrations(this.sqlite, migrations, {
+            onProgress: (progress) => this.emitMigrationProgress(progress),
+          });
+        } finally {
+          this.emitMigrationProgress({ completed: 1, total: 1, done: true });
+        }
+      }
       finish();
       finish = startStartupStage('startup.database.custom_migrate');
-      this.runCustomMigrations();
+      await this.runCustomMigrations();
       finish();
       finish = startStartupStage('startup.database.seed');
       await seedDatabase(this);
@@ -82,14 +122,42 @@ export class DbService extends BaseService {
     }
   }
 
-  protected override onStop(): void {
-    if (this.disposed) {
+  private hasCurrentMigrations(): boolean {
+    const latest = migrations.journal.entries.at(-1);
+    if (!latest) return false;
+    try {
+      const row = this.sqlite.getFirstSync<{ created_at: number | string }>(
+        'SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1',
+      );
+      const createdAt = row !== null ? Number(row.created_at) : Number.NaN;
+      return Number.isFinite(createdAt) && createdAt >= latest.when;
+    } catch {
+      // A new database has no migration journal yet.
+      return false;
+    }
+  }
+
+  protected override async onStop(): Promise<void> {
+    if (this.stopping || this.disposed) {
       return;
+    }
+
+    // Seal new admission immediately so parked readers and queued writes reject
+    // instead of starting work after stop begins, while already-running queries
+    // get a brief window to settle before closing SQLite.
+    this.stopping = true;
+    this.flushResolvers(this.readGateResolvers);
+
+    if (this.activeReads > 0 || this.pendingWrites > 0) {
+      await this.waitForInFlightDrain();
     }
 
     const connection = this.connection;
     this.connection = null;
     this.disposed = true;
+    this.flushResolvers(this.readGateResolvers);
+    this.flushResolvers(this.readIdleResolvers);
+    this.migrationProgressListeners.clear();
 
     try {
       connection?.sqlite.closeSync();
@@ -100,6 +168,30 @@ export class DbService extends BaseService {
       // the accepted cost; a rejected onStop would leave the service stuck in
       // Stopping.
       logger.warn('Failed to close database connection', error as Error);
+    }
+  }
+
+  private async waitForInFlightDrain(): Promise<void> {
+    const drainReads =
+      this.activeReads > 0
+        ? new Promise<void>((resolve) => this.readIdleResolvers.push(resolve))
+        : Promise.resolve();
+    const drain = Promise.all([drainReads, this.writeTail]).then(() => undefined);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(
+          `Timed out draining database operations during stop (activeReads=${this.activeReads}, pendingWrites=${this.pendingWrites})`,
+        );
+        resolve();
+      }, this.stopDrainTimeoutMs);
+    });
+
+    try {
+      await Promise.race([drain, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -119,7 +211,7 @@ export class DbService extends BaseService {
     return this.openConnection.sqlite;
   }
 
-  private get openConnection(): { db: Database; sqlite: SQLite.SQLiteDatabase } {
+  private get openConnection(): DbConnection {
     this.assertOpen();
 
     if (!this.connection) {
@@ -129,8 +221,75 @@ export class DbService extends BaseService {
     return this.connection;
   }
 
+  /**
+   * Run async read-only queries with reader-writer isolation from `withWriteTx`.
+   * Never call this from inside `withWriteTx` or another `withRead`/`withReadDb`; use `getSqlite()` directly there.
+   */
+  async withRead<TValue>(
+    fn: (sqlite: SQLite.SQLiteDatabase) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
+    return this.withReadConnection(({ sqlite }) => fn(sqlite), signal);
+  }
+
+  /**
+   * Run async Drizzle read-only queries with reader-writer isolation from `withWriteTx`.
+   * Never call this from inside `withWriteTx` or another `withRead`/`withReadDb`; use the
+   * transaction or `db` parameter directly there.
+   */
+  async withReadDb<TValue>(
+    fn: (db: Database) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
+    return this.withReadConnection(({ db }) => fn(db), signal);
+  }
+
+  private async withReadConnection<TValue>(
+    fn: (connection: DbConnection) => Promise<TValue>,
+    signal?: AbortSignal,
+  ): Promise<TValue> {
+    signal?.throwIfAborted();
+    this.assertAcceptingWork();
+    while (this.pendingWrites > 0) {
+      // react-doctor-disable-next-line async-await-in-loop -- wait until queued write transactions drain
+      await this.waitForReadGate(signal);
+      signal?.throwIfAborted();
+      this.assertAcceptingWork();
+    }
+    const connection = this.openConnection;
+    this.activeReads += 1;
+    try {
+      return await fn(connection);
+    } finally {
+      this.activeReads -= 1;
+      if (this.activeReads === 0) this.flushResolvers(this.readIdleResolvers);
+    }
+  }
+
+  private waitForReadGate(signal?: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const index = this.readGateResolvers.indexOf(wake);
+        if (index !== -1) this.readGateResolvers.splice(index, 1);
+        try {
+          signal?.throwIfAborted();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      this.readGateResolvers.push(wake);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
-    this.assertOpen();
+    this.assertAcceptingWork();
+    this.pendingWrites += 1;
 
     const previous = this.writeTail;
     let release: () => void = () => {};
@@ -138,32 +297,63 @@ export class DbService extends BaseService {
       release = resolve;
     });
 
-    await previous;
-
     try {
+      await previous;
+      while (this.activeReads > 0) {
+        // react-doctor-disable-next-line async-await-in-loop -- wait until active async reads drain before BEGIN IMMEDIATE
+        await new Promise<void>((resolve) => this.readIdleResolvers.push(resolve));
+      }
+      this.assertAcceptingWork();
       return await this.runExclusiveWriteTx(fn);
     } finally {
+      this.pendingWrites -= 1;
+      if (this.pendingWrites === 0) this.flushResolvers(this.readGateResolvers);
       release();
     }
+  }
+
+  private flushResolvers(resolvers: (() => void)[]): void {
+    if (resolvers.length === 0) return;
+    const queued = resolvers.splice(0);
+    for (const resolve of queued) resolve();
   }
 
   private async runExclusiveWriteTx<TValue>(
     fn: (tx: Database) => Promise<TValue>,
   ): Promise<TValue> {
+    const { db, sqlite } = this.openConnection;
     // Keep write transactions on the long-lived connection. Expo's
     // withExclusiveTransactionAsync opens and closes a temporary connection,
     // which can crash on physical iOS devices when FTS5 tables are present.
-    await this.sqlite.execAsync('BEGIN IMMEDIATE');
+    await sqlite.execAsync('BEGIN IMMEDIATE');
 
     try {
-      const result = await fn(this.db);
-      await this.sqlite.execAsync('COMMIT');
+      const result = await fn(db);
+      this.assertOpen();
+      await sqlite.execAsync('COMMIT');
       return result;
     } catch (error) {
+      if (this.disposed) {
+        throw error;
+      }
       try {
-        await this.sqlite.execAsync('ROLLBACK');
+        await sqlite.execAsync('ROLLBACK');
       } catch (rollbackError) {
-        logger.warn('Failed to roll back database transaction', rollbackError as Error);
+        // SQLite can auto-roll back a transaction (e.g. on SQLITE_NOMEM); only poison
+        // when the transaction may still be active on this connection.
+        if (isNoActiveTransactionRollbackError(rollbackError)) {
+          throw error;
+        }
+        const failure = new AggregateError(
+          [error, rollbackError],
+          'Database transaction failed and could not be rolled back',
+        );
+        this.failure = failure;
+        logger.warn(
+          'Failed to roll back database transaction; poisoning connection',
+          rollbackError as Error,
+        );
+        throw failure;
       }
       throw error;
     }
@@ -181,34 +371,35 @@ export class DbService extends BaseService {
     }
   }
 
-  private runCustomMigrations(): void {
+  private async runCustomMigrations(): Promise<void> {
     // The statements DROP + CREATE triggers, i.e. they write sqlite_master on the
     // startup critical path. Journal a content hash so unchanged DDL is skipped;
     // an unreadable journal falls through to running them (today's behavior).
-    const version = hashObject(customSqlStatements);
+    const version = (customSqlVersion ??= hashObject(customSqlStatements));
     if (this.readCustomSqlJournalVersion() === version) {
       return;
     }
 
     for (const statement of customSqlStatements) {
-      this.sqlite.execSync(statement);
+      // react-doctor-disable-next-line async-await-in-loop -- FTS statements must apply in order
+      await this.sqlite.execAsync(statement);
     }
     // Rows indexed by an older trigger body, including restored backups, may
     // still hold source Markdown. A failure only degrades search, so startup
     // continues and the unjournaled run repeats on the next launch.
     try {
-      backfillSearchableText(this.sqlite);
+      await backfillSearchableText(this.sqlite);
     } catch (error) {
       logger.warn('Failed to backfill searchable message text', error as Error);
       return;
     }
 
     const now = Date.now();
-    this.sqlite.runSync(
+    await this.sqlite.runAsync(
       `INSERT INTO app_state (key, value, description, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      customSqlJournalKey,
+      CUSTOM_SQL_JOURNAL_KEY,
       JSON.stringify({ version }),
       'Journal for the custom FTS DDL run by DbService',
       now,
@@ -220,7 +411,7 @@ export class DbService extends BaseService {
     try {
       const row = this.sqlite.getFirstSync<{ value: string }>(
         'SELECT value FROM app_state WHERE key = ?',
-        customSqlJournalKey,
+        CUSTOM_SQL_JOURNAL_KEY,
       );
       if (!row) {
         return null;
@@ -233,11 +424,36 @@ export class DbService extends BaseService {
     }
   }
 
+  private assertAcceptingWork(): void {
+    if (this.stopping || this.disposed) {
+      throw new Error('Database service has been disposed');
+    }
+    if (this.failure) {
+      throw this.failure;
+    }
+  }
+
   private assertOpen(): void {
     if (this.disposed) {
       throw new Error('Database service has been disposed');
     }
+    if (this.failure) {
+      throw this.failure;
+    }
   }
+}
+
+function isNoActiveTransactionRollbackError(error: unknown): boolean {
+  const pattern = /cannot rollback\s*-\s*no transaction is active/i;
+  const seen = new Set<object>();
+  let current = error;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const { message, cause } = current as { message?: unknown; cause?: unknown };
+    if (typeof message === 'string' && pattern.test(message)) return true;
+    current = cause;
+  }
+  return typeof current === 'string' && pattern.test(current);
 }
 
 function createDrizzleDatabase(sqlite: SQLite.SQLiteDatabase): Database {
