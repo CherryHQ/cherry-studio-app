@@ -126,14 +126,26 @@ export const CloudStorePurchaseSchema = z.object({
 });
 
 export const CloudAlipayOfferTypeSchema = z.enum(['regular', 'introductory']);
-const AlipayAgreementUrlSchema = z
-  .url({ protocol: /^https$/ })
+const AlipayOptionalStringSchema = z
+  .string()
   .nullish()
   .transform((value) => value ?? undefined);
 export const CloudAlipayAgreementDocumentsSchema = z.object({
-  service_terms_url: AlipayAgreementUrlSchema,
-  renewal_terms_url: AlipayAgreementUrlSchema,
+  service_terms_url: AlipayOptionalStringSchema,
+  renewal_terms_url: AlipayOptionalStringSchema,
 });
+export const ALIPAY_ACTIVE_CONFLICT_REASONS = [
+  'entitlement_active',
+  'active_subscription',
+  'paid_period_active',
+] as const;
+
+export function isAlipayActiveConflictReason(
+  reason: string | undefined,
+): reason is (typeof ALIPAY_ACTIVE_CONFLICT_REASONS)[number] {
+  return ALIPAY_ACTIVE_CONFLICT_REASONS.some((activeReason) => activeReason === reason);
+}
+
 export const CloudAlipayPurchaseStatusSchema = z
   .enum([
     'reserved',
@@ -148,10 +160,6 @@ export const CloudAlipayPurchaseStatusSchema = z
     'exception',
   ])
   .or(z.string().min(1));
-const AlipayOptionalStringSchema = z
-  .string()
-  .nullish()
-  .transform((value) => value ?? undefined);
 const AlipayOptionalIdSchema = z
   .string()
   .min(1)
@@ -175,11 +183,12 @@ export const CloudAlipayPurchaseSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
   can_refresh: z.boolean().optional(),
+  can_cancel: z.boolean().optional(),
   replacement_id: AlipayOptionalDetailSchema,
   reason: AlipayOptionalDetailSchema,
   recovery_pending: z.boolean().optional(),
   support_required: z.boolean().optional(),
-  expires_at: AlipayOptionalStringSchema,
+  launch_link_expires_at: AlipayOptionalStringSchema,
 });
 export const CloudAlipayPurchaseEnvelopeSchema = z.object({ purchase: CloudAlipayPurchaseSchema });
 export const CloudAlipayQuoteSchema = z.object({
@@ -192,9 +201,6 @@ export const CloudAlipayQuoteSchema = z.object({
     (value) => value ?? undefined,
   ),
   flow_id: AlipayOptionalStringSchema,
-  purchase_id: AlipayOptionalIdSchema,
-  existing_purchase_id: AlipayOptionalIdSchema,
-  purchase: CloudAlipayPurchaseSchema.nullish().transform((value) => value ?? undefined),
 });
 
 export type CloudAlipayOfferType = z.infer<typeof CloudAlipayOfferTypeSchema>;

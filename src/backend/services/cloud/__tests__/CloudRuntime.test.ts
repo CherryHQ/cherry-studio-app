@@ -14,7 +14,7 @@ import type {
   CloudState,
 } from '@/shared/contracts/cloud';
 
-import { CloudGatewayRequestError } from '../cloudGatewayError';
+import { CloudGatewayRequestError, decodeCloudControlPlaneError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
@@ -2282,13 +2282,15 @@ const alipayPurchase = {
   status: 'awaiting_payment',
   alipay_launch_link: 'alipays://pay?a=%2f',
   link_status: 'available',
+  launch_link_expires_at: '2026-12-01T00:00:00Z',
+  can_cancel: true,
 };
 const alipayQuote = {
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 6900,
   quote_version: 'quote-1',
   offer_type: 'introductory',
-  agreement_documents: { service_terms_url: 'https://cloud.example/terms' },
+  agreement_documents: { service_terms_url: 'http://localhost:8000/terms' },
 };
 const alipayInput = {
   planId: 'plus',
@@ -2361,7 +2363,7 @@ test('submits exactly the quoted offer and follows signed purchase routes', asyn
   }
 });
 
-test('refreshes Cloud on paid results from every signed Alipay route including quotes', async () => {
+test('refreshes Cloud on paid purchase results and leaves successful quotes read-only', async () => {
   const { runtime } = await setup(service, true, 'production-apk');
   try {
     await runtime.refresh();
@@ -2369,14 +2371,14 @@ test('refreshes Cloud on paid results from every signed Alipay route including q
     const refresh = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
     mockPostJson.mockResolvedValueOnce(paid);
     mockPostEmpty.mockResolvedValue(paid);
-    mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce({ ...alipayQuote, ...paid });
+    mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce(alipayQuote);
     await runtime.createAlipayPurchase(alipayInput);
     await runtime.checkAlipayPurchase('purchase');
     await runtime.refreshAlipayPurchase('purchase');
     await runtime.cancelAlipayPurchase('purchase');
     await runtime.getAlipayPurchase('purchase');
     await runtime.getAlipayQuote('plus');
-    expect(refresh).toHaveBeenCalledTimes(6);
+    expect(refresh).toHaveBeenCalledTimes(5);
   } finally {
     await runtime._doStop();
   }
@@ -2387,7 +2389,10 @@ test.each([
   ['quote', 404, 'ALIPAY_CHECKOUT_UNAVAILABLE', undefined, 'methods'],
   ['purchase', 404, 'PAYMENT_METHOD_UNAVAILABLE', undefined, 'methods'],
   ['quote', 404, 'ALIPAY_PLAN_NOT_PURCHASABLE', undefined, 'refresh'],
-  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_entitlement', 'provider'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'entitlement_active', 'provider'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_subscription', 'provider'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'paid_period_active', 'provider'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', undefined, 'none'],
   ['purchase', 409, 'ALIPAY_PURCHASE_NOT_REFRESHABLE', undefined, 'none'],
   ['purchase', 409, 'ALIPAY_PURCHASE_NOT_CANCELLABLE', undefined, 'none'],
   ['purchase', 409, 'ALIPAY_CONTACT_REQUIRED', undefined, 'none'],
@@ -2404,11 +2409,16 @@ test.each([
         .mockResolvedValue(undefined);
       const refresh = jest.spyOn(runtime, 'refresh').mockResolvedValue(undefined);
       const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
-      const error = new HttpError('Cloud request failed', {
+      const purchase_id = code === 'ALIPAY_PURCHASE_CONFLICT' ? 'existing-order' : undefined;
+      const decoded = decodeCloudControlPlaneError({
+        data: { error: { code, reason, purchase_id } },
+        headers: {},
         status,
-        code,
+      });
+      const error = new HttpError(decoded?.message ?? 'Cloud request failed', {
+        status,
+        ...decoded,
         kind: 'http',
-        details: reason ? { reason } : undefined,
       });
       (route === 'quote' ? mockGet : mockPostJson).mockRejectedValueOnce(error);
       await expect(
@@ -2416,6 +2426,7 @@ test.each([
           ? runtime.getAlipayQuote('plus')
           : runtime.createAlipayPurchase(alipayInput),
       ).rejects.toBe(error);
+      if (purchase_id) expect(error.details).toMatchObject({ purchase_id });
       expect(refreshMethods).toHaveBeenCalledTimes(effect === 'methods' ? 1 : 0);
       expect(refresh).toHaveBeenCalledTimes(effect === 'refresh' ? 1 : 0);
       expect(refreshProvider).toHaveBeenCalledTimes(effect === 'provider' ? 1 : 0);

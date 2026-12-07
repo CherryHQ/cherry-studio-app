@@ -35,6 +35,7 @@ import {
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
   cloudModelUnavailable,
+  isAlipayActiveConflictReason,
   isCloudAmdModel,
   isCloudModelListed,
   resolveCloudDefaultModelId,
@@ -360,7 +361,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const quote = CloudAlipayQuoteSchema.parse(
         await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, { logPath: ALIPAY_QUOTE_PATH }),
       );
-      return { value: quote, purchase: quote.purchase };
+      return { value: quote };
     });
   }
 
@@ -441,6 +442,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         const failure = error instanceof CloudGatewayRequestError ? error : undefined;
         const status = httpError?.status ?? failure?.statusCode;
         const code = httpError?.code ?? failure?.code;
+        const reason = httpError?.details?.reason;
         if (status === 401) this.reportBillingError(error);
         else if (
           status === 404 &&
@@ -452,7 +454,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
         } else if (
           status === 409 &&
           code === 'ALIPAY_PURCHASE_CONFLICT' &&
-          httpError?.details?.reason === 'active_entitlement'
+          typeof reason === 'string' &&
+          isAlipayActiveConflictReason(reason)
         ) {
           void this.refreshProvider().catch(() => {});
         }

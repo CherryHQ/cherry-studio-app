@@ -321,6 +321,7 @@ export function CloudSubscriptionSheetHost() {
             }
             errorLabel={errorKey ? t(errorKey) : undefined}
             onConfirm={alipay.submit}
+            onContinueOnWeb={alipay.continueOnWeb}
             onDismiss={() => {
               if (!alipay.dismiss()) closeSubscriptionSheet();
             }}

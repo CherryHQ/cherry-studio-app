@@ -6,7 +6,6 @@ export {
   formatCnyFen,
   getAlipayPollDelay,
   hasValidAlipayAgreements,
-  isAlipayCancellableStatus,
   isAlipayInProgressStatus,
   isAlipayTerminalStatus,
   readAlipayHttpError,

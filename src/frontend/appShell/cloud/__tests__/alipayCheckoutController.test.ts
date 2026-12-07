@@ -9,7 +9,6 @@ import {
   createAlipayCheckoutController,
   formatCnyFen,
   hasValidAlipayAgreements,
-  isAlipayCancellableStatus,
   readAlipayHttpError,
 } from '../alipayCheckoutController';
 import {
@@ -38,9 +37,14 @@ const purchase = CloudAlipayPurchaseSchema.parse({
   status: 'awaiting_payment',
   alipay_launch_link: deepLink,
   link_status: 'available',
+  can_cancel: true,
 });
 const submit = { scope, planId: 'plus', quote, flowId, agreementsAccepted: true };
 const operation = { scope, purchaseId: 'purchase' };
+
+function purchaseConflict(details: { purchase_id?: string; reason?: string }) {
+  return { status: 409, code: 'ALIPAY_PURCHASE_CONFLICT', details };
+}
 
 function setup() {
   const cloud = {
@@ -126,15 +130,17 @@ test('requires explicit consent and both HTTPS agreements before creating an ord
   await expect(controller.loadQuote('plus')).resolves.toMatchObject({
     status: 'agreementsUnavailable',
   });
-  expect(
-    hasValidAlipayAgreements({
-      ...quote,
-      agreement_documents: {
-        service_terms_url: 'http://example.test',
-        renewal_terms_url: 'https://example.test',
-      },
-    }),
-  ).toBe(false);
+  const loopbackTerms = CloudAlipayQuoteSchema.parse({
+    ...quote,
+    agreement_documents: {
+      service_terms_url: 'http://localhost:8000/terms',
+      renewal_terms_url: 'https://example.test/renewal',
+    },
+  });
+  expect(hasValidAlipayAgreements(loopbackTerms)).toBe(false);
+  await expect(controller.submitPurchase({ ...submit, quote: loopbackTerms })).resolves.toEqual({
+    status: 'agreements_required',
+  });
   await expect(controller.submitPurchase({ ...submit, quote: noRenewal })).resolves.toEqual({
     status: 'agreements_required',
   });
@@ -181,14 +187,44 @@ test('offers continuation for a QR-only order and never launches or creates a se
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
 });
 
-test('checks once and polls with bounded backoff without launching on recovery', async () => {
+test('returns a payable order from lookup after one check with no poll or launch', async () => {
   resumeFixture();
   const { cloud, controller, openAlipayUrl, sleep } = setup();
   await expect(controller.recoverPendingPurchase(operation)).resolves.toMatchObject({
-    status: 'confirming_timeout',
+    status: 'awaiting_payment',
     purchaseId: 'purchase',
     canOpenAlipay: true,
     canCancel: true,
+  });
+  expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase']]);
+  expect(cloud.getAlipayPurchase).not.toHaveBeenCalled();
+  expect(sleep).not.toHaveBeenCalled();
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
+
+test('exposes payable actions on foreground return, then polls with bounded backoff', async () => {
+  resumeFixture();
+  const { cloud, controller, openAlipayUrl, sleep } = setup();
+  const onUpdate = jest.fn();
+  const payable = { ...purchase, can_refresh: true, support_required: true };
+  cloud.checkAlipayPurchase.mockResolvedValue(payable);
+  cloud.getAlipayPurchase.mockResolvedValue(payable);
+  sleep.mockImplementationOnce(async () => {
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'awaiting_payment', canOpenAlipay: true, isPolling: true }),
+    );
+    expect(cloud.getAlipayPurchase).not.toHaveBeenCalled();
+  });
+  await expect(
+    controller.recoverPendingPurchase({ ...operation, mode: 'foreground_return', onUpdate }),
+  ).resolves.toMatchObject({
+    status: 'confirming_timeout',
+    purchaseId: 'purchase',
+    supportRequired: true,
+    canOpenAlipay: true,
+    canRefresh: true,
+    canCancel: true,
+    isPolling: false,
   });
   expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase']]);
   expect(cloud.getAlipayPurchase.mock.calls.every(([id]) => id === 'purchase')).toBe(true);
@@ -196,8 +232,30 @@ test('checks once and polls with bounded backoff without launching on recovery',
   expect(delays.slice(0, 5)).toEqual([2000, 4000, 8000, 8000, 8000]);
   expect(delays.reduce((total, delay) => total + delay, 0)).toBe(ALIPAY_POLL_MAX_DURATION_MS);
   expect(cloud.getAlipayPurchase).toHaveBeenCalledTimes(delays.length - 1);
+  expect(onUpdate).toHaveBeenCalledTimes(2);
   expect(openAlipayUrl).not.toHaveBeenCalled();
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
+});
+
+test('publishes changed actions during foreground polling and stops on a verified payment', async () => {
+  resumeFixture();
+  const { cloud, controller } = setup();
+  const onUpdate = jest.fn();
+  cloud.getAlipayPurchase
+    .mockResolvedValueOnce({ ...purchase, can_cancel: false, can_refresh: true })
+    .mockResolvedValueOnce({ ...purchase, status: 'paid' });
+  await expect(
+    controller.recoverPendingPurchase({ ...operation, mode: 'foreground_return', onUpdate }),
+  ).resolves.toMatchObject({ status: 'paid', isPolling: false });
+  expect(onUpdate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      status: 'awaiting_payment',
+      isPolling: true,
+      canCancel: false,
+      canRefresh: true,
+    }),
+  );
+  expect(readPendingAlipayPurchase(scope)).toBeUndefined();
 });
 
 test('handles asynchronous creation, transient reads, and Retry-After while tracking a replacement', async () => {
@@ -235,7 +293,11 @@ test('aborts during recovery before issuing any further status request', async (
   const abort = new AbortController();
   sleep.mockImplementationOnce(async () => abort.abort());
   await expect(
-    controller.recoverPendingPurchase({ ...operation, signal: abort.signal }),
+    controller.recoverPendingPurchase({
+      ...operation,
+      signal: abort.signal,
+      mode: 'foreground_return',
+    }),
   ).rejects.toThrow();
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
   expect(cloud.getAlipayPurchase).not.toHaveBeenCalled();
@@ -269,31 +331,50 @@ test('does not expose pay or cancel actions while Cloud is verifying payment', a
     ...purchase,
     reason: 'payment_verification_pending',
   });
-  cloud.checkAlipayPurchase.mockResolvedValue({ ...purchase, recovery_pending: true });
-  cloud.getAlipayPurchase.mockResolvedValue({ ...purchase, recovery_pending: true });
+  const verifying = {
+    ...purchase,
+    status: 'exception',
+    recovery_pending: true,
+    support_required: true,
+    can_refresh: true,
+  };
+  cloud.checkAlipayPurchase.mockResolvedValue(verifying);
+  cloud.getAlipayPurchase.mockResolvedValue(verifying);
   const outcome = await controller.submitPurchase(submit);
-  expect(outcome).toEqual({ status: 'confirming_timeout', purchaseId: 'purchase' });
+  expect(outcome).toEqual({
+    status: 'confirming_timeout',
+    purchaseId: 'purchase',
+    canCancel: false,
+    canOpenAlipay: false,
+    canContinueOnWeb: false,
+    canRefresh: false,
+    supportRequired: false,
+  });
+  expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
   expect(openAlipayUrl).not.toHaveBeenCalled();
-  expect(isAlipayCancellableStatus('paid')).toBe(false);
 });
 
-test('attaches an existing purchase returned by a quote without changing plans or creating an order', async () => {
+test('attaches an existing purchase from a quote conflict without creating an order', async () => {
   const { cloud, controller, openAlipayUrl } = setup();
-  cloud.getAlipayQuote.mockResolvedValueOnce({
-    ...quote,
-    existing_purchase_id: 'other',
-    agreement_documents: undefined,
-  });
-  const located = await controller.loadQuote('plus', flowId);
-  expect(located).toMatchObject({ status: 'existing', purchaseId: 'other' });
   cloud.checkAlipayPurchase.mockResolvedValueOnce({
     ...purchase,
     purchase_id: 'other',
-    status: 'closed',
   });
   await expect(
-    controller.resumeQuotePurchase(located.quote, { scope }, { planId: 'plus', flowId }),
-  ).resolves.toMatchObject({ status: 'terminal', purchaseId: 'other' });
+    controller.recoverConflict(
+      purchaseConflict({ purchase_id: 'other' }),
+      { scope },
+      {
+        planId: 'plus',
+        flowId,
+      },
+    ),
+  ).resolves.toMatchObject({ status: 'awaiting_payment', purchaseId: 'other' });
+  expect(readPendingAlipayPurchase(scope)).toMatchObject({
+    purchaseId: 'other',
+    planId: 'plus',
+    flowId,
+  });
   expect(cloud.createAlipayPurchase).not.toHaveBeenCalled();
   expect(openAlipayUrl).not.toHaveBeenCalled();
 });
@@ -305,7 +386,7 @@ test.each([
 ])('locates a lost create response from the same flow (%o)', async (error) => {
   const { cloud, controller, openAlipayUrl } = setup();
   cloud.createAlipayPurchase.mockRejectedValueOnce(error);
-  cloud.getAlipayQuote.mockResolvedValueOnce({ ...quote, purchase_id: 'located' });
+  cloud.getAlipayQuote.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'located' }));
   cloud.checkAlipayPurchase.mockResolvedValueOnce({
     ...purchase,
     purchase_id: 'located',
@@ -330,13 +411,9 @@ test('reports unknown creation after one lookup fails to locate an ID', async ()
   expect(cloud.createAlipayPurchase).toHaveBeenCalledTimes(1);
 });
 
-test('tracks existing orders in conflict error details and handles active entitlement', async () => {
+test('tracks existing orders in create conflict error details', async () => {
   const { cloud, controller } = setup();
-  cloud.createAlipayPurchase.mockRejectedValueOnce({
-    status: 409,
-    code: 'ALIPAY_PURCHASE_CONFLICT',
-    details: { purchase_id: 'existing' },
-  });
+  cloud.createAlipayPurchase.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'existing' }));
   cloud.checkAlipayPurchase.mockResolvedValueOnce({
     ...purchase,
     purchase_id: 'existing',
@@ -348,18 +425,34 @@ test('tracks existing orders in conflict error details and handles active entitl
   });
   expect(cloud.createAlipayPurchase).toHaveBeenCalledTimes(1);
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('existing');
-
-  cloud.checkAlipayPurchase.mockRejectedValueOnce({
-    status: 409,
-    code: 'ALIPAY_PURCHASE_CONFLICT',
-    details: { reason: 'active_entitlement' },
-  });
-  await expect(
-    controller.recoverPendingPurchase({ scope, purchaseId: 'existing' }),
-  ).resolves.toMatchObject({ status: 'paid' });
-  expect(readPendingAlipayPurchase(scope)).toBeUndefined();
-  expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
 });
+
+test.each(['entitlement_active', 'active_subscription', 'paid_period_active'])(
+  'returns already_active for %s from create, re-quote, check and refresh',
+  async (reason) => {
+    const { cloud, controller } = setup();
+    const error = purchaseConflict({ reason, purchase_id: 'purchase' });
+    const expected = { status: 'already_active', purchaseId: 'purchase', reason };
+    cloud.createAlipayPurchase.mockRejectedValueOnce(error);
+    await expect(controller.submitPurchase(submit)).resolves.toEqual(expected);
+
+    cloud.createAlipayPurchase.mockRejectedValueOnce({ kind: 'timeout' });
+    cloud.getAlipayQuote.mockRejectedValueOnce(error);
+    await expect(controller.submitPurchase(submit)).resolves.toEqual(expected);
+
+    resumeFixture();
+    cloud.checkAlipayPurchase.mockRejectedValueOnce(error);
+    await expect(controller.recoverPendingPurchase(operation)).resolves.toEqual(expected);
+    expect(readPendingAlipayPurchase(scope)).toBeUndefined();
+
+    resumeFixture();
+    cloud.refreshAlipayPurchase.mockRejectedValueOnce(error);
+    await expect(controller.refreshPurchase(operation)).resolves.toEqual(expected);
+    expect(readPendingAlipayPurchase(scope)).toBeUndefined();
+    expect(cloud.refreshProvider).toHaveBeenCalledTimes(4);
+    expect(cloud.refreshBillingMethods).toHaveBeenCalledTimes(4);
+  },
+);
 
 test('returns actionable quote expiry and contact verification outcomes', async () => {
   const { cloud, controller } = setup();
@@ -447,7 +540,7 @@ test('cancels an unpaid order and reports a missing order without clearing other
   expect(readPendingAlipayPurchase(otherScope)?.purchaseId).toBe('unrelated');
 });
 
-test('keeps the order ID for terminal support and channel mismatch feedback', async () => {
+test('keeps the order ID for exception support and channel mismatch feedback', async () => {
   resumeFixture();
   const { cloud, controller } = setup();
   cloud.refreshAlipayPurchase.mockRejectedValueOnce({
@@ -465,12 +558,51 @@ test('keeps the order ID for terminal support and channel mismatch feedback', as
     status: 'exception',
     support_required: true,
   });
-  await expect(controller.recoverPendingPurchase(operation)).resolves.toEqual({
-    status: 'terminal',
+  await expect(controller.recoverPendingPurchase(operation)).resolves.toMatchObject({
+    status: 'exception',
     supportRequired: true,
     purchaseId: 'purchase',
   });
-  expect(readPendingAlipayPurchase(scope)).toBeUndefined();
+  expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
+});
+
+test('allows refresh when the link is unavailable and defaults cancellation to false', async () => {
+  resumeFixture();
+  const { cloud, controller } = setup();
+  cloud.checkAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    alipay_launch_link: undefined,
+    link_status: 'unavailable',
+    can_refresh: true,
+    can_cancel: undefined,
+    support_required: true,
+  });
+  await expect(controller.recoverPendingPurchase(operation)).resolves.toMatchObject({
+    status: 'awaiting_payment',
+    canRefresh: true,
+    canCancel: false,
+    supportRequired: true,
+  });
+});
+
+test('preserves permitted cancellation and support for a reserved order through timeout', async () => {
+  resumeFixture();
+  const { cloud, controller } = setup();
+  const onUpdate = jest.fn();
+  const reserved = { ...purchase, status: 'reserved', support_required: true };
+  cloud.checkAlipayPurchase.mockResolvedValue(reserved);
+  cloud.getAlipayPurchase.mockResolvedValue(reserved);
+  await expect(
+    controller.recoverPendingPurchase({ ...operation, onUpdate }),
+  ).resolves.toMatchObject({
+    status: 'confirming_timeout',
+    canCancel: true,
+    canOpenAlipay: false,
+    supportRequired: true,
+  });
+  expect(onUpdate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: 'confirming', supportRequired: true }),
+  );
 });
 
 test('reads only structured error diagnostics', () => {

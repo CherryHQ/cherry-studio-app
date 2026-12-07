@@ -23,7 +23,9 @@ const OUTCOME_KEYS = {
   confirming: 'cloud.alipay.confirming',
   confirming_timeout: 'cloud.alipay.confirmingTimeout',
   paid: 'cloud.billing.purchaseSuccess',
+  already_active: 'cloud.alipay.subscriptionAlreadyActive',
   terminal: 'cloud.alipay.orderClosed',
+  exception: 'cloud.alipay.orderException',
   quote_expired: 'cloud.alipay.quoteExpired',
   contact_required: 'cloud.alipay.contactRequired',
   channel_mismatch: 'cloud.alipay.channelMismatch',
@@ -129,6 +131,7 @@ export function AlipayCheckoutPanel({
   onConfirm,
   onPurchaseAction,
   onOpenAccountCenter,
+  onContinueOnWeb,
   onRetryQuote,
   onSignIn,
   onDismiss,
@@ -141,6 +144,7 @@ export function AlipayCheckoutPanel({
   onConfirm: (accepted: boolean) => void;
   onPurchaseAction: (action: 'check' | 'open' | 'refresh' | 'cancel', purchaseId?: string) => void;
   onOpenAccountCenter: () => void;
+  onContinueOnWeb: () => void;
   onRetryQuote: () => void;
   onSignIn?: () => void;
   onDismiss: () => void;
@@ -170,14 +174,18 @@ export function AlipayCheckoutPanel({
   const { outcome } = view;
   const { status, purchaseId } = outcome;
   const canCheck =
-    purchaseId && !['paid', 'terminal', 'not_found', 'channel_mismatch'].includes(status);
+    purchaseId &&
+    !['paid', 'already_active', 'terminal', 'not_found', 'channel_mismatch'].includes(status);
   const showWebContinuation =
     canContinueOnWeb &&
     (status === 'alipay_not_installed' ||
       status === 'link_unavailable_web_continue' ||
       outcome.canContinueOnWeb);
   const showAccountCenter =
-    status === 'contact_required' || status === 'paid' || outcome.supportRequired;
+    status === 'contact_required' ||
+    status === 'paid' ||
+    status === 'already_active' ||
+    outcome.supportRequired;
   const message = errorLabel ?? t(OUTCOME_KEYS[status]);
 
   return (
@@ -185,6 +193,9 @@ export function AlipayCheckoutPanel({
       <Text accessibilityLiveRegion="polite" className="text-sm font-medium text-foreground">
         {message}
       </Text>
+      {outcome.isPolling && status !== 'confirming' ? (
+        <Text className="text-sm text-muted-foreground">{t('cloud.alipay.confirming')}</Text>
+      ) : null}
       {outcome.supportRequired && purchaseId ? (
         <Text className="text-sm text-muted-foreground" selectable>
           {t('cloud.alipay.supportOrder', { purchaseId })}
@@ -227,11 +238,14 @@ export function AlipayCheckoutPanel({
             {t('cloud.alipay.checkStatus')}
           </Button>
         ) : null}
-        {showWebContinuation || showAccountCenter ? (
+        {showWebContinuation ? (
+          <Button disabled={busy} onPress={onContinueOnWeb} size="sm" variant="outline">
+            {t('cloud.alipay.continueOnWeb')}
+          </Button>
+        ) : null}
+        {showAccountCenter ? (
           <Button disabled={busy} onPress={onOpenAccountCenter} size="sm" variant="outline">
-            {t(
-              showWebContinuation ? 'cloud.alipay.continueOnWeb' : 'cloud.alipay.openAccountCenter',
-            )}
+            {t('cloud.alipay.openAccountCenter')}
           </Button>
         ) : null}
         {!onSignIn && outcome.canCancel ? (
