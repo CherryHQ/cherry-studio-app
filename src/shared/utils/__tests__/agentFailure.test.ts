@@ -165,6 +165,15 @@ describe('classifyAgentFailureReason', () => {
     [{ code: 'input_too_long_metadata', message: 'Invalid request', statusCode: 400 }, 'unknown'],
     [{ message: 'request failed', statusCode: 413 }, 'payload_too_large'],
     [{ message: 'Request body too large' }, 'payload_too_large'],
+    [{ message: 'HTTP 400: payload_too_large', statusCode: 400 }, 'payload_too_large'],
+    [{ message: 'HTTP 400: Content Too Large', statusCode: 400 }, 'payload_too_large'],
+    [
+      {
+        message: 'Upstream request failed: decoded body exceeds 50331648 bytes',
+        statusCode: 400,
+      },
+      'payload_too_large',
+    ],
     [{ message: 'Image exceeds 5 MB maximum' }, 'payload_too_large'],
     [{ message: 'image size exceeds the limit' }, 'payload_too_large'],
     [{ code: 'image_too_large', message: 'Invalid image' }, 'payload_too_large'],

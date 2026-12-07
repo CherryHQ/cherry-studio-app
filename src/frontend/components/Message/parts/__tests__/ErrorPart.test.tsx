@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { ErrorPart } from '../ErrorPart';
+import { MessageFailureRecoveryProvider } from '../MessageFailureRecoveryContext';
 import { MessageFailureReportProvider } from '../MessageFailureReportContext';
 
 jest.mock('@/frontend/data', () => ({
@@ -22,6 +23,8 @@ jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue(true) }));
+
+const mockToastShow = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -46,10 +49,11 @@ jest.mock('@cherrystudio/ui/components', () => {
         }),
       ),
     ContextMenuExclusion: (props: object) => createElement('View', props),
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    useToast: () => ({ toast: { show: mockToastShow } }),
     MessagePart: {
       Detail: (props: object) => createElement('MessagePartDetail', props),
-      Error: (props: object) => createElement('MessagePartError', props),
+      Error: ({ actions, ...props }: { actions?: ReactNode } & Record<string, unknown>) =>
+        createElement('MessagePartError', props, actions),
       Section: ({
         action,
         children,
@@ -325,6 +329,84 @@ describe('ErrorPart', () => {
     act(() => standalone.root.findByType('MessagePartError').props.onPress());
     expect(standalone.root.findByType('MessagePartDetail').props.headerAction).toBeUndefined();
     expect(standalone.root.findByType('MessagePartDetail').props.footer).toBeUndefined();
+  });
+
+  test('exposes compact-and-retry and new-chat recovery actions for payload_too_large without breaking report or other errors', async () => {
+    mockToastShow.mockClear();
+    const onCompactAndRetry = jest.fn(async () => 'compacted' as const);
+    const onStartNewChat = jest.fn();
+    const onReport = jest.fn();
+    const payloadError = errorPart({
+      code: 'EXECUTION_FAILED',
+      message: 'HTTP 413 Payload Too Large',
+      reasonCode: 'payload_too_large',
+      retryable: true,
+      context: { statusCode: 413 },
+    });
+
+    const renderer = render(
+      <MessageFailureReportProvider onReport={onReport}>
+        <MessageFailureRecoveryProvider
+          getRecovery={(id) =>
+            id === 'message-413'
+              ? {
+                  compactRetries: true,
+                  onCompactAndRetry,
+                  onStartNewChat,
+                }
+              : undefined
+          }
+        >
+          <ErrorPart messageId="message-413" part={payloadError} />
+        </MessageFailureRecoveryProvider>
+      </MessageFailureReportProvider>,
+    );
+
+    const compactButton = renderer.root.findByProps({ testID: 'error-part-compact-retry' });
+    const newChatButton = renderer.root.findByProps({ testID: 'error-part-new-chat' });
+    expect(compactButton.findByType('ButtonLabel').props.children).toBe(
+      'chat.errorPart.action.compactAndRetry',
+    );
+    expect(newChatButton.findByType('ButtonLabel').props.children).toBe('navigation.newChat');
+
+    await act(async () => {
+      await compactButton.props.onPress();
+    });
+    expect(onCompactAndRetry).toHaveBeenCalledTimes(1);
+
+    act(() => newChatButton.props.onPress());
+    expect(onStartNewChat).toHaveBeenCalledTimes(1);
+
+    // Tapping the error card body still opens the diagnostic sheet and report actions.
+    act(() => renderer.root.findByType('MessagePartError').props.onPress());
+    const detail = renderer.root.findByType('MessagePartDetail');
+    act(() => detail.props.headerAction.props.onPress());
+    expect(onReport).toHaveBeenCalledWith('message-413', undefined);
+
+    // Non-payload failures (e.g. timeout) must not display context recovery actions.
+    const timeoutRenderer = render(
+      <MessageFailureRecoveryProvider
+        getRecovery={() => ({
+          compactRetries: true,
+          onCompactAndRetry,
+          onStartNewChat,
+        })}
+      >
+        <ErrorPart
+          messageId="message-timeout"
+          part={errorPart({
+            code: 'EXECUTION_FAILED',
+            message: 'Request timed out',
+            reasonCode: 'timeout',
+            retryable: true,
+          })}
+        />
+      </MessageFailureRecoveryProvider>,
+    );
+    expect(
+      timeoutRenderer.root.findAllByProps({ testID: 'error-part-compact-retry' }),
+    ).toHaveLength(0);
+    expect(timeoutRenderer.root.findAllByProps({ testID: 'error-part-new-chat' })).toHaveLength(0);
   });
 
   test('never uses raw names or codes as the title', () => {

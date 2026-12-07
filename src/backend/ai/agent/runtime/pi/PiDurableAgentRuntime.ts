@@ -12,6 +12,7 @@ import {
   StorageRequestError,
   section,
   type AgentChange,
+  type CompactionPolicy,
   type EntryId,
   type Extension,
   CompactionEntry,
@@ -57,8 +58,19 @@ import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
-import { PiCompactionError, summarizePiCompaction } from './piCompaction';
-import { cherryClientIdentity, createPiDurableModels, piDurableModelKey } from './piDurableModels';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
+  exceedsPiRequestPayloadBudget,
+  PiCompactionError,
+  resolvePiPayloadKeepRecentTokens,
+  summarizePiCompaction,
+} from './piCompaction';
+import {
+  cherryClientIdentity,
+  createPiDurableModels,
+  piDurableModelKey,
+  type PiRequestPayloadGuard,
+} from './piDurableModels';
 import { PiDurableObserver } from './PiDurableObserver';
 import {
   detachedJson,
@@ -158,6 +170,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
   /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
+  /** Conversation requests guarded by a serialized payload byte budget for auto-compaction. */
+  private readonly payloadGuards = new WeakMap<AbortSignal, PiRequestPayloadGuard>();
+  /** Generation tasks that already triggered payload-size compaction once. */
+  private readonly payloadCompactedTasks = new Set<TaskId>();
+  /** Short-lived byte-aware keepRecentTokens overrides keyed by `provider/modelId`. */
+  private readonly compactionKeepOverrides = new Map<string, number>();
+  private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
@@ -168,7 +187,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
+    options?: { readonly maxRequestPayloadBytes?: number },
   ) {
+    this.maxRequestPayloadBytes =
+      options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -202,6 +224,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (providerId, signal) =>
         Promise.resolve(this.requirePorts().traceModel?.(this.executionOwner(providerId, signal))),
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
+      (signal) => (signal ? this.payloadGuards.get(signal) : undefined),
     );
   }
 
@@ -248,7 +271,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           steeringMode: 'all',
           followUpMode: 'one-at-a-time',
           afterFailedRun: 'continue',
-          compaction: { modelOverrides: this.models.compactionOverrides },
+          compaction: { modelOverrides: this.resolveCompactionOverrides() },
         }),
         identity: cherryClientIdentity(),
         onReport: (report) => {
@@ -720,11 +743,28 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   async exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options: { currentContext?: boolean } = {},
+    options: { currentContext?: boolean; beforeRequest?: { turnId: string } } = {},
   ) {
     const runtime = this.requireRuntime();
     try {
       const record = await runtime.inputRecord(laneKey(lane), requestId);
+      if (options.beforeRequest) {
+        if (!record || record.type !== 'input' || record.entry === undefined)
+          return { contextCheckpoint: null };
+        const conversation = await runtime.conversation(laneKey(lane));
+        if (!conversation) throw new Error('The working copy is missing.');
+        const view = await conversation.context(BACKGROUND_CONTEXT);
+        if (!view.head || (!CompactionEntry.is(view.head) && !ResetEntry.is(view.head)))
+          return { contextCheckpoint: null };
+        const headId = view.head.id;
+        const entryBoundary = record.entry;
+        const messages = view.entries.flatMap((entry, index) =>
+          entry.id === headId || entry.id < entryBoundary ? view.contributions[index]! : [],
+        );
+        return {
+          contextCheckpoint: createPiContextCheckpoint(options.beforeRequest.turnId, messages),
+        };
+      }
       if (!record || record.type !== 'input' || record.status !== 'done')
         return { contextCheckpoint: null };
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
@@ -861,10 +901,37 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
 
   async compactContext(lane: RuntimeLane, signal: AbortSignal) {
     const key = laneKey(lane);
-    const configuration = this.configurations.get(key);
-    if (!configuration || !this.models.getModel(configuration.model, configuration.kind))
+    let configuration = this.configurations.get(key);
+    if (!configuration || !this.models.getModel(configuration.model, configuration.kind)) {
       await this.restoreLane(lane, signal);
-    return this.requireRuntime().compactContext(key, signal);
+      configuration = this.configurations.get(key);
+    }
+    let overrideKey: string | undefined;
+    if (configuration && configuration.kind !== 'image') {
+      const conversation = await this.requireRuntime().conversation(key);
+      if (conversation) {
+        const view = await conversation.context(BACKGROUND_CONTEXT);
+        if (exceedsPiRequestPayloadBudget(view.messages, this.maxRequestPayloadBytes)) {
+          const modelKey = `${configuration.model.providerId}/${piDurableModelKey(configuration.model, configuration.kind)}`;
+          const baseKeep = this.models.compactionOverrides[modelKey]?.keepRecentTokens ?? 20_000;
+          const keepRecentTokens = resolvePiPayloadKeepRecentTokens(
+            view.contributions,
+            view.head === undefined ? 0 : 1,
+            baseKeep,
+            this.maxRequestPayloadBytes,
+          );
+          if (keepRecentTokens !== undefined && keepRecentTokens < baseKeep) {
+            this.compactionKeepOverrides.set(modelKey, keepRecentTokens);
+            overrideKey = modelKey;
+          }
+        }
+      }
+    }
+    try {
+      return await this.requireRuntime().compactContext(key, signal);
+    } finally {
+      if (overrideKey !== undefined) this.compactionKeepOverrides.delete(overrideKey);
+    }
   }
 
   async discardConversation(lane: RuntimeLane) {
@@ -1192,6 +1259,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               const providerSessionId = await this.requireRuntime().providerSessionId(key, context);
               if (!providerSessionId) return { kind: 'failure', failure };
               const configuration = this.requireConfiguration(key);
+              const modelKey = `${configuration.model.providerId}/${piDurableModelKey(configuration.model, configuration.kind)}`;
+              this.compactionKeepOverrides.delete(modelKey);
               const summary = await summarizePiCompaction(
                 messages,
                 api.models,
@@ -1201,6 +1270,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   sessionId: providerSessionId,
                   signal,
                   instructions,
+                  maxPayloadBytes: this.maxRequestPayloadBytes,
                 },
               );
               return summary ? { kind: 'summary', summary } : { kind: 'failure', failure };
@@ -1225,6 +1295,49 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             this.webRequests.delete(signal);
             if (nativeWeb && !(await this.webLookupFailed(key, api, context)))
               this.webRequests.set(signal, routes);
+            this.payloadGuards.delete(signal);
+            const current = this.configurations.get(key);
+            if (
+              current &&
+              current.kind !== 'image' &&
+              current.compaction?.enabled !== false &&
+              !this.payloadCompactedTasks.has(api.taskId)
+            ) {
+              const conversation = await this.requireRuntime().conversation(key, context);
+              if (conversation) {
+                const view = await conversation.context(context);
+                const modelKey = `${current.model.providerId}/${piDurableModelKey(current.model, current.kind)}`;
+                const baseKeep =
+                  this.models.compactionOverrides[modelKey]?.keepRecentTokens ?? 20_000;
+                const keepRecentTokens = resolvePiPayloadKeepRecentTokens(
+                  view.contributions,
+                  view.head === undefined ? 0 : 1,
+                  baseKeep,
+                  this.maxRequestPayloadBytes,
+                );
+                if (keepRecentTokens !== undefined) {
+                  this.payloadGuards.set(signal, {
+                    maxPayloadBytes: this.maxRequestPayloadBytes,
+                    onTriggered: () => {
+                      this.payloadCompactedTasks.add(api.taskId);
+                      if (keepRecentTokens < baseKeep) {
+                        this.compactionKeepOverrides.set(modelKey, keepRecentTokens);
+                      }
+                    },
+                    onOverflowError: () => {
+                      if (keepRecentTokens < baseKeep) {
+                        this.compactionKeepOverrides.set(modelKey, keepRecentTokens);
+                      }
+                    },
+                  });
+                }
+              }
+            }
+          },
+          afterResponse: async (message, api) => {
+            if (message.stopReason !== 'error') {
+              this.payloadCompactedTasks.delete(api.taskId);
+            }
           },
         }),
       ],
@@ -1244,6 +1357,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       extensions: [capabilities, ...mcpExtensions, ...(fitImages ? [fitImages] : [])],
       ...(compaction ? { compaction } : {}),
     };
+  }
+
+  private resolveCompactionOverrides(): Record<string, Partial<CompactionPolicy>> {
+    if (this.compactionKeepOverrides.size === 0) return this.models.compactionOverrides;
+    const merged: Record<string, Partial<CompactionPolicy>> = {
+      ...this.models.compactionOverrides,
+    };
+    for (const [modelKey, keepRecentTokens] of this.compactionKeepOverrides) {
+      merged[modelKey] = {
+        ...merged[modelKey],
+        keepRecentTokens,
+      };
+    }
+    return merged;
   }
 
   private replaceMcpExtensions(key: string, extensions: readonly Extension[]): void {

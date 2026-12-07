@@ -102,6 +102,8 @@ export type MessagePartToolProps = Omit<MessagePartSummaryProps, 'imageSource' |
 export type MessagePartErrorProps = {
   /** Read after the label when the block opens a detail surface. */
   accessibilityHint?: string;
+  /** Optional caller-owned recovery actions placed below the message body. */
+  actions?: ReactNode;
   message: string;
   /** Opens a caller-owned detail surface; the block then reads as a button. */
   onPress?: () => void;

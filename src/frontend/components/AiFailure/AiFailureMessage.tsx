@@ -1,12 +1,24 @@
-import { Button, MessagePart } from '@cherrystudio/ui/components';
+import { Button, MessagePart, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 
 import { readAiFailureDetail, type AiFailureData } from './aiFailureDetail';
+
+export type AiFailureRecoveryActions = {
+  /** Compacts older context for this failed message, optionally retrying immediately afterward. */
+  onCompactAndRetry?: () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
+  /** True when a successful compaction will immediately retry the failed turn. */
+  compactRetries?: boolean;
+  /** Starts a fresh conversation so the user can continue without oversized history. */
+  onStartNewChat?: () => void;
+  /** Disables recovery controls while the conversation is busy or already compacting. */
+  disabled?: boolean;
+};
 
 const DETAIL_SIZES = ['compact', 'large'] as const;
 
@@ -59,12 +71,14 @@ export function AiFailureMessage({
   message: fallbackMessage,
   detailTestID = 'error-part-detail',
   onReport,
+  recovery,
 }: {
   data: AiFailureData;
   title?: string;
   message?: string;
   detailTestID?: string;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
+  recovery?: AiFailureRecoveryActions;
 }) {
   const { t } = useTranslation();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -141,10 +155,19 @@ export function AiFailureMessage({
           { provider: providerName },
         ));
 
+  const showContextRecovery =
+    (reasonCode === 'payload_too_large' || reasonCode === 'context_length') &&
+    Boolean(recovery?.onCompactAndRetry || recovery?.onStartNewChat);
+
   return (
     <>
       <MessagePart.Error
         accessibilityHint={t('chat.errorPart.detail.hint')}
+        actions={
+          showContextRecovery && recovery ? (
+            <AiFailureContextRecoveryActions recovery={recovery} />
+          ) : undefined
+        }
         message={message}
         onPress={() => setIsDetailOpen(true)}
         title={title}
@@ -156,6 +179,72 @@ export function AiFailureMessage({
           onClose={() => setIsDetailOpen(false)}
           onReport={onReport}
         />
+      ) : null}
+    </>
+  );
+}
+
+function AiFailureContextRecoveryActions({ recovery }: { recovery: AiFailureRecoveryActions }) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [compacting, setCompacting] = useState(false);
+
+  async function handleCompact() {
+    if (compacting || recovery.disabled || !recovery.onCompactAndRetry) return;
+    setCompacting(true);
+    try {
+      const result = await recovery.onCompactAndRetry();
+      if (result === 'compacted') {
+        if (!recovery.compactRetries) {
+          toast.show({ label: t('chat.compaction.compacted_plain'), variant: 'success' });
+        }
+      } else if (result === 'unchanged') {
+        toast.show({ label: t('chat.compaction.unchanged') });
+      } else {
+        toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
+      }
+    } catch (error) {
+      if (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') return;
+      if (error instanceof AgentProtocolError && error.view.code === 'SESSION_BUSY') {
+        toast.show({ label: t('chat.compaction.unavailable') });
+        return;
+      }
+      toast.show({ label: t('chat.compaction.failed'), variant: 'danger' });
+    } finally {
+      setCompacting(false);
+    }
+  }
+
+  return (
+    <>
+      {recovery.onCompactAndRetry ? (
+        <Button
+          disabled={recovery.disabled}
+          loading={compacting}
+          onPress={() => void handleCompact()}
+          size="sm"
+          testID="error-part-compact-retry"
+          variant="secondary"
+        >
+          <Button.Label>
+            {t(
+              recovery.compactRetries
+                ? 'chat.errorPart.action.compactAndRetry'
+                : 'chat.compaction.action',
+            )}
+          </Button.Label>
+        </Button>
+      ) : null}
+      {recovery.onStartNewChat ? (
+        <Button
+          disabled={recovery.disabled || compacting}
+          onPress={recovery.onStartNewChat}
+          size="sm"
+          testID="error-part-new-chat"
+          variant="ghost"
+        >
+          <Button.Label>{t('navigation.newChat')}</Button.Label>
+        </Button>
       ) : null}
     </>
   );

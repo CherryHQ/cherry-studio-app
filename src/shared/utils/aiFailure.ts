@@ -309,7 +309,12 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   if (
     resolvedStatusCode === 413 ||
     includesAny(text, [
+      'payload_too_large',
+      'request_too_large',
       'payload too large',
+      'content too large',
+      'entity too large',
+      'body too large',
       'request entity too large',
       'request body too large',
       'request too large',
@@ -317,6 +322,9 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'image is too large',
       'image size exceeds',
     ]) ||
+    /\b(?:request|payload|decoded body|body)\b[^\n]{0,60}\bexceeds\b[^\n]{0,60}\b(?:maximum|max|limit|\d+\s*(?:bytes?|[km]b|[km]ib))\b/u.test(
+      text,
+    ) ||
     /\bimage exceeds\b[^\n]{0,80}\b(?:bytes?|[km]b|[km]ib)\b/u.test(text)
   ) {
     return 'payload_too_large';

@@ -6,6 +6,7 @@ import { ChatScreen } from '../ChatScreen';
 
 const mockShareApi = { get: jest.fn() };
 let mockLastAgentId: string | null = null;
+const mockStartNewChat = jest.fn(async () => undefined);
 const mockUseRestoreChatRoute = jest.fn(() => ({
   restoreState: { status: 'loading' as const },
   retry: jest.fn(),
@@ -19,6 +20,7 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   ...jest.requireActual('@/frontend/appShell/navigation/chat'),
   useRestoreChatRoute: () => mockUseRestoreChatRoute(),
+  useStartNewChat: () => mockStartNewChat,
 }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -42,6 +44,8 @@ let mockSessionError: Error | undefined;
 let mockSessionIsLoading: boolean;
 let mockDockClearance = 0;
 let mockLiquidGlass = false;
+let mockMessages: unknown[] = [];
+let mockContextUsages: unknown[] | undefined;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
 
@@ -156,6 +160,7 @@ const mockChatControls = {
   composer: { draft: {}, quote: {} },
   cancel: jest.fn(),
   canSend: undefined,
+  compactContext: jest.fn(async () => 'compacted' as const),
   completePendingSend: jest.fn(),
   enteringUserMessageId: undefined,
   isApprovalPending: false,
@@ -181,7 +186,8 @@ jest.mock('../runtime', () => ({
       executions: [],
       interactions: [],
     },
-    messages: [],
+    messages: mockMessages,
+    contextUsages: mockContextUsages,
     messageWindow: {
       dataKey: 'session-1',
       isLoadingInitial: false,
@@ -264,6 +270,8 @@ describe('ChatScreen composer dock wiring', () => {
     mockSessionIsLoading = false;
     mockDockClearance = 0;
     mockLiquidGlass = false;
+    mockMessages = [];
+    mockContextUsages = undefined;
   });
 
   afterEach(() => {
@@ -438,4 +446,39 @@ describe('ChatScreen composer dock wiring', () => {
       expect(dockProps?.backgroundClassName).toBe(expectedBackground);
     },
   );
+
+  it('wires failure recovery compaction and new-chat callbacks to ChatWorkspace on active sessions', () => {
+    mockMessages = [
+      {
+        key: 'assistant-413',
+        display: {
+          id: 'assistant-413',
+          role: 'assistant',
+          agentSessionId: 'session-1',
+          model: { id: 'provider/model', providerId: 'provider', modelId: 'model' },
+        },
+      },
+    ];
+    mockContextUsages = [
+      {
+        messageId: 'assistant-413',
+        tokens: 120_000,
+        canCompact: true,
+        contextStatus: null,
+      },
+    ];
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(chatWorkspaceProps).toMatchObject({
+      compactableMessageId: 'assistant-413',
+      isCompactingContext: false,
+      onCompactContext: mockChatControls.compactContext,
+      onStartNewChat: expect.any(Function),
+    });
+    act(() => (chatWorkspaceProps?.onStartNewChat as () => void)());
+    expect(mockStartNewChat).toHaveBeenCalledTimes(1);
+  });
 });

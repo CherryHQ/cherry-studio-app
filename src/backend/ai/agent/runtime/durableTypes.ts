@@ -499,7 +499,7 @@ export interface DurableAgentRuntime {
   exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options?: { currentContext?: boolean },
+    options?: { currentContext?: boolean; beforeRequest?: { turnId: string } },
   ): Promise<{ contextCheckpoint: RuntimeContextCheckpoint | null }>;
   respondApproval?(
     lane: RuntimeLane,

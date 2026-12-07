@@ -1972,6 +1972,16 @@ export class DurableAgentHost implements AgentProtocol {
               sessionId,
             });
           });
+        } else if (outcome === 'compacted' && latest.status === 'failed') {
+          await this.captureCheckpointBeforeFailedTurn(sessionId, lane, messageId, latest).catch(
+            (error: unknown) => {
+              logger.warn(
+                'Could not save the compacted Agent checkpoint before retrying a failed turn',
+                error as Error,
+                { sessionId },
+              );
+            },
+          );
         }
         return outcome;
       }
@@ -3295,6 +3305,34 @@ export class DurableAgentHost implements AgentProtocol {
         this.storedContextUsageCache.delete(lane.sessionId);
       }
     });
+  }
+
+  /**
+   * Persist a manual compaction performed on a failed latest turn onto the preceding completed
+   * assistant message so a subsequent retry rebuilds from the compacted context.
+   */
+  private async captureCheckpointBeforeFailedTurn(
+    sessionId: string,
+    lane: RuntimeLane,
+    failedAssistantMessageId: string,
+    turn: RuntimeDurableTurn,
+  ) {
+    const assistant = await this.store.getMessage(sessionId, failedAssistantMessageId);
+    const user = assistant?.parentId
+      ? await this.store.getMessage(sessionId, assistant.parentId)
+      : null;
+    const previous = user?.parentId ? await this.store.getMessage(sessionId, user.parentId) : null;
+    if (!previous || previous.role !== 'assistant' || !previous.turnId) return;
+    const { contextCheckpoint } = await this.conversations.exportTurn(
+      lane,
+      turn.identity.requestId,
+      { beforeRequest: { turnId: previous.turnId } },
+    );
+    if (!contextCheckpoint) return;
+    await this.store.saveContextCheckpoint(previous.id, previous.turnId, contextCheckpoint);
+    this.cancelStoredContextUsageRefresh(lane.sessionId);
+    this.storedContextUsages.delete(lane.sessionId);
+    this.storedContextUsageCache.delete(lane.sessionId);
   }
 
   private async persistTurn(turn: RuntimeDurableTurn, signal?: AbortSignal) {
