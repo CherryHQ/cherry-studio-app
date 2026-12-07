@@ -1,9 +1,19 @@
 import { Canvas, Group, Image as SkiaImage, useImage } from '@shopify/react-native-skia';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Image } from '../../image';
 import type { ImageCropPreviewProps } from './image-crop-preview.types';
 
-export function ImageCropPreview({ matrix, onError, scale, source }: ImageCropPreviewProps) {
+const IDENTITY_MATRIX = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+
+function isIdentityMatrix(matrix: readonly number[]) {
+  return (
+    matrix.length === IDENTITY_MATRIX.length &&
+    IDENTITY_MATRIX.every((value, index) => matrix[index] === value)
+  );
+}
+
+function SkiaImageCropPreview({ matrix, onError, scale, source }: ImageCropPreviewProps) {
   const image = useImage(source.uri, onError);
 
   return (
@@ -22,4 +32,22 @@ export function ImageCropPreview({ matrix, onError, scale, source }: ImageCropPr
       </Group>
     </Canvas>
   );
+}
+
+export function ImageCropPreview(props: ImageCropPreviewProps) {
+  if (isIdentityMatrix(props.matrix)) {
+    return (
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Image
+          accessible={false}
+          contentFit="fill"
+          onError={props.onError}
+          source={{ uri: props.source.uri }}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    );
+  }
+
+  return <SkiaImageCropPreview {...props} />;
 }

@@ -62,7 +62,8 @@ labels sit side by side in accessible press targets. The screen owns placement, 
 which actions are available.
 
 `ImageEditor` keeps crop, aspect presets, straightening, horizontal/vertical perspective,
-mirroring, quarter turns and bounded undo/redo history local until Done. Three compact tools group
+mirroring, quarter turns and bounded undo/redo history local until Done; passing `mode="crop"` shows
+only crop aspect controls and submits the active crop on Done even when unchanged. Three compact tools group
 crop ratios, rotation/mirroring and perspective sliders in content-sized panels. The tool tabs use
 inline icons and labels. Undo, redo, hold-to-compare and restore sit
 below the canvas; individual sliders expose zero and fine-step controls.

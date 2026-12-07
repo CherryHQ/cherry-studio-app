@@ -35,7 +35,7 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
   onSubmit,
 }: {
   canCrop: boolean;
-  capture: () => Promise<TShot | null>;
+  capture: (shouldContinue?: () => boolean) => Promise<TShot | null>;
   dismissToken?: string;
   focused: boolean;
   onCaptureError: (error: unknown) => void;
@@ -95,9 +95,11 @@ export function useCameraCropCapture<TShot extends { uri: string }, TEdit>({
   const startCapture = useCallback(async () => {
     if (!mountedRef.current || !isActiveRef.current) return;
     const captureNonce = ++captureNonceRef.current;
-    const nextShot = await captureLatest();
+    const isCurrent = () =>
+      mountedRef.current && isActiveRef.current && captureNonceRef.current === captureNonce;
+    const nextShot = await captureLatest(isCurrent);
     if (!nextShot) return;
-    if (!mountedRef.current || !isActiveRef.current || captureNonceRef.current !== captureNonce) {
+    if (!isCurrent()) {
       discardTemporaryCameraShot(nextShot.uri);
       return;
     }

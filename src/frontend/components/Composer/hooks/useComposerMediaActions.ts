@@ -22,9 +22,11 @@ export function useComposerMediaActions() {
   const requestCameraAccess = useCameraAccess();
 
   const captureCameraPhoto = useCallback(
-    (): Promise<ComposerAttachmentSource | null> =>
+    (shouldContinue?: () => boolean): Promise<ComposerAttachmentSource | null> =>
       runInputReplacement(async () => {
+        if (shouldContinue && !shouldContinue()) return null;
         if (!(await requestCameraAccess())) return null;
+        if (shouldContinue && !shouldContinue()) return null;
         const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
         const asset = result.canceled ? undefined : result.assets[0];
         return asset ? createCameraAttachmentDraft({ uri: asset.uri }) : null;

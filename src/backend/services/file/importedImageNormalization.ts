@@ -161,7 +161,7 @@ async function cropAndEncode(
     IMPORTED_IMAGE_MAX_DIMENSION * 2,
     Math.max(
       IMPORTED_IMAGE_MAX_DIMENSION,
-      Math.ceil(IMPORTED_IMAGE_MAX_DIMENSION / Math.max(crop.width, crop.height)),
+      Math.ceil(IMPORTED_IMAGE_MAX_DIMENSION / Math.min(crop.width, crop.height)),
     ),
   );
   const sourceContext = ImageManipulator.manipulate(uri, {

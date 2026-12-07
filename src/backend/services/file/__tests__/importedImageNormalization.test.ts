@@ -206,7 +206,7 @@ test('cropImportedImage bounds decode resolution, crops pixels, and releases tem
   expect([...testState.files.keys()]).toEqual([SOURCE]);
 });
 
-test('cropImportedImage caps tight-crop decode bounds at 4096 and resizes crops > 2048px', async () => {
+test('cropImportedImage preserves resolution for wide 1:1 crops, caps at 4096, and resizes > 2048px', async () => {
   const native = renderer([500_000], { width: 4096, height: 3072 });
   await cropImportedImage(SOURCE, { x: 0.125, y: 0.25, width: 0.75, height: 0.75 });
   expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
@@ -220,6 +220,14 @@ test('cropImportedImage caps tight-crop decode bounds at 4096 and resizes crops 
     height: 2304,
   });
   expect(native.contexts[0]?.resize).toHaveBeenCalledWith({ width: 2048, height: 1536 });
+
+  jest.clearAllMocks();
+  renderer([500_000], { width: 3641, height: 2048 });
+  await cropImportedImage(SOURCE, { x: 0.21875, y: 0, width: 0.5625, height: 1 });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
+    maxWidth: 3641,
+    maxHeight: 3641,
+  });
 
   jest.clearAllMocks();
   renderer([500_000], { width: 4096, height: 3072 });

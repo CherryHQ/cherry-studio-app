@@ -460,10 +460,13 @@ describe('useManagedComposerAttachments', () => {
 
     await act(async () => snapshot?.clearAttachments());
     await act(async () => snapshot?.setAttachments(stashed));
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledTimes(1);
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledWith(raw.uri);
     await act(async () => {
       first.resolve(resolvedFile('00000000-0000-7000-8000-000000000053', 'stale.jpg'));
       await first.promise;
     });
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledTimes(1);
 
     const request = { crop: raw.crop, mediaType: raw.mediaType, name: raw.name, uri: raw.uri };
     expect(mockCreateInternalEntry.mock.calls).toEqual([[request], [request]]);
@@ -496,10 +499,26 @@ describe('useManagedComposerAttachments', () => {
     );
 
     expect(snapshot?.attachments).toEqual([existing]);
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledWith('file:///source/raw-camera.jpg');
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'chat.attachments.importFailed:1',
       variant: 'danger',
     });
+  });
+
+  it('cleans up duplicate cropped camera drafts rejected at enqueue time', async () => {
+    const raw = {
+      ...imageSource('raw-camera.jpg', 'image/jpeg'),
+      crop: { x: 0, y: 0, width: 0.5, height: 1 },
+    };
+    const duplicate = {
+      ...raw,
+      uri: 'file:///source/raw-camera-duplicate.jpg',
+    };
+    await renderHook([readyAttachment('00000000-0000-7000-8000-000000000055', 'raw-camera.jpg')]);
+    await act(async () => snapshot?.addAttachments([duplicate]));
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledWith(duplicate.uri);
+    expect(mockCleanupDropStagedFile).toHaveBeenCalledTimes(1);
   });
 
   it('restarts the import of a tile restored as still importing via setAttachments', async () => {

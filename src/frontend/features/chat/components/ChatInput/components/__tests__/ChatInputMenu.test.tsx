@@ -452,9 +452,11 @@ test('cancels and cleans up crop immediately on blur without reopening on refocu
 
 test('discards a stale async camera capture when screen blurs and refocuses before resolve', async () => {
   let resolvePending!: (value: typeof shot | null) => void;
+  let capturedShouldContinue: (() => boolean) | undefined;
   mockCamera.mockImplementationOnce(
-    () =>
+    (shouldContinue?: () => boolean) =>
       new Promise<typeof shot | null>((resolve) => {
+        capturedShouldContinue = shouldContinue;
         resolvePending = resolve;
       }),
   );
@@ -462,15 +464,18 @@ test('discards a stale async camera capture when screen blurs and refocuses befo
   await act(async () => trigger().onPress());
   act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.camera' }).props.onPress());
   await act(async () => menu().onClosed());
+  expect(capturedShouldContinue?.()).toBe(true);
 
   mockIsFocused = false;
   act(() =>
     renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
   );
+  expect(capturedShouldContinue?.()).toBe(false);
   mockIsFocused = true;
   act(() =>
     renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
   );
+  expect(capturedShouldContinue?.()).toBe(false);
 
   await act(async () => resolvePending(shot));
   expect(cropSheet()).toBeUndefined();
