@@ -191,10 +191,10 @@ the part adapter notifies the list scroll controller, which leaves live-edge fol
 any scheduled end correction. LegendList's size anchoring then keeps the tapped summary in place so
 the detail expands below it, even when the viewport started at the bottom.
 
-`partitionMessageParts` finds the last visible text part and leaves it alongside images in the
-article body. Earlier prose, reasoning, and tool calls enter the timed process disclosure. A text part
-followed by a tool is therefore treated as intermediate narration, not as the result. Provider-
-executed web searches render nothing; sources and non-image files retain their footer rows.
+`partitionMessageParts` keeps the trailing run of visible text alongside images in the article body.
+Metadata, invisible parts, and files after the last text do not interrupt that run. Visible reasoning,
+tool calls, and files between text parts separate earlier prose into the timed process disclosure.
+Provider-executed web searches render nothing. Sources and non-image files retain their footer rows.
 
 An approved `generate_image` call that is still running leaves the process disclosure for the body,
 where `PendingImagePart` holds the requested shape with the shared `ImageGenerationLoader`. The

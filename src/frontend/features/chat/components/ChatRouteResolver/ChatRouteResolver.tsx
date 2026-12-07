@@ -3,13 +3,15 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { useRestoreChatRoute } from '@/frontend/appShell/navigation/chat';
+import type { useRestoreChatRoute } from '@/frontend/appShell/navigation/chat';
 
 import { ChatEmptyState } from '../ChatWorkspace';
 
-export function ChatRouteResolver() {
+export function ChatRouteResolver({
+  restoreState,
+  retry,
+}: Pick<ReturnType<typeof useRestoreChatRoute>, 'restoreState' | 'retry'>) {
   const { t } = useTranslation();
-  const { restoreState, retry } = useRestoreChatRoute();
 
   if (restoreState.status === 'loading' || restoreState.status === 'ready') {
     return (

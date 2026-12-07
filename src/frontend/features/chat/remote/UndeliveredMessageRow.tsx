@@ -18,6 +18,7 @@ import { RemoteModelPicker } from './RemoteModelPicker';
 const DELIVERED_MS = 2000;
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',
+  agentNoModel: 'remoteAgent.agentNoModel',
   agentUnavailable: 'remoteAgent.undelivered.reason.agentUnavailable',
   modelUnavailable: 'settings.model.unavailable',
   interrupted: 'remoteAgent.undelivered.reason.interrupted',
@@ -39,6 +40,8 @@ function describe(message: UndeliveredMessage): {
       return { reason: 'changed', edit: false };
     case 'model-unavailable':
       return { reason: 'modelUnavailable', edit: true };
+    case 'agent-model-required':
+      return { reason: 'agentNoModel', edit: false };
     case 'target-unavailable':
       return { reason: 'agentUnavailable', edit: false };
     case 'offline':

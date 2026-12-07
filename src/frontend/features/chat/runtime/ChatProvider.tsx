@@ -27,6 +27,7 @@ import {
 } from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { cacheService } from '@/frontend/data/CacheService';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
@@ -198,6 +199,8 @@ export function ChatProvider({ children }: PropsWithChildren) {
           ...(sessionModelId ? { sessionModelId } : {}),
         });
         if (isCurrent()) {
+          cacheService.setPersist('chat.last_agent_id', agentId);
+          cacheService.setPersist('chat.interrupted_session_id', session.id);
           draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });

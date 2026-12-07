@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { computeContentHash, parseSkillEntry, validateSkillPackage } from '../skillPackage';
+import { SKILL_INSTRUCTIONS_MAX_CHARACTERS } from '@/shared/data/types/skill';
+
+import {
+  computeContentHash,
+  parseSkillEntry,
+  SKILL_FILE_MAX_BYTES,
+  SKILL_PACKAGE_MAX_BYTES,
+  validateSkillPackage,
+} from '../skillPackage';
 
 const encoder = new TextEncoder();
 
@@ -197,6 +205,73 @@ Run scripts/extract.py and follow references/format.md.
     ).toMatchObject({
       ok: false,
       issues: [{ code: 'frontmatter-invalid' }],
+    });
+  });
+
+  it('attaches measured size and limit metadata to file-too-large and package-too-large issues', async () => {
+    const oversizedFileBytes = SKILL_FILE_MAX_BYTES + 512;
+    const fileTooLarge = await validateSkillPackage(
+      new Map([
+        ['SKILL.md', encoder.encode(ENTRY)],
+        ['assets/large.bin', new Uint8Array(oversizedFileBytes)],
+      ]),
+    );
+    expect(fileTooLarge).toEqual({
+      ok: false,
+      issues: [
+        {
+          code: 'file-too-large',
+          subject: 'assets/large.bin',
+          size: { actual: oversizedFileBytes, limit: SKILL_FILE_MAX_BYTES, unit: 'bytes' },
+        },
+      ],
+    });
+
+    const longBody = 'x'.repeat(SKILL_INSTRUCTIONS_MAX_CHARACTERS + 25);
+    const entryTooLong = await validateSkillPackage(
+      files({
+        'SKILL.md': `---\nname: daily-brief\ndescription: Desc\n---\n${longBody}`,
+      }),
+    );
+    expect(entryTooLong).toEqual({
+      ok: false,
+      issues: [
+        {
+          code: 'file-too-large',
+          subject: 'SKILL.md',
+          size: {
+            actual: SKILL_INSTRUCTIONS_MAX_CHARACTERS + 25,
+            limit: SKILL_INSTRUCTIONS_MAX_CHARACTERS,
+            unit: 'chars',
+          },
+        },
+      ],
+    });
+
+    const chunk = new Uint8Array(2 * 1024 * 1024);
+    const entryBytes = encoder.encode(ENTRY);
+    const packageTooLarge = await validateSkillPackage(
+      new Map([
+        ['SKILL.md', entryBytes],
+        ['assets/part-1.bin', chunk],
+        ['assets/part-2.bin', chunk],
+        ['assets/part-3.bin', chunk],
+        ['assets/part-4.bin', chunk],
+      ]),
+    );
+    expect(packageTooLarge).toEqual({
+      ok: false,
+      issues: [
+        {
+          code: 'package-too-large',
+          subject: null,
+          size: {
+            actual: entryBytes.byteLength + 4 * chunk.byteLength,
+            limit: SKILL_PACKAGE_MAX_BYTES,
+            unit: 'bytes',
+          },
+        },
+      ],
     });
   });
 });
