@@ -102,7 +102,7 @@ block leaves when upstream ships an equivalent.
 | Native soft-keyboard submit and Send label on iOS and Android, plus hardware Return on iOS | Product feature | #1573, #1591, #1879 | Not upstream | Upstream supplies a submit event that preserves IME composition and explicit newlines |
 | Native input custom edit actions at the caret and selection | Product feature | #1573, #1591 | 1.1.1 limits custom actions to nonempty selections | Upstream exposes custom actions in both insertion and selection menus |
 | Link variant `icon` and `iconTint` (codegen `Props.h`, TS, both platforms) | Product feature | #606 | Propose as an issue; upstream already has `icon` for context menus and admonitions | Upstream ships link icons |
-| Input link presses with local text-range bounds (native recognizers, emitters, JS and codegen declarations) | Product feature | Inline message quotes | Not upstream in 1.1.1 | Upstream exposes input link taps and their bounds |
+| Input link presses with local text-range bounds (native recognizers, emitters, JS and codegen declarations) | Product feature | Inline message quotes, #1729 | Not upstream in 1.1.1 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
 | Code block 192 pt viewport, header and divider (gesture arbitration part is a fix) | Product customization | #606 | Not upstream | Never, unless the design changes |
 | Standalone code block external controls (style, generated props, layout/cache, menus and accessibility) | Product customization | CherryUI `CodeBlock` | Not upstream | Upstream supports caller-owned code-block controls without changing scrolling |
 | Table scrollbar that does not fade | Product customization | #606 | Not upstream | Never, unless the design changes |

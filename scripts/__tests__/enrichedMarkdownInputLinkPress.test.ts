@@ -29,6 +29,9 @@ test('delivers link presses through both editor entry points and matching native
   const ios = read('ios/input/EnrichedMarkdownTextInput.mm');
   expect(ios).toContain('requireGestureRecognizerToFail:_textView.panGestureRecognizer');
   expect(ios).toContain('CGRectContainsPoint(glyphRect, point)');
+  expect(ios).toMatch(
+    /^- \(BOOL\)gestureRecognizer:\(UIGestureRecognizer \*\)recognizer shouldReceiveTouch:\(UITouch \*\)touch\s*\{\s*return !_textView\.isDragging && !_textView\.isDecelerating &&\s*\[self linkRangeAtPoint:\[touch locationInView:_textView\]\] != nil;\s*\}/m,
+  );
   const android = read(
     'android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt',
   );
