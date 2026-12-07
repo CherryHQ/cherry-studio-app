@@ -17,6 +17,8 @@ export {
 } from './chatComposerHandoff';
 export { ChatSourceProvider, useChatSource, useLocalChat } from './ChatSourceProvider';
 export {
+  getRemoteDraftNavigationEpoch,
+  invalidateRemoteDraftHandoffs,
   remoteChatHref,
   parseRemoteChatRoute,
   type RemoteChatTarget,

@@ -4,6 +4,7 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 const ChatRouteParamsSchema = z.strictObject({
   agentId: z.string().trim().min(1).optional(),
+  draftId: z.uuid().optional(),
   composerHandoff: z.string().trim().min(1).optional(),
   selectionHandoff: z.string().trim().min(1).optional(),
   workspaceDraftId: z.uuid().optional(),
@@ -18,6 +19,8 @@ export type ChatTarget =
   | {
       agentId: string;
       kind: 'draft';
+      /** Distinguishes explicit new-session drafts from Agent switches on the current draft. */
+      draftId?: string;
       /** Seeds the composer from a handoff, such as an incoming system share. */
       composerHandoff?: string;
       /** Adds a preview selection to the mounted composer without replacing its draft. */
@@ -38,6 +41,7 @@ export type ChatTarget =
 
 export type ChatRouteParamsInput = {
   agentId?: string | string[];
+  draftId?: string | string[];
   composerHandoff?: string | string[];
   selectionHandoff?: string | string[];
   workspaceDraftId?: string | string[];
@@ -56,6 +60,7 @@ export function chatRouteParams(target: ChatTarget) {
   return target.kind === 'session'
     ? {
         agentId: undefined,
+        draftId: undefined,
         composerHandoff: target.composerHandoff,
         selectionHandoff: target.selectionHandoff,
         workspaceDraftId: undefined,
@@ -66,6 +71,7 @@ export function chatRouteParams(target: ChatTarget) {
       }
     : {
         agentId: target.agentId,
+        draftId: target.draftId,
         composerHandoff: target.composerHandoff,
         selectionHandoff: target.selectionHandoff,
         workspaceDraftId: target.workspaceDraftId,
@@ -88,6 +94,7 @@ export function chatReturnToHref(target: ChatTarget) {
   if (target.kind === 'session') return `/?sessionId=${encodeURIComponent(target.sessionId)}`;
 
   const params = [`agentId=${encodeURIComponent(target.agentId)}`];
+  if (target.draftId) params.push(`draftId=${encodeURIComponent(target.draftId)}`);
   if (target.workspaceDraftId) {
     params.push(`workspaceDraftId=${encodeURIComponent(target.workspaceDraftId)}`);
   }
@@ -98,6 +105,7 @@ export function chatReturnToHref(target: ChatTarget) {
 export function parseChatRoute(input: ChatRouteParamsInput): ParsedChatRoute {
   const result = ChatRouteParamsSchema.safeParse({
     agentId: getSingleRouteParam(input.agentId),
+    draftId: getSingleRouteParam(input.draftId),
     composerHandoff: getSingleRouteParam(input.composerHandoff),
     selectionHandoff: getSingleRouteParam(input.selectionHandoff),
     workspaceDraftId: getSingleRouteParam(input.workspaceDraftId),
@@ -113,6 +121,7 @@ export function parseChatRoute(input: ChatRouteParamsInput): ParsedChatRoute {
 
   const {
     agentId,
+    draftId,
     composerHandoff,
     selectionHandoff,
     workspaceDraftId,
@@ -139,6 +148,7 @@ export function parseChatRoute(input: ChatRouteParamsInput): ParsedChatRoute {
       target: {
         agentId,
         kind: 'draft',
+        ...(draftId ? { draftId } : {}),
         ...(composerHandoff ? { composerHandoff } : {}),
         ...(selectionHandoff ? { selectionHandoff } : {}),
         ...(workspaceDraftId ? { workspaceDraftId } : {}),

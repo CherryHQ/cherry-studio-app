@@ -3,9 +3,9 @@ import { v7 as uuidv7 } from 'uuid';
 
 import type { ConversationRef, ConversationSourceRef } from '@/frontend/appShell/conversation';
 
-import { createChatComposerHandoff } from './chatComposerHandoff';
 import { chatHref, parseChatRoute } from './chatRoute';
 import {
+  invalidateRemoteDraftHandoffs,
   remoteChatHref,
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
@@ -20,11 +20,12 @@ function createLocalNewConversationHref(agentId: string) {
   return chatHref({
     agentId,
     kind: 'draft',
-    composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
+    draftId: uuidv7(),
   });
 }
 
 function createDesktopNewConversationHref(connectionId: string, agentId: string) {
+  invalidateRemoteDraftHandoffs();
   return remoteChatHref({
     connectionId,
     agentId,

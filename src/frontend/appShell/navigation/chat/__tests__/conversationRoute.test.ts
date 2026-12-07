@@ -1,5 +1,5 @@
-import { getChatComposerHandoff } from '../chatComposerHandoff';
 import { conversationHref, createNewConversationHref } from '../conversationRoute';
+import { getRemoteDraftNavigationEpoch } from '../remoteChatRoute';
 
 describe('conversationRoute', () => {
   test('encodes local and desktop conversation references', () => {
@@ -8,6 +8,7 @@ describe('conversationRoute', () => {
       params: {
         agentId: undefined,
         composerHandoff: undefined,
+        draftId: undefined,
         messageId: undefined,
         messageRequestId: undefined,
         selectionHandoff: undefined,
@@ -31,7 +32,8 @@ describe('conversationRoute', () => {
     });
   });
 
-  test('builds a local draft route with a fresh blank composer handoff', () => {
+  test('builds a local draft route with a distinct draftId and does not touch desktop epochs', () => {
+    const epochBefore = getRemoteDraftNavigationEpoch();
     const first = createNewConversationHref({
       source: { kind: 'local' },
       agentId: 'agent-1',
@@ -45,7 +47,8 @@ describe('conversationRoute', () => {
       pathname: '/',
       params: {
         agentId: 'agent-1',
-        composerHandoff: expect.any(String),
+        composerHandoff: undefined,
+        draftId: expect.any(String),
         messageId: undefined,
         messageRequestId: undefined,
         selectionHandoff: undefined,
@@ -54,28 +57,25 @@ describe('conversationRoute', () => {
         workspaceDraftId: undefined,
       },
     });
-
     if (first.pathname !== '/' || second.pathname !== '/') {
       throw new Error('Expected local chat route');
     }
-    const firstToken = first.params.composerHandoff as string;
-    const secondToken = second.params.composerHandoff as string;
-    expect(firstToken).not.toBe(secondToken);
-    expect(getChatComposerHandoff(secondToken)).toEqual({
-      attachments: [],
-      draft: '',
-    });
+    expect(first.params.draftId).not.toBe(second.params.draftId);
+    expect(getRemoteDraftNavigationEpoch()).toBe(epochBefore);
   });
 
-  test('builds a desktop draft route with a fresh draftId and clears sessionId', () => {
+  test('builds a desktop draft route with a fresh draftId, clears sessionId, and advances epoch', () => {
+    const epochBefore = getRemoteDraftNavigationEpoch();
     const first = createNewConversationHref({
       source: { kind: 'desktop', connectionId: 'pc-1' },
       agentId: 'remote-agent-1',
     });
+    const epochAfterFirst = getRemoteDraftNavigationEpoch();
     const second = createNewConversationHref({
       source: { kind: 'desktop', connectionId: 'pc-1' },
       agentId: 'remote-agent-1',
     });
+    const epochAfterSecond = getRemoteDraftNavigationEpoch();
 
     expect(first).toEqual({
       pathname: '/remote',
@@ -90,5 +90,7 @@ describe('conversationRoute', () => {
       throw new Error('Expected remote chat route');
     }
     expect(first.params.draftId).not.toBe(second.params.draftId);
+    expect(epochAfterFirst).toBe(epochBefore + 1);
+    expect(epochAfterSecond).toBe(epochBefore + 2);
   });
 });

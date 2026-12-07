@@ -10,7 +10,10 @@ import {
   type RemoteDraftHandoff,
   writeRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
-import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
+import {
+  getRemoteDraftNavigationEpoch,
+  type RemoteChatTarget,
+} from '@/frontend/appShell/navigation/chat';
 
 /** Draft identity owns input; Agent selection only changes the destination until submission. */
 export function useRemoteChatNavigation(
@@ -27,10 +30,10 @@ export function useRemoteChatNavigation(
       ? handoff.key
       : `session:${target.sessionId}`
     : `draft:${draftId}`;
-  const origin = useRef<string | undefined>(undefined);
+  const origin = useRef<{ identity: string; epoch: number } | undefined>(undefined);
   // Arm before child recovery effects run, and disarm before leaving this route.
   useLayoutEffect(() => {
-    origin.current = isFocused ? identity : undefined;
+    origin.current = isFocused ? { identity, epoch: getRemoteDraftNavigationEpoch() } : undefined;
     return () => {
       origin.current = undefined;
     };
@@ -75,7 +78,12 @@ export function useRemoteChatNavigation(
       });
     },
     onSessionCreated: ({ conversation: ref, inputDraftId, agentId }: RemoteDraftHandoff) => {
-      if (origin.current !== identity) return false;
+      if (
+        origin.current?.identity !== identity ||
+        origin.current.epoch !== getRemoteDraftNavigationEpoch()
+      ) {
+        return false;
+      }
       const sameComposer =
         inputDraftId === draftId && (!target.agentId || target.agentId === agentId);
       setHandoff(sameComposer ? { sessionId: ref.sessionId, key: identity } : undefined);

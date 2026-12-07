@@ -58,7 +58,11 @@ function resolveChatComposerSessionState(
 
   // Switching Agents inside a Draft keeps the composer: its text and attachments belong to the
   // user, not to the Agent they were written under.
-  if (current.target.kind === 'draft' && target.kind === 'draft') {
+  if (
+    current.target.kind === 'draft' &&
+    target.kind === 'draft' &&
+    (!target.draftId || current.target.draftId === target.draftId)
+  ) {
     return { ...current, target };
   }
 
@@ -75,7 +79,11 @@ function resolveChatComposerSessionState(
 
 function isSameChatTarget(left: ChatTarget, right: ChatTarget) {
   if (left.kind === 'draft') {
-    return right.kind === 'draft' && left.agentId === right.agentId;
+    return (
+      right.kind === 'draft' &&
+      left.agentId === right.agentId &&
+      (!right.draftId || left.draftId === right.draftId)
+    );
   }
 
   return right.kind === 'session' && left.sessionId === right.sessionId;
