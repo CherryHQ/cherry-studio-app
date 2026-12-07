@@ -21,6 +21,9 @@ export default function MoreStackLayout() {
           headerStyle: getRootHeaderStyle(backgroundColor),
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
+          scrollEdgeEffects: isLiquidGlassAvailable
+            ? ({ top: 'soft', bottom: 'soft' } as const)
+            : undefined,
         }}
         UNSTABLE_router={mainModuleStackRouterOverride}
       />

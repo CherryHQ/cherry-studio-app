@@ -148,9 +148,13 @@ describe('floating dock bottom padding and clearance', () => {
     expect(usesNativeCompactTabBar('ios')).toBe(true);
     expect(usesNativeCompactTabBar('android')).toBe(false);
     expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios')).toBe(68);
+    expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios', true)).toBe(
+      58,
+    );
     expect(resolveFloatingDockClearance(56, 0, 'ios')).toBe(68);
     expect(resolveFloatingDockClearance(44, 34, 'ios')).toBe(56);
     expect(resolveFloatingDockClearance(-1, 34, 'ios')).toBe(12);
+    expect(resolveFloatingDockClearance(-1, 34, 'ios', true)).toBe(2);
     expect(resolveFloatingDockClearance(46, 34, 'web')).toBe(42);
     expect(resolveFloatingDockClearance(46, 0, 'web')).toBe(70);
   });

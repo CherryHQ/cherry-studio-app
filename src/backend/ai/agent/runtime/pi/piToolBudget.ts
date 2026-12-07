@@ -4,6 +4,8 @@ import { defineDoc } from '@earendil-works/pi-durable';
 export const PiToolBudget = defineDoc<{
   inputId: number;
   failedGroups: string[];
+  webFailureGroups?: string[];
+  webFailureGroupsInputId?: number;
 }>({
   kind: 'cherry.tool-budget',
   version: 1,

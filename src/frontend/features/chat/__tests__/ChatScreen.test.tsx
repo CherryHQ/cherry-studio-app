@@ -37,6 +37,18 @@ jest.mock('../share/ChatShareControls', () => ({
   ChatShareComposerGuard: ({ children }: { children: React.ReactNode }) => children,
   ChatShareSelectionControls: () => null,
 }));
+jest.mock('../share/chatShareSelection', () => ({
+  ...jest.requireActual('../share/chatShareSelection'),
+  useIsChatShareSelecting: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return mockIsSelecting;
+  },
+}));
+jest.mock('../context/ChatEditingProvider', () => ({
+  ChatEditingProvider: ({ children }: { children?: React.ReactNode }) => children,
+  useChatEditing: () => ({ editing: mockEditing }),
+}));
 jest.mock('../runtime/agentMessageProjection', () => ({ resolveMessageModel: () => undefined }));
 
 let chatControlsInput: { agentId?: string; composerKey: number; sessionId?: string } | undefined;
@@ -52,8 +64,27 @@ let mockSessionError: Error | undefined;
 let mockSessionIsLoading: boolean;
 let mockDockClearance = 0;
 let mockLiquidGlass = false;
+let mockDraftText = '';
+let mockAttachments: unknown[] = [];
+let mockIsSelecting = false;
+let mockMessages: unknown[] = [];
+let mockEditing: unknown = undefined;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
+let mockActiveLockCount = 0;
+const testListeners = new Set<() => void>();
+let testStoreVersion = 0;
+const subscribeTestStore = (listener: () => void) => {
+  testListeners.add(listener);
+  return () => {
+    testListeners.delete(listener);
+  };
+};
+const getTestStoreVersion = () => testStoreVersion;
+const notifyTestStore = () => {
+  testStoreVersion += 1;
+  testListeners.forEach((listener) => listener());
+};
 
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
@@ -61,6 +92,16 @@ jest.mock('heroui-native/utils', () => ({
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
+  useLockTabBarMinimize: (locked: boolean) => {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    useEffect(() => {
+      if (!locked) return;
+      mockActiveLockCount += 1;
+      return () => {
+        mockActiveLockCount = Math.max(0, mockActiveLockCount - 1);
+      };
+    }, [locked]);
+  },
 }));
 jest.mock('@/frontend/utils/constants', () => ({
   get isLiquidGlassAvailable() {
@@ -119,6 +160,16 @@ jest.mock('@/frontend/components/Composer', () => ({
   ComposerDock: ({ children, ...props }: { children?: React.ReactNode }) => {
     dockProps = props;
     return children;
+  },
+  useComposerAttachments: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return mockAttachments;
+  },
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return selector(mockDraftText);
   },
   useComposerHandoffAppend: jest.fn(),
   ComposerDropArea: ({ children }: { children?: React.ReactNode }) => children,
@@ -194,7 +245,7 @@ jest.mock('../runtime', () => ({
       executions: [],
       interactions: [],
     },
-    messages: [],
+    messages: mockMessages,
     messageWindow: {
       dataKey: 'session-1',
       isLoadingInitial: false,
@@ -278,6 +329,12 @@ describe('ChatScreen composer dock wiring', () => {
     mockSessionIsLoading = false;
     mockDockClearance = 0;
     mockLiquidGlass = false;
+    mockDraftText = '';
+    mockAttachments = [];
+    mockIsSelecting = false;
+    mockMessages = [];
+    mockEditing = undefined;
+    mockActiveLockCount = 0;
   });
 
   afterEach(() => {
@@ -483,7 +540,7 @@ describe('ChatScreen composer dock wiring', () => {
 
   test.each([
     { dockClearance: 32, glass: true, expectedBackground: undefined },
-    { dockClearance: 0, glass: true, expectedBackground: 'bg-chat-background' },
+    { dockClearance: 0, glass: true, expectedBackground: undefined },
     { dockClearance: 32, glass: false, expectedBackground: 'bg-chat-background' },
   ] as const)(
     'passes $expectedBackground to ComposerDock when glass=$glass and dockClearance=$dockClearance',
@@ -498,4 +555,43 @@ describe('ChatScreen composer dock wiring', () => {
       expect(dockProps?.backgroundClassName).toBe(expectedBackground);
     },
   );
+
+  it('locks tab bar minimize when empty, drafting, attaching, selecting, or editing', () => {
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockMessages = [{ display: { role: 'user' } }];
+    act(() => renderer?.update(<ChatScreen />));
+    expect(mockActiveLockCount).toBe(0);
+
+    mockDraftText = 'Draft';
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockDraftText = '';
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockAttachments = [{ id: 'a1' }];
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockAttachments = [];
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockIsSelecting = true;
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockIsSelecting = false;
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockEditing = { messageId: 'm1', initialText: 'hi' };
+    act(() => renderer?.update(<ChatScreen />));
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+  });
 });

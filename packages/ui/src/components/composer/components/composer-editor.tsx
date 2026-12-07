@@ -10,7 +10,7 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { I18nManager, type LayoutChangeEvent, Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -31,6 +31,7 @@ import {
   composerActionSize,
   COMPOSER_MAX_TEXT_HEIGHT,
 } from '../utils/composer-layout';
+import { useComposerInlineLeadingOffset } from './composer-dock';
 import { ComposerExpansionMeasure, useComposerExpansion } from './composer-expansion';
 
 const restingInputHeight = composerActionSize;
@@ -128,6 +129,13 @@ export function ComposerEditor({
     right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
   }));
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
+  const inlineLeadingOffset = useComposerInlineLeadingOffset();
+  const inlineSlideStyle = useAnimatedStyle(() => {
+    const offset = inlineLeadingOffset?.get() ?? 0;
+    return {
+      transform: [{ translateX: I18nManager.isRTL ? -offset : offset }],
+    };
+  }, [inlineLeadingOffset]);
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const nextHeight = Math.max(
@@ -147,17 +155,26 @@ export function ComposerEditor({
 
   return (
     <EditorContext value={context}>
-      <Animated.View className="relative overflow-hidden" style={morphFrameStyle}>
-        <Animated.View className="absolute top-0 overflow-hidden" style={fieldFrameStyle}>
-          <View
+      <Animated.View
+        className="relative overflow-hidden"
+        pointerEvents="box-none"
+        style={morphFrameStyle}
+      >
+        <Animated.View
+          className="absolute top-0 overflow-hidden"
+          pointerEvents="box-none"
+          style={fieldFrameStyle}
+        >
+          <Animated.View
             className={
               isExpanded ? 'absolute inset-0' : 'absolute top-0 right-0 left-0 justify-center'
             }
             onLayout={isExpanded ? undefined : handleFieldLayout}
-            style={fieldContentStyle}
+            pointerEvents="box-none"
+            style={[fieldContentStyle, inlineSlideStyle]}
           >
             {field}
-          </View>
+          </Animated.View>
         </Animated.View>
         {hasCompactAccessory ? (
           <Animated.View
@@ -165,7 +182,7 @@ export function ComposerEditor({
             className="absolute bottom-0 size-8"
             importantForAccessibility={isInputActive ? 'no-hide-descendants' : 'auto'}
             pointerEvents={isInputActive ? 'none' : 'auto'}
-            style={[{ left: restingActionSlotWidth }, compactAccessoryStyle]}
+            style={[{ left: restingActionSlotWidth }, compactAccessoryStyle, inlineSlideStyle]}
           >
             {compactAccessory}
           </Animated.View>
@@ -211,6 +228,22 @@ export function useComposerEditorInput(
     layout: isExpanded ? 'fill' : 'content',
     style: !isExpanded && canExpand ? fieldActionInsetStyle : undefined,
   };
+}
+
+/** Slides the leading toolbar slot with the inline dock inset purely on the GPU. */
+export function ComposerEditorLeading({ children }: PropsWithChildren) {
+  const inlineLeadingOffset = useComposerInlineLeadingOffset();
+  const style = useAnimatedStyle(() => {
+    const offset = inlineLeadingOffset?.get() ?? 0;
+    return {
+      transform: [{ translateX: I18nManager.isRTL ? -offset : offset }],
+    };
+  }, [inlineLeadingOffset]);
+  return (
+    <Animated.View className="shrink-0" pointerEvents="box-none" style={style}>
+      {children}
+    </Animated.View>
+  );
 }
 
 /** Reveal secondary tools without fading ancestors of native glass controls. */
