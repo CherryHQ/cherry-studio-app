@@ -15,6 +15,7 @@ const mockUseResolvedFile = jest.fn();
 jest.mock('@/frontend/components/FileEntryPreview', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    ...jest.requireActual('@/frontend/components/FileEntryPreview/utils/fileEntryPresentation'),
     FileEntryAttachment: (props: object) => createElement('FileEntryAttachment', props),
     useResolvedFile: (entryId: string) => mockUseResolvedFile(entryId),
   };

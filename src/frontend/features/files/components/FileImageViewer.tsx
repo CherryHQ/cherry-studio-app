@@ -19,7 +19,6 @@ import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
 import { queryKeys } from '@/frontend/data';
-import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -28,8 +27,6 @@ import { useFileImageEdit } from '../hooks/useFileImageEdit';
 import { readPngDimensions } from '../utils/readPngDimensions';
 import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
-
-const logger = loggerService.withContext('FileImageViewer');
 
 export function FileImageViewer({
   file: initialFile,
@@ -164,13 +161,6 @@ export function FileImageViewer({
           {!isDocument ? (
             <ArtifactImageViewer
               accessibilityLabel={file.entry.filename}
-              onError={() => {
-                logger.warn('Failed to render image in file viewer', {
-                  entryId: file.entry.id,
-                  mediaType: file.entry.mediaType,
-                  provenance: file.entry.provenance,
-                });
-              }}
               onZoomChange={setIsZoomed}
               onLoad={({ source }) => setStillImageUri(source.isAnimated ? undefined : file.uri)}
               uri={file.uri}

@@ -11,11 +11,8 @@ const mockCreateDirectory = jest.fn();
 const mockRelease = jest.fn();
 const mockPrepareExport = jest.fn();
 const mockWrite = jest.fn();
-const mockWriteAsync = jest.fn();
-const mockBytes = jest.fn();
-const mockDeleteFile = jest.fn();
 const mockDeleteDirectory = jest.fn();
-const mockFileMeta = new Map<string, { exists: boolean; size?: number }>();
+const mockPartialExports = new Set<string>();
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'text-export' }));
 
@@ -33,16 +30,11 @@ jest.mock('expo-file-system', () => ({
   File: jest.fn((base: string | { uri: string }, name?: string) => {
     const uri = [typeof base === 'string' ? base : base.uri, name].filter(Boolean).join('/');
     return {
-      get exists() {
-        return mockFileMeta.get(uri)?.exists ?? false;
-      },
-      get size() {
-        return mockFileMeta.get(uri)?.size;
-      },
-      bytes: () => mockBytes(uri),
       copy: (destination: unknown, options: unknown) => mockCopy(destination, options),
-      delete: () => mockDeleteFile(uri),
-      write: (bytes: Uint8Array) => mockWriteAsync(uri, bytes),
+      delete: () => mockPartialExports.delete(uri),
+      get exists() {
+        return mockPartialExports.has(uri);
+      },
       writeSync: (text: string) => mockWrite(text),
       uri,
     };
@@ -83,11 +75,9 @@ const watermark: ExportWatermark = { kind: 'cherry', signature };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFileMeta.clear();
+  mockPartialExports.clear();
   mockAvailable.mockResolvedValue(true);
   mockCopy.mockResolvedValue(undefined);
-  mockBytes.mockRejectedValue(new Error('bytes not mocked'));
-  mockWriteAsync.mockResolvedValue(undefined);
   mockShare.mockResolvedValue(undefined);
   mockPrepareExport.mockImplementation(async ({ entry, uri }) => ({
     uri,
@@ -147,11 +137,16 @@ it('shares a copy with the display filename and original media type, independent
   });
 });
 
-it('does not present a partial export when copying fails', async () => {
-  mockCopy.mockRejectedValueOnce(new Error('out of space'));
+it('discards the partial export when native copying fails', async () => {
+  mockCopy.mockImplementationOnce(async (destination: { uri: string }) => {
+    mockPartialExports.add(destination.uri);
+    throw new Error('out of space');
+  });
   await expect(shareFile({ entry, uri: 'file:///managed/id.md' }, { watermark })).rejects.toThrow(
     'out of space',
   );
+  expect(mockPartialExports.size).toBe(0);
+  expect(mockCopy).toHaveBeenCalledTimes(1);
   expect(mockShare).not.toHaveBeenCalled();
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });
@@ -303,68 +298,3 @@ it.each(['prepare', 'copy'])(
     expect(mockShare).not.toHaveBeenCalled();
   },
 );
-
-it('replaces a stale 0-byte cached image export instead of reusing it', async () => {
-  const imageEntry = FileEntrySchema.parse({
-    ...entry,
-    filename: 'generated.png',
-    mediaType: 'image/png',
-  });
-  const exportedUri = `file:///cache/FileExports/${imageEntry.id}/2/generated.png`;
-  mockFileMeta.set('file:///managed/generated.png', { exists: true, size: 128 });
-  mockFileMeta.set(exportedUri, { exists: true, size: 0 });
-  mockCopy.mockImplementationOnce(async () => {
-    mockFileMeta.set(exportedUri, { exists: true, size: 128 });
-  });
-
-  await shareFile({ entry: imageEntry, uri: 'file:///managed/generated.png' }, { watermark });
-
-  expect(mockDeleteFile).toHaveBeenCalledWith(exportedUri);
-  expect(mockCopy).toHaveBeenCalledTimes(1);
-  expect(mockShare).toHaveBeenCalledWith(exportedUri, {
-    dialogTitle: 'generated.png',
-    mimeType: 'image/png',
-  });
-});
-
-it('recovers when File.copy fails on a readable image by writing its bytes to cache', async () => {
-  const imageEntry = FileEntrySchema.parse({
-    ...entry,
-    filename: 'generated.png',
-    mediaType: 'image/png',
-  });
-  const exportedUri = `file:///cache/FileExports/${imageEntry.id}/2/generated.png`;
-  const payload = new Uint8Array([137, 80, 78, 71]);
-  mockFileMeta.set('file:///managed/generated.png', { exists: true, size: payload.length });
-  mockCopy.mockRejectedValueOnce(
-    Object.assign(new Error('Copy permission failed'), { code: 'ERR_FILE_SYSTEM_READ_PERMISSION' }),
-  );
-  mockBytes.mockResolvedValueOnce(payload);
-  mockWriteAsync.mockImplementationOnce(async (uri: string, bytes: Uint8Array) => {
-    mockFileMeta.set(uri, { exists: true, size: bytes.length });
-  });
-
-  await shareFile({ entry: imageEntry, uri: 'file:///managed/generated.png' }, { watermark });
-
-  expect(mockBytes).toHaveBeenCalledWith('file:///managed/generated.png');
-  expect(mockWriteAsync).toHaveBeenCalledWith(exportedUri, payload);
-  expect(mockShare).toHaveBeenCalledWith(exportedUri, {
-    dialogTitle: 'generated.png',
-    mimeType: 'image/png',
-  });
-});
-
-it('rejects a 0-byte source image instead of opening a dead share sheet', async () => {
-  const imageEntry = FileEntrySchema.parse({
-    ...entry,
-    filename: 'empty.png',
-    mediaType: 'image/png',
-  });
-  mockFileMeta.set('file:///managed/empty.png', { exists: true, size: 0 });
-
-  await expect(
-    shareFile({ entry: imageEntry, uri: 'file:///managed/empty.png' }, { watermark }),
-  ).rejects.toThrow(/empty/i);
-  expect(mockCopy).not.toHaveBeenCalled();
-  expect(mockShare).not.toHaveBeenCalled();
-});

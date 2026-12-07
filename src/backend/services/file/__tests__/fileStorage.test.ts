@@ -29,7 +29,6 @@ jest.mock('expo-file-system', () => {
   const contents = new Map<string, string | Uint8Array>();
   const copies: { destination: string; source: string }[] = [];
   const failures = new Set<string>();
-  const openFailures = new Map<string, Error>();
   const writeFailures = new Set<string>();
   const writes: { content: string | Uint8Array; options?: unknown; uri: string }[] = [];
   const paths = { cache: { uri: 'file:///cache/' }, document: { uri: 'file:///documents/' } };
@@ -107,18 +106,6 @@ jest.mock('expo-file-system', () => {
       contents.delete(this.uri);
     }
 
-    open() {
-      const error = openFailures.get(this.uri);
-      if (error) {
-        throw error;
-      }
-      const size = files.get(this.uri) ?? 0;
-      return {
-        close: jest.fn(),
-        readBytesSync: (length: number) => new Uint8Array(Math.min(length, size)),
-      };
-    }
-
     writeSync() {
       throw new Error('Unexpected synchronous file write');
     }
@@ -136,7 +123,6 @@ jest.mock('expo-file-system', () => {
   return {
     Directory: MockDirectory,
     File: MockFile,
-    FileMode: { ReadOnly: 'r', WriteOnly: 'w' },
     Paths: paths,
     testState: {
       contents,
@@ -144,7 +130,6 @@ jest.mock('expo-file-system', () => {
       directories,
       failures,
       files,
-      openFailures,
       paths,
       writeFailures,
       writes,
@@ -158,7 +143,6 @@ type FileSystemTestState = {
   directories: Set<string>;
   failures: Set<string>;
   files: Map<string, number>;
-  openFailures: Map<string, Error>;
   paths: { cache: { uri: string }; document: { uri: string } };
   writeFailures: Set<string>;
   writes: { content: string | Uint8Array; options?: unknown; uri: string }[];
@@ -178,7 +162,6 @@ describe('fileStorage', () => {
     testState.directories.clear();
     testState.failures.clear();
     testState.files.clear();
-    testState.openFailures.clear();
     testState.writeFailures.clear();
     testState.writes.length = 0;
     testState.paths.document.uri = 'file:///documents/';
@@ -411,6 +394,22 @@ describe('fileStorage', () => {
     expect(write).toHaveBeenCalledWith('AAAA', { encoding: 'base64' });
     expect(writeSync).not.toHaveBeenCalled();
     expect(onFileChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('discards a 0-byte image before creating its entry', async () => {
+    const entries = createEntryStore();
+    await expect(
+      createInternalEntry(entries, {
+        data: 'data:image/png;base64,',
+        mediaType: 'image/png',
+        provenance: 'generated',
+        source: 'base64',
+      }),
+    ).rejects.toThrow('Internal image file is empty after write');
+
+    expect(entries.create).not.toHaveBeenCalled();
+    expect(testState.files.size).toBe(0);
+    expect(onFileChange).not.toHaveBeenCalled();
   });
 
   test('copies a generated local file with the declared Office type and generated provenance', async () => {
@@ -940,60 +939,6 @@ describe('fileStorage', () => {
     expect(deleteInternalFile(entry)).toBe(true);
     expect(testState.files.has(uri)).toBe(false);
     expect(deleteInternalFile(entry)).toBe(false);
-  });
-
-  test('treats a 0-byte or unreadable managed image as unavailable while allowing 0-byte text files', () => {
-    const imageEntry = FileEntrySchema.parse({
-      createdAt: 1,
-      filename: 'generated.png',
-      id: '00000000-0000-7000-8000-000000000001',
-      mediaType: 'image/png',
-      provenance: 'generated',
-      size: 1024,
-      updatedAt: 1,
-    });
-    const textEntry = FileEntrySchema.parse({
-      createdAt: 1,
-      filename: 'empty.txt',
-      id: '00000000-0000-7000-8000-000000000002',
-      mediaType: 'text/plain',
-      provenance: 'imported',
-      size: 0,
-      updatedAt: 1,
-    });
-    const imageUri = `file:///documents/Data/Files/${imageEntry.id}.png`;
-    const textUri = `file:///documents/Data/Files/${textEntry.id}.txt`;
-
-    testState.files.set(imageUri, 0);
-    testState.files.set(textUri, 0);
-    expect(getInternalFileUri(imageEntry)).toBeUndefined();
-    expect(getInternalFileUri(textEntry)).toBe(textUri);
-
-    testState.files.set(imageUri, 512);
-    const readError = Object.assign(new Error('Permission denied'), {
-      code: 'ERR_FILE_SYSTEM_READ_PERMISSION',
-    });
-    testState.openFailures.set(imageUri, readError);
-    expect(getInternalFileUri(imageEntry)).toBeUndefined();
-
-    testState.openFailures.delete(imageUri);
-    expect(getInternalFileUri(imageEntry)).toBe(imageUri);
-  });
-
-  test('rejects empty base64 payloads instead of persisting a 0-byte generated image', async () => {
-    const entries = createEntryStore();
-    await expect(
-      createInternalEntry(entries, {
-        data: 'data:image/png;base64,   ',
-        mediaType: 'image/png',
-        provenance: 'generated',
-        source: 'base64',
-      }),
-    ).rejects.toThrow();
-
-    expect(entries.create).not.toHaveBeenCalled();
-    expect(testState.files.size).toBe(0);
-    expect(onFileChange).not.toHaveBeenCalled();
   });
 });
 

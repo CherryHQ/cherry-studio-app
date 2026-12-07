@@ -11,6 +11,7 @@ const FILE_ENTRY_PAGE_SIZE = 30;
 export type ResolvedFileEntry = {
   libraryFile?: LibraryFile;
   entry: FileEntry;
+  isPreviewLoading?: boolean;
   previewUri: string | undefined;
   uri: string | undefined;
 };
@@ -24,6 +25,7 @@ type FileUriPageResult = {
 
 type FilePreviewResult = {
   data: ResolvedFileEntry | undefined;
+  isFetching: boolean;
 };
 
 /** Shared cursor pages and batched previews for the library and attachment picker. */
@@ -102,14 +104,10 @@ export function useFileEntryPages({
           // Retain the original URI even before an image thumbnail is ready.
           initialData: item,
           initialDataUpdatedAt: needsPreview ? 0 : undefined,
-          queryFn: async (): Promise<ResolvedFileEntry> => {
-            const previewUri = await file.generatePreviewUri(item.entry);
-            return {
-              ...item,
-              previewUri,
-              ...(previewUri ? {} : { uri: undefined }),
-            };
-          },
+          queryFn: async (): Promise<ResolvedFileEntry> => ({
+            ...item,
+            previewUri: await file.generatePreviewUri(item.entry),
+          }),
           queryKey: queryKeys.files.previewUri(item.entry),
           retry: false,
           staleTime: (query) => (query.state.dataUpdatedAt === 0 ? 0 : Infinity),
@@ -121,7 +119,14 @@ export function useFileEntryPages({
     (results: readonly FilePreviewResult[]) =>
       results.map((result, index) => {
         const item = uriPages.entries[index];
-        return fileEntryPreviewKind(item.entry) === 'image' ? (result.data ?? item) : item;
+        if (!item.uri || item.previewUri) return item;
+        // A thumbnail result only updates the preview, never the resolved original.
+        const previewUri = result.data?.previewUri;
+        return {
+          ...item,
+          previewUri,
+          ...(result.isFetching && !previewUri ? { isPreviewLoading: true } : {}),
+        };
       }),
     [uriPages.entries],
   );

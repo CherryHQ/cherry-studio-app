@@ -7,7 +7,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -18,6 +18,7 @@ import { FileEntryImage } from './FileEntryImage';
 import { FileEntryAttachmentSkeleton, FileEntrySkeleton } from './FileEntrySkeleton';
 import { useOpenFileEntry } from './hooks/useOpenFileEntry';
 import { useResolvedFile } from './hooks/useResolvedFile';
+import { PreviewImageFailure } from './PreviewImage';
 import { fileEntryPreviewKind, toFilePreviewFile } from './utils/fileEntryPresentation';
 
 const logger = loggerService.withContext('FileEntryPreview');
@@ -71,7 +72,6 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
-  const { t } = useTranslation();
   const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
@@ -82,11 +82,10 @@ export function FileEntryAttachment({
     if (entry && fileEntryPreviewKind(entry) === 'image') {
       return (
         <View
-          className="w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-secondary p-4"
+          className="w-full overflow-hidden rounded-xl bg-secondary"
           style={{ aspectRatio: initialAspectRatio ?? 1 }}
         >
-          <Text className="text-base text-foreground">{entry.filename}</Text>
-          <Text className="text-sm text-muted-foreground">{t('fileViewer.previewFailed')}</Text>
+          <PreviewImageFailure label={entry.filename} />
         </View>
       );
     }

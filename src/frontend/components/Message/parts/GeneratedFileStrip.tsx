@@ -1,7 +1,11 @@
 import { BackgroundPressExclusion, ContextMenuExclusion } from '@cherrystudio/ui/components';
 import type { PropsWithChildren } from 'react';
 
-import { FileEntryAttachment, useResolvedFile } from '@/frontend/components/FileEntryPreview';
+import {
+  FileEntryAttachment,
+  fileEntryPreviewKind,
+  useResolvedFile,
+} from '@/frontend/components/FileEntryPreview';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -12,7 +16,7 @@ type MessageFilePart = Extract<CherryMessagePart, { type: 'file' }>;
 
 /**
  * Assistant deliverables: images themselves, and file rows for other kinds. Each file is its own
- * block in the message column, so an unavailable one leaves no gap behind.
+ * block in the message column, so a hidden artifact leaves no gap behind.
  */
 export function GeneratedFileStrip({
   initialImageAspectRatio,
@@ -48,13 +52,9 @@ function GeneratedFile({
   entryId: FileEntryId;
   initialAspectRatio?: number;
 }) {
-  // Shares the attachment's queries; the wrapper must disappear with a deleted/unavailable file,
-  // while keeping an existing image entry whose bytes became unreadable so its error state renders.
+  // Shares the attachment's queries. An existing image entry can show an inline error.
   const { data, entry, isLoading } = useResolvedFile(entryId);
-  const isUnreadableImage = Boolean(
-    !data && entry?.mediaType?.split(';')[0].trim().toLowerCase().startsWith('image/'),
-  );
-  if (!isLoading && !data && !isUnreadableImage) return null;
+  if (!isLoading && !data && !(entry && fileEntryPreviewKind(entry) === 'image')) return null;
 
   return (
     <BackgroundPressExclusion>

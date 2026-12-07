@@ -9,12 +9,6 @@ const mockBuilderDispose = jest.fn();
 let mockHasBuilderDispose = false;
 const mockEncodedImage = new Uint8Array([137, 80, 78, 71]);
 const mockText = jest.fn();
-const mockFromUri = jest.fn(async () => mockResource({}));
-const mockFromBase64 = jest.fn(() => mockResource({}));
-const mockFileBase64 = jest.fn(async (uri: string) => {
-  const bytes = mockFiles.get(uri);
-  return bytes ? Buffer.from(bytes).toString('base64') : '';
-});
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'signed-image' }));
 jest.mock('expo-file-system', () => ({
@@ -28,14 +22,11 @@ jest.mock('expo-file-system', () => ({
   },
   File: class {
     uri: string;
-    constructor(base: string | { uri: string }, filename?: string) {
-      this.uri = [typeof base === 'string' ? base : base.uri, filename].filter(Boolean).join('/');
+    constructor(directory: { uri: string }, filename: string) {
+      this.uri = `${directory.uri}/${filename}`;
     }
     get exists() {
       return mockFiles.has(this.uri);
-    }
-    base64() {
-      return mockFileBase64(this.uri);
     }
     writeSync(bytes: Uint8Array) {
       mockFiles.set(this.uri, bytes);
@@ -55,8 +46,8 @@ jest.mock('@shopify/react-native-skia', () => ({
     Color: () => new Float32Array([0, 0, 0, 1]),
     XYWHRect: (x: number, y: number, width: number, height: number) => ({ x, y, width, height }),
     Data: {
-      fromURI: (...args: unknown[]) => mockFromUri(...(args as [])),
-      fromBase64: (...args: unknown[]) => mockFromBase64(...(args as [])),
+      fromURI: async () => mockResource({}),
+      fromBase64: () => mockResource({}),
     },
     Image: { MakeImageFromEncoded: () => mockResource({ width: () => 720, height: () => 480 }) },
     Paint: () => mockResource({ setAntiAlias() {}, setColor() {} }),
@@ -309,18 +300,4 @@ test('non-image delivery preserves the original format and filename', async () =
     filename: entry.filename,
     mediaType: entry.mediaType,
   });
-});
-
-test('falls back to reading file base64 when Skia.Data.fromURI fails on a readable image', async () => {
-  const uri = 'file:///managed/generated.png';
-  mockFiles.set(uri, new Uint8Array([137, 80, 78, 71]));
-  mockFromUri.mockRejectedValueOnce(new Error('Skia could not read URI'));
-
-  const exported = await prepareImageExport({ uri, mediaType: 'image/png' }, watermark);
-
-  expect(mockFileBase64).toHaveBeenCalledWith(uri);
-  expect(mockFromBase64).toHaveBeenCalledWith(Buffer.from([137, 80, 78, 71]).toString('base64'));
-  expect(exported.uri).not.toBe(uri);
-  expect(mockFiles.get(exported.uri)).toEqual(mockEncodedImage);
-  exported.release();
 });
