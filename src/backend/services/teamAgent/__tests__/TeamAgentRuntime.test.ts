@@ -46,6 +46,7 @@ function fixture(view = idle) {
       }),
     ),
     deleteSession: jest.fn(async (_target: TeamSessionRef, _signal: AbortSignal) => {}),
+    releaseSession: jest.fn(),
     readDetail: async () => ({ skills: [], mcp: [] }),
     readPortrait: jest.fn(
       async (_id: string, _signal: AbortSignal): Promise<string | undefined> => undefined,
@@ -291,6 +292,12 @@ it.each(['offline', 'not-visible'] as const)(
         ? { phase: 'error', failure: 'not-visible', view: null }
         : { phase: 'current', view: latest },
     );
+    const [, streamSignal, snapshot] = connection.watch.mock.calls[0];
+    expect(streamSignal.aborted).toBe(code === 'not-visible');
+    if (code === 'not-visible') {
+      snapshot(latest);
+      expect(conversation.getState()).toMatchObject({ phase: 'error', view: null });
+    }
     runtime.dispose();
     stream.resolve();
   },
@@ -559,4 +566,123 @@ it('reads deferred tool part content and aborts cleanly on unsupported or dispos
   runtime.dispose();
   expect(observedSignal.aborted).toBe(true);
   await expect(pending).rejects.toBeDefined();
+});
+
+it('aborts the active stream when older history is no longer visible', async () => {
+  const running: TeamChatView = {
+    ...idle,
+    hasOlderMessages: true,
+    run: { id: 'run', state: 'running' },
+  };
+  const { runtime, connection } = fixture(running);
+  const stream = Promise.withResolvers<void>();
+  connection.watch.mockReturnValueOnce(stream.promise);
+  (connection as TeamAgentConnection).loadOlder = async () => {
+    throw new TeamAgentError('not-visible', 403);
+  };
+  const conversation = runtime.observe(target);
+  conversation.setActive(true);
+  await conversation.refresh();
+
+  const [, signal, snapshot] = connection.watch.mock.calls[0];
+  expect(signal.aborted).toBe(false);
+  await expect(conversation.loadOlder()).rejects.toMatchObject({ code: 'not-visible' });
+  expect(signal.aborted).toBe(true);
+  snapshot(running);
+  expect(conversation.getState()).toMatchObject({
+    phase: 'error',
+    failure: 'not-visible',
+    view: null,
+    loadingOlder: false,
+  });
+  stream.resolve();
+  runtime.dispose();
+});
+
+it('reconciles and reconnects after clean stream endings without publishing an error', async () => {
+  jest.useFakeTimers();
+  const { runtime, connection } = fixture({ ...idle, run: { id: 'run', state: 'running' } });
+  try {
+    const hold = Promise.withResolvers<void>();
+    connection.watch
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 45_000)))
+      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 45_000)))
+      .mockReturnValueOnce(hold.promise);
+    const conversation = runtime.observe(target);
+    const phases: string[] = [];
+    conversation.subscribe(() => phases.push(conversation.getState().phase));
+    conversation.setActive(true);
+    await conversation.refresh();
+
+    expect(connection.watch).toHaveBeenCalledTimes(1);
+    expect(connection.readView).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(connection.watch).toHaveBeenCalledTimes(2);
+    expect(connection.readView).toHaveBeenCalledTimes(2);
+
+    for (const calls of [3, 4]) {
+      await jest.advanceTimersByTimeAsync(45_999);
+      expect(connection.watch).toHaveBeenCalledTimes(calls - 1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(connection.readView).toHaveBeenCalledTimes(calls);
+      expect(connection.watch).toHaveBeenCalledTimes(calls);
+    }
+    expect(phases).toEqual(Array(4).fill('current'));
+    hold.resolve();
+  } finally {
+    runtime.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it.each(['listSessions', 'readDetail', 'readPartContent'] as const)(
+  'detaches the caller abort listener when %s completes',
+  async (operation) => {
+    const { runtime, connection } = fixture();
+    (connection as TeamAgentConnection).readPartContent = async () => 'part';
+    const conversation = runtime.observe(target);
+    const { signal } = new AbortController();
+    const add = jest.spyOn(signal, 'addEventListener');
+    const remove = jest.spyOn(signal, 'removeEventListener');
+    try {
+      if (operation === 'readPartContent') {
+        await conversation.readPartContent(
+          { key: '["10",0]', totalBytes: 4, encoding: 'text' },
+          signal,
+        );
+      } else {
+        await runtime[operation](target.agentId, signal);
+      }
+      expect(add).toHaveBeenCalledTimes(1);
+      const [type, listener] = add.mock.calls[0];
+      expect(type).toBe('abort');
+      expect(remove).toHaveBeenCalledWith('abort', listener);
+    } finally {
+      runtime.dispose();
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  },
+);
+
+it('releases a session cache when its last observer leaves unless a submission is uncertain', async () => {
+  const { runtime, connection, submit } = fixture();
+  const first = runtime.observe(target);
+  const last = runtime.observe(target);
+  first.dispose();
+  expect(connection.releaseSession).not.toHaveBeenCalled();
+  last.dispose();
+  expect(connection.releaseSession).toHaveBeenCalledTimes(1);
+  expect(connection.releaseSession).toHaveBeenCalledWith(target);
+
+  submit.mockResolvedValueOnce('unknown');
+  const uncertain = runtime.observe(target);
+  await uncertain.refresh();
+  await expect(uncertain.send('hello')).resolves.toBe('unknown');
+  uncertain.dispose();
+  expect(connection.releaseSession).toHaveBeenCalledTimes(1);
+  runtime.dispose();
+  expect(connection.releaseSession).toHaveBeenCalledTimes(2);
+  expect(connection.releaseSession).toHaveBeenLastCalledWith(target);
 });

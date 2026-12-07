@@ -53,6 +53,7 @@ import {
   getComposerExtraBottomOffset,
 } from '@/frontend/components/Composer';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import {
   teamAgentDraftKey,
   teamDraftKey,
@@ -386,7 +387,7 @@ function TeamChatContent({
             {hasComposer && agent ? (
               <ConversationInteractionHost
                 composerDockProps={{
-                  backgroundClassName: 'bg-chat-background',
+                  backgroundClassName: isLiquidGlassAvailable ? undefined : 'bg-chat-background',
                   layoutMode: 'expandable-overlay',
                   onHeightChange: setComposerHeight,
                 }}

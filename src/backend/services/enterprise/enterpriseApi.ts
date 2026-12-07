@@ -69,7 +69,12 @@ export function createEnterpriseRequest(options: {
   const send = async <T>(input: HttpRequest) =>
     client.request<T>({
       ...input,
-      headers: { Authorization: `${BEARER}${await session.getProductToken()}` },
+      headers: {
+        ...input.headers,
+        Authorization: `${BEARER}${await session.getProductToken()}`,
+        'Cache-Control': 'no-store, no-cache',
+        Pragma: 'no-cache',
+      },
       credentials: 'omit',
       redirect: 'error',
     });

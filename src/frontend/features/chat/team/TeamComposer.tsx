@@ -75,13 +75,14 @@ export function TeamComposer({
       description: t('teamAgent.unknownDescription'),
       confirmLabel: t('teamAgent.sendAgain'),
       onConfirm: () => {
-        if (!conversation || !ready || !draft.trim()) return;
-        const input = draft;
+        const input = draft.trim();
+        if (!conversation || !ready || !input) return;
         void conversation
           .send(input, true)
           .then((result) => {
             if (!lifetime.current) return;
-            if (result === 'accepted') setDraft((current) => (current === input ? '' : current));
+            if (result === 'accepted')
+              setDraft((current) => (current.trim() === input ? '' : current));
             else if (result === 'rejected')
               toast.show({ label: t('remoteAgent.sendFailed'), variant: 'danger' });
           })

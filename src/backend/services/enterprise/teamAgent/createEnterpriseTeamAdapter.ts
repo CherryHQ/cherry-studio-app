@@ -5,6 +5,7 @@ import * as z from 'zod';
 
 import { isHttpError } from '@/backend/services/http';
 import type { TeamAgentAdapter, TeamAgentConnection } from '@/backend/services/teamAgent';
+import { linkAbortSignals, type LinkedAbortSignal } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { AccountError } from '@/shared/contracts/account';
 import {
@@ -115,6 +116,11 @@ export function createEnterpriseTeamAdapter(
       const employees = new Map<string, Employee>();
       const sessions = new Map<string, EmployeeSession[]>();
       const transcripts = new Map<string, EmployeeTranscript>();
+      const streamVersions = new Map<string, number>();
+      const clearTranscript = (key: string) => {
+        transcripts.delete(key);
+        streamVersions.delete(key);
+      };
       const portraits = new Map<string, { key: string; uri: string | undefined }>();
       const portraitInFlight = new Map<
         string,
@@ -262,7 +268,7 @@ export function createEnterpriseTeamAdapter(
                 sessions.delete(id);
                 for (const key of transcripts.keys()) {
                   const [agentId] = JSON.parse(key) as [string, string];
-                  if (agentId === id) transcripts.delete(key);
+                  if (agentId === id) clearTranscript(key);
                 }
               }
             }
@@ -296,8 +302,9 @@ export function createEnterpriseTeamAdapter(
               maxResponseBytes: MAX_RESPONSE_BYTES,
             });
             sessions.delete(target.agentId);
-            transcripts.delete(sessionMapKey(target));
+            clearTranscript(sessionMapKey(target));
           }),
+        releaseSession: (target) => clearTranscript(sessionMapKey(target)),
         readDetail: (id, signal) =>
           read(async () => {
             const response = await request<unknown>({
@@ -357,9 +364,26 @@ export function createEnterpriseTeamAdapter(
           }
         },
         readView: async (target, signal) => {
-          const { view, meta } = await loadView(target, signal);
           const key = sessionMapKey(target);
-          const next = reduceEmployeeChatEvent(transcripts.get(key), { type: 'reset', view })!;
+          const streamVersion = streamVersions.get(key) ?? 0;
+          const { view, meta } = await loadView(target, signal);
+          signal.throwIfAborted();
+          const current = transcripts.get(key);
+          if (current) {
+            const rewoundCursor =
+              current.cursor !== undefined &&
+              view.cursor !== undefined &&
+              BigInt(view.cursor) < BigInt(current.cursor);
+            const supersededByStream =
+              (streamVersions.get(key) ?? 0) !== streamVersion &&
+              (current.cursor === undefined ||
+                view.cursor === undefined ||
+                BigInt(view.cursor) <= BigInt(current.cursor));
+            if (rewoundCursor || supersededByStream) {
+              return employeeView(current, meta.employee, meta.agentId, meta.session);
+            }
+          }
+          const next = reduceEmployeeChatEvent(current, { type: 'reset', view })!;
           transcripts.set(key, next);
           return employeeView(next, meta.employee, meta.agentId, meta.session);
         },
@@ -369,6 +393,7 @@ export function createEnterpriseTeamAdapter(
           const before = current?.before;
           if (!current || !before) return null;
           const { view, meta } = await loadView(target, signal, { before });
+          signal.throwIfAborted();
           const latest = transcripts.get(key);
           if (!latest || latest.before !== before || latest.generation !== current.generation)
             return null;
@@ -417,37 +442,54 @@ export function createEnterpriseTeamAdapter(
             const meta = await metadata(target, signal);
             const key = sessionMapKey(target);
             let idle = new AbortController();
+            let idleTimedOut = false;
+            let linked: LinkedAbortSignal | undefined;
             let timer: ReturnType<typeof setTimeout> | undefined;
             const heartbeat = () => {
               clearTimeout(timer);
-              timer = setTimeout(() => idle.abort(), 45_000);
+              timer = setTimeout(() => {
+                idleTimedOut = true;
+                idle.abort();
+              }, 45_000);
             };
             const connect = async () => {
               for (let attempt = 0; ; attempt++) {
                 signal.throwIfAborted();
                 const token = await session.getProductToken();
                 assertCurrent();
+                signal.throwIfAborted();
+                linked = linkAbortSignals([signal, idle.signal]);
                 heartbeat();
                 const after = transcripts.get(key)?.cursor;
                 const response = await expoFetch(
                   `${context.address}${withQuery(`${path(target)}/events`, { protocol: 'v2', after })}`,
                   {
-                    headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-                    signal: AbortSignal.any([signal, idle.signal]),
+                    headers: {
+                      Authorization: `Bearer ${token}`,
+                      Accept: 'text/event-stream',
+                      'Cache-Control': 'no-store, no-cache',
+                      Pragma: 'no-cache',
+                    },
+                    signal: linked.signal,
                     redirect: 'error',
                     credentials: 'omit',
                   },
                 );
                 if (response.status !== 401) return response;
-                await response.body?.cancel().catch(() => {});
                 clearTimeout(timer);
+                await response.body?.cancel().catch(() => {});
                 idle.abort();
-                if (attempt === 1) throw new TeamAgentError('signed-out', 401);
+                linked.dispose();
                 assertCurrent();
                 signal.throwIfAborted();
+                if (attempt === 1) {
+                  session.reportRejected?.();
+                  throw new TeamAgentError('signed-out', 401);
+                }
                 await session.refuseProductToken(token);
                 assertCurrent();
                 idle = new AbortController();
+                idleTimedOut = false;
               }
             };
             let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -483,6 +525,7 @@ export function createEnterpriseTeamAdapter(
                 const next = reduceEmployeeChatEvent(current, event);
                 if (next && next !== current) {
                   transcripts.set(key, next);
+                  streamVersions.set(key, (streamVersions.get(key) ?? 0) + 1);
                   const currentMeta = employeeFor(target.agentId);
                   snapshot(
                     employeeView(next, currentMeta.employee, currentMeta.agentId, meta.session),
@@ -495,14 +538,18 @@ export function createEnterpriseTeamAdapter(
               const decoder = new TextDecoder();
               while (true) {
                 const chunk = await reader.read();
-                if (chunk.done) break;
+                if (chunk.done || idleTimedOut) break;
                 heartbeat();
                 parse(decoder.decode(chunk.value, { stream: true }));
                 if (terminal) break;
               }
+            } catch (error) {
+              if (idleTimedOut && !signal.aborted && !(error instanceof TeamAgentError)) return;
+              throw error;
             } finally {
               clearTimeout(timer);
               idle.abort();
+              linked?.dispose();
               await reader?.cancel().catch(() => {});
             }
           }),

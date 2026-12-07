@@ -649,8 +649,16 @@ function SidebarSessionList({
     const next = limit + appSidebar.recentSessionLimit;
     setShowAll(true);
     setLimit(next);
-    if (next > sessions.length && hasNextPage) void fetchNextPage();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isError, limit, sessions.length]);
+    if (next > query.items.length && hasNextPage) void fetchNextPage();
+  }, [
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isError,
+    limit,
+    query.items.length,
+    sessions.length,
+  ]);
   useEffect(() => {
     registerEndReachedHandler?.(showAll ? loadMore : undefined);
     return () => registerEndReachedHandler?.();

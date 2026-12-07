@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 
 import { Emitter } from '@/backend/core/lifecycle/event';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   TeamAgentError,
@@ -183,15 +184,17 @@ export class TeamAgentRuntime implements TeamAgentModule {
   };
   readonly listSessions = async (agentId: string, signal: AbortSignal) => {
     const connection = this.current();
-    const linked = AbortSignal.any([signal, this.lifetime.signal]);
-    const release = await this.slots.acquire(linked);
+    const linked = linkAbortSignals([signal, this.lifetime.signal]);
+    let release: (() => void) | undefined;
     try {
-      const sessions = await connection.listSessions(agentId, linked);
+      release = await this.slots.acquire(linked.signal);
+      const sessions = await connection.listSessions(agentId, linked.signal);
       this.current(connection);
-      linked.throwIfAborted();
+      linked.signal.throwIfAborted();
       return sessions;
     } finally {
-      release();
+      release?.();
+      linked.dispose();
     }
   };
   readonly createSession = async (agentId: string) => {
@@ -217,12 +220,15 @@ export class TeamAgentRuntime implements TeamAgentModule {
   };
   readonly readDetail = async (agentId: string, signal: AbortSignal) => {
     const connection = this.current();
-    const detail = await connection.readDetail(
-      agentId,
-      AbortSignal.any([signal, this.lifetime.signal]),
-    );
-    this.current(connection);
-    return detail;
+    const linked = linkAbortSignals([signal, this.lifetime.signal]);
+    try {
+      const detail = await connection.readDetail(agentId, linked.signal);
+      this.current(connection);
+      linked.signal.throwIfAborted();
+      return detail;
+    } finally {
+      linked.dispose();
+    }
   };
   readonly readPortrait = async (agentId: string, signal: AbortSignal) => {
     const connection = this.current();
@@ -235,11 +241,15 @@ export class TeamAgentRuntime implements TeamAgentModule {
       if (portrait?.key === portraitKey) return portrait.uri;
       return raceAbort(this.loadPortrait(connection, agentId, portraitKey, lifetime), signal);
     }
-    const linked = AbortSignal.any([signal, lifetime]);
-    const portrait = await connection.readPortrait(agentId, linked);
-    this.current(connection);
-    linked.throwIfAborted();
-    return portrait;
+    const linked = linkAbortSignals([signal, lifetime]);
+    try {
+      const portrait = await connection.readPortrait(agentId, linked.signal);
+      this.current(connection);
+      linked.signal.throwIfAborted();
+      return portrait;
+    } finally {
+      linked.dispose();
+    }
   };
   private loadPortrait(
     connection: TeamAgentConnection,
@@ -349,12 +359,17 @@ export class TeamAgentRuntime implements TeamAgentModule {
     if (entry.users || entry.state.submitting || entry.state.unknown) return;
     this.retireEntry(entry);
   }
+  private stopStream(entry: Entry) {
+    entry.stream?.abort();
+    entry.stream = undefined;
+  }
   private retireEntry(entry: Entry, failure?: TeamAgentError['code']) {
     const key = sessionKey(entry.target);
     if (this.entries.get(key) !== entry) return;
     this.entries.delete(key);
-    entry.stream?.abort();
+    this.stopStream(entry);
     entry.lifetime.abort();
+    entry.connection.releaseSession?.(entry.target);
     const previous = sessionStatus(entry.state.view);
     entry.state = failure
       ? { phase: 'error', failure, view: null, submitting: false, loadingOlder: false }
@@ -375,15 +390,14 @@ export class TeamAgentRuntime implements TeamAgentModule {
           },
           (error: unknown) => {
             const code = failure(error);
-            if (
-              !entry.lifetime.signal.aborted &&
-              (code === 'not-visible' || entry.revision === revision)
-            )
-              this.publish(entry, {
-                phase: 'error',
-                failure: code,
-                ...(code === 'not-visible' ? { view: null } : {}),
-              });
+            if (!entry.lifetime.signal.aborted) {
+              if (code === 'not-visible') {
+                this.stopStream(entry);
+                this.publish(entry, { phase: 'error', failure: code, view: null });
+              } else if (entry.revision === revision) {
+                this.publish(entry, { phase: 'error', failure: code });
+              }
+            }
             throw error;
           },
         )
@@ -411,6 +425,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
           (error: unknown) => {
             const code = failure(error);
             if (!entry.lifetime.signal.aborted && code === 'not-visible') {
+              this.stopStream(entry);
               this.publish(entry, { phase: 'error', failure: code, view: null });
             }
             throw error;
@@ -439,16 +454,19 @@ export class TeamAgentRuntime implements TeamAgentModule {
       return;
     const stream = new AbortController();
     entry.stream = stream;
-    const signal = AbortSignal.any([stream.signal, entry.lifetime.signal]);
+    const { signal, dispose } = linkAbortSignals([stream.signal, entry.lifetime.signal]);
     void (async () => {
       let delay = 1000;
       while (!signal.aborted && entry.active && entry.state.view?.run?.state === 'running') {
+        const startedAt = Date.now();
+        let failed = false;
         try {
           await entry.connection.watch(entry.target, signal, (view) => {
             if (!signal.aborted) this.installView(entry, view);
             delay = 1000;
           });
         } catch (error) {
+          failed = true;
           if (signal.aborted) break;
           this.publish(entry, {
             phase: 'error',
@@ -464,6 +482,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
             break;
         }
         if (signal.aborted || entry.state.view?.run?.state !== 'running') break;
+        if (!failed && Date.now() - startedAt >= 10_000) delay = 1000;
         await new Promise<void>((resolve) => {
           const finish = () => {
             clearTimeout(timer);
@@ -480,6 +499,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     })()
       .catch(() => {})
       .finally(() => {
+        dispose();
         if (entry.stream === stream) entry.stream = undefined;
       });
   }
@@ -525,20 +545,22 @@ export class TeamAgentRuntime implements TeamAgentModule {
       readPartContent: async (ref, signal) => {
         assertCurrent();
         if (!own.connection.readPartContent) throw new TeamAgentError('unsupported');
-        const linked = AbortSignal.any([signal, own.lifetime.signal]);
-        const content = await own.connection.readPartContent(target, ref, linked);
-        assertCurrent();
-        linked.throwIfAborted();
-        return content;
+        const linked = linkAbortSignals([signal, own.lifetime.signal]);
+        try {
+          const content = await own.connection.readPartContent(target, ref, linked.signal);
+          assertCurrent();
+          linked.signal.throwIfAborted();
+          return content;
+        } finally {
+          linked.dispose();
+        }
       },
       setActive: (next) => {
         if (disposed || own.lifetime.signal.aborted || next === active) return;
         active = next;
         own.active += next ? 1 : -1;
-        if (!own.active) {
-          own.stream?.abort();
-          own.stream = undefined;
-        } else void this.read(own).catch(() => {});
+        if (!own.active) this.stopStream(own);
+        else void this.read(own).catch(() => {});
       },
       send: async (input, confirmDuplicate = false) => {
         assertCurrent();
@@ -594,10 +616,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
         disposed = true;
         own.users--;
         if (active) own.active--;
-        if (!own.active) {
-          own.stream?.abort();
-          own.stream = undefined;
-        }
+        if (!own.active) this.stopStream(own);
         this.releaseEntry(own);
       },
     };

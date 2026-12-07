@@ -8,6 +8,7 @@ import type {
   OperationOutcome,
 } from '@/frontend/appShell/conversation';
 import type { ContextMenuLinkItem } from '@/frontend/appShell/navigation';
+import { appSidebar } from '@/frontend/utils/constants';
 
 import type {
   useSidebarSelection,
@@ -921,3 +922,34 @@ it.each(['before', 'after'] as const)(
     expect(selection.getSnapshot().isSelecting).toBe(false);
   },
 );
+
+it('fetches the next local page when Team sessions fill the merged list', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const ref = { kind: 'team', bindingId: 'binding-1' } as const;
+  mockTeamOverlay = {
+    source: { ref, scope: 'team-scope' } as ConversationSource,
+    agents: [],
+    sessions: Array.from({ length: appSidebar.recentSessionLimit * 2 }, (_, index) => ({
+      ref: { source: ref, sessionId: `team-session-${index}` },
+      agentId: 'team-agent',
+      title: `Team session ${index}`,
+    })),
+  };
+  const fetchNextPage = jest.fn(async () => {});
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [mockSession],
+    isSuccess: true,
+    hasNextPage: true,
+    fetchNextPage,
+  });
+
+  act(() =>
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    ),
+  );
+  expect(fetchNextPage).not.toHaveBeenCalled();
+  press('sidebar-sessions-view-all');
+  expect(fetchNextPage).toHaveBeenCalledTimes(1);
+});

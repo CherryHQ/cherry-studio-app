@@ -25,6 +25,7 @@ async function fixture(
   options: {
     token?: () => Promise<string>;
     refuse?: (token: string) => Promise<void>;
+    reportRejected?: () => void;
     isCurrent?: () => boolean;
     portraitId?: number | string | null;
     employeeStatus?: TeamAgent['status'];
@@ -94,7 +95,7 @@ async function fixture(
     createEnterpriseSession: () => ({
       getProductToken: options.token ?? (async () => 'token'),
       refuseProductToken: options.refuse ?? (async () => {}),
-      reportRejected: () => {},
+      reportRejected: options.reportRejected ?? (() => {}),
     }),
     subscribe: () => () => {},
   });
@@ -346,15 +347,26 @@ it('rotates the refused private token and retries SSE immediately with the new t
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(refuse).toHaveBeenCalledWith('old');
   expect(jest.mocked(expoFetch).mock.calls.map(([, init]) => init?.headers)).toEqual([
-    { Authorization: 'Bearer old', Accept: 'text/event-stream' },
-    { Authorization: 'Bearer rotated', Accept: 'text/event-stream' },
+    {
+      Authorization: 'Bearer old',
+      Accept: 'text/event-stream',
+      'Cache-Control': 'no-store, no-cache',
+      Pragma: 'no-cache',
+    },
+    {
+      Authorization: 'Bearer rotated',
+      Accept: 'text/event-stream',
+      'Cache-Control': 'no-store, no-cache',
+      Pragma: 'no-cache',
+    },
   ]);
   expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ run: null, canSend: true }));
 });
 
 it('reports a second SSE 401 as signed-out and ends the retry', async () => {
   const refuse = jest.fn(async () => {});
-  const connection = await fixture('astra', true, [], { refuse });
+  const reportRejected = jest.fn();
+  const connection = await fixture('astra', true, [], { refuse, reportRejected });
   const first = unauthorizedStream();
   const second = unauthorizedStream();
   await expect(
@@ -366,6 +378,7 @@ it('reports a second SSE 401 as signed-out and ends the retry', async () => {
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).toHaveBeenCalledTimes(1);
   expect(refuse).toHaveBeenCalledTimes(1);
+  expect(reportRejected).toHaveBeenCalledTimes(1);
   expect(expoFetch).toHaveBeenCalledTimes(2);
 });
 
@@ -759,4 +772,148 @@ it('encodes WebP, PNG, and JPEG portraits without global btoa and rejects non-im
       value: originalBtoa,
     });
   }
+});
+
+function eventStream(reader: Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel'>) {
+  return {
+    ok: true,
+    headers: { get: () => 'text/event-stream' },
+    body: { getReader: () => reader },
+  } as unknown as Awaited<ReturnType<typeof expoFetch>>;
+}
+
+it.each(['100', '101', undefined])(
+  'preserves stream messages when an in-flight REST view returns with cursor %s',
+  async (cursor) => {
+    const connection = await fixture('astra', true);
+    const { signal } = new AbortController();
+    await connection.listSessions(id, signal);
+    const initial = {
+      messages: [],
+      pending: [],
+      run: { requestId: submission.requestId, state: 'running' },
+      canApprove: true,
+      idempotentSubmit: true,
+      cursor: '100',
+    };
+    mockRequest.mockResolvedValueOnce({ data: initial });
+    await connection.readView(target, signal);
+
+    const reading = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<{ data: unknown }>();
+    mockRequest.mockImplementationOnce(() => {
+      reading.resolve();
+      return response.promise;
+    });
+    const lateRead = connection.readView(target, signal);
+    await reading.promise;
+
+    const firstSnapshot = Promise.withResolvers<TeamChatView>();
+    const deliverNext = Promise.withResolvers<ReadableStreamReadResult<Uint8Array>>();
+    const message = (entryId: string): ReadableStreamReadResult<Uint8Array> => ({
+      done: false,
+      value: new TextEncoder().encode(
+        `data: ${JSON.stringify({
+          type: 'message',
+          entryId,
+          messages: [{ id: entryId, role: 'user', parts: [{ type: 'text', text: entryId }] }],
+        })}\n\n`,
+      ),
+    });
+    const read = jest
+      .fn(
+        async (): Promise<ReadableStreamReadResult<Uint8Array>> => ({
+          done: true,
+          value: undefined,
+        }),
+      )
+      .mockResolvedValueOnce(message('101'))
+      .mockReturnValueOnce(deliverNext.promise);
+    const snapshot = jest.fn((view: TeamChatView) => firstSnapshot.resolve(view));
+    jest.mocked(expoFetch).mockResolvedValueOnce(eventStream({ read, cancel: async () => {} }));
+    const watch = connection.watch(target, signal, snapshot);
+    expect((await firstSnapshot.promise).messages.map(({ id }) => id)).toEqual(['101']);
+    response.resolve({ data: { ...initial, cursor } });
+    expect((await lateRead).messages.map(({ id }) => id)).toEqual(['101']);
+
+    deliverNext.resolve(message('102'));
+    await watch;
+    expect(snapshot.mock.lastCall?.[0].messages.map(({ id }) => id)).toEqual(['101', '102']);
+    jest.mocked(expoFetch).mockResolvedValueOnce(eventStream({ read, cancel: async () => {} }));
+    await connection.watch(target, signal, jest.fn());
+    expect(expoFetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('protocol=v2&after=102'),
+      expect.anything(),
+    );
+  },
+);
+
+it('finishes an idle SSE stream without reporting a network error and cancels the reader', async () => {
+  const connection = await fixture('astra', true);
+  const { signal } = new AbortController();
+  await connection.listSessions(id, signal);
+  jest.useFakeTimers();
+  try {
+    const reading = Promise.withResolvers<void>();
+    const cancel = jest.fn(async () => {});
+    jest.mocked(expoFetch).mockImplementationOnce(async (_url, init) => {
+      const streamSignal = init!.signal!;
+      return eventStream({
+        read: () => {
+          reading.resolve();
+          return new Promise((_, reject) => {
+            streamSignal.addEventListener('abort', () => reject(streamSignal.reason), {
+              once: true,
+            });
+          });
+        },
+        cancel,
+      });
+    });
+    const snapshot = jest.fn();
+    const watching = expect(connection.watch(target, signal, snapshot)).resolves.toBeUndefined();
+    await reading.promise;
+    await jest.advanceTimersByTimeAsync(45_000);
+    await watching;
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(signal.aborted).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('drops the resume cursor when a session is released', async () => {
+  const connection = await fixture('astra', true);
+  const { signal } = new AbortController();
+  await connection.listSessions(id, signal);
+  mockRequest.mockResolvedValueOnce({
+    data: {
+      messages: [],
+      pending: [],
+      run: null,
+      canApprove: true,
+      idempotentSubmit: true,
+      cursor: '100',
+    },
+  });
+  await connection.readView(target, signal);
+
+  const response = eventStream({
+    read: async () => ({ done: true, value: undefined }),
+    cancel: async () => {},
+  });
+  jest.mocked(expoFetch).mockResolvedValue(response);
+  await connection.watch(target, signal, jest.fn());
+  expect(expoFetch).toHaveBeenLastCalledWith(
+    expect.stringContaining('protocol=v2&after=100'),
+    expect.anything(),
+  );
+
+  connection.releaseSession!(target);
+  await connection.watch(target, signal, jest.fn());
+  expect(expoFetch).toHaveBeenLastCalledWith(
+    expect.stringMatching(/\/events\?protocol=v2$/),
+    expect.anything(),
+  );
 });

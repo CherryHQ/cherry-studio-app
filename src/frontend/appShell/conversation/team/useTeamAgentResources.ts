@@ -104,7 +104,7 @@ export function useTeamComposerDraft({
     module.writeDraft(draftKey, draft);
   }, [module, draftKey, draft]);
   useEffect(() => {
-    if (accepted) setDraft((current) => (current.trim() === accepted.input ? '' : current));
+    if (accepted) setDraft((current) => (current.trim() === accepted.input.trim() ? '' : current));
   }, [accepted, setDraft]);
   return lifetime;
 }

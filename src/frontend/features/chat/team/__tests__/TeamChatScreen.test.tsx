@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ConversationSource } from '@/frontend/appShell/conversation';
 import type { TeamAgentModule, TeamDirectoryState } from '@/shared/contracts/teamAgent';
 
+import { ConversationInteractionHost } from '../../components/ConversationInteractionDock';
 import { TeamChatScreen } from '../TeamChatScreen';
 
 const mockSources = {
@@ -23,6 +24,13 @@ let mockDirectoryState: TeamDirectoryState = {
   phase: 'ready',
   agents: [{ id: 'agent-1', name: 'Cloud Agent', status: 'ready', canCreateSession: true }],
 };
+
+let mockLiquidGlassAvailable: boolean;
+jest.mock('@/frontend/utils/constants', () => ({
+  get isLiquidGlassAvailable() {
+    return mockLiquidGlassAvailable;
+  },
+}));
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ bindingId: 'enterprise', agentId: 'agent-1' }),
@@ -157,40 +165,51 @@ describe('TeamChatScreen', () => {
     renderer = undefined;
   });
 
-  it('transitions from loading fallback to chat content without altering boundary hook count', async () => {
-    let resolveOpen!: (lease: { source: ConversationSource; release(): void }) => void;
-    mockSources.peek.mockReturnValue(undefined);
-    mockSources.open.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveOpen = resolve;
-        }),
-    );
+  it.each([
+    [true, undefined],
+    [false, 'bg-chat-background'],
+  ] as const)(
+    'sets the composer dock background after loading when Liquid Glass is %s',
+    async (available, background) => {
+      mockLiquidGlassAvailable = available;
+      let resolveOpen!: (lease: { source: ConversationSource; release(): void }) => void;
+      mockSources.peek.mockReturnValue(undefined);
+      mockSources.open.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveOpen = resolve;
+          }),
+      );
 
-    await act(async () => {
-      renderer = create(<TeamChatScreen />);
-    });
-    const loading = renderer!.root.findByProps({ testID: 'team-loading' });
-    expect(loading.props.title).toBeUndefined();
-    expect(loading.props.accessibilityLabel).toBe('remoteAgent.loading');
-
-    await act(async () => {
-      resolveOpen({
-        source: {
-          scope: 'team:enterprise' as ConversationSource['scope'],
-          ref: { kind: 'team', bindingId: 'enterprise' },
-          catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
-          state: {
-            getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
-            subscribe: () => () => {},
-          },
-          dispose: jest.fn(),
-        },
-        release: jest.fn(),
+      await act(async () => {
+        renderer = create(<TeamChatScreen />);
       });
-    });
+      const loading = renderer!.root.findByProps({ testID: 'team-loading' });
+      expect(loading.props.title).toBeUndefined();
+      expect(loading.props.accessibilityLabel).toBe('remoteAgent.loading');
 
-    expect(renderer!.root.findAllByProps({ testID: 'team-loading' })).toHaveLength(0);
-    expect(renderer!.root.findByProps({ testID: 'team-empty' }).props.title).toBe('Cloud Agent');
-  });
+      await act(async () => {
+        resolveOpen({
+          source: {
+            scope: 'team:enterprise' as ConversationSource['scope'],
+            ref: { kind: 'team', bindingId: 'enterprise' },
+            catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
+            state: {
+              getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+              subscribe: () => () => {},
+            },
+            dispose: jest.fn(),
+          },
+          release: jest.fn(),
+        });
+      });
+
+      expect(renderer!.root.findAllByProps({ testID: 'team-loading' })).toHaveLength(0);
+      expect(renderer!.root.findByProps({ testID: 'team-empty' }).props.title).toBe('Cloud Agent');
+      expect(
+        renderer!.root.findByType(ConversationInteractionHost).props.composerDockProps
+          .backgroundClassName,
+      ).toBe(background);
+    },
+  );
 });

@@ -18,6 +18,7 @@ export interface TeamAgentConnection {
   listSessions(agentId: string, signal: AbortSignal): Promise<readonly TeamSession[]>;
   createSession(agentId: string, signal: AbortSignal): Promise<TeamSession>;
   deleteSession(target: TeamSessionRef, signal: AbortSignal): Promise<void>;
+  releaseSession?(target: TeamSessionRef): void;
   readDetail(agentId: string, signal: AbortSignal): Promise<TeamAgentDetail>;
   readPortrait(agentId: string, signal: AbortSignal): Promise<string | undefined>;
   readView(target: TeamSessionRef, signal: AbortSignal): Promise<TeamChatView>;
