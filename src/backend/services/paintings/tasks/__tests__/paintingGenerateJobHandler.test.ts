@@ -294,14 +294,33 @@ describe('createPaintingGenerateJobHandler', () => {
     expect(dependencies.paintings.markTerminalStatus).toHaveBeenCalledWith('painting-1', 'failed');
   });
 
-  it('fails when the provider returns no image', async () => {
+  it('fails with granular parse diagnostics when the provider returns no image and never auto-retries', async () => {
     const dependencies = createDependencies();
-    jest.mocked(dependencies.ai.generateImage).mockResolvedValue({ images: [] });
+    const failure = {
+      version: 1,
+      reasonCode: 'parse',
+      source: { layer: 'provider', code: 'invalid_response' },
+      context: { stage: 'poll', taskId: 'task_123' },
+    } as const;
+    jest.mocked(dependencies.ai.generateImage).mockRejectedValue(
+      new AiRequestError({
+        message: 'Image response contained no usable image data',
+        retryable: false,
+        failure,
+      }),
+    );
     const handler = createPaintingGenerateJobHandler(dependencies);
 
-    await expect(handler.execute(createContext())).rejects.toThrow(
-      'Image provider returned no image',
-    );
+    expect(handler.defaultRetryPolicy?.maxAttempts).toBe(1);
+    await expect(handler.execute(createContext())).rejects.toMatchObject({
+      message: expect.stringMatching(/no usable image/i),
+      error: {
+        retryable: false,
+        params: {
+          failure,
+        },
+      },
+    });
   });
 
   it('discards files that finish saving after the attempt was cancelled instead of replacing retry outputs', async () => {

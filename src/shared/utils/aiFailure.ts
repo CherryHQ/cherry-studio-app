@@ -1,4 +1,4 @@
-import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import type { AiFailureReason, AiFailureSnapshot } from '@/shared/contracts/aiFailure';
 
 import { readProviderErrorDiagnostics } from './providerDiagnostics';
 
@@ -9,6 +9,7 @@ export type AiFailureFacts = {
   name?: string;
   responseBody?: string;
   statusCode?: number;
+  stage?: NonNullable<AiFailureSnapshot['context']>['stage'];
 };
 
 // Known provider values only: compatible gateways can return arbitrary finish-reason text.
@@ -178,6 +179,8 @@ function providerCodeReason(
  */
 export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason {
   const code = facts.code?.trim().toLowerCase();
+  if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
+  if (facts.stage === 'poll' && facts.statusCode === 404) return 'unknown';
   const codeReason = reasonForCode(CODE_REASONS, code);
   if (code && codeReason && code !== 'forbidden' && !REFINABLE_PROVIDER_CODES.has(code)) {
     return codeReason;

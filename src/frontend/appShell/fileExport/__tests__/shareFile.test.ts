@@ -12,6 +12,7 @@ const mockRelease = jest.fn();
 const mockPrepareExport = jest.fn();
 const mockWrite = jest.fn();
 const mockDeleteDirectory = jest.fn();
+const mockPartialExports = new Set<string>();
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'text-export' }));
 
@@ -26,11 +27,18 @@ jest.mock('expo-file-system', () => ({
     delete: () => mockDeleteDirectory(parts.join('/')),
     uri: parts.join('/'),
   })),
-  File: jest.fn((base: string | { uri: string }, name?: string) => ({
-    copy: (destination: unknown, options: unknown) => mockCopy(destination, options),
-    writeSync: (text: string) => mockWrite(text),
-    uri: [typeof base === 'string' ? base : base.uri, name].filter(Boolean).join('/'),
-  })),
+  File: jest.fn((base: string | { uri: string }, name?: string) => {
+    const uri = [typeof base === 'string' ? base : base.uri, name].filter(Boolean).join('/');
+    return {
+      copy: (destination: unknown, options: unknown) => mockCopy(destination, options),
+      delete: () => mockPartialExports.delete(uri),
+      get exists() {
+        return mockPartialExports.has(uri);
+      },
+      writeSync: (text: string) => mockWrite(text),
+      uri,
+    };
+  }),
   Paths: { cache: 'file:///cache' },
 }));
 jest.mock('react-native-share', () => ({
@@ -67,6 +75,7 @@ const watermark: ExportWatermark = { kind: 'cherry', signature };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPartialExports.clear();
   mockAvailable.mockResolvedValue(true);
   mockCopy.mockResolvedValue(undefined);
   mockShare.mockResolvedValue(undefined);
@@ -128,11 +137,16 @@ it('shares a copy with the display filename and original media type, independent
   });
 });
 
-it('does not present a partial export when copying fails', async () => {
-  mockCopy.mockRejectedValueOnce(new Error('out of space'));
+it('discards the partial export when native copying fails', async () => {
+  mockCopy.mockImplementationOnce(async (destination: { uri: string }) => {
+    mockPartialExports.add(destination.uri);
+    throw new Error('out of space');
+  });
   await expect(shareFile({ entry, uri: 'file:///managed/id.md' }, { watermark })).rejects.toThrow(
     'out of space',
   );
+  expect(mockPartialExports.size).toBe(0);
+  expect(mockCopy).toHaveBeenCalledTimes(1);
   expect(mockShare).not.toHaveBeenCalled();
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });

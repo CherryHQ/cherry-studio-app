@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system';
 
 import type { FileUploadSelection } from '@/frontend/hooks/file';
-import type { ResolvedFile } from '@/shared/contracts/file';
+import type { CreateInternalEntryInput, ResolvedFile } from '@/shared/contracts/file';
 import type { FileEntryId } from '@/shared/data/types/file';
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
@@ -18,12 +18,16 @@ type ComposerAttachmentBase = {
   uri: string;
 };
 
-export type ComposerAttachmentSource = ComposerAttachmentBase & {
+type ComposerAttachmentTransient = ComposerAttachmentBase & {
+  crop?: CreateInternalEntryInput['crop'];
+};
+
+export type ComposerAttachmentSource = ComposerAttachmentTransient & {
   fileEntryId?: never;
   status?: never;
 };
 
-export type ComposerAttachmentImporting = ComposerAttachmentBase & {
+export type ComposerAttachmentImporting = ComposerAttachmentTransient & {
   fileEntryId?: never;
   status: 'importing';
 };

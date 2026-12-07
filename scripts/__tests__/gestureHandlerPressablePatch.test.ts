@@ -25,8 +25,15 @@ test('pins the Android deferred-press patch in both published JavaScript entry p
     'lib/module/v3/components/StatefulPressable.js',
   ]) {
     expect(patch).toContain(`+++ b/${path}`);
-    expect(readFileSync(`node_modules/react-native-gesture-handler/${path}`, 'utf8')).toMatch(
+    const source = readFileSync(`node_modules/react-native-gesture-handler/${path}`, 'utf8');
+    expect(source).toMatch(
       /Platform\.OS === 'android' &&\s*!isScreenReaderEnabled &&\s*requireToFail == null/,
+    );
+    const pressAndTouchGesture = source.match(
+      /^  const pressAndTouchGesture = useLongPressGesture\(\{[\s\S]*?^  \}\);/m,
+    )?.[0];
+    expect(pressAndTouchGesture).toMatch(
+      /onTouchesCancel: (?:\(event\)|event) => \{\s*const pressableEvent = gestureTouchToPressableEvent\(event\);\s*const cancelledTouch = pressableEvent\.nativeEvent\.changedTouches\.at\(-1\);\s*if \(\s*Platform\.OS === 'android' &&\s*event\.pointerType === PointerType\.MOUSE &&\s*requireToFail != null &&\s*cancelledTouch != null &&\s*isTouchWithinInset\(dimensions\.current, appliedHitSlop, cancelledTouch\)\s*\) \{\s*return;\s*\}/,
     );
   }
 });

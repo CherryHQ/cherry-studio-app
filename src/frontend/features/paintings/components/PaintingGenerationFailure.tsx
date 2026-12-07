@@ -7,9 +7,10 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { AiFailureDetailSheet, aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
+import { AiFailureDetailSheet } from '@/frontend/components/AiFailure';
 import type { AiFailureSnapshot } from '@/shared/contracts/aiFailure';
-import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
+
+import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
 
 /** A stopped image keeps its canvas, which names the failure and brief; recovery sits below. */
 export function PaintingGenerationFailure({
@@ -37,17 +38,7 @@ export function PaintingGenerationFailure({
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const retryInFlight = useRef(false);
-  const reasonCode =
-    failure?.reasonCode ?? (message ? classifyAiFailureReason({ message }) : undefined);
-  const reasonKey = status === 'failed' ? aiFailureReasonTitleKey(reasonCode) : undefined;
-  // A known cause replaces the generic status; `unknown` says nothing more.
-  const title = t(
-    reasonKey && reasonCode !== 'unknown'
-      ? reasonKey
-      : status === 'failed'
-        ? 'painting.status.failed'
-        : 'painting.status.interrupted',
-  );
+  const { titleKey, reasonCode } = paintingFailurePresentation(status, failure, message);
 
   async function retry() {
     if (!onRetry || retryInFlight.current) return;
@@ -77,7 +68,7 @@ export function PaintingGenerationFailure({
             accessibilityRole="header"
             className="text-center font-medium text-foreground text-sm"
           >
-            {title}
+            {t(titleKey)}
           </Text>
           {prompt ? (
             <Text className="text-center text-muted-foreground text-sm" selectable>

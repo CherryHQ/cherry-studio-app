@@ -4,11 +4,14 @@ import * as z from 'zod';
 import { fileEntryService } from '@/backend/data/services/FileEntryService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type {
+  CreateInternalEntryInput,
   PrepareFileAttachmentsInput,
   PreparedFile,
   ResolvedFile,
 } from '@/shared/contracts/file';
 import { FileAttachmentError, type FileAttachmentFact } from '@/shared/contracts/fileAttachment';
+import { FileImageEditSchema } from '@/shared/contracts/fileImageEdit';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   AiContentLabelSchema,
   type AiContentOperation,
@@ -46,10 +49,14 @@ import {
 } from './fileStorage';
 import { observeFileOcr } from './fileTextExtraction';
 import { readImageUriText } from './imageText';
-import { importManagedFile } from './importManagedFile';
+import { cropImportedImage, withExtension } from './importedImageNormalization';
+import { importManagedFile, readImportedSourceAiContent } from './importManagedFile';
 import { prepareFileAttachments } from './prepareFileAttachments';
 
+const logger = loggerService.withContext('fileContent');
+
 const createInternalEntryInputSchema = z.strictObject({
+  crop: FileImageEditSchema.shape.crop.optional(),
   workspaceSessionId: z.string().min(1).optional(),
   folderId: z.uuid().nullable().optional(),
   mediaType: MediaTypeSchema.optional(),
@@ -133,22 +140,37 @@ export const fileContent = {
    * tool, a peer transfer — uses `fileStorage.createInternalEntry` directly and
    * must state one.
    */
-  createInternalEntry: async (input: {
-    mediaType?: string;
-    name?: string;
-    uri: string;
-    folderId?: string | null;
-    workspaceSessionId?: string;
-  }) => {
-    const { workspaceSessionId, ...parsed } = createInternalEntryInputSchema.parse(input);
+  createInternalEntry: async (input: CreateInternalEntryInput): Promise<ResolvedFile> => {
+    const { crop, workspaceSessionId, ...parsed } = createInternalEntryInputSchema.parse(input);
     const validated = workspaceSessionId
       ? {
           ...parsed,
           folderId: (await fileLibraryService.workspace(workspaceSessionId))?.id ?? null,
         }
       : parsed;
-    const entry = await importManagedFile(fileEntryService, validated);
-    return resolveCreatedEntry(entry);
+    if (!crop) {
+      const entry = await importManagedFile(fileEntryService, validated);
+      return resolveCreatedEntry(entry);
+    }
+
+    const aiContentLabel = await readImportedSourceAiContent(validated);
+    const rendered = await cropImportedImage(validated.uri, crop);
+    try {
+      const entry = await importManagedFile(fileEntryService, {
+        ...validated,
+        aiContentLabel,
+        mediaType: 'image/jpeg',
+        name: validated.name === undefined ? undefined : withExtension(validated.name, 'jpg'),
+        uri: rendered.uri,
+      });
+      return resolveCreatedEntry(entry);
+    } finally {
+      try {
+        rendered.release();
+      } catch (error) {
+        logger.warn('Failed to discard image editing cache', error as Error);
+      }
+    }
   },
   /**
    * Store UTF-8 text as a new managed entry. Unlike an imported attachment it

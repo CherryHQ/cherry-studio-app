@@ -6,7 +6,6 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
 } from 'react-native-reanimated';
-import { useResolveClassNames } from 'uniwind';
 
 import { duration, easing } from '../../../motion';
 import { BackgroundPressExclusion } from '../../background-press/background-press';
@@ -36,11 +35,6 @@ export function ScrollToBottomButton({
   isAtBottom,
   onPress,
 }: ScrollToBottomButtonProps) {
-  const surfaceTokens = useResolveClassNames(SURFACE_CLASS_NAME);
-  const surfaceStyle = [
-    styles.surface,
-    { borderColor: surfaceTokens.borderColor, borderWidth: surfaceTokens.borderWidth },
-  ];
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled: isAtBottom,
   });
@@ -80,7 +74,7 @@ export function ScrollToBottomButton({
                 className={SURFACE_CLASS_NAME}
                 cornerRadius={scrollToBottomButtonSize / 2}
                 interactive
-                style={surfaceStyle}
+                style={styles.surface}
               >
                 <ArrowDownIcon className="size-4.5 text-foreground" />
               </SurfaceFrame>

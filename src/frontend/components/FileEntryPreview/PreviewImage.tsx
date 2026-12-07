@@ -9,16 +9,10 @@ export function PreviewImage({
   onError,
   ...props
 }: ComponentProps<typeof Image> & { label: string }) {
-  const { t } = useTranslation();
   const [hasError, setHasError] = useState(false);
 
   if (hasError) {
-    return (
-      <View className="flex-1 items-center justify-center gap-2 p-4">
-        <Text className="text-base text-foreground">{label}</Text>
-        <Text className="text-sm text-muted-foreground">{t('fileViewer.previewFailed')}</Text>
-      </View>
-    );
+    return <PreviewImageFailure label={label} />;
   }
 
   return (
@@ -29,5 +23,15 @@ export function PreviewImage({
         onError?.(event);
       }}
     />
+  );
+}
+
+export function PreviewImageFailure({ label }: { label: string }) {
+  const { t } = useTranslation();
+  return (
+    <View className="flex-1 items-center justify-center gap-2 p-4">
+      <Text className="text-base text-foreground">{label}</Text>
+      <Text className="text-sm text-muted-foreground">{t('fileViewer.previewFailed')}</Text>
+    </View>
   );
 }

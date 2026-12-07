@@ -443,6 +443,65 @@ describe('useManagedComposerAttachments', () => {
     expect(mockDeleteEntry).not.toHaveBeenCalled();
   });
 
+  it('restarts a restored camera import with the same crop and adopts the resolved JPEG in order', async () => {
+    const raw = {
+      ...imageSource('raw-camera.jpg', 'image/jpeg'),
+      crop: { x: 0.1, y: 0.2, width: 0.5, height: 0.5 },
+    };
+    const existing = readyAttachment('00000000-0000-7000-8000-000000000051', 'existing.pdf');
+    const first = deferred<ReturnType<typeof resolvedFile>>();
+    const cropped = resolvedFile('00000000-0000-7000-8000-000000000052', 'Image.jpg', 'image/jpeg');
+    mockCreateInternalEntry.mockReturnValueOnce(first.promise).mockResolvedValueOnce(cropped);
+    await renderHook([existing]);
+
+    await act(async () => snapshot?.addAttachments([raw]));
+    const stashed = [...(snapshot?.attachments ?? [])];
+    expect(stashed).toEqual([existing, { ...raw, status: 'importing' }]);
+
+    await act(async () => snapshot?.clearAttachments());
+    await act(async () => snapshot?.setAttachments(stashed));
+    await act(async () => {
+      first.resolve(resolvedFile('00000000-0000-7000-8000-000000000053', 'stale.jpg'));
+      await first.promise;
+    });
+
+    const request = { crop: raw.crop, mediaType: raw.mediaType, name: raw.name, uri: raw.uri };
+    expect(mockCreateInternalEntry.mock.calls).toEqual([[request], [request]]);
+    expect(snapshot?.attachments).toEqual([
+      existing,
+      {
+        fileEntryId: cropped.entry.id,
+        id: raw.id,
+        kind: 'image',
+        mediaType: 'image/jpeg',
+        name: cropped.entry.filename,
+        size: cropped.entry.size,
+        status: 'ready',
+        uri: cropped.uri,
+      },
+    ]);
+  });
+
+  it('drops a failed camera crop and keeps the existing attachment', async () => {
+    const existing = readyAttachment('00000000-0000-7000-8000-000000000054', 'existing.pdf');
+    mockCreateInternalEntry.mockRejectedValueOnce(new Error('crop import failed'));
+    await renderHook([existing]);
+    await act(async () =>
+      snapshot?.addAttachments([
+        {
+          ...imageSource('raw-camera.jpg', 'image/jpeg'),
+          crop: { x: 0, y: 0, width: 0.5, height: 1 },
+        },
+      ]),
+    );
+
+    expect(snapshot?.attachments).toEqual([existing]);
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.attachments.importFailed:1',
+      variant: 'danger',
+    });
+  });
+
   it('restarts the import of a tile restored as still importing via setAttachments', async () => {
     const first = deferred<ReturnType<typeof resolvedFile>>();
     mockCreateInternalEntry
@@ -563,13 +622,13 @@ function readyAttachment(entryId: FileEntryId, name: string): ComposerAttachment
   };
 }
 
-function resolvedFile(entryId: FileEntryId, name: string) {
+function resolvedFile(entryId: FileEntryId, name: string, mediaType = 'application/pdf') {
   return {
     entry: FileEntrySchema.parse({
       createdAt: 1_754_611_200_000,
       filename: name,
       id: entryId,
-      mediaType: 'application/pdf',
+      mediaType,
       provenance: 'imported',
       size: 128,
       updatedAt: 1_754_611_200_000,

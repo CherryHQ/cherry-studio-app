@@ -49,10 +49,12 @@ import {
 } from '@/frontend/components/PaintingInput';
 import { useBackendModule, useMutation } from '@/frontend/data';
 import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
-import { paintingJobParamValues } from '@/frontend/data/paintings/usePaintingJobs';
+import {
+  paintingJobParamValues,
+  readPaintingJobFailure,
+} from '@/frontend/data/paintings/usePaintingJobs';
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
-import { AiFailureSnapshotSchema, type AiFailureSnapshot } from '@/shared/contracts/aiFailure';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -605,7 +607,7 @@ function PaintingBoardContent({
           keyboardShouldPersistTaps="handled"
         >
           <PaintingGenerationFailure
-            failure={stoppedFailure(focusedNode)}
+            failure={readPaintingJobFailure(focusedNode.status.job)}
             height={loaderWidth / loaderRatio}
             key={focusedNode.id}
             message={focusedNode.status.job?.error?.message}
@@ -898,16 +900,9 @@ function AnnotationChip({
   );
 }
 
-/** Provider diagnostics recorded on the stopped job, for the detail sheet the user opens. */
-function stoppedFailure(node: PaintingBoardNode): AiFailureSnapshot | undefined {
-  if (node.status.kind !== 'stopped') return undefined;
-  const parsed = AiFailureSnapshotSchema.safeParse(node.status.job?.error?.params?.failure);
-  return parsed.success ? parsed.data : undefined;
-}
-
 function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackContextInput {
   const job = node && node.status.kind !== 'ready' ? node.status.job : undefined;
-  const failure = node ? stoppedFailure(node) : undefined;
+  const failure = readPaintingJobFailure(job);
   const modelId = node?.painting?.modelId;
   return {
     feature: 'paintings',

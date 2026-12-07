@@ -12,13 +12,17 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { paintingJobParamValues } from '@/frontend/data/paintings/usePaintingJobs';
+import {
+  paintingJobParamValues,
+  readPaintingJobFailure,
+} from '@/frontend/data/paintings/usePaintingJobs';
 import { useCanvasCamera } from '@/frontend/hooks/useCanvasCamera';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../hooks/usePaintingBoard';
 import { layoutPaintingBoard } from '../utils/paintingBoardGraph';
+import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
 
 const DEFAULT_IMAGE_WIDTH = 120;
 const DEFAULT_IMAGE_HEIGHT = 160;
@@ -340,9 +344,11 @@ function BoardNodeCard({
         ? t('painting.status.generating')
         : node.status.kind === 'stopped'
           ? t(
-              node.status.reason === 'failed'
-                ? 'painting.status.failed'
-                : 'painting.status.interrupted',
+              paintingFailurePresentation(
+                node.status.reason,
+                readPaintingJobFailure(node.status.job),
+                node.status.job?.error?.message,
+              ).titleKey,
             )
           : modelName;
   const label = (

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
+import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 import type { PluginId } from '@/shared/data/types/plugin';
 
 import { createUpdateTimestamps, uuidPrimaryKey } from './_columnHelpers';
@@ -18,7 +19,7 @@ export const mcpServerTable = sqliteTable(
     authorizationId: text().references(() => pluginAuthorizationTable.id, { onDelete: 'restrict' }),
     headers: text({ mode: 'json' }).$type<Record<string, string>>(),
     /** Mobile remote OAuth grants live in native secret storage, outside exports and model input. */
-    oauth: text({ mode: 'json' }).$type<{ authorizationId: string; clientId: string }>(),
+    oauth: text({ mode: 'json' }).$type<NonNullable<RemoteMcpServer['oauth']>>(),
     isEnabled: integer('is_active', { mode: 'boolean' }).notNull().default(false),
     /**
      * Tool names this server may not offer, as the server reports them. The
