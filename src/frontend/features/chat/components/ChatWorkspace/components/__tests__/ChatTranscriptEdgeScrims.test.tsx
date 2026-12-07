@@ -8,6 +8,11 @@ let mockBackground = '#f9f9f9';
 let mockMidBackground = 'rgba(249, 249, 249, 0.75)';
 let mockClearBackground = 'rgba(249, 249, 249, 0)';
 let mockIsLiquidGlassAvailable = true;
+const mockUseThemeColor = jest.fn(() => mockBackground);
+const mockUseResolveClassNames = jest.fn((className: string) => ({
+  backgroundColor: className.endsWith('/75') ? mockMidBackground : mockClearBackground,
+}));
+const mockUseAnimatedStyle = jest.fn((factory: () => object) => factory());
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
@@ -24,13 +29,11 @@ jest.mock('expo-linear-gradient', () => {
 });
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => mockBackground,
+  useThemeColor: () => mockUseThemeColor(),
 }));
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: (className: string) => ({
-    backgroundColor: className.endsWith('/75') ? mockMidBackground : mockClearBackground,
-  }),
+  useResolveClassNames: (className: string) => mockUseResolveClassNames(className),
 }));
 
 jest.mock('@/frontend/utils/constants', () => ({
@@ -48,7 +51,7 @@ jest.mock('react-native-reanimated', () => {
       View: ({ children, ...props }: { children?: React.ReactNode }) =>
         React.createElement(View, props, children),
     },
-    useAnimatedStyle: (factory: () => object) => factory(),
+    useAnimatedStyle: (factory: () => object) => mockUseAnimatedStyle(factory),
   };
 });
 
@@ -62,6 +65,7 @@ describe('ChatTranscriptEdgeScrims', () => {
   const originalOS = Platform.OS;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     Platform.OS = originalOS;
     mockBackground = '#f9f9f9';
     mockMidBackground = 'rgba(249, 249, 249, 0.75)';
@@ -75,7 +79,7 @@ describe('ChatTranscriptEdgeScrims', () => {
     renderer = undefined;
   });
 
-  test('renders nothing on iOS when native Liquid Glass edge effects are active', () => {
+  test('skips theme and animation hooks when native Liquid Glass edge effects are active', () => {
     Platform.OS = 'ios';
     mockIsLiquidGlassAvailable = true;
     act(() => {
@@ -89,6 +93,9 @@ describe('ChatTranscriptEdgeScrims', () => {
     });
 
     expect(renderer!.toJSON()).toBeNull();
+    expect(mockUseThemeColor).not.toHaveBeenCalled();
+    expect(mockUseResolveClassNames).not.toHaveBeenCalled();
+    expect(mockUseAnimatedStyle).not.toHaveBeenCalled();
   });
 
   test('renders non-interactive top and bottom gradient scrims on iOS below Liquid Glass', () => {

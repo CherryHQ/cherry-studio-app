@@ -24,11 +24,13 @@ const createMockSharedValue = <T,>(initialValue: T) => {
 };
 
 let mockInsets = { bottom: 0, left: 0, right: 86, top: 0 };
+const mockUseSafeAreaInsets = jest.fn(() => mockInsets);
 let mockShellState = {
   activeDestination: 'chat' as const,
   activeDockTab: 'chat' as const,
   dragState: null as NavDragState | null,
   isAtRoot: true,
+  isOnboardingBlocking: false,
   isVerticalRailVisible: true,
   navigateToDestination: jest.fn(),
   pinnedTabs: ['agents'] as (
@@ -89,7 +91,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => mockInsets,
+  useSafeAreaInsets: () => mockUseSafeAreaInsets(),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -143,6 +145,7 @@ describe('VerticalNavRail', () => {
       activeDockTab: 'chat',
       dragState: null,
       isAtRoot: true,
+      isOnboardingBlocking: false,
       isVerticalRailVisible: true,
       navigateToDestination: jest.fn(),
       pinnedTabs: ['agents'],
@@ -155,6 +158,23 @@ describe('VerticalNavRail', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
   });
+
+  it.each([
+    { shellMode: 'compact-dock', isOnboardingBlocking: false },
+    { shellMode: 'wide-rail', isOnboardingBlocking: false },
+    { shellMode: 'vertical-rail', isOnboardingBlocking: true },
+  ] as const)(
+    'skips rail hooks in $shellMode when onboarding blocking is $isOnboardingBlocking',
+    (gate) => {
+      mockShellState = { ...mockShellState, ...gate };
+      act(() => {
+        renderer = create(<VerticalNavRail />);
+      });
+
+      expect(renderer!.toJSON()).toBeNull();
+      expect(mockUseSafeAreaInsets).not.toHaveBeenCalled();
+    },
+  );
 
   it('overlays only the OS trailing bar width with hairline divider and Liquid Glass capsule', () => {
     act(() => {

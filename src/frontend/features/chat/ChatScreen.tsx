@@ -35,7 +35,6 @@ import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -299,16 +298,12 @@ function ResolvedChatContent({
     (height: number) => composerHeight.set(height),
     [composerHeight],
   );
-  const composerDockBackgroundClassName = isLiquidGlassAvailable
-    ? undefined
-    : ('bg-chat-background' as const);
   const composerDockProps = useMemo(
     () => ({
-      backgroundClassName: composerDockBackgroundClassName,
       layoutMode: 'expandable-overlay' as const,
       onHeightChange: setComposerHeight,
     }),
-    [composerDockBackgroundClassName, setComposerHeight],
+    [setComposerHeight],
   );
   const interactionSnapshot = useMemo(
     () => ({
