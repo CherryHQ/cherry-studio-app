@@ -24,10 +24,6 @@ import {
 const logger = loggerService.withContext('useManagedComposerAttachments');
 type ImportResult = 'failed' | 'ignored' | 'ready';
 
-function isCroppedCameraSource(source: ComposerAttachmentDraft) {
-  return 'crop' in source && Boolean(source.crop);
-}
-
 /** Imports belong to My Files; this session owns only their draft references. */
 export function useManagedComposerAttachments(
   buffer: ComposerDraft,
@@ -92,7 +88,6 @@ export function useManagedComposerAttachments(
         // Removal or replacement revokes the token, including while another chat is open.
         if (buffer.imports.get(source.id) !== token) return 'ignored';
         buffer.imports.delete(source.id);
-        if (isCroppedCameraSource(source)) void cleanupDropStagedFile(source.uri);
         commitAttachments(
           buffer.attachments
             .get()
@@ -109,7 +104,6 @@ export function useManagedComposerAttachments(
         if (isDropStagedFile(source.uri)) void cleanupDropStagedFile(source.uri);
         if (buffer.imports.get(source.id) !== token) return 'ignored';
         buffer.imports.delete(source.id);
-        if (isCroppedCameraSource(source)) void cleanupDropStagedFile(source.uri);
         commitAttachments(removeComposerAttachment(buffer.attachments.get(), source.id));
         logger.warn('Failed to import an attachment', {
           kind: source.kind,
@@ -149,10 +143,7 @@ export function useManagedComposerAttachments(
       // drop-staged source behind it would linger with no one to clean it.
       const acceptedIds = new Set(accepted.map((attachment) => attachment.id));
       for (const draft of next) {
-        if (
-          !acceptedIds.has(draft.id) &&
-          (isDropStagedFile(draft.uri) || isCroppedCameraSource(draft))
-        ) {
+        if (!acceptedIds.has(draft.id) && isDropStagedFile(draft.uri)) {
           void cleanupDropStagedFile(draft.uri);
         }
       }

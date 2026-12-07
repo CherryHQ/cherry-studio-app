@@ -45,9 +45,6 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@/frontend/components/Composer', () => ({
-  useCameraCropCapture: jest.requireActual(
-    '@/frontend/components/Composer/hooks/useCameraCropCapture',
-  ).useCameraCropCapture,
   useComposerMeta: () => ({ inputRef: { current: { focus: mockFocus } } }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockReplaceInput }),
   useComposerActions: () => ({ addAttachments: jest.fn() }),

@@ -46,4 +46,3 @@ export { useComposerPickerSession } from './hooks/useComposerPickerSession';
 export { useComposerDraftModelHandoff } from './hooks/useComposerDraftModelHandoff';
 export { useComposerDeliveryReceipt } from './hooks/useComposerDeliveryReceipt';
 export { useChatInputReasoningEffortSelection } from './hooks/useChatInputReasoningEffortSelection';
-export { useCameraCropCapture } from './hooks/useCameraCropCapture';

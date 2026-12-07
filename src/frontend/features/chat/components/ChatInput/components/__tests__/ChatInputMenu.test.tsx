@@ -6,8 +6,6 @@ import type { ChatRouteParamsInput } from '@/frontend/appShell/navigation/chat';
 import { ChatInputMenu } from '../ChatInputMenu';
 
 let mockParams: ChatRouteParamsInput;
-let mockIsFocused = true;
-const mockDeletedUris: string[] = [];
 const mockPush = jest.fn();
 const mockSetParams = jest.fn();
 const mockFocus = jest.fn();
@@ -24,14 +22,8 @@ const mockPhotos = jest.fn();
 const mockUpload = jest.fn();
 const mockReplaceInput = jest.fn(async (present: () => void) => present());
 
-jest.mock('expo-file-system', () => ({
-  File: jest.fn((uri: string) => ({
-    exists: true,
-    delete: () => mockDeletedUris.push(uri),
-  })),
-}));
 jest.mock('expo-router', () => ({
-  useIsFocused: () => mockIsFocused,
+  useIsFocused: () => true,
   useLocalSearchParams: () => mockParams,
   useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
 }));
@@ -50,9 +42,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: jest.fn() } }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
-  useCameraCropCapture: jest.requireActual(
-    '@/frontend/components/Composer/hooks/useCameraCropCapture',
-  ).useCameraCropCapture,
   useComposerMeta: () => ({ inputRef: { current: { focus: mockFocus } } }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockReplaceInput }),
   useComposerActions: () => ({ addAttachments: mockAddAttachments }),
@@ -106,8 +95,6 @@ const trigger = () => renderer.root.findByType('Action' as never).props;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockDeletedUris.length = 0;
-  mockIsFocused = true;
   mockParams = { agentId: 'agent-b' };
   mockReplaceInput.mockImplementation(async (present) => present());
   mockCamera.mockReset();
@@ -357,11 +344,10 @@ test('opens a crop editor for the raw capture and adds only the confirmed crop',
   await act(async () => cropSheet()?.props.onClosed());
   expect(cropSheet()).toBeUndefined();
   expect(mockCamera).toHaveBeenCalledTimes(1);
-  expect(mockDeletedUris).toEqual([]);
 });
 
 test.each(['Cancel', 'Android Back'])(
-  '%s relaunches the camera once and deletes the unsubmitted temp photo',
+  '%s relaunches the camera once after the editor closes',
   async (action) => {
     await captureForCrop();
     const { onBack, onClosed } = cropSheet()!.props;
@@ -374,7 +360,6 @@ test.each(['Cancel', 'Android Back'])(
       onClosed();
       onClosed();
     });
-    expect(mockDeletedUris).toEqual([shot.uri]);
     expect(mockCamera).toHaveBeenCalledTimes(2);
     expect(cropSheet()).toBeUndefined();
     expect(menu().open).toBe(false);
@@ -382,16 +367,16 @@ test.each(['Cancel', 'Android Back'])(
   },
 );
 
-test('deletes the temporary capture and stops relaunching when crop fails', async () => {
+test('stops relaunching when crop fails', async () => {
   await captureForCrop();
   act(() => cropEditor().onError());
   expect(cropSheet()?.props.open).toBe(false);
   await act(async () => cropSheet()?.props.onClosed());
-  expect(mockDeletedUris).toEqual([shot.uri]);
   expect(mockCamera).toHaveBeenCalledTimes(1);
+  expect(cropSheet()).toBeUndefined();
 });
 
-test('closes and deletes the temporary capture when composer becomes disabled', async () => {
+test('closes the crop sheet when composer becomes disabled without reopening', async () => {
   await captureForCrop();
   act(() =>
     renderer.update(
@@ -399,7 +384,6 @@ test('closes and deletes the temporary capture when composer becomes disabled', 
     ),
   );
   expect(cropSheet()).toBeUndefined();
-  expect(mockDeletedUris).toEqual([shot.uri]);
 
   act(() =>
     renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
@@ -407,84 +391,13 @@ test('closes and deletes the temporary capture when composer becomes disabled', 
   expect(cropSheet()).toBeUndefined();
 });
 
-test('discards a stale async camera capture after dismissToken invalidation', async () => {
-  let resolvePending!: (value: typeof shot | null) => void;
-  mockCamera.mockImplementationOnce(
-    () =>
-      new Promise<typeof shot | null>((resolve) => {
-        resolvePending = resolve;
-      }),
-  );
-  await mount();
-  await act(async () => trigger().onPress());
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.camera' }).props.onPress());
-  await act(async () => menu().onClosed());
+test('closes the crop sheet when dismissToken changes', async () => {
+  await captureForCrop();
+  expect(cropSheet()?.props.open).toBe(true);
 
   mockParams = { agentId: 'agent-b', selectionHandoff: 'handoff-1' };
   act(() =>
     renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
   );
-  await act(async () => resolvePending(shot));
   expect(cropSheet()).toBeUndefined();
-  expect(mockDeletedUris).toEqual([shot.uri]);
-});
-
-test('cancels and cleans up crop immediately on blur without reopening on refocus', async () => {
-  await captureForCrop();
-  expect(cropSheet()?.props.open).toBe(true);
-  const editor = cropEditor();
-
-  mockIsFocused = false;
-  act(() =>
-    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
-  );
-  expect(cropSheet()).toBeUndefined();
-  expect(mockDeletedUris).toEqual([shot.uri]);
-  act(() => editor.onSubmit({ rotation: 0, crop: { x: 0, y: 0, width: 1, height: 1 } }));
-  expect(mockAddAttachments).not.toHaveBeenCalled();
-
-  mockIsFocused = true;
-  act(() =>
-    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
-  );
-  expect(cropSheet()).toBeUndefined();
-});
-
-test('discards a stale async camera capture when screen blurs and refocuses before resolve', async () => {
-  let resolvePending!: (value: typeof shot | null) => void;
-  let capturedShouldContinue: (() => boolean) | undefined;
-  mockCamera.mockImplementationOnce(
-    (shouldContinue?: () => boolean) =>
-      new Promise<typeof shot | null>((resolve) => {
-        capturedShouldContinue = shouldContinue;
-        resolvePending = resolve;
-      }),
-  );
-  await mount();
-  await act(async () => trigger().onPress());
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.camera' }).props.onPress());
-  await act(async () => menu().onClosed());
-  expect(capturedShouldContinue?.()).toBe(true);
-
-  mockIsFocused = false;
-  act(() =>
-    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
-  );
-  expect(capturedShouldContinue?.()).toBe(false);
-  mockIsFocused = true;
-  act(() =>
-    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
-  );
-  expect(capturedShouldContinue?.()).toBe(false);
-
-  await act(async () => resolvePending(shot));
-  expect(cropSheet()).toBeUndefined();
-  expect(mockDeletedUris).toEqual([shot.uri]);
-});
-
-test('deletes an unsubmitted camera capture on unmount', async () => {
-  await captureForCrop();
-  expect(cropSheet()?.props.open).toBe(true);
-  await act(async () => renderer.unmount());
-  expect(mockDeletedUris).toEqual([shot.uri]);
 });
