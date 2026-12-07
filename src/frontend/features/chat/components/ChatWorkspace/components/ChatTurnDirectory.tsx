@@ -1,5 +1,11 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BackgroundPressExclusion, Button, Spinner, useToast } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Spinner,
+  Surface,
+  useToast,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -29,6 +35,7 @@ import type { ChatTurn, ChatTurnNavigator } from '../chatTurns';
 const DIRECTORY_WIDTH = 300;
 const MAX_LIST_HEIGHT = 300;
 const PANEL_LIMIT = { width: DIRECTORY_WIDTH, maxWidth: '100%', maxHeight: '100%' } as const;
+const SURFACE_SHRINK_STYLE = { flexShrink: 1 } as const;
 const LIST_LIMIT = { maxHeight: MAX_LIST_HEIGHT, flexGrow: 0 } as const;
 const LIST_CONTENT_STYLE = {
   paddingTop: 6,
@@ -323,130 +330,135 @@ function ChatTurnDirectoryPanel({
   };
 
   return (
-    <View
-      className="shrink rounded-3xl border border-border-subtle bg-popover shadow-md"
-      style={PANEL_LIMIT}
-      testID="chat-turn-directory"
-    >
-      <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
-        <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Text
-              className="min-w-0 shrink font-semibold text-popover-foreground text-xs"
-              numberOfLines={1}
-            >
-              {t('chat.turns.title')}
-            </Text>
-            {!navigator.numbersFromLatest && rows.length > 0 ? (
+    <View className="shrink rounded-3xl shadow-md" style={PANEL_LIMIT} testID="chat-turn-directory">
+      <Surface
+        className="shrink border border-border-subtle bg-popover"
+        shape="card"
+        style={SURFACE_SHRINK_STYLE}
+        tone="popover"
+      >
+        <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
+          <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
+            <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
               <Text
-                className="shrink-0 text-muted-foreground text-xs tabular-nums"
+                className="min-w-0 shrink font-semibold text-popover-foreground text-xs"
                 numberOfLines={1}
               >
-                {rows.length.toLocaleString(i18n.resolvedLanguage)}
+                {t('chat.turns.title')}
               </Text>
-            ) : null}
-          </View>
-          <Pressable
-            accessibilityLabel={t('common.close')}
-            accessibilityRole="button"
-            className="h-7 w-7 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-            hitSlop={6}
-            onPress={onClose}
-            testID="chat-turn-directory-close"
-          >
-            <XIcon className="size-3.5 text-muted-foreground" />
-          </Pressable>
-        </View>
-        {turns.isPending ? (
-          <View className="items-center py-6">
-            <Spinner
-              accessibilityLabel={t('chat.history.loading')}
-              accessibilityRole="progressbar"
-              size="sm"
-            />
-          </View>
-        ) : turns.isError && rows.length === 0 ? (
-          <View className="items-start gap-2 px-4 py-3">
-            <Text className="text-popover-foreground text-sm">{t('chat.history.loadFailed')}</Text>
-            <Button onPress={() => void turns.refetch()} size="sm" variant="tonal">
-              {t('common.retry')}
-            </Button>
-          </View>
-        ) : rows.length === 0 && !turns.hasNextPage ? (
-          <Text className="px-4 py-3 text-muted-foreground text-sm">{t('chat.turns.empty')}</Text>
-        ) : (
-          <FlatList
-            automaticallyAdjustsScrollIndicatorInsets={false}
-            className="shrink"
-            contentContainerStyle={LIST_CONTENT_STYLE}
-            data={rows}
-            keyboardShouldPersistTaps="always"
-            keyExtractor={turnKey}
-            onEndReached={turns.isFetchNextPageError ? undefined : loadMore}
-            onEndReachedThreshold={0.2}
-            scrollIndicatorInsets={LIST_SCROLL_INDICATOR_INSETS}
-            ListFooterComponent={
-              turns.hasNextPage ? (
-                <View className="items-center py-2">
-                  {turns.isFetchingNextPage ? (
-                    <Spinner
-                      accessibilityLabel={t('chat.history.loading')}
-                      accessibilityRole="progressbar"
-                      size="sm"
-                    />
-                  ) : (
-                    <Button onPress={loadMore} size="sm" variant="ghost">
-                      {t(turns.isFetchNextPageError ? 'common.retry' : 'common.more')}
-                    </Button>
-                  )}
-                </View>
-              ) : undefined
-            }
-            renderItem={({ item, index }) => {
-              const number = (
-                navigator.numbersFromLatest ? index + 1 : rows.length - index
-              ).toLocaleString(i18n.resolvedLanguage);
-              const preview = item.preview || t('chat.turns.noText');
-              const targetProgress =
-                !navigator.numbersFromLatest && rows.length > 1
-                  ? 1 - index / (rows.length - 1)
-                  : undefined;
-              return (
-                <Pressable
-                  accessibilityLabel={t(
-                    navigator.numbersFromLatest ? 'chat.turns.rowFromLatest' : 'chat.turns.row',
-                    { number, preview },
-                  )}
-                  accessibilityRole="button"
-                  className="min-h-11 flex-row items-center gap-2 rounded-xl py-2 pr-2.5 pl-2 active:bg-secondary"
-                  onPress={() =>
-                    void onSelect(
-                      turns.isStale && item.activeNodeId
-                        ? { ...item, activeNodeId: undefined }
-                        : item,
-                      targetProgress,
-                    )
-                  }
+              {!navigator.numbersFromLatest && rows.length > 0 ? (
+                <Text
+                  className="shrink-0 text-muted-foreground text-xs tabular-nums"
+                  numberOfLines={1}
                 >
-                  <Text
-                    className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
-                    numberOfLines={1}
+                  {rows.length.toLocaleString(i18n.resolvedLanguage)}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityLabel={t('common.close')}
+              accessibilityRole="button"
+              className="h-7 w-7 shrink-0 items-center justify-center rounded-full active:bg-secondary"
+              hitSlop={6}
+              onPress={onClose}
+              testID="chat-turn-directory-close"
+            >
+              <XIcon className="size-3.5 text-muted-foreground" />
+            </Pressable>
+          </View>
+          {turns.isPending ? (
+            <View className="items-center py-6">
+              <Spinner
+                accessibilityLabel={t('chat.history.loading')}
+                accessibilityRole="progressbar"
+                size="sm"
+              />
+            </View>
+          ) : turns.isError && rows.length === 0 ? (
+            <View className="items-start gap-2 px-4 py-3">
+              <Text className="text-popover-foreground text-sm">
+                {t('chat.history.loadFailed')}
+              </Text>
+              <Button onPress={() => void turns.refetch()} size="sm" variant="tonal">
+                {t('common.retry')}
+              </Button>
+            </View>
+          ) : rows.length === 0 && !turns.hasNextPage ? (
+            <Text className="px-4 py-3 text-muted-foreground text-sm">{t('chat.turns.empty')}</Text>
+          ) : (
+            <FlatList
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              className="shrink"
+              contentContainerStyle={LIST_CONTENT_STYLE}
+              data={rows}
+              keyboardShouldPersistTaps="always"
+              keyExtractor={turnKey}
+              onEndReached={turns.isFetchNextPageError ? undefined : loadMore}
+              onEndReachedThreshold={0.2}
+              scrollIndicatorInsets={LIST_SCROLL_INDICATOR_INSETS}
+              ListFooterComponent={
+                turns.hasNextPage ? (
+                  <View className="items-center py-2">
+                    {turns.isFetchingNextPage ? (
+                      <Spinner
+                        accessibilityLabel={t('chat.history.loading')}
+                        accessibilityRole="progressbar"
+                        size="sm"
+                      />
+                    ) : (
+                      <Button onPress={loadMore} size="sm" variant="ghost">
+                        {t(turns.isFetchNextPageError ? 'common.retry' : 'common.more')}
+                      </Button>
+                    )}
+                  </View>
+                ) : undefined
+              }
+              renderItem={({ item, index }) => {
+                const number = (
+                  navigator.numbersFromLatest ? index + 1 : rows.length - index
+                ).toLocaleString(i18n.resolvedLanguage);
+                const preview = item.preview || t('chat.turns.noText');
+                const targetProgress =
+                  !navigator.numbersFromLatest && rows.length > 1
+                    ? 1 - index / (rows.length - 1)
+                    : undefined;
+                return (
+                  <Pressable
+                    accessibilityLabel={t(
+                      navigator.numbersFromLatest ? 'chat.turns.rowFromLatest' : 'chat.turns.row',
+                      { number, preview },
+                    )}
+                    accessibilityRole="button"
+                    className="min-h-11 flex-row items-center gap-2 rounded-xl py-2 pr-2.5 pl-2 active:bg-secondary"
+                    onPress={() =>
+                      void onSelect(
+                        turns.isStale && item.activeNodeId
+                          ? { ...item, activeNodeId: undefined }
+                          : item,
+                        targetProgress,
+                      )
+                    }
                   >
-                    {navigator.numbersFromLatest ? `−${number}` : number}
-                  </Text>
-                  <Text
-                    className="min-w-0 flex-1 text-popover-foreground text-sm"
-                    numberOfLines={1}
-                  >
-                    {preview}
-                  </Text>
-                </Pressable>
-              );
-            }}
-            style={LIST_LIMIT}
-          />
-        )}
-      </BackgroundPressExclusion>
+                    <Text
+                      className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
+                      numberOfLines={1}
+                    >
+                      {navigator.numbersFromLatest ? `−${number}` : number}
+                    </Text>
+                    <Text
+                      className="min-w-0 flex-1 text-popover-foreground text-sm"
+                      numberOfLines={1}
+                    >
+                      {preview}
+                    </Text>
+                  </Pressable>
+                );
+              }}
+              style={LIST_LIMIT}
+            />
+          )}
+        </BackgroundPressExclusion>
+      </Surface>
     </View>
   );
 }

@@ -113,10 +113,16 @@ jest.mock('@/frontend/appShell/navigation', () => ({
     mockBackHandler = { enabled, onBack };
   },
 }));
-jest.mock('@cherrystudio/ui/components', () => ({
-  Portal: ({ children }: { children: ReactNode }) => children,
-  TextAnimation: { Rotating: () => null },
-}));
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    Portal: ({ children }: { children: ReactNode }) => children,
+    Surface: ({ children, ...props }: { children?: ReactNode }) =>
+      createElement(View, props, children),
+    TextAnimation: { Rotating: () => null },
+  };
+});
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: (tokens: string | string[]) =>

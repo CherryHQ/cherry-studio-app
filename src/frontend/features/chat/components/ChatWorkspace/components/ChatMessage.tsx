@@ -222,12 +222,12 @@ function AssistantMessageFooter({
       {phase === 'settled' ? (
         <BackgroundPressExclusion>
           <Animated.View
-            className="w-full flex-row flex-wrap items-center gap-x-3 gap-y-1"
+            className="w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1"
             collapsable={false}
             entering={entering}
           >
             <AssistantMessageToolbar message={message} />
-            <View className="min-w-0 max-w-full flex-1 items-end">{renderUsage?.(message)}</View>
+            <View className="max-w-full">{renderUsage?.(message)}</View>
           </Animated.View>
         </BackgroundPressExclusion>
       ) : null}

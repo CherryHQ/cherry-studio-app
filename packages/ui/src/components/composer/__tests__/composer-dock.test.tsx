@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ComposerDock } from '../components/composer-dock';
+import { Composer } from '../components/composer';
+import { ComposerDock, useComposerInlineLeadingOffset } from '../components/composer-dock';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
@@ -14,8 +15,36 @@ const mockReactions: (() => void)[] = [];
 let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
 jest.mock('../components/composer-expansion', () => ({
+  ComposerExpansionBackground: () => null,
+  ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
   useComposerExpansion: () => mockExpansion,
 }));
+
+jest.mock('../../button/use-button-reduced-motion', () => ({
+  useButtonReducedMotion: () => false,
+}));
+
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+
+jest.mock('heroui-native/portal', () => {
+  const React = jest.requireActual('react');
+  const { View: MockView } = jest.requireActual('react-native');
+  return {
+    Portal: ({ children }: { children?: unknown }) => React.createElement(MockView, null, children),
+  };
+});
+
+jest.mock('expo-glass-effect', () => {
+  const React = jest.requireActual('react');
+  return {
+    GlassView: ({ children, ...props }: { children?: unknown }) =>
+      React.createElement('GlassView', props, children),
+    isGlassEffectAPIAvailable: () => false,
+    isLiquidGlassAvailable: () => false,
+  };
+});
 
 jest.mock('expo-linear-gradient', () => {
   const { createElement } = jest.requireActual('react');
@@ -33,7 +62,9 @@ const createDefaultResolvedClasses = (): Record<string, { backgroundColor?: stri
 let mockResolvedClasses = createDefaultResolvedClasses();
 
 jest.mock('uniwind', () => ({
+  useCSSVariable: (names: string[]) => names.map(() => '#000000'),
   useResolveClassNames: (className: string) => mockResolvedClasses[className] ?? {},
+  useUniwind: () => ({ theme: 'light' }),
   withUniwind: (component: unknown) => component,
 }));
 
@@ -52,7 +83,12 @@ jest.mock('react-native-keyboard-controller', () => ({
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
-  Easing: { bezier: () => 'settle' },
+  Easing: { bezier: () => 'settle', ease: 'ease', inOut: (easing: unknown) => easing },
+  Extrapolation: { CLAMP: 'clamp' },
+  ReduceMotion: { Never: 'never', System: 'system' },
+  interpolate: (value: number, _input: number[], output: number[]) =>
+    output[0]! + (output[1]! - output[0]!) * value,
+  runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
     const index = useRef<number | undefined>(undefined);
@@ -63,15 +99,21 @@ jest.mock('react-native-reanimated', () => ({
   },
   useDerivedValue: (factory: () => unknown) => ({ get: factory }),
   useAnimatedStyle: (factory: () => object) => factory(),
-  useSharedValue: (initialValue: number) => {
+  useReducedMotion: () => false,
+  useSharedValue: <T,>(initialValue: T) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
-      set(nextValue: number) {
+      get() {
+        return this.value;
+      },
+      set(nextValue: T) {
         this.value = nextValue;
       },
       value: initialValue,
     }).current;
   },
+  withSpring: (value: number) => value,
+  withTiming: (value: number) => value,
 }));
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
@@ -243,6 +285,7 @@ describe('Composer.Dock', () => {
       meta: {
         compactDockHeight: cell(0),
         contentInset,
+        dockDrop: cell(0),
         dockLift: cell(0),
         editorMorphing: cell(false),
         extraHeight: cell(0),
@@ -323,6 +366,7 @@ describe('Composer.Dock', () => {
       meta: {
         compactDockHeight: cell(0),
         contentInset: cell(0),
+        dockDrop: cell(0),
         dockLift: cell(0),
         editorMorphing: cell(false),
         extraHeight: cell(0),
@@ -369,6 +413,7 @@ describe('Composer.Dock', () => {
     const compactDockHeight = cell(0);
     const contentInset = cell(0);
     const dockLift = cell(0);
+    const dockDrop = cell(0);
     const editorMorphing = cell(false);
     const progress = cell(0);
     mockExpansion = {
@@ -376,6 +421,7 @@ describe('Composer.Dock', () => {
       meta: {
         compactDockHeight,
         contentInset,
+        dockDrop,
         dockLift,
         editorMorphing,
         extraHeight: cell(0),
@@ -459,5 +505,173 @@ describe('Composer.Dock', () => {
     progress.set(1);
     act(() => renderer!.update(renderExtraDock()));
     expect(innerDockStyle().paddingBottom).toBeLessThan(64);
+  });
+
+  it('drives inline leading inset and vertical drop on GPU without dock paddingStart churn', () => {
+    const dockDrop = cell(0);
+    const dockLift = cell(0);
+    const progress = cell(0);
+    mockExpansion = {
+      actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
+      meta: {
+        compactDockHeight: cell(0),
+        contentInset: cell(0),
+        dockDrop,
+        dockLift,
+        editorMorphing: cell(false),
+        extraHeight: cell(0),
+        keyboardTrackingEnabled: cell(true),
+        progress,
+      },
+      state: { isExpanded: false, isPresented: false },
+    };
+    mockKeyboardMaxHeight = 300;
+    mockKeyboardProgress = 0;
+
+    const inlineLayout = cell({ active: true, leadingInset: 93, verticalDrop: 52 });
+    const inlineDisabled = cell(false);
+    const inlineOffsetRef: { current: SharedValue<number> | null } = { current: null };
+
+    function InlineOffsetProbe() {
+      const value = useComposerInlineLeadingOffset();
+      useEffect(() => {
+        inlineOffsetRef.current = value;
+      }, [value]);
+      return <View testID="inline-editor" />;
+    }
+
+    const renderInlineDock = () => (
+      <ComposerDock
+        extraBottomOffset={64}
+        inlineDisabled={inlineDisabled}
+        inlineLayout={inlineLayout}
+        keyboardTracking={cell(true)}
+        layoutMode="expandable-overlay"
+      >
+        <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="inline-composer" value="">
+          <InlineOffsetProbe />
+          <Composer.EditorLeading>
+            <View testID="inline-leading-action" />
+          </Composer.EditorLeading>
+        </Composer>
+      </ComposerDock>
+    );
+
+    const innerStyle = () =>
+      StyleSheet.flatten(
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'box-none' })
+          .find((node) =>
+            node.children.some(
+              (c) => typeof c !== 'string' && c?.props?.testID === 'inline-composer',
+            ),
+          )?.props.style,
+      );
+    const outerStyle = () =>
+      StyleSheet.flatten(
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'box-none' })
+          .find((node) => typeof node.props.onLayout === 'function')?.props.style,
+      );
+    const composerBackgroundStyle = () =>
+      StyleSheet.flatten(
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'auto' })
+          .find((node) => StyleSheet.flatten(node.props.style)?.position === 'absolute')?.props
+          .style,
+      );
+    const leadingActionWrapperStyle = () =>
+      StyleSheet.flatten(
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'box-none' })
+          .find((node) =>
+            node.children.some(
+              (c) => typeof c !== 'string' && c?.props?.testID === 'inline-leading-action',
+            ),
+          )?.props.style,
+      );
+    const layoutDock = (height: number) =>
+      act(() => {
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'box-none' })
+          .find((node) => typeof node.props.onLayout === 'function')
+          ?.props.onLayout({ nativeEvent: { layout: { height } } });
+        mockReactions.forEach((reaction) => reaction());
+        renderer!.update(renderInlineDock());
+        mockReactions.forEach((reaction) => reaction());
+      });
+
+    act(() => {
+      renderer = create(renderInlineDock());
+    });
+    // Bottom inset = 38 + 64 = 102; resting 1-line height = 50 -> total layout 152 (50 <= 64).
+    layoutDock(152);
+    expect(innerStyle()).toEqual({ paddingBottom: 102, paddingHorizontal: 16 });
+    expect(innerStyle().paddingStart).toBeUndefined();
+    expect(outerStyle().transform).toEqual([{ translateY: 52 }]);
+    expect(inlineOffsetRef.current?.get()).toBe(77);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 77, right: 0 });
+    expect(leadingActionWrapperStyle()).toMatchObject({ transform: [{ translateX: 77 }] });
+    expect(dockDrop.get()).toBe(52);
+    expect(dockLift.get()).toBe(0);
+
+    // Focusing hardware keyboard or locking via draft restores full width and drops verticalShift to 0.
+    inlineDisabled.set(true);
+    act(() => {
+      renderer!.update(renderInlineDock());
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(innerStyle()).toEqual({ paddingBottom: 102, paddingHorizontal: 16 });
+    expect(outerStyle().transform).toEqual([{ translateY: 0 }]);
+    expect(inlineOffsetRef.current?.get()).toBe(0);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 0, right: 0 });
+    expect(leadingActionWrapperStyle()).toMatchObject({ transform: [{ translateX: 0 }] });
+    expect(dockDrop.get()).toBe(0);
+
+    // Re-enable inline when lock clears.
+    inlineDisabled.set(false);
+    act(() => {
+      renderer!.update(renderInlineDock());
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(inlineOffsetRef.current?.get()).toBe(77);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 77, right: 0 });
+    expect(leadingActionWrapperStyle()).toMatchObject({ transform: [{ translateX: 77 }] });
+    expect(dockDrop.get()).toBe(52);
+
+    // Opening software keyboard restores full width and clears drop.
+    mockKeyboardProgress = 1;
+    act(() => {
+      renderer!.update(renderInlineDock());
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(inlineOffsetRef.current?.get()).toBe(0);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 0, right: 0 });
+    expect(leadingActionWrapperStyle()).toMatchObject({ transform: [{ translateX: 0 }] });
+    expect(dockDrop.get()).toBe(0);
+    mockKeyboardProgress = 0;
+    act(() => renderer!.update(renderInlineDock()));
+
+    // Multiline / tall composer content (> 64pt above bottom padding) never docks inline.
+    layoutDock(182); // 182 - 102 = 80 > 64
+    expect(innerStyle()).toEqual({ paddingBottom: 102, paddingHorizontal: 16 });
+    expect(outerStyle().transform).toEqual([{ translateY: 0 }]);
+    expect(inlineOffsetRef.current?.get()).toBe(0);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 0, right: 0 });
+    expect(dockDrop.get()).toBe(0);
+
+    // Return to resting height, then test fullscreen manual expansion override.
+    layoutDock(152);
+    expect(dockDrop.get()).toBe(52);
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    progress.set(1);
+    act(() => {
+      renderer!.update(renderInlineDock());
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(innerStyle()).toEqual({ paddingBottom: 38, paddingHorizontal: 0 });
+    expect(inlineOffsetRef.current?.get()).toBe(0);
+    expect(composerBackgroundStyle()).toMatchObject({ left: 0, right: 0 });
+    expect(dockDrop.get()).toBe(0);
   });
 });
