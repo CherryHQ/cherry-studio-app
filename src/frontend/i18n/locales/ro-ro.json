@@ -2571,7 +2571,7 @@
   "settings.provider.desktopSync.apply": "Sincronizare {{count}} furnizor(i)",
   "settings.provider.desktopSync.chooseDevice": "Alegeți un PC sursă",
   "settings.provider.desktopSync.continue": "Continuați",
-  "settings.provider.desktopSync.credentialsNotice": "Înlocuiește adresele și acreditările furnizorilor selectați. Modelele existente sunt păstrate. Pentru furnizorii cu funcții de cont acceptate, cheile și sesiunea de pe telefon sunt păstrate, iar cheile de pe PC sunt adăugate.",
+  "settings.provider.desktopSync.credentialsNotice": "Înlocuiește adresele și acreditările furnizorilor selectați. Modelele existente sunt păstrate, iar notele lor de pe telefon sunt actualizate cu notele de pe PC care nu sunt goale. Pentru furnizorii cu funcții de cont acceptate, cheile și sesiunea de pe telefon sunt păstrate, iar cheile de pe PC sunt adăugate.",
   "settings.provider.desktopSync.deviceUnavailable": "Acest computer este indisponibil",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Acest computer a fost eliminat sau trebuie să fie asociat din nou. Reconectați-l în Conexiuni dispozitiv.",
   "settings.provider.desktopSync.empty": "Nu există furnizori de sincronizat",

@@ -2571,7 +2571,7 @@
   "settings.provider.desktopSync.apply": "Sincronizar {{count}} proveedor(es)",
   "settings.provider.desktopSync.chooseDevice": "Elija una PC de origen",
   "settings.provider.desktopSync.continue": "Continuar",
-  "settings.provider.desktopSync.credentialsNotice": "Reemplaza las direcciones y credenciales de los proveedores seleccionados. Se mantienen los modelos existentes. Para los proveedores con funciones de cuenta compatibles, se conservan las claves y la sesión del teléfono y se añaden las claves del PC.",
+  "settings.provider.desktopSync.credentialsNotice": "Reemplaza las direcciones y credenciales de los proveedores seleccionados. Se mantienen los modelos existentes y se actualizan sus notas en el móvil con las del PC que no estén vacías. Para los proveedores con funciones de cuenta compatibles, se conservan las claves y la sesión del teléfono y se añaden las claves del PC.",
   "settings.provider.desktopSync.deviceUnavailable": "Esta computadora no está disponible",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Esta computadora fue eliminada o necesita ser emparejada nuevamente. Vuelva a conectarlo en Conexiones de dispositivos.",
   "settings.provider.desktopSync.empty": "No hay proveedores para sincronizar",

@@ -2571,7 +2571,7 @@
   "settings.provider.desktopSync.apply": "Sincronizar fornecedor(es) {{count}}",
   "settings.provider.desktopSync.chooseDevice": "Escolha um PC de origem",
   "settings.provider.desktopSync.continue": "Continuar",
-  "settings.provider.desktopSync.credentialsNotice": "Substitui os endereços e as credenciais dos fornecedores selecionados. Os modelos existentes são mantidos. Para fornecedores com funções de conta suportadas, as chaves e a sessão do telemóvel são mantidas e as chaves do PC são adicionadas.",
+  "settings.provider.desktopSync.credentialsNotice": "Substitui os endereços e as credenciais dos fornecedores selecionados. Os modelos existentes são mantidos e as suas notas no telemóvel são atualizadas com as notas não vazias do PC. Para fornecedores com funções de conta suportadas, as chaves e a sessão do telemóvel são mantidas e as chaves do PC são adicionadas.",
   "settings.provider.desktopSync.deviceUnavailable": "Este computador não está disponível",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Este computador foi removido ou necessita de ser emparelhado novamente. Volte a ligá-lo em Conexões de dispositivos.",
   "settings.provider.desktopSync.empty": "Sem fornecedor para sincronizar",

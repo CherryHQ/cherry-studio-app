@@ -2549,7 +2549,7 @@
   "settings.provider.desktopSync.apply": "{{count}} sağlayıcılarını senkronize et",
   "settings.provider.desktopSync.chooseDevice": "Bir kaynak bilgisayar seçin",
   "settings.provider.desktopSync.continue": "Devam et",
-  "settings.provider.desktopSync.credentialsNotice": "Seçilen sağlayıcıların adreslerini ve kimlik bilgilerini değiştirir. Mevcut modeller korunur. Hesap özellikleri desteklenen sağlayıcılarda telefonunuzdaki anahtarlar ve oturum durumu korunur, bilgisayardaki anahtarlar eklenir.",
+  "settings.provider.desktopSync.credentialsNotice": "Seçilen sağlayıcıların adreslerini ve kimlik bilgilerini değiştirir. Mevcut modeller korunur ve bilgisayardaki boş olmayan model notları, bu modellerin telefondaki notlarını günceller. Hesap özellikleri desteklenen sağlayıcılarda telefonunuzdaki anahtarlar ve oturum durumu korunur, bilgisayardaki anahtarlar eklenir.",
   "settings.provider.desktopSync.deviceUnavailable": "Bu bilgisayar kullanılamıyor",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Bu bilgisayar kaldırıldı veya yeniden eşleştirilmesi gerekiyor. Cihaz Bağlantıları'nda yeniden bağlayın.",
   "settings.provider.desktopSync.empty": "Senkronize edilecek sağlayıcı yok",

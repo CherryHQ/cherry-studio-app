@@ -202,21 +202,20 @@ export const DesktopProviderModelSchema = z
     maxInputTokens: z.number().int().positive().optional(),
     maxOutputTokens: z.number().int().positive().optional(),
     name: z.string().optional(),
+    notes: z.string().trim().nullish(),
     outputModalities: z.array(z.enum(objectValues(MODALITY))).optional(),
     parameterSupport: DesktopParameterSupportSchema.optional(),
     presetModelId: RawModelIdSchema.nullable().optional(),
     pricing: RuntimeModelPricingSchema.optional(),
     providerId: ProviderIdSchema,
     reasoning: ReasoningConfigSchema.optional(),
-    remark: z
-      .string()
-      .nullish()
-      .transform((remark) => remark?.trim() || undefined),
+    remark: z.string().trim().nullish(),
     supportsStreaming: z.boolean().optional(),
   })
-  .transform(({ apiModelId, parameterSupport, ...model }) => ({
+  .transform(({ apiModelId, notes, parameterSupport, remark, ...model }) => ({
     ...model,
     modelId: apiModelId,
+    remark: notes || remark || undefined,
     ...(parameterSupport ? { parameters: mapParameterSupport(parameterSupport) } : {}),
   }));
 export type DesktopProviderModel = z.infer<typeof DesktopProviderModelSchema>;

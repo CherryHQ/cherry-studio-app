@@ -2527,7 +2527,7 @@
   "settings.provider.desktopSync.apply": "同步 {{count}} 个服务商",
   "settings.provider.desktopSync.chooseDevice": "选择来源桌面端",
   "settings.provider.desktopSync.continue": "继续",
-  "settings.provider.desktopSync.credentialsNotice": "将覆盖所选服务商的地址和认证配置，保留已有模型。支持账号登录的服务商会保留手机已有密钥和登录状态，并新增 PC 密钥。",
+  "settings.provider.desktopSync.credentialsNotice": "将覆盖所选服务商的地址和认证配置，保留已有模型，并用 PC 上的非空模型备注更新手机上的对应备注。支持账号登录的服务商会保留手机已有密钥和登录状态，并新增 PC 密钥。",
   "settings.provider.desktopSync.deviceUnavailable": "桌面端暂不可用",
   "settings.provider.desktopSync.deviceUnavailableDescription": "桌面端已被移除或需要重新配对，请前往设备互联重新连接。",
   "settings.provider.desktopSync.empty": "没有可同步的服务商",

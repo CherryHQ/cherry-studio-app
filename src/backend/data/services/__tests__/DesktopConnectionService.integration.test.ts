@@ -838,21 +838,21 @@ describe('DesktopConnectionService provider synchronization', () => {
   it.each([
     ['relay', 'custom-model'],
     ['openai', 'gpt-5'],
-  ])('imports and resyncs model remarks for %s', async (providerId, modelId) => {
+  ])('imports and resyncs model notes for %s', async (providerId, modelId) => {
     const desktop = provider(providerId, [modelId]);
-    const desktopSnapshot = (fields: { remark?: string | null }) =>
+    const desktopSnapshot = (fields: { notes?: string | null; remark?: string | null }) =>
       snapshot({ ...desktop, models: [{ ...desktop.models[0]!, ...fields }] });
     const id = `${providerId}::${modelId}`;
     const models = new ModelService();
     await installTestHost({ DbService: testDb.dbService });
     try {
-      await importSnapshot(desktopSnapshot({ remark: 'First remark\nSecond line' }));
+      await importSnapshot(desktopSnapshot({ notes: '  First note\nSecond line  ' }));
       await expect(models.getById(id)).resolves.toMatchObject({
-        notes: 'First remark\nSecond line',
+        notes: 'First note\nSecond line',
       });
 
       await models.update(providerId, modelId, { name: 'Mobile name', notes: 'Edited on mobile' });
-      const update = desktopSnapshot({ remark: 'Updated on desktop' });
+      const update = desktopSnapshot({ notes: '  Updated on desktop  ', remark: 'Legacy remark' });
       await expect(service.preview(update)).resolves.toMatchObject({
         providers: [{ models: [{ action: 'update' }] }],
       });
@@ -870,8 +870,25 @@ describe('DesktopConnectionService provider synchronization', () => {
         modelsUpdated: 0,
       });
 
+      for (const fields of [
+        { remark: 'Legacy remark' },
+        { notes: '  ', remark: 'Fallback for blank notes' },
+        { notes: null, remark: 'Fallback for null notes' },
+      ]) {
+        await expect(importSnapshot(desktopSnapshot(fields))).resolves.toMatchObject({
+          modelsSkipped: 0,
+          modelsUpdated: 1,
+        });
+        await expect(models.getById(id)).resolves.toMatchObject({ notes: fields.remark });
+      }
+
       await models.update(providerId, modelId, { notes: 'Keep this mobile note' });
-      for (const fields of [{}, { remark: null }, { remark: '' }, { remark: '  ' }]) {
+      for (const fields of [
+        {},
+        { notes: null, remark: null },
+        { notes: '', remark: '' },
+        { notes: '  ', remark: '  ' },
+      ]) {
         await expect(importSnapshot(desktopSnapshot(fields))).resolves.toMatchObject({
           modelsSkipped: 1,
           modelsUpdated: 0,

@@ -2527,7 +2527,7 @@
   "settings.provider.desktopSync.apply": "同步 {{count}} 個供應商",
   "settings.provider.desktopSync.chooseDevice": "選擇來源桌面端",
   "settings.provider.desktopSync.continue": "繼續",
-  "settings.provider.desktopSync.credentialsNotice": "將覆蓋所選供應商的位址和驗證設定，保留現有模型。支援帳號功能的供應商會保留手機現有的金鑰和登入狀態，並新增 PC 金鑰。",
+  "settings.provider.desktopSync.credentialsNotice": "將覆蓋所選供應商的位址和驗證設定，保留現有模型，並以 PC 上的非空模型筆記更新手機上的對應筆記。支援帳號功能的供應商會保留手機現有的金鑰和登入狀態，並新增 PC 金鑰。",
   "settings.provider.desktopSync.deviceUnavailable": "桌面端暫不可用",
   "settings.provider.desktopSync.deviceUnavailableDescription": "桌面端已被移除或需要重新配對，請前往設備互聯重新連接。",
   "settings.provider.desktopSync.empty": "沒有可同步的供應商",

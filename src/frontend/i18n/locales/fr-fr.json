@@ -2571,7 +2571,7 @@
   "settings.provider.desktopSync.apply": "Synchroniser le(s) fournisseur(s) {{count}}",
   "settings.provider.desktopSync.chooseDevice": "Choisir un PC source",
   "settings.provider.desktopSync.continue": "Continuer",
-  "settings.provider.desktopSync.credentialsNotice": "Remplace les adresses et les informations d’identification des fournisseurs sélectionnés. Les modèles existants sont conservés. Pour les fournisseurs dont les fonctions de compte sont prises en charge, les clés et la session du téléphone sont conservées et les clés du PC sont ajoutées.",
+  "settings.provider.desktopSync.credentialsNotice": "Remplace les adresses et les informations d’identification des fournisseurs sélectionnés. Les modèles existants sont conservés et leurs remarques sur le téléphone sont mises à jour avec les remarques non vides du PC. Pour les fournisseurs dont les fonctions de compte sont prises en charge, les clés et la session du téléphone sont conservées et les clés du PC sont ajoutées.",
   "settings.provider.desktopSync.deviceUnavailable": "Cet ordinateur est indisponible",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Cet ordinateur a été supprimé ou doit être à nouveau couplé. Reconnectez-le dans Connexions des appareils.",
   "settings.provider.desktopSync.empty": "Aucun fournisseur à synchroniser",

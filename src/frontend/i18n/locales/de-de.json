@@ -2549,7 +2549,7 @@
   "settings.provider.desktopSync.apply": "{{count}} Anbieter(n) synchronisieren",
   "settings.provider.desktopSync.chooseDevice": "Wählen Sie einen Quell-PC",
   "settings.provider.desktopSync.continue": "Weiter",
-  "settings.provider.desktopSync.credentialsNotice": "Ersetzt die Adressen und Anmeldeinformationen ausgewählter Anbieter. Bestehende Modelle bleiben erhalten. Bei Anbietern mit unterstützter Kontofunktion bleiben die Schlüssel und die Anmeldung auf Ihrem Telefon erhalten, während PC-Schlüssel hinzugefügt werden.",
+  "settings.provider.desktopSync.credentialsNotice": "Ersetzt die Adressen und Anmeldeinformationen ausgewählter Anbieter. Bestehende Modelle bleiben erhalten. Nicht leere Modellnotizen vom PC ersetzen die Notizen dieser Modelle auf dem Telefon. Bei Anbietern mit unterstützter Kontofunktion bleiben die Schlüssel und die Anmeldung auf Ihrem Telefon erhalten, während PC-Schlüssel hinzugefügt werden.",
   "settings.provider.desktopSync.deviceUnavailable": "Dieser Computer ist nicht verfügbar",
   "settings.provider.desktopSync.deviceUnavailableDescription": "Dieser Computer wurde entfernt oder muss erneut gekoppelt werden. Verbinden Sie es erneut unter „Geräteverbindungen“.",
   "settings.provider.desktopSync.empty": "Keine Anbieter zum Synchronisieren",

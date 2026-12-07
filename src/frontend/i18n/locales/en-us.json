@@ -2549,7 +2549,7 @@
   "settings.provider.desktopSync.apply": "Sync {{count}} provider(s)",
   "settings.provider.desktopSync.chooseDevice": "Choose a source PC",
   "settings.provider.desktopSync.continue": "Continue",
-  "settings.provider.desktopSync.credentialsNotice": "Replaces selected providers’ addresses and credentials. Existing models are kept. For supported account providers, your phone’s keys and sign-in are preserved while PC keys are added.",
+  "settings.provider.desktopSync.credentialsNotice": "Replaces selected providers’ addresses and credentials. Existing models are kept, and non-empty PC model notes replace their notes on your phone. For supported account providers, your phone’s keys and sign-in are preserved while PC keys are added.",
   "settings.provider.desktopSync.deviceUnavailable": "This computer is unavailable",
   "settings.provider.desktopSync.deviceUnavailableDescription": "This computer was removed or needs to be paired again. Reconnect it in Device Connections.",
   "settings.provider.desktopSync.empty": "No providers to sync",

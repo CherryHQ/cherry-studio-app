@@ -2527,7 +2527,7 @@
   "settings.provider.desktopSync.apply": "{{count}} プロバイダーを同期します",
   "settings.provider.desktopSync.chooseDevice": "ソース PC を選択してください",
   "settings.provider.desktopSync.continue": "続きます",
-  "settings.provider.desktopSync.credentialsNotice": "選択したプロバイダーのアドレスと認証情報を置き換えます。既存のモデルは保持されます。アカウント機能に対応したプロバイダーでは、スマートフォンのキーとログイン状態を保持したまま、PCのキーが追加されます。",
+  "settings.provider.desktopSync.credentialsNotice": "選択したプロバイダーのアドレスと認証情報を置き換えます。既存のモデルは保持されます。PCのモデルのメモが空欄でなければ、スマートフォン側のメモを更新します。アカウント機能に対応したプロバイダーでは、スマートフォンのキーとログイン状態を保持したまま、PCのキーが追加されます。",
   "settings.provider.desktopSync.deviceUnavailable": "このコンピュータは利用できません",
   "settings.provider.desktopSync.deviceUnavailableDescription": "このコンピュータは削除されたか、再度ペアリングする必要があります。 「デバイス接続」で再接続します。",
   "settings.provider.desktopSync.empty": "同期するプロバイダーがありません",
