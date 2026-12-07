@@ -123,37 +123,42 @@ index 555bc15b3d..a4c8618eae 100644
      }
  }
 diff --git a/dist/harness/compaction.d.ts b/dist/harness/compaction.d.ts
-index 02d9e3d..adadb25 100644
+index 02d9e3d..ae02936 100644
 --- a/dist/harness/compaction.d.ts
 +++ b/dist/harness/compaction.d.ts
-@@ -4,6 +4,9 @@ import type { CompactionHooks, CompactionPolicy, CompactionReason, CompactionRes
+@@ -4,6 +4,12 @@ import type { CompactionHooks, CompactionPolicy, CompactionReason, CompactionRes
  export type CompactionInput = {
      reason: CompactionReason;
      instructions?: string;
-+    firstKept?: EntryId;
++    /** Byte budget for the history retained before the protected run. Zero retains no prior turns. */
 +    keepRecentBytes?: number;
++    /** First entry of the run, never summarized by a payload compaction. */
 +    protectFrom?: EntryId;
++    /** Request boundary used to select the same range as the generation's preflight. */
++    cutoff?: EntryId;
  };
  /** The pinned summarization request. */
  export type SummaryRequest = {
-@@ -49,7 +52,7 @@ export declare function compactionPolicy(settings: Settings, model: ModelRef, co
+@@ -49,7 +55,7 @@ export declare function compactionPolicy(settings: Settings, model: ModelRef, co
   * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
   * user entry that a result of the preceding assistant's calls still follows.
   */
 -export declare function selectCut(view: ContextView, keepRecentTokens: number): number | undefined;
-+export declare function selectCut(view: ContextView, keepRecentTokens: number, options?: Pick<CompactionInput, "firstKept" | "keepRecentBytes" | "protectFrom">): number | undefined;
++export declare function selectCut(view: ContextView, keepRecentTokens: number, options?: Pick<CompactionInput, "keepRecentBytes" | "protectFrom">): number | undefined;
  /** Model messages of the entries before `cut`: the head marker first, ordered like model context (spec §2.1). */
  export declare function summarizedMessages(view: ContextView, cut: number): Message[];
  /**
 diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
-index c403297..5875070 100644
+index c403297..db404e6 100644
 --- a/dist/harness/compaction.js
 +++ b/dist/harness/compaction.js
-@@ -68,7 +68,7 @@ export const CompactionTask = defineTask({
+@@ -67,8 +67,8 @@ export const CompactionTask = defineTask({
+             if (ref === undefined || model === undefined)
                  return failNoModel(runtime, ref, context);
              const policy = compactionPolicy(settings, ref, agent.compaction);
-             const view = await runtime.context(conversationId, context);
+-            const view = await runtime.context(conversationId, context);
 -            const cut = selectCut(view, policy.keepRecentTokens);
++            const view = await runtime.context(conversationId, context, { at: task.input.cutoff });
 +            const cut = selectCut(view, policy.keepRecentTokens, task.input);
              if (cut === undefined)
                  return complete(runtime, context);
@@ -173,54 +178,216 @@ index c403297..5875070 100644
              if (decision?.kind === "decline")
                  return complete(runtime, context);
              if (decision?.kind === "summary")
-@@ -226,7 +234,7 @@ export function compactionPolicy(settings, model, conversation) {
+@@ -226,7 +234,9 @@ export function compactionPolicy(settings, model, conversation) {
   * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
   * user entry that a result of the preceding assistant's calls still follows.
   */
 -export function selectCut(view, keepRecentTokens) {
-+export function selectCut(view, keepRecentTokens, { firstKept, keepRecentBytes, protectFrom } = {}) {
++export function selectCut(view, keepRecentTokens, { keepRecentBytes, protectFrom } = {}) {
++    if (keepRecentBytes !== undefined)
++        return selectPayloadCut(view, keepRecentBytes, protectFrom);
      const { contributions } = view;
      const start = view.head === undefined ? 0 : 1;
      const candidates = [];
-@@ -234,6 +242,29 @@ export function selectCut(view, keepRecentTokens) {
-         if (isCandidate(contributions, index))
-             candidates.push(index);
-     }
-+    if (firstKept !== undefined) {
-+        const cut = candidates.find((index) => view.entries[index].id === firstKept);
-+        return cut !== undefined && contributions.slice(start, cut).some((messages) => messages.length > 0)
-+            ? cut
-+            : undefined;
+@@ -251,6 +261,37 @@ export function selectCut(view, keepRecentTokens) {
+             return cut;
+     return undefined;
+ }
++function selectPayloadCut(view, keepRecentBytes, protectFrom) {
++    const { contributions } = view;
++    const start = view.head === undefined ? 0 : 1;
++    const boundary = view.entries.findIndex((entry) => entry.id === protectFrom);
++    // A previous summary alone is not history we can compact again.
++    const first = contributions.findIndex((messages, index) => index >= start &&
++        messages.some((message) => message.role !== "system"));
++    if (first < 0 || boundary <= first)
++        return undefined;
++    if (keepRecentBytes === 0)
++        return isCandidate(contributions, boundary) ? boundary : undefined;
++
++    const candidates = [];
++    for (let index = first + 1; index <= boundary; index++) {
++        // Retain whole prior turns and allow the protected boundary even when the run starts with a tool call.
++        if ((index === boundary || contributions[index][0]?.role === "user") && isCandidate(contributions, index))
++            candidates.push(index);
 +    }
-+    if (keepRecentBytes !== undefined) {
-+        const boundary = view.entries.findIndex((entry) => entry.id === protectFrom);
-+        const first = contributions.findIndex((messages, index) => index >= start && messages.length > 0);
-+        const safe = candidates.filter((index) => index > first && index <= boundary);
-+        if (safe.length === 0)
-+            return undefined;
-+        const encoder = new TextEncoder();
-+        let bytes = 0;
-+        for (let index = contributions.length - 1; index >= safe[0]; index--) {
-+            for (const message of contributions[index])
-+                bytes += encoder.encode(JSON.stringify(message)).byteLength;
-+            if (bytes > keepRecentBytes)
-+                return safe.find((candidate) => candidate > index) ?? safe.at(-1);
-+        }
-+        // The upstream ceiling can be lower than the local byte budget.
-+        return safe.at(-1);
++    if (candidates.length === 0)
++        return undefined;
++    const encoder = new TextEncoder();
++    let bytes = 0;
++    for (let index = boundary - 1; index >= candidates[0]; index--) {
++        for (const message of contributions[index])
++            bytes += encoder.encode(JSON.stringify(message)).byteLength;
++        if (bytes > keepRecentBytes)
++            return candidates.find((candidate) => candidate > index);
 +    }
-     let kept = 0;
-     let cut;
-     for (let index = contributions.length - 1; index >= start; index--) {
++    // A provider can reject a payload below the local budget. Compact the oldest turn first.
++    return candidates[0];
++}
+ function isCandidate(contributions, index) {
+     const first = contributions[index][0];
+     if (first?.role === "assistant")
+diff --git a/dist/harness/generation.d.ts b/dist/harness/generation.d.ts
+index ed1f22b..873a609 100644
+--- a/dist/harness/generation.d.ts
++++ b/dist/harness/generation.d.ts
+@@ -8,8 +8,9 @@ export type GenerationInput = Record<string, never>;
+ export type GenerationCheckpoint = {
+     phase: "prepare";
+     attempt: number;
+-    /** The blocking compaction this generation waited for; it starts no other compaction (spec §8.3). */
++    /** The most recent blocking compaction this generation waited for. */
+     compacted?: TaskId<CompactionResult>;
++    payloadCompactionStage?: 1 | 2;
+     /** Error text of the overflow that started `compacted`; checked once when `prepare` resumes. */
+     overflow?: string;
+     /** Set when the blocking threshold started `compacted`; its outcome is checked once when `prepare` resumes. */
+@@ -18,6 +19,7 @@ export type GenerationCheckpoint = {
+     phase: "request";
+     attempt: number;
+     compacted?: TaskId<CompactionResult>;
++    payloadCompactionStage?: 1 | 2;
+     model: ModelRef;
+     thinkingLevel: ModelThinkingLevel;
+     /** The settings' request options when preparation committed; a resend after recovery uses them unchanged. */
+@@ -28,6 +30,7 @@ export type GenerationCheckpoint = {
+     phase: "retry";
+     attempt: number;
+     compacted?: TaskId<CompactionResult>;
++    payloadCompactionStage?: 1 | 2;
+     until: number;
+     /**
+      * The deferred response a poll was fetching when the host died: the next attempt polls it again instead of
+@@ -43,6 +46,7 @@ export type GenerationCheckpoint = {
+     phase: "poll";
+     attempt: number;
+     compacted?: TaskId<CompactionResult>;
++    payloadCompactionStage?: 1 | 2;
+     model: ModelRef;
+     /** Absent in checkpoints of earlier versions. */
+     thinkingLevel?: ModelThinkingLevel;
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
-index cb9461c..461ac68 100644
+index cb9461c..6ad1f60 100644
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
-@@ -648,19 +648,36 @@ async function classify(runtime, request, message, context) {
+@@ -48,7 +48,7 @@ export const GenerationTask = defineTask({
+             const resolved = model === undefined ? undefined : runtime.models.getModel(model.provider, model.modelId);
+             if (model === undefined || resolved === undefined)
+                 return failNoModel(runtime, model, context);
+-            const { attempt, compacted, overflow, threshold: blocked } = task.state.checkpoint;
++            const { attempt, compacted, payloadCompactionStage, overflow, threshold: blocked } = task.state.checkpoint;
+             if (compacted !== undefined && overflow !== undefined) {
+                 const [outcome] = await runtime.outcomes([compacted], context);
+                 if (outcome?.status !== "completed" || outcome.result.entryId === undefined) {
+@@ -110,6 +110,7 @@ export const GenerationTask = defineTask({
+                 const request = {
+                     attempt,
+                     ...(compacted === undefined ? {} : { compacted }),
++                ...(payloadCompactionStage === undefined ? {} : { payloadCompactionStage }),
+                     model,
+                     thinkingLevel,
+                     streamOptions: settings.stream,
+@@ -125,7 +126,7 @@ export const GenerationTask = defineTask({
+             // The host stopped while this request was in flight: a failed attempt, not a resend (spec §8.3).
+             if (task.restarts !== undefined)
+                 return interrupted(runtime, task.state.checkpoint, context);
+-            const { attempt, compacted, model: ref, thinkingLevel, streamOptions, cutoff } = task.state.checkpoint;
++            const { attempt, compacted, payloadCompactionStage, model: ref, thinkingLevel, streamOptions, cutoff } = task.state.checkpoint;
+             const conversationId = runtime.conversationId;
+             // The attempt shown is presentation, stored like progress (`PROGRESS_COMMIT`); converting a partial left by an
+             // interrupted attempt appends an entry, which makes the commit immediate.
+@@ -154,19 +155,22 @@ export const GenerationTask = defineTask({
+                 onPayload: (payload) => providerPayload(runtime, model, payload, context),
+             };
+             const message = await streamResponse(runtime, model, messages, options, attempt, context);
+-            const request = { attempt, compacted, model: ref, thinkingLevel, cutoff, messages: view.messages };
++            const request = { attempt, compacted, payloadCompactionStage, model: ref, thinkingLevel, cutoff, messages: view.messages };
+             await classify(runtime, request, message, context);
+         },
+         /** After the backoff's sleep; a run before `until` (an early wake, or a record of an earlier version) sleeps again. */
+         retry: async (task, runtime, context) => {
+-            const { attempt, compacted, until, poll } = task.state.checkpoint;
++            const { attempt, compacted, payloadCompactionStage, until, poll } = task.state.checkpoint;
+             if (cutOffTooOften(task, runtime))
+                 return endCutOff(runtime, task, context);
+             if (until > runtime.now())
+                 return runtime.sleepUntil(until, task.state.checkpoint, context);
+             await runtime.commit(async (tx) => {
+                 const live = await tx.doc(LiveDoc, runtime.conversationId);
+-                const kept = compacted === undefined ? {} : { compacted };
++                const kept = {
++                    ...(compacted === undefined ? {} : { compacted }),
++                    ...(payloadCompactionStage === undefined ? {} : { payloadCompactionStage }),
++                };
+                 // A poll the host died during polls its response again, as the next attempt.
+                 if (poll !== undefined) {
+                     const pollAt = runtime.now();
+@@ -182,7 +186,7 @@ export const GenerationTask = defineTask({
+         },
+         /** After the sleep until `pollAt`; a run before it (an early wake, or a record of an earlier version) sleeps again. */
+         poll: async (task, runtime, context) => {
+-            const { attempt, compacted, model: ref, thinkingLevel, cutoff, handle, pollAt } = task.state.checkpoint;
++            const { attempt, compacted, payloadCompactionStage, model: ref, thinkingLevel, cutoff, handle, pollAt } = task.state.checkpoint;
+             if (cutOffTooOften(task, runtime))
+                 return endCutOff(runtime, task, context);
+             // The host stopped while the poll's fetch was in flight: a failed attempt, as for a request. Checked before the
+@@ -198,7 +202,7 @@ export const GenerationTask = defineTask({
+                 signal: runtime.signal,
+                 telemetry: context.telemetry,
+             });
+-            const request = { attempt, compacted, model: ref, thinkingLevel, cutoff, pollAt };
++            const request = { attempt, compacted, payloadCompactionStage, model: ref, thinkingLevel, cutoff, pollAt };
+             await classify(runtime, request, message, context);
+         },
+         tools: async (task, runtime, context) => {
+@@ -389,7 +393,7 @@ async function failModelError(runtime, text, context) {
+  * poll's by polling its deferred response again, or, with no retry left, the run ends `interrupted`.
+  */
+ async function interrupted(runtime, checkpoint, context) {
+-    const { attempt, compacted } = checkpoint;
++    const { attempt, compacted, payloadCompactionStage } = checkpoint;
+     const policy = runtime.settings.retry;
+     const retry = policy.enabled && attempt <= policy.maxRetries;
+     const until = retry ? runtime.now() + retryDelayMs(policy, attempt) : 0;
+@@ -417,7 +421,14 @@ async function interrupted(runtime, checkpoint, context) {
+                         handle: polled.handle,
+                     },
+                 };
+-            const next = { phase: "retry", attempt, ...(compacted === undefined ? {} : { compacted }), until, ...poll };
++            const next = {
++                phase: "retry",
++                attempt,
++                ...(compacted === undefined ? {} : { compacted }),
++                ...(payloadCompactionStage === undefined ? {} : { payloadCompactionStage }),
++                until,
++                ...poll,
++            };
+             return { status: "sleeping", checkpoint: next, until };
+         }
+         await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "interrupted", detail: text });
+@@ -615,7 +626,7 @@ async function classify(runtime, request, message, context) {
+     // An abort mark or close: the abort invocation or the reopened run handles the committed state.
+     runtime.signal.throwIfAborted();
+     const conversationId = runtime.conversationId;
+-    const { attempt, compacted, model: ref, thinkingLevel, cutoff } = request;
++    const { attempt, compacted, payloadCompactionStage, model: ref, thinkingLevel, cutoff } = request;
+     // Record the requested level, as pi-agent-core's agent loop does.
+     if (thinkingLevel !== undefined)
+         message.thinkingLevel = thinkingLevel;
+@@ -628,6 +639,7 @@ async function classify(runtime, request, message, context) {
+                 phase: "poll",
+                 attempt,
+                 ...(compacted === undefined ? {} : { compacted }),
++                ...(payloadCompactionStage === undefined ? {} : { payloadCompactionStage }),
+                 model: ref,
+                 ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+                 cutoff,
+@@ -648,20 +660,42 @@ async function classify(runtime, request, message, context) {
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
 -    const overflow = message.stopReason === "error" && isContextOverflow(message);
+-    const compaction = overflow && compacted === undefined
 +    let overflowPlan;
 +    if (message.stopReason === "error") {
 +        await runtime.hooks.each("planOverflowCompaction", async (hook) => {
@@ -230,74 +397,72 @@ index cb9461c..461ac68 100644
 +    }
 +    const overflow = message.stopReason === "error" &&
 +        (overflowPlan === undefined ? isContextOverflow(message) : overflowPlan !== false);
-     const compaction = overflow && compacted === undefined
++    const keepRecentBytes = overflowPlan ? overflowPlan.keepRecentBytes : undefined;
++    const escalate = keepRecentBytes !== undefined && payloadCompactionStage === 1;
++    const compaction = overflow && (compacted === undefined || escalate)
          ? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)
          : undefined;
      if (compaction?.enabled === true) {
--        const view = await runtime.context(conversationId, context, { at: cutoff });
--        if (selectCut(view, compaction.keepRecentTokens) !== undefined) {
-+        const keepRecentBytes = overflowPlan ? overflowPlan.keepRecentBytes : undefined;
 +        const protectFrom = keepRecentBytes === undefined
 +            ? undefined
 +            : (await runtime.snapshot(LiveDoc, conversationId, context))?.run?.first;
 +        const input = keepRecentBytes === undefined
 +            ? { reason: "overflow" }
-+            : { reason: "overflow", keepRecentBytes, protectFrom };
-+        const canCompact = keepRecentBytes === undefined
-+            ? selectCut(await runtime.context(conversationId, context, { at: cutoff }), compaction.keepRecentTokens) !== undefined
-+            : protectFrom !== undefined;
-+        if (canCompact) {
++            : { reason: "overflow", keepRecentBytes: escalate ? 0 : keepRecentBytes, protectFrom, cutoff };
+         const view = await runtime.context(conversationId, context, { at: cutoff });
+-        if (selectCut(view, compaction.keepRecentTokens) !== undefined) {
++        if (selectCut(view, compaction.keepRecentTokens, input) !== undefined) {
              const text = message.errorMessage ?? "Context overflow";
              await runtime.commit(async (tx) => {
                  const live = await tx.doc(LiveDoc, conversationId);
                  await appendAssistant(tx, conversationId, message);
                  delete live.generation;
 -                const child = await createCompaction(tx, conversationId, { reason: "overflow" }, runtime.taskId);
+-                const checkpoint = { phase: "prepare", attempt, compacted: child, overflow: text };
 +                const child = await createCompaction(tx, conversationId, input, runtime.taskId);
-                 const checkpoint = { phase: "prepare", attempt, compacted: child, overflow: text };
++                const checkpoint = {
++                    phase: "prepare",
++                    attempt,
++                    compacted: child,
++                    overflow: text,
++                    ...(keepRecentBytes === undefined ? {} : { payloadCompactionStage: escalate ? 2 : 1 }),
++                };
                  return { status: "waiting", checkpoint, on: [child], policy: "allSettled" };
              }, context);
-diff --git a/dist/harness/harness.js b/dist/harness/harness.js
-index 0d2d784..7bbd845 100644
---- a/dist/harness/harness.js
-+++ b/dist/harness/harness.js
-@@ -45,9 +45,9 @@ class ConversationImpl {
-     admit(tx, submission) {
-         return this.#host.submissions.admit(tx, this.id, submission);
-     }
--    async compact(instructions, context) {
-+    async compact(instructions, context, options) {
-         this.#host.tasks.resume();
--        const input = { reason: "manual", ...(instructions === undefined ? {} : { instructions }) };
-+        const input = { reason: "manual", ...(instructions === undefined ? {} : { instructions }), ...(options?.firstKept === undefined ? {} : { firstKept: options.firstKept }) };
-         return this.#host.harness.commitWith((tx) => createCompaction(tx, this.id, input), context);
-     }
-     async reset(handoff, context) {
+             return;
+@@ -671,6 +705,7 @@ async function classify(runtime, request, message, context) {
+     // An overflow is never retried: only a compaction can make the next request fit.
+     const retry = message.stopReason === "error" &&
+         !overflow &&
++        overflowPlan !== false &&
+         isRetryableAssistantError(message) &&
+         policy.enabled &&
+         attempt <= policy.maxRetries;
+@@ -686,6 +721,7 @@ async function classify(runtime, request, message, context) {
+                 phase: "retry",
+                 attempt,
+                 ...(compacted === undefined ? {} : { compacted }),
++                ...(payloadCompactionStage === undefined ? {} : { payloadCompactionStage }),
+                 until,
+             };
+             return { status: "sleeping", checkpoint, until };
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index b122613..5a1d75d 100644
+index b122613..ab19fe4 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -883,7 +883,7 @@ export interface Conversation {
-      * Admit a manual compaction task and return its ID. It summarizes while the conversation keeps working and places its
-      * summary through a write submission: at once when idle, otherwise at the next boundary (spec §8.7).
-      */
--    compact(instructions: string | undefined, context: Context): Promise<TaskId<CompactionResult>>;
-+    compact(instructions: string | undefined, context: Context, options?: { readonly firstKept: EntryId }): Promise<TaskId<CompactionResult>>;
-     /** Session commit whose `tx.createTask()` defaults to this conversation; `options` as for `Session.commit()`. */
-     commit<T>(change: (tx: Tx) => T | Promise<T>, context: Context, options?: CommitOptions): Promise<T>;
-     /**
-@@ -1023,6 +1023,10 @@ export interface GenerationHooks {
+@@ -1023,6 +1023,11 @@ export interface GenerationHooks {
      }>;
      /** Every terminal provider message, before classification. */
      afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
-+    /** Select an overflow policy for this response. False suppresses overflow classification. */
++    /** Select overflow recovery for this response. False makes the error terminal. */
 +    planOverflowCompaction(message: AssistantMessage, api: HookApi, context: Context): HookResult<false | {
++        /** A byte budget selects two-stage payload recovery. Omit it for one token-based compaction. */
 +        readonly keepRecentBytes?: number;
 +    }>;
      /**
       * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
       * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
-@@ -1140,6 +1144,9 @@ export interface CompactionHooks {
+@@ -1140,6 +1145,9 @@ export interface CompactionHooks {
      } | {
          readonly kind: "summary";
          readonly summary: string;

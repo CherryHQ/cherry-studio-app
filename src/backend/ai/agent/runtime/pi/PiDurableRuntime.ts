@@ -6,7 +6,6 @@ import {
   estimateMessageTokens,
 } from '@earendil-works/pi-ai/utils/estimate';
 import {
-  CompactionEntry,
   configure,
   defineDoc,
   defineDocFamily,
@@ -1267,12 +1266,11 @@ export class PiDurableRuntime {
     await conversation.abort(context, { background: true });
   }
 
-  async compactContext(sessionId: string, signal: AbortSignal, firstKept?: EntryId) {
+  async compactContext(sessionId: string, signal: AbortSignal) {
     const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
     const conversation = await this.requireSession(sessionId, context);
     const live = await this.harness.snapshot(LiveDoc, conversation.id, context);
     const background =
-      firstKept === undefined &&
       !live?.run &&
       live?.compactions?.length === 1 &&
       !live.compactions[0]!.blocking &&
@@ -1281,18 +1279,7 @@ export class PiDurableRuntime {
         : undefined;
     if (live?.run || (live?.compactions?.length && !background)) return 'busy' as const;
     try {
-      if (firstKept !== undefined) {
-        const { head } = await conversation.context(context);
-        if (head && CompactionEntry.is(head) && head.head === firstKept)
-          return 'compacted' as const;
-      }
-      const task =
-        background ??
-        (await conversation.compact(
-          undefined,
-          context,
-          firstKept === undefined ? undefined : { firstKept },
-        ));
+      const task = background ?? (await conversation.compact(undefined, context));
       const { state } = await this.harness.waitForTask(task, context);
       if (state.outcome.status !== 'completed')
         throw new Error('The conversation could not be summarized.');

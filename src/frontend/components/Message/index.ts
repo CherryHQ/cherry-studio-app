@@ -1,6 +1,5 @@
 export { MessageList } from './MessageList';
 export { useMessageListDisclosureToggle } from './list/MessageListDisclosureContext';
-export { MessageFailureRecoveryProvider } from './parts/MessageFailureRecoveryContext';
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';
 export { MessageFileRendererProvider } from './parts/MessageFileRendererContext';
 export { MessagePartRenderer } from './parts/MessagePartRenderer';

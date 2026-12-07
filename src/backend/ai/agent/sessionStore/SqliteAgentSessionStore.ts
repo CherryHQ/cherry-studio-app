@@ -1492,7 +1492,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     turnId: string,
     checkpoint: RuntimeContextCheckpoint,
   ) {
-    const [saved] = await this.dbService.withWriteTx((tx) =>
+    await this.dbService.withWriteTx((tx) =>
       tx
         .update(agentSessionMessageTable)
         .set({ contextCheckpoint: checkpoint })
@@ -1502,10 +1502,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             eq(agentSessionMessageTable.turnId, turnId),
             eq(agentSessionMessageTable.status, 'success'),
           ),
-        )
-        .returning({ id: agentSessionMessageTable.id }),
+        ),
     );
-    return saved !== undefined;
   }
 
   async saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void> {

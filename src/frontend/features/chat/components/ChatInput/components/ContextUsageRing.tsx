@@ -4,6 +4,7 @@ import {
   Button,
   Composer,
   type InfoPopoverAnchor,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,11 +12,12 @@ import { Text, View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
+import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
-import { useContextCompaction, type CompactContext } from '../../../hooks/useContextCompaction';
 import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUsage';
 import { ContextUsageProgress } from './ContextUsageProgress';
+
+type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
 
 export function ContextUsageRing({
   usage,
@@ -135,16 +137,40 @@ function ContextCompactionButton({
   label: string;
   onDone: () => void;
 }) {
-  const { compact, isCompacting } = useContextCompaction();
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [compacting, setCompacting] = useState(false);
+
+  async function compact() {
+    if (compacting || disabled) return;
+    setCompacting(true);
+    try {
+      const result = await onCompact();
+      if (result === 'compacted') {
+        onDone();
+        toast.show({ label: t('chat.compaction.compacted_plain'), variant: 'success' });
+      } else if (result === 'unchanged') {
+        toast.show({ label: t('chat.compaction.unchanged') });
+      } else {
+        toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
+      }
+    } catch (error) {
+      if (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') return;
+      if (error instanceof AgentProtocolError && error.view.code === 'SESSION_BUSY') {
+        toast.show({ label: t('chat.compaction.unavailable') });
+        return;
+      }
+      toast.show({ label: t('chat.compaction.failed'), variant: 'danger' });
+    } finally {
+      setCompacting(false);
+    }
+  }
 
   return (
     <Button
       disabled={disabled}
-      loading={isCompacting}
-      onPress={async () => {
-        const result = await compact(onCompact);
-        if (result.status === 'completed' && result.value) onDone();
-      }}
+      loading={compacting}
+      onPress={() => void compact()}
       size="sm"
       testID="chat-compact-context"
       variant="secondary"

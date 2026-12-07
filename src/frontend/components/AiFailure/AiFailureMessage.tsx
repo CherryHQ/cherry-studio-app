@@ -14,18 +14,6 @@ import {
   readAiFailureDetail,
 } from './aiFailureDetail';
 
-export type AiFailureRecoveryActions = {
-  /** Compacts older context for this failed message, optionally retrying immediately afterward. */
-  onCompactAndRetry?: () => void | Promise<void>;
-  isCompacting?: boolean;
-  /** True when a successful compaction will immediately retry the failed turn. */
-  compactRetries?: boolean;
-  /** Starts a fresh conversation so the user can continue without oversized history. */
-  onStartNewChat?: () => void;
-  /** Disables recovery controls while the conversation is busy or already compacting. */
-  disabled?: boolean;
-};
-
 const DETAIL_SIZES = ['compact', 'large'] as const;
 
 const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>> = {
@@ -42,14 +30,12 @@ export function AiFailureMessage({
   message: fallbackMessage,
   detailTestID = 'error-part-detail',
   onReport,
-  recovery,
 }: {
   data: AiFailureData;
   title?: string;
   message?: string;
   detailTestID?: string;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
-  recovery?: AiFailureRecoveryActions;
 }) {
   const { t } = useTranslation();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -103,7 +89,7 @@ export function AiFailureMessage({
         : code === 'cloud_activation_required'
           ? 'cloud.activationRequired'
           : undefined;
-  const oversizedAttachment = isOversizedAiAttachment({
+  const failureMessageKey = isOversizedAiAttachment({
     code,
     message: data.message ?? '',
     responseBody:
@@ -113,48 +99,36 @@ export function AiFailureMessage({
       typeof context.responseBody === 'string'
         ? context.responseBody
         : undefined,
-  });
+  })
+    ? 'chat.errorPart.message.attachmentTooLarge'
+    : isAiFailureReason(reasonCode)
+      ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
+      : undefined;
   const message = streamingRequired
     ? t('chat.errorPart.message.streamingRequired')
-    : oversizedAttachment
-      ? t('chat.errorPart.message.attachmentTooLarge')
-      : cloudMessage
-        ? t(cloudMessage)
-        : (fallbackMessage ??
-          t(
-            code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
-              ? 'cloud.amd.activationRequired'
-              : code === 'amd_credential_invalid'
-                ? 'cloud.amd.checkStatus'
-                : rejectedRequest
-                  ? 'chat.errorPart.message.requestRejected'
-                  : streamDisconnected
-                    ? 'chat.errorPart.message.streamInterrupted'
-                    : providerName
-                      ? 'chat.errorPart.message.providerQuota'
-                      : ((isAiFailureReason(reasonCode)
-                          ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
-                          : undefined) ??
-                        (retryable === true
-                          ? 'chat.errorPart.retryable'
-                          : 'chat.errorPart.message')),
-            { provider: providerName },
-          ));
-
-  const showContextRecovery =
-    !oversizedAttachment &&
-    (reasonCode === 'payload_too_large' || reasonCode === 'context_length') &&
-    Boolean(recovery?.onCompactAndRetry || recovery?.onStartNewChat);
+    : cloudMessage
+      ? t(cloudMessage)
+      : (fallbackMessage ??
+        t(
+          code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
+            ? 'cloud.amd.activationRequired'
+            : code === 'amd_credential_invalid'
+              ? 'cloud.amd.checkStatus'
+              : rejectedRequest
+                ? 'chat.errorPart.message.requestRejected'
+                : streamDisconnected
+                  ? 'chat.errorPart.message.streamInterrupted'
+                  : providerName
+                    ? 'chat.errorPart.message.providerQuota'
+                    : (failureMessageKey ??
+                      (retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message')),
+          { provider: providerName },
+        ));
 
   return (
     <>
       <MessagePart.Error
         accessibilityHint={t('chat.errorPart.detail.hint')}
-        actions={
-          showContextRecovery && recovery ? (
-            <AiFailureContextRecoveryActions recovery={recovery} />
-          ) : undefined
-        }
         message={message}
         onPress={() => setIsDetailOpen(true)}
         title={title}
@@ -166,43 +140,6 @@ export function AiFailureMessage({
           onClose={() => setIsDetailOpen(false)}
           onReport={onReport}
         />
-      ) : null}
-    </>
-  );
-}
-
-function AiFailureContextRecoveryActions({ recovery }: { recovery: AiFailureRecoveryActions }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {recovery.onCompactAndRetry ? (
-        <Button
-          disabled={recovery.disabled}
-          loading={recovery.isCompacting}
-          onPress={recovery.onCompactAndRetry}
-          size="sm"
-          testID="error-part-compact-retry"
-          variant="secondary"
-        >
-          <Button.Label>
-            {t(
-              recovery.compactRetries
-                ? 'chat.errorPart.action.compactAndRetry'
-                : 'chat.compaction.action',
-            )}
-          </Button.Label>
-        </Button>
-      ) : null}
-      {recovery.onStartNewChat ? (
-        <Button
-          disabled={recovery.disabled || recovery.isCompacting}
-          onPress={recovery.onStartNewChat}
-          size="sm"
-          testID="error-part-new-chat"
-          variant="ghost"
-        >
-          <Button.Label>{t('navigation.newChat')}</Button.Label>
-        </Button>
       ) : null}
     </>
   );

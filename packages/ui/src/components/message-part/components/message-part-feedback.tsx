@@ -9,7 +9,6 @@ const errorClassName = 'gap-1.5 rounded-lg border border-error-border bg-error-s
 
 export function MessagePartError({
   accessibilityHint,
-  actions,
   message,
   onPress,
   title,
@@ -34,32 +33,21 @@ export function MessagePartError({
     </>
   );
 
-  const details = onPress ? (
-    <Pressable
-      accessibilityHint={accessibilityHint}
-      accessibilityLabel={`${title}, ${message}`}
-      accessibilityRole="button"
-      className={`${actions ? 'gap-1.5' : errorClassName} active:opacity-80`}
-      onPress={onPress}
-    >
-      {content}
-    </Pressable>
-  ) : (
-    content
-  );
+  if (onPress) {
+    return (
+      <BackgroundPressExclusion>
+        <Pressable
+          accessibilityHint={accessibilityHint}
+          accessibilityLabel={`${title}, ${message}`}
+          accessibilityRole="button"
+          className={`${errorClassName} active:opacity-80`}
+          onPress={onPress}
+        >
+          {content}
+        </Pressable>
+      </BackgroundPressExclusion>
+    );
+  }
 
-  if (!actions && !onPress) return <View className={errorClassName}>{details}</View>;
-
-  return (
-    <BackgroundPressExclusion>
-      {actions ? (
-        <View className={errorClassName}>
-          {details}
-          <View className="mt-1 flex-row flex-wrap items-center gap-2">{actions}</View>
-        </View>
-      ) : (
-        details
-      )}
-    </BackgroundPressExclusion>
-  );
+  return <View className={errorClassName}>{content}</View>;
 }

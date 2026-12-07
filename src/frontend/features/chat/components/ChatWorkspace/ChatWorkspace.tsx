@@ -11,18 +11,11 @@ import {
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
-import type { AiFailureRecoveryActions } from '@/frontend/components/AiFailure';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
-import {
-  MessageFailureRecoveryProvider,
-  MessageFailureReportProvider,
-  type MessageListItem,
-} from '@/frontend/components/Message';
-import type { AgentProtocol } from '@/shared/contracts/agent';
+import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
 import { useChatEditing } from '../../context/ChatEditingProvider';
-import { useContextCompaction } from '../../hooks/useContextCompaction';
 import { useMessageCitationSources } from '../../hooks/useMessageCitationSources';
 import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
@@ -34,11 +27,7 @@ import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraft
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
 import { ExpandedAnswerProvider } from './components/ExpandedAnswer';
-import {
-  AssistantMessageActionsProvider,
-  useAssistantMessageActions,
-  useAssistantMessageActionsState,
-} from './context/AssistantMessageActionsProvider';
+import { AssistantMessageActionsProvider } from './context/AssistantMessageActionsProvider';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
@@ -84,10 +73,6 @@ type ChatWorkspaceProps = {
   isTranslationEnabled?: boolean;
   surface?: 'default' | 'sheet';
   renderUsage?: (message: MessageListItem) => ReactNode;
-  compactableMessageId?: string;
-  isCompactingContext?: boolean;
-  onCompactContext?: (messageId: string) => ReturnType<AgentProtocol['compactContext']>;
-  onStartNewChat?: () => void;
 };
 
 export function ChatWorkspace({
@@ -122,10 +107,6 @@ export function ChatWorkspace({
   readingAidScope,
   surface = 'default',
   renderUsage,
-  compactableMessageId,
-  isCompactingContext,
-  onCompactContext,
-  onStartNewChat,
 }: ChatWorkspaceProps) {
   const { beginSelection } = useChatShareSelectionActions();
   const {
@@ -366,129 +347,55 @@ export function ChatWorkspace({
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <ChatFailureRecovery
-                  compactableMessageId={compactableMessageId}
-                  isCompactingContext={isCompactingContext}
-                  onCompactContext={onCompactContext}
-                  onStartNewChat={onStartNewChat}
-                  retryAvailable={
-                    mergedMessages.find((item) => item.key === compactableMessageId)?.actions.retry
-                      ?.availability.state === 'enabled'
-                  }
-                >
-                  <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
-                    <ChatTranscript
-                      artifactsMessages={artifactsMessages}
-                      artifactsSessionId={
-                        executionSource === 'local' &&
-                        surface === 'default' &&
-                        isArtifactsDrawerEnabled
-                          ? sessionId
-                          : undefined
-                      }
-                      onTargetRestored={onQuoteTargetRestored}
-                      onReady={onQuoteWindowReady}
-                      surface={surface}
-                      turnNavigator={editing ? undefined : turnNavigator}
-                      requiresInitialLayout={requiresInitialHistoryLayout}
-                      historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
-                      isLoadingMore={isLoadingOlder || isLoadingNewer}
-                      isRetryingHistory={isRefreshing}
-                      onRetryHistory={canRetryHistory ? () => void retry() : undefined}
-                      contentBottomInset={contentBottomInset}
-                      contentTopInset={contentTopInset}
-                      // A draft window has no Session yet and reports an empty key. Keying the
-                      // first send by its pending Session keeps the list on one dataset across
-                      // the draft-to-Session handoff instead of starting as a keyless list.
-                      dataKey={dataKey || listKey}
-                      enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
-                      extraData={messageListExtraData}
-                      initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
-                      initialScrollTarget={initialScrollTarget}
-                      hasNewerMessages={hasNewerMessages}
-                      hasOlderMessages={
-                        messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
-                      }
-                      hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
-                      keyboardOffset={keyboardOffset}
-                      // ChatScreen owns background presses so blur also ends composer editing.
-                      keyboardShouldPersistTaps="always"
-                      messages={listMessages}
-                      onLoadOlder={loadOlder}
-                      onLoadNewer={loadNewer}
-                      onReturnToLatest={returnToLatest}
-                      renderMessage={renderChatMessage}
-                    />
-                  </ExpandedAnswerProvider>
-                </ChatFailureRecovery>
+                <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
+                  <ChatTranscript
+                    artifactsMessages={artifactsMessages}
+                    artifactsSessionId={
+                      executionSource === 'local' &&
+                      surface === 'default' &&
+                      isArtifactsDrawerEnabled
+                        ? sessionId
+                        : undefined
+                    }
+                    onTargetRestored={onQuoteTargetRestored}
+                    onReady={onQuoteWindowReady}
+                    surface={surface}
+                    turnNavigator={editing ? undefined : turnNavigator}
+                    requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
+                    isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
+                    contentBottomInset={contentBottomInset}
+                    contentTopInset={contentTopInset}
+                    // A draft window has no Session yet and reports an empty key. Keying the
+                    // first send by its pending Session keeps the list on one dataset across
+                    // the draft-to-Session handoff instead of starting as a keyless list.
+                    dataKey={dataKey || listKey}
+                    enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
+                    extraData={messageListExtraData}
+                    initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
+                    initialScrollTarget={initialScrollTarget}
+                    hasNewerMessages={hasNewerMessages}
+                    hasOlderMessages={
+                      messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
+                    }
+                    hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
+                    keyboardOffset={keyboardOffset}
+                    // ChatScreen owns background presses so blur also ends composer editing.
+                    keyboardShouldPersistTaps="always"
+                    messages={listMessages}
+                    onLoadOlder={loadOlder}
+                    onLoadNewer={loadNewer}
+                    onReturnToLatest={returnToLatest}
+                    renderMessage={renderChatMessage}
+                  />
+                </ExpandedAnswerProvider>
               </MessageFailureReportProvider>
             </ChatSessionProvider>
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
     </View>
-  );
-}
-
-function ChatFailureRecovery({
-  children,
-  compactableMessageId,
-  isCompactingContext,
-  onCompactContext,
-  onStartNewChat,
-  retryAvailable,
-}: Pick<
-  ChatWorkspaceProps,
-  'compactableMessageId' | 'isCompactingContext' | 'onCompactContext' | 'onStartNewChat'
-> & {
-  children: ReactNode;
-  retryAvailable: boolean;
-}) {
-  const { isRetryDisabled, retryableMessageIds } = useAssistantMessageActionsState();
-  const { retryAssistantMessage } = useAssistantMessageActions();
-  const { compact, isCompacting } = useContextCompaction();
-  const disabled = isRetryDisabled || isCompactingContext;
-  const getRecovery = useCallback(
-    (messageId: string): AiFailureRecoveryActions | undefined => {
-      const canCompact = onCompactContext && compactableMessageId === messageId;
-      if (!canCompact && !onStartNewChat) return undefined;
-      const retry = retryAvailable && retryableMessageIds.has(messageId) && retryAssistantMessage;
-      return {
-        disabled,
-        onStartNewChat,
-        compactRetries: Boolean(retry),
-        isCompacting: canCompact && isCompacting,
-        onCompactAndRetry: canCompact
-          ? async () => {
-              if (disabled) return;
-              const action = () => onCompactContext(messageId);
-              if (retry) {
-                await retry({
-                  messageId,
-                  compactBeforeRetry: async (applyRetry) => {
-                    await compact(action, applyRetry);
-                  },
-                });
-              } else await compact(action);
-            }
-          : undefined,
-      };
-    },
-    [
-      compact,
-      compactableMessageId,
-      disabled,
-      isCompacting,
-      onCompactContext,
-      onStartNewChat,
-      retryAssistantMessage,
-      retryAvailable,
-      retryableMessageIds,
-    ],
-  );
-  return (
-    <MessageFailureRecoveryProvider getRecovery={getRecovery}>
-      {children}
-    </MessageFailureRecoveryProvider>
   );
 }

@@ -504,7 +504,7 @@ export interface DurableAgentRuntime {
   exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options?: { currentContext?: boolean; beforeRequest?: { turnId: string } },
+    options?: { currentContext?: boolean },
   ): Promise<{ contextCheckpoint: RuntimeContextCheckpoint | null }>;
   respondApproval?(
     lane: RuntimeLane,
@@ -521,7 +521,6 @@ export interface DurableAgentRuntime {
   compactContext(
     lane: RuntimeLane,
     signal: AbortSignal,
-    beforeRequestId?: string,
   ): Promise<'compacted' | 'unchanged' | 'busy'>;
   stop(lane: RuntimeLane, requestId: string): Promise<void>;
   abort(lane: RuntimeLane): Promise<void>;

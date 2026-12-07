@@ -1967,7 +1967,6 @@ export class DurableAgentHost implements AgentProtocol {
         if (!latest || latest.assistantMessageId !== messageId) continue;
         if ((await this.conversations.configuration(lane)).kind !== 'language')
           return 'unavailable' as const;
-        if (latest.status === 'failed') return this.compactBeforeFailedTurn(lane, latest, signal);
         const outcome = await this.conversations.compactContext(lane, signal);
         if (outcome === 'busy') fail('SESSION_BUSY', 'The conversation is already compacting.');
         if (outcome === 'compacted' && latest.status === 'completed') {
@@ -3250,53 +3249,6 @@ export class DurableAgentHost implements AgentProtocol {
         this.storedContextUsageCache.delete(lane.sessionId);
       }
     });
-  }
-
-  private async compactBeforeFailedTurn(
-    lane: RuntimeLane,
-    turn: RuntimeDurableTurn,
-    signal: AbortSignal,
-  ) {
-    const { sessionId } = lane;
-    const { requestId } = turn.identity;
-    const assistant = await this.store.getMessage(sessionId, turn.assistantMessageId);
-    const user = assistant?.parentId
-      ? await this.store.getMessage(sessionId, assistant.parentId)
-      : null;
-    const previous = user?.parentId ? await this.store.getMessage(sessionId, user.parentId) : null;
-    if (
-      !previous ||
-      previous.role !== 'assistant' ||
-      previous.status !== 'success' ||
-      !previous.turnId
-    )
-      return 'failed' as const;
-    const outcome = await this.conversations.compactContext(lane, signal, requestId);
-    if (outcome === 'busy') fail('SESSION_BUSY', 'The conversation is already compacting.');
-    if (outcome !== 'compacted') return 'failed' as const;
-    try {
-      const { contextCheckpoint } = await this.conversations.exportTurn(lane, requestId, {
-        beforeRequest: { turnId: previous.turnId },
-      });
-      signal.throwIfAborted();
-      if (!contextCheckpoint) return 'failed' as const;
-      const saved = await this.store.saveContextCheckpoint(
-        previous.id,
-        previous.turnId,
-        contextCheckpoint,
-      );
-      signal.throwIfAborted();
-      if (!saved) return 'failed' as const;
-      this.cancelStoredContextUsageRefresh(sessionId);
-      this.storedContextUsages.delete(sessionId);
-      this.storedContextUsageCache.delete(sessionId);
-      return 'compacted' as const;
-    } catch (error) {
-      signal.throwIfAborted();
-      if (isStorageOutOfMemoryError(error)) throw error;
-      logger.warn('Could not save the compacted Agent checkpoint', { sessionId });
-      return 'failed' as const;
-    }
   }
 
   private async persistTurn(turn: RuntimeDurableTurn, signal?: AbortSignal) {

@@ -71,6 +71,7 @@ export function resolvePiCompactionPolicy(
   };
 }
 
+/** A byte budget opts the generation into two-stage overflow recovery. */
 export function planPiOverflowCompaction(message: AssistantMessage, maxPayloadBytes: number) {
   const error = readPiTerminalError(message);
   if (!error) return undefined;

@@ -5,7 +5,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { ErrorPart } from '../ErrorPart';
-import { MessageFailureRecoveryProvider } from '../MessageFailureRecoveryContext';
 import { MessageFailureReportProvider } from '../MessageFailureReportContext';
 
 jest.mock('@/frontend/data', () => ({
@@ -50,8 +49,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     useToast: () => ({ toast: { show: jest.fn() } }),
     MessagePart: {
       Detail: (props: object) => createElement('MessagePartDetail', props),
-      Error: ({ actions, ...props }: { actions?: ReactNode } & Record<string, unknown>) =>
-        createElement('MessagePartError', props, actions),
+      Error: (props: object) => createElement('MessagePartError', props),
       Section: ({
         action,
         children,
@@ -108,7 +106,6 @@ describe('ErrorPart', () => {
     ],
     [{ reasonCode: 'quota', context: { providerId: 'removed' } }, 'quota', 'quota'],
     [{ reasonCode: 'model_not_found' }, 'modelNotFound', 'modelNotFound'],
-    [{ reasonCode: 'payload_too_large' }, 'payloadTooLarge', 'payloadTooLarge'],
     [
       { reasonCode: 'network', source: { layer: 'provider', code: 'stream_disconnected' } },
       'streamInterrupted',
@@ -137,6 +134,29 @@ describe('ErrorPart', () => {
     const props = renderer.root.findByType('MessagePartError').props;
     expect(props.title).toBe(`chat.errorPart.reason.${title}`);
     expect(props.message).toBe(`chat.errorPart.message.${message}`);
+  });
+
+  test.each([
+    ['HTTP 413 Payload Too Large', undefined, 'payloadTooLarge'],
+    ['413 image_too_large', undefined, 'attachmentTooLarge'],
+    ['HTTP 413', '{"error":{"code":"file_too_large"}}', 'attachmentTooLarge'],
+  ])('renders a concise terminal message for %s', (message, responseBody, messageKey) => {
+    const renderer = render(
+      <ErrorPart
+        part={errorPart({
+          code: 'EXECUTION_FAILED',
+          message,
+          reasonCode: 'payload_too_large',
+          retryable: true,
+          context: { statusCode: 413, ...(responseBody === undefined ? {} : { responseBody }) },
+        })}
+      />,
+    );
+    const props = renderer.root.findByType('MessagePartError').props;
+    expect(props.title).toBe('chat.errorPart.reason.payloadTooLarge');
+    expect(props.message).toBe(`chat.errorPart.message.${messageKey}`);
+    expect(props.actions).toBeUndefined();
+    expect(renderer.root.findAllByType('Button')).toHaveLength(0);
   });
 
   test.each([true, false])(
@@ -327,104 +347,6 @@ describe('ErrorPart', () => {
     act(() => standalone.root.findByType('MessagePartError').props.onPress());
     expect(standalone.root.findByType('MessagePartDetail').props.headerAction).toBeUndefined();
     expect(standalone.root.findByType('MessagePartDetail').props.footer).toBeUndefined();
-  });
-
-  test('exposes compact-and-retry and new-chat recovery actions for payload_too_large without breaking report or other errors', async () => {
-    const onCompactAndRetry = jest.fn();
-    const onStartNewChat = jest.fn();
-    const onReport = jest.fn();
-    const payloadError = errorPart({
-      code: 'EXECUTION_FAILED',
-      message: 'HTTP 413 Payload Too Large',
-      reasonCode: 'payload_too_large',
-      retryable: true,
-      context: { statusCode: 413 },
-    });
-
-    const renderer = render(
-      <MessageFailureReportProvider onReport={onReport}>
-        <MessageFailureRecoveryProvider
-          getRecovery={(id) =>
-            id === 'message-413'
-              ? {
-                  compactRetries: true,
-                  onCompactAndRetry,
-                  onStartNewChat,
-                }
-              : undefined
-          }
-        >
-          <ErrorPart messageId="message-413" part={payloadError} />
-        </MessageFailureRecoveryProvider>
-      </MessageFailureReportProvider>,
-    );
-
-    const compactButton = renderer.root.findByProps({ testID: 'error-part-compact-retry' });
-    const newChatButton = renderer.root.findByProps({ testID: 'error-part-new-chat' });
-    expect(compactButton.findByType('ButtonLabel').props.children).toBe(
-      'chat.errorPart.action.compactAndRetry',
-    );
-    expect(newChatButton.findByType('ButtonLabel').props.children).toBe('navigation.newChat');
-
-    await act(async () => {
-      await compactButton.props.onPress();
-    });
-    expect(onCompactAndRetry).toHaveBeenCalledTimes(1);
-
-    act(() => newChatButton.props.onPress());
-    expect(onStartNewChat).toHaveBeenCalledTimes(1);
-
-    // Tapping the error card body still opens the diagnostic sheet and report actions.
-    act(() => renderer.root.findByType('MessagePartError').props.onPress());
-    const detail = renderer.root.findByType('MessagePartDetail');
-    act(() => detail.props.headerAction.props.onPress());
-    expect(onReport).toHaveBeenCalledWith('message-413', undefined);
-
-    // Non-payload failures (e.g. timeout) must not display context recovery actions.
-    const timeoutRenderer = render(
-      <MessageFailureRecoveryProvider
-        getRecovery={() => ({
-          compactRetries: true,
-          onCompactAndRetry,
-          onStartNewChat,
-        })}
-      >
-        <ErrorPart
-          messageId="message-timeout"
-          part={errorPart({
-            code: 'EXECUTION_FAILED',
-            message: 'Request timed out',
-            reasonCode: 'timeout',
-            retryable: true,
-          })}
-        />
-      </MessageFailureRecoveryProvider>,
-    );
-    expect(
-      timeoutRenderer.root.findAllByProps({ testID: 'error-part-compact-retry' }),
-    ).toHaveLength(0);
-    expect(timeoutRenderer.root.findAllByProps({ testID: 'error-part-new-chat' })).toHaveLength(0);
-  });
-
-  test('shows attachment guidance for an image-specific 413 without offering history compaction', () => {
-    const renderer = render(
-      <MessageFailureRecoveryProvider getRecovery={() => ({ onCompactAndRetry: jest.fn() })}>
-        <ErrorPart
-          messageId="image-error"
-          part={errorPart({
-            code: 'EXECUTION_FAILED',
-            message: '413 image_too_large',
-            reasonCode: 'payload_too_large',
-            retryable: true,
-            context: { statusCode: 413 },
-          })}
-        />
-      </MessageFailureRecoveryProvider>,
-    );
-    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
-      'chat.errorPart.message.attachmentTooLarge',
-    );
-    expect(renderer.root.findAllByProps({ testID: 'error-part-compact-retry' })).toHaveLength(0);
   });
 
   test('never uses raw names or codes as the title', () => {

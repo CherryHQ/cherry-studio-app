@@ -1,4 +1,4 @@
-import { BACKGROUND_CONTEXT, withAbortSignal, type Context } from '@earendil-works/chord/context';
+import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { CodemodeSandboxBase } from '@earendil-works/pi-codemode/native';
@@ -761,26 +761,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   async exportTurn(
     lane: RuntimeLane,
     requestId: string,
-    options: { currentContext?: boolean; beforeRequest?: { turnId: string } } = {},
+    options: { currentContext?: boolean } = {},
   ) {
     const runtime = this.requireRuntime();
     try {
       const record = await runtime.inputRecord(laneKey(lane), requestId);
-      if (options.beforeRequest) {
-        if (!record || record.type !== 'input' || record.entry === undefined)
-          return { contextCheckpoint: null };
-        const conversation = await runtime.conversation(laneKey(lane));
-        if (!conversation) throw new Error('The working copy is missing.');
-        const view = await conversation.context(BACKGROUND_CONTEXT);
-        if (!view.head || !CompactionEntry.is(view.head) || view.head.head !== record.entry)
-          return { contextCheckpoint: null };
-        return {
-          contextCheckpoint: createPiContextCheckpoint(
-            options.beforeRequest.turnId,
-            view.contributions[0]!,
-          ),
-        };
-      }
       if (!record || record.type !== 'input' || record.status !== 'done')
         return { contextCheckpoint: null };
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
@@ -919,17 +904,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     await this.requireRuntime().abort(laneKey(lane));
   }
 
-  async compactContext(lane: RuntimeLane, signal: AbortSignal, beforeRequestId?: string) {
+  async compactContext(lane: RuntimeLane, signal: AbortSignal) {
     const key = laneKey(lane);
     const configuration = this.configurations.get(key);
     if (!configuration || !this.models.getModel(configuration.model, configuration.kind))
       await this.restoreLane(lane, signal);
-    const runtime = this.requireRuntime();
-    if (beforeRequestId === undefined) return runtime.compactContext(key, signal);
-    const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
-    const record = await runtime.inputRecord(key, beforeRequestId, context);
-    if (record?.type !== 'input' || record.entry === undefined) return 'unchanged' as const;
-    return runtime.compactContext(key, signal, record.entry);
+    return this.requireRuntime().compactContext(key, signal);
   }
 
   async discardConversation(lane: RuntimeLane) {

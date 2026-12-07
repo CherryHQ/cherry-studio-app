@@ -19,7 +19,6 @@ import {
   parseChatRoute,
   getChatComposerHandoff,
   useRestoreChatRoute,
-  useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
@@ -202,10 +201,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
   const api = useApiClient();
-  const startNewChat = useStartNewChat();
-  const handleStartNewChat = useCallback(() => {
-    void startNewChat();
-  }, [startNewChat]);
   const { openTurn } = quoteNavigation;
   const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
     () =>
@@ -521,16 +516,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                           keyboardOffset={keyboardOffset}
                           messageWindow={messageWindow}
                           sessionId={sessionId}
-                          compactableMessageId={
-                            !isPreview && sessionId && contextUsage?.canCompact
-                              ? contextUsage.messageId
-                              : undefined
-                          }
-                          isCompactingContext={contextUsage?.contextStatus === 'compacting'}
-                          onCompactContext={
-                            !isPreview && sessionId ? controls.compactContext : undefined
-                          }
-                          onStartNewChat={!isPreview ? handleStartNewChat : undefined}
                         />
                       ) : (
                         <ChatEmptyState contentBottomInset={contentBottomInset} />

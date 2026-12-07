@@ -332,6 +332,9 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'context_length';
   }
+  if (/\b(?:payload|request) too large\b/u.test(text)) {
+    return 'payload_too_large';
+  }
   if (
     resolvedStatusCode === 529 ||
     (resolvedStatusCode !== undefined && resolvedStatusCode >= 500) ||

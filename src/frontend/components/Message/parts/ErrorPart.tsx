@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { AiFailureMessage } from '@/frontend/components/AiFailure';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { useMessageFailureRecovery } from './MessageFailureRecoveryContext';
 import { useMessageFailureReport } from './MessageFailureReportContext';
 
 export function ErrorPart({
@@ -16,7 +15,6 @@ export function ErrorPart({
 }) {
   const { t } = useTranslation();
   const report = useMessageFailureReport();
-  const getRecovery = useMessageFailureRecovery();
   if (part.data.code === 'MESSAGE_UNREADABLE') {
     return (
       <ContextMenuExclusion>
@@ -52,7 +50,6 @@ export function ErrorPart({
       <AiFailureMessage
         data={part.data}
         onReport={report && messageId ? (destination) => report(messageId, destination) : undefined}
-        recovery={getRecovery && messageId ? getRecovery(messageId) : undefined}
       />
     </ContextMenuExclusion>
   );

@@ -573,33 +573,6 @@ describe('MessagePart', () => {
     act(() => block.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
   });
-
-  it('renders error recovery actions beside the detail button without nesting pressables', () => {
-    const onPress = jest.fn();
-    const onAction = jest.fn();
-    act(() => {
-      renderer = create(
-        <MessagePart.Error
-          accessibilityHint="Opens the error details."
-          actions={
-            <View testID="recovery-action" onTouchEnd={onAction}>
-              <Text>Compact & retry</Text>
-            </View>
-          }
-          message="Request too large."
-          onPress={onPress}
-          title="Request too large"
-        />,
-      );
-    });
-
-    const detailButton = renderer!.root.findByProps({ accessibilityRole: 'button' });
-    // Action element must not live inside the detail Pressable.
-    expect(detailButton.findAllByProps({ testID: 'recovery-action' })).toHaveLength(0);
-    expect(findRenderedByTestId(renderer!, 'recovery-action')).toHaveLength(1);
-    act(() => detailButton.props.onPress());
-    expect(onPress).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('message part values', () => {

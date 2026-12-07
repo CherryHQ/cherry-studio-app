@@ -161,8 +161,8 @@ async function submitAndWait(
   }
 }
 
-const summaryRequests = (sent: string[]) =>
-  sent.filter((body) => body.includes('Write a conversation summary'));
+const isSummaryRequest = (body: string) => body.includes('Write a conversation summary');
+const summaryRequests = (sent: string[]) => sent.filter(isSummaryRequest);
 
 describe('Pi request payload compaction', () => {
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
@@ -188,20 +188,132 @@ describe('Pi request payload compaction', () => {
     }
   });
 
-  test('checks every rebuilt body and stops after one compaction when the protected turn is still too large', async () => {
-    const { runtime, sent } = await fixture();
+  test('escalates when the recent turn and current input still exceed the local wire limit', async () => {
+    const { runtime, sent } = await fixture((body) => {
+      if (!isSummaryRequest(body)) return chatReply('Answer');
+      return chatReply(body.includes('Mild summary') ? 'Aggressive summary' : 'Mild summary');
+    });
     try {
-      await submitAndWait(runtime, 'Older history');
-      const turn = await submitAndWait(runtime, 'Still too large', lane, [image('C', 4.01)]);
-      expect(turn.status).toBe('failed');
-      expect(turn.error?.message).toContain('Request payload too large');
-      expect(sent).toHaveLength(2);
-      expect(summaryRequests(sent)).toHaveLength(1);
+      expect((await submitAndWait(runtime, 'Old image', lane, [image('A', 2.5)])).status).toBe(
+        'completed',
+      );
+      expect((await submitAndWait(runtime, 'Recent image', lane, [image('B', 0.85)])).status).toBe(
+        'completed',
+      );
+      expect((await submitAndWait(runtime, 'Current image', lane, [image('C', 3.25)])).status).toBe(
+        'completed',
+      );
+
+      const summaries = summaryRequests(sent);
+      expect(summaries).toHaveLength(2);
+      expect(summaries[0]).toContain('Old image');
+      expect(summaries[0]).not.toContain('Recent image');
+      expect(summaries[1]).toContain('Mild summary');
+      expect(summaries[1]).toContain('Recent image');
+      expect(summaries[1]).not.toContain('Old image');
+      expect(summaries.every((body) => !body.includes('Current image'))).toBe(true);
+
+      const rebuilt = sent.at(-1)!;
+      expect(rebuilt).toContain('Aggressive summary');
+      expect(rebuilt).toContain('Current image');
+      expect(rebuilt).toContain('data:image/png;base64,CCCC');
+      expect(rebuilt).not.toMatch(/Mild summary|Old image|Recent image|base64,(?:AAAA|BBBB)/);
+      expect(sent.filter((body) => body.includes('Current image'))).toEqual([rebuilt]);
+      expect(sent).toHaveLength(5);
       expect(sent.every((body) => Buffer.byteLength(body, 'utf8') < limit)).toBe(true);
     } finally {
       await runtime.close();
     }
   });
+
+  test.each(['completed', 'failed'] as const)(
+    'escalates after an upstream 413 on the mild retry and then settles %s',
+    async (status) => {
+      const { runtime, sent } = await fixture((body) => {
+        if (isSummaryRequest(body)) {
+          return chatReply(body.includes('Mild summary') ? 'Aggressive summary' : 'Mild summary');
+        }
+        if (
+          body.includes('Upstream current') &&
+          (status === 'failed' || !body.includes('Aggressive summary'))
+        ) {
+          return body.includes('Mild summary')
+            ? rejected(413, 'request_too_large', 'Gateway size limit')
+            : rejected(400, 'payload_too_large', 'Gateway size limit');
+        }
+        return chatReply('Answer');
+      });
+      try {
+        await submitAndWait(runtime, 'Upstream old');
+        await submitAndWait(runtime, 'Upstream recent');
+        expect((await submitAndWait(runtime, 'Upstream current')).status).toBe(status);
+
+        const summaries = summaryRequests(sent);
+        expect(summaries).toHaveLength(2);
+        expect(summaries[0]).toContain('Upstream old');
+        expect(summaries[0]).not.toContain('Upstream recent');
+        expect(summaries[1]).toContain('Mild summary');
+        expect(summaries[1]).toContain('Upstream recent');
+        const requests = sent.filter((body) => body.includes('Upstream current'));
+        expect(requests).toHaveLength(3);
+        expect(requests[0]).toContain('Upstream old');
+        expect(requests[1]).toContain('Mild summary');
+        expect(requests[1]).toContain('Upstream recent');
+        expect(requests[2]).toContain('Aggressive summary');
+        expect(requests[2]).not.toContain('Upstream recent');
+        expect(sent.every((body) => Buffer.byteLength(body, 'utf8') < limit)).toBe(true);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('keeps token context overflow to one compaction even when prior history remains', async () => {
+    const { runtime, sent } = await fixture((body) => {
+      if (isSummaryRequest(body)) return chatReply('Token history summary');
+      if (body.includes('Token current')) {
+        return rejected(400, 'context_length_exceeded', 'Maximum context length exceeded');
+      }
+      return chatReply('Answer');
+    });
+    try {
+      await submitAndWait(runtime, 'Token old');
+      await submitAndWait(runtime, 'Token recent', lane, [
+        { type: 'text', text: 'recent text '.repeat(12_000) },
+      ]);
+      expect((await submitAndWait(runtime, 'Token current')).status).toBe('failed');
+      expect(summaryRequests(sent)).toHaveLength(1);
+      expect(sent.filter((body) => body.includes('Token current'))).toHaveLength(2);
+      expect(sent.at(-1)).toContain('Token history summary');
+      expect(sent.at(-1)).toContain('Token recent');
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test.each([0, 1])(
+    'fails an oversized current turn after compacting %i prior turns',
+    async (priorTurns) => {
+      const { runtime, sent } = await fixture();
+      const startedCompaction = jest.fn();
+      const observation = await runtime.observe(lane, (event) => {
+        if (event.type === 'context.updated' && event.status === 'compacting') startedCompaction();
+      });
+      try {
+        if (priorTurns) await submitAndWait(runtime, 'Older history');
+        const turn = await submitAndWait(runtime, 'Still too large', lane, [image('C', 4.01)]);
+        expect(turn.status).toBe('failed');
+        expect(turn.error?.message).toContain('Request payload too large');
+        expect(startedCompaction).toHaveBeenCalledTimes(priorTurns);
+        expect(summaryRequests(sent)).toHaveLength(priorTurns);
+        expect(sent).toHaveLength(priorTurns * 2);
+        expect(sent.every((body) => Buffer.byteLength(body, 'utf8') < limit)).toBe(true);
+      } finally {
+        await observation.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
 
   test('scopes overflow recovery to the failed task across sessions sharing a model and across later tasks', async () => {
     const summarizing = Promise.withResolvers<void>();
