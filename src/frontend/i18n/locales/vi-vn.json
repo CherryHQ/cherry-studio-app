@@ -2980,6 +2980,8 @@
   "skills.working": "Đang xử lý…",
   "ssh.accountDirectory": "Thư mục mặc định của tài khoản",
   "ssh.add": "Thêm kết nối SSH",
+  "ssh.auth.none": "Không",
+  "ssh.auth.noneWarning": "Chỉ sử dụng SSH không xác thực trên mạng cục bộ đáng tin cậy hoặc mạng cô lập.",
   "ssh.auth.notice": "Các câu hỏi này đến từ máy chủ SSH này. Câu trả lời chỉ được gửi qua kết nối này, không lưu trong cuộc trò chuyện hay gửi đến mô hình.",
   "ssh.auth.response": "Câu trả lời",
   "ssh.auth.title": "Xác thực SSH",

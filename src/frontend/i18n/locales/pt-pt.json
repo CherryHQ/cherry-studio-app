@@ -3034,6 +3034,8 @@
   "skills.working": "A processar…",
   "ssh.accountDirectory": "Diretório predefinido da conta",
   "ssh.add": "Adicionar ligação SSH",
+  "ssh.auth.none": "Nenhuma",
+  "ssh.auth.noneWarning": "Utilize SSH sem autenticação apenas em redes locais de confiança ou em redes isoladas.",
   "ssh.auth.notice": "Estas perguntas vêm deste servidor SSH. As respostas são enviadas apenas para esta ligação e não são guardadas na conversa nem enviadas ao modelo.",
   "ssh.auth.response": "Resposta",
   "ssh.auth.title": "Autenticação SSH",

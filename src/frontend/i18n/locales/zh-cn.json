@@ -2980,6 +2980,8 @@
   "skills.working": "处理中…",
   "ssh.accountDirectory": "账号默认目录",
   "ssh.add": "添加 SSH 连接",
+  "ssh.auth.none": "无认证",
+  "ssh.auth.noneWarning": "仅在受信任的本地网络或隔离网络中使用无认证的 SSH 连接。",
   "ssh.auth.notice": "以下问题来自此 SSH 服务器。回答仅发送到本次连接，不会保存到聊天记录或发送给模型。",
   "ssh.auth.response": "回答",
   "ssh.auth.title": "SSH 身份认证",

@@ -3007,6 +3007,8 @@
   "skills.working": "İşleniyor…",
   "ssh.accountDirectory": "Hesabın varsayılan dizini",
   "ssh.add": "SSH bağlantısı ekle",
+  "ssh.auth.none": "Yok",
+  "ssh.auth.noneWarning": "Kimlik doğrulaması olmadan SSH’yi yalnızca güvenilir yerel veya yalıtılmış ağlarda kullanın.",
   "ssh.auth.notice": "Bu sorular bu SSH sunucusundan gelir. Yanıtlar yalnızca bu bağlantıya gönderilir; sohbete kaydedilmez veya modele iletilmez.",
   "ssh.auth.response": "Yanıt",
   "ssh.auth.title": "SSH kimlik doğrulaması",
