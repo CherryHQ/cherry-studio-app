@@ -1,6 +1,7 @@
 import { Component, type ReactNode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { invalidateLocalDraftHandoffs } from '@/frontend/appShell/navigation/chat';
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -1049,6 +1050,34 @@ describe('ChatProvider Draft handoff', () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ['agent-sessions', 'session-1', 'messages'],
     });
+  });
+
+  it('skips draft handoff navigation when invalidateLocalDraftHandoffs runs before startSession resolves', async () => {
+    const pendingStart = deferred<{ id: string }>();
+    mockStartSession.mockReturnValueOnce(pendingStart.promise);
+    act(() => {
+      renderer = create(<Harness initialDraft="First draft" />);
+    });
+
+    let sending!: Promise<void>;
+    act(() => {
+      sending = currentControls().sendMessage({
+        parts: [{ type: 'text', text: 'First draft' }],
+      });
+    });
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
+
+    // Simulates tapping "New session" in the sidebar before React commits the new draft route.
+    invalidateLocalDraftHandoffs();
+
+    await act(async () => {
+      pendingStart.resolve({ id: 'created-session-1' });
+      await sending;
+    });
+
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['agent-sessions'] });
   });
 });
 

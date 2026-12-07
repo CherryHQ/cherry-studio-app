@@ -1,17 +1,17 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import type { SystemAction, SystemEntryModule } from '@/shared/contracts';
+import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts';
 
 type StartupShareCheck = 'checking' | 'clear' | 'excluded';
 
 /**
  * Claims staged shares one at a time while the app shell can open them.
  *
- * A resolved claim has already completed its native entry, so this hook holds the only copy of the
- * share. It is delivered through the latest render's `deliver`, whatever effect started the claim;
- * when `deliver` cannot open it yet, it waits for the next ready pass. A claim requested while
- * another is in flight runs once that one settles.
+ * A resolved claim reserves the native entry until the bridge settles it with `accept` or
+ * `discard`. It is delivered through the latest render's `deliver`, whatever effect started the
+ * claim; when `deliver` cannot open it yet, it waits for the next ready pass. A claim requested
+ * while another is in flight runs once that one settles.
  */
 export function useSystemEntryClaims({
   deliver,
@@ -20,7 +20,7 @@ export function useSystemEntryClaims({
   onFailure,
 }: {
   /** Returns false when the share cannot be opened yet. */
-  deliver: (action: SystemAction) => boolean;
+  deliver: (share: PendingSystemShare) => boolean;
   isReady: boolean;
   module: SystemEntryModule;
   onFailure: () => void;
@@ -28,7 +28,7 @@ export function useSystemEntryClaims({
   const onDeliver = useEffectEvent(deliver);
   const onClaimFailure = useEffectEvent(onFailure);
   const activeClaim = useRef<(() => Promise<void>) | undefined>(undefined);
-  const heldActions = useRef<SystemAction[]>([]);
+  const heldShares = useRef<PendingSystemShare[]>([]);
   const isClaiming = useRef(false);
   const isClaimRequested = useRef(false);
   const [startupShareCheck, setStartupShareCheck] = useState<StartupShareCheck>('checking');
@@ -45,11 +45,11 @@ export function useSystemEntryClaims({
       isClaiming.current = true;
       isClaimRequested.current = false;
       try {
-        const action = await module.claimNext();
-        if (action) {
+        const share = await module.claimNext();
+        if (share) {
           setStartupShareCheck('excluded');
-          if (heldActions.current.length || !activeClaim.current || !onDeliver(action)) {
-            heldActions.current.push(action);
+          if (heldShares.current.length || !activeClaim.current || !onDeliver(share)) {
+            heldShares.current.push(share);
           }
         } else if (activeClaim.current === claim && !isClaimRequested.current) {
           setStartupShareCheck((previous) => (previous === 'checking' ? 'clear' : previous));
@@ -64,8 +64,8 @@ export function useSystemEntryClaims({
     };
 
     activeClaim.current = claim;
-    while (heldActions.current.length > 0 && onDeliver(heldActions.current[0])) {
-      heldActions.current.shift();
+    while (heldShares.current.length > 0 && onDeliver(heldShares.current[0])) {
+      heldShares.current.shift();
     }
     const stopPending = module.subscribePending(() => {
       setStartupShareCheck((previous) => (previous === 'excluded' ? previous : 'checking'));
