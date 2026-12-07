@@ -2269,13 +2269,22 @@ index 240cd3e5d736d370160dc1907c0760f18d5ed478..b5b6edcceb083c4345e3a717f1173541
          underline: override.underline ?? linkBase.underline,
          backgroundColor:
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb66657a5c 100644
+index b6b38b4cc1..e5c0298be8 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-@@ -57,8 +57,24 @@ class EnrichedMarkdown(
+@@ -40,6 +40,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitImagePressEvent
+ import java.util.EnumSet
+ import java.util.concurrent.ExecutorService
+ import java.util.concurrent.Executors
++import kotlin.math.abs
+ 
+ class EnrichedMarkdown(
+   context: Context,
+@@ -57,8 +58,26 @@ class EnrichedMarkdown(
    private val videoContainerClass: Class<*>? by lazy { SegmentViewCreators.videoContainerClass() }
  
    private var currentRenderId = 0L
++  private var appliedRenderId = -1L
 +
 +  // Main-thread-owned: at most one worker job, with props holding the latest
 +  // pending input instead of retaining a queue of growing Markdown snapshots.
@@ -2288,6 +2297,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +    set(value) {
 +      if (field == value) return
 +      field = value
++      MeasurementStore.clearSplitHeight(id)
 +      // A status-only completion must release filtered tails and invalidate
 +      // in-flight streaming work, including a quick stop/start transition.
 +      streamingGeneration++
@@ -2297,7 +2307,86 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
  
    // used to force a Yoga re-measure when a block image resolves its box height
    var stateWrapper: StateWrapper? = null
-@@ -362,19 +378,32 @@ class EnrichedMarkdown(
+@@ -75,6 +94,7 @@ class EnrichedMarkdown(
+     private set
+ 
+   private var markdownStyleMap: ReadableMap? = null
++  private var styleFingerprint = 0
+   private var lastKnownFontScale: Float = context.resources.configuration.fontScale
+ 
+   var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
+@@ -151,6 +171,8 @@ class EnrichedMarkdown(
+     val newConfig = style?.let { StyleConfig(it, context, allowFontScaling, maxFontSizeMultiplier) }
+     newConfig?.imageRequestHeaders = imageRequestHeaders
+     if (markdownStyle == newConfig) return
++    styleFingerprint = MeasurementStore.computeLayoutStyleFingerprint(style)
++    MeasurementStore.clearSplitHeight(id)
+     markdownStyle = newConfig
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
+@@ -160,6 +182,7 @@ class EnrichedMarkdown(
+   fun setImageRequestHeaders(headers: Map<String, String>) {
+     if (imageRequestHeaders == headers) return
+     imageRequestHeaders = headers
++    MeasurementStore.clearSplitHeight(id)
+     markdownStyle?.imageRequestHeaders = headers
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     renderPending = true
+@@ -181,6 +204,7 @@ class EnrichedMarkdown(
+     val newFontScale = newConfig.fontScale
+     if (newFontScale != lastKnownFontScale) {
+       lastKnownFontScale = newFontScale
++      MeasurementStore.clearSplitHeight(id)
+       recreateStyleConfig()
+       dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+       dirtyFlags += DirtyFlag.FORCE_HEIGHT
+@@ -191,18 +215,21 @@ class EnrichedMarkdown(
+   fun setMd4cFlags(flags: Md4cFlags) {
+     if (md4cFlags == flags) return
+     md4cFlags = flags
++    MeasurementStore.clearSplitHeight(id)
+     renderPending = true
+   }
+ 
+   fun setIsGFM(value: Boolean) {
+     if (isGFM == value) return
+     isGFM = value
++    MeasurementStore.clearSplitHeight(id)
+     renderPending = true
+   }
+ 
+   fun setAllowFontScaling(allow: Boolean) {
+     if (allowFontScaling == allow) return
+     allowFontScaling = allow
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
+     recreateStyleConfig()
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+@@ -213,6 +240,7 @@ class EnrichedMarkdown(
+   fun setMaxFontSizeMultiplier(multiplier: Float) {
+     if (maxFontSizeMultiplier == multiplier) return
+     maxFontSizeMultiplier = multiplier
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
+     recreateStyleConfig()
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+@@ -223,6 +251,7 @@ class EnrichedMarkdown(
+   fun setAllowTrailingMargin(allow: Boolean) {
+     if (trailingMarginEnabled == allow) return
+     trailingMarginEnabled = allow
++    MeasurementStore.clearSplitHeight(id)
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
+     renderPending = true
+@@ -251,6 +280,7 @@ class EnrichedMarkdown(
+   fun setTextBreakStrategy(strategy: String) {
+     if (textBreakStrategy == strategy) return
+     textBreakStrategy = strategy
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateBreakStrategy(id, strategy)
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+       val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
+@@ -362,19 +392,32 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -2334,7 +2423,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        try {
          val filtered =
            if (isStreaming) {
-@@ -383,34 +412,42 @@ class EnrichedMarkdown(
+@@ -383,34 +426,42 @@ class EnrichedMarkdown(
              null
            }
          val renderableMarkdown = filtered?.markdown ?: markdown
@@ -2379,7 +2468,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +              markdownStyle === style && md4cFlags == flags && isGFM == gfm &&
 +              tableStreamingMode == tableMode && codeBlockStreamingMode == codeBlockMode
 +          if (generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {
-+            applyRenderedSegments(renderedSegments, hasPendingCodeBlock)
++            applyRenderedSegments(renderedSegments, hasPendingCodeBlock, renderId)
            }
 -
 -        val segments = splitASTIntoSegments(ast)
@@ -2402,10 +2491,27 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        }
      }
    }
-@@ -449,6 +486,16 @@ class EnrichedMarkdown(
+@@ -421,6 +472,7 @@ class EnrichedMarkdown(
+   private fun applyRenderedSegments(
+     renderedSegments: List<RenderedSegment>,
+     hasPendingCodeBlock: Boolean,
++    renderId: Long,
+   ) {
+     pendingCodeBlockSegment =
+       if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
+@@ -430,6 +482,7 @@ class EnrichedMarkdown(
+     dirtyFlags.clear()
+ 
+     val topologyChanged = applySegments(renderedSegments, reset)
++    appliedRenderId = renderId
+ 
+     // A just-closed block has unchanged content, so the reconciler reuses it
+     // without an update; sync pending here to trigger its deferred highlight.
+@@ -449,6 +502,17 @@ class EnrichedMarkdown(
          requestLayout()
        }
      }
++    syncRenderedHeightWithFabric(alreadyForcingHeight = forceHeight, postStateUpdate = false)
 +    if (forceHeight) {
 +      // requestLayout only updates Android's view tree. Explicitly invalidate
 +      // Fabric/Yoga as well when a status-only change releases a hidden tail.
@@ -2419,7 +2525,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
    }
  
    private fun isMathContainerView(view: View): Boolean = mathContainerClass?.isInstance(view) == true
-@@ -546,7 +593,7 @@ class EnrichedMarkdown(
+@@ -546,7 +610,7 @@ class EnrichedMarkdown(
            val tableView = view as TableContainerView
            val previousRowCount = tableView.rowCount
            tableView.applyTableNode(segment.node)
@@ -2428,7 +2534,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
              tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
            }
          }
-@@ -576,7 +623,7 @@ class EnrichedMarkdown(
+@@ -576,7 +640,7 @@ class EnrichedMarkdown(
        view: View,
        segment: RenderedSegment,
      ) {
@@ -2437,7 +2543,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        when (segment) {
          is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
  
-@@ -590,18 +637,23 @@ class EnrichedMarkdown(
+@@ -590,18 +654,23 @@ class EnrichedMarkdown(
      }
    }
  
@@ -2463,7 +2569,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
      if (isReducedMotionEnabled(context)) return
      view.alpha = 0f
      view
-@@ -611,15 +663,6 @@ class EnrichedMarkdown(
+@@ -611,15 +680,6 @@ class EnrichedMarkdown(
        .start()
    }
  
@@ -2479,7 +2585,74 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
    override fun onLayout(
      changed: Boolean,
      l: Int,
-@@ -643,11 +686,14 @@ class EnrichedMarkdown(
+@@ -628,26 +688,77 @@ class EnrichedMarkdown(
+     b: Int,
+   ) {
+     layoutSegments()
++    syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)
++  }
++
++  private fun syncRenderedHeightWithFabric(
++    alreadyForcingHeight: Boolean,
++    postStateUpdate: Boolean,
++  ) {
++    if (disposed || id == View.NO_ID || width <= 0 ||
++      renderInFlight || renderRequested || renderPending || appliedRenderId != currentRenderId
++    ) {
++      return
++    }
++
++    val actualHeightPx = computeSegmentsTotalHeight()
++    if (abs(actualHeightPx - height) <= 1) return
++    if (!alreadyForcingHeight && stateWrapper == null) return
++
++    val updated =
++      MeasurementStore.storeSplitHeight(
++        id = id,
++        widthPx = width,
++        heightPx = actualHeightPx,
++        markdown = currentMarkdown,
++        isStreaming = streamingAnimation,
++        tableMode = tableStreamingMode,
++        codeBlockMode = codeBlockStreamingMode,
++        allowTrailingMargin = trailingMarginEnabled,
++        md4cFlags = md4cFlags,
++        isGFM = isGFM,
++        allowFontScaling = allowFontScaling,
++        maxFontSizeMultiplier = maxFontSizeMultiplier,
++        styleFingerprint = styleFingerprint,
++      )
++    if (alreadyForcingHeight || !updated) return
++
++    if (postStateUpdate) {
++      val renderId = appliedRenderId
++      post {
++        if (!disposed && !renderPending && renderId == currentRenderId) requestFabricHeightRecalculation()
++      }
++    } else {
++      requestFabricHeightRecalculation()
++    }
++  }
++
++  private fun requestFabricHeightRecalculation() {
++    val wrapper = stateWrapper ?: return
++    val state = Arguments.createMap()
++    state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)
++    wrapper.updateState(state)
+   }
+ 
+   fun onImageLayoutChanged() {
++    MeasurementStore.clearSplitHeight(id)
+     if (width > 0) {
+       layoutSegments()
+       requestLayout()
+     }
+     MeasurementStore.invalidate(id)
+-    val wrapper = stateWrapper ?: return
+-    val state = Arguments.createMap()
+-    state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)
+-    wrapper.updateState(state)
++    requestFabricHeightRecalculation()
    }
  
    fun cleanup() {
@@ -2494,6 +2667,630 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024
    }
  }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+index 7bb48f44c5..0a080c1c7a 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+@@ -1,6 +1,7 @@
+ package com.swmansion.enriched.markdown
+ 
+ import android.content.Context
++import android.graphics.Paint
+ import android.graphics.Typeface
+ import android.os.Build
+ import android.text.Spannable
+@@ -10,6 +11,7 @@ import android.text.TextPaint
+ import android.text.TextUtils.TruncateAt
+ import android.util.Log
+ import com.facebook.react.bridge.ReadableMap
++import com.facebook.react.bridge.ReadableType
+ import com.facebook.react.uimanager.PixelUtil
+ import com.facebook.yoga.YogaMeasureMode
+ import com.facebook.yoga.YogaMeasureOutput
+@@ -40,7 +42,9 @@ import com.swmansion.enriched.markdown.utils.common.getMapOrNull
+ import com.swmansion.enriched.markdown.utils.common.getStringOrDefault
+ import com.swmansion.enriched.markdown.utils.common.parseImageRequestHeaders
+ import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
++import com.swmansion.enriched.markdown.utils.text.view.wrapInsertionOrderedSpannable
+ import java.util.concurrent.ConcurrentHashMap
++import kotlin.math.abs
+ import kotlin.math.ceil
+ 
+ /**
+@@ -53,18 +57,140 @@ object MeasurementStore {
+   private data class PaintParams(
+     val typeface: Typeface,
+     val fontSize: Float,
++    val density: Float,
+   )
+ 
+   private data class MeasurementParams(
+     val cachedWidth: Float,
+     val cachedSize: Long,
+     val spannable: CharSequence?,
+-    val paintParams: PaintParams,
+-    val markdownHash: Int,
++    val paintParams: PaintParams?,
++    val markdownHash: Int?,
+   )
+ 
+   private val data = ConcurrentHashMap<Int, MeasurementParams>()
+ 
++  private data class SplitHeightOverride(
++    val widthPx: Int,
++    val heightPx: Int,
++    val markdown: String,
++    val isStreaming: Boolean,
++    val tableMode: TableStreamingMode,
++    val codeBlockMode: CodeBlockStreamingMode,
++    val allowTrailingMargin: Boolean,
++    val md4cFlags: Md4cFlags,
++    val isGFM: Boolean,
++    val allowFontScaling: Boolean,
++    val maxFontSizeMultiplier: Float,
++    val styleFingerprint: Int,
++  ) {
++    fun matchesLayout(other: SplitHeightOverride): Boolean =
++      abs(widthPx - other.widthPx) <= 1 &&
++        copy(widthPx = other.widthPx, heightPx = other.heightPx) == other
++  }
++
++  private val splitHeightOverrides = ConcurrentHashMap<Int, SplitHeightOverride>()
++
++  private val textLayoutKeys = listOf("fontSize", "fontFamily", "fontWeight", "lineHeight")
++  private val marginKeys = listOf("marginTop", "marginBottom")
++  private val blockTextKeys = textLayoutKeys + marginKeys
++  private val paragraphKeys = blockTextKeys + "textAlign"
++  private val baselineKeys = listOf("fontScale", "baselineOffsetScale")
++  private val layoutStyleKeys =
++    mapOf(
++      "paragraph" to paragraphKeys,
++      "h1" to paragraphKeys,
++      "h2" to paragraphKeys,
++      "h3" to paragraphKeys,
++      "h4" to paragraphKeys,
++      "h5" to paragraphKeys,
++      "h6" to paragraphKeys,
++      "list" to blockTextKeys + listOf("bulletSize", "markerMinWidth", "markerFontWeight", "gapWidth", "marginLeft", "itemSpacing"),
++      "blockquote" to blockTextKeys + listOf("borderWidth", "gapWidth", "borderRadius", "padding"),
++      "codeBlock" to blockTextKeys + listOf("borderWidth", "borderRadius", "padding", "externalControls"),
++      "table" to
++        blockTextKeys +
++        listOf("headerFontFamily", "borderWidth", "borderRadius", "cellPaddingHorizontal", "cellPaddingVertical", "horizontalOverflow", "align"),
++      "thematicBreak" to marginKeys + "height",
++      "image" to marginKeys + listOf("height", "maxHeight", "aspectRatio", "resizeMode", "borderRadius"),
++      "math" to marginKeys + listOf("fontSize", "padding", "textAlign"),
++      "taskList" to listOf("checkboxSize", "checkboxBorderRadius", "checkedStrikethrough"),
++      "video" to marginKeys + listOf("aspectRatio", "borderRadius"),
++      "inlineImage" to listOf("size"),
++      "superscript" to baselineKeys,
++      "subscript" to baselineKeys,
++      "code" to listOf("fontFamily", "fontSize"),
++      "strong" to listOf("fontFamily", "fontWeight"),
++      "em" to listOf("fontFamily", "fontStyle"),
++      "link" to listOf("fontFamily", "underline"),
++    )
++
++  // Hash raw values shared by mounted props and Fabric's generated Float fields.
++  // Colors have different bridge representations and do not affect measurement.
++  fun computeLayoutStyleFingerprint(styleMap: ReadableMap?): Int {
++    if (styleMap == null) return 0
++    var result = 1
++    for ((section, keys) in layoutStyleKeys) {
++      val style = styleMap.getMapOrNull(section)
++      for (key in keys) {
++        result = 31 * result + rawLayoutValueHash(style, key)
++      }
++    }
++    val linkVariants = styleMap.getArrayOrNull("linkVariants")
++    if (linkVariants != null) {
++      for (index in 0 until linkVariants.size()) {
++        val variant = linkVariants.getMap(index)
++        result = 31 * result + rawLayoutValueHash(variant, "pattern")
++        result = 31 * result + rawLayoutValueHash(variant, "fontFamily")
++      }
++    }
++    return result
++  }
++
++  private fun rawLayoutValueHash(
++    style: ReadableMap?,
++    key: String,
++  ): Int {
++    if (style == null || !style.hasKey(key) || style.isNull(key)) return 0
++    return when (style.getType(key)) {
++      ReadableType.Number -> style.getDouble(key).toFloat().toBits()
++      ReadableType.String -> style.getString(key).hashCode()
++      ReadableType.Boolean -> if (style.getBoolean(key)) 1 else 0
++      else -> 0
++    }
++  }
++
++  fun storeSplitHeight(
++    id: Int,
++    widthPx: Int,
++    heightPx: Int,
++    markdown: String,
++    isStreaming: Boolean,
++    tableMode: TableStreamingMode,
++    codeBlockMode: CodeBlockStreamingMode,
++    allowTrailingMargin: Boolean,
++    md4cFlags: Md4cFlags,
++    isGFM: Boolean,
++    allowFontScaling: Boolean,
++    maxFontSizeMultiplier: Float,
++    styleFingerprint: Int,
++  ): Boolean {
++    val heightOverride =
++      SplitHeightOverride(
++        widthPx, heightPx, markdown, isStreaming, tableMode, codeBlockMode, allowTrailingMargin,
++        md4cFlags, isGFM, allowFontScaling, maxFontSizeMultiplier, styleFingerprint,
++      )
++    val existing = splitHeightOverrides[id]
++    if (existing != null && abs(existing.heightPx - heightPx) <= 1 && existing.matchesLayout(heightOverride)) return false
++    splitHeightOverrides[id] = heightOverride
++    data.remove(id)
++    return true
++  }
++
++  fun clearSplitHeight(id: Int) {
++    splitHeightOverrides.remove(id)
++  }
++
+   // Store font scaling settings per view ID
+   private data class FontScalingSettings(
+     val allowFontScaling: Boolean = true,
+@@ -101,9 +227,6 @@ object MeasurementStore {
+     )
+   }
+ 
+-  private val measurePaint = TextPaint()
+-  private val measureRenderer = Renderer()
+-
+   @Volatile
+   private var lastKnownFontScale: Float = 1.0f
+ 
+@@ -118,7 +241,7 @@ object MeasurementStore {
+     val width = cached?.cachedWidth ?: 0f
+     val oldSize = cached?.cachedSize ?: 0L
+     val existingHash = cached?.markdownHash ?: 0
+-    val paintParams = PaintParams(paint.typeface ?: Typeface.DEFAULT, paint.textSize)
++    val paintParams = PaintParams(paint.typeface ?: Typeface.DEFAULT, paint.textSize, paint.density)
+ 
+     var newSize = measure(width, spannable, paint, id)
+     if (trailingMarginBottomPx > 0f) {
+@@ -133,6 +256,7 @@ object MeasurementStore {
+   }
+ 
+   fun release(id: Int) {
++    clearSplitHeight(id)
+     data.remove(id)
+     numberOfLinesByViewId.remove(id)
+     ellipsizeModeByViewId.remove(id)
+@@ -208,6 +332,7 @@ object MeasurementStore {
+     fontScalingSettings[viewId] = FontScalingSettings(allowFontScaling, maxFontSizeMultiplier)
+     if (previous != null && (previous.allowFontScaling != allowFontScaling || previous.maxFontSizeMultiplier != maxFontSizeMultiplier)) {
+       data.remove(viewId)
++      clearSplitHeight(viewId)
+     }
+   }
+ 
+@@ -290,13 +415,14 @@ object MeasurementStore {
+ 
+     val currentHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+ 
+-    if (cached.markdownHash != currentHash) {
++    val paintParams = cached.paintParams
++    if (cached.markdownHash != currentHash || paintParams == null) {
+       return measureAndCache(context, safeId, width, props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+     }
+ 
+     // Width changed - re-measure with cached spannable
+     if (cached.cachedWidth != width) {
+-      val newSize = measure(width, cached.spannable, cached.paintParams, safeId)
++      val newSize = measure(width, cached.spannable, paintParams, safeId)
+       data[safeId] = cached.copy(cachedWidth = width, cachedSize = newSize)
+       return newSize
+     }
+@@ -343,25 +469,30 @@ object MeasurementStore {
+     allowFontScaling: Boolean,
+     maxFontSizeMultiplier: Float,
+   ): Float {
+-    if (!allowFontScaling) {
+-      // Clear cache if we switched from scaling to non-scaling
+-      if (lastKnownFontScale != 1.0f) {
+-        lastKnownFontScale = 1.0f
+-        data.clear()
+-      }
+-      return 1.0f
+-    }
+-
+-    var currentFontScale = context.resources.configuration.fontScale
+-
+-    if (maxFontSizeMultiplier >= 1.0f && currentFontScale > maxFontSizeMultiplier) {
+-      currentFontScale = maxFontSizeMultiplier
+-    }
++    val currentFontScale = context.resources.configuration.fontScale
++    // Only a configuration change invalidates every view. Per-view scaling
++    // choices are part of each measurement key.
+     if (currentFontScale != lastKnownFontScale) {
+-      lastKnownFontScale = currentFontScale
+       data.clear()
++      splitHeightOverrides.clear()
++      lastKnownFontScale = currentFontScale
+     }
+-    return currentFontScale
++    if (!allowFontScaling) return 1.0f
++    return if (maxFontSizeMultiplier >= 1.0f) currentFontScale.coerceAtMost(maxFontSizeMultiplier) else currentFontScale
++  }
++
++  private fun readMd4cFlags(props: ReadableMap?): Md4cFlags {
++    val flags = props.getMapOrNull("md4cFlags")
++    return Md4cFlags(
++      underline = flags.getBooleanOrDefault("underline", false),
++      latexMath = FeatureFlags.IS_MATH_ENABLED && flags.getBooleanOrDefault("latexMath", true),
++      superscript = flags.getBooleanOrDefault("superscript", false),
++      subscript = flags.getBooleanOrDefault("subscript", false),
++      highlight = flags.getBooleanOrDefault("highlight", false),
++      hardSoftBreaks = flags.getBooleanOrDefault("hardSoftBreaks", false),
++      preserveBlankLines = flags.getBooleanOrDefault("preserveBlankLines", false),
++      admonitions = flags.getBooleanOrDefault("admonitions", true),
++    )
+   }
+ 
+   private fun measureAndCache(
+@@ -376,26 +507,20 @@ object MeasurementStore {
+     // 1. Extract Props & Setup
+     val markdown = props.getStringOrDefault("markdown", "")
+     val styleMap = props.getMapOrNull("markdownStyle")
+-    val md4cFlags =
+-      Md4cFlags(
+-        underline = props.getMapOrNull("md4cFlags").getBooleanOrDefault("underline", false),
+-        latexMath = FeatureFlags.IS_MATH_ENABLED && props.getMapOrNull("md4cFlags").getBooleanOrDefault("latexMath", true),
+-        superscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("superscript", false),
+-        subscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("subscript", false),
+-        highlight = props.getMapOrNull("md4cFlags").getBooleanOrDefault("highlight", false),
+-        hardSoftBreaks = props.getMapOrNull("md4cFlags").getBooleanOrDefault("hardSoftBreaks", false),
+-        preserveBlankLines = props.getMapOrNull("md4cFlags").getBooleanOrDefault("preserveBlankLines", false),
+-        admonitions = props.getMapOrNull("md4cFlags").getBooleanOrDefault("admonitions", true),
+-      )
++    val md4cFlags = readMd4cFlags(props)
+     val isGFM = props.getBooleanOrDefault("isGFM", false)
+ 
+     val fontSize = getInitialFontSize(styleMap, context, allowFontScaling, fontScale, maxFontSizeMultiplier)
+     val propsHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+ 
+     // 2. Render & Measure
+-    measurePaint.textSize = fontSize
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = context.resources.displayMetrics.density
++        textSize = fontSize
++      }
+     val imageRequestHeaders = parseImageRequestHeaders(props.getArrayOrNull("imageRequestHeaders"))
+-    val spannable =
++    val rendered =
+       tryRenderMarkdown(
+         markdown,
+         styleMap,
+@@ -406,18 +531,14 @@ object MeasurementStore {
+         maxFontSizeMultiplier,
+         imageRequestHeaders,
+       )
++    val spannable = rendered?.first
+     spannable?.replaceMathSpansWithPlaceholders(context)
+     val textToMeasure = spannable ?: markdown
+-    val (size, _) = measureWithLayout(width, textToMeasure, measurePaint, id)
++    val size = measure(width, textToMeasure, paint, id)
+ 
+     // 3. Calculate Margin
+     val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
+-    val marginBottom =
+-      if (allowTrailingMargin && spannable != null) {
+-        PixelUtil.toDIPFromPixel(measureRenderer.getLastElementMarginBottom())
+-      } else {
+-        0f
+-      }
++    val marginBottom = if (allowTrailingMargin) PixelUtil.toDIPFromPixel(rendered?.second ?: 0f) else 0f
+ 
+     // 4. Finalize Height
+     val currentWidth = YogaMeasureOutput.getWidth(size)
+@@ -425,7 +546,7 @@ object MeasurementStore {
+     val adjustedSize = YogaMeasureOutput.make(currentWidth, currentHeight + marginBottom)
+ 
+     if (id != null) {
+-      data[id] = MeasurementParams(width, adjustedSize, textToMeasure, PaintParams(Typeface.DEFAULT, fontSize), propsHash)
++      data[id] = MeasurementParams(width, adjustedSize, textToMeasure, PaintParams(Typeface.DEFAULT, fontSize, paint.density), propsHash)
+     }
+ 
+     return adjustedSize
+@@ -443,22 +564,33 @@ object MeasurementStore {
+     val isStreaming = props.getBooleanOrDefault("streamingAnimation", false)
+ 
+     val rawMarkdown = props.getStringOrDefault("markdown", "")
+-    val tableMode =
+-      if (isStreaming) {
+-        id?.let {
+-          streamingTableModes[it]
+-        } ?: TableStreamingMode.PROGRESSIVE
+-      } else {
+-        TableStreamingMode.PROGRESSIVE
+-      }
+-    val codeBlockMode =
+-      if (isStreaming) {
+-        id?.let {
+-          streamingCodeBlockModes[it]
+-        } ?: CodeBlockStreamingMode.PROGRESSIVE
+-      } else {
+-        CodeBlockStreamingMode.PROGRESSIVE
++    val tableMode = id?.let { streamingTableModes[it] } ?: TableStreamingMode.PROGRESSIVE
++    val codeBlockMode = id?.let { streamingCodeBlockModes[it] } ?: CodeBlockStreamingMode.PROGRESSIVE
++    val widthPx = ceil(width).toInt().coerceAtLeast(1)
++    val styleMap =
++      props.getMapOrNull("markdownStyle")
++        ?: return YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), 0f)
++    val isGFM = props.getBooleanOrDefault("isGFM", true)
++    val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
++    val md4cFlags = readMd4cFlags(props)
++
++    if (id != null) {
++      val heightOverride = splitHeightOverrides[id]
++      if (heightOverride != null &&
++        heightOverride.matchesLayout(
++          SplitHeightOverride(
++            widthPx, heightOverride.heightPx, rawMarkdown, isStreaming, tableMode, codeBlockMode, allowTrailingMargin,
++            md4cFlags, isGFM, allowFontScaling, maxFontSizeMultiplier, computeLayoutStyleFingerprint(styleMap),
++          ),
++        )
++      ) {
++        val result = YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), PixelUtil.toDIPFromPixel(heightOverride.heightPx.toFloat()))
++        // Keep the measured width without letting the filtered-markdown cache reuse this override under a different key.
++        data[id] = MeasurementParams(width, result, null, null, null)
++        return result
+       }
++    }
++
+     val markdown =
+       if (isStreaming) {
+         StreamingMarkdownFilter.renderableMarkdownForStreaming(rawMarkdown, tableMode, codeBlockMode).markdown
+@@ -476,25 +608,6 @@ object MeasurementStore {
+         return cached.cachedSize
+       }
+     }
+-    val styleMap =
+-      props.getMapOrNull("markdownStyle")
+-        ?: return YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), 0f)
+-
+-    val md4cFlags =
+-      Md4cFlags(
+-        underline = props.getMapOrNull("md4cFlags").getBooleanOrDefault("underline", false),
+-        latexMath = FeatureFlags.IS_MATH_ENABLED && props.getMapOrNull("md4cFlags").getBooleanOrDefault("latexMath", true),
+-        superscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("superscript", false),
+-        subscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("subscript", false),
+-        highlight = props.getMapOrNull("md4cFlags").getBooleanOrDefault("highlight", false),
+-        hardSoftBreaks = props.getMapOrNull("md4cFlags").getBooleanOrDefault("hardSoftBreaks", false),
+-        preserveBlankLines = props.getMapOrNull("md4cFlags").getBooleanOrDefault("preserveBlankLines", false),
+-        admonitions = props.getMapOrNull("md4cFlags").getBooleanOrDefault("admonitions", true),
+-      )
+-    val isGFM = props.getBooleanOrDefault("isGFM", true)
+-    val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
+-    val fontSize = getInitialFontSize(styleMap, context, allowFontScaling, fontScale, maxFontSizeMultiplier)
+-
+     return try {
+       val ast =
+         Parser.shared.parseMarkdown(markdown, md4cFlags, isGFM)
+@@ -529,7 +642,6 @@ object MeasurementStore {
+         }
+       }
+ 
+-      val widthPx = ceil(width).toInt().coerceAtLeast(1)
+       val lastIndex = renderedSegments.lastIndex
+       var totalHeightPx = 0f
+       var maxContentWidthPx = 0f
+@@ -542,7 +654,7 @@ object MeasurementStore {
+           is RenderedSegment.Text -> {
+             segment.styledText.replaceMathSpansWithPlaceholders(context)
+ 
+-            val layout = createStaticLayout(segment.styledText, fontSize, widthPx, id)
++            val layout = createStaticLayout(context, segment.styledText, style.paragraphStyle.fontSize, widthPx, id)
+             totalHeightPx += layout.height
+ 
+             val segmentMaxLineWidth = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 0f
+@@ -605,7 +717,7 @@ object MeasurementStore {
+       val result = YogaMeasureOutput.make(measuredWidthDip, totalHeightDip)
+ 
+       if (id != null) {
+-        data[id] = MeasurementParams(width, result, null, PaintParams(Typeface.DEFAULT, fontSize), propsHash)
++        data[id] = MeasurementParams(width, result, null, null, propsHash)
+       }
+       result
+     } catch (e: Exception) {
+@@ -627,15 +739,21 @@ object MeasurementStore {
+   }
+ 
+   private fun createStaticLayout(
++    context: Context,
+     text: CharSequence,
+     fontSize: Float,
+     widthPx: Int,
+     viewId: Int?,
+   ): StaticLayout {
+-    measurePaint.textSize = fontSize
+-    prepareImageSpansForMeasurement(text, widthPx)
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = context.resources.displayMetrics.density
++        textSize = fontSize
++      }
++    val wrappedText = wrapInsertionOrderedSpannable(text)
++    prepareImageSpansForMeasurement(wrappedText, widthPx)
+     return StaticLayout.Builder
+-      .obtain(text, 0, text.length, measurePaint, widthPx)
++      .obtain(wrappedText, 0, wrappedText.length, paint, widthPx)
+       .setIncludePad(false)
+       .setLineSpacing(0f, 1f)
+       .apply {
+@@ -658,15 +776,17 @@ object MeasurementStore {
+     allowFontScaling: Boolean,
+     maxFontSizeMultiplier: Float,
+     imageRequestHeaders: Map<String, String> = emptyMap(),
+-  ): Spannable? {
++  ): Pair<Spannable, Float>? {
+     if (styleMap == null) return null
+ 
+     return try {
+       val ast = Parser.shared.parseMarkdown(markdown, md4cFlags, isGFM) ?: return null
+       val style = StyleConfig(styleMap, context, allowFontScaling, maxFontSizeMultiplier)
+       style.imageRequestHeaders = imageRequestHeaders
+-      measureRenderer.configure(style, context)
+-      measureRenderer.renderDocument(ast, null)
++      val renderer = Renderer()
++      renderer.configure(style, context)
++      val spannable = renderer.renderDocument(ast, null)
++      spannable to renderer.getLastElementMarginBottom()
+     } catch (e: Exception) {
+       Log.w(TAG, "Failed to render markdown for measurement, falling back to raw text", e)
+       null
+@@ -702,10 +822,13 @@ object MeasurementStore {
+     paintParams: PaintParams,
+     viewId: Int?,
+   ): Long {
+-    measurePaint.reset()
+-    measurePaint.typeface = paintParams.typeface
+-    measurePaint.textSize = paintParams.fontSize
+-    return measure(maxWidth, text, measurePaint, viewId)
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = paintParams.density
++        typeface = paintParams.typeface
++        textSize = paintParams.fontSize
++      }
++    return measure(maxWidth, text, paint, viewId)
+   }
+ 
+   private fun measure(
+@@ -714,7 +837,7 @@ object MeasurementStore {
+     paint: TextPaint,
+     viewId: Int?,
+   ): Long {
+-    val content = text ?: ""
++    val content = wrapInsertionOrderedSpannable(text ?: "")
+     val safeWidth = ceil(maxWidth).toInt().coerceAtLeast(1)
+     prepareImageSpansForMeasurement(content, safeWidth)
+ 
+@@ -811,51 +934,6 @@ object MeasurementStore {
+     return true
+   }
+ 
+-  /**
+-   * Measures text and returns both the size and the layout for calculating last line descent.
+-   */
+-  private fun measureWithLayout(
+-    maxWidth: Float,
+-    text: CharSequence?,
+-    paint: TextPaint,
+-    viewId: Int?,
+-  ): Pair<Long, StaticLayout> {
+-    val content = text ?: ""
+-    val widthPx = ceil(maxWidth).toInt().coerceAtLeast(1)
+-    prepareImageSpansForMeasurement(content, widthPx)
+-
+-    val layout =
+-      StaticLayout.Builder
+-        .obtain(content, 0, content.length, paint, widthPx)
+-        .setIncludePad(false)
+-        .setLineSpacing(0f, 1f)
+-        .apply {
+-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-            @Suppress("WrongConstant")
+-            setBreakStrategy(resolveBreakStrategy(viewId))
+-          }
+-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+-            setUseLineSpacingFromFallbacks(true)
+-          }
+-          applyLineLimit(this, viewId)
+-        }.build()
+-
+-    val visibleLineCount = visibleLineCount(layout, viewId)
+-
+-    // Find the widest visible line to get the actual content width
+-    val maxLineWidth =
+-      (0 until visibleLineCount)
+-        .maxOfOrNull { layout.getLineWidth(it) } ?: 0f
+-
+-    val size =
+-      YogaMeasureOutput.make(
+-        PixelUtil.toDIPFromPixel(ceil(maxLineWidth)),
+-        PixelUtil.toDIPFromPixel(truncatedHeight(layout, visibleLineCount, content)),
+-      )
+-
+-    return size to layout
+-  }
+-
+   private fun measureMathOnMainThread(
+     context: Context,
+     requests: List<MathMeasureRequest>,
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
+index 4b2ad01589..4fc15d5d49 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
+@@ -17,13 +17,15 @@ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
+  */
+ private object NoCopySpannableFactory : Spannable.Factory() {
+   override fun newSpannable(source: CharSequence): Spannable =
+-    when (source) {
+-      is SpannableStringBuilder -> InsertionOrderedSpannable(source)
+-      is Spannable -> source
+-      else -> SpannableString(source)
+-    }
++    wrapInsertionOrderedSpannable(source).let { it as? Spannable ?: SpannableString(it) }
+ }
+ 
++internal fun wrapInsertionOrderedSpannable(source: CharSequence): CharSequence =
++  when (source) {
++    is SpannableStringBuilder -> InsertionOrderedSpannable(source)
++    else -> source
++  }
++
+ /**
+  * Hides that [buffer] is a `SpannableStringBuilder`. Layout reads a builder's paragraph
+  * spans in position order rather than insertion order, which paints nested list margins
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
+index f1b9c3a08a..2b9c250c68 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
+@@ -8,6 +8,7 @@ import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
+ import com.facebook.react.views.text.ReactTypefaceUtils.parseFontWeight
+ import com.swmansion.enriched.markdown.renderer.BlockStyle
+ import com.swmansion.enriched.markdown.styles.CodeBlockStyle
++import java.util.concurrent.ConcurrentHashMap
+ 
+ fun TextPaint.applyColorPreserving(
+   color: Int,
+@@ -18,8 +19,8 @@ fun TextPaint.applyColorPreserving(
+   }
+ }
+ 
+-private val typefaceCache = mutableMapOf<String, Typeface>()
+-private val fontWeightCache = mutableMapOf<String?, Int>()
++private val typefaceCache = ConcurrentHashMap<String, Typeface>()
++private val fontWeightCache = ConcurrentHashMap<String, Int>()
+ 
+ fun TextPaint.applyBlockStyleFont(
+   blockStyle: BlockStyle,
+@@ -33,9 +34,10 @@ fun TextPaint.applyBlockStyleFont(
+     return
+   }
+ 
++  val fontWeightKey = blockStyle.fontWeight ?: ""
+   val fontWeight =
+-    fontWeightCache.getOrPut(blockStyle.fontWeight) {
+-      parseFontWeight(blockStyle.fontWeight)
++    fontWeightCache[fontWeightKey] ?: parseFontWeight(blockStyle.fontWeight).also {
++      fontWeightCache[fontWeightKey] = it
+     }
+ 
+   // Pass null as base typeface - this matches React Native Text behavior
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt
 index 6f6a2eac2dfe211074eff7984775a4fb89e38fde..37fb0297f066d6a9fa741f68bc63f349dd9e37f7 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt
@@ -3353,7 +4150,10 @@ index 90aad4a6c..79e8da8b5 100644
 diff --git a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
 --- a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
 +++ b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
-@@ -123,6 +123,15 @@ payload.setProperty(runtime, "end", event.end);
+@@ -120,9 +120,18 @@
+ payload.setProperty(runtime, "end", event.end);
+     return payload;
+   });
  }
  
  
@@ -3568,7 +4368,10 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/layout/
 diff --git a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
 --- a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
 +++ b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
-@@ -123,6 +123,15 @@ payload.setProperty(runtime, "end", event.end);
+@@ -120,9 +120,18 @@
+ payload.setProperty(runtime, "end", event.end);
+     return payload;
+   });
  }
  
  

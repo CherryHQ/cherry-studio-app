@@ -40,7 +40,11 @@ export function deriveModelGroupName(modelId: string): string | undefined {
 }
 
 function getRawModelId(model: Model): string {
-  return model.modelId ?? parseUniqueModelId(model.id).modelId;
+  return model.modelId || (model.id ? parseUniqueModelId(model.id).modelId : '');
+}
+
+function getSamplingModelId(model: Model): string {
+  return getLowerBaseModelName(model.apiModelId || getRawModelId(model));
 }
 
 export const isDeepSeekModel = (model?: Model): boolean => {
@@ -55,16 +59,52 @@ export const isClaude47SeriesModel = (model: Model): boolean => {
   return /(?:anthropic\.)?claude-opus-4[.-]7(?:[@\-:][\w\-:]+)?$/i.test(id);
 };
 
+/** Drop the trailing Claude context marker before matching the model family. */
+export function stripClaudeContextMarker(apiModelId: string): string {
+  return apiModelId.trimEnd().replace(/\s*\[[^\]]+\]$/, '');
+}
+
+export const isClaudeFixedSamplingModel = (model: Model): boolean => {
+  const rawId = model.apiModelId || getRawModelId(model);
+  const id = getLowerBaseModelName(stripClaudeContextMarker(rawId).trimStart());
+  return /(?:^|\.)(?:anthropic\.)?claude-(?:opus-4[.-](?:[7-9]|1\d)|(?:opus|sonnet|haiku|fable|mythos)-[5-9](?:[.-]\d+)?|(?:fable|mythos)-(?:latest|preview))(?:[@:-][\w:-]+)?$/.test(
+    id,
+  );
+};
+
 export const isMaxTemperatureOneModel = (model: Model): boolean => {
-  const max = model.parameters?.temperature?.range?.max;
+  const max =
+    model.parameters?.temperature?.range?.max ??
+    model.parameters?.temperature?.max ??
+    model.parameterSupport?.temperature?.range?.max ??
+    model.parameterSupport?.temperature?.max;
   if (max !== undefined) return max <= 1;
-  const id = getLowerBaseModelName(getRawModelId(model));
+  const id = getSamplingModelId(model);
   return (
     id.startsWith('claude') || id.includes('glm') || id.includes('kimi') || id.includes('moonshot')
   );
 };
 
+export const isGeminiModel = (model: Model): boolean =>
+  VENDOR_PATTERNS.gemini.test(getSamplingModelId(model));
+
 export const isGemini3Model = (model: Model): boolean => {
-  const id = getLowerBaseModelName(getRawModelId(model));
+  const id = getSamplingModelId(model);
   return id.includes('gemini-3') || id === 'gemini-flash-latest' || id === 'gemini-pro-latest';
 };
+
+export const isGemini4Model = (model: Model): boolean =>
+  /^gemini-4(?:[.-]|$)/.test(getSamplingModelId(model));
+
+export const isQwenModel = (model: Model): boolean =>
+  VENDOR_PATTERNS.qwen.test(getSamplingModelId(model));
+
+export const isSupportTemperatureModel = (model: Model): boolean =>
+  !isGemini4Model(model) &&
+  model.parameters?.temperature?.supported !== false &&
+  model.parameterSupport?.temperature?.supported !== false;
+
+export const isSupportTopPModel = (model: Model): boolean =>
+  !isGemini4Model(model) &&
+  model.parameters?.topP?.supported !== false &&
+  model.parameterSupport?.topP?.supported !== false;

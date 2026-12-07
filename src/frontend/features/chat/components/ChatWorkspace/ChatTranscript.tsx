@@ -21,6 +21,7 @@ import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
+import { ChatTranscriptEdgeScrims } from './components/ChatTranscriptEdgeScrims';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
 
@@ -109,7 +110,15 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10"
+          pointerEvents="none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+        </View>
+      ) : null}
       {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
         <View
           className="absolute right-0 left-0 z-10 px-4 py-1.5"
@@ -144,6 +153,13 @@ export function ChatTranscript({
           }}
         />
       </ChatShareDragSelection>
+      {surface === 'default' && !composer?.state.isPresented ? (
+        <ChatTranscriptEdgeScrims
+          bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
+          contentTopInset={contentTopInset}
+          statusBarInset={top}
+        />
+      ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (
         <ChatArtifactsDrawer
           key={artifactsSessionId}

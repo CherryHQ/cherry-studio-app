@@ -1,11 +1,11 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
-import * as WebBrowser from 'expo-web-browser';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   validateMcpElicitationResponse,
   type McpElicitationResponse,
@@ -60,6 +60,13 @@ function McpInteraction({
   const [invalid, setInvalid] = useState(false);
   const [opening, setOpening] = useState(false);
   const [opened, setOpened] = useState(false);
+  const browserControllerRef = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      browserControllerRef.current?.abort();
+    },
+    [],
+  );
   function submit() {
     try {
       const content =
@@ -85,12 +92,17 @@ function McpInteraction({
   async function openUrl() {
     if (request.mode !== 'url' || opening) return;
     setOpening(true);
+    const controller = new AbortController();
+    browserControllerRef.current = controller;
     try {
-      await WebBrowser.openBrowserAsync(request.url);
-      setOpened(true);
+      const result = await openInAppBrowser(request.url, { signal: controller.signal });
+      if (result && result.type !== 'locked' && !controller.signal.aborted) {
+        setOpened(true);
+      }
     } catch {
       respond({ action: 'cancel' });
     } finally {
+      if (browserControllerRef.current === controller) browserControllerRef.current = null;
       setOpening(false);
     }
   }

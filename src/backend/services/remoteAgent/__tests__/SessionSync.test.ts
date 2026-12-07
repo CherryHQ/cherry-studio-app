@@ -1,7 +1,9 @@
 import type { AgentProjection } from '@cherrystudio/remote-protocol/agent';
 
 import type { DesktopNotification } from '@/backend/services/desktopConnections/DesktopSession';
+import { RemoteTransportError } from '@/backend/services/desktopConnections/remoteErrors';
 
+import { RemoteAgentError } from '../RemoteAgentError';
 import type { AgentRequest } from '../remoteContent';
 import { SessionSync } from '../SessionSync';
 import { createCheckpointFixture } from './_checkpointFixture';
@@ -33,7 +35,11 @@ const executionFailure = {
     source: { layer: 'provider' as const },
   },
 };
-function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
+function setup(
+  state = projection(),
+  readContent?: () => Promise<Uint8Array>,
+  initialProjection?: AgentProjection,
+) {
   const { page, descriptor } = createCheckpointFixture(state);
   let subscription = 0;
   let notify: (notification: DesktopNotification) => void = () => {};
@@ -66,10 +72,13 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
     order.push(`publish:${value.cursor.seq}:${current}`);
   });
   const failed = jest.fn();
+  const disconnect = jest.fn();
+  const refresh = jest.fn(async () => undefined);
   const sync = new SessionSync(
     's',
     {
-      disconnect: jest.fn(),
+      disconnect,
+      refresh,
       closeSubscription: (subscriptionId, signal) =>
         request('agent.subscriptions.close', { subscriptionId }, signal),
       request: request as AgentRequest,
@@ -83,12 +92,15 @@ function setup(state = projection(), readContent?: () => Promise<Uint8Array>) {
     },
     publish,
     failed,
+    initialProjection,
   );
   return {
     sync,
     request,
     publish,
     failed,
+    disconnect,
+    refresh,
     order,
     page,
     notify: (value: DesktopNotification) => notify(value),
@@ -620,4 +632,263 @@ it('closes the desktop subscription when its reply arrives after observation sto
     { subscriptionId: 'sub-1' },
     expect.any(AbortSignal),
   );
+});
+
+it('resumes missed events via replay cursor without reading checkpoint pages and waits for highWatermark before marking current', async () => {
+  const baseline = streaming();
+  const test = setup(baseline, undefined, baseline);
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.subscribe') {
+      return {
+        subscriptionId: 'sub-1',
+        mode: 'replay',
+        fromCursor: baseline.cursor,
+        highWatermark: { ...baseline.cursor, seq: '2' },
+        leaseExpiresAt: test.descriptor.expiresAt,
+      } as never;
+    }
+    return original(method, params);
+  });
+  await test.sync.start();
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.sessions.subscribe',
+    { sessionId: 's', cursor: baseline.cursor },
+    expect.any(AbortSignal),
+  );
+  expect(test.request.mock.calls.some(([method]) => method === 'agent.checkpoints.read')).toBe(
+    false,
+  );
+  expect(test.publish.mock.calls.at(-1)?.[1]).toBe(false);
+
+  test.notify(append(1, 'a'));
+  await settle();
+  expect(test.sync.current?.cursor.seq).toBe('1');
+  expect(test.publish.mock.calls.at(-1)?.[1]).toBe(false);
+  expect(test.request).toHaveBeenCalledWith(
+    'agent.subscriptions.ack',
+    { subscriptionId: 'sub-1', cursor: { sessionId: 's', streamEpoch: 'epoch', seq: '1' } },
+    expect.any(AbortSignal),
+  );
+
+  test.notify(append(2, 'b'));
+  await settle();
+  expect(test.sync.current?.cursor.seq).toBe('2');
+  expect(test.publish.mock.calls.at(-1)).toMatchObject([
+    { parts: { p: { content: { text: 'ab' } } } },
+    true,
+  ]);
+  expect(test.failed).not.toHaveBeenCalled();
+  test.sync.stop();
+  await test.sync.drain();
+});
+
+it('falls back to checkpoint mode when replay activation rejects with RESET_REQUIRED', async () => {
+  const baseline = streaming();
+  const test = setup(baseline, undefined, baseline);
+  const original = test.request.getMockImplementation()!;
+  let subscribeCalls = 0;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.sessions.subscribe') {
+      subscribeCalls++;
+      if (subscribeCalls === 1) {
+        return {
+          subscriptionId: 'sub-replay',
+          mode: 'replay',
+          fromCursor: baseline.cursor,
+          highWatermark: baseline.cursor,
+          leaseExpiresAt: test.descriptor.expiresAt,
+        } as never;
+      }
+      return original(method, params);
+    }
+    if (method === 'agent.subscriptions.activate' && params.subscriptionId === 'sub-replay') {
+      throw new RemoteAgentError('RESET_REQUIRED', false, 'Replay suffix evicted');
+    }
+    return original(method, params);
+  });
+  await test.sync.start();
+  expect(
+    test.request.mock.calls
+      .filter(([method]) => method === 'agent.sessions.subscribe')
+      .map(([, params]) => params),
+  ).toEqual([{ sessionId: 's', cursor: baseline.cursor }, { sessionId: 's' }]);
+  expect(test.request.mock.calls.some(([method]) => method === 'agent.checkpoints.read')).toBe(
+    true,
+  );
+  expect(test.publish.mock.calls.at(-1)?.[1]).toBe(true);
+  test.sync.stop();
+  await test.sync.drain();
+});
+
+it('retries transient rate-limited content reads before activation and fails sync on transport loss', async () => {
+  const state = projection();
+  state.messages.m = {
+    messageId: 'm',
+    revision: '1',
+    role: 'assistant',
+    partIds: ['p'],
+    status: 'success',
+  };
+  state.parts.p = {
+    partId: 'p',
+    revision: '1',
+    kind: 'text',
+    state: 'completed',
+    content: {
+      ref: {
+        contentId: 'large',
+        revision: '1',
+        byteLength: '5',
+        mediaType: 'text/plain',
+        sha256: 'a'.repeat(64),
+      },
+    },
+  };
+  let attempts = 0;
+  const recovered = setup(state, async () => {
+    attempts++;
+    if (attempts === 1) throw new RemoteAgentError('RATE_LIMITED', true, 'Try again');
+    return new TextEncoder().encode('hello');
+  });
+  await recovered.sync.start();
+  expect(attempts).toBe(2);
+  expect(recovered.publish.mock.calls.at(-1)?.[0].parts.p).toMatchObject({
+    content: { text: 'hello' },
+  });
+  recovered.sync.stop();
+  await recovered.sync.drain();
+
+  const dropped = setup(state, async () => {
+    throw new RemoteTransportError('closed', 'Connection closed');
+  });
+  await expect(dropped.sync.start()).rejects.toBeInstanceOf(RemoteTransportError);
+  expect(dropped.failed).toHaveBeenCalledTimes(1);
+  dropped.sync.stop();
+  await dropped.sync.drain();
+});
+
+it('retries ACK once after token refresh on TOKEN_EXPIRED without tearing down the subscription (M-B1)', async () => {
+  const test = setup();
+  await test.sync.start();
+  const original = test.request.getMockImplementation()!;
+  let ackCalls = 0;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.ack') {
+      ackCalls++;
+      if (ackCalls === 1) throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return original(method, params);
+  });
+
+  test.notify(batch('1'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(test.refresh).toHaveBeenCalledTimes(1);
+  expect(ackCalls).toBe(2);
+  expect(test.failed).not.toHaveBeenCalled();
+
+  test.sync.stop();
+  await test.sync.drain();
+});
+
+it('holds subscriptionId and retries close after refresh on TOKEN_EXPIRED during stop, disconnecting if unconfirmed (D-B1)', async () => {
+  const test = setup(projection());
+  await test.sync.start();
+  const original = test.request.getMockImplementation()!;
+  let closeCalls = 0;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      closeCalls++;
+      if (closeCalls === 1) throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return original(method, params);
+  });
+
+  test.sync.stop();
+  await test.sync.drain();
+  expect(test.refresh).toHaveBeenCalledTimes(1);
+  expect(closeCalls).toBe(2);
+  expect(test.disconnect).not.toHaveBeenCalled();
+
+  // If retry still fails with TOKEN_EXPIRED, disconnect so Desktop drops the zombie subscription.
+  const failing = setup(projection());
+  await failing.sync.start();
+  const failingOriginal = failing.request.getMockImplementation()!;
+  failing.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      throw new RemoteAgentError('TOKEN_EXPIRED', true);
+    }
+    return failingOriginal(method, params);
+  });
+  failing.sync.stop();
+  await failing.sync.drain();
+  expect(failing.disconnect).toHaveBeenCalledTimes(1);
+
+  // If close is rejected with RESOURCE_EXHAUSTED, disconnect so Desktop drops the open subscription.
+  const exhausted = setup(projection());
+  await exhausted.sync.start();
+  const exhaustedOriginal = exhausted.request.getMockImplementation()!;
+  exhausted.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.subscriptions.close') {
+      throw new RemoteAgentError('RESOURCE_EXHAUSTED', true);
+    }
+    return exhaustedOriginal(method, params);
+  });
+  exhausted.sync.stop();
+  await exhausted.sync.drain();
+  expect(exhausted.disconnect).toHaveBeenCalledTimes(1);
+});
+
+it('matches desktop interaction merge precedence for active and inactive executions (M-B4)', async () => {
+  const state = projection();
+  delete state.session.idleRevision;
+  state.session.activeExecutionId = 'e1';
+  state.executions.e1 = { executionId: 'e1', status: 'awaiting-approval', durable: false };
+  state.executions['e-old'] = {
+    executionId: 'e-old',
+    status: 'completed',
+    messageId: 'm-old',
+    history: { historyRevision: '1', messageRevision: '1' },
+    durable: true,
+  };
+  state.interactions.i1 = {
+    interactionId: 'i1',
+    executionId: 'e1',
+    toolCallId: 'tc1',
+    kind: 'decision',
+    status: 'pending',
+    summary: 'Run shell',
+    revision: '1',
+    inputDigest: 'a'.repeat(64),
+  };
+  state.interactions.i2 = {
+    interactionId: 'i2',
+    executionId: 'e-old',
+    toolCallId: 'tc2',
+    kind: 'decision',
+    status: 'expired',
+    summary: 'Old approval',
+    revision: '1',
+    inputDigest: 'b'.repeat(64),
+  };
+  const test = setup(state);
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.interactions.list') {
+      return {
+        items: [
+          { ...state.interactions.i1, status: 'approved', revision: '2', input: { text: '{}' } },
+          { ...state.interactions.i2, status: 'pending', revision: '2', input: { text: '{}' } },
+        ],
+        nextCursor: null,
+      } as never;
+    }
+    return original(method, params);
+  });
+  await test.sync.start();
+  const interactions = test.publish.mock.calls.at(-1)?.[0].interactions;
+  expect(interactions?.i1.status).toBe('approved');
+  expect(interactions?.i2.status).toBe('pending');
+  test.sync.stop();
+  await test.sync.drain();
 });

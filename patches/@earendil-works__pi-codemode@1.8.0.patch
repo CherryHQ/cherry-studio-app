@@ -20,7 +20,7 @@ index 0000000000..408020af0a
 +export { CodemodeSandboxBase } from "./runtime/execution.js";
 +export { PRELUDE_SOURCE } from "./runtime/prelude-source.js";
 diff --git a/package.json b/package.json
-index 179062c954..64d1160dba 100644
+index d4e72874ab..3f047c743f 100644
 --- a/package.json
 +++ b/package.json
 @@ -35,6 +35,10 @@

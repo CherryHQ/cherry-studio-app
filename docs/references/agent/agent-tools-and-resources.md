@@ -84,9 +84,9 @@ Public HealthKit type discovery contains no personal data and can run automatica
 `web_search` and `web_fetch` additionally require a selected default web search provider. Fresh
 installations select hosted Exa MCP for search and Jina Reader for page reading; neither default
 requires a user API key.
-Calls use only the configured provider. A failed web lookup stops both tools for the current turn,
-retains successful content and failure details, and directs the model to answer from existing
-content. See [Web Search](../web-search.md) for the request and partial-result policy.
+Calls use only the configured provider. A failed lookup stops its service for the turn and keeps
+successful content and failure details. The other tool can continue when its authorized service is
+known to be independent and the failure is specific to the first service. See [Web Search](../web-search.md) for the request and partial-result policy.
 `generate_image` additionally requires a configured drawing model. An OS permission scope
 that can still be requested keeps a device tool available as `ask`; execution prompts after
 in-app approval, including after a denial when the OS allows another request. Permanently denied,
@@ -396,7 +396,7 @@ a separate hard execution limit.
 The turn-local web tools reuse identical pending and completed requests, including citation ids.
 Search keys normalize whitespace; page reads cache each URL independently, including across
 overlapping batches, and reset with the next turn's catalog. A partially successful batch keeps its
-successful pages alongside all failed inputs and stops both web tools for the turn. Combining cached
+successful pages alongside all failed inputs and applies the same service failure policy. Combining cached
 pages still applies the shared page and batch content limits. Failed requests are cached without
 retry; cancellation still propagates without becoming a cached failure.
 

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { streamSimple } from '@earendil-works/pi-ai/api/google-vertex';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
+import { applyPiWebTools } from '../piWebTools.ts';
+
 globalThis.fetch = async () => {
   throw new Error('The adapter must use its injected transport.');
 };
@@ -101,6 +103,31 @@ assert.ok(
   ),
 );
 assert.equal(result.usage.input, 10);
+
+let nativeConfig;
+const nativeWeb = await streamSimple(
+  model,
+  normalizeContext({ messages: [{ role: 'user', content: 'Find Paris weather', timestamp: 1 }] }),
+  {
+    accessToken: 'host-token',
+    maxRetries: 0,
+    onPayload: (payload) =>
+      applyPiWebTools(payload, 'google', { search: 'server', fetch: 'server' }),
+    fetch: async (_url, init) => {
+      nativeConfig = JSON.parse(init.body);
+      return new Response(
+        `data: ${JSON.stringify({
+          candidates: [
+            { content: { role: 'model', parts: [{ text: 'Found it.' }] }, finishReason: 'STOP' },
+          ],
+        })}\n\n`,
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      );
+    },
+  },
+).result();
+assert.equal(nativeWeb.stopReason, 'stop', nativeWeb.errorMessage);
+assert.deepEqual(nativeConfig.tools, [{ googleSearch: {} }, { urlContext: {} }]);
 
 let errorStatus;
 const forbidden = await streamSimple(model, context, {

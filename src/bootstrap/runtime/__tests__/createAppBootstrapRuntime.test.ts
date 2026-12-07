@@ -4,6 +4,8 @@ import { application } from '@/backend/core/application/Application';
 import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
+import type { RelayGrantProvider } from '@/backend/services/cloud';
+import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
@@ -36,6 +38,7 @@ const mockTrash = { entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
 const mockCloud = {
   configure: jest.fn(),
+  getRelayGrant: jest.fn<ReturnType<RelayGrantProvider>, Parameters<RelayGrantProvider>>(),
   hasPendingStorageWork: jest.fn(() => false),
 };
 const mockEnterpriseSync = {
@@ -83,7 +86,14 @@ const mockPreference = {
   readCached: jest.fn(() => false),
   subscribeChange: jest.fn((_key: string) => (_listener: () => void) => () => {}),
 };
-const mockDesktopConnectionManager = { kind: 'desktop-connection-manager', configure: jest.fn() };
+const mockDesktopConnectionManager = {
+  kind: 'desktop-connection-manager',
+  configure: jest.fn(),
+  configureRelayGrantProvider: jest.fn<
+    void,
+    Parameters<DesktopConnectionManager['configureRelayGrantProvider']>
+  >(),
+};
 const mockProviderAccounts = { kind: 'provider-accounts', configure: jest.fn() };
 const mockProviderRegistryUpdater = { kind: 'provider-registry-updater' };
 const mockRegion = { getRegion: jest.fn(async () => 'GLOBAL') };
@@ -397,6 +407,28 @@ describe('createAppBootstrapRuntime', () => {
       expect(get).toHaveBeenCalledWith('RemoteAgentRuntime');
       expect(mockRemoteAgent.peekDispatch).toHaveBeenCalledWith('desktop', 'draft', 'operation');
       expect(result).toBe(mockRemoteAgent.peekDispatch.mock.results[0]?.value);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test('defers Cloud resolution until a configured Relay grant is requested', async () => {
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    const runtime = createRuntime();
+    try {
+      const infrastructure = mockCreateBackend.mock.lastCall![1] as {
+        desktopConnectionManager: unknown;
+      };
+      expect(infrastructure.desktopConnectionManager).toBe(mockDesktopConnectionManager);
+      expect(get).not.toHaveBeenCalledWith('CloudRuntime');
+
+      const grant = { value: 'grant.signature', signal: new AbortController().signal };
+      mockCloud.getRelayGrant.mockResolvedValueOnce(grant);
+      const getGrant = mockDesktopConnectionManager.configureRelayGrantProvider.mock.lastCall![0];
+      const audience = 'https://cherry-studio-relay.cherryai.com';
+      await expect(getGrant(audience, 'rejected.signature')).resolves.toBe(grant);
+      expect(mockCloud.configure).toHaveBeenCalledTimes(1);
+      expect(mockCloud.getRelayGrant).toHaveBeenCalledWith(audience, 'rejected.signature');
     } finally {
       await runtime.dispose();
     }
@@ -845,6 +877,7 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockCloud.configure).toHaveBeenCalledWith(
       {
         getIdentity: mockEnterpriseAccount.getCommunityIdentity,
+        isRestoring: expect.any(Function),
         getGuestCatalogOrigin: expect.any(Function),
         getTokens: mockEnterpriseAccount.getCommunityTokens,
         refreshServices: mockEnterpriseAccount.refreshCommunityServices,

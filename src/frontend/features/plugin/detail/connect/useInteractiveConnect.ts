@@ -2,13 +2,13 @@ import { useToast } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect, useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Keyboard, Linking, Platform } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   getPluginErrorDiagnostic,
   PluginError,
@@ -37,6 +37,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   const { toast } = useToast();
   const refresh = useRefreshPluginConnections();
   const [observation, setObservation] = useState<PluginAuthorizationObservation | null>(null);
+  const latestObservation = useRef<PluginAuthorizationObservation | null>(null);
   const [actionError, setActionError] = useState<{
     reason: PluginErrorReason;
     diagnostic?: string;
@@ -53,17 +54,20 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   } | null>(null);
   const finalization = useRef<Promise<void> | null>(null);
   const navigated = useRef(false);
-  const browserAttempt = useRef<string | null>(null);
+  const focus = useRef<AbortController | null>(null);
+  const browserSession = useRef<{
+    attemptId: string;
+    stage: string;
+    sawWaiting: boolean;
+    retainedError: PluginErrorReason | undefined;
+    controller: AbortController;
+  } | null>(null);
   const name = t(`plugins.catalog.${entry.id}.name`);
   const applicationFields = method.applicationFields;
 
   const finalize = useCommittedCallback(async () => {
-    if (Platform.OS === 'ios' && method.interaction === 'polling' && browserAttempt.current) {
-      try {
-        await WebBrowser.dismissBrowser();
-      } catch {
-        // Browser dismissal must not block completion of the saved connection.
-      }
+    if (method.interaction === 'polling') {
+      browserSession.current?.controller.abort();
     }
     // The grant is already saved; a cache refresh failure belongs to the destination page.
     await refresh().catch(() => {});
@@ -85,11 +89,43 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
 
   useFocusEffect(
     useCallback(() => {
+      const focusController = new AbortController();
+      focus.current = focusController;
       let detach: (() => void) | null = null;
       const attach = () => {
         foreground.current = true;
         detach ??= plugins.authorization.observe(entry.id, method.id, (next) => {
+          latestObservation.current = next;
           setObservation(next);
+          const activeSession = browserSession.current;
+          if (method.interaction === 'polling' && activeSession) {
+            if (!next.error) {
+              activeSession.retainedError = undefined;
+            }
+            const hasNewError = Boolean(next.error && next.error !== activeSession.retainedError);
+            if (next.connection || hasNewError) {
+              activeSession.controller.abort();
+            } else if (
+              next.state.status === 'waiting' &&
+              next.state.attemptId === activeSession.attemptId
+            ) {
+              activeSession.sawWaiting = true;
+            } else {
+              const sameAttemptExitedWaiting =
+                'attemptId' in next.state &&
+                next.state.attemptId === activeSession.attemptId &&
+                next.state.status !== 'waiting';
+              const registrationCompleted =
+                activeSession.stage === 'registration' && next.state.status === 'application-ready';
+              const observedExitAfterWaiting =
+                activeSession.sawWaiting &&
+                (next.state.status !== 'waiting' ||
+                  next.state.attemptId !== activeSession.attemptId);
+              if (sameAttemptExitedWaiting || registrationCompleted || observedExitAfterWaiting) {
+                activeSession.controller.abort();
+              }
+            }
+          }
           if (next.connection) {
             setConnection(next.connection);
             confirmed.current = true;
@@ -109,16 +145,29 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
         status === 'active' ? attach() : release(),
       );
       return () => {
+        if (focus.current === focusController) focus.current = null;
+        focusController.abort();
         listener.remove();
         release();
+        if (method.interaction === 'polling') {
+          browserSession.current?.controller.abort();
+        }
       };
-    }, [plugins, entry.id, method.id, finishWhenForeground]),
+    }, [plugins, entry.id, method.id, method.interaction, finishWhenForeground]),
   );
 
   async function openConfirmation(state: PluginAuthorizationState) {
     if (state.status !== 'waiting' && state.status !== 'callback') return;
-    if (browserAttempt.current) return;
-    browserAttempt.current = state.attemptId;
+    if (!focus.current || focus.current.signal.aborted) return;
+    if (browserSession.current) return;
+    const controller = new AbortController();
+    browserSession.current = {
+      attemptId: state.attemptId,
+      stage: state.stage,
+      sawWaiting: false,
+      retainedError: latestObservation.current?.error,
+      controller,
+    };
     try {
       if (state.status === 'waiting' && state.verificationAction === 'copy') {
         await Clipboard.setStringAsync(state.verificationUrl);
@@ -126,10 +175,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
         return;
       }
       if (state.status === 'callback') {
-        const result = await WebBrowser.openAuthSessionAsync(
-          state.authorizationUrl,
-          state.redirectUrl,
-        );
+        const result = await openAuthBrowserSession(state.authorizationUrl, state.redirectUrl);
         if (result.type === 'success') {
           clearInitialURL();
           await act('receiving', () =>
@@ -141,18 +187,23 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
         }
         return;
       }
+      plugins.authorization.check(entry.id, method.id);
       // Android may resolve immediately; iOS resolves on close (including `cancel`
       // after successful approval). Neither result is proof of success or denial.
-      await WebBrowser.openBrowserAsync(state.verificationUrl).catch(() =>
-        Linking.openURL(state.verificationUrl),
-      );
+      const result = await openInAppBrowser(state.verificationUrl, {
+        signal: controller.signal,
+        fallbackToSystemBrowser: true,
+      });
+      if (result?.type === 'locked' && !controller.signal.aborted) {
+        throw new PluginError('request', 'In-app browser is currently busy.');
+      }
     } catch (error) {
       setActionError({
         reason: error instanceof PluginError ? error.reason : 'request',
         diagnostic: getPluginErrorDiagnostic(error, 'open-confirmation'),
       });
     } finally {
-      browserAttempt.current = null;
+      if (browserSession.current?.controller === controller) browserSession.current = null;
       plugins.authorization.check(entry.id, method.id);
     }
   }
@@ -185,14 +236,18 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
   }
 
   const begin = async (restart = false) => {
+    const focusSignal = focus.current?.signal;
+    if (!focusSignal || focusSignal.aborted) return;
     const next = await act('starting', async () => {
       if (restart) await plugins.authorization.cancel(entry.id, method.id);
       return plugins.authorization.begin(entry.id, method.id);
     });
-    if (next) void openConfirmation(next);
+    if (next && !focusSignal.aborted) void openConfirmation(next);
   };
 
   const submitExistingApplication = async () => {
+    const focusSignal = focus.current?.signal;
+    if (!focusSignal || focusSignal.aborted) return;
     const next = await act('starting', async () => {
       if (!existingApplication || !applicationFields) return;
       const parsed = createPluginCredentialsSchema(applicationFields).safeParse(
@@ -211,7 +266,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
       setExistingApplication(null);
       return plugins.authorization.begin(entry.id, method.id);
     });
-    if (next) void openConfirmation(next);
+    if (next && !focusSignal.aborted) void openConfirmation(next);
   };
 
   const state = observation?.state ?? null;

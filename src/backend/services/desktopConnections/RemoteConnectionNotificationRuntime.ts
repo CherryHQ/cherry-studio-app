@@ -104,9 +104,9 @@ export class RemoteConnectionNotificationRuntime extends BaseService {
     }
     if (connections.length && !this.lease) {
       this.lease = this.keepAlive.acquire('remote.connection', () => {
-        // A platform deadline also releases transport and retries, never desktop execution.
+        // A platform deadline suspends background transport without persisting user disconnect.
         for (const connection of this.connections.getPersistentConnections())
-          this.connections.disconnect(connection.id);
+          this.connections.suspendPersistent(connection.id);
         this.lease = undefined;
       });
     } else if (!connections.length) {

@@ -68,7 +68,7 @@ SELECT
 	NULL,
 	NULL,
 	NULL,
-	CASE WHEN json_array_length(`files`, '$.output') > 0 THEN 'succeeded' ELSE NULL END,
+	CASE WHEN json_valid(`files`) AND json_type(`files`, '$.output') = 'array' AND json_array_length(`files`, '$.output') > 0 THEN 'succeeded' ELSE NULL END,
 	NULL,
 	`order_key`,
 	`created_at`,

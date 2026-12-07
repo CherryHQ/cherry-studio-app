@@ -59,13 +59,27 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   // Updates to the snapshot are committed only while this render uses the live route.
   // eslint-disable-next-line react-hooks/refs
   const chat = isChatFocused ? { params, pathname } : coveredChat.current;
-  const source: ChatSource = chat.pathname === '/remote' ? 'remote' : 'local';
+  const rawSource: ChatSource = chat.pathname === '/remote' ? 'remote' : 'local';
+  const {
+    connections,
+    error: connectionsError,
+    isLoading: isConnectionsLoading,
+  } = useDesktopConnections();
   const { agentId, connectionId, draftId, sessionId } = parseRemoteChatRoute(
-    source === 'remote' ? chat.params : {},
+    rawSource === 'remote' ? chat.params : {},
   );
+  const connectionsSettled = !isConnectionsLoading && !connectionsError;
+  const isMissingRemoteConnection =
+    rawSource === 'remote' &&
+    Boolean(connectionId) &&
+    connectionsSettled &&
+    !connections.some((connection) => connection.id === connectionId);
+  const fallbackConnection =
+    connections.find((connection) => connection.status === 'paired') ?? connections[0];
+  const source: ChatSource = isMissingRemoteConnection && !fallbackConnection ? 'local' : rawSource;
   const remoteTarget = useMemo(
-    () => ({ agentId, connectionId, draftId, sessionId }),
-    [agentId, connectionId, draftId, sessionId],
+    () => (source === 'remote' ? { agentId, connectionId, draftId, sessionId } : {}),
+    [agentId, connectionId, draftId, sessionId, source],
   );
   const localRoute = useMemo(() => parseChatRoute(chat.params), [chat.params]);
   const localChat =
@@ -74,7 +88,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     deviceSelection.current = { localRoute, remoteTarget, source };
   }, [localRoute, remoteTarget, source]);
-  const { connections } = useDesktopConnections();
   const lastLocal = useRef<ChatTarget | undefined>(undefined);
   const lastRemote = useRef<RemoteChatTarget | undefined>(undefined);
   const [localViewMode, setLocalViewMode] = usePreference('ui.sidebar.recent_view_mode');
@@ -111,10 +124,31 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   );
 
   useEffect(() => {
-    const first = connections.find((connection) => connection.status === 'paired');
-    if (source === 'remote' && !remoteTarget.connectionId && first)
-      openRemote({ connectionId: first.id });
-  }, [connections, openRemote, remoteTarget.connectionId, source]);
+    if (!isChatFocused || rawSource !== 'remote' || !connectionsSettled) return;
+    if (!connectionId) {
+      const first = connections.find((connection) => connection.status === 'paired');
+      if (first) openRemote({ connectionId: first.id });
+      return;
+    }
+    if (!isMissingRemoteConnection) return;
+    if (fallbackConnection) {
+      openRemote({ connectionId: fallbackConnection.id });
+      return;
+    }
+    lastRemote.current = undefined;
+    Keyboard.dismiss();
+    router.replace(lastLocal.current ? chatHref(lastLocal.current) : '/');
+  }, [
+    connectionId,
+    connections,
+    connectionsSettled,
+    fallbackConnection,
+    isChatFocused,
+    isMissingRemoteConnection,
+    openRemote,
+    rawSource,
+    router,
+  ]);
   const setViewMode = useCallback(
     async (mode: 'sessions' | 'agents') => {
       if (source === 'local') await setLocalViewMode(mode);

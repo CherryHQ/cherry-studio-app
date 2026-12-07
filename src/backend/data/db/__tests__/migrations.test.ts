@@ -56,7 +56,7 @@ describe('bundled SQLite migrations', () => {
     }
   });
 
-  test('adds local device aliases without changing existing pairing data', () => {
+  test('adds local aliases and Relay addresses while preserving existing pairing data', () => {
     const database = new DatabaseSync(':memory:');
     try {
       const files = readMigrationSqlFiles();
@@ -78,6 +78,7 @@ describe('bundled SQLite migrations', () => {
       expect(database.prepare('SELECT * FROM desktop_connection').get()).toEqual({
         ...previous,
         alias: null,
+        relay: null,
       });
       database
         .prepare('UPDATE desktop_connection SET alias = ? WHERE id = ?')
@@ -336,7 +337,7 @@ describe('bundled SQLite migrations', () => {
     try {
       database.exec('PRAGMA foreign_keys = ON');
       const files = readMigrationSqlFiles();
-      const index = readMigrationJournal().entries.findIndex(({ tag }) => tag === '0021_creations');
+      const index = readMigrationJournal().entries.findIndex(({ tag }) => tag === '0022_creations');
       expect(index).toBeGreaterThan(0);
       for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
       database.exec(`
@@ -344,6 +345,7 @@ describe('bundled SQLite migrations', () => {
         VALUES ('board-1', 'Sunset Board', 'p-done', 100, 200);
         INSERT INTO painting (id, board_id, provider_id, model_id, prompt, brief, order_key, created_at, updated_at, files)
         VALUES
+          ('p-corrupt', 'board-1', 'openai', NULL, 'Corrupt prompt', NULL, 'a2', 103, 203, 'not-valid-json'),
           ('p-done', 'board-1', 'openai', 'openai::gpt-image-1', 'Full prompt', 'Brief', 'a0', 101, 201, '{"input":["in-1"],"output":["out-1"]}'),
           ('p-empty', 'board-1', 'openai', NULL, 'Retry prompt', NULL, 'a1', 102, 202, '{"input":[],"output":[]}');
       `);
@@ -365,6 +367,27 @@ describe('bundled SQLite migrations', () => {
           )
           .all(),
       ).toEqual([
+        {
+          annotations: null,
+          board_id: 'board-1',
+          brief: null,
+          canvas_w: null,
+          canvas_x: null,
+          canvas_y: null,
+          created_at: 103,
+          files: 'not-valid-json',
+          group_id: null,
+          id: 'p-corrupt',
+          kind: 'image',
+          mode: null,
+          model_id: null,
+          order_key: 'a2',
+          params: '{}',
+          prompt: 'Corrupt prompt',
+          provider_id: 'openai',
+          status: null,
+          updated_at: 203,
+        },
         {
           annotations: null,
           board_id: 'board-1',
@@ -1007,6 +1030,7 @@ describe('bundled SQLite migrations', () => {
         'updated_at',
         'learned_endpoints',
         'alias',
+        'relay',
       ]);
       expect(columnNames(database, 'preference')).toEqual([
         'scope',

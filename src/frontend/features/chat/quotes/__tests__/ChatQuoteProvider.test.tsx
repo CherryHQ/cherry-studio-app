@@ -99,6 +99,79 @@ test('quoting a selection records the exact text and answer, then focuses on the
   }
 });
 
+test('stores cleaned quote text and captures the reference from the inserted link', () => {
+  let frame!: FrameRequestCallback;
+  const raf = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
+    frame = callback;
+    return 42;
+  });
+  try {
+    act(() => {
+      renderer = create(tree('A'));
+    });
+    quote('Sky [cite:a] is blue and the clouds are white [cite:f0d3a345-1].');
+    const snapshot = state.fields.quotes![0];
+    const cleaned = 'Sky is blue and the clouds are white.';
+    expect(snapshot.text).toBe(cleaned);
+
+    act(() => frame(0));
+    expect(mockInsertLink).toHaveBeenCalledTimes(1);
+    expect(mockInsertLink).toHaveBeenCalledWith(
+      '“Sky is blue and the clouds are w…”',
+      `quote://${snapshot.id}`,
+    );
+    const [label, url] = mockInsertLink.mock.calls[0];
+    act(() => {
+      const attempt = actions.capture(`Prefix [${label}](${url}) Request`);
+      expect(attempt.fields.quotes).toEqual([
+        {
+          ...snapshot,
+          text: cleaned,
+          reference: { offset: 7, label: '“Sky is blue and the clouds are w…”' },
+        },
+      ]);
+      attempt.finish(true);
+    });
+  } finally {
+    raf.mockRestore();
+  }
+});
+
+test('skips marker-only selections even when a resolved marker is already quoted', () => {
+  let frame!: FrameRequestCallback;
+  const raf = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
+    frame = callback;
+    return 42;
+  });
+  try {
+    act(() => {
+      renderer = create(tree('A'));
+    });
+    const markers = 'cite:f0d3a345-1][cite:2418b905-1';
+    quote(markers);
+    expect(state.fields).toEqual({});
+    expect(raf).not.toHaveBeenCalled();
+    expect(mockFocus).not.toHaveBeenCalled();
+    expect(mockInsertLink).not.toHaveBeenCalled();
+    expect(mockMeta.inputRef.current.insertText).not.toHaveBeenCalled();
+
+    quote('❶❷');
+    const existing = state.fields;
+    expect(existing.quotes?.[0].text).toBe('❶❷');
+    quote(markers);
+    expect(state.fields).toBe(existing);
+    expect(raf).toHaveBeenCalledTimes(1);
+    act(() => frame(0));
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+    expect(mockInsertLink).toHaveBeenCalledTimes(1);
+    expect(mockInsertLink).toHaveBeenCalledWith('“❶❷”', `quote://${existing.quotes![0].id}`);
+    expect(mockMeta.inputRef.current.insertText).toHaveBeenCalledTimes(1);
+    expect(mockMeta.inputRef.current.insertText).toHaveBeenCalledWith(' ');
+  } finally {
+    raf.mockRestore();
+  }
+});
+
 test('captures exactly one send attempt, locks selection, retains rejection and clears success', () => {
   act(() => {
     renderer = create(tree('A'));

@@ -6,6 +6,7 @@ import { readCherryToolMetadata } from '@/shared/data/types/uiParts';
 import { replaceInlineTextRanges } from '@/shared/utils/replaceInlineTextRanges';
 
 const CITABLE_TOOL_NAMES = new Set(['web_search', 'web_fetch', 'kb_search', 'kb_read']);
+const SCOPED_CITATION_ID_PATTERN = /^[0-9a-f]{8}-[1-9]\d*$/i;
 const CIRCLED_CITATION_MARKERS = [
   '❶',
   '❷',
@@ -45,6 +46,36 @@ export type ResolvedMessageCitations = {
   sourceNumberById: ReadonlyMap<string, number>;
   textByPartIndex: ReadonlyMap<number, ResolvedCitationText>;
 };
+
+const CITATION_ID = '[A-Za-z0-9_-]+';
+const WEB_CITATION_ID = '[0-9A-Fa-f]{8}-[1-9][0-9]*';
+const CITATION_LIST_SEPARATOR = String.raw`[\t\p{Zs},;]+`;
+const SELECTION_PADDING = String.raw`[\t\p{Zs}]*`;
+const SELECTION_END = `(?=${SELECTION_PADDING}$)`;
+
+function citationList(id: string) {
+  const item = `(?:cite:)?${id}`;
+  return `${item}(?:${CITATION_LIST_SEPARATOR}${item})*`;
+}
+
+const INTERNAL_CITATION_TOKEN = new RegExp(
+  [
+    String.raw`\[cite:${citationList(CITATION_ID)}\]`,
+    String.raw`^${SELECTION_PADDING}cite:${citationList(WEB_CITATION_ID)}(?:\]|${SELECTION_END})`,
+    String.raw`\[cite:(?:${citationList(WEB_CITATION_ID)}|${CITATION_ID})?${SELECTION_END}`,
+    String.raw`(?:\uE200|^${SELECTION_PADDING})cite\uE202${CITATION_ID}(?:\uE202${CITATION_ID})*(?:\uE201|${SELECTION_END})`,
+  ].join('|'),
+  'gu',
+);
+
+/** Remove internal citation tokens from a plain-text quote selection. */
+export function stripInternalCitationTokens(text: string): string {
+  const edits = Array.from(text.matchAll(INTERNAL_CITATION_TOKEN), (match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  return edits.length ? replaceInlineTextRanges(text, edits) : text;
+}
 
 /** Resolve only confirmed sources; native numbering is local to this message. */
 export function resolveMessageCitations(
@@ -87,8 +118,8 @@ export function resolveMessageCitations(
               : marker;
           })
           .replace(/\[cite:([^\]\n]+)\]/g, (marker, value: string) => {
-            const ids = value.split(/[\s,;]+/).map((id) => id.replace(/^cite:/, ''));
-            return ids.every((id) => /^[\w-]+$/.test(id))
+            const ids = splitNamedCitationIds(value);
+            return ids.length > 0 && ids.every((id) => /^[\w-]+$/.test(id))
               ? ids.map((id) => `[cite:${id}]`).join('')
               : marker;
           })
@@ -323,6 +354,26 @@ function collectNativeCitationNumbers(parts: readonly CherryMessagePart[]) {
   return nativeByNumber;
 }
 
+function sourceUrlCitation(part: Extract<CherryMessagePart, { type: 'source-url' }>) {
+  return toCitationSource({ id: part.sourceId, title: part.title ?? part.url, url: part.url });
+}
+
+export function isScopedCitationId(id: string): boolean {
+  return SCOPED_CITATION_ID_PATTERN.test(id);
+}
+
+export function collectScopedSourceUrlCitations(
+  parts: readonly CherryMessagePart[],
+): CitationSource[] {
+  const sources: CitationSource[] = [];
+  for (const part of parts) {
+    if (part.type !== 'source-url' || !isScopedCitationId(part.sourceId)) continue;
+    const source = sourceUrlCitation(part);
+    if (source) sources.push(source);
+  }
+  return sources;
+}
+
 export function collectCitationSources(
   parts: readonly CherryMessagePart[],
   additionalSources: readonly CitationSource[] = [],
@@ -339,11 +390,7 @@ export function collectCitationSources(
 
   for (const part of parts) {
     if (part.type === 'source-url') {
-      const source = toCitationSource({
-        id: part.sourceId,
-        title: part.title ?? part.url,
-        url: part.url,
-      });
+      const source = sourceUrlCitation(part);
       if (!source) continue;
       const existing = sourceByUrl.get(part.url);
       sourceById.set(part.sourceId, existing ?? source);
@@ -390,6 +437,7 @@ export function collectToolCitationSources(parts: readonly CherryMessagePart[]):
 }
 
 const toolCitationSourcesCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
+const scopedSourceUrlCitationsCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
 const citationIdsCache = new WeakMap<readonly CherryMessagePart[], readonly string[]>();
 
 function getCachedToolCitationSources(parts: readonly CherryMessagePart[]) {
@@ -401,8 +449,25 @@ function getCachedToolCitationSources(parts: readonly CherryMessagePart[]) {
   return sources;
 }
 
+function getCachedScopedSourceUrlCitations(parts: readonly CherryMessagePart[]) {
+  let sources = scopedSourceUrlCitationsCache.get(parts);
+  if (!sources) {
+    sources = collectScopedSourceUrlCitations(parts);
+    scopedSourceUrlCitationsCache.set(parts, sources);
+  }
+  return sources;
+}
+
 function hasCitationMarker(text: string): boolean {
   return text.includes('[cite:') || text.includes('\uE200cite\uE202');
+}
+
+function splitNamedCitationIds(value: string): string[] {
+  return value
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map((id) => id.replace(/^cite:/, ''))
+    .filter(Boolean);
 }
 
 export function citationIds(parts: readonly CherryMessagePart[]): readonly string[] {
@@ -415,8 +480,7 @@ export function citationIds(parts: readonly CherryMessagePart[]): readonly strin
     if (!hasCitationMarker(text)) continue;
     mapMarkdownOutsideCode(text, (text) => {
       for (const match of text.matchAll(/\[cite:([^\]\n]+)\]/g))
-        for (const id of match[1].split(/[\s,;]+/).map((item) => item.replace(/^cite:/, '')))
-          if (/^[\w-]+$/.test(id)) ids.add(id);
+        for (const id of splitNamedCitationIds(match[1])) if (/^[\w-]+$/.test(id)) ids.add(id);
       for (const match of text.matchAll(/cite([^]+)/g))
         for (const id of match[1].split('')) if (/^[\w-]+$/.test(id)) ids.add(id);
       return text;
@@ -427,7 +491,7 @@ export function citationIds(parts: readonly CherryMessagePart[]): readonly strin
   return extracted;
 }
 
-/** Only earlier tool facts are eligible; native provider numbering never crosses a message. */
+/** Resolve earlier tool, explicit, and scoped native sources. Local native IDs stay within their message. */
 export function conversationCitationSources(
   messages: readonly {
     id: string;
@@ -436,16 +500,35 @@ export function conversationCitationSources(
   }[],
 ) {
   const prior = new Map<string, CitationSource>();
+  const priorExplicitIds = new Set<string>();
+  const pendingSourceParts: (readonly CherryMessagePart[])[] = [];
   const result = new Map<string, CitationSource[]>();
+  const hasSourceUrlPart = (parts: readonly CherryMessagePart[]) =>
+    parts.some((part) => part.type === 'source-url');
+  const drainPendingScopedSources = () => {
+    for (const earlierParts of pendingSourceParts.splice(0)) {
+      for (const source of getCachedScopedSourceUrlCitations(earlierParts)) {
+        if (!priorExplicitIds.has(source.id)) prior.set(source.id, source);
+      }
+    }
+  };
   for (const message of messages) {
     const tools = getCachedToolCitationSources(message.parts);
-    const ids = prior.size === 0 ? undefined : citationIds(message.parts);
+    const ids =
+      prior.size === 0 && pendingSourceParts.length === 0 ? undefined : citationIds(message.parts);
     if (tools.length === 0 && message.sources.length === 0 && !ids?.length) {
       result.set(message.id, []);
+      if (hasSourceUrlPart(message.parts)) pendingSourceParts.push(message.parts);
       continue;
     }
     const own = [...tools, ...message.sources];
     const sources = new Map(own.map((source) => [source.id, source]));
+    if (
+      pendingSourceParts.length > 0 &&
+      ids?.some((id) => !sources.has(id) && !prior.has(id) && isScopedCitationId(id))
+    ) {
+      drainPendingScopedSources();
+    }
     if (ids) {
       for (const id of ids) {
         const source = prior.get(id);
@@ -453,7 +536,11 @@ export function conversationCitationSources(
       }
     }
     result.set(message.id, [...sources.values()]);
-    for (const source of own) prior.set(source.id, source);
+    if (hasSourceUrlPart(message.parts)) pendingSourceParts.push(message.parts);
+    for (const source of own) {
+      prior.set(source.id, source);
+      priorExplicitIds.add(source.id);
+    }
   }
   return result;
 }

@@ -70,14 +70,17 @@ jest.mock('@cherrystudio/ui/components', () => ({
         {footer}
       </>
     ) : null,
-  Button: ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
-    const { Text } = jest.requireActual('react-native');
-    return (
-      <Text accessibilityRole="button" onPress={onPress}>
-        {children}
-      </Text>
-    );
-  },
+  Button: Object.assign(
+    ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
+      const { Text } = jest.requireActual('react-native');
+      return (
+        <Text accessibilityRole="button" onPress={onPress}>
+          {children}
+        </Text>
+      );
+    },
+    { Label: ({ children }: { children: ReactNode }) => children },
+  ),
   SearchField: () => null,
   ContentState: { Empty: () => null, Loading: () => null, Error: () => null },
 }));
@@ -258,7 +261,14 @@ test('an older desktop asks for confirmation before resending with the default, 
     screen = create(<UndeliveredMessageRow message={message} onEdit={jest.fn()} />);
   });
   const button = (label: string) =>
-    screen.root.findAllByType(Button).find((node) => node.props.children === label)!;
+    screen.root
+      .findAllByType(Button)
+      .find(
+        (node) =>
+          node.props.children === label ||
+          (node.props.children as { props?: { children?: unknown } } | undefined)?.props
+            ?.children === label,
+      )!;
   act(() => void button('remoteAgent.followAgentModel').props.onPress());
   act(() => screen.root.findByType(BottomSheet).props.onClose());
   expect(execute).not.toHaveBeenCalled();

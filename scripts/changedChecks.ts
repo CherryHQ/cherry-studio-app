@@ -864,7 +864,9 @@ export function planChangedChecks(
     const expoLintFiles = nonIgnoredJsTs.filter(
       (filePath) =>
         EXPO_LINT_FILE_RE.test(filePath) &&
-        (filePath.startsWith('src/') || filePath.startsWith('packages/universal/src/')),
+        (filePath.startsWith('src/') ||
+          filePath.startsWith('packages/universal/src/') ||
+          filePath.startsWith('packages/ui/src/')),
     );
     const todoLintFiles = nonIgnoredJsTs.filter(
       (filePath) => filePath.startsWith('packages/') || filePath.startsWith('scripts/'),
