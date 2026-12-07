@@ -62,10 +62,11 @@ describe('Android context-menu Pressable event ordering', () => {
   const onPressIn = jest.fn();
   const onPressOut = jest.fn();
 
-  function mount(withDependency = true) {
+  function mount(withDependency = true, hitSlop?: number) {
     act(() => {
       renderer = create(
         <StatefulPressable
+          hitSlop={hitSlop}
           onPress={onPress}
           onPressIn={onPressIn}
           onPressOut={onPressOut}
@@ -96,8 +97,9 @@ describe('Android context-menu Pressable event ordering', () => {
   function cancelTouches(
     recognizer: LongPressGestureConfig | NativeGestureConfig,
     pointerType = PointerType.MOUSE,
+    override?: Partial<typeof touchEvent>,
   ) {
-    act(() => recognizer.onTouchesCancel?.({ ...touchEvent, pointerType } as never));
+    act(() => recognizer.onTouchesCancel?.({ ...touchEvent, ...override, pointerType } as never));
   }
 
   function finalize(canceled = false) {
@@ -175,6 +177,39 @@ describe('Android context-menu Pressable event ordering', () => {
       finalize();
       expect(onPress).toHaveBeenCalledTimes(1);
       expect(onPressOut).toHaveBeenCalledTimes(pressOutCount + 1);
+      expect(opacity()).toBe(1);
+    },
+  );
+
+  it.each([
+    {
+      label: 'outside bounds',
+      hitSlop: undefined,
+      override: { changedTouches: [{ id: 1, x: 300, y: 20, absoluteX: 300, absoluteY: 20 }] },
+    },
+    {
+      label: 'empty changedTouches',
+      hitSlop: 10,
+      override: { changedTouches: [] },
+    },
+  ])(
+    'cancels an Android mouse press when inner cancel has $label and rearms',
+    ({ hitSlop, override }) => {
+      mount(true, hitSlop);
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch, PointerType.MOUSE, override);
+      finalize();
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onPressOut).toHaveBeenCalledTimes(1);
+      expect(opacity()).toBe(1);
+
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch);
+      finalize();
+      expect(onPress).toHaveBeenCalledTimes(1);
+      expect(onPressOut).toHaveBeenCalledTimes(2);
       expect(opacity()).toBe(1);
     },
   );

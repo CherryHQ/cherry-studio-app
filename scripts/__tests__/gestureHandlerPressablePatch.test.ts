@@ -33,7 +33,7 @@ test('pins the Android deferred-press patch in both published JavaScript entry p
       /^  const pressAndTouchGesture = useLongPressGesture\(\{[\s\S]*?^  \}\);/m,
     )?.[0];
     expect(pressAndTouchGesture).toMatch(
-      /onTouchesCancel: (?:\(event\)|event) => \{\s*if \(\s*Platform\.OS === 'android' &&\s*event\.pointerType === PointerType\.MOUSE &&\s*requireToFail != null\s*\) \{\s*return;\s*\}/,
+      /onTouchesCancel: (?:\(event\)|event) => \{\s*const pressableEvent = gestureTouchToPressableEvent\(event\);\s*const cancelledTouch = pressableEvent\.nativeEvent\.changedTouches\.at\(-1\);\s*if \(\s*Platform\.OS === 'android' &&\s*event\.pointerType === PointerType\.MOUSE &&\s*requireToFail != null &&\s*cancelledTouch != null &&\s*isTouchWithinInset\(dimensions\.current, appliedHitSlop, cancelledTouch\)\s*\) \{\s*return;\s*\}/,
     );
   }
 });
