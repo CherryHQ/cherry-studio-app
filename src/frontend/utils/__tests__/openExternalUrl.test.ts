@@ -1,6 +1,7 @@
 import { Linking, Platform } from 'react-native';
 
 import {
+  openAlipayAppUrl,
   openAuthBrowserSession,
   openExternalUrl,
   openInAppBrowser,
@@ -23,6 +24,7 @@ jest.mock('expo-web-browser', () => ({
 jest.mock('react-native', () => {
   return {
     Linking: {
+      canOpenURL: jest.fn(),
       openURL: jest.fn(),
     },
     Platform: {
@@ -89,6 +91,48 @@ describe('openSystemBrowserUrl', () => {
 
     await expect(openSystemBrowserUrl('https://pay.example.com')).rejects.toBe(error);
     expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('openAlipayAppUrl', () => {
+  const canOpen = jest.mocked(Linking.canOpenURL);
+  beforeEach(() => jest.resetAllMocks());
+
+  test('checks and launches the trimmed original URI without serializing it', async () => {
+    const url = 'Alipays://Pay/route?a=%2f+b&x=1&x=2#original';
+    canOpen.mockResolvedValue(true);
+    await expect(openAlipayAppUrl(`  ${url}  `)).resolves.toBe('opened');
+    expect(canOpen).toHaveBeenCalledWith(url);
+    expect(openURLMock).toHaveBeenCalledWith(url);
+    expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    '',
+    'broken',
+    'https://qr.example/pay',
+    'http://qr.example/pay',
+    'alipay://pay',
+    'intent://pay',
+  ])('rejects unexpected input %s before consulting native linking', async (url) => {
+    await expect(openAlipayAppUrl(url)).rejects.toThrow('Expected an alipays: URL');
+    expect(canOpen).not.toHaveBeenCalled();
+    expect(openURLMock).not.toHaveBeenCalled();
+    expect(openBrowserAsyncMock).not.toHaveBeenCalled();
+  });
+
+  test('reports missing package visibility or installation without launching', async () => {
+    canOpen.mockResolvedValue(false);
+    await expect(openAlipayAppUrl('alipays://pay')).resolves.toBe('unavailable');
+    expect(openURLMock).not.toHaveBeenCalled();
+  });
+
+  test('reports native launch and capability check failures', async () => {
+    canOpen.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('check failed'));
+    openURLMock.mockRejectedValueOnce(new Error('launch failed'));
+    await expect(openAlipayAppUrl('alipays://pay')).resolves.toBe('unavailable');
+    await expect(openAlipayAppUrl('alipays://pay')).resolves.toBe('unavailable');
+    expect(openURLMock).toHaveBeenCalledTimes(1);
   });
 });
 

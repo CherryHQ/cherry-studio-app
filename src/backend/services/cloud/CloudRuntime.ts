@@ -22,6 +22,11 @@ import {
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
+  type CloudAlipayCreatePurchaseInput,
+  type CloudAlipayPurchase,
+  CloudAlipayPurchaseEnvelopeSchema,
+  type CloudAlipayQuote,
+  CloudAlipayQuoteSchema,
   CloudAmdStatusSchema,
   CloudBillingMethodsSchema,
   CloudModelCatalogSchema,
@@ -72,6 +77,8 @@ import { projectCloudModels } from './projectCloudModels';
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
 const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
+const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
+const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
 const BILLING_METHODS_STALE_MS = 30_000;
 
 const EMPTY: CloudState = {
@@ -208,6 +215,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         ? {
             ...EMPTY,
             phase: 'loading',
+            ...(this.configuration && { apiOrigin: this.configuration.apiOrigin }),
             distributionChannel: this.distributionChannel,
             billing: { phase: 'idle' },
           }
@@ -343,6 +351,114 @@ export class CloudRuntime extends BaseService implements CloudModule {
       signal.throwIfAborted();
     }
     return result;
+  }
+
+  async getAlipayQuote(planId: string, flowId?: string): Promise<CloudAlipayQuote> {
+    const query = new URLSearchParams({ plan_id: planId });
+    if (flowId) query.set('flow_id', flowId.toLowerCase());
+    return this.requestAlipay(async (session) => {
+      const quote = CloudAlipayQuoteSchema.parse(
+        await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, { logPath: ALIPAY_QUOTE_PATH }),
+      );
+      return { value: quote, purchase: quote.purchase };
+    });
+  }
+
+  async createAlipayPurchase({
+    planId,
+    quoteVersion,
+    offerType,
+    flowId,
+  }: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
+    return this.requestAlipayPurchase((session) =>
+      session.postJson(
+        ALIPAY_PURCHASES_PATH,
+        {
+          plan_id: planId,
+          quote_version: quoteVersion,
+          offer_type: offerType,
+          ...(flowId && { flow_id: flowId.toLowerCase() }),
+        },
+        { logPath: ALIPAY_PURCHASES_PATH },
+      ),
+    );
+  }
+
+  async getAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId);
+  }
+
+  async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'check');
+  }
+
+  async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'refresh');
+  }
+
+  async cancelAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'cancel');
+  }
+
+  private alipayPurchaseRequest(
+    purchaseId: string,
+    action?: 'check' | 'refresh' | 'cancel',
+  ): Promise<CloudAlipayPurchase> {
+    const path = `${ALIPAY_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
+    const logPath = `${ALIPAY_PURCHASES_PATH}/[purchase-id]`;
+    return this.requestAlipayPurchase((session) =>
+      action
+        ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
+        : session.get(path, { logPath }),
+    );
+  }
+
+  private requestAlipayPurchase(
+    request: (session: CloudSession) => Promise<unknown>,
+  ): Promise<CloudAlipayPurchase> {
+    return this.requestAlipay(async (session) => {
+      const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(await request(session));
+      return { value: purchase, purchase };
+    });
+  }
+
+  private async requestAlipay<T>(
+    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudAlipayPurchase }>,
+  ): Promise<T> {
+    const signal = this.lifetime.signal;
+    try {
+      const session = await this.getBillingSession(signal);
+      const { value, purchase } = await request(session);
+      signal.throwIfAborted();
+      if (purchase?.status === 'paid') {
+        await this.refreshProvider().catch(() => {});
+        signal.throwIfAborted();
+      }
+      return value;
+    } catch (error) {
+      if (!signal.aborted) {
+        const httpError = isHttpError(error) ? error : undefined;
+        const failure = error instanceof CloudGatewayRequestError ? error : undefined;
+        const status = httpError?.status ?? failure?.statusCode;
+        const code = httpError?.code ?? failure?.code;
+        if (status === 401) this.reportBillingError(error);
+        else if (
+          status === 404 &&
+          (code === 'ALIPAY_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
+        ) {
+          void this.refreshBillingMethods('manual').catch(() => {});
+        } else if (status === 404 && code === 'ALIPAY_PLAN_NOT_PURCHASABLE') {
+          void this.refresh('manual').catch(() => {});
+        } else if (
+          status === 409 &&
+          code === 'ALIPAY_PURCHASE_CONFLICT' &&
+          httpError?.details?.reason === 'active_entitlement'
+        ) {
+          void this.refreshProvider().catch(() => {});
+        }
+      }
+      throw error;
+    }
   }
 
   async reenterSession(): Promise<void> {
@@ -700,6 +816,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       phase: 'ready',
       isRefreshing: false,
       account,
+      apiOrigin: configuration.apiOrigin,
       plans: this.snapshot.plans,
       models,
     };

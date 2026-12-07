@@ -1,3 +1,5 @@
+import { fetch as expoFetch } from 'expo/fetch';
+
 import { AccountError } from '@/shared/contracts/account';
 import { CloudAccessError, type CloudDistributionChannel } from '@/shared/contracts/cloud';
 
@@ -6,8 +8,13 @@ import { cloudSnapshot } from './_cloudFixtures';
 
 const mockRequest = jest.fn();
 let mockNonce = 0;
+let mockUseRealHttp = false;
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('@/backend/services/http', () => ({
-  createHttpClient: () => ({ request: mockRequest }),
+  createHttpClient: (options: unknown) =>
+    mockUseRealHttp
+      ? jest.requireActual('@/backend/services/http').createHttpClient(options)
+      : { request: mockRequest },
   isHttpError: (error: unknown) => error instanceof Error && error.name === 'HttpError',
 }));
 jest.mock('@/backend/utils/defaultAppHeaders', () => ({ defaultAppHeaders: () => ({}) }));
@@ -21,7 +28,7 @@ jest.mock('../cloudDevice', () => ({
   ) => ({
     'Cherry-Device-ID': id,
     'Cherry-Request-ID': String(++mockNonce),
-    signatureInput: [method, path, body].join('\n'),
+    ...(!mockUseRealHttp && { signatureInput: [method, path, body].join('\n') }),
   }),
 }));
 
@@ -516,5 +523,70 @@ test('keeps portal transport failures retryable', async () => {
   await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
     reason: 'relay-unavailable',
     retryable: true,
+  });
+});
+
+test.each([201, 202])(
+  'accepts Alipay create HTTP %d and emits bodyless order actions',
+  async (status) => {
+    mockUseRealHttp = true;
+    const native = jest.mocked(expoFetch);
+    const requests: Request[] = [];
+    const base = '/api/v1/account/billing/alipay';
+    const purchase = {
+      purchase_id: 'purchase',
+      status: status === 201 ? 'awaiting_payment' : 'creating',
+    };
+    native.mockImplementation(async (input, init) => {
+      const request = new Request(input as Request | string, init as RequestInit);
+      requests.push(request);
+      const isEntry = request.url.endsWith('/accounts-portal/v1/enter');
+      const isCreate = request.url.endsWith('/purchases');
+      return new Response(JSON.stringify(isEntry ? entry().data : { purchase }), {
+        status: isCreate ? status : 200,
+        headers: { 'Content-Type': 'application/json' },
+      }) as unknown as Awaited<ReturnType<typeof expoFetch>>;
+    });
+    try {
+      const { session } = setup();
+      const path = `${base}/purchases`;
+      const body = { plan_id: 'plus', quote_version: 'version', offer_type: 'regular' };
+      await expect(session.postJson(path, body)).resolves.toEqual({ purchase });
+      expect(await requests[1].text()).toBe(JSON.stringify(body));
+      for (const action of ['check', 'refresh', 'cancel']) {
+        await expect(session.postEmpty(`${path}/purchase/${action}`)).resolves.toEqual({
+          purchase,
+        });
+        const request = requests.at(-1)!;
+        expect(request.method).toBe('POST');
+        expect(request.headers.get('content-type')).toBeNull();
+        expect(await request.text()).toBe('');
+      }
+    } finally {
+      mockUseRealHttp = false;
+      native.mockReset();
+    }
+  },
+);
+
+test('signs the whole Alipay quote query and sends no body or content-type for order actions', async () => {
+  const { session } = setup();
+  mockRequest.mockResolvedValueOnce(entry()).mockResolvedValue({ data: {} });
+  const base = '/api/v1/account/billing/alipay';
+  const quotePath = `${base}/quote?plan_id=plus+plan&flow_id=flow`;
+  await session.get(quotePath, { logPath: `${base}/quote` });
+  for (const action of ['check', 'refresh', 'cancel']) {
+    const options = { logPath: `${base}/purchases/[purchase-id]/${action}` };
+    await session.postEmpty(`${base}/purchases/purchase%2Fid/${action}`, options);
+    const request = mockRequest.mock.lastCall?.[0];
+    expect(request).toMatchObject({ method: 'POST', ...options });
+    expect(request).not.toHaveProperty('body');
+    expect(request.headers).not.toHaveProperty('content-type');
+    expect(request.headers.signatureInput).toBe(`POST\n${request.path}\n`);
+  }
+  expect(mockRequest.mock.calls[1][0]).toMatchObject({
+    path: quotePath,
+    logPath: `${base}/quote`,
+    headers: { signatureInput: `GET\n${quotePath}\n` },
   });
 });

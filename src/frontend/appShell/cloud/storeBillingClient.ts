@@ -22,8 +22,14 @@ export function isNativeStoreBillingAvailable(platform: string): boolean {
 }
 
 export function getImplementedBillingMethods(platform: string): readonly CloudBillingMethod[] {
-  return isNativeStoreBillingAvailable(platform)
-    ? [...LAYER4_IMPLEMENTED_BILLING_METHODS, platform === 'ios' ? 'app_store' : 'google_play']
+  const nativeStore = isNativeStoreBillingAvailable(platform);
+  if (platform === 'android') {
+    return nativeStore
+      ? [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'alipay_app', 'google_play']
+      : [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'alipay_app'];
+  }
+  return nativeStore
+    ? [...LAYER4_IMPLEMENTED_BILLING_METHODS, 'app_store']
     : LAYER4_IMPLEMENTED_BILLING_METHODS;
 }
 

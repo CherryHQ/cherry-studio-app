@@ -33,9 +33,9 @@ const TokenSetSchema = z.object({
   expires_in: z.number().positive(),
 });
 type Tokens = z.infer<typeof TokenSetSchema> & { expiresAt: number; deviceId: string };
-type SignedRequest =
-  | { method: 'GET'; path: string }
-  | { method: 'POST'; path: string; body?: string; logPath?: string; timeoutMs?: number };
+type SignedRequestOptions = { logPath?: string; timeoutMs?: number };
+type SignedRequest = SignedRequestOptions &
+  ({ method: 'GET'; path: string } | { method: 'POST'; path: string; body?: string });
 export interface CloudIdentity {
   key: string;
   profileId: string;
@@ -94,22 +94,22 @@ export class CloudSession {
       throw new CloudAccessError('signed_out');
   }
 
-  async get(path: string): Promise<unknown> {
-    return this.requestSigned({ method: 'GET', path });
+  async get(path: string, options?: SignedRequestOptions): Promise<unknown> {
+    return this.requestSigned({ method: 'GET', path, ...options });
   }
 
-  async postEmpty(path: string): Promise<unknown> {
-    return this.requestSigned({ method: 'POST', path });
+  async postEmpty(path: string, options?: SignedRequestOptions): Promise<unknown> {
+    return this.requestSigned({ method: 'POST', path, ...options });
   }
 
   async postJson<T = unknown>(
     path: string,
     body: unknown,
-    { logPath, timeoutMs }: { logPath?: string; timeoutMs?: number } = {},
+    options?: SignedRequestOptions,
   ): Promise<T> {
     const serialized = JSON.stringify(body ?? {});
     if (serialized === undefined) throw new TypeError('Expected a JSON request body');
-    return this.requestSigned<T>({ method: 'POST', path, body: serialized, logPath, timeoutMs });
+    return this.requestSigned<T>({ method: 'POST', path, body: serialized, ...options });
   }
 
   async reenter(): Promise<void> {

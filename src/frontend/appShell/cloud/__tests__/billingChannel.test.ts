@@ -9,6 +9,7 @@ import {
   getStoreProductMappings,
   resolveCloudBillingResolution,
 } from '../billingChannel';
+import { getImplementedBillingMethods } from '../storeBillingClient';
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
 
@@ -96,9 +97,9 @@ test('prioritizes Alipay Web over Alipay App when both are eligible and implemen
       billingState: ready({ payment_methods: [alipayApp] }),
     }),
   ).toMatchObject({
-    canPurchase: false,
-    unavailableReason: 'method_not_implemented',
-    packageMethod: 'alipay_app',
+    canPurchase: true,
+    primaryMethod: 'alipay_app',
+    primarySurface: 'native',
   });
 });
 
@@ -227,8 +228,9 @@ test.each([
   });
 });
 
-test('distinguishes the web and native Alipay surfaces while keeping the same label', () => {
-  expect(cloudBillingMethodLabelKey('alipay_app')).toBe(cloudBillingMethodLabelKey('alipay_web'));
+test('distinguishes the web and native Alipay labels and surfaces', () => {
+  expect(cloudBillingMethodLabelKey('alipay_app')).toBe('cloud.billing.channelAlipayApp');
+  expect(cloudBillingMethodLabelKey('alipay_web')).toBe('cloud.billing.channelAlipay');
   expect(cloudBillingMethodSurface('alipay_app')).toBe('native');
   expect(cloudBillingMethodSurface('alipay_web')).toBe('web');
 });
@@ -286,4 +288,25 @@ test('uses only explicit store product IDs and requires a Google Play base plan'
   });
   expect(findStoreProductMapping(billingState, 'google_play', 'web')).toBeUndefined();
   expect(getStoreProductMappings({ phase: 'loading' }, 'app_store')).toEqual([]);
+});
+
+test('makes Alipay App available on Android independently of the store SDK', () => {
+  expect(getImplementedBillingMethods('android')).toEqual([
+    'alipay_web',
+    'stripe_web',
+    'alipay_app',
+  ]);
+  expect(getImplementedBillingMethods('ios')).not.toContain('alipay_app');
+  jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
+  expect(getImplementedBillingMethods('android')).toContain('google_play');
+  expect(getImplementedBillingMethods('ios')).not.toContain('alipay_app');
+});
+
+test('does not start Alipay App checkout when the Cloud deployment is global', () => {
+  expect(
+    resolveCloudBillingResolution({
+      ...apk,
+      billingState: ready({ region: 'global', payment_methods: [alipayApp, stripe] }),
+    }),
+  ).toMatchObject({ primaryMethod: 'stripe_web', secondaryMethods: [] });
 });

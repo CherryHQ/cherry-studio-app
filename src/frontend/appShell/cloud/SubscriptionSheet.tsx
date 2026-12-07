@@ -1,7 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import { BottomSheet, Button, Image } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -17,6 +17,11 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
+  secondaryCtaLabel?: string;
+  isSecondaryDisabled?: boolean;
+  isSecondaryBusy?: boolean;
+  onSecondaryAction?: (selectedPlan: CloudPlanSummary | undefined) => void;
+  checkoutPanel?: ReactNode;
   showExternalIcon?: boolean;
   channelSummaryLabel?: string;
   legalFootnote?: string;
@@ -272,6 +277,8 @@ function SubscriptionSheetFooter({
     );
   }
 
+  if (actionProps?.checkoutPanel !== undefined) return actionProps.checkoutPanel;
+
   const plan = isSubscribed ? activePlan : selectedPlan;
   const price = plan?.subscription_price
     ? formatSubscriptionPrice(plan.subscription_price, i18n.language, t)
@@ -283,6 +290,11 @@ function SubscriptionSheetFooter({
     actionProps?.isPrimaryDisabled ||
     actionProps?.isRestoreBusy ||
     (!isSubscribed && !selectedPlan && !actionProps?.onPrimaryAction);
+  const isSecondaryDisabled =
+    actionProps?.isSecondaryDisabled ||
+    actionProps?.isPrimaryBusy ||
+    actionProps?.isRestoreBusy ||
+    !plan;
   const primaryLabel =
     actionProps?.primaryCtaLabel ??
     (isSubscribed
@@ -338,6 +350,20 @@ function SubscriptionSheetFooter({
           variant="default"
         >
           {primaryLabel}
+        </Button>
+      ) : null}
+      {actionProps?.secondaryCtaLabel && actionProps.onSecondaryAction ? (
+        <Button
+          disabled={isSecondaryDisabled}
+          loading={actionProps.isSecondaryBusy}
+          onPress={() => {
+            if (!isSecondaryDisabled) actionProps.onSecondaryAction?.(plan);
+          }}
+          shape="pill"
+          testID="subscription-sheet-secondary-cta"
+          variant="outline"
+        >
+          {actionProps.secondaryCtaLabel}
         </Button>
       ) : null}
       {showPrimary || actionProps?.unavailableNotice ? (

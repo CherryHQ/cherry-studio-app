@@ -9,6 +9,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
+import { AlipayCheckoutPanel } from './AlipayCheckoutPanel';
 import {
   cloudBillingMethodLabelKey,
   type CloudBillingUnavailableReason,
@@ -25,6 +26,7 @@ import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSu
 import { isNativeStoreBillingAvailable } from './storeBillingClient';
 import { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 import { closeSubscriptionSheet, useSubscriptionSheetState } from './subscriptionSheetStore';
+import { useAlipayCheckout } from './useAlipayCheckout';
 
 const UNAVAILABLE_NOTICE_KEYS = {
   loading: 'cloud.billing.verifyingMethods',
@@ -57,7 +59,27 @@ function billingErrorKey(code: string | undefined) {
       return 'cloud.billing.errorPurchaseNotVerified';
     case 'RATE_LIMITED':
       return 'cloud.billing.errorRateLimited';
+    case 'ALIPAY_QUOTE_EXPIRED':
+      return 'cloud.alipay.quoteExpired';
+    case 'ALIPAY_CONTACT_REQUIRED':
+      return 'cloud.alipay.contactRequired';
+    case 'ALIPAY_AGREEMENT_UNAVAILABLE':
+      return 'cloud.alipay.agreementsUnavailable';
+    case 'ALIPAY_PLAN_NOT_PURCHASABLE':
+      return 'cloud.alipay.planUnavailable';
+    case 'ALIPAY_PURCHASE_NOT_FOUND':
+      return 'cloud.alipay.orderNotFound';
+    case 'ALIPAY_PURCHASE_CHANNEL_MISMATCH':
+      return 'cloud.alipay.channelMismatch';
+    case 'ALIPAY_PURCHASE_NOT_REFRESHABLE':
+    case 'ALIPAY_PURCHASE_NOT_CANCELLABLE':
+      return 'cloud.alipay.checkStatus';
+    case 'ALIPAY_PURCHASE_CONFLICT':
+      return 'cloud.alipay.confirming';
+    case 'ALIPAY_ACQUISITION_PAUSED':
+    case 'ALIPAY_CHANNEL_NOT_READY':
     case 'ALIPAY_CHECKOUT_UNAVAILABLE':
+      return 'cloud.alipay.checkoutUnavailable';
     case 'CLOUD_SERVICE_UNAVAILABLE':
       return 'cloud.billing.errorServiceUnavailable';
   }
@@ -108,7 +130,30 @@ export function CloudSubscriptionSheetHost() {
     distributionChannel: cloudState.distributionChannel ?? null,
     billingState,
   });
-  const { storeChannel } = resolution;
+  const { distributionChannel, primaryMethod, secondaryMethods, storeChannel } = resolution;
+  const supportsAlipay =
+    distributionChannel === 'production-apk' ||
+    distributionChannel === 'production-domestic-stores';
+  const alipayOrigin =
+    supportsAlipay && isSignedIn && !isEnterprise ? cloudState.apiOrigin : undefined;
+  const hasAlipayAction = primaryMethod === 'alipay_app' || secondaryMethods.includes('alipay_app');
+  const canStartAlipay = Boolean(
+    alipayOrigin &&
+    accountId &&
+    hasAlipayAction &&
+    !cloudState.accountIssue &&
+    cloud.getAlipayQuote &&
+    cloud.createAlipayPurchase &&
+    cloud.checkAlipayPurchase &&
+    cloud.getAlipayPurchase,
+  );
+  const alipay = useAlipayCheckout({
+    cloud,
+    apiOrigin: alipayOrigin,
+    accountId,
+    sheetOpen: sheet.open,
+    canStart: canStartAlipay,
+  });
   const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
   const storeProductsKey =
     sheet.open &&
@@ -229,6 +274,20 @@ export function CloudSubscriptionSheetHost() {
     }
   }
 
+  function openReSignIn() {
+    closeSubscriptionSheet();
+    router.push(accountSignInHref('/settings'));
+  }
+
+  function beginAlipay(plan?: CloudPlanSummary) {
+    if (plan && !kind) alipay.begin({ planId: plan.id, planTitle: plan.display_name });
+  }
+
+  function closeSheet() {
+    alipay.dismiss();
+    closeSubscriptionSheet();
+  }
+
   function resolveActions(plan: CloudPlanSummary | undefined): SubscriptionSheetActionProps {
     const {
       manageUrl,
@@ -248,18 +307,61 @@ export function CloudSubscriptionSheetHost() {
         );
       },
     };
+    const alipayView = alipay.view;
+    if (alipayView) {
+      const outcome = alipayView.type === 'outcome' ? alipayView.outcome : undefined;
+      const errorKey = billingErrorKey(outcome?.code);
+      return {
+        checkoutPanel: (
+          <AlipayCheckoutPanel
+            busy={alipay.busy}
+            canConfirm={canStartAlipay && !summary.isSubscribed}
+            canContinueOnWeb={
+              primaryMethod === 'alipay_web' || secondaryMethods.includes('alipay_web')
+            }
+            errorLabel={errorKey ? t(errorKey) : undefined}
+            onConfirm={alipay.submit}
+            onDismiss={() => {
+              if (!alipay.dismiss()) closeSubscriptionSheet();
+            }}
+            onOpenAccountCenter={() => {
+              void alipay.openAccountCenter().catch(() => {
+                toast.show({ label: t('cloud.billing.checkoutFailed'), variant: 'danger' });
+              });
+            }}
+            onPurchaseAction={alipay.purchaseAction}
+            onRetryQuote={() => {
+              if (alipayView.type === 'outcome' && alipayView.retryQuote)
+                alipay.begin(alipayView.retryQuote);
+            }}
+            onSignIn={cloudState.accountIssue === 'reauth_required' ? openReSignIn : undefined}
+            view={alipayView}
+          />
+        ),
+      };
+    }
     if (summary.isSubscribed) {
+      const webManageUrl =
+        !storeChannel && alipayOrigin && unavailableReason !== 'invalid_channel'
+          ? `${alipayOrigin}/account`
+          : undefined;
+      const effectiveManageUrl = manageUrl ?? webManageUrl;
       return {
         ...sharedActions,
         channelSummaryLabel: packageMethod
           ? t(cloudBillingMethodLabelKey(packageMethod))
           : undefined,
-        isPrimaryDisabled: !manageUrl,
-        legalFootnote: manageUrl ? t('cloud.billing.managePlatformNote') : undefined,
-        onPrimaryAction: manageUrl
+        isPrimaryDisabled: !effectiveManageUrl,
+        showExternalIcon: Boolean(effectiveManageUrl && !storeChannel),
+        legalFootnote: manageUrl
+          ? t('cloud.billing.managePlatformNote')
+          : webManageUrl
+            ? t('cloud.billing.manageWebNote')
+            : undefined,
+        onPrimaryAction: effectiveManageUrl
           ? () => {
               void runBillingAction('submitting', () =>
-                createCheckoutAdapter().openManageSubscription({ manageUrl }),
+                createCheckoutAdapter().openManageSubscription({ manageUrl: effectiveManageUrl }),
               );
             }
           : undefined,
@@ -272,6 +374,8 @@ export function CloudSubscriptionSheetHost() {
     let isPrimaryDisabled = requiresSignIn
       ? false
       : !resolution.canPurchase || planUnavailable || Boolean(cloudState.accountIssue);
+    if (primaryMethod === 'alipay_app' && !requiresSignIn)
+      isPrimaryDisabled = !canStartAlipay || !plan || Boolean(kind);
     const isStorePurchase = storeChannel && primaryMethod === storeChannel;
     const storeProduct =
       plan && Object.hasOwn(storeProducts.byPlanId, plan.id)
@@ -303,11 +407,11 @@ export function CloudSubscriptionSheetHost() {
         ? 'cloud.billing.subscribeAlipay'
         : primaryMethod === 'stripe_web'
           ? 'cloud.billing.subscribeWeb'
-          : undefined;
-    const openReSignIn = () => {
-      closeSubscriptionSheet();
-      router.push(accountSignInHref('/settings'));
-    };
+          : primaryMethod === 'alipay_app'
+            ? 'cloud.billing.channelAlipayApp'
+            : undefined;
+    const showSecondaryAlipay =
+      !requiresSignIn && resolution.secondaryMethods.includes('alipay_app');
     return {
       ...sharedActions,
       isPrimaryDisabled,
@@ -319,21 +423,26 @@ export function CloudSubscriptionSheetHost() {
         : primaryCtaKey
           ? t(primaryCtaKey)
           : undefined,
+      secondaryCtaLabel: showSecondaryAlipay ? t('cloud.billing.channelAlipayApp') : undefined,
+      isSecondaryDisabled: !canStartAlipay,
+      onSecondaryAction: showSecondaryAlipay ? beginAlipay : undefined,
       showExternalIcon: !isPrimaryDisabled && !requiresSignIn && primarySurface === 'web',
       onPrimaryAction: requiresSignIn
         ? openReSignIn
         : isPrimaryDisabled
           ? undefined
-          : (selectedPlan) => {
-              void runBillingAction('submitting', () =>
-                createCheckoutAdapter().startPurchase({
-                  planId: selectedPlan?.id,
-                  resolution,
-                  billingState,
-                  storeProduct,
-                }),
-              );
-            },
+          : primaryMethod === 'alipay_app'
+            ? beginAlipay
+            : (selectedPlan) => {
+                void runBillingAction('submitting', () =>
+                  createCheckoutAdapter().startPurchase({
+                    planId: selectedPlan?.id,
+                    resolution,
+                    billingState,
+                    storeProduct,
+                  }),
+                );
+              },
     };
   }
 
@@ -349,7 +458,7 @@ export function CloudSubscriptionSheetHost() {
         <SubscriptionSheet
           account={account}
           actionProps={resolveActions}
-          onClose={closeSubscriptionSheet}
+          onClose={closeSheet}
           onSignIn={() => {
             closeSubscriptionSheet();
             router.push(accountSignInHref('/settings'));

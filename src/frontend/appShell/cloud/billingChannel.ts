@@ -59,7 +59,7 @@ const METHOD_LABEL_KEYS = {
   app_store: 'cloud.billing.channelAppStore',
   google_play: 'cloud.billing.channelGooglePlay',
   alipay_web: 'cloud.billing.channelAlipay',
-  alipay_app: 'cloud.billing.channelAlipay',
+  alipay_app: 'cloud.billing.channelAlipayApp',
   stripe_web: 'cloud.billing.channelWeb',
 } as const satisfies Record<CloudBillingMethod, string>;
 
@@ -120,7 +120,7 @@ export function resolveCloudBillingResolution({
   let reportedMethod: CloudBillingMethod | undefined;
   for (const payment of data?.payment_methods ?? []) {
     const method = allowedMethods.find((allowed) => allowed === payment.method);
-    if (!method) continue;
+    if (!method || (method === 'alipay_app' && data?.region !== 'cn')) continue;
     reportedMethod ??= method;
     if (payment.available_for_session) availableMethods.add(method);
   }

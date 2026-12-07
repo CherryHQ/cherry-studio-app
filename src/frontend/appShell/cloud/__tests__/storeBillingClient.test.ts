@@ -17,12 +17,17 @@ beforeEach(() => {
 
 test('only enables the corresponding store on a supported native binary', () => {
   expect(isNativeStoreBillingAvailable('ios')).toBe(false);
-  expect(getImplementedBillingMethods('android')).toEqual(['alipay_web', 'stripe_web']);
+  expect(getImplementedBillingMethods('android')).toEqual([
+    'alipay_web',
+    'stripe_web',
+    'alipay_app',
+  ]);
   jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
   expect(getImplementedBillingMethods('ios')).toEqual(['alipay_web', 'stripe_web', 'app_store']);
   expect(getImplementedBillingMethods('android')).toEqual([
     'alipay_web',
     'stripe_web',
+    'alipay_app',
     'google_play',
   ]);
   expect(getImplementedBillingMethods('web')).toEqual(['alipay_web', 'stripe_web']);

@@ -75,11 +75,16 @@ jest.mock('../CloudSession', () => ({
       this.origin = origin;
       this.identity = identity;
     }
-    get(path: string) {
-      return mockGet(this.identity.profileId, path, this.origin);
+    get(path: string, options?: unknown) {
+      return mockGet(this.identity.profileId, path, this.origin, ...(options ? [options] : []));
     }
-    postEmpty(path: string) {
-      return mockPostEmpty(this.identity.profileId, path, this.origin);
+    postEmpty(path: string, options?: unknown) {
+      return mockPostEmpty(
+        this.identity.profileId,
+        path,
+        this.origin,
+        ...(options ? [options] : []),
+      );
     }
     postJson(path: string, body: unknown, options: unknown) {
       return mockPostJson(path, body, options);
@@ -2266,6 +2271,185 @@ test('warms billing methods once on interactive sign-in without touching cold-st
 
     await runtime.refresh('manual');
     expect(mockGet.mock.calls.filter(([, path]) => path === billingPath)).toHaveLength(1);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+const alipayPath = '/api/v1/account/billing/alipay';
+const alipayPurchase = {
+  purchase_id: 'purchase/id',
+  status: 'awaiting_payment',
+  alipay_launch_link: 'alipays://pay?a=%2f',
+  link_status: 'available',
+};
+const alipayQuote = {
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  quote_version: 'quote-1',
+  offer_type: 'introductory',
+  agreement_documents: { service_terms_url: 'https://cloud.example/terms' },
+};
+const alipayInput = {
+  planId: 'plus',
+  quoteVersion: 'quote-1',
+  offerType: 'introductory',
+  flowId: 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B',
+} as const;
+
+test('signs the quote using its encoded query and passes a query-free diagnostic path', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockGet.mockResolvedValueOnce(alipayQuote);
+    await expect(runtime.getAlipayQuote('plan a/+', alipayInput.flowId)).resolves.toMatchObject(
+      alipayQuote,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${alipayPath}/quote?plan_id=plan+a%2F%2B&flow_id=${alipayInput.flowId.toLowerCase()}`,
+      service.apiOrigin,
+      { logPath: `${alipayPath}/quote` },
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('submits exactly the quoted offer and follows signed purchase routes', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockPostJson.mockResolvedValueOnce({ purchase: alipayPurchase });
+    await expect(runtime.createAlipayPurchase(alipayInput)).resolves.toMatchObject(alipayPurchase);
+    expect(mockPostJson).toHaveBeenCalledWith(
+      `${alipayPath}/purchases`,
+      {
+        plan_id: 'plus',
+        offer_type: 'introductory',
+        quote_version: 'quote-1',
+        flow_id: alipayInput.flowId.toLowerCase(),
+      },
+      { logPath: `${alipayPath}/purchases` },
+    );
+    mockGet.mockResolvedValueOnce({ purchase: alipayPurchase });
+    await expect(runtime.getAlipayPurchase(alipayPurchase.purchase_id)).resolves.toMatchObject(
+      alipayPurchase,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${alipayPath}/purchases/purchase%2Fid`,
+      service.apiOrigin,
+      {
+        logPath: `${alipayPath}/purchases/[purchase-id]`,
+      },
+    );
+    mockPostEmpty.mockResolvedValue({ purchase: alipayPurchase });
+    await runtime.checkAlipayPurchase(alipayPurchase.purchase_id);
+    await runtime.refreshAlipayPurchase(alipayPurchase.purchase_id);
+    await runtime.cancelAlipayPurchase(alipayPurchase.purchase_id);
+    expect(mockPostEmpty.mock.calls).toEqual(
+      ['check', 'refresh', 'cancel'].map((action) => [
+        'account-a',
+        `${alipayPath}/purchases/purchase%2Fid/${action}`,
+        service.apiOrigin,
+        { logPath: `${alipayPath}/purchases/[purchase-id]/${action}` },
+      ]),
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('refreshes Cloud on paid results from every signed Alipay route including quotes', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    const paid = { purchase: { ...alipayPurchase, status: 'paid' } };
+    const refresh = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+    mockPostJson.mockResolvedValueOnce(paid);
+    mockPostEmpty.mockResolvedValue(paid);
+    mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce({ ...alipayQuote, ...paid });
+    await runtime.createAlipayPurchase(alipayInput);
+    await runtime.checkAlipayPurchase('purchase');
+    await runtime.refreshAlipayPurchase('purchase');
+    await runtime.cancelAlipayPurchase('purchase');
+    await runtime.getAlipayPurchase('purchase');
+    await runtime.getAlipayQuote('plus');
+    expect(refresh).toHaveBeenCalledTimes(6);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test.each([
+  ['quote', 401, 'REAUTH_REQUIRED', undefined, 'auth'],
+  ['quote', 404, 'ALIPAY_CHECKOUT_UNAVAILABLE', undefined, 'methods'],
+  ['purchase', 404, 'PAYMENT_METHOD_UNAVAILABLE', undefined, 'methods'],
+  ['quote', 404, 'ALIPAY_PLAN_NOT_PURCHASABLE', undefined, 'refresh'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_entitlement', 'provider'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_NOT_REFRESHABLE', undefined, 'none'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_NOT_CANCELLABLE', undefined, 'none'],
+  ['purchase', 409, 'ALIPAY_CONTACT_REQUIRED', undefined, 'none'],
+] as const)(
+  'handles %s %d %s and preserves unrelated billing state',
+  async (route, status, code, reason, effect) => {
+    const { runtime } = await setup(service, true, 'production-apk');
+    try {
+      await runtime.refresh();
+      await runtime.refreshBillingMethods();
+      const originalBilling = runtime.getState().billing;
+      const refreshMethods = jest
+        .spyOn(runtime, 'refreshBillingMethods')
+        .mockResolvedValue(undefined);
+      const refresh = jest.spyOn(runtime, 'refresh').mockResolvedValue(undefined);
+      const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+      const error = new HttpError('Cloud request failed', {
+        status,
+        code,
+        kind: 'http',
+        details: reason ? { reason } : undefined,
+      });
+      (route === 'quote' ? mockGet : mockPostJson).mockRejectedValueOnce(error);
+      await expect(
+        route === 'quote'
+          ? runtime.getAlipayQuote('plus')
+          : runtime.createAlipayPurchase(alipayInput),
+      ).rejects.toBe(error);
+      expect(refreshMethods).toHaveBeenCalledTimes(effect === 'methods' ? 1 : 0);
+      expect(refresh).toHaveBeenCalledTimes(effect === 'refresh' ? 1 : 0);
+      expect(refreshProvider).toHaveBeenCalledTimes(effect === 'provider' ? 1 : 0);
+      if (effect === 'auth') {
+        expect(runtime.getState()).toMatchObject({
+          accountIssue: 'reauth_required',
+          billing: { phase: 'error', code },
+        });
+      } else {
+        expect(runtime.getState().billing).toBe(originalBilling);
+      }
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
+test('publishes only the current signed-in identity’s validated origin', async () => {
+  const { runtime, change } = await setup(
+    { apiOrigin: 'https://CLOUD.EXAMPLE:443/' },
+    true,
+    'production-apk',
+  );
+  try {
+    expect(runtime.getState().apiOrigin).toBe(service.apiOrigin);
+    await runtime.refresh();
+    expect(runtime.getState()).toMatchObject({ phase: 'ready', apiOrigin: service.apiOrigin });
+    change({ key: 'a', profileId: 'account-a', ...replacementService });
+    expect(runtime.getState()).toMatchObject({
+      phase: 'loading',
+      apiOrigin: replacementService.apiOrigin,
+    });
+    change(null);
+    expect(runtime.getState()).not.toHaveProperty('apiOrigin');
   } finally {
     await runtime._doStop();
   }

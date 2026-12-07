@@ -125,6 +125,91 @@ export const CloudStorePurchaseSchema = z.object({
     .transform((value) => value ?? undefined),
 });
 
+export const CloudAlipayOfferTypeSchema = z.enum(['regular', 'introductory']);
+const AlipayAgreementUrlSchema = z
+  .url({ protocol: /^https$/ })
+  .nullish()
+  .transform((value) => value ?? undefined);
+export const CloudAlipayAgreementDocumentsSchema = z.object({
+  service_terms_url: AlipayAgreementUrlSchema,
+  renewal_terms_url: AlipayAgreementUrlSchema,
+});
+export const CloudAlipayPurchaseStatusSchema = z
+  .enum([
+    'reserved',
+    'creating',
+    'create_unknown',
+    'awaiting_customer',
+    'awaiting_payment',
+    'paid',
+    'closed',
+    'superseded',
+    'create_rejected',
+    'exception',
+  ])
+  .or(z.string().min(1));
+const AlipayOptionalStringSchema = z
+  .string()
+  .nullish()
+  .transform((value) => value ?? undefined);
+const AlipayOptionalIdSchema = z
+  .string()
+  .min(1)
+  .nullish()
+  .transform((value) => value ?? undefined);
+const AlipayOptionalDetailSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .nullish()
+  .catch(undefined)
+  .transform((value) => value || undefined);
+export const CloudAlipayPurchaseSchema = z.object({
+  purchase_id: z.string().min(1),
+  plan_id: AlipayOptionalIdSchema,
+  status: CloudAlipayPurchaseStatusSchema,
+  alipay_launch_link: AlipayOptionalStringSchema,
+  link_status: z
+    .enum(['available', 'expired', 'unavailable'])
+    .or(z.string().min(1))
+    .nullish()
+    .transform((value) => value ?? undefined),
+  can_refresh: z.boolean().optional(),
+  replacement_id: AlipayOptionalDetailSchema,
+  reason: AlipayOptionalDetailSchema,
+  recovery_pending: z.boolean().optional(),
+  support_required: z.boolean().optional(),
+  expires_at: AlipayOptionalStringSchema,
+});
+export const CloudAlipayPurchaseEnvelopeSchema = z.object({ purchase: CloudAlipayPurchaseSchema });
+export const CloudAlipayQuoteSchema = z.object({
+  plan_id: z.string().min(1).optional(),
+  first_cycle_amount_fen: UnitsSchema,
+  recurring_amount_fen: UnitsSchema,
+  quote_version: z.string().min(1),
+  offer_type: CloudAlipayOfferTypeSchema,
+  agreement_documents: CloudAlipayAgreementDocumentsSchema.nullish().transform(
+    (value) => value ?? undefined,
+  ),
+  flow_id: AlipayOptionalStringSchema,
+  purchase_id: AlipayOptionalIdSchema,
+  existing_purchase_id: AlipayOptionalIdSchema,
+  purchase: CloudAlipayPurchaseSchema.nullish().transform((value) => value ?? undefined),
+});
+
+export type CloudAlipayOfferType = z.infer<typeof CloudAlipayOfferTypeSchema>;
+export type CloudAlipayAgreementDocuments = z.infer<typeof CloudAlipayAgreementDocumentsSchema>;
+export type CloudAlipayPurchaseStatus = z.infer<typeof CloudAlipayPurchaseStatusSchema>;
+export type CloudAlipayPurchase = z.infer<typeof CloudAlipayPurchaseSchema>;
+export type CloudAlipayPurchaseEnvelope = z.infer<typeof CloudAlipayPurchaseEnvelopeSchema>;
+export type CloudAlipayQuote = z.infer<typeof CloudAlipayQuoteSchema>;
+export type CloudAlipayCreatePurchaseInput = Readonly<{
+  planId: string;
+  quoteVersion: string;
+  offerType: CloudAlipayOfferType;
+  flowId?: string;
+}>;
+
 export type CloudBillingMethods = z.infer<typeof CloudBillingMethodsSchema>;
 export type CloudBillingMethodsState =
   | Readonly<{ phase: 'idle' | 'loading' }>
@@ -215,6 +300,7 @@ export type CloudState = Readonly<{
   account: CloudAccount | null;
   /** Named plan coverage and badge metadata. Inference uses the account and model directory. */
   plans: CloudPlans | null;
+  apiOrigin?: string;
   accountIssue?: 'reauth_required' | 'account_disabled';
   models: readonly CloudModel[];
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
@@ -235,6 +321,12 @@ export interface CloudModule {
   createWebCheckout?(planId?: string): Promise<CloudWebCheckoutSession>;
   associateStoreAccount?(provider: CloudStoreProvider): Promise<CloudStoreAccount>;
   verifyStorePurchase?(input: CloudStorePurchaseInput): Promise<CloudStorePurchase>;
+  getAlipayQuote?(planId: string, flowId?: string): Promise<CloudAlipayQuote>;
+  createAlipayPurchase?(input: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase>;
+  getAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
+  checkAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
+  refreshAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
+  cancelAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   reenterSession?(): Promise<void>;
 }
 
