@@ -27,6 +27,9 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
 }));
+jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
+  ChatTranscriptEdgeScrims: () => null,
+}));
 
 jest.mock('../../../hooks/useMessageCitationSources', () => ({
   useMessageCitationSources: (messages: readonly ConversationMessage[]) => messages,

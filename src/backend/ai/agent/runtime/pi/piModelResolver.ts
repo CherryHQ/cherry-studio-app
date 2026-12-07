@@ -8,9 +8,12 @@ import {
   resolveReasoningInvocation,
 } from '@cherrystudio/ai-runtime/utils';
 import {
+  ENDPOINT_TYPE,
+  isWebSearchEffortUnsupported,
   MODEL_CAPABILITY,
   normalizeModelId,
   type ReasoningWireProfile,
+  type EndpointType,
   supportsServerToolFunctionMixing,
 } from '@cherrystudio/provider-registry';
 import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/utils/model';
@@ -77,12 +80,14 @@ class PiModelResolutionError extends Error {
 function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
   if (profile.disabled) return false;
   let hasAdaptiveThinking = false;
-  for (const mode of [profile.default, profile.auto, profile.effort]) {
+  for (const mode of [profile.default, profile.auto, profile.effort, profile.off]) {
     for (const { target, value } of mode?.operations ?? []) {
       if (target === 'thinking.budgetTokens') return false;
       if (target !== 'thinking.type' || value.source !== 'literal') continue;
       if (value.value === 'enabled') return false;
-      if (value.value === 'adaptive') hasAdaptiveThinking = true;
+      if (value.value === 'adaptive' || value.value === 'between_tools') {
+        hasAdaptiveThinking = true;
+      }
     }
   }
   return hasAdaptiveThinking;
@@ -264,10 +269,13 @@ export function createPiModelResolver(
       ) {
         headers['x-opencode-session'] = sessionId;
       }
+      const effectiveEndpointType = oauthModel
+        ? endpointForPiApi(adapter.api)
+        : connection.endpointType;
       const reasoningProfile = providerRegistryService.resolveReasoningProfile(
         provider,
         model,
-        connection.endpointType,
+        effectiveEndpointType,
       );
       const invocationModel = reasoningProfile.support
         ? {
@@ -292,7 +300,8 @@ export function createPiModelResolver(
           ? {
               compat: {
                 supportsDeveloperRole: false,
-                ...(isProviderHost(connection.baseUrl, 'api.deepseek.com')
+                ...(isProviderHost(connection.baseUrl, 'api.deepseek.com') &&
+                (modelId === 'deepseek-flash' || modelId === 'deepseek-v4-flash')
                   ? { supportsMidConvoSystemMessages: true }
                   : {}),
                 ...(adapter.api === 'openai-completions'
@@ -345,6 +354,9 @@ export function createPiModelResolver(
                 ? { supportsDeveloperRole: false }
                 : {}),
             },
+            ...(invocationModel.reasoning?.selectableEfforts.includes('ultra')
+              ? { thinkingLevelMap: { ...oauthModel.thinkingLevelMap, ultra: 'ultra' } }
+              : {}),
             baseUrl: oauth?.auth.baseUrl ?? oauthModel.baseUrl,
             headers,
             maxTokens: Math.min(preflight.maxOutputTokens, oauthModel.maxTokens),
@@ -360,6 +372,12 @@ export function createPiModelResolver(
         piModel.maxTokens,
         piModel.contextWindow,
         runtimeOptions.maxOutputTokens,
+      );
+      const serviceTier = resolvePiServiceTier(
+        provider,
+        model,
+        adapter.api,
+        oauthModel ? endpointForPiApi(adapter.api) : connection.endpointType,
       );
       const streamBinding: Parameters<typeof bindPiStream>[1] = {
         shouldStream,
@@ -385,10 +403,13 @@ export function createPiModelResolver(
         headers,
         maxRetries: 0,
         maxTokens: oauth ? Math.min(outputReservation, piModel.maxTokens) : outputReservation,
-        requestParameters: oauth
+        ...serviceTier,
+        providerId: provider.presetProviderId ?? provider.id,
+        requestParameters: oauthModel
           ? undefined
           : {
               model: invocationModel,
+              ...serviceTier,
               providerId: provider.presetProviderId ?? provider.id,
               profile: reasoningProfile.wire,
               selection: runtimeOptions.reasoningEffort,
@@ -592,35 +613,70 @@ function resolveNativeWebTools({
     model,
     connection.endpointType,
   );
-  // OpenAI rejects its search tool under minimal reasoning.
-  const minimalReasoning =
-    (dialect === 'openai-responses' || dialect === 'openai-preview') &&
-    (runtimeOptions.reasoningEffort === 'minimal' ||
-      resolveReasoningInvocation({
-        model: reasoningProfile.support
-          ? {
-              ...model,
-              reasoning: projectRuntimeReasoning(reasoningProfile.support, reasoningProfile.wire),
-            }
-          : model,
-        profile: reasoningProfile.wire,
-        selection:
-          runtimeOptions.reasoningEffort === 'off' ? 'none' : runtimeOptions.reasoningEffort,
-        maxTokens,
-      }).emissions.some(
-        ({ target, value }) => target === 'reasoningEffort' && value === 'minimal',
-      ));
+  const invocationModel = reasoningProfile.support
+    ? {
+        ...model,
+        reasoning: projectRuntimeReasoning(reasoningProfile.support, reasoningProfile.wire),
+      }
+    : model;
+  const selection =
+    runtimeOptions.reasoningEffort === 'off' ? 'none' : runtimeOptions.reasoningEffort;
+  const invocation = resolveReasoningInvocation({
+    model: invocationModel,
+    profile: reasoningProfile.wire,
+    selection,
+    maxTokens,
+  });
+  const emittedEffort = invocation.emissions.findLast(
+    ({ target }) =>
+      target === 'reasoningEffort' ||
+      target === 'reasoning_effort' ||
+      target === 'reasoning.effort' ||
+      target === 'extra_body.reasoning_effort',
+  )?.value;
+  const effectiveEffort =
+    typeof emittedEffort === 'string'
+      ? emittedEffort
+      : (invocation.effort ?? invocationModel.reasoning?.defaultEffort);
+  const search =
+    serverTools.includes('web-search') &&
+    !(
+      effectiveEffort !== undefined &&
+      (dialect === 'openai-responses' ||
+        dialect === 'openai-preview' ||
+        api === 'openai-completions') &&
+      isWebSearchEffortUnsupported(connection.wireModelId, effectiveEffort)
+    );
+  const dashscopeFetch =
+    search &&
+    (dialect === 'dashscope-responses' ||
+      (dialect === 'dashscope' &&
+        model.supportsStreaming !== false &&
+        // Qwen 3.8 Chat serves search without agent_max; its extractor is on Responses.
+        !/^qwen3[.-]8\b/.test(connection.wireModelId))) &&
+    selection !== 'none' &&
+    effectiveEffort !== 'none' &&
+    invocation.kind !== 'off' &&
+    invocation.emissions.findLast(({ target }) => target === 'enable_thinking')?.value !== false;
   return {
-    search: serverTools.includes('web-search') && !minimalReasoning,
+    search,
     fetch:
       serverTools.includes('url-context') &&
-      (dialect === 'google' || dialect === 'anthropic' || dialect === 'qwen-anthropic'),
-    // Gemini before 3 rejects functions beside its native tools.
+      (dialect === 'google' ||
+        dialect === 'anthropic' ||
+        dialect === 'qwen-anthropic' ||
+        dashscopeFetch),
+    // Gemini before 3 rejects functions beside its native tools, and Vertex's SDK rejects includeServerSideToolInvocations.
     functionToolMixing:
-      dialect !== 'google' || supportsServerToolFunctionMixing(connection.wireModelId),
+      dialect !== 'google' ||
+      (api !== 'google-vertex' && supportsServerToolFunctionMixing(connection.wireModelId)),
     dialect,
   };
 }
+
+// QwenCloud exposes these exact SKUs on Responses, including documented aliases.
+const QWENCLOUD_RESPONSES_ONLY_SEARCH =
+  /^(?:deepseek-v4-(?:pro(?:-0813)?|flash(?:-0731)?)|deepseek-v4[.-]1-flash(?:-1017)?|glm-5[.-]2|kimi-k3)$/;
 
 /** The adapter that serves a declared native tool on this endpoint, if one has been written. */
 function resolveWebDialect(
@@ -628,7 +684,7 @@ function resolveWebDialect(
   provider: Provider,
   wireModelId: string,
 ): PiWebDialect | undefined {
-  if (provider.authType === 'iam-gcp') return undefined;
+  if (provider.authType === 'iam-gcp' && api !== 'google-vertex') return undefined;
   const preset = provider.presetProviderId ?? provider.id;
   const qwenFamily = preset === 'dashscope' || preset === 'qwencloud';
   const normalizedModelId = normalizeModelId(wireModelId);
@@ -645,14 +701,12 @@ function resolveWebDialect(
       if (preset === 'grok') return 'xai';
       if (preset === 'poe') return 'openai-preview';
       // Mainland Qwen and the documented hosted SKUs serve Responses search.
-      if (preset === 'dashscope' && !/^qwen3[.-]/.test(wireModelId) && !dashscopeHostedSearch)
-        return undefined;
-      if (
-        preset === 'qwencloud' &&
-        !/^(?:deepseek-v4-(?:pro(?:-0813)?|flash(?:-0731)?)|deepseek-v4[.-]1-flash(?:-1017)?|glm-5[.-]2|kimi-k3)$/.test(
-          wireModelId,
-        )
-      )
+      if (preset === 'dashscope') {
+        return /^qwen3[.-]/.test(wireModelId) || dashscopeHostedSearch
+          ? 'dashscope-responses'
+          : undefined;
+      }
+      if (preset === 'qwencloud' && !QWENCLOUD_RESPONSES_ONLY_SEARCH.test(wireModelId))
         return undefined;
       return 'openai-responses';
     case 'azure-openai-responses':
@@ -660,10 +714,13 @@ function resolveWebDialect(
     case 'anthropic-messages':
       return qwenFamily ? 'qwen-anthropic' : 'anthropic';
     case 'google-generative-ai':
+    case 'google-vertex':
       return 'google';
     case 'openai-completions':
       // Hosted GLM/Kimi search uses Responses or Anthropic, never enable_search.
       if (preset === 'dashscope' && ['glm-5-2', 'kimi-k3'].includes(normalizedModelId))
+        return undefined;
+      if (preset === 'qwencloud' && QWENCLOUD_RESPONSES_ONLY_SEARCH.test(wireModelId))
         return undefined;
       return preset === 'zhipu' ||
         preset === 'dashscope' ||
@@ -727,6 +784,54 @@ export function toPiModelPreflight(model: Model): RuntimeModelPreflight {
   };
 }
 
+function resolvePiServiceTier(
+  provider: Provider,
+  model: Model,
+  api: SupportedPiApi,
+  endpointType: EndpointType | undefined,
+): { serviceTier: string; serviceTierKey: string } | undefined {
+  // A Codex login uses a separate API from a configured OpenAI Responses endpoint.
+  const control =
+    endpointType &&
+    (api !== 'openai-codex-responses' ||
+      (provider.presetProviderId ?? provider.id) === 'openai-codex')
+      ? providerRegistryService.lookupModel(provider.id, model.modelId, provider, endpointType)
+          .serviceTierControl
+      : undefined;
+  const selection = provider.settings.serviceTier;
+  const rawSelection = typeof selection === 'string' ? selection.trim() : undefined;
+  if (control) {
+    const { delivery, values } = control.wire;
+    const selectedOption = control.options.find((option) => option === rawSelection);
+    const selectedWireValue =
+      (selectedOption && values[selectedOption]) ||
+      Object.values(values).find((value) => value === rawSelection);
+    const serviceTier = selectedWireValue ?? values[control.default];
+    const serviceTierKey =
+      delivery.type === 'provider-option' &&
+      delivery.key === 'serviceTier' &&
+      (endpointType === ENDPOINT_TYPE.OPENAI_RESPONSES ||
+        endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS ||
+        endpointType === ENDPOINT_TYPE.ANTHROPIC_MESSAGES)
+        ? 'service_tier'
+        : delivery.key;
+    return serviceTier ? { serviceTier, serviceTierKey } : undefined;
+  }
+
+  if (
+    provider.apiFeatures.serviceTier &&
+    provider.authType !== 'iam-gcp' &&
+    rawSelection &&
+    (api === 'openai-completions' ||
+      api === 'openai-responses' ||
+      api === 'azure-openai-responses' ||
+      api === 'anthropic-messages')
+  ) {
+    return { serviceTier: rawSelection, serviceTierKey: 'service_tier' };
+  }
+  return undefined;
+}
+
 function collectRedactionValues(apiKey: string, headers: Record<string, string>): string[] {
   return [
     apiKey,
@@ -753,6 +858,6 @@ function resolveDefaultThinkingLevel(model: Model): ModelThinkingLevel {
   if (!model.reasoning) return 'off';
   const effort = model.reasoning.defaultEffort ?? 'medium';
   if (effort === 'none') return 'off';
-  if (effort === 'auto' || effort === 'ultra') return 'medium';
+  if (effort === 'auto') return 'medium';
   return effort;
 }

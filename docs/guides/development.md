@@ -55,6 +55,19 @@ clean install.
   itself changes or that stay unique, not at the top of a file or between two functions.
   `scripts/__tests__/patchReapplication.test.ts` checks each registered patch.
 
+### WebRTC Android Package Patch
+
+`patches/react-native-webrtc@155.0.1.patch` registers `WebRTCModule` through React Native's
+`BaseReactPackage` with `needsEagerInit=false`. Package discovery reads metadata without creating
+the peer factory, EGL context, codecs or audio module; requesting `WebRTCModule` still creates the
+same legacy native module. It does not advertise a TurboModule implementation. The patch also
+preserves the R8 exclusion for Jitsi M155's orphaned `Dav1dDecoderJni` adapter.
+
+Remove the package-registration change when upstream supports lazy native registration, and the
+R8 change when the shipped WebRTC artifact no longer includes the orphaned adapter. The installed
+source and lockfile guards live in `scripts/__tests__/webRtcAndroidPackage.test.ts`. A new Android
+binary is required; JavaScript lazy imports alone cannot defer native package initialization.
+
 ### Enriched Markdown Patch
 
 `patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 90
@@ -250,8 +263,10 @@ Sentry credentials are only needed for production monitoring.
 ## Validation And Contributions
 
 Follow [Testing And CI](./testing-and-ci.md) for focused checks and pre-PR gates. The complete
-repository type check is `pnpm typecheck`; it also builds the required workspace packages. Pull
-request CI runs the complete repository test suite after a draft is marked ready for review.
+repository type check is `pnpm typecheck`; it also builds the required workspace packages. After a
+draft is marked ready for review, pull request CI runs change-aware static checks and scoped
+typechecks with `--no-tests`; the complete repository test suite runs when the `ci:full` label is
+added (or manually dispatched with `mode: full`), on nightly runs, and on release tags.
 
 Read [Git Workflow](./git-workflow.md) before preparing a contribution. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

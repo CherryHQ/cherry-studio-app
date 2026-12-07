@@ -21,6 +21,7 @@ import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
@@ -89,7 +90,10 @@ export type AppBootstrapRuntime = {
   readonly dataApi: ApiClient;
   readonly preference: PreferenceClient;
   dispose(): Promise<void>;
-  initialize(options?: { onGateReady?: () => void }): Promise<void>;
+  initialize(options?: {
+    onGateReady?: () => void;
+    onMigrationProgress?: (progress: DatabaseMigrationProgress) => void;
+  }): Promise<void>;
   runPostReadyTasks(): Promise<void>;
 };
 
@@ -249,6 +253,10 @@ export function createAppBootstrapRuntime(
         else connectionIntents.remove(id);
       },
     });
+    manager.configureRelayGrantProvider(
+      (audience, rejectedGrant) => getCloud().getRelayGrant(audience, rejectedGrant),
+      (listener) => getCloud().subscribeRelayAccess(listener),
+    );
     return (configuredDesktopConnectionManager = manager);
   }
   let configuredRemoteAgent: RemoteAgentRuntime | undefined;
@@ -299,6 +307,10 @@ export function createAppBootstrapRuntime(
     cloud.configure(
       {
         getIdentity: account.getCommunityIdentity,
+        isRestoring: () => {
+          const state = account.getState();
+          return state.isRestoringCommunitySession || state.isBusy;
+        },
         getGuestCatalogOrigin: (signal) =>
           resolvePublicCatalogOrigin(
             Constants.expoConfig?.extra?.configServiceOrigin,
@@ -587,6 +599,9 @@ export function createAppBootstrapRuntime(
       // Runs the Gate phase — cache, then database, then preferences — ordered
       // by the dependency graph rather than by the order written here.
       const logger = loggerService.withContext('Backup');
+      const unsubscribeMigration = options?.onMigrationProgress
+        ? dbService.subscribeMigrationProgress?.(options.onMigrationProgress)
+        : undefined;
       let { restoring } = getStorageBoot();
       try {
         if (restoring) {
@@ -644,6 +659,8 @@ export function createAppBootstrapRuntime(
           throw new BackupError('restart-required');
         }
         throw error;
+      } finally {
+        unsubscribeMigration?.();
       }
     },
     runPostReadyTasks: async () => {

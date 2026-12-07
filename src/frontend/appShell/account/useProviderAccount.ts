@@ -3,12 +3,12 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { setStringAsync } from 'expo-clipboard';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Linking } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   ProviderAccountError,
   type ProviderAccountErrorReason,
@@ -159,6 +159,7 @@ export function useProviderAccount(
             },
           });
         } finally {
+          controller.abort();
           loginController.current = null;
           promptAnswer.current = null;
           setLoginPrompt(null);
@@ -168,10 +169,7 @@ export function useProviderAccount(
       }
       const attempt = await accounts.begin(providerId);
       try {
-        const result = await WebBrowser.openAuthSessionAsync(
-          attempt.authorizationUrl,
-          attempt.redirectUrl,
-        );
+        const result = await openAuthBrowserSession(attempt.authorizationUrl, attempt.redirectUrl);
         if (result.type === 'success') {
           clearInitialURL();
           await accounts.receiveRedirect(result.url);
@@ -210,8 +208,16 @@ export function useProviderAccount(
     openLoginBrowser: async () => {
       if (loginEvent?.type !== 'device-code' && loginEvent?.type !== 'browser') return;
       try {
-        if (loginEvent.type === 'browser') await Linking.openURL(loginEvent.url);
-        else await WebBrowser.openBrowserAsync(loginEvent.url);
+        if (loginEvent.type === 'browser') {
+          // Manual-code flows (e.g., OpenRouter) require the system browser's editable address bar on iOS.
+          await Linking.openURL(loginEvent.url);
+        } else {
+          const signal = loginController.current?.signal;
+          const result = await openInAppBrowser(loginEvent.url, { signal });
+          if (result?.type === 'locked' && !signal?.aborted) {
+            setError('request');
+          }
+        }
       } catch {
         setError('request');
       }

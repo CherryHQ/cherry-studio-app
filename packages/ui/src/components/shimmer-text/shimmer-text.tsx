@@ -16,7 +16,7 @@ import { shimmerTextMotion } from '../../motion';
 import { cn } from '../../utils/cn';
 
 const MINIMUM_BAND_WIDTH = 44;
-const BAND_WIDTH_RATIO = 0.55;
+const BAND_WIDTH_RATIO = 0.4;
 const GRADIENT_END = { x: 1, y: 0.5 } as const;
 const GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
 const GRADIENT_START = { x: 0, y: 0.5 } as const;
@@ -40,7 +40,7 @@ export function ShimmerText({
   ...props
 }: ShimmerTextProps) {
   const reducedMotion = useReducedMotion();
-  const highlightStyle = useResolveClassNames('text-foreground-tertiary');
+  const highlightStyle = useResolveClassNames('text-foreground');
   const highlightColor = highlightStyle.color ?? 'transparent';
   const [textWidth, setTextWidth] = useState(0);
   const translateX = useSharedValue(0);
@@ -62,13 +62,17 @@ export function ShimmerText({
     () => ({ transform: [{ translateX: translateX.get() }] }),
     [translateX],
   );
-  const textClassName = cn(className, 'text-foreground');
+  const baseTextClassName = cn(
+    className,
+    isAnimating ? 'text-muted-foreground' : 'text-foreground',
+  );
+  const maskTextClassName = cn(className, 'text-foreground');
 
   return (
     <View className="relative self-start">
       <Text
         {...props}
-        className={textClassName}
+        className={baseTextClassName}
         numberOfLines={numberOfLines}
         onLayout={(event) => {
           setTextWidth(event.nativeEvent.layout.width);
@@ -83,7 +87,7 @@ export function ShimmerText({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           maskElement={
-            <Text className={textClassName} numberOfLines={numberOfLines} style={style}>
+            <Text className={maskTextClassName} numberOfLines={numberOfLines} style={style}>
               {children}
             </Text>
           }

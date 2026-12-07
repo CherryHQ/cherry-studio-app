@@ -249,7 +249,12 @@ export {
 export { getAiSdkProviderId, registerProviderExtensions } from './factory';
 export { resolveGatewayRoute } from './gatewayRouting';
 export type { GatewayModelRoute } from './gatewayRouting';
-export { listModels } from './listModels';
+export {
+  commandCodeFetcher,
+  huggingFaceFetcher,
+  listModels,
+  tokenDanceFetcher,
+} from './listModels';
 export type { ModelListContext, ModelListDiagnostic } from './listModels';
 export {
   DEFAULT_VERTEX_MODEL_PUBLISHERS,
@@ -262,14 +267,20 @@ export type { VertexModelListContext, VertexModelListRequest } from './listModel
 export {
   AIHubMixModelsResponseSchema,
   AnthropicModelsResponseSchema,
+  CommandCodeModelsResponseSchema,
   CopilotModelsResponseSchema,
   GeminiModelsResponseSchema,
   GitHubModelsResponseSchema,
+  LMStudioModelsResponseSchema,
   NewApiModelsResponseSchema,
   OVMSConfigResponseSchema,
+  OllamaShowResponseSchema,
   OllamaTagsResponseSchema,
+  OmlxModelStatusResponseSchema,
+  OmlxModelStatusSchema,
   OpenAIModelsResponseSchema,
   PoeModelsResponseSchema,
+  TokenDanceModelsResponseSchema,
   TogetherModelsResponseSchema,
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema,

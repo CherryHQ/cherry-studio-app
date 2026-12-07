@@ -33,7 +33,7 @@ jest.mock('expo-linear-gradient', () => {
 });
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ color: 'cherry-foreground-tertiary' }),
+  useResolveClassNames: (className: string) => ({ color: `resolved:${className}` }),
 }));
 
 jest.mock('heroui-native/utils', () => ({
@@ -102,19 +102,19 @@ describe('ShimmerText', () => {
       );
     });
 
-    const baseText = renderer!.root
-      .findAllByType(Text)
-      .find((node) => node.props.testID === 'status')!;
-    expect(baseText.props.className).toBe('font-mono text-xs text-foreground');
+    const baseText = () =>
+      renderer!.root.findAllByType(Text).find((node) => node.props.testID === 'status')!;
+    expect(baseText().props.className).toBe('font-mono text-xs text-foreground');
 
     act(() => {
-      baseText.props.onLayout({ nativeEvent: { layout: { width: 100 } } });
+      baseText().props.onLayout({ nativeEvent: { layout: { width: 100 } } });
     });
 
     const mask = renderer!.root.findByType(MaskedView);
     const gradient = renderer!.root.findByType(LinearGradient);
     const maskText = mask.props.maskElement;
 
+    expect(baseText().props.className).toBe('font-mono text-xs text-muted-foreground');
     expect(mask.props).toMatchObject({
       accessibilityElementsHidden: true,
       importantForAccessibility: 'no-hide-descendants',
@@ -134,7 +134,7 @@ describe('ShimmerText', () => {
       numberOfLines: 1,
     });
     expect(gradient.props).toMatchObject({
-      colors: ['transparent', 'cherry-foreground-tertiary', 'transparent'],
+      colors: ['transparent', 'resolved:text-foreground', 'transparent'],
       locations: [0, 0.5, 1],
     });
     expect(mockWithTiming).toHaveBeenCalledWith(100, {

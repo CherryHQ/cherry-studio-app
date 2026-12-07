@@ -72,6 +72,7 @@ test('upgrades populated 0017 databases with active branches, translations and d
       tool('same-tool'),
       { ...tool('error'), state: 'error', output: failedOutput },
       tool('exempt', 'load_skill'),
+      tool('exempt-adapt', 'adapt_skill'),
       { ...tool('small', 'read_file'), output: { value: 'small', artifacts: [] } },
     ];
     const legacyData = JSON.stringify({ parts, translations });
@@ -129,8 +130,8 @@ test('upgrades populated 0017 databases with active branches, translations and d
       .prepare(`SELECT id, payload FROM agent_session_message_part
       WHERE message_id IN ('a', 'fork') ORDER BY message_id, seq`)
       .all();
-    expect(rows).toHaveLength(10);
-    expect(new Set(rows.map(({ id }) => id)).size).toBe(10);
+    expect(rows).toHaveLength(12);
+    expect(new Set(rows.map(({ id }) => id)).size).toBe(12);
     expect(rows[0]?.id).toMatch(
       /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
     );
@@ -148,6 +149,7 @@ test('upgrades populated 0017 databases with active branches, translations and d
     expect(deferred.summary).toEqual({ exitCode: 7, status: 'done' });
     expect(deferred.$deferredToolResult.excerpt?.length).toBeLessThanOrEqual(512);
     expect(JSON.parse(rows[3]!.payload as string)).toEqual(parts[3]);
+    expect(JSON.parse(rows[4]!.payload as string)).toEqual(parts[4]);
     const scalars = db
       .prepare(
         "SELECT payload FROM agent_session_message_part WHERE message_id = 'alt' ORDER BY seq",

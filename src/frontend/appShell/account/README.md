@@ -1,7 +1,7 @@
 # Account navigation
 
-This App Shell module owns the shared sign-in form, `/login`, `/auth/callback`, and the enterprise
-session gate. `Backend.account` remains the authority on credentials and their match to the active
+This App Shell module owns the shared sign-in form, `/login`, the `/auth/callback` and
+`/auth/private-callback/<state>` callback routes, and the enterprise session gate. `Backend.account` remains the authority on credentials and their match to the active
 data profile. Navigation never treats a community guest as an expired enterprise account.
 
 ## Entry and completion

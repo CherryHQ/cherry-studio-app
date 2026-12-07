@@ -1,7 +1,11 @@
 import type { ReasoningWireProfile } from '@cherrystudio/provider-registry';
 import { createUniqueModelId, type Model } from '@cherrystudio/universal/data/types/model';
 
-import { encodeReasoningInvocation, resolveReasoningInvocation } from '../reasoningSerializers';
+import {
+  encodeReasoningInvocation,
+  normalizeRequestedSelection,
+  resolveReasoningInvocation,
+} from '../index';
 
 const budgetProfile: ReasoningWireProfile = {
   effort: {
@@ -31,7 +35,65 @@ const budgetModel = createModel({
   thinkingTokenLimits: { min: 1024, max: 64_000 },
 });
 
+describe('normalizeRequestedSelection', () => {
+  it('keeps auto only when declared and preserves other selections', () => {
+    const autoModel = createModel({ selectableEfforts: ['auto'] });
+    expect(normalizeRequestedSelection('auto', autoModel)).toBe('auto');
+    expect(normalizeRequestedSelection('auto', budgetModel)).toBe('default');
+    expect(normalizeRequestedSelection('auto', { ...autoModel, reasoning: undefined })).toBe(
+      'default',
+    );
+    expect(normalizeRequestedSelection('none', budgetModel)).toBe('none');
+    expect(normalizeRequestedSelection('high', budgetModel)).toBe('high');
+  });
+});
+
 describe('resolveReasoningInvocation', () => {
+  const effortOnlyProfile: ReasoningWireProfile = {
+    effort: {
+      operations: [{ target: 'reasoningEffort', value: { source: 'effort' } }],
+      effortMap: { high: 'xhigh' },
+    },
+  };
+
+  it('projects the default to a declared tier and translates it for the effort wire', () => {
+    const model = createModel({ selectableEfforts: ['auto', 'low', 'high'], defaultEffort: 'max' });
+    expect(
+      encodeReasoningInvocation(
+        resolveReasoningInvocation({
+          selection: 'auto',
+          model,
+          profile: effortOnlyProfile,
+        }),
+      ),
+    ).toEqual({ reasoningEffort: 'xhigh' });
+  });
+
+  it.each(['ultra', 'auto'] as const)('emits ultra when requested through %s', (selection) => {
+    const model = createModel({
+      selectableEfforts: ['auto', 'high', 'ultra'],
+      defaultEffort: 'ultra',
+    });
+    const invocation = resolveReasoningInvocation({ selection, model, profile: effortOnlyProfile });
+    expect(encodeReasoningInvocation(invocation)).toEqual({ reasoningEffort: 'ultra' });
+  });
+
+  it.each([undefined, 'auto'] as const)(
+    'omits the effort wire when defaultEffort is %s',
+    (defaultEffort) => {
+      const model = createModel({ selectableEfforts: ['auto', 'high'], defaultEffort });
+      expect(
+        encodeReasoningInvocation(
+          resolveReasoningInvocation({
+            selection: 'auto',
+            model,
+            profile: effortOnlyProfile,
+          }),
+        ),
+      ).toEqual({});
+    },
+  );
+
   it.each([256, 1024])(
     'omits a budget mode when maxTokens=%i cannot satisfy its minimum',
     (maxTokens) => {
@@ -71,7 +133,7 @@ describe('resolveReasoningInvocation', () => {
   it('uses the declared budget floor and ceiling for the canonical extremes', () => {
     const model = createModel({
       controls: [{ kind: 'budget', min: 0, max: 10_000 }],
-      selectableEfforts: ['minimal', 'max'],
+      selectableEfforts: ['minimal', 'max', 'ultra'],
       thinkingTokenLimits: { min: 0, max: 10_000 },
     });
     const profile: ReasoningWireProfile = {
@@ -85,6 +147,9 @@ describe('resolveReasoningInvocation', () => {
       1024,
     );
     expect(resolveReasoningInvocation({ selection: 'max', model, profile }).budgetTokens).toBe(
+      10_000,
+    );
+    expect(resolveReasoningInvocation({ selection: 'ultra', model, profile }).budgetTokens).toBe(
       10_000,
     );
   });

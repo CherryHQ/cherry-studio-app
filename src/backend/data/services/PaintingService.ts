@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, lt, or, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
+import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   fileEntryTable,
   type PaintingBoardRow,
@@ -18,6 +19,7 @@ import {
   type Painting,
   type PaintingBoard,
   type PaintingBoardSummary,
+  type PaintingFiles,
   type UpdatePaintingBoardDto,
 } from '@/shared/data/types/painting';
 
@@ -29,6 +31,11 @@ const maxLimit = 100;
 const boardTitleLength = 40;
 
 type BoardCursor = { id: string; updatedAt: number };
+type RawPaintingRow = Omit<PaintingRow, 'files'> & { files: PaintingFiles | string | null };
+
+const boardSelection = sqliteSelection(getTableColumns(paintingBoardTable));
+const paintingSelection = sqliteSelection(getTableColumns(paintingTable));
+const validPaintingOutputsSql = sql`json_valid(${paintingTable.files}) AND json_type(${paintingTable.files}, '$.output') = 'array'`;
 
 export interface CreatePaintingInput {
   /** Grows this board; a new board titled after the request is created when omitted. */
@@ -50,10 +57,6 @@ export class PaintingService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   /**
    * The gallery lists boards, most recently touched first. Each summary carries
    * the board's newest receipts — output-less ones included, since a running
@@ -62,7 +65,11 @@ export class PaintingService {
   async listBoardsByCursor(
     params: { cursor?: string; limit?: number } = {},
   ): Promise<CursorPaginationResponse<PaintingBoardSummary>> {
-    const limit = Math.min(Math.max(params.limit ?? defaultLimit, 1), maxLimit);
+    const requestedLimit =
+      typeof params.limit === 'number' && Number.isFinite(params.limit)
+        ? Math.trunc(params.limit)
+        : defaultLimit;
+    const limit = Math.min(Math.max(requestedLimit, 1), maxLimit);
     const cursor = params.cursor ? decodeBoardCursor(params.cursor) : undefined;
     const afterCursor = cursor
       ? or(
@@ -74,73 +81,94 @@ export class PaintingService {
         )
       : undefined;
 
-    const rows = await this.db
-      .select()
-      .from(paintingBoardTable)
-      .where(afterCursor)
-      .orderBy(desc(paintingBoardTable.updatedAt), desc(paintingBoardTable.id))
-      .limit(limit + 1);
-    const pageRows = rows.slice(0, limit);
-    const last = pageRows.at(-1);
-    const boardIds = pageRows.map((row) => row.id);
-    const counts = new Map<string, { images: number; paintings: number }>();
-    const recent = new Map<string, Painting[]>();
+    return this.dbService.withRead(async (sqlite) => {
+      const rows = await readSqliteRows<PaintingBoardRow>(
+        sqlite,
+        sql`SELECT ${boardSelection} FROM ${paintingBoardTable}
+            ${afterCursor ? sql`WHERE ${afterCursor}` : sql.empty()}
+            ORDER BY ${paintingBoardTable.updatedAt} DESC, ${paintingBoardTable.id} DESC
+            LIMIT ${limit + 1}`,
+      );
+      const pageRows = rows.slice(0, limit);
+      const last = pageRows.at(-1);
+      const boardIds = pageRows.map((row) => row.id);
+      const counts = new Map<string, { images: number; paintings: number }>();
+      const recent = new Map<string, Painting[]>();
 
-    if (boardIds.length > 0) {
-      const countRows = await this.db
-        .select({
-          boardId: paintingTable.boardId,
-          images: sql<number>`coalesce(sum(json_array_length(${paintingTable.files}, '$.output')), 0)`,
-          paintings: sql<number>`count(*)`,
-        })
-        .from(paintingTable)
-        .where(inArray(paintingTable.boardId, boardIds))
-        .groupBy(paintingTable.boardId);
-      for (const row of countRows) {
-        counts.set(row.boardId, { images: Number(row.images), paintings: Number(row.paintings) });
-      }
-
-      const ranked = this.db
-        .select({
-          ...getTableColumns(paintingTable),
-          rank: sql<number>`row_number() over (partition by ${paintingTable.boardId} order by ${paintingTable.createdAt} desc, ${paintingTable.id} desc)`.as(
-            'rank',
+      if (boardIds.length > 0) {
+        const [countRows, recentRows] = await Promise.all([
+          readSqliteRows<{ boardId: string; images: number; paintings: number }>(
+            sqlite,
+            sql`SELECT
+                  ${paintingTable.boardId} AS boardId,
+                  coalesce(sum(
+                    CASE
+                      WHEN ${validPaintingOutputsSql}
+                      THEN json_array_length(${paintingTable.files}, '$.output')
+                      ELSE 0
+                    END
+                  ), 0) AS images,
+                  count(*) AS paintings
+                FROM ${paintingTable}
+                WHERE ${inArray(paintingTable.boardId, boardIds)}
+                GROUP BY ${paintingTable.boardId}`,
           ),
-        })
-        .from(paintingTable)
-        .where(inArray(paintingTable.boardId, boardIds))
-        .as('ranked');
-      const recentRows = await this.db
-        .select()
-        .from(ranked)
-        .where(lte(ranked.rank, PAINTING_BOARD_RECENT_LIMIT))
-        .orderBy(asc(ranked.boardId), asc(ranked.rank));
-      for (const { rank: _rank, ...row } of recentRows) {
-        const paintings = recent.get(row.boardId) ?? [];
-        paintings.push(rowToPainting(row));
-        recent.set(row.boardId, paintings);
-      }
-    }
+          readSqliteRows<RawPaintingRow>(
+            sqlite,
+            sql`SELECT
+                  id, boardId, providerId, modelId, prompt, brief, orderKey, createdAt, updatedAt, files
+                FROM (
+                  SELECT
+                    ${paintingSelection},
+                    row_number() OVER (
+                      PARTITION BY ${paintingTable.boardId}
+                      ORDER BY ${paintingTable.createdAt} DESC, ${paintingTable.id} DESC
+                    ) AS rank
+                  FROM ${paintingTable}
+                  WHERE ${inArray(paintingTable.boardId, boardIds)}
+                )
+                WHERE rank <= ${PAINTING_BOARD_RECENT_LIMIT}
+                ORDER BY boardId ASC, rank ASC`,
+          ),
+        ]);
 
-    return {
-      items: pageRows.map((row) => ({
-        board: rowToBoard(row),
-        imageCount: counts.get(row.id)?.images ?? 0,
-        paintingCount: counts.get(row.id)?.paintings ?? 0,
-        recentPaintings: recent.get(row.id) ?? [],
-      })),
-      ...(rows.length > limit && last
-        ? { nextCursor: encodeBoardCursor({ id: last.id, updatedAt: last.updatedAt }) }
-        : {}),
-    };
+        for (const row of countRows) {
+          counts.set(row.boardId, {
+            images: Number(row.images) || 0,
+            paintings: Number(row.paintings) || 0,
+          });
+        }
+
+        for (const row of recentRows) {
+          const paintings = recent.get(row.boardId) ?? [];
+          paintings.push(rowToPainting(row));
+          recent.set(row.boardId, paintings);
+        }
+      }
+
+      return {
+        items: pageRows.map((row) => ({
+          board: rowToBoard(row),
+          imageCount: counts.get(row.id)?.images ?? 0,
+          paintingCount: counts.get(row.id)?.paintings ?? 0,
+          recentPaintings: recent.get(row.id) ?? [],
+        })),
+        ...(rows.length > limit && last
+          ? { nextCursor: encodeBoardCursor({ id: last.id, updatedAt: last.updatedAt }) }
+          : {}),
+      };
+    });
   }
 
   async getById(id: string): Promise<Painting> {
-    const [row] = await this.db
-      .select()
-      .from(paintingTable)
-      .where(eq(paintingTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawPaintingRow>(
+        sqlite,
+        sql`SELECT ${paintingSelection} FROM ${paintingTable}
+            WHERE ${eq(paintingTable.id, id)}
+            LIMIT 1`,
+      ),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('Painting', id);
     }
@@ -301,22 +329,30 @@ export class PaintingService {
 
   /** The painting whose outputs include this file; null when no painting produced it. */
   async findByOutputFile(fileEntryId: string): Promise<Painting | null> {
-    const [row] = await this.db
-      .select()
-      .from(paintingTable)
-      .where(
-        sql`EXISTS (SELECT 1 FROM json_each(${paintingTable.files}, '$.output') WHERE value = ${fileEntryId})`,
-      )
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawPaintingRow>(
+        sqlite,
+        sql`SELECT ${paintingSelection} FROM ${paintingTable}
+            WHERE ${validPaintingOutputsSql}
+              AND EXISTS (
+                SELECT 1 FROM json_each(${paintingTable.files}, '$.output')
+                WHERE value = ${fileEntryId}
+              )
+            LIMIT 1`,
+      ),
+    );
     return row ? rowToPainting(row) : null;
   }
 
   async getBoard(id: string): Promise<PaintingBoard> {
-    const [row] = await this.db
-      .select()
-      .from(paintingBoardTable)
-      .where(eq(paintingBoardTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<PaintingBoardRow>(
+        sqlite,
+        sql`SELECT ${boardSelection} FROM ${paintingBoardTable}
+            WHERE ${eq(paintingBoardTable.id, id)}
+            LIMIT 1`,
+      ),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('PaintingBoard', id);
     }
@@ -325,11 +361,14 @@ export class PaintingService {
 
   /** Oldest first: generation order is the board's reading order. */
   async listByBoard(boardId: string): Promise<Painting[]> {
-    const rows = await this.db
-      .select()
-      .from(paintingTable)
-      .where(eq(paintingTable.boardId, boardId))
-      .orderBy(asc(paintingTable.createdAt), asc(paintingTable.id));
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawPaintingRow>(
+        sqlite,
+        sql`SELECT ${paintingSelection} FROM ${paintingTable}
+            WHERE ${eq(paintingTable.boardId, boardId)}
+            ORDER BY ${paintingTable.createdAt} ASC, ${paintingTable.id} ASC`,
+      ),
+    );
     return rows.map(rowToPainting);
   }
 
@@ -419,28 +458,59 @@ function normalizeModelId(providerId: string, modelId: string | null | undefined
   return isUniqueModelId(modelId) ? modelId : createUniqueModelId(providerId, modelId);
 }
 
-function rowToBoard(row: PaintingBoardRow): PaintingBoard {
+function safeTimestampToISO(value: Date | number): string {
+  const numeric = value instanceof Date ? value.getTime() : value;
+  return Number.isFinite(numeric) ? timestampToISO(numeric) : timestampToISO(0);
+}
+
+function parseFileIdList(value: unknown): FileEntryId[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is FileEntryId => typeof item === 'string');
+}
+
+function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): PaintingFiles {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { input: [], output: [] };
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { input: [], output: [] };
+  }
+  const candidate = parsed as { input?: unknown; output?: unknown };
   return {
-    createdAt: timestampToISO(row.createdAt),
-    focusPaintingId: row.focusPaintingId,
-    id: row.id,
-    title: row.title,
-    updatedAt: timestampToISO(row.updatedAt),
+    input: parseFileIdList(candidate.input),
+    output: parseFileIdList(candidate.output),
   };
 }
 
-function rowToPainting(row: PaintingRow): Painting {
+function rowToBoard(row: PaintingBoardRow): PaintingBoard {
+  return {
+    createdAt: safeTimestampToISO(row.createdAt),
+    focusPaintingId: row.focusPaintingId,
+    id: row.id,
+    title: row.title,
+    updatedAt: safeTimestampToISO(row.updatedAt),
+  };
+}
+
+function rowToPainting(row: RawPaintingRow): Painting {
   return {
     boardId: row.boardId,
     brief: row.brief,
-    createdAt: timestampToISO(row.createdAt),
-    files: row.files,
+    createdAt: safeTimestampToISO(row.createdAt),
+    files: parsePaintingFiles(row.files),
     id: row.id,
     modelId: row.modelId,
     orderKey: row.orderKey,
     prompt: row.prompt,
     providerId: row.providerId,
-    updatedAt: timestampToISO(row.updatedAt),
+    updatedAt: safeTimestampToISO(row.updatedAt),
   };
 }
 

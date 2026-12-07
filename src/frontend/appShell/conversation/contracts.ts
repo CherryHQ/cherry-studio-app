@@ -12,6 +12,7 @@ import type {
   InteractionResponse,
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
+import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -59,6 +60,7 @@ export type Availability =
       reason:
         | 'offline'
         | 'no-location'
+        | RelayAdmissionReason
         | 'discovery-unavailable'
         | 'unreachable'
         | 'suspended'

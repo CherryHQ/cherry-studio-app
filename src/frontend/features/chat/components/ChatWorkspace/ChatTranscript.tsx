@@ -21,6 +21,7 @@ import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
+import { ChatTranscriptEdgeScrims } from './components/ChatTranscriptEdgeScrims';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
 
@@ -144,6 +145,13 @@ export function ChatTranscript({
           }}
         />
       </ChatShareDragSelection>
+      {surface === 'default' && !composer?.state.isPresented ? (
+        <ChatTranscriptEdgeScrims
+          bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
+          contentTopInset={contentTopInset}
+          statusBarInset={top}
+        />
+      ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (
         <ChatArtifactsDrawer
           key={artifactsSessionId}

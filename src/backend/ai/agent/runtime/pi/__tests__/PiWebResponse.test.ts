@@ -176,45 +176,73 @@ test.each([
   expect(original.content).toHaveLength(2);
 });
 
-test('projects OpenAI annotations once while preserving signed replay text', () => {
-  const capture = new PiWebResponse('native-turn-1', 'openai-responses');
-  const text = 'Answer [1]';
-  const item = {
-    type: 'message',
-    id: 'msg-1',
-    content: [
-      {
-        type: 'output_text',
-        text,
-        annotations: [
-          {
-            type: 'url_citation',
-            url: 'https://example.com/a',
-            title: 'A',
-            start_index: 7,
-            end_index: 10,
-          },
-        ],
-      },
-    ],
+test.each(['openai-responses', 'dashscope-responses'] as const)(
+  'projects %s annotations once while preserving signed replay text',
+  (dialect) => {
+    const capture = new PiWebResponse('native-turn-1', dialect);
+    const text = 'Answer [1]';
+    const item = {
+      type: 'message',
+      id: 'msg-1',
+      content: [
+        {
+          type: 'output_text',
+          text,
+          annotations: [
+            {
+              type: 'url_citation',
+              url: 'https://example.com/a',
+              title: 'A',
+              start_index: 7,
+              end_index: 10,
+            },
+          ],
+        },
+      ],
+    };
+    capture.observe({ type: 'response.output_item.done', item });
+    capture.observe({ type: 'response.completed', response: { output: [item] } });
+    const original = message(text);
+    const settled = capture.settle(original);
+    expect(original.content).toHaveLength(1);
+    expect(settled.content[0]).toEqual({ type: 'text', text, textSignature: 'signed' });
+    expect(settled.content[1]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('https://example.com/a'),
+    });
+    expect(readPiWebResult(settled)).toEqual({
+      version: 1,
+      id: 'native-turn-1',
+      sources: [{ sourceId: 'native-turn-1-1', url: 'https://example.com/a', title: 'A' }],
+      texts: [{ contentIndex: 0, text: 'Answer [cite:native-turn-1-1]' }],
+      replayIndex: 1,
+      failed: false,
+    });
+  },
+);
+
+test('retains DashScope Responses search sources without annotations and marks failed extraction', () => {
+  const capture = new PiWebResponse('dashscope-turn', 'dashscope-responses');
+  const search = {
+    type: 'web_search_call',
+    id: 'ws-1',
+    status: 'completed',
+    action: { type: 'search', sources: [{ type: 'url', url: 'https://example.com/a' }] },
   };
-  capture.observe({ type: 'response.output_item.done', item });
-  capture.observe({ type: 'response.completed', response: { output: [item] } });
-  const original = message(text);
-  const settled = capture.settle(original);
-  expect(original.content).toHaveLength(1);
-  expect(settled.content[0]).toEqual({ type: 'text', text, textSignature: 'signed' });
-  expect(settled.content[1]).toMatchObject({
-    type: 'text',
-    text: expect.stringContaining('https://example.com/a'),
+  capture.observe({ type: 'response.output_item.done', output_index: 0, item: search });
+  capture.observe({
+    type: 'response.completed',
+    response: {
+      output: [
+        search,
+        { type: 'web_extractor_call', id: 'we-1', status: 'failed' },
+        { ...search, id: 'ws-2', action: { sources: [{ url: 'https://example.com/b' }] } },
+      ],
+    },
   });
-  expect(readPiWebResult(settled)).toEqual({
-    version: 1,
-    id: 'native-turn-1',
-    sources: [{ sourceId: 'native-turn-1-1', url: 'https://example.com/a', title: 'A' }],
-    texts: [{ contentIndex: 0, text: 'Answer [cite:native-turn-1-1]' }],
-    replayIndex: 1,
-    failed: false,
+  expect(readPiWebResult(capture.settle(message('Answer')))).toMatchObject({
+    failed: true,
+    sources: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }],
   });
 });
 
@@ -238,7 +266,9 @@ test('places Gemini citations after UTF-8 segments and retains search presentati
   };
   capture.observe(chunk);
   capture.observe(chunk);
-  expect(readPiWebResult(capture.settle(message('中文🍒 answer')))).toMatchObject({
+  expect(
+    readPiWebResult(capture.settle({ ...message('中文🍒 answer'), api: 'google-vertex' })),
+  ).toMatchObject({
     sources: [{ sourceId: 'native-turn-2-1', url: 'https://example.com/a', title: 'A' }],
     suggestions: '<div>Search suggestions</div>',
     texts: [{ contentIndex: 0, text: '中文🍒[cite:native-turn-2-1] answer' }],

@@ -5,19 +5,20 @@ import { View, type TextInputInstance } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
+/** The deployment address until it is reached, then the username and password it accepts. */
 export function AccountSignInFields({
   form,
   onSubmit,
 }: {
   form: ReturnType<typeof useAccountSignInForm>;
+  /** Submits the password; address entry continues to the deployment instead. */
   onSubmit: () => void;
 }) {
   const { t } = useTranslation();
-  const usernameInput = useRef<TextInputInstance>(null);
   const passwordInput = useRef<TextInputInstance>(null);
-  return (
-    <View className="gap-4">
-      <TextField disabled={form.isBusy || form.isAddressLocked}>
+  if (!form.server) {
+    return (
+      <TextField disabled={form.isBusy}>
         <TextField.Label>{t('account.address')}</TextField.Label>
         <Input
           accessibilityLabel={t('account.address')}
@@ -26,11 +27,15 @@ export function AccountSignInFields({
           keyboardType="url"
           onChangeText={form.setAddress}
           value={form.address}
-          onSubmitEditing={() => usernameInput.current?.focus()}
-          returnKeyType="next"
-          submitBehavior="submit"
+          onSubmitEditing={() => void form.inspect()}
+          returnKeyType="go"
+          testID="account-private-address"
         />
       </TextField>
+    );
+  }
+  return (
+    <View className="gap-4">
       <TextField disabled={form.isBusy || form.isUsernameLocked}>
         <TextField.Label>{t('account.username')}</TextField.Label>
         <Input
@@ -40,7 +45,6 @@ export function AccountSignInFields({
           autoCorrect={false}
           onChangeText={form.setUsername}
           value={form.username}
-          ref={usernameInput}
           onSubmitEditing={() => passwordInput.current?.focus()}
           returnKeyType="next"
           submitBehavior="submit"
