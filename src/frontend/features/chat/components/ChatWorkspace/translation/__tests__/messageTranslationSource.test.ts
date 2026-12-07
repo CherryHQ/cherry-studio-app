@@ -1,5 +1,7 @@
 import type { MessageListItem } from '@/frontend/components/Message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
+import * as translationText from '@/shared/utils/messageTranslation';
+import * as sha256 from '@/shared/utils/sha256';
 
 import { messageTranslationSource } from '../messageTranslationSource';
 
@@ -26,6 +28,33 @@ const message: MessageListItem = {
   },
 };
 
+test('reuses the source by message identity and only caches the hash after reading it', () => {
+  const extract = jest.spyOn(translationText, 'messageTranslationText');
+  const hash = jest.spyOn(sha256, 'sha256HexOfText');
+  try {
+    const snapshot = { ...message };
+    const source = messageTranslationSource(snapshot)!;
+    expect(messageTranslationSource(snapshot)).toBe(source);
+    expect(extract).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+
+    const contentHash = source.contentHash;
+    expect(contentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(source.contentHash).toBe(contentHash);
+    expect(hash).toHaveBeenCalledTimes(1);
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    const text = '# Answer\n\n```js\nrun()\n```';
+    expect(source.text).toBe(text);
+    expect(source.text).toBe(text);
+    expect(extract).toHaveBeenCalledTimes(3);
+    expect(hash).toHaveBeenCalledTimes(1);
+  } finally {
+    extract.mockRestore();
+    hash.mockRestore();
+  }
+});
+
 test('extracts original answer Markdown and code without reasoning, tool results or old translations', () => {
   const before = JSON.stringify(message);
   expect(messageTranslationSource(message)?.text).toBe('# Answer\n\n```js\nrun()\n```');
@@ -41,6 +70,17 @@ test('enables only successful assistant messages with answer text', () => {
     messageTranslationSource({
       ...message,
       data: { parts: [{ type: 'reasoning', text: 'Thought' }] },
+    }),
+  ).toBeUndefined();
+  expect(
+    messageTranslationSource({
+      ...message,
+      data: {
+        parts: [
+          { type: 'text', text: ' \t\n' },
+          { type: 'data-code', data: { content: 'run()', language: 'js' } },
+        ],
+      },
     }),
   ).toBeUndefined();
 });

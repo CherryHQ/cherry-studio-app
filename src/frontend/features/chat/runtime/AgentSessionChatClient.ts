@@ -70,7 +70,7 @@ type SessionEntry = {
 // content grows. Deltas remain lossless; terminal events still flush immediately.
 const MIN_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 100;
 const MAX_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 3000;
-const LIVE_MESSAGE_CHARS_PER_MS = 2000;
+const LIVE_MESSAGE_CHARS_PER_MS = 150;
 
 const TERMINAL_TURN_STATUSES = new Set<AgentTurnView['status']>([
   'completed',
@@ -99,6 +99,17 @@ export function isAgentSessionExecuting(state: AgentSessionChatState): boolean {
     ),
   );
 }
+
+const IDLE_SESSION_STATE: AgentSessionChatState = Object.freeze({
+  activeTurn: null,
+  queuedInputs: Object.freeze([]),
+  liveMessages: Object.freeze([]),
+  pendingApprovals: Object.freeze([]),
+  pendingQuestion: null,
+  sessionId: '',
+  transcriptRevision: 0,
+  status: 'idle',
+});
 
 function createSessionState(sessionId: string): AgentSessionChatState {
   return {
@@ -173,8 +184,13 @@ export class AgentSessionChatClient {
     private readonly options: AgentSessionChatClientOptions = {},
   ) {}
 
+  isHostAccepting = (): boolean => this.protocol.isAccepting?.() ?? true;
+
+  subscribeHostAccepting = (listener: () => void): (() => void) =>
+    this.protocol.subscribeAccepting?.(listener) ?? (() => {});
+
   getState(sessionId: string): AgentSessionChatState {
-    return this.getEntry(sessionId).state;
+    return this.sessions.get(sessionId)?.state ?? IDLE_SESSION_STATE;
   }
 
   subscribe(sessionId: string, listener: () => void): () => void {
@@ -497,7 +513,8 @@ export class AgentSessionChatClient {
 
   /** Stops the active turn, or the named live answer on its own turn. */
   async cancelTurn(sessionId: string, messageId?: string): Promise<void> {
-    const entry = this.getEntry(sessionId);
+    const entry = this.sessions.get(sessionId);
+    if (!entry) return;
     const turn = entry.state.activeTurn;
     if (messageId) {
       const message = entry.liveMessages.get(messageId);
@@ -540,7 +557,7 @@ export class AgentSessionChatClient {
     toolCallId: string,
     answer: AgentUserAnswers,
   ): Promise<void> {
-    const question = this.getEntry(sessionId).state.pendingQuestion;
+    const question = this.sessions.get(sessionId)?.state.pendingQuestion;
     if (!question || question.toolCallId !== toolCallId) {
       throw new Error('This question is no longer pending.');
     }
@@ -552,9 +569,9 @@ export class AgentSessionChatClient {
     approvalId: string,
     decision: 'approve' | 'deny',
   ): Promise<void> {
-    const approval = this.getEntry(sessionId).state.pendingApprovals.find(
-      (candidate) => candidate.id === approvalId,
-    );
+    const approval = this.sessions
+      .get(sessionId)
+      ?.state.pendingApprovals.find((candidate) => candidate.id === approvalId);
     if (!approval) {
       return;
     }

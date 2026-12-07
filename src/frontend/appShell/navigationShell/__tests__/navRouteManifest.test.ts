@@ -38,10 +38,16 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     }
   });
 
-  it('mounts every manifest destination in its owning layout', () => {
-    for (const id of NAV_DESTINATION_IDS) {
-      const layoutSource = fs.readFileSync(path.join(getRouteDir(id), '_layout.tsx'), 'utf8');
-      expect(layoutSource).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
+  it('declares every manifest destination in both platform navigators or the Settings layout', () => {
+    const shell = fs.readFileSync(path.join(shellRouteDir, '_layout.tsx'), 'utf8');
+    const tabs = fs.readFileSync(path.join(mainTabsRouteDir, '_layout.tsx'), 'utf8');
+    expect(shell).toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
+    expect(tabs).toContain('<MainTabsNavigator />');
+    for (const variant of ['MainTabsNavigator.tsx', 'MainTabsNavigator.ios.tsx']) {
+      const source = fs.readFileSync(path.join(__dirname, '../MainTabsNavigator', variant), 'utf8');
+      for (const id of NAV_DESTINATION_IDS.filter((destination) => destination !== 'settings')) {
+        expect(source).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
+      }
     }
   });
 

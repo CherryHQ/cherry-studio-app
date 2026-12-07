@@ -31,7 +31,10 @@ import {
   useAssistantMessageActionsState,
 } from '../context/AssistantMessageActionsProvider';
 import { useMessageTranslation } from '../translation/MessageTranslationProvider';
-import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import {
+  copyAssistantMessageText,
+  hasCopyableAssistantMessageText,
+} from '../utils/copyAssistantMessageText';
 import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
@@ -92,12 +95,9 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   } = useAssistantMessageActions();
   const translation = useMessageTranslation(message);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
-  const copyText = useMemo(
-    () =>
-      isSettled
-        ? copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources)
-        : '',
-    [isSettled, message],
+  const canCopy = useMemo(
+    () => isSettled && hasCopyableAssistantMessageText(message.data.parts ?? []),
+    [isSettled, message.data.parts],
   );
   const canReadAloud = useMemo(
     () =>
@@ -119,6 +119,13 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     return null;
   }
 
+  const copy = (notifySuccess?: true) =>
+    copyAssistantMessage({
+      messageId: message.id,
+      text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
+      ...(notifySuccess ? { notifySuccess } : {}),
+    });
+
   const hasTranslation = translation ? translation.state.status !== 'idle' : false;
   const actions: Partial<
     Record<
@@ -126,7 +133,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       Omit<MenuItem, 'icon'> & { icon?: ReactElement<{ className?: string }>; testID?: string }
     >
   > = {
-    ...(copyText
+    ...(canCopy
       ? {
           copy: {
             id: 'copy',
@@ -140,7 +147,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 )}
               </ActionIconMorph>
             ),
-            onPress: () => copyAssistantMessage({ messageId: message.id, text: copyText }),
+            onPress: () => copy(),
             testID: 'assistant-message-copy',
           },
         }
@@ -284,11 +291,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       {
         ...item,
         group: 'actions',
-        onPress:
-          id === 'copy'
-            ? () =>
-                copyAssistantMessage({ messageId: message.id, text: copyText, notifySuccess: true })
-            : item.onPress,
+        onPress: id === 'copy' ? () => copy(true) : item.onPress,
       },
     ];
   });

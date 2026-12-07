@@ -4,17 +4,15 @@ import { reloadAppAsync } from 'expo';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
-import {
-  AccountRuntime,
-  createEnterpriseApi,
-  createPrivateAccountApi,
-} from '@/backend/services/enterprise';
+import { AccountRuntime } from '@/backend/services/enterprise/account/AccountRuntime';
+import { createPrivateAccountApi } from '@/backend/services/enterprise/account/privateAccountApi';
+import { createEnterpriseApi } from '@/backend/services/enterprise/enterpriseApi';
 import { createFetchBridge } from '@/backend/services/http';
-import { nativeCallbackUrl } from '@/backend/utils/oauth';
+import { nativeCallbackUrl, randomOauthValue } from '@/backend/utils/oauth';
+import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -49,31 +47,56 @@ function createAccount(): AccountRuntime {
       ? `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`
       : undefined;
   const registrationStateKey = bindingKey ? `registration-state:${bindingKey}` : undefined;
+  const registrationConfigKey = bindingKey ? `registration-config:${bindingKey}` : undefined;
   const expectedIssuer =
     active.identity && 'issuer' in active.identity ? active.identity.issuer : undefined;
-  let config: CloudLoginConfig | undefined;
-  if (
-    bindingKey &&
-    redirectUri &&
-    (!registrationStateKey || store.getString?.(registrationStateKey) !== 'absent')
-  ) {
+
+  function cacheRegistration(serialized: string) {
+    if (registrationConfigKey) store.set(registrationConfigKey, serialized);
+    if (registrationStateKey) store.set(registrationStateKey, 'present');
+  }
+
+  function readCachedRegistration(): CloudLoginConfig | null | undefined {
+    if (!redirectUri || !registrationConfigKey || !registrationStateKey) return null;
     try {
-      const saved = SecureStore.getItem(bindingKey, STORAGE_OPTIONS);
+      const cached = store.getString(registrationConfigKey);
+      if (cached !== undefined) {
+        const registration = parseCloudLogin(JSON.parse(cached), redirectUri);
+        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
+          return registration;
+      } else if (store.getString(registrationStateKey) === 'absent') return null;
+    } catch {
+      // A damaged cache can be rebuilt from the legacy registration.
+    }
+  }
+
+  async function restoreLegacyRegistration() {
+    if (!bindingKey || !redirectUri || !registrationConfigKey || !registrationStateKey) return null;
+    try {
+      const saved = await SecureStore.getItemAsync(bindingKey, STORAGE_OPTIONS);
       if (saved) {
         const registration = parseCloudLogin(JSON.parse(saved), redirectUri);
-        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
+        cacheRegistration(JSON.stringify(registration));
+        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer) {
+          portal = createRegionalPortal(registration);
           config = registration;
-        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
-      } else if (registrationStateKey) {
-        store.set?.(registrationStateKey, 'absent');
+          return portal;
+        }
+      } else {
+        store.remove(registrationConfigKey);
+        store.set(registrationStateKey, 'absent');
       }
     } catch {
       loggerService
         .withContext('AccountRuntime')
         .error('Could not read the cloud login registration');
     }
+    return null;
   }
+  const cached = readCachedRegistration();
+  let config = cached ?? undefined;
   let portal = config ? createRegionalPortal(config) : null;
+  const pendingPortal = cached === undefined ? restoreLegacyRegistration() : undefined;
   const sessionContext = (session: AuthState): AccountSessionContext | null =>
     config && session._tag === 'signedIn'
       ? {
@@ -84,13 +107,16 @@ function createAccount(): AccountRuntime {
       : null;
   const runtime = new AccountRuntime({
     portal,
+    pendingPortal,
     async preparePortal() {
       if (!origin || !redirectUri || !bindingKey) throw new AccountError('unavailable');
+      if (pendingPortal) await pendingPortal;
       const next = await resolveCloudLogin(origin, Platform.OS, redirectUri, expectedIssuer);
       // Persist before beginSignIn saves PKCE and before handing control to the system browser.
       if (!portal || JSON.stringify(next) !== JSON.stringify(config)) {
-        SecureStore.setItem(bindingKey, JSON.stringify(next), STORAGE_OPTIONS);
-        if (registrationStateKey) store.set?.(registrationStateKey, 'present');
+        const serialized = JSON.stringify(next);
+        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
+        cacheRegistration(serialized);
         portal = createRegionalPortal(next);
         config = next;
       }
@@ -123,7 +149,11 @@ function createAccount(): AccountRuntime {
         },
       };
       if (JSON.stringify(next) !== JSON.stringify(previous)) {
-        SecureStore.setItem(bindingKey, JSON.stringify(next), STORAGE_OPTIONS);
+        const serialized = JSON.stringify(next);
+        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
+        signal.throwIfAborted();
+        if (config !== previous || !isCurrent()) return;
+        cacheRegistration(serialized);
         config = next;
       }
     },
@@ -155,9 +185,11 @@ function createAccount(): AccountRuntime {
       delete: (id) => SecureStore.deleteItemAsync(`profile.${id}.private-account`, STORAGE_OPTIONS),
     },
     openBrowser: async (url, callbackUrl) => {
-      const result = await WebBrowser.openAuthSessionAsync(url, callbackUrl);
+      const result = await openAuthBrowserSession(url, callbackUrl);
       return result.type === 'success' ? result.url : null;
     },
+    privateSsoCallback: nativeCallbackUrl('auth/private-callback'),
+    createSsoState: randomOauthValue,
     reload: () => reloadAppAsync('Switch data profile'),
   });
   setDiagnosticAccountReader(() => {

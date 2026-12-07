@@ -1,4 +1,4 @@
-import { Slider as HeroSlider } from 'heroui-native';
+import { Slider as HeroSlider } from 'heroui-native/slider';
 import type { AccessibilityActionEvent } from 'react-native';
 
 import type { SliderControlProps } from './slider-control.types';

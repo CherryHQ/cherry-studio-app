@@ -9,6 +9,8 @@ import { type AppSearchRequest, useAppSearchResults } from '@/frontend/appShell/
 
 import { AppSearchPanel } from '../AppSearchPanel';
 
+const mockScrollToOffset = jest.fn();
+
 jest.mock('@/frontend/appShell/search', () => ({ useAppSearchResults: jest.fn() }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -27,7 +29,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 
 jest.mock('@legendapp/list/react-native', () => {
-  const { memo } = jest.requireActual<typeof import('react')>('react');
+  const { memo, useImperativeHandle } = jest.requireActual<typeof import('react')>('react');
   const { View: MockView } = jest.requireActual('react-native');
   type MockItem = { key: string };
   type MockListProps = {
@@ -45,7 +47,12 @@ jest.mock('@legendapp/list/react-native', () => {
     (previous, next) => previous.data === next.data && previous.extraData === next.extraData,
   );
 
-  return { LegendList: (props: MockListProps) => <Rows {...props} /> };
+  return {
+    LegendList: ({ ref, ...props }: MockListProps & { ref: React.Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ scrollToOffset: mockScrollToOffset }), []);
+      return <Rows {...props} />;
+    },
+  };
 });
 
 const result = 'Project plan';
@@ -89,6 +96,7 @@ describe('AppSearchPanel', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     onSelect.mockClear();
+    mockScrollToOffset.mockClear();
   });
 
   test('dims mounted stale rows and blocks selection until the results are ready', () => {
@@ -147,14 +155,17 @@ describe('AppSearchPanel', () => {
     expect(panel.findAllByProps({ children: 'appSearch.loading' })).not.toHaveLength(0);
   });
 
-  test('remounts LegendList to reset scroll position when a new resultVersion settles', () => {
+  test('resets scroll on a settled result version without remounting the list', () => {
     const panel = render('ready', groups, 1);
     const firstList = panel.findByType(LegendList);
 
     render('loading', groups, 1);
     expect(panel.findByType(LegendList)).toBe(firstList);
+    expect(mockScrollToOffset).not.toHaveBeenCalled();
 
     render('ready', [{ key: 'results', items: ['Refined plan'] }], 2);
-    expect(panel.findByType(LegendList)).not.toBe(firstList);
+    expect(panel.findByType(LegendList)).toBe(firstList);
+    expect(mockScrollToOffset).toHaveBeenCalledTimes(1);
+    expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
   });
 });

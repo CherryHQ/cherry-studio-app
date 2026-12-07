@@ -31,6 +31,7 @@ const mockScheduleOnRN = jest.fn<void, [() => void]>();
 let mockConnectionId: string | undefined;
 let mockSource: 'local' | 'remote' = 'local';
 let mockCanDock = false;
+let mockColumnKind: 'permanent' | 'overlay' | undefined;
 let mockColumnContent: SidebarColumnContent = 'sidebar';
 let mockReducedMotion = false;
 let mockPage = ['(chat)'];
@@ -112,9 +113,10 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 jest.mock('@/frontend/appShell/layout', () => ({ useCanDockSidebar: () => mockCanDock }));
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({
-    column: mockCanDock
-      ? { kind: 'permanent', content: mockColumnContent, foldGap: 0 }
-      : { kind: 'overlay' },
+    column:
+      (mockColumnKind ?? (mockCanDock ? 'permanent' : 'overlay')) === 'permanent'
+        ? { kind: 'permanent', content: mockColumnContent, foldGap: 0 }
+        : { kind: 'overlay' },
     setContent: mockSetContent,
   }),
 }));
@@ -175,6 +177,7 @@ describe('Sidebar', () => {
     mockContentStack = { index: 0, key: 'main' };
     mockDrawerStatus = 'open';
     mockCoverVisible = false;
+    mockColumnKind = undefined;
     mockBodyMountCount = 0;
   });
 
@@ -194,6 +197,56 @@ describe('Sidebar', () => {
       renderer = create(sidebar(searchPanel));
     });
   }
+
+  it('retains sidebar actions across navigation and uses the route at press time', () => {
+    mockSource = 'remote';
+    mockConnectionId = 'pc';
+    mockPage = ['remote'];
+    act(() => {
+      renderer = create(sidebar());
+    });
+    const initialActions = mockActions;
+
+    mockPage = ['scheduled-tasks', '[connectionId]'];
+    mockParams = { connectionId: 'pc' };
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openScheduledTasks());
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    mockParams = { connectionId: 'other' };
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openScheduledTasks());
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/scheduled-tasks/[connectionId]',
+      params: { connectionId: 'pc' },
+    });
+
+    mockPage = ['settings', 'device-connections'];
+    act(() => renderer.update(sidebar()));
+    expect(mockActions).toBe(initialActions);
+    act(() => initialActions.openSettings());
+    expect(mockDismissTo).toHaveBeenCalledWith('/settings');
+  });
+
+  it('closes an overlay before navigating a session link', () => {
+    const href = { pathname: '/' as const, params: { sessionId: 's2' } };
+    const preventDefault = jest.fn();
+    act(() => {
+      renderer = create(sidebar());
+    });
+
+    act(() => mockActions.navigateToSession(href, { preventDefault }));
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith(href);
+    expect(mockCloseDrawer.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockNavigate.mock.invocationCallOrder[0]!,
+    );
+  });
 
   test('opens scheduled tasks on the main stack and pushes Settings above it', () => {
     mockConnectionId = 'desktop';
@@ -600,5 +653,16 @@ describe('Sidebar', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('does not mount collapsed DockedSidebar content until the column becomes permanent', () => {
+    mockCanDock = true;
+    mockColumnKind = 'overlay';
+    render();
+    expect(mockBodyMountCount).toBe(0);
+
+    mockColumnKind = 'permanent';
+    act(() => renderer.update(sidebar()));
+    expect(mockBodyMountCount).toBe(1);
   });
 });

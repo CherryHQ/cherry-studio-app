@@ -1,6 +1,6 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
 import { ScrollInteractionBoundary, ScrollShadow } from '@cherrystudio/ui/components';
-import { useCallback, useRef } from 'react';
+import { Fragment, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarHeaderTop } from '../hooks/useSidebarHeaderTop';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
-import { SidebarBranchScrollView } from './SidebarBranchScrollView';
+import { type RenderSidebarViewport, SidebarBranchScrollView } from './SidebarBranchScrollView';
 import { SidebarNavRow } from './SidebarNavRow';
 import { SidebarRecents } from './SidebarRecents';
 
@@ -50,21 +50,27 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
     <ScrollShadow className="flex-1" color={backgroundColor} size={headerInset} visibility="top">
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
-          <SidebarBranchScrollView
-            {...scrollHandlers}
-            topInset={headerInset}
-            onEndReached={handleEndReached}
-            contentContainerStyle={{
-              // Clears the floating dock when visible, or keeps comfortable breathing room in wide-rail.
-              paddingBottom: bodyBottomPadding,
-              paddingLeft: insets.left,
-              paddingTop: headerInset,
-            }}
-            contentInsetAdjustmentBehavior="never"
-            showsVerticalScrollIndicator={false}
-          >
-            <SidebarBodyContent registerEndReachedHandler={registerEndReachedHandler} />
-          </SidebarBranchScrollView>
+          <SidebarBodyContent
+            registerEndReachedHandler={registerEndReachedHandler}
+            renderViewport={(header, list) => (
+              <SidebarBranchScrollView
+                {...scrollHandlers}
+                topInset={headerInset}
+                onEndReached={handleEndReached}
+                contentContainerStyle={{
+                  // Clears the floating dock when visible, or keeps breathing room in wide-rail.
+                  paddingBottom: bodyBottomPadding,
+                  paddingLeft: insets.left,
+                  paddingTop: headerInset,
+                }}
+                contentInsetAdjustmentBehavior="never"
+                showsVerticalScrollIndicator={false}
+                list={list}
+              >
+                <Fragment>{header}</Fragment>
+              </SidebarBranchScrollView>
+            )}
+          />
         )}
       </ScrollInteractionBoundary>
     </ScrollShadow>
@@ -73,8 +79,10 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
 
 function SidebarBodyContent({
   registerEndReachedHandler,
+  renderViewport,
 }: {
   registerEndReachedHandler: RegisterEndReachedHandler;
+  renderViewport: RenderSidebarViewport;
 }) {
   const { t } = useTranslation();
   const { openScheduledTasks } = useSidebarActions('SidebarBody');
@@ -84,22 +92,25 @@ function SidebarBodyContent({
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
   const navigationStyle = useAnimatedStyle(() => ({ opacity: 1 - progress.get() * 0.45 }));
 
-  return (
-    <>
-      {source === 'remote' ? (
-        <Animated.View style={navigationStyle}>
-          <SidebarNavRow
-            icon={ClockIcon}
-            label={t('remoteTasks.title')}
-            onPress={openScheduledTasks}
-            testID="sidebar-scheduled-tasks"
-            disabled={disabled}
-            isSelected={destination === 'scheduled-tasks'}
-          />
-        </Animated.View>
-      ) : null}
+  const navigationRow =
+    source === 'remote' ? (
+      <Animated.View style={navigationStyle}>
+        <SidebarNavRow
+          icon={ClockIcon}
+          label={t('remoteTasks.title')}
+          onPress={openScheduledTasks}
+          testID="sidebar-scheduled-tasks"
+          disabled={disabled}
+          isSelected={destination === 'scheduled-tasks'}
+        />
+      </Animated.View>
+    ) : null;
 
-      <SidebarRecents registerEndReachedHandler={registerEndReachedHandler} />
-    </>
+  return (
+    <SidebarRecents
+      navigationRow={navigationRow}
+      registerEndReachedHandler={registerEndReachedHandler}
+      renderViewport={renderViewport}
+    />
   );
 }

@@ -15,6 +15,7 @@ import { cloudSnapshot } from './_cloudFixtures';
 const mockPublicRequest = jest.fn();
 const mockGet = jest.fn();
 const mockPostEmpty = jest.fn();
+const mockGetRelayGrant = jest.fn();
 const mockRevoke = jest.fn();
 const mockInference = jest.fn();
 const mockHeaders = jest.fn();
@@ -70,6 +71,9 @@ jest.mock('../CloudSession', () => ({
     }
     postEmpty(path: string) {
       return mockPostEmpty(this.identity.profileId, path, this.origin);
+    }
+    getRelayGrant(audience: string, rejectedGrant?: string) {
+      return mockGetRelayGrant(this.origin, audience, rejectedGrant);
     }
     recoverRequest(status: number, code: string) {
       return status === 409 && code === 'REQUEST_REPLAYED';
@@ -145,12 +149,14 @@ afterAll(() => {
 
 async function setup(
   configuration: (Pick<CloudIdentity, 'apiOrigin'> & { justSignedIn?: boolean }) | null = service,
+  start = true,
 ) {
   let identity: CloudIdentity | null =
     configuration === null ? null : { key: 'a', profileId: 'account-a', ...configuration };
   let changed: () => void = () => {};
   const source = {
     getIdentity: () => identity,
+    isRestoring: jest.fn(() => false),
     getGuestCatalogOrigin: async () => service.apiOrigin,
     getTokens: async () => ({ accessToken: '', idToken: '' }),
     refreshServices: (key: string, signal: AbortSignal) => mockRefreshServices(key, signal),
@@ -166,9 +172,10 @@ async function setup(
   const runtime = new CloudRuntime(db, preference);
   runtime.configure(source, '0.5.1');
   await runtime._doInit();
-  await runtime._doAllReady();
+  if (start) await runtime._doAllReady();
   return {
     runtime,
+    source,
     change(next: CloudIdentity | null) {
       identity = next;
       changed();
@@ -195,6 +202,7 @@ beforeEach(() => {
   mockAdoptDefaultModel.mockClear();
   mockProject.mockClear();
   mockPostEmpty.mockReset();
+  mockGetRelayGrant.mockReset();
   mockRevoke.mockClear();
   mockInference.mockReset();
   mockHeaders
@@ -207,6 +215,33 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
+  const apiOrigin = 'https://cloud.cherryai.com';
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path.startsWith('/v1/models')) throw new Error('Catalog unavailable');
+    return reply(account, path);
+  });
+  mockGetRelayGrant.mockResolvedValue({
+    value: 'relay.signature',
+    signal: new AbortController().signal,
+  });
+
+  const { runtime } = await setup({ apiOrigin });
+  try {
+    await expect(runtime.refresh()).rejects.toThrow('Catalog unavailable');
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'relay.signature',
+    });
+    expect(mockGetRelayGrant).toHaveBeenCalledWith(apiOrigin, audience, undefined);
+    await expect(
+      runtime.getRelayGrant('https://cherry-studio-relay.cherryai.com.cn'),
+    ).rejects.toMatchObject({ reason: 'relay-region-mismatch' });
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('bounds a pending header wait even when the native fetch ignores abort', async () => {
@@ -734,6 +769,10 @@ test.each(['paid', 'unsubscribed', 'failed'])(
       phase: result === 'failed' ? 'error' : 'ready',
       isRefreshing: false,
     });
+    if (result === 'failed') {
+      expect(runtime.getState().models).toEqual([]);
+      expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[]]);
+    }
     changeAppState('inactive');
     changeAppState('active');
     changeAppState('background');
@@ -768,6 +807,39 @@ test('a new cold-start runtime checks the same saved account again', async () =>
   await jest.advanceTimersByTimeAsync(0);
   expect(mockGet).toHaveBeenCalledTimes(6);
   await second.runtime._doStop();
+});
+
+test('withdraws persisted models before projecting signed-in entitlements and on identity changes', async () => {
+  const { runtime, change } = await setup();
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[], cloudSnapshot().models]);
+
+    mockProject.mockClear();
+    change({ key: 'b', profileId: 'account-b', ...replacementService });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([
+      [],
+      cloudSnapshot('account-b').models,
+    ]);
+
+    mockProject.mockClear();
+    change(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('withdraws persisted model availability on signed-out cold start', async () => {
+  const { runtime } = await setup(null);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('background refresh publishes new quota silently and coalesces concurrent reads', async () => {
@@ -1721,4 +1793,91 @@ describe('default model adoption scheduling', () => {
       await runtime._doStop();
     }
   });
+});
+
+test('retries Relay admission before PostReady and while the account is restoring', async () => {
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  const { runtime, source, change } = await setup(null, false);
+  const accessChanged = jest.fn();
+  const unsubscribe = runtime.subscribeRelayAccess(accessChanged);
+  try {
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    source.isRestoring.mockReturnValue(true);
+    await runtime._doAllReady();
+    expect(accessChanged).toHaveBeenCalled();
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    source.isRestoring.mockReturnValue(false);
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-sign-in-required',
+      retryable: false,
+    });
+    accessChanged.mockClear();
+    change({ key: 'restored', profileId: 'account-a', apiOrigin: 'https://cloud.cherryai.com' });
+    expect(accessChanged).toHaveBeenCalled();
+    mockGetRelayGrant.mockResolvedValueOnce({ value: 'restored.signature' });
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'restored.signature',
+    });
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
+  }
+});
+
+test('rediscovers a missing Cloud origin and retries with the new identity generation', async () => {
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  const { runtime, change } = await setup({});
+  try {
+    // Let the initial directory refresh settle with the old registration first.
+    await runtime.refresh().catch(() => {});
+    mockRefreshServices.mockClear().mockImplementationOnce(() => {
+      change({
+        key: 'discovered',
+        profileId: 'account-a',
+        apiOrigin: 'https://cloud.cherryai.com',
+      });
+    });
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    expect(mockRefreshServices).toHaveBeenCalledWith('a', expect.any(AbortSignal));
+    expect(mockGetRelayGrant).not.toHaveBeenCalled();
+    mockGetRelayGrant.mockResolvedValueOnce({ value: 'discovered.signature' });
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'discovered.signature',
+    });
+    expect(mockGetRelayGrant).toHaveBeenCalledWith(
+      'https://cloud.cherryai.com',
+      audience,
+      undefined,
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('notifies Relay consumers on recovery without retriggering healthy directory refreshes', async () => {
+  const { runtime } = await setup({ apiOrigin: 'https://cloud.cherryai.com' });
+  const accessChanged = jest.fn();
+  const unsubscribe = runtime.subscribeRelayAccess(accessChanged);
+  try {
+    await runtime.refresh();
+    accessChanged.mockClear();
+    await runtime.refresh();
+    expect(accessChanged).not.toHaveBeenCalled();
+    mockGet.mockRejectedValueOnce(new Error('Temporary outage'));
+    await runtime.refresh().catch(() => {});
+    await runtime.refresh();
+    expect(accessChanged).toHaveBeenCalledTimes(1);
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
+  }
 });

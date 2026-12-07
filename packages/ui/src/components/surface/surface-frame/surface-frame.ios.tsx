@@ -1,19 +1,31 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { View } from 'react-native';
+import { useMemo } from 'react';
+import { type StyleProp, View, type ViewStyle } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import type { SurfaceFrameProps } from './surface-frame.types';
 
 const supportsGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
+
+function getShapeStyle(cornerRadius: number) {
+  let cached = shapeCache.get(cornerRadius);
+  if (!cached) {
+    cached = { borderRadius: cornerRadius, overflow: 'hidden' } as const;
+    shapeCache.set(cornerRadius, cached);
+  }
+  return cached;
+}
 
 function GlassSurfaceFrame({
   children,
-  cornerRadius,
+  frameStyle,
   interactive,
-  style,
   testID,
   tintColor,
-}: SurfaceFrameProps) {
+}: Pick<SurfaceFrameProps, 'children' | 'interactive' | 'testID' | 'tintColor'> & {
+  frameStyle: StyleProp<ViewStyle>;
+}) {
   const { theme } = useUniwind();
 
   return (
@@ -21,7 +33,7 @@ function GlassSurfaceFrame({
       colorScheme={theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto'}
       glassEffectStyle="regular"
       isInteractive={interactive}
-      style={[{ borderRadius: cornerRadius, overflow: 'hidden' }, style]}
+      style={frameStyle}
       testID={testID}
       tintColor={tintColor}
     >
@@ -30,19 +42,33 @@ function GlassSurfaceFrame({
   );
 }
 
-export function SurfaceFrame(props: SurfaceFrameProps) {
+export function SurfaceFrame({
+  children,
+  className,
+  cornerRadius,
+  interactive,
+  style,
+  testID,
+  tintColor,
+}: SurfaceFrameProps) {
+  const shape = getShapeStyle(cornerRadius);
+  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
+
   if (supportsGlass) {
-    return <GlassSurfaceFrame {...props} />;
+    return (
+      <GlassSurfaceFrame
+        frameStyle={frameStyle}
+        interactive={interactive}
+        testID={testID}
+        tintColor={tintColor}
+      >
+        {children}
+      </GlassSurfaceFrame>
+    );
   }
 
-  const { children, className, cornerRadius, style, testID } = props;
-
   return (
-    <View
-      className={className}
-      style={[{ borderRadius: cornerRadius, overflow: 'hidden' }, style]}
-      testID={testID}
-    >
+    <View className={className} style={frameStyle} testID={testID}>
       {children}
     </View>
   );

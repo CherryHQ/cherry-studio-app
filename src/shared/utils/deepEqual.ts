@@ -25,16 +25,12 @@ export function deepEqual(left: unknown, right: unknown): boolean {
     return false;
   }
 
-  const leftKeys = Object.keys(left).sort();
-  const rightKeys = Object.keys(right).sort();
-
-  if (leftKeys.length !== rightKeys.length) {
+  const leftKeys = Object.keys(left);
+  if (leftKeys.length !== Object.keys(right).length) {
     return false;
   }
 
-  return leftKeys.every(
-    (key, index) => key === rightKeys[index] && deepEqual(left[key], right[key]),
-  );
+  return leftKeys.every((key) => Object.hasOwn(right, key) && deepEqual(left[key], right[key]));
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

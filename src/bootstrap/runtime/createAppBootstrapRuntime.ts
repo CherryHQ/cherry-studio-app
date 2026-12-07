@@ -1,6 +1,7 @@
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { createMMKV } from 'react-native-mmkv';
 import { Uniwind } from 'uniwind';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
@@ -11,13 +12,18 @@ import type { McpRuntimeService } from '@/backend/ai/mcp';
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import { application } from '@/backend/core/application/Application';
 import { ApplicationHost, type HostProfile } from '@/backend/core/application/ApplicationHost';
-import { serviceList } from '@/backend/core/application/serviceRegistry';
+import {
+  serviceList,
+  supportsBoundRuntimeLanguageModel,
+} from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
-import { createDataApiHandlers } from '@/backend/data/api/handlers/apiHandlers';
+import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
 import {
   cleanupStorageAfterBoot,
@@ -33,7 +39,7 @@ import type { BackgroundActivityManager } from '@/backend/services/backgroundAct
 import { createLiveActivityPresenter } from '@/backend/services/backgroundActivity/liveActivityPresenter';
 import type { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
 import { createReplyCompletionNotifier } from '@/backend/services/backgroundReply/replyCompletionNotifications';
-import { type BackupRuntime, validateRestoringStorage } from '@/backend/services/backup';
+import type { BackupRuntime } from '@/backend/services/backup';
 import type { CloudRuntime } from '@/backend/services/cloud';
 import type {
   DesktopConnectionManager,
@@ -54,10 +60,12 @@ import type { RegionService } from '@/backend/services/region';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import type { SshRuntime } from '@/backend/services/ssh';
+import { isSshNativeAvailable } from '@/backend/services/ssh/availability';
 import type { TrashRuntime } from '@/backend/services/trash';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackend } from '@/bootstrap/composition/createBackend';
 import { createBackendServices } from '@/bootstrap/composition/createBackendServices';
+import { createDeferredProviderAccountAdapter } from '@/bootstrap/composition/createDeferredProviderAccountAdapter';
 import { createLazyServicePort } from '@/bootstrap/composition/createLazyServicePort';
 import { resolvePublicCatalogOrigin } from '@/bootstrap/profile/cloudLoginConfig';
 import { installationAccount } from '@/bootstrap/profile/installationAccount';
@@ -72,7 +80,7 @@ import type { Backend } from '@/shared/contracts';
 import { AccountError } from '@/shared/contracts/account';
 import { BackupError } from '@/shared/contracts/backup';
 import { measureStartupStage } from '@/shared/core/logger/startupDiagnostics';
-import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { isEnterpriseProfile, profileScopedName } from '@/shared/data/activeProfile';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { PreferenceClient } from '@/shared/data/preference';
 
@@ -81,9 +89,26 @@ export type AppBootstrapRuntime = {
   readonly dataApi: ApiClient;
   readonly preference: PreferenceClient;
   dispose(): Promise<void>;
-  initialize(): Promise<void>;
+  initialize(options?: {
+    onGateReady?: () => void;
+    onMigrationProgress?: (progress: DatabaseMigrationProgress) => void;
+  }): Promise<void>;
   runPostReadyTasks(): Promise<void>;
 };
+
+function createLazyMmkv(id: string) {
+  let instance: ReturnType<typeof createMMKV> | undefined;
+  const open = () => (instance ??= createMMKV({ id }));
+  return {
+    getAllKeys: () => open().getAllKeys(),
+    getBoolean: (key: string) => open().getBoolean(key),
+    getString: (key: string) => open().getString(key),
+    remove: (key: string) => open().remove(key),
+    set: (key: string, value: boolean | string | number | ArrayBuffer) => open().set(key, value),
+  };
+}
+
+const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 export function createAppBootstrapRuntime(
   /** Test seam. Overridden services are supplied ready-made and receive no lifecycle callbacks. */
@@ -171,10 +196,93 @@ export function createAppBootstrapRuntime(
   const cache = host.container.get<CacheService>('CacheService');
   const dbService = host.container.get<DbService>('DbService');
   const backup = host.container.get<BackupRuntime>('BackupRuntime');
-  const providerAccounts = host.container.get<ProviderAccountRuntime>('ProviderAccountRuntime');
-  const desktopConnectionManager = host.container.get<DesktopConnectionManager>(
-    'DesktopConnectionManager',
-  );
+  const resolveLanguageServing = () =>
+    host.container.get<LanguageServingSupport & AgentRuntime & RuntimeTextGenerator>(
+      'AgentRuntime',
+    );
+  let runtimeAccounts: ReturnType<typeof createDeferredProviderAccountAdapter> | undefined;
+  const getRuntimeAccounts = () =>
+    (runtimeAccounts ??= createDeferredProviderAccountAdapter(
+      () => resolveLanguageServing().providerAccounts,
+    ));
+  let configuredProviderAccounts: ProviderAccountRuntime | undefined;
+  function getProviderAccounts() {
+    if (configuredProviderAccounts) return configuredProviderAccounts;
+    const {
+      ProviderAccountService,
+    }: typeof import('@/backend/data/services/ProviderAccountService') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- account storage is used on demand
+      require('@/backend/data/services/ProviderAccountService');
+    const {
+      cherryInAccountDefinition,
+    }: typeof import('@/backend/services/providers/account/providers/cherryIn') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load provider account definitions on demand
+      require('@/backend/services/providers/account/providers/cherryIn');
+    const accounts = host.container.get<ProviderAccountRuntime>('ProviderAccountRuntime');
+    accounts.configure(
+      new ProviderAccountService(dbService),
+      [cherryInAccountDefinition],
+      getRuntimeAccounts().port,
+    );
+    return (configuredProviderAccounts = accounts);
+  }
+  let desktopStore: DesktopConnectionService | undefined;
+  function getDesktopStore() {
+    if (desktopStore) return desktopStore;
+    const {
+      DesktopConnectionService,
+    }: typeof import('@/backend/data/services/DesktopConnectionService') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load desktop storage when needed
+      require('@/backend/data/services/DesktopConnectionService');
+    return (desktopStore = new DesktopConnectionService(dbService, (provider) =>
+      getProviderAccounts().getCapabilities(provider),
+    ));
+  }
+  let configuredDesktopConnectionManager: DesktopConnectionManager | undefined;
+  function getDesktopConnectionManager() {
+    if (configuredDesktopConnectionManager) return configuredDesktopConnectionManager;
+    const manager = host.container.get<DesktopConnectionManager>('DesktopConnectionManager');
+    const connectionIntents = createLazyMmkv(
+      profileScopedName('cherry-desktop-connection-intents'),
+    );
+    manager.configure(getDesktopStore(), {
+      isDisconnected: (id) => connectionIntents.getBoolean(id) ?? false,
+      setDisconnected: (id, disconnected) => {
+        if (disconnected) connectionIntents.set(id, true);
+        else connectionIntents.remove(id);
+      },
+    });
+    manager.configureRelayGrantProvider(
+      (audience, rejectedGrant) => getCloud().getRelayGrant(audience, rejectedGrant),
+      (listener) => getCloud().subscribeRelayAccess(listener),
+    );
+    return (configuredDesktopConnectionManager = manager);
+  }
+  let configuredRemoteAgent: RemoteAgentRuntime | undefined;
+  function getRemoteAgent() {
+    if (configuredRemoteAgent) return configuredRemoteAgent;
+    const {
+      RemoteAgentCommandJournal,
+    }: typeof import('@/backend/data/services/RemoteAgentCommandJournal') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load the command journal with desktop Agent work
+      require('@/backend/data/services/RemoteAgentCommandJournal');
+    const remoteAgent = host.container.get<RemoteAgentRuntime>('RemoteAgentRuntime');
+    remoteAgent.configure({
+      connections: getDesktopConnectionManager(),
+      get files() {
+        return services.fileContent;
+      },
+      background: {
+        replies: host.container.get<BackgroundReplyRuntime>('BackgroundReplyRuntime'),
+        keepAlive: host.container.get<KeepAliveCoordinator>('KeepAliveCoordinator'),
+        translate: (key) => i18n.t(key),
+      },
+      journal: new RemoteAgentCommandJournal(
+        createLazyMmkv(profileScopedName('cherry-remote-agent-commands')),
+      ),
+    });
+    return (configuredRemoteAgent = remoteAgent);
+  }
   const getSsh = () => host.container.get<SshRuntime>('SshRuntime');
   const getTrash = () => host.container.get<TrashRuntime>('TrashRuntime');
   const getProviderCatalog = () =>
@@ -187,6 +295,10 @@ export function createAppBootstrapRuntime(
     cloud.configure(
       {
         getIdentity: account.getCommunityIdentity,
+        isRestoring: () => {
+          const state = account.getState();
+          return state.isRestoringCommunitySession || state.isBusy;
+        },
         getGuestCatalogOrigin: (signal) =>
           resolvePublicCatalogOrigin(
             Constants.expoConfig?.extra?.configServiceOrigin,
@@ -254,14 +366,11 @@ export function createAppBootstrapRuntime(
     get backgroundExecution() {
       return host.container.get<KeepAliveCoordinator>('KeepAliveCoordinator');
     },
-    remoteBackground: {
-      replies: host.container.get<BackgroundReplyRuntime>('BackgroundReplyRuntime'),
-      keepAlive: host.container.get<KeepAliveCoordinator>('KeepAliveCoordinator'),
-      translate: (key) => i18n.t(key),
-    },
     backup,
     dbService,
-    providerAccounts,
+    get providerAccounts() {
+      return getProviderAccounts();
+    },
     get documentExport() {
       return host.container.get<DocumentExportRuntime>('DocumentExportRuntime');
     },
@@ -271,15 +380,31 @@ export function createAppBootstrapRuntime(
     get ssh() {
       return getSsh();
     },
-    desktopConnectionManager,
-    remoteAgent: host.container.get<RemoteAgentRuntime>('RemoteAgentRuntime'),
+    isSshAvailable: host.container.isOverridden('SshRuntime')
+      ? () => getSsh().isAvailable()
+      : isSshNativeAvailable,
+    get desktopStore() {
+      return getDesktopStore();
+    },
+    get desktopConnectionManager() {
+      return getDesktopConnectionManager();
+    },
+    get remoteAgent() {
+      return getRemoteAgent();
+    },
     get diagnostics() {
       return host.container.get<DiagnosticBundleService>('DiagnosticBundleService');
     },
     get languageServing() {
-      return host.container.get<LanguageServingSupport & AgentRuntime & RuntimeTextGenerator>(
-        'AgentRuntime',
-      );
+      return resolveLanguageServing();
+    },
+    supportsLanguageModel: host.container.isOverridden('AgentRuntime')
+      ? (provider, model) => resolveLanguageServing().supportsLanguageModel(provider, model)
+      : supportsBoundRuntimeLanguageModel,
+    prepareLanguageServing() {
+      getProviderAccounts();
+      getRuntimeAccounts().prepare();
+      return resolveLanguageServing();
     },
     get screenAwake() {
       return host.container.get<ScreenAwakeRuntime>('ScreenAwakeRuntime');
@@ -300,10 +425,14 @@ export function createAppBootstrapRuntime(
   });
   // A refused session stops spending the organization's credentials at once. Interrupted turns
   // reopen with the Agent Host and fail admission until the user signs in again.
-  let isSessionRefused = account.getState().needsSignIn;
+  let { needsSignIn: isSessionRefused, isRestoringSession } = account.getState();
   const unsubscribeAccount = account.subscribe(() => {
-    const { needsSignIn } = account.getState();
-    if (needsSignIn && !isSessionRefused)
+    const current = account.getState();
+    const shouldInterrupt = current.needsSignIn && !isSessionRefused && !isRestoringSession;
+    isSessionRefused = current.needsSignIn;
+    isRestoringSession = current.isRestoringSession;
+    // If the first restore failed, admission was already blocked and no turn needs interrupting.
+    if (shouldInterrupt)
       void resolveAgent()
         .interrupt(new AccountError('rejected'))
         .catch((error: unknown) =>
@@ -311,7 +440,6 @@ export function createAppBootstrapRuntime(
             .withContext('Account')
             .warn('Could not interrupt Agent work after the session was refused', error as Error),
         );
-    isSessionRefused = needsSignIn;
   });
   backup.configure(
     () =>
@@ -332,7 +460,7 @@ export function createAppBootstrapRuntime(
   );
   let disposePromise: Promise<void> | undefined;
   const dataApi = new DataApiService(
-    createDataApiHandlers({
+    createLazyDataApiRoutes({
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
         trashFolder: (id) => getTrash().trashFolder(id),
@@ -340,40 +468,84 @@ export function createAppBootstrapRuntime(
         empty: () => getTrash().empty(),
         restore: (kind, id) => getTrash().restore(kind, id),
       },
-      agentAvatars: dataApiDependencies.agentAvatars,
-      agents: services.agentData,
-      agentGlobalSkills: services.agentGlobalSkill,
-      agentToolBindings: services.agentToolBinding,
-      agentSessionMessages: services.agentSessionMessage,
+      get agentAvatars() {
+        return dataApiDependencies.agentAvatars;
+      },
+      get agents() {
+        return services.agentData;
+      },
+      get agentGlobalSkills() {
+        return services.agentGlobalSkill;
+      },
+      get agentToolBindings() {
+        return services.agentToolBinding;
+      },
+      get agentSessionMessages() {
+        return services.agentSessionMessage;
+      },
       agentSessionMutations: backend.agent,
-      agentSessions: services.agentSession,
-      aiUsageRecords: services.aiUsageRecord,
-      contentSearch: services.contentSearch,
-      desktopConnections: services.desktopConnection,
-      sshProfiles: services.sshProfile,
-      desktopConnectionEndpointsChanged: (id) => desktopConnectionManager.refreshEndpoints(id),
-      desktopConnectionNameChanged: (id) => desktopConnectionManager.refreshName(id),
-      entitySearch: services.entitySearch,
-      files: services.fileEntry,
-      jobs: services.job,
-      mcpServerMutations: dataApiDependencies.mcpServerMutations,
-      mcpServers: services.mcpServer,
-      models: services.model,
-      paintings: services.painting,
-      pluginCatalog: dataApiDependencies.pluginCatalog,
+      get agentSessions() {
+        return services.agentSession;
+      },
+      get aiUsageRecords() {
+        return services.aiUsageRecord;
+      },
+      get contentSearch() {
+        return services.contentSearch;
+      },
+      get desktopConnections() {
+        return services.desktopConnection;
+      },
+      get sshProfiles() {
+        return services.sshProfile;
+      },
+      desktopConnectionEndpointsChanged: (id) => getDesktopConnectionManager().refreshEndpoints(id),
+      desktopConnectionNameChanged: (id) => getDesktopConnectionManager().refreshName(id),
+      get entitySearch() {
+        return services.entitySearch;
+      },
+      get files() {
+        return services.fileEntry;
+      },
+      get jobs() {
+        return services.job;
+      },
+      get mcpServerMutations() {
+        return dataApiDependencies.mcpServerMutations;
+      },
+      get mcpServers() {
+        return services.mcpServer;
+      },
+      get models() {
+        return services.model;
+      },
+      get paintings() {
+        return services.painting;
+      },
+      get pluginCatalog() {
+        return dataApiDependencies.pluginCatalog;
+      },
       pluginConnections: {
         listConnections: () => services.mcpRuntime.pluginAuthorizations.listConnections(),
       },
-      providers: services.provider,
-      skillAvailability: dataApiDependencies.skillAvailability,
-      skillInstructions: dataApiDependencies.skillInstructions,
+      get providers() {
+        return services.provider;
+      },
+      get skillAvailability() {
+        return dataApiDependencies.skillAvailability;
+      },
+      get skillInstructions() {
+        return dataApiDependencies.skillInstructions;
+      },
       providerAccounts: {
         forget: async (id) => {
-          await providerAccounts.forget(id);
+          await getProviderAccounts().forget(id);
           host.container.get<VertexAuthClient>('VertexAuthClient').forget(id);
         },
       },
-      systemModelSupport: dataApiDependencies.systemModelSupport,
+      get systemModelSupport() {
+        return dataApiDependencies.systemModelSupport;
+      },
     }),
   );
 
@@ -407,14 +579,22 @@ export function createAppBootstrapRuntime(
       })();
       return disposePromise;
     },
-    initialize: async () => {
+    initialize: async (options) => {
       // Runs the Gate phase — cache, then database, then preferences — ordered
       // by the dependency graph rather than by the order written here.
       const logger = loggerService.withContext('Backup');
+      const unsubscribeMigration = options?.onMigrationProgress
+        ? dbService.subscribeMigrationProgress?.(options.onMigrationProgress)
+        : undefined;
       let { restoring } = getStorageBoot();
       try {
         if (restoring) {
           try {
+            const {
+              validateRestoringStorage,
+            }: typeof import('@/backend/services/backup/restoreStartup') =
+              // eslint-disable-next-line @typescript-eslint/no-require-imports -- validate only when a restore is pending
+              require('@/backend/services/backup/restoreStartup');
             await validateRestoringStorage();
           } catch (error) {
             // Validation only opens its own connections, so nothing holds the candidate yet
@@ -430,6 +610,9 @@ export function createAppBootstrapRuntime(
           resetFilePreviewsForRestore();
           resetFileTextCacheForRestore();
         }
+        // Install the Gate services' ports before their lifecycle hooks run.
+        getProviderAccounts();
+        getDesktopConnectionManager();
         await measureStartupStage('startup.host', () => application.install(host));
         if (disposePromise) return;
         // An enterprise profile opens offline from its last sync; only the very first sync blocks,
@@ -443,6 +626,7 @@ export function createAppBootstrapRuntime(
         if (restoring) {
           services.sshProfile.initialize();
         }
+        options?.onGateReady?.();
         await initializeAppRuntime(services);
         commitStorageBoot();
       } catch (error) {
@@ -459,12 +643,14 @@ export function createAppBootstrapRuntime(
           throw new BackupError('restart-required');
         }
         throw error;
+      } finally {
+        unsubscribeMigration?.();
       }
     },
     runPostReadyTasks: async () => {
       if (disposePromise || host.state !== 'ready') return;
-      // These bindings must be installed before the host invokes the PostReady hooks.
-      for (const resolve of [resolveAgent, getCloud, getEnterpriseSync]) {
+      // Configure before initialization can recover sessions or publish callbacks.
+      for (const resolve of [getRemoteAgent, resolveAgent, getCloud, getEnterpriseSync]) {
         try {
           resolve();
         } catch (error) {
@@ -474,6 +660,9 @@ export function createAppBootstrapRuntime(
         }
       }
       host.runPostReady();
+
+      await yieldToMain();
+      if (disposePromise || host.state !== 'ready') return;
       try {
         cleanupStorageAfterBoot();
       } catch (error) {
@@ -481,19 +670,20 @@ export function createAppBootstrapRuntime(
           .withContext('Backup')
           .warn('Could not clean previous backup staging files', error as Error);
       }
-      void account.verify();
       const results = await Promise.allSettled([
+        Promise.resolve().then(() => account.verify()),
         measureStartupStage('startup.skills', initializeSkills),
-        host.container.get<RegionService>('RegionService').getRegion(),
-        getProviderCatalog().ensureReady(),
+        Promise.resolve().then(() =>
+          host.container.get<RegionService>('RegionService').getRegion(),
+        ),
+        Promise.resolve().then(() => getProviderCatalog().ensureReady()),
       ]);
-      if (host.state === 'ready') {
-        for (const result of results) {
-          if (result.status === 'rejected') {
-            loggerService
-              .withContext('AppBootstrap')
-              .warn('Post-ready background initialization failed', result.reason);
-          }
+      if (disposePromise || host.state !== 'ready') return;
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          loggerService
+            .withContext('AppBootstrap')
+            .warn('Post-ready background initialization failed', result.reason);
         }
       }
     },

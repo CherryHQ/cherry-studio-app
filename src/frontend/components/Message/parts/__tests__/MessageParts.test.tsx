@@ -370,6 +370,7 @@ describe('MessageParts', () => {
       expect.objectContaining({ filename: 'summary.md' }),
     ]);
     expect(renderer.root.findByType('SourceGroup').props.parts).toEqual(message.data.parts);
+    expect(renderer.root.findAllByProps({ className: 'gap-1' })).toHaveLength(0);
   });
 
   test('shows supplied search suggestions below a settled answer, never as answer text', () => {
@@ -377,15 +378,17 @@ describe('MessageParts', () => {
       type: 'data-search-suggestions' as const,
       data: { html: '<div>Suggestions</div>' },
     };
-    const parts = [{ text: 'Hello', type: 'text' as const }, suggestions];
+    const parts = [{ text: 'Hello', type: 'text' as const }, makeSourcePart(), suggestions];
     const settled = render(
       <MessageParts message={{ ...makeMessage('success'), data: { parts } }} />,
     );
 
     expect(settled.root.findAllByType('MessagePartRenderer')).toHaveLength(1);
-    expect(settled.root.findByType('GoogleSearchSuggestions').props.html).toBe(
-      suggestions.data.html,
-    );
+    const searchSuggestions = settled.root.findByType('GoogleSearchSuggestions');
+    expect(searchSuggestions.props.html).toBe(suggestions.data.html);
+    const group = settled.root.findByProps({ className: 'gap-1' });
+    expect(group.findByType('SourceGroup')).toBe(settled.root.findByType('SourceGroup'));
+    expect(group.findByType('GoogleSearchSuggestions')).toBe(searchSuggestions);
     const streaming = render(
       <MessageParts message={{ ...makeMessage('pending'), data: { parts } }} />,
     );

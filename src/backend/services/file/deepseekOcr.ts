@@ -71,6 +71,6 @@ export async function readDeepseekOcr(uri: string, signal: AbortSignal): Promise
   if (!source.exists || (await hashLocalFile(uri, signal)) !== hash)
     throw new DeepseekServiceError('failed');
   signal.throwIfAborted();
-  writeFileTextCache(cache, result, 1000);
+  await writeFileTextCache(cache, result, 1000);
   return result;
 }

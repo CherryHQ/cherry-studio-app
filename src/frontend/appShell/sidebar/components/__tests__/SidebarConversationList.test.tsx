@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect } from 'react';
+import { Fragment, type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -12,6 +12,7 @@ import type {
   useSidebarSelection,
   useSidebarSelectionSnapshot,
 } from '../../SidebarSelectionProvider';
+import type { RenderSidebarViewport } from '../SidebarBranchScrollView';
 import { ConversationDestinationList, SidebarConversationList } from '../SidebarConversationList';
 
 const mockAgent: AgentSummary = {
@@ -86,7 +87,7 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
 }));
 jest.mock('../../context', () => ({
-  useSidebarActions: () => ({ closeDrawer: jest.fn() }),
+  useSidebarActions: () => ({ navigateToSession: jest.fn() }),
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
@@ -117,6 +118,9 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: { show: mockToast } }),
 }));
+jest.mock('@cherrystudio/ui/shell', () => ({
+  useToast: () => ({ toast: { show: mockToast } }),
+}));
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 1, fast: 1 },
   easing: { settle: undefined },
@@ -130,6 +134,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: () => void) => callback(),
 }));
+jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
 jest.mock('react-native-reanimated', () => {
   const transition = {
     duration: () => transition,
@@ -337,13 +342,13 @@ it.each(['sessions', 'agents'] as const)(
     expect(
       renderer.root.findAllByProps({ testID: 'sidebar-session-expand-session-1' }),
     ).toHaveLength(0);
-    expect(mockPath).toHaveBeenLastCalledWith(undefined);
+    expect(mockPath).toHaveBeenLastCalledWith(undefined, true);
     expect(mockChildren).not.toHaveBeenCalled();
 
     mockIsSessionTreeEnabled = true;
     mockSessions.mockReturnValue({ data: {}, items: [root], isSuccess: true });
     act(() => renderer.update(sidebar()));
-    expect(mockPath).toHaveBeenLastCalledWith('branch');
+    expect(mockPath).toHaveBeenLastCalledWith('branch', true);
     expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
     expect(
       renderer.root.findByProps({ testID: 'sidebar-session-branch' }).props.accessibilityState
@@ -381,7 +386,7 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
       <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
     ),
   );
-  expect(mockPath).toHaveBeenCalledWith('grandchild');
+  expect(mockPath).toHaveBeenCalledWith('grandchild', true);
   expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
   expect(mockChildren).toHaveBeenCalledWith(branch.ref, true);
   expect(
@@ -390,6 +395,7 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
   ).toBe(true);
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).not.toHaveLength(0);
 
+  const rootRow = renderer.root.findByProps({ testID: 'sidebar-session-session-1' });
   press('sidebar-session-expand-child');
   expect(renderer.root.findAllByProps({ testID: 'sidebar-session-grandchild' })).toHaveLength(0);
   mockChildren.mockClear();
@@ -399,8 +405,9 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
       <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
     ),
   );
-  expect(mockPath).toHaveBeenLastCalledWith(undefined);
-  expect(mockChildren).not.toHaveBeenCalled();
+  expect(mockPath).toHaveBeenLastCalledWith('grandchild', false);
+  expect(mockChildren).toHaveBeenCalledWith(root.ref, false);
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBe(rootRow);
 
   mockSidebarPresence = 'open';
   act(() =>
@@ -410,10 +417,87 @@ it('keeps the selected lineage visible when its root and ancestors are outside l
   );
   expect(mockChildren).toHaveBeenCalledWith(root.ref, true);
   expect(mockChildren).toHaveBeenCalledWith(branch.ref, true);
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBe(rootRow);
   expect(
     renderer.root.findByProps({ testID: 'sidebar-session-grandchild' }).props.accessibilityState
       .selected,
   ).toBe(true);
+});
+
+it('releases auto-expanded roots on family changes and retains manually expanded roots', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const family = (rootId: string, forkId: string) => {
+    const root = {
+      ...mockSession,
+      ref: { ...mockSession.ref, sessionId: rootId },
+      hasChildren: true,
+    };
+    const fork = {
+      ...mockSession,
+      ref: { ...mockSession.ref, sessionId: forkId },
+      forkedFromSessionId: rootId,
+    };
+    return { root, fork };
+  };
+  const a = family('root-a', 'fork-a');
+  const b = family('root-b', 'fork-b');
+  mockSessions.mockReturnValue({ data: {}, items: [a.root, b.root], isSuccess: true });
+  mockPath.mockImplementation((sessionId?: string) => ({
+    items:
+      sessionId === 'fork-a' ? [a.root, a.fork] : sessionId === 'fork-b' ? [b.root, b.fork] : [],
+  }));
+  mockChildren.mockImplementation((parent: ConversationSummary['ref']) => ({
+    items: [parent.sessionId === 'root-a' ? a.fork : b.fork],
+  }));
+
+  let alwaysRenderKeys: string[] | undefined;
+  const renderViewport: RenderSidebarViewport = (header, list) => {
+    alwaysRenderKeys = list?.alwaysRender?.keys;
+    return (
+      <>
+        {header}
+        {list?.data?.map((item, index, data) => (
+          <Fragment key={list.keyExtractor?.(item, index)}>
+            {list.renderItem?.({ item, index, data, extraData: list.extraData, type: undefined })}
+          </Fragment>
+        ))}
+      </>
+    );
+  };
+  function selectFork(sessionId: string) {
+    mockSelectedSessionId = sessionId;
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={jest.fn()}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+  }
+  const forkRows = (id: string) =>
+    renderer.root.findAllByProps({ testID: `sidebar-session-${id}` });
+
+  selectFork('fork-a');
+  expect(alwaysRenderKeys).toEqual(['root-a']);
+  expect(forkRows('fork-a')).not.toHaveLength(0);
+
+  selectFork('fork-b');
+  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(forkRows('fork-a')).toHaveLength(0);
+  expect(forkRows('fork-b')).not.toHaveLength(0);
+
+  press('sidebar-session-expand-root-a');
+  selectFork('fork-a');
+  selectFork('fork-b');
+  expect(alwaysRenderKeys).toEqual(['root-a', 'root-b']);
+  expect(forkRows('fork-a')).not.toHaveLength(0);
+
+  press('sidebar-session-expand-root-a');
+  expect(alwaysRenderKeys).toEqual(['root-b']);
+  expect(forkRows('fork-a')).toHaveLength(0);
 });
 
 function press(testID: string) {

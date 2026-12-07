@@ -1,22 +1,6 @@
 import type { CacheService } from '@/backend/data/CacheService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { agentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
 import { agentService } from '@/backend/data/services/AgentService';
-import { agentSessionMessageService } from '@/backend/data/services/AgentSessionMessageService';
-import { agentSessionService } from '@/backend/data/services/AgentSessionService';
-import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
-import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
-import { contentSearchService } from '@/backend/data/services/ContentSearchService';
-import { desktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import { entitySearchService } from '@/backend/data/services/EntitySearchService';
-import { fileEntryService } from '@/backend/data/services/FileEntryService';
-import { jobService } from '@/backend/data/services/JobService';
-import { mcpServerService } from '@/backend/data/services/McpServerService';
-import { modelService } from '@/backend/data/services/ModelService';
-import { paintingService } from '@/backend/data/services/PaintingService';
-import { pluginAuthorizationService } from '@/backend/data/services/PluginAuthorizationService';
-import { providerService } from '@/backend/data/services/ProviderService';
-import { sshProfileService } from '@/backend/data/services/SshProfileService';
 
 export type DataServices = ReturnType<typeof createDataServices>;
 
@@ -39,23 +23,87 @@ export function createDataServices({
     // `agent` names the MobileAgentHost in the merged services object; the
     // CRUD data service gets the suffixed key.
     agentData: agentService,
-    agentGlobalSkill: agentGlobalSkillService,
-    agentToolBinding: agentToolBindingService,
-    agentSession: agentSessionService,
-    agentSessionMessage: agentSessionMessageService,
-    aiUsageRecord: aiUsageRecordService,
+    get agentGlobalSkill() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/AgentGlobalSkillService') = require('@/backend/data/services/AgentGlobalSkillService');
+      return service.agentGlobalSkillService;
+    },
+    get agentToolBinding() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/AgentToolBindingService') = require('@/backend/data/services/AgentToolBindingService');
+      return service.agentToolBindingService;
+    },
+    get agentSession() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/AgentSessionService') = require('@/backend/data/services/AgentSessionService');
+      return service.agentSessionService;
+    },
+    get agentSessionMessage() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/AgentSessionMessageService') = require('@/backend/data/services/AgentSessionMessageService');
+      return service.agentSessionMessageService;
+    },
+    get aiUsageRecord() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/AiUsageRecordService') = require('@/backend/data/services/AiUsageRecordService');
+      return service.aiUsageRecordService;
+    },
     cache,
-    contentSearch: contentSearchService,
-    desktopConnection: desktopConnectionService,
-    sshProfile: sshProfileService,
-    entitySearch: entitySearchService,
-    fileEntry: fileEntryService,
-    job: jobService,
-    mcpServer: mcpServerService,
-    model: modelService,
-    painting: paintingService,
-    pluginAuthorization: pluginAuthorizationService,
+    get contentSearch() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/ContentSearchService') = require('@/backend/data/services/ContentSearchService');
+      return service.contentSearchService;
+    },
+    get desktopConnection() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/DesktopConnectionService') = require('@/backend/data/services/DesktopConnectionService');
+      return service.desktopConnectionService;
+    },
+    get sshProfile() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/SshProfileService') = require('@/backend/data/services/SshProfileService');
+      return service.sshProfileService;
+    },
+    get entitySearch() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/EntitySearchService') = require('@/backend/data/services/EntitySearchService');
+      return service.entitySearchService;
+    },
+    get fileEntry() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/FileEntryService') = require('@/backend/data/services/FileEntryService');
+      return service.fileEntryService;
+    },
+    get job() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/JobService') = require('@/backend/data/services/JobService');
+      return service.jobService;
+    },
+    get mcpServer() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/McpServerService') = require('@/backend/data/services/McpServerService');
+      return service.mcpServerService;
+    },
+    get model() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/ModelService') = require('@/backend/data/services/ModelService');
+      return service.modelService;
+    },
+    get painting() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/PaintingService') = require('@/backend/data/services/PaintingService');
+      return service.paintingService;
+    },
+    get pluginAuthorization() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/PluginAuthorizationService') = require('@/backend/data/services/PluginAuthorizationService');
+      return service.pluginAuthorizationService;
+    },
     preference,
-    provider: providerService,
+    get provider() {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this data service with its first consumer
+      const service: typeof import('@/backend/data/services/ProviderService') = require('@/backend/data/services/ProviderService');
+      return service.providerService;
+    },
   };
 }

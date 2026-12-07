@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigation } from 'expo-router';
 import { useEffect } from 'react';
 
-import { usePersistCache, useQuery } from '@/frontend/data';
+import { queryKeys, usePersistCache, useQuery } from '@/frontend/data';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 
 import { isMissingChatAgent, resolveChatRestoreState } from './chatRestore';
@@ -15,6 +16,7 @@ export function useRestoreChatRoute() {
   const navigation = useNavigation<{
     setParams(params: ReturnType<typeof chatRouteParams>): void;
   }>();
+  const queryClient = useQueryClient();
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
   // Share the detail read with the composer that mounts once the route is resolved.
   const { query: lastAgent } = useAgentApiById(lastAgentId ?? undefined, {
@@ -45,8 +47,15 @@ export function useRestoreChatRoute() {
       return;
     }
 
+    const fallbackAgent = agents.data?.items[0];
+    if (needsFallback && fallbackAgent && fallbackAgent.id === restoreState.target.agentId) {
+      const detailKey = queryKeys.agents.detail(fallbackAgent.id);
+      if (queryClient.getQueryData(detailKey) === undefined) {
+        queryClient.setQueryData(detailKey, fallbackAgent);
+      }
+    }
     navigation.setParams(chatRouteParams(restoreState.target));
-  }, [restoreState, navigation]);
+  }, [agents.data?.items, navigation, needsFallback, queryClient, restoreState]);
 
   return {
     restoreState,

@@ -10,14 +10,6 @@ import { ModelService } from '../ModelService';
 import { providerRegistryService } from '../ProviderRegistryService';
 import { insertManyWithOrderKey } from '../utils/orderKey';
 
-jest.mock('@/backend/data/db/schemas/userModel', () => ({
-  userModelTable: {
-    id: 'id',
-    presetModelId: 'presetModelId',
-    providerId: 'providerId',
-  },
-}));
-
 jest.mock('../utils/orderKey', () => ({
   applyScopedMoves: jest.fn(),
   insertManyWithOrderKey: jest.fn(async (_tx, _table, values) =>
@@ -109,6 +101,7 @@ describe('ModelService', () => {
     const writes = jest.fn();
     const service = await createService({
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
     const install = (contextWindow: number, maxOutputTokens: number) => {
@@ -192,6 +185,7 @@ describe('ModelService', () => {
     };
     const dbService = {
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
 
@@ -526,14 +520,31 @@ describe('ModelService', () => {
             whereCalls.push(condition);
             return {
               limit: async () => [row],
-              orderBy: async () => [row],
             };
           },
         }),
       }),
     };
+    const getAllAsync = jest.fn(async () => [
+      {
+        ...row,
+        capabilities: JSON.stringify(row.capabilities),
+        inputModalities: JSON.stringify(row.inputModalities),
+        outputModalities: JSON.stringify(row.outputModalities),
+        inputModalitiesExplicit: 1,
+        supportsStreaming: 1,
+        isDeprecated: 0,
+        isEnabled: 1,
+        isHidden: 0,
+      },
+    ]);
+    const sqliteReader = { getAllAsync };
     const service = await createService({
       getDb: () => db,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: jest.fn(),
     } as unknown as DbService);
     providerRegistryService.clearRemoteSnapshot();
@@ -556,7 +567,11 @@ describe('ModelService', () => {
     await expect(service.getByKey('openai', 'gpt-4o')).rejects.toThrow(
       'Model registry has not been downloaded yet',
     );
-    expect(whereCalls).toHaveLength(3);
+    expect(whereCalls).toHaveLength(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('FROM "user_model"'), [
+      'openai::gpt-4o',
+      1,
+    ]);
   });
 
   test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
@@ -602,7 +617,11 @@ describe('ModelService', () => {
       installProviderRegistryTestSnapshot();
     });
     await installTestHost({
-      DbService: { getDb: () => db, withWriteTx: jest.fn() } as unknown as DbService,
+      DbService: {
+        getDb: () => db,
+        withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+        withWriteTx: jest.fn(),
+      } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
       ProviderRegistryUpdaterService: { ensureReady } as never,
     });

@@ -1,3 +1,6 @@
+import { AccountError } from '@/shared/contracts/account';
+import { CloudAccessError } from '@/shared/contracts/cloud';
+
 import { CloudSession, type CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
 
@@ -17,13 +20,13 @@ jest.mock('../cloudDevice', () => ({
   ) => ({ 'Cherry-Device-ID': id, signatureInput: [method, path, body].join('\n') }),
 }));
 
-function setup() {
+function setup(origin = 'https://cloud.example') {
   const source = {
     getIdentity: jest.fn(
       (): CloudIdentity => ({
         key: 'a',
         profileId: 'account-a',
-        apiOrigin: 'https://cloud.example',
+        apiOrigin: origin,
       }),
     ),
     getTokens: jest.fn(async () => ({ accessToken: 'idp-access', idToken: 'idp-id' })),
@@ -31,7 +34,7 @@ function setup() {
   };
   const controller = new AbortController();
   const session = new CloudSession(
-    'https://cloud.example',
+    origin,
     source.getIdentity(),
     source,
     { publicKey: 'public', machineCode: 'machine', platform: 'ios', sign: () => 'signature' },
@@ -255,4 +258,138 @@ test('falls back to device entry when refresh returns 401, except for disabled a
     '/accounts-portal/v1/enter',
     '/api/v1/product-sessions/refresh',
   ]);
+});
+
+const officialOrigin = 'https://cherry-studio-relay.cherryai.com';
+const cloudOrigin = 'https://cloud.cherryai.com';
+const grantPath = '/api/v1/relay/grants';
+const grantResponse = (
+  grant: string,
+  audience = officialOrigin,
+  expiresAt = Date.now() + 120_000,
+) => ({
+  data: {
+    grant_type: 'cherry-relay-grant/v1',
+    grant,
+    audience,
+    expires_at: new Date(expiresAt).toISOString(),
+  },
+});
+
+test('signs the empty official Relay request and coalesces grant issuance and replacement', async () => {
+  const { session, controller } = setup(cloudOrigin);
+  mockRequest
+    .mockResolvedValueOnce(entry())
+    .mockResolvedValueOnce(grantResponse('first.signature'))
+    .mockResolvedValueOnce(grantResponse('second.signature'));
+
+  const request = () => session.getRelayGrant(officialOrigin);
+  await expect(Promise.all([request(), request(), request()])).resolves.toEqual(
+    Array.from({ length: 3 }, () => ({ value: 'first.signature', signal: controller.signal })),
+  );
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(mockRequest.mock.calls[1][0]).toMatchObject({
+    method: 'POST',
+    path: grantPath,
+    headers: {
+      authorization: 'Bearer cloud-access',
+      signatureInput: `POST\n${grantPath}\n`,
+    },
+    redirect: 'error',
+    credentials: 'omit',
+  });
+  expect(mockRequest.mock.calls[1][0]).not.toHaveProperty('body');
+
+  const replace = () => session.getRelayGrant(officialOrigin, 'first.signature');
+  await expect(Promise.all([replace(), replace()])).resolves.toEqual(
+    Array.from({ length: 2 }, () => ({ value: 'second.signature', signal: controller.signal })),
+  );
+  await expect(request()).resolves.toMatchObject({ value: 'second.signature' });
+  expect(mockRequest).toHaveBeenCalledTimes(3);
+});
+
+test('refreshes a near-expiry Relay grant and rejects a late answer after sign-out', async () => {
+  const { session, controller } = setup(cloudOrigin);
+  const firstExpiry = Date.now() + 1000;
+  mockRequest
+    .mockResolvedValueOnce(entry())
+    .mockResolvedValueOnce(grantResponse('expiring.signature', officialOrigin, firstExpiry));
+  let reply!: (response: ReturnType<typeof grantResponse>) => void;
+  let started!: () => void;
+  const startedRequest = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  mockRequest.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        reply = resolve;
+        started();
+      }),
+  );
+  await expect(session.getRelayGrant(officialOrigin)).resolves.toMatchObject({
+    value: 'expiring.signature',
+  });
+  const pending = session.getRelayGrant(officialOrigin);
+  await startedRequest;
+  controller.abort();
+  reply(grantResponse('late.signature'));
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+test('rejects wrong-region and invalid grant responses before exposing a credential', async () => {
+  const { session } = setup(cloudOrigin);
+  await expect(
+    session.getRelayGrant('https://cherry-studio-relay.cherryai.com.cn'),
+  ).rejects.toMatchObject({
+    reason: 'relay-region-mismatch',
+    retryable: false,
+  });
+  expect(mockRequest).not.toHaveBeenCalled();
+  mockRequest
+    .mockResolvedValueOnce(entry())
+    .mockResolvedValueOnce(grantResponse('first.signature', 'https://other.example'));
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-unavailable',
+  });
+  mockRequest.mockRejectedValueOnce(
+    Object.assign(new Error('Denied'), {
+      name: 'HttpError',
+      status: 403,
+      code: 'ENTITLEMENT_INACTIVE',
+    }),
+  );
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-entitlement-required',
+    retryable: false,
+  });
+});
+
+test.each([
+  new AccountError('rejected'),
+  new CloudAccessError('signed_out'),
+  Object.assign(new Error('Signed out'), { name: 'AccountsPortalError', code: 'signed_out' }),
+  Object.assign(new Error('Unauthorized'), { name: 'AccountsPortalError', status: 401 }),
+  Object.assign(new Error('Forbidden'), { name: 'AccountsPortalError', status: 403 }),
+])('requires sign-in when portal token retrieval rejects with %s', async (error) => {
+  const { session, source } = setup(cloudOrigin);
+  source.getTokens.mockRejectedValueOnce(error);
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-sign-in-required',
+    retryable: false,
+  });
+  expect(mockRequest).not.toHaveBeenCalled();
+});
+
+test('keeps portal transport failures retryable', async () => {
+  const { session, source } = setup(cloudOrigin);
+  source.getTokens.mockRejectedValueOnce(
+    Object.assign(new Error('Offline'), {
+      name: 'AccountsPortalError',
+      code: 'network_error',
+    }),
+  );
+  await expect(session.getRelayGrant(officialOrigin)).rejects.toMatchObject({
+    reason: 'relay-unavailable',
+    retryable: true,
+  });
 });

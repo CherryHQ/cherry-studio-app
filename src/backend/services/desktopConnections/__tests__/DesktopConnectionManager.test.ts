@@ -1,7 +1,9 @@
+import { connectRelayStream } from '@cherrystudio/relay-client';
 import { directEndpointUrl, type RemoteAuthorization } from '@cherrystudio/remote-protocol';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
 import { DesktopConnectionManager } from '../DesktopConnectionManager';
@@ -11,7 +13,20 @@ import { WebSocketOpeningError } from '../remoteErrors';
 import { openWebSocketStream } from '../remoteSocket';
 
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
+const mockDiscoverySetActive = jest.fn();
+const relayAccessListeners = new Set<() => void>();
+const subscribeRelayAccess = (listener: () => void) => {
+  relayAccessListeners.add(listener);
+  return () => {
+    relayAccessListeners.delete(listener);
+  };
+};
+const changeRelayAccess = () => {
+  for (const listener of relayAccessListeners) listener();
+};
 
+jest.mock('@cherrystudio/relay-client', () => ({ connectRelayStream: jest.fn() }));
+jest.mock('../relaySocket', () => ({ createRelaySocket: jest.fn() }));
 jest.mock('@cherrystudio/remote-transport', () => ({}));
 jest.mock('../remoteSocket', () => ({ openWebSocketStream: jest.fn() }));
 jest.mock('../DesktopDiscovery', () => ({
@@ -19,7 +34,9 @@ jest.mock('../DesktopDiscovery', () => ({
     constructor(receive: (event: DiscoveryEvent) => void) {
       mockDiscoveryReceive = receive;
     }
-    setActive() {}
+    setActive(active: boolean) {
+      mockDiscoverySetActive(active);
+    }
     browse() {
       return () => {};
     }
@@ -41,6 +58,7 @@ const original: DesktopConnectionRow = {
   id: 'desktop-1',
   name: 'Desktop',
   alias: null,
+  relay: null,
   deviceId: 'device-1',
   desktopIdentity: 'peer1',
   learnedEndpoints: [],
@@ -91,6 +109,7 @@ describe('DesktopConnectionManager ownership', () => {
   let store: { getRow: jest.Mock; updateStatus: jest.Mock; updateLearnedEndpoints: jest.Mock };
   beforeEach(async () => {
     jest.resetAllMocks();
+    relayAccessListeners.clear();
     jest.mocked(openWebSocketStream).mockImplementation(async () => ({ abort() {} }) as never);
     jest.useFakeTimers();
     AppState.currentState = 'active';
@@ -127,6 +146,248 @@ describe('DesktopConnectionManager ownership', () => {
     await manager._doStop();
     await manager._doDestroy();
     jest.useRealTimers();
+  });
+
+  it('falls back to Relay after a failed direct route and keeps the pinned identity and authorization', async () => {
+    row.relay = { origin: 'https://relay.example.com', targetId: 'a'.repeat(64) };
+    jest.mocked(openWebSocketStream).mockRejectedValue(new Error('offline'));
+    const stream = { abort: jest.fn() };
+    jest.mocked(connectRelayStream).mockResolvedValue(stream as never);
+    const connected = session();
+    connect.mockResolvedValue(connected as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    await expect(lease.ready(signal())).resolves.toBe(connected);
+    expect(connectRelayStream).toHaveBeenCalledWith(
+      row.relay.targetId,
+      expect.objectContaining({ origin: row.relay.origin }),
+    );
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({ stream, desktopIdentity: row.desktopIdentity }),
+    );
+    expect(connected.authenticate).toHaveBeenCalledWith(row.deviceId, expect.any(AbortSignal));
+    lease.release();
+  });
+
+  it('reserves Relay time when a direct socket never opens', async () => {
+    row.relay = { origin: 'https://relay.example.com', targetId: 'a'.repeat(64) };
+    let directSignal!: AbortSignal;
+    jest.mocked(openWebSocketStream).mockImplementation((_url, signal) => {
+      directSignal = signal;
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason)),
+      );
+    });
+    jest.mocked(connectRelayStream).mockResolvedValue({ abort: jest.fn() } as never);
+    const connected = session();
+    connect.mockResolvedValue(connected as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(directSignal.aborted).toBe(true);
+    await expect(lease.ready(signal())).resolves.toBe(connected);
+    expect(connectRelayStream).toHaveBeenCalledTimes(1);
+    lease.release();
+  });
+
+  it('does not wait for discovery before a Relay-only dial and aborts it on background suspension', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://relay.example.com', targetId: 'a'.repeat(64) };
+    let relaySignal!: AbortSignal;
+    jest.mocked(connectRelayStream).mockImplementation((_target, options) => {
+      relaySignal = options.signal;
+      return new Promise((_resolve, reject) =>
+        options.signal.addEventListener('abort', () => reject(options.signal.reason)),
+      );
+    });
+    const lease = await manager.retain(row.id, 'configuration', signal());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(connectRelayStream).toHaveBeenCalledTimes(1);
+    expect(openWebSocketStream).not.toHaveBeenCalled();
+    appState('background');
+    expect(relaySignal.aborted).toBe(true);
+    expect(lease.getSnapshot().status).toBe('suspended');
+    lease.release();
+  });
+
+  it.each([0, 5000])(
+    'recovers through late LAN discovery after Relay admission fails with %i ms spent on a stale address',
+    async (directDelay) => {
+      row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+      jest
+        .mocked(openWebSocketStream)
+        .mockImplementationOnce((_url, attemptSignal) =>
+          directDelay === 0
+            ? Promise.reject(new Error('Stale address'))
+            : new Promise((_resolve, reject) =>
+                attemptSignal.addEventListener('abort', () => reject(attemptSignal.reason)),
+              ),
+        );
+      const getGrant = jest
+        .fn()
+        .mockRejectedValue(new RelayAdmissionError('relay-sign-in-required'));
+      manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+      const lease = await manager.retain(row.id, 'agent', signal());
+      await jest.advanceTimersByTimeAsync(directDelay);
+      expect(getGrant).toHaveBeenCalledTimes(1);
+      expect(lease.getSnapshot().status).toBe('connecting');
+
+      await jest.advanceTimersByTimeAsync(1000);
+      const connected = session();
+      const handshake = deferred<typeof connected>();
+      connect.mockReturnValueOnce(handshake.promise as never);
+      mockDiscoveryReceive({
+        type: 'service',
+        id: 'desktop.local',
+        txt: { v: '1', identity: row.desktopIdentity },
+        hosts: ['10.0.0.2'],
+        port: 23333,
+      });
+      await jest.advanceTimersByTimeAsync(20);
+      const handshakeSignal = connect.mock.lastCall?.[0].signal;
+      handshake.resolve(connected);
+      await expect(lease.ready(signal())).resolves.toBe(connected);
+      expect(openWebSocketStream).toHaveBeenLastCalledWith(
+        directEndpointUrl({ host: '10.0.0.2', port: 23333, security: 'ws' }),
+        expect.any(AbortSignal),
+      );
+      expect(handshakeSignal?.aborted).toBe(false);
+      expect(connected.authenticate).toHaveBeenCalledWith(row.deviceId, expect.any(AbortSignal));
+      expect(getGrant).toHaveBeenCalledTimes(1);
+      expect(row.status).toBe('paired');
+      lease.release();
+    },
+  );
+
+  it('cancels LAN discovery after Relay admission fails when the lease is suspended', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest.fn().mockRejectedValue(new RelayAdmissionError('relay-sign-in-required'));
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+    const lease = await manager.retain(row.id, 'configuration', signal());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(lease.getSnapshot().status).toBe('connecting');
+    appState('background');
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(lease.getSnapshot()).toEqual({ status: 'suspended' });
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(openWebSocketStream).not.toHaveBeenCalled();
+    lease.release();
+  });
+
+  it.each([0, 20_000])(
+    'retries blocked Relay admission when Cloud changes at %i ms',
+    async (changeAfterMs) => {
+      row.configuredEndpoints = [];
+      row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+      const getGrant = jest
+        .fn()
+        .mockRejectedValueOnce(new RelayAdmissionError('relay-sign-in-required'))
+        .mockResolvedValueOnce({ value: 'granted.signature', signal: signal() });
+      manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+      expect(relayAccessListeners.size).toBe(0);
+      const lease = await manager.retain(row.id, 'agent', signal());
+      await jest.advanceTimersByTimeAsync(changeAfterMs);
+      expect(getGrant).toHaveBeenCalledTimes(1);
+      expect(relayAccessListeners.size).toBe(1);
+      const connected = session();
+      jest.mocked(connectRelayStream).mockResolvedValue({ abort() {} } as never);
+      connect.mockResolvedValueOnce(connected as never);
+      changeRelayAccess();
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(lease.ready(signal())).resolves.toBe(connected);
+      expect(getGrant).toHaveBeenCalledTimes(2);
+      changeRelayAccess();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(connected.close).not.toHaveBeenCalled();
+      expect(getGrant).toHaveBeenCalledTimes(2);
+      lease.release();
+      await manager._doStop();
+      expect(relayAccessListeners.size).toBe(0);
+    },
+  );
+
+  it('does not undo manual disconnect when Cloud access changes', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest.fn().mockRejectedValue(new RelayAdmissionError('relay-region-mismatch'));
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    await jest.advanceTimersByTimeAsync(15_000);
+    manager.disconnect(row.id);
+    changeRelayAccess();
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(lease.getSnapshot()).toEqual({ status: 'suspended', reason: 'disconnected' });
+    lease.release();
+  });
+
+  it('reports an official Relay entitlement denial after the discovery deadline and waits for a manual retry', async () => {
+    row.configuredEndpoints = [];
+    row.relay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'a'.repeat(64) };
+    const getGrant = jest
+      .fn()
+      .mockRejectedValueOnce(new RelayAdmissionError('relay-entitlement-required'))
+      .mockResolvedValueOnce({ value: 'granted.signature', signal: signal() });
+    manager.configureRelayGrantProvider(getGrant, subscribeRelayAccess);
+    const lease = await manager.retain(row.id, 'agent', signal());
+
+    const ready = expect(lease.ready(signal())).rejects.toMatchObject({
+      reason: 'relay-entitlement-required',
+    });
+    await jest.advanceTimersByTimeAsync(15_000);
+    await ready;
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(lease.getSnapshot()).toMatchObject({
+      status: 'offline',
+      reason: 'relay-entitlement-required',
+    });
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(connectRelayStream).not.toHaveBeenCalled();
+
+    const channel = session();
+    jest.mocked(connectRelayStream).mockResolvedValueOnce({ abort: jest.fn() } as never);
+    connect.mockResolvedValueOnce(channel as never);
+    manager.reconnect(row.id);
+    await expect(lease.ready(signal())).resolves.toBe(channel);
+    expect(jest.mocked(connectRelayStream).mock.calls[0][1].accessGrant).toBe('granted.signature');
+  });
+
+  it('treats revoked authorization as terminal without falling back to Relay', async () => {
+    row.relay = { origin: 'https://relay.example.com', targetId: 'a'.repeat(64) };
+    const connected = session();
+    connected.authenticate.mockRejectedValue(
+      new RemoteFailureError({ reason: 'UNAUTHENTICATED', message: 'Revoked' }),
+    );
+    connect.mockResolvedValue(connected as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    await expect(lease.ready(signal())).rejects.toMatchObject({ reason: 'UNAUTHENTICATED' });
+    expect(connectRelayStream).not.toHaveBeenCalled();
+    expect(row.status).toBe('needs-repair');
+    lease.release();
+  });
+
+  it('keeps discovery idle until a retained desktop or temporary dial needs it', async () => {
+    expect(mockDiscoverySetActive).not.toHaveBeenCalledWith(true);
+
+    const first = session();
+    connect.mockResolvedValueOnce(first as never);
+    const lease = await manager.retain(row.id, 'agent', signal());
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    await lease.ready(signal());
+    lease.release();
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+
+    const pairing = session();
+    const dial = deferred<typeof pairing>();
+    connect.mockReturnValueOnce(dial.promise as never);
+    const temporary = manager.connectTemporary(
+      { endpoints: row.configuredEndpoints, desktopIdentity: row.desktopIdentity },
+      signal(),
+    );
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(true);
+    dial.resolve(pairing);
+    const connected = await temporary;
+    expect(mockDiscoverySetActive).toHaveBeenLastCalledWith(false);
+    connected.close();
   });
 
   it('reconnects over a synced VPN address after network changes clear QR hints', async () => {

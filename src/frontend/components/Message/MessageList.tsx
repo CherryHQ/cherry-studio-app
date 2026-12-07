@@ -1,4 +1,8 @@
-import { ScrollInteractionBoundary, ScrollToBottomButton } from '@cherrystudio/ui/components';
+import {
+  MarkdownStyleProvider,
+  ScrollInteractionBoundary,
+  ScrollToBottomButton,
+} from '@cherrystudio/ui/components';
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -287,54 +291,56 @@ export function MessageList({
             onTouchStart={handleTouchStart}
           >
             {(scrollHandlers) => (
-              <KeyboardAwareLegendList
-                // Give each window its own list: LegendList calls set$('readyToRender') during render on dataKey changes,
-                // triggering React's "Cannot update a component while rendering a different component" warning.
-                key={dataKey ?? 'live'}
-                ref={listRef}
-                {...scrollHandlers}
-                applyWorkaroundForContentInsetHitTestBug
-                contentContainerStyle={contentContainerStyle}
-                contentInsetAdjustmentBehavior="never"
-                contentInsetEndAdjustment={bottomAccessoryHeight}
-                data={messages}
-                {...(dataKey ? { dataKey } : {})}
-                drawDistance={80}
-                estimatedItemSize={300}
-                estimatedHeaderSize={contentTopInset}
-                extraData={listExtraData}
-                freeze={keyboardOffset === undefined ? freezeKeyboardLayout : undefined}
-                getItemType={getMessageRowType}
-                keyExtractor={messageKeyExtractor}
-                keyboardDismissMode="none"
-                keyboardLiftBehavior={isFollowing ? 'persistent' : 'never'}
-                keyboardOffset={keyboardOffset}
-                keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-                ListHeaderComponent={listHeader}
-                {...(!dataKey ? { initialScrollAtEnd: true } : {})}
-                maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
-                onContentSizeChange={handleListContentSizeChange}
-                onLayout={handleListLayout}
-                onLoad={handleLoad}
-                onScroll={handleScroll}
-                onStartReached={onLoadOlder ? handleStartReached : undefined}
-                onStartReachedThreshold={0.05}
-                onEndReached={hasNewerMessages ? handleEndReached : undefined}
-                onEndReachedThreshold={0.3}
-                // Message parts own local disclosure state. Keep recycling disabled
-                // until that state is explicitly reset with LegendList recycling hooks.
-                recycleItems={false}
-                renderItem={renderMessageRow}
-                scrollEventThrottle={16}
-                scrollsToTop
-                sharedValues={sharedValues}
-                showsVerticalScrollIndicator={false}
-                className="flex-1"
-                // LegendList pins a list measured under 10 points wide to its widest row. A display
-                // switch can briefly squeeze the chat that far, and the pinned width then keeps it
-                // there; an explicit width follows the container again.
-                style={FULL_WIDTH}
-              />
+              <MarkdownStyleProvider>
+                <KeyboardAwareLegendList
+                  // Give each window its own list: LegendList calls set$('readyToRender') during render on dataKey changes,
+                  // triggering React's "Cannot update a component while rendering a different component" warning.
+                  key={dataKey ?? 'live'}
+                  ref={listRef}
+                  {...scrollHandlers}
+                  applyWorkaroundForContentInsetHitTestBug
+                  contentContainerStyle={contentContainerStyle}
+                  contentInsetAdjustmentBehavior="never"
+                  contentInsetEndAdjustment={bottomAccessoryHeight}
+                  data={messages}
+                  {...(dataKey ? { dataKey } : {})}
+                  drawDistance={80}
+                  estimatedItemSize={300}
+                  estimatedHeaderSize={contentTopInset}
+                  extraData={listExtraData}
+                  freeze={keyboardOffset === undefined ? freezeKeyboardLayout : undefined}
+                  getItemType={getMessageRowType}
+                  keyExtractor={messageKeyExtractor}
+                  keyboardDismissMode="none"
+                  keyboardLiftBehavior={isFollowing ? 'persistent' : 'never'}
+                  keyboardOffset={keyboardOffset}
+                  keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+                  ListHeaderComponent={listHeader}
+                  {...(!dataKey ? { initialScrollAtEnd: true } : {})}
+                  maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
+                  onContentSizeChange={handleListContentSizeChange}
+                  onLayout={handleListLayout}
+                  onLoad={handleLoad}
+                  onScroll={handleScroll}
+                  onStartReached={onLoadOlder ? handleStartReached : undefined}
+                  onStartReachedThreshold={0.05}
+                  onEndReached={hasNewerMessages ? handleEndReached : undefined}
+                  onEndReachedThreshold={0.3}
+                  // Message parts own local disclosure state. Keep recycling disabled
+                  // until that state is explicitly reset with LegendList recycling hooks.
+                  recycleItems={false}
+                  renderItem={renderMessageRow}
+                  scrollEventThrottle={16}
+                  scrollsToTop
+                  sharedValues={sharedValues}
+                  showsVerticalScrollIndicator={false}
+                  className="flex-1"
+                  // LegendList pins a list measured under 10 points wide to its widest row. A display
+                  // switch can briefly squeeze the chat that far, and the pinned width then keeps it
+                  // there; an explicit width follows the container again.
+                  style={FULL_WIDTH}
+                />
+              </MarkdownStyleProvider>
             )}
           </ScrollInteractionBoundary>
           {messages.length > 0 ? (

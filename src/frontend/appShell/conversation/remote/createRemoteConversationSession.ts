@@ -1,6 +1,10 @@
 import { File } from 'expo-file-system';
 
-import { citationIds, type CitationSource } from '@/frontend/utils/messageCitations';
+import {
+  citationIds,
+  type CitationSource,
+  collectScopedSourceUrlCitations,
+} from '@/frontend/utils/messageCitations';
 import type {
   RemoteAttachment,
   RemoteAgentSource,
@@ -487,7 +491,12 @@ export function createRemoteConversationSession(
           continue;
         }
         if (!before) continue;
-        for (const tool of projectHistory(message).tools ?? []) {
+        const projected = projectHistory(message);
+        for (const source of collectScopedSourceUrlCitations(projected.display.data.parts ?? [])) {
+          if (missing.delete(source.id)) found.push(source);
+        }
+        if (!missing.size) return found;
+        for (const tool of projected.tools ?? []) {
           for (const source of await readToolCitations(tool, signal)) {
             if (missing.delete(source.id)) found.push(source);
           }

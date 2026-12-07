@@ -26,7 +26,7 @@ export function deriveBackgroundReplyContent(
 ): BackgroundReplyContent {
   const parts = message?.parts ?? [];
   const preview = extractReplyPreview(parts);
-  const approval = findLastToolPart(parts, (part) => part.state === 'awaiting-approval');
+  const approval = findLastToolPart(parts, isAwaitingApprovalToolPart);
 
   if (approval) {
     return {
@@ -62,6 +62,12 @@ export function deriveBackgroundReplyContent(
   }
 
   return createContent('preparing', t('chat.backgroundReply.preparing'));
+}
+
+export function hasActiveToolOrAttentionPart(parts: readonly AgentMessagePart[]): boolean {
+  return parts.some(
+    (part) => isToolPart(part) && (isAwaitingApprovalToolPart(part) || isActiveToolPart(part)),
+  );
 }
 
 export function getTerminalBackgroundReplyContent(
@@ -133,6 +139,10 @@ function getToolName(part: ToolPart): string {
     case 'meta':
       return part.toolRef.name;
   }
+}
+
+function isAwaitingApprovalToolPart(part: ToolPart): boolean {
+  return part.state === 'awaiting-approval';
 }
 
 function isActiveToolPart(part: ToolPart): boolean {

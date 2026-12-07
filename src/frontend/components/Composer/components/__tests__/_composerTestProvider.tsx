@@ -56,6 +56,7 @@ function useInMemoryAttachmentStore(
       restoreAttachments: (next: ComposerAttachmentReady[]) =>
         commit(appendComposerAttachments(attachmentsRef.current, next)),
       clearAttachments: () => commit([]),
+      getAttachments: () => attachmentsRef.current,
       removeAttachment: (attachmentId: string) =>
         commit(removeComposerAttachment(attachmentsRef.current, attachmentId)),
       replaceAttachment: (

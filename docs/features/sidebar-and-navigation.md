@@ -1,7 +1,7 @@
 # Sidebar And Navigation
 
 Application shell combining the conversation drawer (`testID:sidebar`, docked beside chat on wide
-screens), floating bottom navigation dock (`testID:floating-nav-dock`), foldable trailing rail
+screens), compact bottom navigation bar, foldable trailing rail
 (`testID:vertical-nav-rail`), permanent wide icon rail (`testID:wide-nav-rail`), More hub, and
 caller-preserving sign-in/setup return flows.
 
@@ -16,12 +16,16 @@ caller-preserving sign-in/setup return flows.
 - Tap the profile row or its gear to open Settings. For an active paid subscription, the avatar ring
   and its caption (`testID:sidebar-plan-badge`) cycle through the plan and each quota window.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
-- Compact floating dock (`testID:floating-nav-dock`) and foldable trailing rail
-  (`testID:vertical-nav-rail`): top-level tabs (`floating-nav-tab-<id>` / `vertical-rail-tab-<id>`
-  for chat, pinned tabs, and More); More hub module cards (`testID:more-module-card-drawings`,
-  `testID:more-module-card-plugins`, `testID:more-module-card-marketplace`,
-  `testID:more-module-card-files`, `testID:more-module-card-devices`), `testID:more-settings-button`,
-  and pin popover (`testID:nav-pin-popover`).
+- Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
+  Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
+  module card in More pins it to the bottom bar.
+- Android and Web compact windows use `testID:floating-nav-dock` with the same tab identifiers.
+  The foldable trailing rail (`testID:vertical-nav-rail`) uses `vertical-rail-tab-<id>`.
+  Both surfaces support drag-to-pin, reorder, and unpin.
+- More hub module cards include `testID:more-module-card-drawings`, `testID:more-module-card-plugins`,
+  `testID:more-module-card-marketplace`, `testID:more-module-card-files`, and
+  `testID:more-module-card-devices`. The settings shortcut uses `testID:more-settings-button` and
+  the pin popover uses `testID:nav-pin-popover`.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
   `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-drawings`, `testID:wide-rail-tab-plugins`,
   `testID:wide-rail-tab-marketplace`, `testID:wide-rail-tab-files`, `testID:wide-rail-tab-devices`,

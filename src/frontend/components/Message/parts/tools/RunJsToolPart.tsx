@@ -5,8 +5,15 @@ import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { AgentToolProgress } from '@/shared/contracts/agent';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { GenericToolPart } from './GenericToolPart';
-import { getToolDisplayState, getToolName, isRecord, type ToolMessagePart } from './toolPartState';
+import {
+  getToolDisplayState,
+  getToolName,
+  isRecord,
+  type ToolMessagePart,
+  type ToolPartDetailProps,
+} from './toolPartState';
 import { ToolProgress } from './ToolProgress';
 
 /** The stored tool of clients before Code Mode. */
@@ -14,26 +21,18 @@ const RUN_JS_TOOL_NAME = 'run_js';
 /** Pi's Code Mode, which executes the JavaScript capability and may call the Agent's tools. */
 const CODE_MODE_TOOL_NAME = 'codemode';
 
-type RunJsToolPartProps = {
-  part: ToolMessagePart;
-};
-
 /**
  * A finished run shows the code as code rather than as an escaped argument
  * string, beside its result or error, the tool calls it made and any console
  * output. Output over the model's budget arrives as one cut text, shown in
  * place of both; its full text is read through the returned working-cache reference.
  */
-export function RunJsToolPart({ part }: RunJsToolPartProps) {
+export function RunJsToolPart(detailProps: ToolPartDetailProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
-  const run =
-    getToolName(part) === CODE_MODE_TOOL_NAME
-      ? parseScript(part)
-      : part.state === 'output-available'
-        ? parseRun(part.output)
-        : null;
+  const status = getRunStatus(part);
 
-  if (run === null) {
+  if (status === null) {
     const runningStatusText =
       part.state === 'input-streaming'
         ? t('chat.tool.preparingScript')
@@ -42,19 +41,59 @@ export function RunJsToolPart({ part }: RunJsToolPartProps) {
           : getToolDisplayState(part) === 'running'
             ? t('chat.tool.running')
             : undefined;
-    return <GenericToolPart part={part} runningStatusText={runningStatusText} />;
+    return <GenericToolPart {...detailProps} runningStatusText={runningStatusText} />;
   }
-
-  const code = isRecord(part.input) && typeof part.input.code === 'string' ? part.input.code : '';
 
   return (
     <MessagePart.Tool
       state="complete"
-      statusText={run.status === 'error' ? t('chat.tool.callError') : undefined}
-      statusTone={run.status === 'error' ? 'danger' : 'default'}
+      statusText={status === 'error' ? t('chat.tool.callError') : undefined}
+      statusTone={status === 'error' ? 'danger' : 'default'}
       testID="run-js-tool-part"
       title={t('chat.builtinTool.code.runJs')}
     >
+      <DeferredToolOutputBoundary {...detailProps}>
+        {(resolvedPart) => <RunJsToolContent part={resolvedPart} />}
+      </DeferredToolOutputBoundary>
+    </MessagePart.Tool>
+  );
+}
+
+function getRunStatus(part: ToolMessagePart) {
+  if (getToolName(part) === CODE_MODE_TOOL_NAME) {
+    if (part.state === 'output-error')
+      return part.errorText && readCherryMeta(part)?.settledByApp !== true ? 'error' : null;
+    return part.state === 'output-available' &&
+      isRecord(part.output) &&
+      (part.deferredToolResult
+        ? part.output.hasScriptOutput === true
+        : typeof part.output.output === 'string')
+      ? 'ok'
+      : null;
+  }
+  if (part.state !== 'output-available' || !isRecord(part.output)) return null;
+  if (part.output.status === 'ok') return 'ok';
+  return part.output.status === 'error' &&
+    (part.deferredToolResult
+      ? part.output.hasErrorMessage === true
+      : typeof part.output.message === 'string')
+    ? 'error'
+    : null;
+}
+
+function RunJsToolContent({ part }: { part: ToolMessagePart }) {
+  const { t } = useTranslation();
+  const run =
+    getToolName(part) === CODE_MODE_TOOL_NAME
+      ? parseScript(part)
+      : part.state === 'output-available'
+        ? parseRun(part.output)
+        : null;
+  if (!run) return null;
+  const code = isRecord(part.input) && typeof part.input.code === 'string' ? part.input.code : '';
+
+  return (
+    <>
       {run.status === 'error' ? (
         <MessageDetailText tone="danger" title={t('chat.tool.error')} value={run.message} />
       ) : null}
@@ -73,7 +112,7 @@ export function RunJsToolPart({ part }: RunJsToolPartProps) {
       {run.logs ? (
         <MessageDetailText title={t('chat.tool.logs')} value={run.logs} variant="code" />
       ) : null}
-    </MessagePart.Tool>
+    </>
   );
 }
 

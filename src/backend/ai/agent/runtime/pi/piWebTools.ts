@@ -14,6 +14,7 @@ export type PiWebDialect =
   | 'google'
   | 'zhipu'
   | 'dashscope'
+  | 'dashscope-responses'
   | 'qwencloud'
   | 'openrouter'
   | 'perplexity';
@@ -41,6 +42,12 @@ export const PI_WEB_FAILURE_GROUP = WEB_FAILURE_GROUP;
 
 function isPiWebTool(tool: RuntimeTool, capability: WebToolCapability): boolean {
   return tool.ref.source === 'builtin' && tool.ref.capabilityId === WEB_TOOL_NAMES[capability];
+}
+
+function requiresNativeSearchForFetch(dialect: PiWebDialect | undefined): boolean {
+  return (
+    dialect === 'qwen-anthropic' || dialect === 'dashscope' || dialect === 'dashscope-responses'
+  );
 }
 
 /** Native tools cannot bypass a per-call approval or the Host's capability deny-list. */
@@ -93,8 +100,8 @@ export function resolvePiWebToolRoutes(
           : 'none';
   let search = select('search');
   let fetch = select('fetch');
-  // Qwen's native fetch requires search in the same request, subject to the same approval.
-  if (native?.dialect === 'qwen-anthropic' && fetch === 'server') {
+  // These native fetch modes require search in the same request, subject to the same approval.
+  if (requiresNativeSearchForFetch(native?.dialect) && fetch === 'server') {
     if (server.search) search = 'server';
     else fetch = client.fetch ? 'client' : 'none';
   }
@@ -156,7 +163,7 @@ export function applyPiWebTools(
 ): unknown {
   const search = routes.search === 'server';
   // Credential fallback may narrow the preselected routes; never re-enable a forbidden search.
-  const fetch = routes.fetch === 'server' && (dialect !== 'qwen-anthropic' || search);
+  const fetch = routes.fetch === 'server' && (search || !requiresNativeSearchForFetch(dialect));
   if (!dialect || (!search && !fetch)) return payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('Pi produced an invalid provider request.');
@@ -190,6 +197,8 @@ export function applyPiWebTools(
       );
     case 'openai-responses':
       return search ? withTools({ type: 'web_search' }) : payload;
+    case 'dashscope-responses':
+      return withTools({ type: 'web_search' }, ...(fetch ? [{ type: 'web_extractor' }] : []));
     case 'openai-preview':
       return search ? withTools({ type: 'web_search_preview' }) : payload;
     case 'xai':
@@ -260,19 +269,19 @@ export function applyPiWebTools(
           })
         : payload;
     case 'dashscope':
-      return search
-        ? {
-            ...body,
-            enable_search: true,
-            search_options: {
-              enable_source: true,
-              // The newest Max and multimodal SKUs search only under the agent strategy.
-              ...(/qwen3-max|omni|qwen3-vl/.test(String(body.model))
-                ? { search_strategy: 'agent' }
-                : {}),
-            },
-          }
-        : payload;
+      return {
+        ...body,
+        enable_search: true,
+        // Chat enables the extractor through the search strategy; its tools are functions.
+        search_options: {
+          enable_source: true,
+          ...(fetch
+            ? { search_strategy: 'agent_max' }
+            : /qwen3-max|omni|qwen3-vl/.test(String(body.model))
+              ? { search_strategy: 'agent' }
+              : {}),
+        },
+      };
     case 'qwencloud':
       return search
         ? {
@@ -312,12 +321,16 @@ export function isPiNativeWebActivity(value: unknown): boolean {
     choice?.delta?.server_tool_calls?.length
   )
     return true;
-  if (typeof event.type === 'string' && /^response\.(?:web|x)_search_call\./.test(event.type))
+  if (
+    typeof event.type === 'string' &&
+    /^response\.(?:web_search|x_search|web_extractor)_call\./.test(event.type)
+  )
     return true;
   const item = (event.item ?? event.content_block) as { type?: string } | undefined;
   if (
     item?.type === 'web_search_call' ||
     item?.type === 'x_search_call' ||
+    item?.type === 'web_extractor_call' ||
     item?.type === 'server_tool_use' ||
     item?.type === 'web_search_tool_result' ||
     item?.type === 'web_fetch_tool_result'

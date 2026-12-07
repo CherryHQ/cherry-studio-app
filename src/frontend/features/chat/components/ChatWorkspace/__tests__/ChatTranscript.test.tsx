@@ -9,6 +9,10 @@ let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
 const mockList = jest.fn((_props: { contentTopInset: number }) => null);
+const mockEdgeScrims = jest.fn(
+  (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
+    null,
+);
 const mockTurnDirectory = jest.fn(
   (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
 );
@@ -69,6 +73,10 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   ChatOlderMessagesIndicator: () => null,
 }));
 
+jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
+  ChatTranscriptEdgeScrims: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
+}));
+
 jest.mock('../components/ChatHistoryErrorBanner', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -98,6 +106,7 @@ describe('ChatTranscript', () => {
     mockCoverVisible = false;
     mockComposerPresented = false;
     mockList.mockClear();
+    mockEdgeScrims.mockClear();
     mockTurnDirectory.mockClear();
   });
 
@@ -211,6 +220,27 @@ describe('ChatTranscript', () => {
         turnCount: 2,
       }),
     );
+  });
+
+  test('renders top and bottom edge scrims only on default surface when composer is not presented', () => {
+    mockHeaderHeight = 104;
+    act(() => {
+      renderer = create(transcript());
+    });
+    expect(mockEdgeScrims).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        contentTopInset: 104,
+        statusBarInset: 0,
+      }),
+    );
+
+    mockEdgeScrims.mockClear();
+    act(() => renderer!.update(transcript({ surface: 'sheet' })));
+    expect(mockEdgeScrims).not.toHaveBeenCalled();
+
+    mockComposerPresented = true;
+    act(() => renderer!.update(transcript({ surface: 'default' })));
+    expect(mockEdgeScrims).not.toHaveBeenCalled();
   });
 
   test.each([

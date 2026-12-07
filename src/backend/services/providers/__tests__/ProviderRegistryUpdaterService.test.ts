@@ -81,8 +81,45 @@ function serve(snapshotToServe: ReturnType<typeof snapshot>) {
 }
 
 let updater: Updater;
+const pendingIdle = new Map<number, Parameters<typeof requestIdleCallback>[0]>();
+let idleId = 0;
+const originalIdleRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestIdleCallback');
+const originalIdleCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelIdleCallback');
+const cancelIdle = jest.fn((id: number) => pendingIdle.delete(id));
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'requestIdleCallback', {
+    configurable: true,
+    value: (callback: Parameters<typeof requestIdleCallback>[0]) => {
+      pendingIdle.set(++idleId, callback);
+      return idleId;
+    },
+  });
+  Object.defineProperty(globalThis, 'cancelIdleCallback', {
+    configurable: true,
+    value: cancelIdle,
+  });
+});
+afterAll(() => {
+  for (const [key, descriptor] of [
+    ['requestIdleCallback', originalIdleRequest],
+    ['cancelIdleCallback', originalIdleCancel],
+  ] as const) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else Reflect.deleteProperty(globalThis, key);
+  }
+});
+
+function flushIdle() {
+  for (const [id, callback] of pendingIdle) {
+    pendingIdle.delete(id);
+    callback({ didTimeout: false, timeRemaining: () => 10 });
+  }
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  pendingIdle.clear();
   mockGetRegion.mockResolvedValue('GLOBAL');
   providerRegistryService.clearRemoteSnapshot();
   providerRegistryUpdates.clear();
@@ -90,6 +127,7 @@ beforeEach(() => {
   jest.mocked(readParsedProviderRegistryCache).mockResolvedValue(null);
   jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([]);
   jest.mocked(readProviderRegistrySnapshotSlot).mockResolvedValue(null);
+  jest.mocked(writeParsedProviderRegistryCache).mockResolvedValue(undefined);
   jest.mocked(writeProviderRegistrySnapshot).mockResolvedValue('a');
   updater = new Updater();
 });
@@ -467,19 +505,29 @@ it('cold-starts from the active slot parsed cache without reading raw snapshots 
   expect(readProviderRegistrySnapshots).not.toHaveBeenCalled();
 });
 
-it('falls back to the active raw snapshot and refreshes cache when parsed cache is stale', async () => {
+it('rebuilds the parsed cache from the raw snapshot after Mobile stops filtering Sonnet 5.5', async () => {
   const raw = snapshot(3);
+  const sonnet = {
+    id: 'claude-sonnet-5-5',
+    name: 'Claude Sonnet 5.5',
+    reasoning: { wireDialect: 'adaptive-between-tools' },
+  };
+  const oldModels = JSON.parse(raw.files['models.json']);
+  raw.files['models.json'] = JSON.stringify({
+    ...oldModels,
+    models: [...oldModels.models, sonnet],
+  });
   jest.mocked(readActiveProviderRegistrySlot).mockResolvedValue({
     revision: 3,
     schemaVersion: REGISTRY_SCHEMA_VERSION,
     slot: 'a',
   });
   jest.mocked(readParsedProviderRegistryCache).mockResolvedValue({
-    cacheVersion: 0,
+    cacheVersion: 1,
     desktopCompatibilityVersion: REGISTRY_DESKTOP_COMPATIBILITY_VERSION,
     manifest: raw.manifest,
     slot: 'a',
-    snapshot: {},
+    snapshot: { models: oldModels, providerModels: JSON.parse(raw.files['provider-models.json']) },
   });
   jest.mocked(readProviderRegistrySnapshotSlot).mockResolvedValueOnce({ ...raw, slot: 'a' });
 
@@ -488,13 +536,46 @@ it('falls back to the active raw snapshot and refreshes cache when parsed cache 
   expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-3');
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledTimes(1);
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledWith('a');
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+  flushIdle();
   expect(writeParsedProviderRegistryCache).toHaveBeenCalledWith(
     'a',
     raw.manifest,
     expect.objectContaining({
-      models: expect.objectContaining({ version: 'models-3' }),
+      models: expect.objectContaining({
+        version: 'models-3',
+        models: expect.arrayContaining([expect.objectContaining(sonnet)]),
+      }),
     }),
   );
+});
+
+it('cancels the deferred raw-snapshot backfill when stopped before idle', async () => {
+  const raw = snapshot(3);
+  jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([raw]);
+
+  await updater.start();
+  expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-3');
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+  expect(pendingIdle.size).toBe(1);
+
+  await updater.stop();
+  expect(cancelIdle).toHaveBeenCalledWith(idleId);
+  flushIdle();
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
+});
+
+it('cancels pending backfill before publishing a newer active slot', async () => {
+  const raw = snapshot(3);
+  jest.mocked(readProviderRegistrySnapshots).mockResolvedValue([raw]);
+  serve(snapshot(4));
+
+  await updater.start();
+  expect(pendingIdle.size).toBe(1);
+  await updater.applyUpdate();
+  expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-4');
+  flushIdle();
+  expect(writeParsedProviderRegistryCache).not.toHaveBeenCalled();
 });
 
 it('falls back to the active raw snapshot when parsed cache revision mismatches active pointer', async () => {
@@ -522,6 +603,7 @@ it('falls back to the active raw snapshot when parsed cache revision mismatches 
 
   expect(providerRegistryService.getCatalogVersion('models.json')).toBe('models-4');
   expect(readProviderRegistrySnapshotSlot).toHaveBeenCalledWith('b');
+  flushIdle();
   expect(writeParsedProviderRegistryCache).toHaveBeenCalledWith(
     'b',
     current.manifest,

@@ -11,6 +11,10 @@ const CONNECTION_MESSAGES: Partial<
   'no-location': 'settings.desktopConnection.error.no-location',
   'discovery-unavailable': 'settings.desktopConnection.error.discovery-unavailable',
   unreachable: 'settings.desktopConnection.error.unreachable',
+  'relay-sign-in-required': 'settings.desktopConnection.error.relay-sign-in-required',
+  'relay-entitlement-required': 'settings.desktopConnection.error.relay-entitlement-required',
+  'relay-region-mismatch': 'settings.desktopConnection.error.relay-region-mismatch',
+  'relay-unavailable': 'settings.desktopConnection.error.relay-unavailable',
 };
 
 /** Source presentation only; action admission is checked by each bound action. */

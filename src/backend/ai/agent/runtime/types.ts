@@ -115,7 +115,8 @@ export type RuntimeOptions = {
     | 'medium'
     | 'high'
     | 'xhigh'
-    | 'max';
+    | 'max'
+    | 'ultra';
   maxOutputTokens?: number;
   temperature?: number;
 };

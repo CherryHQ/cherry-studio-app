@@ -633,14 +633,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             'Continue the interrupted answer to the preceding user question. Use the completed tool results already in the conversation; do not repeat completed actions.',
         }
       : assembled.prompt;
+    const metadata = piSubmissionMetadata(input, tools);
     const submission = await runtime.submit(
       key,
       { type: 'input', requestId: input.requestId, content: prompt.content, whenBusy: 'followUp' },
-      piSubmissionMetadata(input, tools),
+      metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
     const record = await submission.status(BACKGROUND_CONTEXT);
-    return this.project(lane, record, await runtime.submissionMetadata(record));
+    return this.project(lane, record, metadata);
   }
 
   async observe(lane: RuntimeLane, listener: (event: RuntimeConversationEvent) => void) {
@@ -706,7 +707,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async message(lane: RuntimeLane, messageId: string, options?: { fullReasoning?: boolean }) {
+  async message(
+    lane: RuntimeLane,
+    messageId: string,
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
+  ) {
     const runtime = this.requireRuntime();
     try {
       if (options?.fullReasoning) {
@@ -934,8 +939,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     lane: RuntimeLane,
     record: SubmissionRecord,
     metadata: JsonObject | undefined,
-    options?: { fullReasoning?: boolean },
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
   ) {
+    if (record.status === 'queued') {
+      return projectPiTurn({
+        lane,
+        record,
+        metadata,
+        entries: [],
+        active: false,
+        continued: false,
+        fullReasoning: options?.fullReasoning,
+        inherited: false,
+      });
+    }
     const runtime = this.requireRuntime();
     const conversation = await runtime.conversation(laneKey(lane));
     if (!conversation) throw new Error('The Pi conversation is missing.');
@@ -952,7 +969,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       lane,
       record,
       metadata,
-      entries: await runtime.turnEntries(laneKey(lane), record),
+      entries:
+        options?.summaryWhenUnsettled && active && !continued
+          ? []
+          : await runtime.turnEntries(laneKey(lane), record),
       active,
       continued,
       fullReasoning: options?.fullReasoning,

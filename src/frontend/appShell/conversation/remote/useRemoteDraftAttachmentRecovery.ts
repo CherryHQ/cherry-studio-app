@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
 
 import type { AttachmentPreparation } from './remoteContracts';
@@ -12,7 +12,7 @@ export function useRemoteDraftAttachmentRecovery(
   preparation: AttachmentPreparation | undefined,
   onMissing: (result: Awaited<ReturnType<typeof restoreRemoteInput>>) => void,
 ) {
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   const { setAttachments } = useComposerActions();
   const files = useBackendModule('file');
   const restoredKey = useRef<string | undefined>(undefined);
@@ -35,7 +35,8 @@ export function useRemoteDraftAttachmentRecovery(
     if (restored.missing.length) onMissing(restored);
   });
   const hasPreparation = Boolean(preparation);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (restoredKey.current !== draftKey) restoredKey.current = undefined;
     if (!hasPreparation || restoredKey.current === draftKey) return;
     const controller = new AbortController();
     void restore(controller.signal).then(() => {

@@ -1,7 +1,8 @@
-import { createElement, type ReactElement } from 'react';
+import { createElement, memo, type ReactElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useCSSVariable } from 'uniwind';
 
-import { MarkdownText } from '../components/markdown-text';
+import { MarkdownStyleProvider, MarkdownText } from '../components/markdown-text';
 
 jest.mock('react-native-enriched-markdown', () => {
   const { createElement } = jest.requireActual('react');
@@ -18,16 +19,61 @@ jest.mock('react-native-streamdown', () => {
 let mockTheme = 'light';
 
 jest.mock('uniwind', () => ({
-  useCSSVariable: (names: string[]) =>
+  useCSSVariable: jest.fn((names: string[]) =>
     names.map((name) =>
       name === '--font-mono' ? 'GeistMono-Regular' : name.replace('--color-', ''),
     ),
+  ),
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
 describe('MarkdownText', () => {
   beforeEach(() => {
     mockTheme = 'light';
+    jest.mocked(useCSSVariable).mockClear();
+  });
+
+  test('shares theme subscriptions and style objects across mounted Markdown messages', () => {
+    const onLinkPress = jest.fn();
+    const tree = (fontSizeStep: 0 | 2) => (
+      <MarkdownStyleProvider>
+        <MarkdownText
+          citationLinkPrefix="cite:"
+          fontSizeStep={fontSizeStep}
+          markdown="First"
+          onLinkPress={onLinkPress}
+        />
+        <MarkdownText
+          citationLinkPrefix="cite:"
+          fontSizeStep={fontSizeStep}
+          markdown="Second"
+          onLinkPress={onLinkPress}
+        />
+      </MarkdownStyleProvider>
+    );
+    const renderer = render(tree(0));
+    const styles = () =>
+      renderer.root.findAllByType('EnrichedMarkdownText').map((node) => node.props.markdownStyle);
+    expect(useCSSVariable).toHaveBeenCalledTimes(1);
+    const [initial, second] = styles();
+    expect(initial).toBe(second);
+    expect(initial.linkVariants).toEqual({ '^cite:': { color: 'foreground-tertiary' } });
+
+    mockTheme = 'dark';
+    act(() => renderer.update(tree(0)));
+    expect(useCSSVariable).toHaveBeenCalledTimes(2);
+    const [dark, secondDark] = styles();
+    expect(dark).toBe(secondDark);
+    expect(dark).not.toBe(initial);
+    expect(dark.codeBlock.syntaxColors).not.toEqual(initial.codeBlock.syntaxColors);
+
+    act(() => renderer.update(tree(2)));
+    const [large, secondLarge] = styles();
+    expect(large).toBe(secondLarge);
+    expect(large.paragraph.fontSize).toBeGreaterThan(dark.paragraph.fontSize);
+    act(() => renderer.update(tree(0)));
+    expect(styles()[0]).toBe(dark);
+    act(() => renderer.unmount());
   });
 
   test.each([
@@ -208,6 +254,74 @@ describe('MarkdownText', () => {
     );
 
     expect(renderer.root.findByType('EnrichedMarkdownText').props.markdown).toBe(markdown);
+    act(() => renderer.unmount());
+  });
+
+  test('remounts mounted EnrichedMarkdownText with fresh colors when switching Light and Dark themes', () => {
+    const mockColorsByTheme: Record<string, Record<string, string>> = {
+      dark: {
+        '--color-foreground': '#ededed',
+        '--color-inline-code': 'rgba(255,255,255,0.07)',
+        '--color-inline-code-foreground': '#00c753',
+      },
+      light: {
+        '--color-foreground': '#171717',
+        '--color-inline-code': 'rgba(0,0,0,0.05)',
+        '--color-inline-code-foreground': '#008a3c',
+      },
+    };
+    jest
+      .mocked(useCSSVariable)
+      .mockImplementation((names) =>
+        (Array.isArray(names) ? names : [names]).map((name) =>
+          name === '--font-mono'
+            ? 'GeistMono-Regular'
+            : (mockColorsByTheme[mockTheme]?.[name] ?? name.replace('--color-', '')),
+        ),
+      );
+    const onLinkPress = jest.fn();
+    const MemoRow = memo(function MemoRow({ markdown }: { markdown: string }) {
+      return <MarkdownText fontSizeStep={0} markdown={markdown} onLinkPress={onLinkPress} />;
+    });
+    const tree = (markdown: string) => (
+      <MarkdownStyleProvider>
+        <MemoRow markdown={markdown} />
+        <MemoRow markdown="Sibling message" />
+      </MarkdownStyleProvider>
+    );
+
+    mockTheme = 'dark';
+    const renderer = render(tree('Hello `code`'));
+    const [darkInstance, darkSibling] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkInstance.props.markdownStyle).toBe(darkSibling.props.markdownStyle);
+    expect(darkInstance.props.markdownStyle.paragraph.color).toBe('#ededed');
+    expect(darkInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
+    expect(darkInstance.props.markdownStyle.code.color).toBe('#00c753');
+
+    // Same-theme content updates keep the same native view instance and cached style object.
+    act(() => renderer.update(tree('Hello `code` updated')));
+    const [darkUpdated] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkUpdated).toBe(darkInstance);
+    expect(darkUpdated.props.markdownStyle).toBe(darkInstance.props.markdownStyle);
+
+    // Dark -> Light switch remounts native views with fresh light-mode colors across memo rows.
+    mockTheme = 'light';
+    act(() => renderer.update(tree('Hello `code` updated')));
+    const [lightInstance, lightSibling] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(lightInstance).not.toBe(darkInstance);
+    expect(lightInstance.props.markdownStyle).toBe(lightSibling.props.markdownStyle);
+    expect(lightInstance.props.markdownStyle.paragraph.color).toBe('#171717');
+    expect(lightInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(0,0,0,0.05)');
+    expect(lightInstance.props.markdownStyle.code.color).toBe('#008a3c');
+
+    // Light -> Dark switch round-trips cleanly back to dark-mode colors.
+    mockTheme = 'dark';
+    act(() => renderer.update(tree('Hello `code` updated')));
+    const [darkAgain] = renderer.root.findAllByType('EnrichedMarkdownText');
+    expect(darkAgain).not.toBe(lightInstance);
+    expect(darkAgain.props.markdownStyle.paragraph.color).toBe('#ededed');
+    expect(darkAgain.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
+
     act(() => renderer.unmount());
   });
 

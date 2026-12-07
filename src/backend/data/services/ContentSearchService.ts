@@ -78,7 +78,7 @@ export class ContentSearchService {
     },
     signal?: AbortSignal,
   ) {
-    const sqlite = this.dbService.getSqlite();
+    const dbService = this.dbService;
     const sessionCondition = query.sessionId
       ? sql`message.session_id = ${query.sessionId}`
       : sql`1 = 1`;
@@ -98,9 +98,11 @@ export class ContentSearchService {
           createdAtFromMs !== undefined
             ? sql`message.created_at >= ${createdAtFromMs}`
             : sql`1 = 1`;
-        return readSqliteRows<SessionMessageSearchRow>(
-          sqlite,
-          sql`
+        return dbService.withRead(
+          (sqlite) =>
+            readSqliteRows<SessionMessageSearchRow>(
+              sqlite,
+              sql`
           SELECT
             message.id,
             message.session_id AS "sessionId",
@@ -130,6 +132,8 @@ export class ContentSearchService {
           ORDER BY message.created_at DESC, message.id DESC
           LIMIT ${chunkSize}
         `,
+              signal,
+            ),
           signal,
         );
       },

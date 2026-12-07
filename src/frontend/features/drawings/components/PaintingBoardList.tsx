@@ -12,11 +12,15 @@ import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
-import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
+import {
+  useOptionalNavigationShellLayout,
+  useOptionalNavigationShellVisibility,
+  usesNativeCompactTabBar,
+} from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   orderedSelection,
@@ -82,8 +86,17 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const { onLayout, width } = useLayoutWidth();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
-  const dockClearance = useRootNavigationDockClearance();
+  const layout = useOptionalNavigationShellLayout();
+  const isDockVisible = useOptionalNavigationShellVisibility()?.isDockVisible;
+  const dockClearance = layout?.restingDockClearance ?? 0;
   const effectiveBottomInset = Math.max(bottomInset, dockClearance);
+  const usesAutomaticBottomInset =
+    usesNativeCompactTabBar(Platform.OS) && layout?.shellMode === 'compact-dock';
+  // The list already receives the safe area and visible tab bar height from UIKit.
+  const nativeTabBarHeight = isDockVisible ? (layout?.restingDockHeight ?? 0) : 0;
+  const paddingBottom = usesAutomaticBottomInset
+    ? Math.max(16, effectiveBottomInset - bottom - nativeTabBarHeight + 16)
+    : effectiveBottomInset + 16;
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
   const galleryWidth = Math.min(width, 880);
@@ -186,7 +199,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
         <FlashList
           key={columns}
           contentContainerStyle={{
-            paddingBottom: effectiveBottomInset + 16,
+            paddingBottom,
             paddingHorizontal: horizontalInset - columnGap / 2,
           }}
           contentInsetAdjustmentBehavior="automatic"

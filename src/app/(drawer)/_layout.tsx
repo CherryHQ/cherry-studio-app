@@ -1,4 +1,4 @@
-import { BottomSheetBoundsProvider } from '@cherrystudio/ui/components';
+import { BottomSheetBoundsProvider } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
 import { useMemo } from 'react';
 import { View } from 'react-native';

@@ -46,6 +46,7 @@ import {
   type BackgroundReplyTranslate,
   deriveBackgroundReplyContent,
   getTerminalBackgroundReplyContent,
+  hasActiveToolOrAttentionPart,
 } from './deriveBackgroundReplyContent';
 import type { ReplyCompletionNotifier } from './replyCompletionNotifications';
 
@@ -106,6 +107,7 @@ type EnvironmentPort = {
 export class BackgroundReplyRuntime extends BaseService implements BackgroundReplyLifecycle {
   private disposed = false;
   private generation = 0;
+  private actionSubscribed = false;
   private operationTail: Promise<void> = Promise.resolve();
   private turns = new Map<string, TurnRecord>();
 
@@ -117,13 +119,20 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
     super();
   }
 
-  protected override onInit(): void {
+  private ensureActionSubscription(): void {
+    if (this.actionSubscribed || this.disposed) return;
     const unsubscribe = this.environment.subscribeActions?.((response) => {
       void this.respondToAction(response).catch((error: unknown) =>
         logger.warn('Background decision failed', { error }),
       );
     });
-    if (unsubscribe) this.registerDisposable(unsubscribe);
+    if (unsubscribe) {
+      this.actionSubscribed = true;
+      this.registerDisposable(() => {
+        this.actionSubscribed = false;
+        unsubscribe();
+      });
+    }
   }
 
   async respondToAction(response: BackgroundActivityActionResponse): Promise<boolean> {
@@ -159,6 +168,7 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
 
   prepareSession = (sessionId: string): (() => void) => {
     if (!this.isReady || this.disposed) return () => {};
+    this.ensureActionSubscription();
     const prepared = this.prepareTurn(sessionId);
     if (prepared) {
       this.beginReplyDestination(prepared);
@@ -191,6 +201,7 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
 
   startTurn = (input: BackgroundReplyTurnInput): BackgroundReplyTurn => {
     if (!this.isReady || this.disposed) return noOpTurn;
+    this.ensureActionSubscription();
 
     const normalized = normalizeTurnInput(input);
     const existing = this.turns.get(normalized.key);
@@ -329,7 +340,11 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
     if (!this.isReady) return;
 
     if (options?.deferPreview) {
-      if (record.content.phase === 'thinking' && !hasReplyText(message)) {
+      if (
+        record.content.phase === 'thinking' &&
+        !hasReplyText(message) &&
+        !hasActiveToolOrAttentionPart(message.parts)
+      ) {
         return;
       }
       if (record.content.phase === 'responding' || record.content.phase === 'using-tool') {

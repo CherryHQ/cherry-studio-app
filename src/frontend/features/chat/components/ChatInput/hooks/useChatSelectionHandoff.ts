@@ -5,14 +5,14 @@ import {
   takeChatSelectionHandoff,
   type ChatComposerHandoff,
 } from '@/frontend/appShell/navigation/chat';
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import { isComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
 
 import { createSelectionMention } from '../utils/selectionMentions';
 
 /** Append the file or reference when the preview returns; the existing draft stays mounted. */
 export function useChatSelectionHandoff(token: string | undefined) {
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   const { addAttachments, setDraft } = useComposerActions();
   const pending = useRef<
     | {

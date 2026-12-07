@@ -14,8 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { useComposerState } from '@/frontend/components/Composer';
-import { hasComposerSendableContent } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useComposerHasSendableContent } from '@/frontend/components/Composer';
 
 import { slotEnter, slotExit } from './slotMotion';
 import type { useDictation } from './useDictation';
@@ -38,11 +37,10 @@ export function ChatInputPrimaryAction({
   send: ReactNode;
   streaming: boolean;
 }) {
-  const { attachments, draft } = useComposerState();
+  const hasSendableContent = useComposerHasSendableContent();
   const reducedMotion = useReducedMotion();
   const showsDictation =
-    dictation.state !== 'idle' ||
-    (canDictate && !streaming && !hasComposerSendableContent(draft, attachments));
+    dictation.state !== 'idle' || (canDictate && !streaming && !hasSendableContent);
   const motion = reducedMotion ? {} : { entering: slotEnter, exiting: slotExit };
 
   return (

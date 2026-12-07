@@ -23,8 +23,8 @@ export type ProviderModelsBundle = ReturnType<typeof ProviderModelListSchema.par
 /** Includes GPT Image complexity and animated GIF generation. */
 export const REGISTRY_SCHEMA_VERSION = 4;
 
-/** Bump when the parsed snapshot cache structure changes incompatibly. */
-export const PARSED_REGISTRY_CACHE_VERSION = 1;
+/** Bump when the parsed snapshot structure or projection changes. */
+export const PARSED_REGISTRY_CACHE_VERSION = 2;
 
 /**
  * Desktop registry semantic baseline supported by Mobile's consumed fields.
@@ -216,41 +216,31 @@ export class MobileRegistryLoader {
   }): MobileRemoteRegistrySnapshot {
     const models = ModelListSchema.parse(input.models);
     const providerModels = ProviderModelListSchema.parse(input.providerModels);
-    // The pinned native runtime cannot serialize Anthropic between_tools yet.
     return {
       models: {
         ...models,
-        models: models.models
-          .filter((model) => model.reasoning?.wireDialect !== 'adaptive-between-tools')
-          .map((model) =>
-            model.imageGeneration
-              ? {
-                  ...model,
-                  imageGeneration: mobileImageGenerationSupport(model.id, model.imageGeneration),
-                }
-              : model,
-          ),
+        models: models.models.map((model) =>
+          model.imageGeneration
+            ? {
+                ...model,
+                imageGeneration: mobileImageGenerationSupport(model.id, model.imageGeneration),
+              }
+            : model,
+        ),
       },
       providerModels: {
         ...providerModels,
-        overrides: providerModels.overrides
-          .filter(
-            (override) =>
-              !Object.values(override.reasoningContracts ?? {}).some(
-                (contract) => contract.support?.wireDialect === 'adaptive-between-tools',
-              ),
-          )
-          .map((override) =>
-            override.imageGeneration
-              ? {
-                  ...override,
-                  imageGeneration: mobileImageGenerationSupport(
-                    override.modelId,
-                    override.imageGeneration,
-                  ),
-                }
-              : override,
-          ),
+        overrides: providerModels.overrides.map((override) =>
+          override.imageGeneration
+            ? {
+                ...override,
+                imageGeneration: mobileImageGenerationSupport(
+                  override.modelId,
+                  override.imageGeneration,
+                ),
+              }
+            : override,
+        ),
       },
     };
   }

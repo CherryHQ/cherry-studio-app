@@ -26,9 +26,16 @@ const TokenResponseSchema = z.object({
   user: PrivateUserSchema,
 });
 
-/** The v2 private deployment's password exchanges; credentials never leave this service route. */
+const SSO_PATH = '/auth/casdoor';
+const SSO_AUTHORIZATION_PATH = '/login/oauth/authorize';
+
+/**
+ * The v2 private deployment's password exchanges and browser single sign-on; credentials never
+ * leave this service route.
+ */
 export function createPrivateAccountApi(baseUrl: string) {
   const client = createHttpClient({ baseUrl, timeoutMs: 20_000 });
+  const probe = createHttpClient({ baseUrl, timeoutMs: 20_000, statusPolicy: 'all' });
   const exchange = async (path: string, body: Record<string, string>) => {
     const response = await client.request<unknown>({
       method: 'POST',
@@ -53,5 +60,26 @@ export function createPrivateAccountApi(baseUrl: string) {
   return {
     signIn: (username: string, password: string) => exchange('/auth/login', { username, password }),
     refresh: (refreshToken: string) => exchange('/auth/refresh', { refreshToken }),
+    /** A deployment with single sign-on redirects its sign-in page to Casdoor's authorization. */
+    supportsSso: async () => {
+      const response = await probe.request<string>({
+        method: 'GET',
+        path: SSO_PATH,
+        query: { client: 'web' },
+        credentials: 'omit',
+        redirect: 'manual',
+        responseType: 'text',
+        maxResponseBytes: 64 * 1024,
+        truncateResponse: true,
+      });
+      return (
+        response.status >= 300 &&
+        response.status < 400 &&
+        (response.headers.location ?? '').includes(SSO_AUTHORIZATION_PATH)
+      );
+    },
+    /** The server returns the access token to `redirectUri` in its `token` query parameter. */
+    ssoUrl: (redirectUri: string) =>
+      `${baseUrl}${SSO_PATH}?${new URLSearchParams({ client: 'web', redirect_uri: redirectUri })}`,
   };
 }
