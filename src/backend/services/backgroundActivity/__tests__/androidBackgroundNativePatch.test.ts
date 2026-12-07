@@ -202,6 +202,25 @@ test('task and connection notices stay a flat list labelled in the header line',
   expect(bridge).toContain('actionIntent(context, id, token, button["id"]');
 });
 
+test('terminal silent updates preserve only an active terminal attention channel without recreating it', () => {
+  const bridge = readFileSync(
+    join(
+      process.cwd(),
+      'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+    ),
+    'utf8',
+  );
+  const show = bridge.slice(bridge.indexOf('fun show('), bridge.indexOf('private fun replyKey('));
+  expect(show).toMatch(
+    /val preserveAttention = !alert && !ongoing && manager\.activeNotifications\.any\s*\{\s*it\.id == id &&\s*it\.notification\.channelId == ATTENTION_CHANNEL &&\s*it\.notification\.extras\.getBoolean\("terminal"\)\s*\}/,
+  );
+  expect(show).toContain(
+    'val channelId = if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL',
+  );
+  expect(show).toMatch(/if \(!preserveAttention\)\s*\{\s*manager\.createNotificationChannel\(/);
+  expect(show.match(/createNotificationChannel\(/g)).toHaveLength(1);
+});
+
 test('the service and the notification bridge draw one brand color on one channel', () => {
   const bridge = readFileSync(
     join(

@@ -51,7 +51,7 @@ type ActivityRecord = {
   cancelled?: boolean;
   deepLinkUrl?: string;
   id: number;
-  lastDelivered?: ActivityProps;
+  lastDelivered?: ActivityProps | string;
   phaseStartedInBackground: boolean;
   latestProps: ActivityProps;
   props: ActivityProps;
@@ -620,13 +620,29 @@ export class AndroidBackgroundActivityRuntime
       });
     }
     if (kind) record.attention = kind;
-    record.lastDelivered = props;
+    const { taskTitle, taskDesc, taskOngoing } = this.serviceContent(record);
+    const url = record.deepLinkUrl ?? null;
+    const subText = this.environment.translate(
+      parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
+        ?.kind === 'remote-chat'
+        ? 'notifications.source.desktop'
+        : 'notifications.source.phone',
+    );
+    const terminalSignature = terminal
+      ? JSON.stringify([taskTitle, taskDesc, url, taskOngoing, subText])
+      : undefined;
+    if (
+      terminalSignature !== undefined &&
+      !shouldAlert &&
+      record.lastDelivered === terminalSignature
+    )
+      return;
     await this.native?.showBackgroundTaskNotification?.(
       record.id,
-      props.title.slice(0, 120),
-      [props.detail, props.preview].filter(Boolean).join('\n').slice(0, 600),
-      record.deepLinkUrl ?? null,
-      !terminal,
+      taskTitle,
+      taskDesc,
+      url,
+      taskOngoing,
       shouldAlert,
       this.environment.translate(
         shouldAlert
@@ -635,15 +651,11 @@ export class AndroidBackgroundActivityRuntime
       ),
       {
         // The title names the task; the header marks whether it runs on the PC or this phone.
-        subText: this.environment.translate(
-          parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
-            ?.kind === 'remote-chat'
-            ? 'notifications.source.desktop'
-            : 'notifications.source.phone',
-        ),
+        subText,
         ...('actions' in props && props.actions ? { actions: props.actions } : {}),
       },
     );
+    record.lastDelivered = terminalSignature ?? props;
   }
 
   private armDeadline(): void {
