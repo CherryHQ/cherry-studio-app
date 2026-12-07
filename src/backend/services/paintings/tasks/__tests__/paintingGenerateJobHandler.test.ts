@@ -285,19 +285,28 @@ describe('createPaintingGenerateJobHandler', () => {
 
   it('fails with granular parse diagnostics when the provider returns no image and never auto-retries', async () => {
     const dependencies = createDependencies();
-    jest.mocked(dependencies.ai.generateImage).mockResolvedValue({ images: [] });
+    const failure = {
+      version: 1,
+      reasonCode: 'parse',
+      source: { layer: 'provider', code: 'invalid_response' },
+      context: { stage: 'poll', taskId: 'task_123' },
+    } as const;
+    jest.mocked(dependencies.ai.generateImage).mockRejectedValue(
+      new AiRequestError({
+        message: 'Image response contained no usable image data',
+        retryable: false,
+        failure,
+      }),
+    );
     const handler = createPaintingGenerateJobHandler(dependencies);
 
     expect(handler.defaultRetryPolicy?.maxAttempts).toBe(1);
     await expect(handler.execute(createContext())).rejects.toMatchObject({
-      message: expect.stringMatching(/Image provider returned no image.*no usable image/i),
+      message: expect.stringMatching(/no usable image/i),
       error: {
         retryable: false,
         params: {
-          failure: {
-            reasonCode: 'parse',
-            source: { layer: 'provider', code: 'invalid_response' },
-          },
+          failure,
         },
       },
     });

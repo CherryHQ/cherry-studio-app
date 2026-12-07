@@ -12,12 +12,12 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
-import { paintingJobFailureReason } from '@/frontend/data/paintings/usePaintingJobs';
+import { readPaintingJobFailure } from '@/frontend/data/paintings/usePaintingJobs';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../hooks/usePaintingBoard';
 import { layoutPaintingBoard } from '../utils/paintingBoardGraph';
+import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
 
 const IMAGE_WIDTH = 120;
 const IMAGE_HEIGHT = 160;
@@ -255,17 +255,6 @@ export function PaintingBoardOverview({
   );
 }
 
-export function paintingBoardStoppedTitleKey(
-  status: Extract<PaintingBoardNode['status'], { kind: 'stopped' }>,
-): string {
-  if (status.reason === 'failed') {
-    return (
-      aiFailureReasonTitleKey(paintingJobFailureReason(status.job)) ?? 'painting.status.failed'
-    );
-  }
-  return 'painting.status.interrupted';
-}
-
 function BoardNodeCard({
   active,
   isSelected,
@@ -297,7 +286,13 @@ function BoardNodeCard({
       : node.status.kind === 'generating'
         ? t('painting.status.generating')
         : node.status.kind === 'stopped'
-          ? t(paintingBoardStoppedTitleKey(node.status))
+          ? t(
+              paintingFailurePresentation(
+                node.status.reason,
+                readPaintingJobFailure(node.status.job),
+                node.status.job?.error?.message,
+              ).titleKey,
+            )
           : modelName;
   const label = (
     <View

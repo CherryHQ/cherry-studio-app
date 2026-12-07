@@ -72,6 +72,8 @@ describe('readAiFailureDetail', () => {
       reasonCode: 'unknown',
       source: { layer: 'provider', code: 'runtime_error' },
       context: {
+        stage: 'poll',
+        taskId: 'task_123',
         statusCode: 400,
         providerId: 'aihubmix',
         modelId: 'gpt-image-2.6-sunburst',
@@ -81,6 +83,8 @@ describe('readAiFailureDetail', () => {
     });
     expect(detail.facts).toEqual(
       expect.arrayContaining([
+        { labelKey: 'chat.errorPart.detail.stage', value: 'poll' },
+        { labelKey: 'chat.errorPart.detail.taskId', value: 'task_123' },
         { labelKey: 'chat.errorPart.detail.protocol', value: 'aihubmix-async-images' },
         {
           labelKey: 'chat.errorPart.detail.requestUrl',

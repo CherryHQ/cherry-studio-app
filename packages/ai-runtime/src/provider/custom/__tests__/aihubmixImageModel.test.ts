@@ -1,4 +1,5 @@
 import type { ImageModelV3CallOptions } from '@ai-sdk/provider';
+import { generateImage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const innerDoGenerate = vi.fn();
@@ -415,16 +416,20 @@ describe('AihubmixImageModel', () => {
 
         expect(InnerCtor).toHaveBeenCalledWith(
           id,
-          expect.objectContaining({ provider: 'aihubmix.image', headers }),
+          expect.objectContaining({ provider: 'aihubmix.image', headers: expect.any(Function) }),
         );
-        const ctorConfig = InnerCtor.mock.calls[0]![1] as { url: (a: { path: string }) => string };
+        const ctorConfig = InnerCtor.mock.calls[0]![1] as {
+          url: (a: { path: string }) => string;
+          headers: () => Record<string, string>;
+        };
+        expect(ctorConfig.headers().authorization).toBe(headers().Authorization);
         expect(ctorConfig.url({ path: '/images/generations' })).toBe(
           'https://aihubmix.com/v1/images/generations',
         );
         // The default branch snake-cases the aihubmix bag before delegating, so
         // the inner model receives an equivalent (not reference-identical)
         // options object; the bag here has no rename-able keys, so it deep-equals.
-        expect(innerDoGenerate).toHaveBeenCalledWith(options);
+        expect(innerDoGenerate).toHaveBeenCalledWith({ ...options, headers: {} });
         expect(result).toBe(innerResult);
       });
     }
@@ -435,44 +440,21 @@ describe('AihubmixImageModel', () => {
       expect(innerDoGenerate).not.toHaveBeenCalled();
     });
 
-    it('falls back to /ai/v1/images/generations when a legacy model rejects with legacy-protocol 400', async () => {
-      const legacyError = Object.assign(
-        new Error(
-          'This model does not support the legacy protocol. Use POST /ai/v1/images/generations. See https://docs.aihubmix.com/cn/api/async-tasks',
-        ),
-        {
-          statusCode: 400,
-          url: 'https://aihubmix.com/v1/images/generations',
-        },
-      );
-      innerDoGenerate.mockRejectedValueOnce(legacyError);
-      const fetchMock = vi.fn().mockResolvedValue(
-        okJson({
-          id: 'task_fallback_1',
-          object: 'image',
-          status: 'completed',
-          output: [
-            {
-              index: 0,
-              type: 'file',
-              content_url: 'https://aihubmix.com/ai/v1/images/task_fallback_1/content/res_1',
-            },
-          ],
-        }),
-      );
+    it('surfaces a legacy protocol rejection without making a second submission', async () => {
+      const error = Object.assign(new Error('Use POST /ai/v1/images/generations'), {
+        statusCode: 400,
+      });
+      innerDoGenerate.mockRejectedValueOnce(error);
+      const fetch = vi.fn();
       const model = createAihubmixImageModel('future-model-x', {
         baseURL,
         resolveApiKey,
         headers,
-        fetch: fetchMock,
+        fetch,
       });
 
-      const result = await model.doGenerate(callOptions());
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
-      expect(result.images).toEqual([
-        'https://aihubmix.com/ai/v1/images/task_fallback_1/content/res_1',
-      ]);
+      await expect(model.doGenerate(callOptions())).rejects.toBe(error);
+      expect(fetch).not.toHaveBeenCalled();
     });
   });
 
@@ -492,11 +474,8 @@ describe('AihubmixImageModel', () => {
                 type: 'file',
                 content_url: 'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
               },
-              {
-                index: 1,
-                type: 'file',
-                base64_json: 'QUJD',
-              },
+              { index: 1, type: 'file', base64_json: 'QUJD' },
+              { index: 2, type: 'file', base64_json: 'QUJD' },
             ],
           }),
         );
@@ -522,6 +501,7 @@ describe('AihubmixImageModel', () => {
         expect(url).toBe('https://aihubmix.com/ai/v1/images/generations');
         expect(init.method).toBe('POST');
         const body = JSON.parse(init.body as string);
+        expect(body).not.toHaveProperty('extra.background');
         expect(body).toMatchObject({
           model: modelId,
           prompt: 'a fox',
@@ -531,6 +511,7 @@ describe('AihubmixImageModel', () => {
         });
         expect(result.images).toEqual([
           'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
+          'QUJD',
           'QUJD',
         ]);
       },
@@ -626,7 +607,7 @@ describe('AihubmixImageModel', () => {
         const result = await promise;
 
         expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/v1/images/generations');
         expect(fetchMock.mock.calls[1]![0]).toBe(
           'https://aihubmix.com/api/async/tasks/legacy_task_99',
         );
@@ -635,6 +616,47 @@ describe('AihubmixImageModel', () => {
         vi.useRealTimers();
       }
     });
+
+    it.each([
+      ['invalid success JSON', () => okJson({ ok: true }), 1, 200, 'invalid_response'],
+      ['HTTP 409', () => new Response(null, { status: 409 }), 1, 409, undefined],
+      ['exhausted transient errors', () => new Response(null, { status: 503 }), 10, 503, undefined],
+    ])(
+      'stops after %s without allowing the SDK to resubmit',
+      async (_, pollResponse, polls, statusCode, code) => {
+        vi.useFakeTimers();
+        try {
+          const fetch = vi
+            .fn()
+            .mockImplementation(() => Promise.resolve(pollResponse()))
+            .mockResolvedValueOnce(okJson({ id: 'task_123', status: 'queued' }));
+          const model = createAihubmixImageModel('gpt-image-2.6-flare', {
+            baseURL,
+            resolveApiKey,
+            headers,
+            fetch,
+          });
+          const error = generateImage({ model, prompt: 'a fox', maxRetries: 2 }).catch(
+            (failure) => failure,
+          );
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(await error).toMatchObject({
+            url: 'https://aihubmix.com/ai/v1/images/task_123',
+            stage: 'poll',
+            taskId: 'task_123',
+            statusCode,
+            isRetryable: false,
+            ...(code ? { code } : {}),
+          });
+          expect(fetch).toHaveBeenCalledTimes(polls + 1);
+          expect(fetch.mock.calls.filter(([, request]) => request.method === 'POST')).toHaveLength(
+            1,
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it('fails immediately with structured error metadata when an async image task fails', async () => {
       const fetchMock = vi.fn().mockResolvedValue(
@@ -660,6 +682,9 @@ describe('AihubmixImageModel', () => {
         url: 'https://aihubmix.com/ai/v1/images/generations',
         protocol: 'aihubmix-async-images',
         message: expect.stringContaining('output_blocked'),
+        stage: 'submit',
+        taskId: 'task_err_1',
+        isRetryable: false,
       });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });

@@ -1,4 +1,4 @@
-import type { AiFailureInput } from '@/shared/contracts/aiFailure';
+import { type AiFailureInput, AiRequestStageSchema } from '@/shared/contracts/aiFailure';
 
 const DEFAULT_EXECUTION_ERROR_MESSAGE = 'The model provider call failed.';
 const MAX_EXECUTION_ERROR_MESSAGE_CHARS = 4_000;
@@ -23,8 +23,20 @@ function sanitizeErrorText(value: string, secrets: readonly string[], maxChars: 
   const stackStart = value.search(/\n\s+at\s+/);
   let text = (stackStart >= 0 ? value.slice(0, stackStart) : value).trim();
 
+  text = text.replace(
+    /https?:\/\/[^\s"'<>\\]+/gi,
+    (url) => stripUrlCredentials(url) ?? REDACTED_SECRET,
+  );
+
   for (const secret of [...new Set(secrets)].sort((left, right) => right.length - left.length)) {
-    if (secret) text = text.replaceAll(secret, REDACTED_SECRET);
+    if (secret) {
+      text = text.replaceAll(secret, REDACTED_SECRET);
+      try {
+        text = text.replaceAll(encodeURIComponent(secret), REDACTED_SECRET);
+      } catch {
+        // The literal value was already redacted.
+      }
+    }
   }
   text = text
     .replace(/(bearer\s+)[a-z0-9._~+/=-]+/gi, `$1${REDACTED_SECRET}`)
@@ -36,19 +48,21 @@ function sanitizeErrorText(value: string, secrets: readonly string[], maxChars: 
   return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
 }
 
-function sanitizeDiagnosticUrl(value: unknown, secrets: readonly string[]): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
+function stripUrlCredentials(value: string): string | undefined {
   try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
-    // Strip userinfo, query parameters, and hash so credentials/tokens never enter diagnostics.
-    const safeUrl = `${parsed.origin}${parsed.pathname}`;
-    return sanitizeErrorText(safeUrl, secrets, 512) || undefined;
+    const parsed = new URL(value);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin + parsed.pathname;
+    }
   } catch {
     return undefined;
   }
+  return undefined;
+}
+
+function sanitizeDiagnosticUrl(value: unknown, secrets: readonly string[]): string | undefined {
+  const url = typeof value === 'string' ? stripUrlCredentials(value.trim()) : undefined;
+  return url ? sanitizeErrorText(url, secrets, 512) || undefined : undefined;
 }
 
 function readErrorStatus(record: Record<string, unknown> | undefined): number | undefined {
@@ -91,7 +105,7 @@ function isRetryableProviderFailure(
 export function normalizeAiError(
   error: unknown,
   secrets: readonly string[] = [],
-  model?: { providerId: string; modelId: string; protocol?: string; requestUrl?: string },
+  model?: { providerId: string; modelId: string; protocol?: string; stage?: 'submit' },
 ): AiFailureInput {
   const record = errorRecord(error);
   const rawMessage =
@@ -126,11 +140,13 @@ export function normalizeAiError(
     typeof record?.responseBody === 'string'
       ? sanitizeErrorText(record.responseBody, secrets, MAX_EXECUTION_ERROR_MESSAGE_CHARS)
       : undefined;
-  const requestUrl = sanitizeDiagnosticUrl(
-    record?.url ?? record?.requestUrl ?? model?.requestUrl,
-    secrets,
-  );
-  const rawProtocol = record?.protocol ?? record?.requestProtocol ?? model?.protocol;
+  const requestUrl = sanitizeDiagnosticUrl(record?.url, secrets);
+  const rawProtocol = record?.protocol ?? model?.protocol;
+  const stage = AiRequestStageSchema.safeParse(record?.stage).data ?? model?.stage;
+  const taskId =
+    typeof record?.taskId === 'string'
+      ? sanitizeErrorText(record.taskId, secrets, 256) || undefined
+      : undefined;
   const protocol =
     typeof rawProtocol === 'string'
       ? sanitizeErrorText(rawProtocol, secrets, 128) || undefined
@@ -141,7 +157,10 @@ export function normalizeAiError(
       : typeof record?.retryable === 'boolean'
         ? record.retryable
         : undefined;
-  const retryable = explicitRetryable ?? isRetryableProviderFailure(code, message, statusCode);
+  const retryable =
+    stage === 'download' || stage === 'poll'
+      ? false
+      : (explicitRetryable ?? isRetryableProviderFailure(code, message, statusCode));
 
   return {
     code,
@@ -149,7 +168,14 @@ export function normalizeAiError(
     retryable,
     origin: 'provider',
     ...(name ? { name } : {}),
-    ...(model || statusCode !== undefined || finishReason || responseBody || requestUrl || protocol
+    ...(model ||
+    statusCode !== undefined ||
+    finishReason ||
+    responseBody ||
+    requestUrl ||
+    protocol ||
+    stage ||
+    taskId
       ? {
           context: {
             ...(statusCode !== undefined ? { statusCode } : {}),
@@ -158,6 +184,8 @@ export function normalizeAiError(
             ...(responseBody ? { responseBody } : {}),
             ...(requestUrl ? { requestUrl } : {}),
             ...(protocol ? { protocol } : {}),
+            ...(stage ? { stage } : {}),
+            ...(taskId ? { taskId } : {}),
           },
         }
       : {}),

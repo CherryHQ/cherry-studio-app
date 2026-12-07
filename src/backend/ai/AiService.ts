@@ -305,30 +305,62 @@ export class AiService extends BaseService {
     });
     const inputImages = request.inputImages ?? [];
     const hasInputImages = inputImages.length > 0;
-    const providerSettings = hasInputImages
-      ? { ...sdkConfig.providerSettings, fetch: expoFetch }
-      : sdkConfig.providerSettings;
     const apiKey =
       'apiKey' in sdkConfig.providerSettings ? sdkConfig.providerSettings.apiKey : undefined;
     const headers = request.requestOptions?.headers
       ? stripUndefinedHeaders(request.requestOptions.headers)
       : undefined;
+    const aihubmixResults = new Map<string, GeneratedImageDownloadSettings & { taskId?: string }>();
+    const providerSettings = {
+      ...sdkConfig.providerSettings,
+      ...(hasInputImages ? { fetch: expoFetch } : {}),
+      ...(sdkConfig.providerId === 'aihubmix' && {
+        onImageTaskResult: (({ apiRoot, authorization, images, taskId }) => {
+          const baseURL = new URL(apiRoot);
+          const serving = {
+            baseURL: baseURL.toString(),
+            authPathPrefix: `${baseURL.pathname.replace(/\/$/, '')}/ai/v1/images/`,
+            headers: authorization ? { authorization } : undefined,
+            taskId,
+          };
+          for (const image of images) {
+            if (typeof image === 'string' && /^https?:\/\//i.test(image)) {
+              try {
+                aihubmixResults.set(new URL(image).href, serving);
+              } catch {
+                // The SDK discards malformed result URLs.
+              }
+            }
+          }
+        }) satisfies NonNullable<AppProviderSettingsMap['aihubmix']['onImageTaskResult']>,
+      }),
+    };
     const imageDownloadSettings = resolveImageDownloadSettings(
       sdkConfig,
       usesNewApiGemini,
       headers,
     );
-    const downloadFailures: GeneratedImageDownloadFailure[] = [];
+    let downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined;
     const requestProtocol = resolveImageRequestProtocol(
       sdkConfig.providerId,
       connection.endpointType,
       modelDescriptor?.endpoint,
     );
-    const failureSecrets = typeof apiKey === 'string' ? [apiKey] : [];
+    const configuredHeaders =
+      'headers' in sdkConfig.providerSettings ? sdkConfig.providerSettings.headers : {};
+    const failureSecrets = [
+      apiKey,
+      ...Object.values(configuredHeaders ?? {}),
+      ...Object.values(headers ?? {}),
+    ].flatMap((value) =>
+      typeof value === 'string' && value ? [value, value.replace(/^Bearer\s+/i, '')] : [],
+    );
+
     const failureModel = {
       providerId: provider.id,
       modelId: model.apiModelId ?? model.modelId,
       protocol: requestProtocol,
+      stage: 'submit' as const,
     };
     const { generateImage: aiCoreGenerateImage } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
@@ -351,11 +383,17 @@ export class AiService extends BaseService {
         ...(imageDownloadSettings && {
           experimental_download: (files) =>
             Promise.all(
-              files.map(({ url }) =>
-                downloadGeneratedImage(url, imageDownloadSettings, signal, (failure) => {
-                  downloadFailures.push(failure);
-                }),
-              ),
+              files.map(({ url }) => {
+                const serving = aihubmixResults.get(url.href);
+                return downloadGeneratedImage(
+                  url,
+                  serving ?? imageDownloadSettings,
+                  signal,
+                  (failure) => {
+                    downloadFailure ??= { ...failure, taskId: serving?.taskId };
+                  },
+                );
+              }),
             ),
         }),
         ...(Object.keys(imageProviderOptions).length > 0 && {
@@ -376,27 +414,31 @@ export class AiService extends BaseService {
       },
     ).catch((error: unknown) => {
       signal?.throwIfAborted();
-      if (isNoImageGeneratedError(error)) {
-        throw createEmptyImageRequestError(downloadFailures, 0, failureSecrets, failureModel);
+      const cause =
+        error instanceof Error && error.name === 'ImageGenerationError'
+          ? (error.cause ?? error)
+          : error;
+      if (isNoImageGeneratedError(cause)) {
+        throw createEmptyImageRequestError(downloadFailure, false, failureSecrets, failureModel);
       }
       throw new AiRequestError(
-        createAiFailure(normalizeAiError(error, failureSecrets, failureModel)),
+        createAiFailure(normalizeAiError(cause, failureSecrets, failureModel)),
       );
     });
 
     signal?.throwIfAborted();
-    let rejectedSvgCount = 0;
+    let rejectedSvg = false;
     const images = result.images.flatMap((image) => {
       const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
       if (isSvg) {
         try {
           if (!isStaticDownloadedSvg(image.uint8Array)) {
-            rejectedSvgCount += 1;
+            rejectedSvg = true;
             return [];
           }
         } catch {
           // The SDK decodes inline base64 on first access to the bytes.
-          rejectedSvgCount += 1;
+          rejectedSvg = true;
           return [];
         }
       }
@@ -404,8 +446,8 @@ export class AiService extends BaseService {
     });
     if (images.length === 0) {
       throw createEmptyImageRequestError(
-        downloadFailures,
-        rejectedSvgCount,
+        downloadFailure,
+        rejectedSvg,
         failureSecrets,
         failureModel,
       );
@@ -450,36 +492,23 @@ function isNoImageGeneratedError(error: unknown): boolean {
 }
 
 function createEmptyImageRequestError(
-  downloadFailures: readonly GeneratedImageDownloadFailure[],
-  rejectedSvgCount: number,
+  downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined,
+  rejectedSvg: boolean,
   secrets: readonly string[],
   model: { providerId: string; modelId: string; protocol?: string },
 ): AiRequestError {
-  const firstDownload = downloadFailures[0];
-  if (firstDownload) {
-    const rawError = Object.assign(new Error(firstDownload.detail), {
-      ...(firstDownload.statusCode !== undefined ? { statusCode: firstDownload.statusCode } : {}),
-      ...(firstDownload.reason === 'invalid_media' ||
-      firstDownload.reason === 'disallowed_url' ||
-      firstDownload.reason === 'invalid_redirect'
-        ? { code: 'invalid_response' }
-        : firstDownload.reason === 'network'
-          ? { code: 'ECONNRESET' }
-          : {}),
-      isRetryable: false,
-    });
-    return new AiRequestError(createAiFailure(normalizeAiError(rawError, secrets, model)));
-  }
-
-  const message =
-    rejectedSvgCount > 0
-      ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
-      : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])';
-  const rawError = Object.assign(new Error(message), {
-    code: 'invalid_response',
-    isRetryable: false,
-  });
-  return new AiRequestError(createAiFailure(normalizeAiError(rawError, secrets, model)));
+  const error = downloadFailure
+    ? { ...downloadFailure, stage: 'download' }
+    : {
+        message: rejectedSvg
+          ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
+          : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])',
+        code: 'invalid_response',
+        stage: 'submit',
+      };
+  return new AiRequestError(
+    createAiFailure(normalizeAiError({ ...error, isRetryable: false }, secrets, model)),
+  );
 }
 
 function resolveImageRequestProtocol(
@@ -491,39 +520,13 @@ function resolveImageRequestProtocol(
   return endpointType;
 }
 
-function resolveAihubmixAuthPathPrefix(baseURL: string | undefined): string {
-  if (!baseURL) return '/ai/v1/';
-  try {
-    const pathname = new URL(baseURL).pathname.replace(/\/v1\/?$/, '').replace(/\/+$/, '');
-    return `${pathname}/ai/v1/`;
-  } catch {
-    return '/ai/v1/';
-  }
-}
-
 function resolveImageDownloadSettings(
   { providerId, providerSettings }: ProviderConfig,
   usesNewApiGemini: boolean,
   requestHeaders: Record<string, string> | undefined,
 ): GeneratedImageDownloadSettings | undefined {
   const { baseURL } = providerSettings;
-  if (providerId === 'google') return { baseURL };
-  if (providerId === 'aihubmix') {
-    const { apiKey, headers: providerHeaders } =
-      providerSettings as AppProviderSettingsMap['aihubmix'];
-    const { authorization } = {
-      ...normalizeHeaders({
-        ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
-        ...providerHeaders,
-      }),
-      ...normalizeHeaders(requestHeaders),
-    };
-    return {
-      baseURL,
-      authPathPrefix: resolveAihubmixAuthPathPrefix(baseURL),
-      ...(authorization !== undefined ? { headers: { authorization } } : {}),
-    };
-  }
+  if (providerId === 'google' || providerId === 'aihubmix') return { baseURL };
   if (providerId !== 'newapi' && providerId !== 'openai-compatible') return undefined;
 
   const { apiKey, headers: providerHeaders } = providerSettings as AppProviderSettingsMap[

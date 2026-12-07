@@ -5,11 +5,8 @@
  * `OpenAICompatibleImageModel` to a model that branches by model id / mode.
  * Google image models are delegated to `@ai-sdk/google`; Ideogram branches
  * are relocated from the bespoke `pages/paintings/providers/aihubmix/generate.ts`.
- * The DEFAULT branch (gpt-image-1/2, FLUX.1-Kontext-pro, and any unknown id)
- * reconstructs the exact inner `OpenAICompatibleImageModel` this provider
- * built before and delegates to it byte-identically — so chat /
- * `ApiService.fetchImageGeneration` is a strict, byte-identical superset
- * regardless of the paintings-page flag.
+ * GPT Image 2.6 and Seedream 5.0 Pro use the unified image endpoint.
+ * Other OpenAI-compatible models keep the legacy endpoint via the inner model.
  *
  * Painting-specific fields and upload blobs are read from
  * `options.providerOptions.aihubmix`. That key is also exactly what the inner
@@ -21,21 +18,20 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { OpenAICompatibleImageModel } from '@ai-sdk/openai-compatible';
 import type { ImageModelV3, ImageModelV3CallOptions, JSONValue } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { withoutTrailingSlash } from '@ai-sdk/provider-utils';
+import { normalizeHeaders, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 import { IMAGE_PARAM_CATALOG_KEYS, wireName } from '@cherrystudio/provider-registry';
 import { createPaintingGenerateError } from '@cherrystudio/universal/ai/paintingGenerateError';
 import type { CanonicalParamKey } from '@cherrystudio/universal/data/types/model';
 import * as z from 'zod';
 
+import { normalizeAspectRatio as normalizeImageAspectRatio } from '../../../utils/imageOptions';
 import { readErrorMessage } from '../readErrorMessage';
 import { fileToDataUrl } from '../transportUtils';
 import {
-  extractAihubmixAsyncEnvelope,
-  isAihubmixLegacyProtocolError,
-  isAihubmixUnifiedImageModel,
-  resolveAihubmixParsedResponse,
-  runAihubmixUnifiedImageGeneration,
-  tryRecoverAihubmixCompatParseError,
+  type AihubmixImageRoute,
+  type AihubmixImageTaskResult,
+  recoverAihubmixLegacyEdit,
+  submitAihubmixImage,
 } from './aihubmixAsyncImages';
 import { createAihubmixFluxTransport } from './aihubmixFlux';
 
@@ -83,6 +79,7 @@ export interface CreateAihubmixImageModelOptions {
   resolveApiKey: () => string;
   headers: () => Record<string, string | undefined>;
   fetch?: FetchFunction;
+  onImageTaskResult?: (result: AihubmixImageTaskResult) => void;
 }
 
 function toBlob(file: AihubmixImageFile): Blob {
@@ -117,8 +114,7 @@ function normalizePersonGeneration(value: unknown): string | undefined {
 
 function normalizeAspectRatio(value: unknown): `${number}:${number}` | undefined {
   if (typeof value !== 'string') return undefined;
-  const normalized = value.replace(/^ASPECT_/i, '').replace('_', ':');
-  return /^\d+:\d+$/.test(normalized) ? (normalized as `${number}:${number}`) : undefined;
+  return normalizeImageAspectRatio(value) as `${number}:${number}` | undefined;
 }
 
 /** Ideogram V_3 FormData branch wants `aspect_ratio=1x1`. Accepts both
@@ -303,18 +299,51 @@ function buildDoubaoBody(
   return body;
 }
 
-/** Parse a `/images/generations` response into URLs / base64 data URLs. */
-function parseOpenAIImageResults(data: any): string[] {
-  const items = Array.isArray(data?.data) ? data.data : [];
-  const urls: string[] = [];
-  for (const item of items) {
-    if (typeof item?.url === 'string') urls.push(item.url);
-    else if (typeof item?.b64_json === 'string')
-      urls.push(`data:image/png;base64,${item.b64_json}`);
-    else if (typeof item?.base64_json === 'string')
-      urls.push(`data:image/png;base64,${item.base64_json}`);
-  }
-  return urls;
+function buildUnifiedBody(
+  modelId: string,
+  options: ImageModelV3CallOptions,
+  bag: Record<string, JSONValue | undefined>,
+  isGptImage: boolean,
+) {
+  const files = (options.files ?? []).map(fileToDataUrl);
+  const size = options.size ?? bag.image_resolution ?? bag.size;
+  const aspectRatio =
+    options.aspectRatio ??
+    normalizeImageAspectRatio(typeof bag.aspect_ratio === 'string' ? bag.aspect_ratio : undefined);
+  const extra = {
+    watermark: bag.watermark ?? bag.add_watermark,
+    sequential_image_generation: bag.sequential_image_generation,
+    sequential_image_generation_options:
+      bag.sequential_image_generation && bag.max_images !== undefined
+        ? { max_images: bag.max_images }
+        : undefined,
+  };
+  return {
+    model: modelId,
+    prompt: options.prompt ?? '',
+    n: options.n,
+    size: size === 'auto' ? undefined : size,
+    ...(files.length === 1 ? { image: files[0] } : files.length > 1 ? { images: files } : {}),
+    async: bag.async,
+    output_format: bag.output_format,
+    ...(isGptImage
+      ? {
+          complexity: bag.complexity,
+          frame_count: bag.frame_count,
+          frame_duration_ms: bag.frame_duration_ms,
+          markup: bag.markup,
+          quality: bag.quality,
+          svg: bag.svg,
+          mask: options.mask ? fileToDataUrl(options.mask) : undefined,
+        }
+      : {
+          aspect_ratio: size && size !== 'auto' ? undefined : aspectRatio,
+          negative_prompt: bag.negative_prompt,
+          seed: options.seed,
+          response_format: bag.response_format === 'base64_json' ? 'b64_json' : bag.response_format,
+          extra: Object.values(extra).some((value) => value !== undefined) ? extra : undefined,
+        }),
+  };
 }
 
 const ideogramV3ImageEntry = z.object({
@@ -350,7 +379,7 @@ export function createAihubmixImageModel(
   // `formatApiHost(provider.apiHost)` which appends `/v1`). The bespoke
   // service used `provider.apiHost` (the host root) for the gemini / ideogram
   // special endpoints, so strip the `/v1` suffix to reproduce those URLs.
-  const apiRoot = baseURL.replace(/\/v1\/?$/, '');
+  const apiRoot = (withoutTrailingSlash(baseURL) ?? baseURL).replace(/\/v1$/, '');
 
   const fetchImpl: FetchFunction = customFetch ?? globalThis.fetch;
 
@@ -517,158 +546,74 @@ export function createAihubmixImageModel(
       // V_3 upscale falls through to the bespoke Ideogram upscale FormData path below.
     }
 
-    // ---- Unified AiHubMix /ai/v1/images/generations branch ----
-    // Models that no longer support legacy `/v1/images/generations`
-    // (gpt-image-2.6-*, gpt-image-2.5-*, doubao-seedream-5.0-pro, doubao-seedream-5.5*).
-    if (mode !== 'remix' && mode !== 'upscale' && isAihubmixUnifiedImageModel(modelId)) {
-      return runAihubmixUnifiedImageGeneration({
-        apiRoot,
-        modelId,
-        options,
-        headers,
-        fetch: fetchImpl,
-      });
-    }
-
-    // ---- Doubao Seedream (OpenAI-compat custom family) ----
-    // Same `/images/generations` endpoint as the default branch, but with an
-    // explicit `response_format` + url/b64 parsing the inner model can't produce
-    // (it forces `b64_json`, which Doubao rejects).
-    if (mode === 'generate' && isDoubaoSeedreamModel(modelId)) {
-      const doubaoUrl = `${withoutTrailingSlash(baseURL)}/images/generations`;
-      const doubaoBody = buildDoubaoBody(modelId, options);
-      const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-      const pollHeaders: Record<string, string> = {};
-      for (const [key, value] of Object.entries(headers())) {
-        if (value != null) {
-          reqHeaders[key] = value;
-          pollHeaders[key] = value;
-        }
-      }
-      const response = await fetchImpl(doubaoUrl, {
-        method: 'POST',
-        headers: reqHeaders,
-        body: JSON.stringify(doubaoBody),
-        signal: abortSignal,
-      });
-      if (!response.ok) {
-        const responseBody = await response.text().catch(() => '');
-        let message = 'paintings.generate_failed';
-        if (responseBody) {
-          try {
-            const parsedError = JSON.parse(responseBody) as {
-              error?: { message?: string };
-              message?: string;
-            };
-            message =
-              parsedError.error?.message ||
-              parsedError.message ||
-              responseBody.slice(0, 300) ||
-              message;
-          } catch {
-            message = responseBody.slice(0, 300) || message;
-          }
-        }
-        const remoteError = Object.assign(
-          createPaintingGenerateError('REMOTE_ERROR', { message }),
-          {
-            url: doubaoUrl,
-            statusCode: response.status,
-            responseBody,
-            protocol: 'aihubmix-doubao-images',
-          },
-        );
-        if (isAihubmixLegacyProtocolError(remoteError)) {
-          return runAihubmixUnifiedImageGeneration({
-            apiRoot,
-            modelId,
-            options,
-            headers,
-            fetch: fetchImpl,
-          });
-        }
-        throw remoteError;
-      }
-      const responseBody = await response.text();
-      let data: unknown;
-      try {
-        data = JSON.parse(responseBody);
-      } catch {
-        throw Object.assign(
-          createPaintingGenerateError('REMOTE_ERROR', {
-            message: 'Image response parse failed: response body is not valid JSON',
-          }),
-          {
-            url: doubaoUrl,
-            statusCode: response.status,
-            responseBody,
-            protocol: 'aihubmix-doubao-images',
-          },
-        );
-      }
-      if (extractAihubmixAsyncEnvelope(data)) {
-        const images = await resolveAihubmixParsedResponse({
-          apiRoot,
-          url: doubaoUrl,
-          parsed: data,
-          responseHeaders: {},
-          responseBody,
-          pollHeaders,
-          defaultRoute: 'legacy-async',
-          fetch: fetchImpl,
-          signal: abortSignal,
-        });
-        return wrap(images);
-      }
-      return wrap(parseOpenAIImageResults(data));
-    }
-
-    // ---- DEFAULT: reconstruct the inner OpenAICompatibleImageModel byte-identically ----
-    // gpt-image-1/2, FLUX.1-Kontext-pro, and any unknown id in `generate` mode.
-    // The inner `OpenAICompatibleImageModel` POSTs `/images/generations` and
-    // spreads `providerOptions.aihubmix` into the body. FLUX expects
-    // `safety_tolerance`; renderer emits canonical camelCase
-    // `safetyTolerance`. Rename camelCase → snake_case before delegating so
-    // the gateway sees the wire-format the bespoke service produced.
-    if (isDefaultModel(modelId, mode)) {
+    if (mode === 'generate') {
+      const sdkOptions = wireNameAihubmixBag(options.providerOptions);
+      const isGptImage = /^gpt-image-2\.6(?:-|$)/i.test(modelId);
+      const isUnified = isGptImage || modelId.toLowerCase() === 'doubao-seedream-5.0-pro';
       const legacyUrl = `${withoutTrailingSlash(baseURL)}/images/generations`;
-      const inner = new OpenAICompatibleImageModel(modelId, {
-        provider: AIHUBMIX_IMAGE_PROVIDER,
-        url: ({ path }: { path: string; modelId: string }) =>
-          `${withoutTrailingSlash(baseURL)}${path}`,
-        headers,
-        fetch: customFetch,
+      const requestHeaders = {
+        ...normalizeHeaders(headers()),
+        ...normalizeHeaders(options.headers),
+      };
+      const imageRequest = (route: AihubmixImageRoute) => ({
+        apiRoot,
+        url: route === 'unified' ? `${apiRoot}/ai/v1/images/generations` : legacyUrl,
+        route,
+        fetch: fetchImpl,
+        headers: requestHeaders,
+        signal: abortSignal,
+        onResult: opts.onImageTaskResult,
       });
-      try {
-        return await inner.doGenerate({
-          ...options,
-          providerOptions: wireNameAihubmixBag(options.providerOptions),
+      const submit = (route: AihubmixImageRoute, body: Record<string, unknown>) =>
+        submitAihubmixImage(imageRequest(route), body);
+      const isLegacyFlare = modelId.toLowerCase() === 'gpt-image-2.5-flare';
+
+      if (isUnified) {
+        return wrap(
+          await submit(
+            'unified',
+            buildUnifiedBody(modelId, options, sdkOptions?.aihubmix ?? {}, isGptImage),
+          ),
+        );
+      }
+      if (isDoubaoSeedreamModel(modelId)) {
+        return wrap(await submit('doubao', buildDoubaoBody(modelId, options)));
+      }
+      // The legacy endpoint can acknowledge Flare with a task ID instead of data[].
+      if (isLegacyFlare && !options.files?.length) {
+        return wrap(
+          await submit('legacy', {
+            model: modelId,
+            prompt,
+            n: options.n,
+            size: options.size,
+            ...sdkOptions?.aihubmix,
+          }),
+        );
+      }
+      if (!IDEOGRAM_V1_V2_MODELS.has(modelId)) {
+        const inner = new OpenAICompatibleImageModel(modelId, {
+          provider: AIHUBMIX_IMAGE_PROVIDER,
+          url: ({ path }) => `${withoutTrailingSlash(baseURL)}${path}`,
+          headers: () => requestHeaders,
+          fetch: customFetch,
         });
-      } catch (error) {
-        if (isAihubmixLegacyProtocolError(error)) {
-          return runAihubmixUnifiedImageGeneration({
-            apiRoot,
-            modelId,
-            options,
-            headers,
-            fetch: fetchImpl,
+        try {
+          const result = await inner.doGenerate({
+            ...options,
+            headers: {},
+            providerOptions: sdkOptions,
           });
+          opts.onImageTaskResult?.({
+            apiRoot,
+            authorization: requestHeaders.authorization,
+            images: result.images,
+          });
+          return result;
+        } catch (error) {
+          if (!isLegacyFlare) throw error;
+          return wrap(await recoverAihubmixLegacyEdit(error, imageRequest('legacy')));
         }
-        const recovered = await tryRecoverAihubmixCompatParseError({
-          error,
-          apiRoot,
-          url: legacyUrl,
-          modelId,
-          headers,
-          requestHeaders: options.headers,
-          fetch: fetchImpl,
-          signal: abortSignal,
-        });
-        if (recovered) return recovered;
-        if (error && typeof error === 'object' && !('protocol' in error)) {
-          (error as { protocol?: string }).protocol = 'openai-images';
-        }
-        throw error;
       }
     }
 
@@ -777,19 +722,3 @@ export function createAihubmixImageModel(
 // bespoke `${apiRoot}/ideogram/...` JSON/FormData path in `generate` mode.
 // (V_3 is handled by its own branch above.)
 const IDEOGRAM_V1_V2_MODELS = new Set(['V_1', 'V_2']);
-
-/**
- * Default models flow through the inner `OpenAICompatibleImageModel`:
- * gpt-image-1/2, FLUX.1-Kontext-pro, and any other / unknown id in
- * `generate` mode. Only the Ideogram V_1/V_2 ids take the bespoke Ideogram
- * JSON path; remix/upscale never default (they always take the bespoke
- * Ideogram FormData path). This keeps chat / `ApiService.fetchImageGeneration`
- * (which sends arbitrary model ids in generate mode) byte-identical to the
- * pre-Phase-4a `OpenAICompatibleImageModel`.
- */
-function isDefaultModel(modelId: string, mode: AihubmixMode): boolean {
-  if (mode !== 'generate') {
-    return false;
-  }
-  return !IDEOGRAM_V1_V2_MODELS.has(modelId);
-}

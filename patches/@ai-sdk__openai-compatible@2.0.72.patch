@@ -31,9 +31,9 @@ diff --git a/dist/index.js b/dist/index.js
        return {
 -        images: response2.data.map((item) => item.b64_json),
 +        images: response2.data.flatMap((item) => {
-+          if (typeof item.b64_json === 'string') return [item.b64_json];
-+          if (typeof item.base64_json === 'string') return [item.base64_json];
-+          if (typeof item.url === 'string') return [item.url];
++          if (typeof item.b64_json === 'string' && item.b64_json.trim()) return [item.b64_json];
++          if (typeof item.base64_json === 'string' && item.base64_json.trim()) return [item.base64_json];
++          if (typeof item.url === 'string' && item.url.trim()) return [item.url];
 +          return [];
 +        }),
          warnings,
@@ -82,9 +82,9 @@ diff --git a/dist/index.js b/dist/index.js
      return {
 -      images: response.data.map((item) => item.b64_json),
 +      images: response.data.flatMap((item) => {
-+        if (typeof item.b64_json === 'string') return [item.b64_json];
-+        if (typeof item.base64_json === 'string') return [item.base64_json];
-+        if (typeof item.url === 'string') return [item.url];
++        if (typeof item.b64_json === 'string' && item.b64_json.trim()) return [item.b64_json];
++        if (typeof item.base64_json === 'string' && item.base64_json.trim()) return [item.base64_json];
++        if (typeof item.url === 'string' && item.url.trim()) return [item.url];
 +        return [];
 +      }),
        warnings,
@@ -125,9 +125,9 @@ diff --git a/dist/index.mjs b/dist/index.mjs
        return {
 -        images: response2.data.map((item) => item.b64_json),
 +        images: response2.data.flatMap((item) => {
-+          if (typeof item.b64_json === 'string') return [item.b64_json];
-+          if (typeof item.base64_json === 'string') return [item.base64_json];
-+          if (typeof item.url === 'string') return [item.url];
++          if (typeof item.b64_json === 'string' && item.b64_json.trim()) return [item.b64_json];
++          if (typeof item.base64_json === 'string' && item.base64_json.trim()) return [item.base64_json];
++          if (typeof item.url === 'string' && item.url.trim()) return [item.url];
 +          return [];
 +        }),
          warnings,
@@ -176,9 +176,9 @@ diff --git a/dist/index.mjs b/dist/index.mjs
      return {
 -      images: response.data.map((item) => item.b64_json),
 +      images: response.data.flatMap((item) => {
-+        if (typeof item.b64_json === 'string') return [item.b64_json];
-+        if (typeof item.base64_json === 'string') return [item.base64_json];
-+        if (typeof item.url === 'string') return [item.url];
++        if (typeof item.b64_json === 'string' && item.b64_json.trim()) return [item.b64_json];
++        if (typeof item.base64_json === 'string' && item.base64_json.trim()) return [item.base64_json];
++        if (typeof item.url === 'string' && item.url.trim()) return [item.url];
 +        return [];
 +      }),
        warnings,

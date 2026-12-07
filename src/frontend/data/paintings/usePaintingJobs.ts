@@ -3,9 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { queryKeys, useQuery } from '@/frontend/data';
-import { type AiFailureReason, AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
+import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
-import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 
 export const PAINTING_GENERATE_JOB_TYPE = 'painting.generate';
 
@@ -112,22 +111,8 @@ export function paintingJobInterruptionReason(
   return job?.status === 'failed' ? 'failed' : 'interrupted';
 }
 
-/**
- * Classifies a failed painting job into a specific user-facing failure reason
- * so the overview canvas and focus card share the same non-generic status copy.
- */
-export function paintingJobFailureReason(
-  job: JobSnapshot | undefined,
-): AiFailureReason | undefined {
-  if (job?.status !== 'failed') return undefined;
-  const parsed = AiFailureSnapshotSchema.safeParse(job.error?.params?.failure);
-  if (parsed.success && parsed.data.reasonCode !== 'unknown') {
-    return parsed.data.reasonCode;
-  }
-  const message = job.error?.message;
-  if (!message) return undefined;
-  const classified = classifyAiFailureReason({ message });
-  return classified !== 'unknown' ? classified : undefined;
+export function readPaintingJobFailure(job: JobSnapshot | undefined) {
+  return AiFailureSnapshotSchema.safeParse(job?.error?.params?.failure).data;
 }
 
 export function paintingJobParamValues(job: JobSnapshot | undefined): ParamValues | undefined {

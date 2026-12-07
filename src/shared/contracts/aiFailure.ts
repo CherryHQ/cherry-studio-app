@@ -1,5 +1,6 @@
 import {
   aiFailureReasonSchema as AiFailureReasonSchema,
+  aiFailureSnapshotSchema,
   type AiFailureReason,
   type ExecutionFailure,
 } from '@cherrystudio/remote-protocol/failure';
@@ -8,23 +9,16 @@ import * as z from 'zod';
 export { AiFailureReasonSchema };
 export type { AiFailureReason, ExecutionFailure };
 
-export const AiFailureSnapshotSchema = z.strictObject({
-  version: z.literal(1),
-  reasonCode: AiFailureReasonSchema,
-  source: z.strictObject({
-    layer: z.enum(['provider', 'runtime', 'host', 'tool']),
-    name: z.string().max(256).optional(),
-    code: z.string().max(128).optional(),
-  }),
-  context: z
-    .strictObject({
-      statusCode: z.number().int().min(100).max(599).optional(),
-      providerId: z.string().max(256).optional(),
-      modelId: z.string().max(256).optional(),
-      finishReason: z.string().max(256).optional(),
-      responseBody: z.string().max(4_000).optional(),
+export const AiRequestStageSchema = z.enum(['submit', 'poll', 'download']);
+
+export const AiFailureSnapshotSchema = aiFailureSnapshotSchema.extend({
+  context: aiFailureSnapshotSchema.shape.context
+    .unwrap()
+    .extend({
       requestUrl: z.string().max(512).optional(),
       protocol: z.string().max(128).optional(),
+      stage: AiRequestStageSchema.optional(),
+      taskId: z.string().max(256).optional(),
     })
     .optional(),
 });

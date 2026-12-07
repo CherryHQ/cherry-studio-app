@@ -14,8 +14,9 @@ export interface GeneratedImageDownloadSettings {
 }
 
 export interface GeneratedImageDownloadFailure {
-  detail: string;
-  reason: 'disallowed_url' | 'http_status' | 'invalid_media' | 'invalid_redirect' | 'network';
+  message: string;
+  url: string;
+  code: 'invalid_response' | 'image_download_failed' | 'image_artifact_expired';
   statusCode?: number;
 }
 
@@ -45,6 +46,14 @@ export async function downloadGeneratedImage(
 ) {
   const providerOrigin = serving.baseURL ? tryParseUrl(serving.baseURL)?.origin : undefined;
   let url = input;
+  const fail = (
+    code: GeneratedImageDownloadFailure['code'],
+    message: string,
+    statusCode?: number,
+  ) => {
+    onFailure?.({ code, message, statusCode, url: url.origin + url.pathname });
+    return null;
+  };
   let headers = shouldAttachAuthHeaders(url, providerOrigin, serving.authPathPrefix)
     ? serving.headers
     : undefined;
@@ -56,11 +65,10 @@ export async function downloadGeneratedImage(
       (url.protocol !== 'http:' && url.protocol !== 'https:') ||
       (url.origin !== providerOrigin && !isPublicWebUrl(url))
     ) {
-      onFailure?.({
-        reason: 'disallowed_url',
-        detail: 'Image download failed: image URL was rejected by URL safety policy',
-      });
-      return null;
+      return fail(
+        'invalid_response',
+        'Image download failed: image URL was rejected by URL safety policy',
+      );
     }
 
     let response;
@@ -79,22 +87,23 @@ export async function downloadGeneratedImage(
         maxResponseBytes: MAX_IMAGE_BYTES,
         signal,
       });
-    } catch (error) {
+    } catch {
       signal?.throwIfAborted();
-      onFailure?.({
-        reason: 'network',
-        detail: `Image download failed: ${error instanceof Error ? error.message : 'network request failed'}`,
-      });
-      throw error;
+      return fail('image_download_failed', 'Image download failed: network request failed');
     }
     if (!REDIRECT_STATUSES.has(response.status)) {
       if (response.status < 200 || response.status >= 300) {
-        onFailure?.({
-          reason: 'http_status',
-          statusCode: response.status,
-          detail: `Image download failed: HTTP ${response.status}`,
-        });
-        return null;
+        return response.status === 410
+          ? fail(
+              'image_artifact_expired',
+              'Image download failed: the generated image has expired (HTTP 410)',
+              response.status,
+            )
+          : fail(
+              'image_download_failed',
+              `Image download failed: HTTP ${response.status}`,
+              response.status,
+            );
       }
       const data = new Uint8Array(response.data);
       const contentType = response.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
@@ -104,28 +113,28 @@ export async function downloadGeneratedImage(
           ? SVG_MEDIA_TYPE
           : undefined);
       if (!mediaType) {
-        onFailure?.({
-          reason: 'invalid_media',
-          detail: `Image download failed: downloaded file is not a supported image (${contentType || 'unknown content type'})`,
-        });
-        return null;
+        return fail(
+          'invalid_response',
+          'Image download failed: downloaded file is not a supported image',
+          response.status,
+        );
       }
       return { data, mediaType };
     }
     if (redirects >= MAX_REDIRECTS || !response.headers.location) {
-      onFailure?.({
-        reason: 'invalid_redirect',
-        detail: 'Image download failed: redirect was invalid or exceeded redirect limit',
-      });
-      return null;
+      return fail(
+        'invalid_response',
+        'Image download failed: redirect was invalid or exceeded redirect limit',
+        response.status,
+      );
     }
     const next = tryParseUrl(response.headers.location, url);
     if (!next) {
-      onFailure?.({
-        reason: 'invalid_redirect',
-        detail: 'Image download failed: redirect location is not a valid URL',
-      });
-      return null;
+      return fail(
+        'invalid_response',
+        'Image download failed: redirect location is not a valid URL',
+        response.status,
+      );
     }
     if (
       next.origin !== url.origin ||
