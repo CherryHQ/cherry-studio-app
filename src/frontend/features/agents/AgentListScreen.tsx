@@ -240,7 +240,7 @@ function AgentListScreenBody() {
         pathname: '/' as const,
         params: chatRouteParams({ agentId, kind: 'draft' }),
       };
-      if (shellActions && chatSource !== 'local') {
+      if (shellActions && chatSource === 'team') {
         shellActions.navigateToDestination('chat');
         router.replace(href);
         return;

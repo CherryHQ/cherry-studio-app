@@ -29,7 +29,7 @@ Team conversations or grant access to Team execution.
 
 | Feature | Current behavior |
 | --- | --- |
-| Entry | Team Agents appear in the phone drawer and unified chat-header switcher with a cloud mark (`Team` / 团队 tab label aligned with desktop `agent.remote_team`). The `Team` tab on `/agents` requires an enterprise context and at least one visible Agent. A transient failure can keep an already-selected tab open for retry. |
+| Entry | Team Agents appear in the phone drawer and wide-rail chat-header switcher with a cloud mark (`Team` / 团队 tab label aligned with desktop `agent.remote_team`). The `Team` tab on `/agents` requires an enterprise context and at least one visible Agent. A transient failure can keep an already-selected tab open for retry. |
 | Directory | The catalog refreshes Agent metadata on each list query. Opening an Agent's sessions reuses a ready directory. The Team Agents tab labels Agents that are preparing, stopped, or failed. |
 | Personal sessions | List and create on the user's first send (or header new-chat draft); selecting an Agent never creates a session automatically |
 | Chat | Text, reasoning, tool progress and results (inline or deferred chunked reads for truncated tool inputs/outputs), `live` and `queued` entries, cancellation, failed runs, and web-view placeholders for images, files and artifacts |

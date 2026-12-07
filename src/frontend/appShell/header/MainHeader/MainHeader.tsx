@@ -7,6 +7,7 @@ import {
   chatReturnToHref,
   parseChatRoute,
 } from '@/frontend/appShell/navigation/chat';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 
 import type { HeaderToolbarAction } from '../components/HeaderAction';
@@ -28,6 +29,8 @@ export function MainHeader({
   const { agent, openNewSession } = useMainHeaderAgent();
   const route = parseChatRoute(useLocalSearchParams<ChatRouteParamsInput>());
   const editorReturnTo = route.status === 'ready' ? chatReturnToHref(route.target) : undefined;
+  const layout = useOptionalNavigationShellLayout();
+  const showAgentSwitch = layout?.shellMode === 'wide-rail';
   const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [editingAgentId, setEditingAgentId] = useState<string>();
   return (
@@ -43,10 +46,14 @@ export function MainHeader({
           Keyboard.dismiss();
           setEditingAgentId(agent?.id);
         }}
-        onAgentSwitch={() => {
-          Keyboard.dismiss();
-          setPicker('open');
-        }}
+        onAgentSwitch={
+          showAgentSwitch
+            ? () => {
+                Keyboard.dismiss();
+                setPicker('open');
+              }
+            : undefined
+        }
       />
       {picker !== 'closed' ? (
         <UnifiedAgentPicker

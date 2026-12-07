@@ -98,7 +98,7 @@ function UnifiedAgentPickerContent({
           <TeamCatalogErrorNotice onRetry={teamOverlay.refetchAgents} />
         ) : undefined
       }
-      searchable={items.length > 5 || Boolean(teamOverlay?.agents.length)}
+      searchable={Boolean(teamOverlay?.agents.length)}
       open={open}
       onClose={onClose}
       onClosed={onClosed}

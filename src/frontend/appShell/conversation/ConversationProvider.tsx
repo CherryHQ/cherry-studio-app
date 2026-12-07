@@ -16,6 +16,7 @@ export function ConversationProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
   const remoteAgent = useBackendModule('remoteAgent');
   const teamAgent = useBackendModule('teamAgent');
+  const account = useBackendModule('account');
   const api = useApiClient();
   const queryClient = useQueryClient();
   const [sources] = useState(() =>
@@ -44,11 +45,9 @@ export function ConversationProvider({ children }: PropsWithChildren) {
   );
   useEffect(() => subscribeCatalogDirectoryChanges(api, queryClient), [api, queryClient]);
   useEffect(() => {
-    let key = teamAgent.getState().context?.key;
-    return teamAgent.subscribe(() => {
-      const next = teamAgent.getState().context?.key;
-      if (key === next) return;
-      key = next;
+    let key: string | undefined;
+    let unsubscribeTeam: (() => void) | undefined;
+    const clearTeamCatalog = () => {
       const filters = {
         predicate: (query: { queryKey: readonly unknown[] }) =>
           query.queryKey[0] === 'conversation-catalog' &&
@@ -56,8 +55,34 @@ export function ConversationProvider({ children }: PropsWithChildren) {
       };
       void queryClient.cancelQueries(filters);
       queryClient.removeQueries(filters);
-    });
-  }, [teamAgent, queryClient]);
+    };
+    const syncSubscription = (initial: boolean) => {
+      if (!account.getState().isEnterprise) {
+        unsubscribeTeam?.();
+        unsubscribeTeam = undefined;
+        if (key !== undefined) {
+          key = undefined;
+          clearTeamCatalog();
+        }
+        return;
+      }
+      const next = teamAgent.getState().context?.key;
+      if (!initial && key !== next) clearTeamCatalog();
+      key = next;
+      unsubscribeTeam ??= teamAgent.subscribe(() => {
+        const current = teamAgent.getState().context?.key;
+        if (key === current) return;
+        key = current;
+        clearTeamCatalog();
+      });
+    };
+    syncSubscription(true);
+    const unsubscribeAccount = account.subscribe(() => syncSubscription(false));
+    return () => {
+      unsubscribeAccount();
+      unsubscribeTeam?.();
+    };
+  }, [account, teamAgent, queryClient]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;

@@ -128,7 +128,7 @@ function SidebarDeviceTitle() {
       ? connections.find((connection) => connection.id === remoteTarget.connectionId)
       : undefined;
   const remoteDesktop = useUuRemoteAction(prepareExternalNavigation);
-  const name = source === 'remote' ? (current?.name ?? brand) : brand;
+  const name = current?.name ?? brand;
   const [width, setWidth] = useState(0);
   const frame = (content: ReactNode) => (
     <View
@@ -170,18 +170,14 @@ function SidebarDeviceTitle() {
           },
         ]
       : []),
-    ...(connections.length
-      ? [
-          {
-            id: 'manage-devices',
-            label: t('navigation.manageDevices'),
-            onPress: () => {
-              closeDrawer();
-              router.push('/devices');
-            },
-          },
-        ]
-      : []),
+    {
+      id: 'manage-devices',
+      label: t('navigation.manageDevices'),
+      onPress: () => {
+        closeDrawer();
+        router.push('/devices');
+      },
+    },
   ];
   return frame(
     <ActionMenu items={disabled ? [] : items}>

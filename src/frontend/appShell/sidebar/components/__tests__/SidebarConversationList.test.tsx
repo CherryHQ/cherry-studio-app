@@ -397,7 +397,7 @@ it.each(['sessions', 'agents'] as const)(
       <SidebarConversationList mode={mode} showLoading registerEndReachedHandler={jest.fn()} />
     );
     act(() => renderer.update(sidebar()));
-    if (mode === 'agents') press('sidebar-agent-expand-agent-1');
+    if (mode === 'agents') press('sidebar-agent-agent-1');
 
     expect(mockSessions).toHaveBeenLastCalledWith(
       mode === 'agents' ? mockAgent.ref : undefined,
@@ -614,19 +614,17 @@ it('retains the existing per-Agent pagination in the destination list', () => {
   expect(onSelect).not.toHaveBeenCalled();
 });
 
-it('splits phone Agent row into navigation on tap and expansion on chevron tap, while keeping desktop full-row expansion', () => {
+it('keeps full-row expansion for local phone and desktop agents', () => {
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
   act(() => {
     renderer.update(
       <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
     );
   });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-expand-agent-1' })).toHaveLength(0);
   press('sidebar-agent-agent-1');
-  expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
-  expect(mockOpenLocal).toHaveBeenCalledWith({ kind: 'draft', agentId: 'agent-1' });
-  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).toHaveLength(0);
-
-  press('sidebar-agent-expand-agent-1');
+  expect(mockCloseDrawer).not.toHaveBeenCalled();
+  expect(mockOpenLocal).not.toHaveBeenCalled();
   expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
   expect(onSelect).not.toHaveBeenCalled();
 
@@ -730,7 +728,8 @@ it('keeps local agents available beside a failed Team catalog and retries that c
   press('team-catalog-retry');
   press('sidebar-agent-agent-1');
   expect(refetchAgents).toHaveBeenCalledTimes(1);
-  expect(mockOpenLocal).toHaveBeenCalledWith({ kind: 'draft', agentId: 'agent-1' });
+  expect(mockOpenLocal).not.toHaveBeenCalled();
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
   act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
   expect(renderer.root.findAllByProps({ testID: 'team-catalog-retry' })).toHaveLength(0);
 });

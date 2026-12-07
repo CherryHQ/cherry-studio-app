@@ -2,7 +2,7 @@
 
 The route imports only `TeamChatScreen` from this public boundary. It composes the existing
 unified header, workspace, interaction controls and composer around `Backend.teamAgent`. The
-Agent pill opens read-only details, the Agent switcher opens `UnifiedAgentPicker`, and the new-chat
+Agent pill opens read-only details, the wide-rail Agent switcher opens `UnifiedAgentPicker`, and the new-chat
 action opens a draft for the current Agent. Selecting
 an Agent never creates an empty server session; the first submission creates the session and sends
 the initial message. The app-shell `conversation/team` boundary supplies the catalog, focused

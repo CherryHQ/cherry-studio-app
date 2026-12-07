@@ -306,7 +306,7 @@ describe('MainHeaderAgentLabel', () => {
     expect(root.findAllByType(AgentPickerSheet)).toHaveLength(0);
   });
 
-  it('shows the agent switch trigger in compact-dock mode and opens the picker', async () => {
+  it('omits the agent switch trigger outside wide-rail mode', async () => {
     await act(async () => {
       renderer = create(
         <NavigationShellContext value={{ shellMode: 'compact-dock' } as never}>
@@ -314,12 +314,9 @@ describe('MainHeaderAgentLabel', () => {
         </NavigationShellContext>,
       );
     });
-    await act(async () =>
-      renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),
-    );
-    expect(
-      renderer!.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false }),
-    ).toHaveLength(2);
+    const switchNodes = renderer!.root.findAllByProps({ testID: 'main-header-agent-switch' });
+    expect(switchNodes).toHaveLength(0);
+    expect(mockUseConversationAgents).not.toHaveBeenCalled();
   });
 
   it('falls back to cached last_agent_id while route params are still empty on cold start', async () => {
@@ -362,7 +359,11 @@ describe('MainHeaderAgentLabel', () => {
     };
 
     await act(async () => {
-      renderer = create(<MainHeader blurTarget={{ current: null }} />);
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
     });
     await act(async () =>
       renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),

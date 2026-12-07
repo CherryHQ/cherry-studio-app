@@ -43,6 +43,7 @@ import {
 } from '@/frontend/appShell/navigation/chat';
 import {
   useNavigationDockClearance,
+  useOptionalNavigationShellLayout,
   useRootNavigationDockClearance,
 } from '@/frontend/appShell/navigationShell/state';
 import {
@@ -97,6 +98,8 @@ function TeamHeader({
   hidden?: boolean;
 }) {
   const header = use(HeaderContext);
+  const layout = useOptionalNavigationShellLayout();
+  const showAgentSwitch = layout?.shellMode === 'wide-rail';
   return (
     <MainHeaderView
       blurTarget={blurTarget}
@@ -104,7 +107,7 @@ function TeamHeader({
       agent={header?.agent}
       onNewChat={header?.newChat}
       onAgentPress={header?.detail}
-      onAgentSwitch={header?.pick}
+      onAgentSwitch={showAgentSwitch ? header?.pick : undefined}
     />
   );
 }

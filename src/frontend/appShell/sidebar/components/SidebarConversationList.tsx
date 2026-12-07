@@ -273,13 +273,12 @@ function SidebarAgentGroup({
   showLoading: boolean;
 }) {
   const { t } = useTranslation();
-  const source = useConversationSource();
   const setBranchTransition = useSidebarBranchTransition();
   const [expanded, setExpanded] = useState(false);
   const status = useConversationAgentStatus(agent.ref, !expanded);
   const toggle = () => setExpanded((value) => !value);
   const disclosure = <DisclosureChevron expanded={expanded} />;
-  const isPhoneSplit = !onSelect && source.ref.kind !== 'desktop';
+  const isTeamSplit = !onSelect && agent.source?.kind === 'team';
   return (
     <View testID={`sidebar-agent-group-${agent.id}`}>
       <View className="px-2">
@@ -324,8 +323,8 @@ function SidebarAgentGroup({
               )}
             </Pressable>
           </View>
-        ) : isPhoneSplit ? (
-          <SidebarPhoneAgentGroupHeader
+        ) : isTeamSplit ? (
+          <SidebarTeamAgentGroupHeader
             agent={agent}
             disclosure={disclosure}
             expanded={expanded}
@@ -370,7 +369,7 @@ function SidebarAgentGroup({
   );
 }
 
-function SidebarPhoneAgentGroupHeader({
+function SidebarTeamAgentGroupHeader({
   agent,
   disclosure,
   expanded,
@@ -386,17 +385,11 @@ function SidebarPhoneAgentGroupHeader({
   const { t } = useTranslation();
   const { closeDrawer } = useSidebarActions('SidebarAgentGroup');
   const chatSource = useOptionalChatSource();
-  const isCloud = agent.source?.kind === 'team';
-  const accessibilityLabel = isCloud
-    ? `${agent.name}, ${t('teamAgent.cloudExecution')}`
-    : agent.name;
+  const accessibilityLabel = `${agent.name}, ${t('teamAgent.cloudExecution')}`;
   const openAgentChat = () => {
+    if (agent.source?.kind !== 'team') return;
     closeDrawer();
-    if (agent.source?.kind === 'team') {
-      chatSource?.openTeam({ bindingId: agent.source.bindingId, agentId: agent.id });
-    } else {
-      chatSource?.openLocal({ kind: 'draft', agentId: agent.id });
-    }
+    chatSource?.openTeam({ bindingId: agent.source.bindingId, agentId: agent.id });
   };
 
   return (
