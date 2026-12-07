@@ -283,7 +283,7 @@ function AgentPickerRowView({
         <Pressable
           accessibilityLabel={`${t('common.edit')}: ${agent.name}`}
           accessibilityRole="button"
-          className="size-10 items-center justify-center rounded-full active:bg-secondary"
+          className="size-10 shrink-0 items-center justify-center rounded-full active:bg-secondary"
           hitSlop={4}
           onPress={() => onEdit(agent.id)}
         >

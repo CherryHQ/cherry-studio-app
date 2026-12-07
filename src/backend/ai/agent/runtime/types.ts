@@ -172,6 +172,8 @@ export type RuntimeToolResult = {
     error: RuntimeError;
     /** Stops this tool and its failure group for the current execution. */
     scope: 'call' | 'tool';
+    /** Overrides the tool's group when the failure affects a wider scope. */
+    failureGroup?: string;
   };
 };
 

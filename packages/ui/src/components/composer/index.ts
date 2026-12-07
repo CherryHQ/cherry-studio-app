@@ -1,5 +1,5 @@
 export { Composer } from './components/composer';
-export type { ComposerDockProps } from './components/composer-dock';
+export type { ComposerDockInlineLayout, ComposerDockProps } from './components/composer-dock';
 export { useComposerExpansion } from './components/composer-expansion';
 export { useComposerMenu } from './components/morph-menu';
 export type {

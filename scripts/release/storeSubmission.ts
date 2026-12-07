@@ -2,91 +2,61 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { sanitizeDiagnostic, sanitizeSecrets } from './shared';
+import {
+  DEFAULT_ASC_APP_ID,
+  DEFAULT_IOS_BUNDLE_ID,
+  type AppStoreAuthMode,
+  type RunStoreCommand,
+  uploadAppStoreIpaDirect,
+} from './appStoreDirect';
+import {
+  DEFAULT_GOOGLE_PLAY_PACKAGE,
+  DEFAULT_GOOGLE_PLAY_TRACK,
+  uploadGooglePlayBundleDirect,
+} from './googlePlayDirect';
+import { sanitizeDiagnostic } from './shared';
+
+export type { RunStoreCommand, StoreCommandResult } from './appStoreDirect';
 
 export type SubmitReceiptStatus = 'submitted' | 'succeeded' | 'failed';
-export type EasSubmissionPlatform = 'android' | 'ios';
+export type StorePlatform = 'android' | 'ios';
+export type SubmitTransport = 'direct' | 'eas';
 
 export interface SubmitReceipt {
   schemaVersion: number;
+  transport: SubmitTransport | null;
   buildId: string | null;
   status: SubmitReceiptStatus;
+  deliveryId: string | null;
   submissionId: string | null;
-  platform: EasSubmissionPlatform | null;
+  platform: StorePlatform | null;
   profile: string | null;
+  appVersion: string | null;
   nativeBuildVersion: string | null;
   artifactSha256: string | null;
   message: string | null;
   recordedAt: string;
 }
 
-export interface StoreCommandResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-}
+export type DirectSubmitAction = 'already-succeeded' | 'reconciled-succeeded' | 'uploaded';
 
-export type RunStoreCommand = (
-  command: string,
-  args: string[],
-  options?: {
-    cwd?: string;
-    env?: NodeJS.ProcessEnv;
-    streamOutput?: boolean;
-    logPrefix?: string;
-    secrets?: Iterable<string>;
-  },
-) => Promise<StoreCommandResult>;
+export interface DirectStoreSubmissionResult {
+  action: DirectSubmitAction;
+  transport: 'direct';
+  platform: StorePlatform;
+  authMode?: AppStoreAuthMode;
+  deliveryId: string | null;
+  submissionDurationMs: number;
+  receipt: SubmitReceipt;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUBMISSION_URL_RE =
-  /https?:\/\/[^\s"'<>]+\/submissions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
 
-export type NormalizedSubmissionState = 'finished' | 'pending' | 'errored' | 'canceled' | 'unknown';
-
-export interface EasSubmissionView {
-  id: string;
-  status: string;
-  canRetry?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  completedAt?: string | null;
-  error?: {
-    errorCode?: string;
-    message?: string;
-  } | null;
-  platform?: string;
+function normalizeNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-export function isSubmissionId(value: string): boolean {
-  return UUID_RE.test(value.trim());
-}
-
-export function parseSubmissionIdFromOutput(output: string): string | null {
-  let lastMatch: string | null = null;
-  for (const match of output.matchAll(SUBMISSION_URL_RE)) {
-    if (match[1]) {
-      lastMatch = match[1].toLowerCase();
-    }
-  }
-  return lastMatch;
-}
-
-export function normalizeEasSubmissionStatus(rawStatus: string): NormalizedSubmissionState {
-  const normalized = rawStatus.trim().toUpperCase().replace(/-/g, '_');
-  if (normalized === 'FINISHED') return 'finished';
-  if (
-    normalized === 'IN_QUEUE' ||
-    normalized === 'IN_PROGRESS' ||
-    normalized === 'AWAITING_BUILD'
-  ) {
-    return 'pending';
-  }
-  if (normalized === 'ERRORED') return 'errored';
-  if (normalized === 'CANCELED' || normalized === 'CANCELLED') return 'canceled';
-  return 'unknown';
-}
-
+/** Read and normalize an existing submit receipt (v1, v2, or v3), returning null when absent or invalid. */
 export function readSubmitReceipt(buildDir: string): SubmitReceipt | null {
   const receiptPath = join(buildDir, 'submit-receipt.json');
   if (!existsSync(receiptPath)) return null;
@@ -101,19 +71,22 @@ export function readSubmitReceipt(buildDir: string): SubmitReceipt | null {
     }
     const platform =
       parsed.platform === 'android' || parsed.platform === 'ios' ? parsed.platform : null;
+    const transport =
+      parsed.transport === 'direct' || parsed.transport === 'eas' ? parsed.transport : null;
+    const rawSubmissionId = normalizeNullableString(parsed.submissionId);
     return {
       schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 1,
-      buildId: typeof parsed.buildId === 'string' ? parsed.buildId : null,
+      transport,
+      buildId: normalizeNullableString(parsed.buildId),
       status: parsed.status,
+      deliveryId: normalizeNullableString(parsed.deliveryId),
       submissionId:
-        typeof parsed.submissionId === 'string' && isSubmissionId(parsed.submissionId)
-          ? parsed.submissionId.toLowerCase()
-          : null,
+        rawSubmissionId && UUID_RE.test(rawSubmissionId) ? rawSubmissionId.toLowerCase() : null,
       platform,
-      profile: typeof parsed.profile === 'string' ? parsed.profile : null,
-      nativeBuildVersion:
-        typeof parsed.nativeBuildVersion === 'string' ? parsed.nativeBuildVersion : null,
-      artifactSha256: typeof parsed.artifactSha256 === 'string' ? parsed.artifactSha256 : null,
+      profile: normalizeNullableString(parsed.profile),
+      appVersion: normalizeNullableString(parsed.appVersion),
+      nativeBuildVersion: normalizeNullableString(parsed.nativeBuildVersion),
+      artifactSha256: normalizeNullableString(parsed.artifactSha256),
       message: typeof parsed.message === 'string' ? parsed.message : null,
       recordedAt: typeof parsed.recordedAt === 'string' ? parsed.recordedAt : '',
     };
@@ -122,47 +95,61 @@ export function readSubmitReceipt(buildDir: string): SubmitReceipt | null {
   }
 }
 
+/** Atomically persist a sanitized store submission receipt into the archived build directory. */
 export function recordSubmitReceipt({
   buildDir,
+  transport = 'direct',
   buildId,
   status,
+  deliveryId,
   submissionId,
   platform,
   profile,
+  appVersion,
   nativeBuildVersion,
   artifactSha256,
   message,
+  secrets = [],
+  env = process.env,
   now = () => new Date(),
 }: {
   buildDir: string;
+  transport?: SubmitTransport | null;
   buildId?: string;
   status: SubmitReceiptStatus;
+  deliveryId?: string | null;
   submissionId?: string | null;
-  platform?: EasSubmissionPlatform | null;
+  platform?: StorePlatform | null;
   profile?: string | null;
+  appVersion?: string | null;
   nativeBuildVersion?: string | null;
   artifactSha256?: string | null;
   message?: string;
+  secrets?: Iterable<string>;
+  env?: Record<string, string | undefined>;
   now?: () => Date;
 }): SubmitReceipt {
   if (!existsSync(buildDir) || !statSync(buildDir).isDirectory()) {
     throw new Error(`Archived build directory does not exist: ${buildDir}`);
   }
   const normalizedSubmissionId =
-    submissionId && isSubmissionId(submissionId) ? submissionId.trim().toLowerCase() : null;
+    submissionId && UUID_RE.test(submissionId.trim()) ? submissionId.trim().toLowerCase() : null;
   if (submissionId && !normalizedSubmissionId) {
-    throw new Error(`Invalid EAS submission ID: ${submissionId}`);
+    throw new Error(`Invalid submission ID: ${submissionId}`);
   }
   const receipt: SubmitReceipt = {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    transport: transport ?? null,
     buildId: buildId ?? null,
     status,
+    deliveryId: normalizeNullableString(deliveryId),
     submissionId: normalizedSubmissionId,
     platform: platform ?? null,
     profile: profile ?? null,
+    appVersion: normalizeNullableString(appVersion),
     nativeBuildVersion: nativeBuildVersion ?? null,
     artifactSha256: artifactSha256 ?? null,
-    message: message ? sanitizeDiagnostic(message) : null,
+    message: message ? sanitizeDiagnostic(message, env, secrets) : null,
     recordedAt: now().toISOString(),
   };
   const receiptPath = join(buildDir, 'submit-receipt.json');
@@ -180,192 +167,17 @@ export function recordSubmitReceipt({
   return receipt;
 }
 
-function parseJsonOutput<T>(raw: string, label: string): T {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new Error(`${label} returned empty JSON output.`);
-  }
-  try {
-    return JSON.parse(trimmed) as T;
-  } catch {
-    const startObject = trimmed.indexOf('{');
-    const startArray = trimmed.indexOf('[');
-    const start =
-      startObject === -1
-        ? startArray
-        : startArray === -1
-          ? startObject
-          : Math.min(startObject, startArray);
-    if (start > 0) {
-      return JSON.parse(trimmed.slice(start)) as T;
-    }
-    throw new Error(`${label} returned malformed JSON output.`);
-  }
-}
-
-async function viewEasSubmission({
-  submissionId,
-  easCliPath,
-  projectDir,
-  env,
-  run,
-  secrets,
-}: {
-  submissionId: string;
-  easCliPath: string;
-  projectDir: string;
-  env: NodeJS.ProcessEnv;
-  run: RunStoreCommand;
-  secrets: string[];
-}): Promise<EasSubmissionView> {
-  const result = await run(process.execPath, [easCliPath, 'submit:view', submissionId, '--json'], {
-    cwd: projectDir,
-    env,
-    secrets,
-  });
-  if (result.exitCode !== 0) {
-    const detail = sanitizeSecrets(result.stderr || result.stdout, secrets, env);
-    throw new Error(
-      `eas submit:view ${submissionId} exited with ${result.exitCode}${detail ? `: ${detail}` : ''}`,
-    );
-  }
-  const parsed = parseJsonOutput<EasSubmissionView>(result.stdout, 'eas submit:view');
-  if (!parsed || typeof parsed.status !== 'string') {
-    throw new Error(
-      `eas submit:view ${submissionId} response did not include a submission status.`,
-    );
-  }
-  return parsed;
-}
-
-async function retryEasSubmission({
-  submissionId,
-  easCliPath,
-  projectDir,
-  env,
-  run,
-  secrets,
-}: {
-  submissionId: string;
-  easCliPath: string;
-  projectDir: string;
-  env: NodeJS.ProcessEnv;
-  run: RunStoreCommand;
-  secrets: string[];
-}): Promise<string> {
-  const result = await run(
-    process.execPath,
-    [easCliPath, 'submit:retry', submissionId, '--non-interactive', '--json'],
-    { cwd: projectDir, env, secrets },
-  );
-  if (result.exitCode !== 0) {
-    const detail = sanitizeSecrets(result.stderr || result.stdout, secrets, env);
-    throw new Error(
-      `eas submit:retry ${submissionId} exited with ${result.exitCode}${detail ? `: ${detail}` : ''}`,
-    );
-  }
-  const parsed = parseJsonOutput<{ id?: string }>(result.stdout, 'eas submit:retry');
-  if (!parsed?.id || !isSubmissionId(parsed.id)) {
-    throw new Error(`eas submit:retry ${submissionId} did not return a valid submission ID.`);
-  }
-  return parsed.id.toLowerCase();
-}
-
-async function fallbackFindRecentSubmissionId({
-  platform,
-  startedAtMs,
-  easCliPath,
-  projectDir,
-  env,
-  run,
-  secrets,
-}: {
-  platform: EasSubmissionPlatform;
-  startedAtMs: number;
-  easCliPath: string;
-  projectDir: string;
-  env: NodeJS.ProcessEnv;
-  run: RunStoreCommand;
-  secrets: string[];
-}): Promise<string | null> {
-  const result = await run(
-    process.execPath,
-    [
-      easCliPath,
-      'submit:list',
-      '--platform',
-      platform,
-      '--limit',
-      '5',
-      '--json',
-      '--non-interactive',
-    ],
-    { cwd: projectDir, env, secrets },
-  );
-  if (result.exitCode !== 0) return null;
-  try {
-    const entries = parseJsonOutput<EasSubmissionView[]>(result.stdout, 'eas submit:list');
-    if (!Array.isArray(entries)) return null;
-    const minTimestamp = startedAtMs - 60_000;
-    const candidate = entries.find((entry) => {
-      if (!entry?.id || !isSubmissionId(entry.id)) return false;
-      const state = normalizeEasSubmissionStatus(entry.status ?? '');
-      if (state !== 'pending' && state !== 'finished') return false;
-      if (!entry.createdAt) return true;
-      const createdMs = Date.parse(entry.createdAt);
-      return Number.isNaN(createdMs) || createdMs >= minTimestamp;
-    });
-    return candidate ? candidate.id.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
-export type DispatchOutcomeAction =
-  | 'already-succeeded'
-  | 'reconciled-succeeded'
-  | 'reused-in-flight'
-  | 'retried-existing'
-  | 'dispatched';
-
-export interface DispatchStoreSubmissionResult {
-  action: DispatchOutcomeAction;
-  submissionId: string | null;
-  needsAwait: boolean;
-  dispatchDurationMs: number;
-  receipt: SubmitReceipt;
-}
-
-export async function dispatchStoreSubmission({
+function validateArchiveManifest({
   buildDir,
   buildId,
-  platform,
-  profile,
   artifactPath,
-  nativeBuildVersion,
   artifactSha256,
-  projectDir,
-  easCliPath,
-  env,
-  run,
-  secrets = [],
-  now = () => new Date(),
 }: {
   buildDir: string;
   buildId: string;
-  platform: EasSubmissionPlatform;
-  profile: string;
   artifactPath: string;
-  nativeBuildVersion?: string;
   artifactSha256?: string;
-  projectDir: string;
-  easCliPath: string;
-  env: NodeJS.ProcessEnv;
-  run: RunStoreCommand;
-  secrets?: string[];
-  now?: () => Date;
-}): Promise<DispatchStoreSubmissionResult> {
-  const startedAtMs = now().getTime();
+}) {
   const resolvedBuildDir = resolve(buildDir);
   const resolvedArtifactPath = resolve(artifactPath);
   const buildManifestPath = join(resolvedBuildDir, 'build-manifest.json');
@@ -377,6 +189,7 @@ export async function dispatchStoreSubmission({
   let parsedManifest: {
     dryRun?: boolean;
     localBuildId?: string;
+    appVersion?: string;
     artifact?: { filename?: string; sha256?: string };
   };
   try {
@@ -420,289 +233,211 @@ export async function dispatchStoreSubmission({
       `Refusing store submission: artifactSha256 does not match archive manifest in ${resolvedBuildDir}.`,
     );
   }
-  const existing = readSubmitReceipt(buildDir);
+  return parsedManifest;
+}
 
-  if (existing && (!existing.buildId || existing.buildId === buildId)) {
-    if (existing.status === 'succeeded') {
+/** Verify archive integrity/receipt and upload directly to Google Play or App Store Connect. */
+export async function submitStoreArtifactDirect({
+  buildDir,
+  buildId,
+  platform,
+  profile,
+  artifactPath,
+  packageName = DEFAULT_GOOGLE_PLAY_PACKAGE,
+  bundleId = DEFAULT_IOS_BUNDLE_ID,
+  appVersion,
+  nativeBuildVersion,
+  artifactSha256,
+  env,
+  run,
+  fetchImpl = fetch,
+  createFileBody,
+  sleep,
+  tempRoot,
+  now = () => new Date(),
+}: {
+  buildDir: string;
+  buildId: string;
+  platform: StorePlatform;
+  profile: string;
+  artifactPath: string;
+  /** Android application ID; callers should pass `app.json` `expo.android.package`. */
+  packageName?: string;
+  /** iOS bundle identifier; callers should pass `app.json` `expo.ios.bundleIdentifier`. */
+  bundleId?: string;
+  appVersion?: string;
+  nativeBuildVersion?: string;
+  artifactSha256?: string;
+  env: NodeJS.ProcessEnv;
+  run: RunStoreCommand;
+  fetchImpl?: typeof fetch;
+  createFileBody?: (filePath: string) => Promise<BodyInit>;
+  sleep?: (ms: number) => Promise<void>;
+  tempRoot?: string;
+  now?: () => Date;
+}): Promise<DirectStoreSubmissionResult> {
+  const startedAtMs = now().getTime();
+  const manifest = validateArchiveManifest({ buildDir, buildId, artifactPath, artifactSha256 });
+  const resolvedAppVersion = appVersion?.trim() || manifest.appVersion?.trim() || undefined;
+  const resolvedSha256 = artifactSha256?.trim() || manifest.artifact?.sha256?.trim() || undefined;
+
+  const existing = readSubmitReceipt(buildDir);
+  if (existing && existing.transport === 'eas' && existing.status === 'submitted') {
+    throw new Error(
+      `Archive ${buildDir} has an in-flight legacy EAS submission (${existing.submissionId ?? 'unknown'}); confirm its final status before running direct store upload.`,
+    );
+  }
+  if (
+    existing &&
+    existing.status === 'succeeded' &&
+    (!existing.buildId || existing.buildId === buildId)
+  ) {
+    if (
+      existing.artifactSha256 &&
+      resolvedSha256 &&
+      existing.artifactSha256.toLowerCase() !== resolvedSha256.toLowerCase()
+    ) {
+      throw new Error(
+        `Refusing to reuse succeeded submit receipt in ${buildDir}: artifact SHA-256 (${resolvedSha256}) does not match recorded receipt SHA-256 (${existing.artifactSha256}).`,
+      );
+    }
+    if (
+      existing.nativeBuildVersion &&
+      nativeBuildVersion?.trim() &&
+      existing.nativeBuildVersion !== nativeBuildVersion.trim()
+    ) {
+      throw new Error(
+        `Refusing to reuse succeeded submit receipt in ${buildDir}: nativeBuildVersion (${nativeBuildVersion.trim()}) does not match recorded receipt (${existing.nativeBuildVersion}).`,
+      );
+    }
+    return {
+      action: 'already-succeeded',
+      transport: 'direct',
+      platform,
+      deliveryId: existing.deliveryId ?? existing.submissionId,
+      submissionDurationMs: 0,
+      receipt: existing,
+    };
+  }
+
+  const secretCandidates = [
+    env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? '',
+    env.ASC_API_KEY_P8 ?? '',
+    env.ASC_APP_SPECIFIC_PASSWORD ?? '',
+  ].filter(Boolean);
+
+  try {
+    if (platform === 'android') {
+      const serviceAccountJson = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim() ?? '';
+      if (!serviceAccountJson) {
+        throw new Error('Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON for direct Google Play upload.');
+      }
+      const upload = await uploadGooglePlayBundleDirect({
+        artifactPath,
+        expectedSha256: resolvedSha256,
+        packageName,
+        track: DEFAULT_GOOGLE_PLAY_TRACK,
+        releaseName: resolvedAppVersion,
+        nativeBuildVersion,
+        serviceAccountJson,
+        fetchImpl,
+        createFileBody,
+        sleep,
+        now,
+      });
+      const receipt = recordSubmitReceipt({
+        buildDir,
+        transport: 'direct',
+        buildId,
+        status: 'succeeded',
+        deliveryId: upload.deliveryId,
+        platform,
+        profile,
+        appVersion: resolvedAppVersion,
+        nativeBuildVersion: String(upload.versionCode),
+        artifactSha256: upload.sha256,
+        message:
+          upload.action === 'reconciled-succeeded'
+            ? `Reconciled existing Google Play bundle ${upload.versionCode} (${upload.releaseStatus})`
+            : `Uploaded AAB directly to Google Play ${upload.track} draft (${upload.versionCode})`,
+        secrets: secretCandidates,
+        env,
+        now,
+      });
       return {
-        action: 'already-succeeded',
-        submissionId: existing.submissionId,
-        needsAwait: false,
-        dispatchDurationMs: 0,
-        receipt: existing,
+        action: upload.action,
+        transport: 'direct',
+        platform,
+        deliveryId: upload.deliveryId,
+        submissionDurationMs: Math.max(0, now().getTime() - startedAtMs),
+        receipt,
       };
     }
 
-    if (existing.submissionId) {
-      const remote = await viewEasSubmission({
-        submissionId: existing.submissionId,
-        easCliPath,
-        projectDir,
-        env,
-        run,
-        secrets,
-      });
-      const normalized = normalizeEasSubmissionStatus(remote.status);
-      if (normalized === 'finished') {
-        const receipt = recordSubmitReceipt({
-          buildDir,
-          buildId,
-          status: 'succeeded',
-          submissionId: existing.submissionId,
-          platform,
-          profile,
-          nativeBuildVersion: nativeBuildVersion ?? existing.nativeBuildVersion,
-          artifactSha256: artifactSha256 ?? existing.artifactSha256,
-          message: 'Verified finished on EAS before re-upload',
-          now,
-        });
-        return {
-          action: 'reconciled-succeeded',
-          submissionId: existing.submissionId,
-          needsAwait: false,
-          dispatchDurationMs: Math.max(0, now().getTime() - startedAtMs),
-          receipt,
-        };
-      }
-      if (normalized === 'pending') {
-        const receipt = recordSubmitReceipt({
-          buildDir,
-          buildId,
-          status: 'submitted',
-          submissionId: existing.submissionId,
-          platform,
-          profile,
-          nativeBuildVersion: nativeBuildVersion ?? existing.nativeBuildVersion,
-          artifactSha256: artifactSha256 ?? existing.artifactSha256,
-          message: `Existing submission still ${remote.status}`,
-          now,
-        });
-        return {
-          action: 'reused-in-flight',
-          submissionId: existing.submissionId,
-          needsAwait: true,
-          dispatchDurationMs: Math.max(0, now().getTime() - startedAtMs),
-          receipt,
-        };
-      }
-      if (normalized === 'errored' && remote.canRetry === true) {
-        const retriedId = await retryEasSubmission({
-          submissionId: existing.submissionId,
-          easCliPath,
-          projectDir,
-          env,
-          run,
-          secrets,
-        });
-        const receipt = recordSubmitReceipt({
-          buildDir,
-          buildId,
-          status: 'submitted',
-          submissionId: retriedId,
-          platform,
-          profile,
-          nativeBuildVersion: nativeBuildVersion ?? existing.nativeBuildVersion,
-          artifactSha256: artifactSha256 ?? existing.artifactSha256,
-          message: `Retried failed submission ${existing.submissionId} via eas submit:retry`,
-          now,
-        });
-        return {
-          action: 'retried-existing',
-          submissionId: retriedId,
-          needsAwait: true,
-          dispatchDurationMs: Math.max(0, now().getTime() - startedAtMs),
-          receipt,
-        };
-      }
-    }
-  }
-
-  const submitArgs = [
-    easCliPath,
-    'submit',
-    '--platform',
-    platform,
-    '--profile',
-    profile,
-    '--path',
-    artifactPath,
-    '--non-interactive',
-    '--no-wait',
-    ...(platform === 'ios' ? ['--no-auto-testflight-setup'] : []),
-  ];
-  const submitResult = await run(process.execPath, submitArgs, {
-    cwd: projectDir,
-    env,
-    streamOutput: true,
-    logPrefix: `submit-${platform}`,
-    secrets,
-  });
-
-  const combinedOutput = `${submitResult.stdout}\n${submitResult.stderr}`;
-  let submissionId = parseSubmissionIdFromOutput(combinedOutput);
-
-  if (submitResult.exitCode !== 0) {
-    recordSubmitReceipt({
-      buildDir,
-      buildId,
-      status: 'failed',
-      submissionId,
-      platform,
-      profile,
-      nativeBuildVersion,
-      artifactSha256,
-      message: `eas submit --no-wait exited with ${submitResult.exitCode}`,
-      now,
-    });
-    const detail = sanitizeSecrets(submitResult.stderr || submitResult.stdout, secrets, env);
-    throw new Error(
-      `eas submit (${platform}) exited with ${submitResult.exitCode}${detail ? `: ${detail}` : ''}`,
-    );
-  }
-
-  if (!submissionId) {
-    submissionId = await fallbackFindRecentSubmissionId({
-      platform,
-      startedAtMs,
-      easCliPath,
-      projectDir,
-      env,
-      run,
-      secrets,
-    });
-  }
-
-  if (!submissionId) {
-    recordSubmitReceipt({
-      buildDir,
-      buildId,
-      status: 'failed',
-      submissionId: null,
-      platform,
-      profile,
-      nativeBuildVersion,
-      artifactSha256,
-      message: 'eas submit --no-wait exited 0 without returning a submission ID',
-      now,
-    });
-    throw new Error(
-      `eas submit (${platform}) exited 0 but no submission ID could be extracted from CLI output or eas submit:list.`,
-    );
-  }
-
-  const receipt = recordSubmitReceipt({
-    buildDir,
-    buildId,
-    status: 'submitted',
-    submissionId,
-    platform,
-    profile,
-    nativeBuildVersion,
-    artifactSha256,
-    message: 'Dispatched with --no-wait; awaiting Expo store transfer',
-    now,
-  });
-
-  return {
-    action: 'dispatched',
-    submissionId,
-    needsAwait: true,
-    dispatchDurationMs: Math.max(0, now().getTime() - startedAtMs),
-    receipt,
-  };
-}
-
-export interface AwaitStoreSubmissionResult {
-  submissionId: string;
-  status: 'FINISHED';
-  elapsedMs: number;
-  polls: number;
-}
-
-export async function awaitStoreSubmission({
-  submissionId,
-  projectDir,
-  easCliPath,
-  env,
-  run,
-  secrets = [],
-  now = () => new Date(),
-  sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms)),
-  pollIntervalMs = 15_000,
-  timeoutMs = 45 * 60_000,
-  maxConsecutiveErrors = 5,
-}: {
-  submissionId: string;
-  projectDir: string;
-  easCliPath: string;
-  env: NodeJS.ProcessEnv;
-  run: RunStoreCommand;
-  secrets?: string[];
-  now?: () => Date;
-  sleep?: (ms: number) => Promise<void>;
-  pollIntervalMs?: number;
-  timeoutMs?: number;
-  maxConsecutiveErrors?: number;
-}): Promise<AwaitStoreSubmissionResult> {
-  if (!isSubmissionId(submissionId)) {
-    throw new Error(`Invalid submission ID: ${submissionId}`);
-  }
-  const normalizedId = submissionId.trim().toLowerCase();
-  const startedAtMs = now().getTime();
-  const deadlineMs = startedAtMs + timeoutMs;
-  let polls = 0;
-  let consecutiveErrors = 0;
-
-  while (true) {
-    polls++;
-    let view: EasSubmissionView | null = null;
-    try {
-      view = await viewEasSubmission({
-        submissionId: normalizedId,
-        easCliPath,
-        projectDir,
-        env,
-        run,
-        secrets,
-      });
-      consecutiveErrors = 0;
-    } catch (error) {
-      consecutiveErrors++;
-      if (consecutiveErrors >= maxConsecutiveErrors) {
-        throw new Error(
-          `Failed to poll EAS submission ${normalizedId} after ${consecutiveErrors} consecutive attempts: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
-      }
-    }
-
-    if (view) {
-      const state = normalizeEasSubmissionStatus(view.status);
-      if (state === 'finished') {
-        return {
-          submissionId: normalizedId,
-          status: 'FINISHED',
-          elapsedMs: Math.max(0, now().getTime() - startedAtMs),
-          polls,
-        };
-      }
-      if (state === 'errored' || state === 'canceled') {
-        const errorDetail = [view.error?.errorCode, view.error?.message]
-          .filter(Boolean)
-          .map((part) => sanitizeDiagnostic(part!, env, secrets))
-          .join(': ');
-        throw new Error(
-          `EAS submission ${normalizedId} ended with ${view.status}${errorDetail ? ` (${errorDetail})` : ''}.`,
-        );
-      }
-    }
-
-    const remainingMs = deadlineMs - now().getTime();
-    if (remainingMs <= 0) {
+    if (!resolvedAppVersion) {
       throw new Error(
-        `Timed out waiting for EAS submission ${normalizedId} after ${Math.round(timeoutMs / 1000)}s.`,
+        'Missing --app-version (or build-manifest appVersion) for direct iOS upload.',
       );
     }
-    await sleep(Math.min(pollIntervalMs, remainingMs));
+    const upload = await uploadAppStoreIpaDirect({
+      ipaPath: artifactPath,
+      expectedSha256: resolvedSha256,
+      appId: DEFAULT_ASC_APP_ID,
+      bundleId,
+      bundleShortVersion: resolvedAppVersion,
+      bundleVersion: nativeBuildVersion,
+      env,
+      run,
+      fetchImpl,
+      sleep,
+      tempRoot,
+      now,
+    });
+    const receipt = recordSubmitReceipt({
+      buildDir,
+      transport: 'direct',
+      buildId,
+      status: 'succeeded',
+      deliveryId: upload.deliveryId,
+      platform,
+      profile,
+      appVersion: resolvedAppVersion,
+      nativeBuildVersion: upload.bundleVersion ?? nativeBuildVersion,
+      artifactSha256: upload.sha256,
+      message:
+        upload.action === 'reconciled-succeeded'
+          ? `Reconciled existing App Store Connect build ${upload.bundleVersion ?? ''}`.trim()
+          : `Uploaded IPA directly to App Store Connect via xcrun altool (${upload.authMode})`,
+      secrets: secretCandidates,
+      env,
+      now,
+    });
+    return {
+      action: upload.action,
+      transport: 'direct',
+      platform,
+      authMode: upload.authMode,
+      deliveryId: upload.deliveryId,
+      submissionDurationMs: Math.max(0, now().getTime() - startedAtMs),
+      receipt,
+    };
+  } catch (error) {
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    recordSubmitReceipt({
+      buildDir,
+      transport: 'direct',
+      buildId,
+      status: 'failed',
+      platform,
+      profile,
+      appVersion: resolvedAppVersion,
+      nativeBuildVersion,
+      artifactSha256: resolvedSha256,
+      message: rawMessage,
+      secrets: secretCandidates,
+      env,
+      now,
+    });
+    throw new Error(sanitizeDiagnostic(rawMessage, env, secretCandidates), { cause: error });
   }
 }

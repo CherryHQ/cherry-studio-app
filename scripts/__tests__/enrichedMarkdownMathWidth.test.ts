@@ -200,20 +200,66 @@ int main(void)
     expect(filePatch('ios/segments/ENRMMathContainerView.m')).toBeUndefined();
   });
 
-  test('keeps Android math changes limited to the existing screen-reader compatibility fix', () => {
+  test('keeps Android math-source changes limited to compatibility and drawer-swipe touch guards', () => {
     const sections = patch.split(/^(?=diff --git )/m).filter((section) => {
       const file = /^diff --git a\/(\S+)/.exec(section)?.[1];
-      return file?.startsWith('android/') && /math/i.test(file);
+      return file?.startsWith('android/src/math/');
     });
     expect(sections).toHaveLength(1);
-    const changes = sections[0]
+    const mathRoot = 'android/src/math/java/com/swmansion/enriched/markdown';
+    const containerPatch = filePatch(`${mathRoot}/segments/MathContainerView.kt`);
+    if (!containerPatch) throw new Error('Missing Android MathContainerView patch');
+    for (const file of [
+      'spans/MathInlineSpan.kt',
+      'renderer/MathInlineRenderer.kt',
+      'spans/MathMeasureHelper.kt',
+      'spans/MathInlinePlaceholderSpan.kt',
+    ]) {
+      expect(filePatch(`${mathRoot}/${file}`)).toBeUndefined();
+    }
+    const changes = containerPatch
       .split('\n')
       .filter((line) => /^[+-](?![+-])/.test(line))
       .map(compact);
     expect(changes).toEqual([
+      '+importandroid.view.MotionEvent',
       '+importandroidx.core.view.ViewCompat',
       '-isScreenReaderFocusable=true',
       '+ViewCompat.setScreenReaderFocusable(this,true)',
+      '+overridefundispatchTouchEvent(event:MotionEvent):Boolean{',
+      '+if(',
+      '+event.actionMasked==MotionEvent.ACTION_DOWN&&',
+      '+(scrollView.canScrollHorizontally(-1)||scrollView.canScrollHorizontally(1))',
+      '+){',
+      "+//Thedrawer'spendingpaniscancelledbythenativeinterceptrequest.",
+      '+//Releasethelockbeforechilddispatchsoverticaldragscanscrollthemessagelist.',
+      '+parent?.requestDisallowInterceptTouchEvent(true)',
+      '+parent?.requestDisallowInterceptTouchEvent(false)',
+      '+}',
+      '+returnsuper.dispatchTouchEvent(event)',
+      '+}',
+      '+',
     ]);
+  });
+
+  test.each([
+    [
+      'src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt',
+      'splitMathChildren',
+    ],
+    [
+      'src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt',
+      'measureMathSegmentHeights',
+    ],
+    [
+      'src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt',
+      'MeasurementStore.measureMathSegmentHeights',
+    ],
+    [
+      'src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt',
+      'class MarkdownSegmentMathPromotionTest',
+    ],
+  ])('registers the Android patch for %s', (file, expected) => {
+    expect(filePatch(`android/${file}`)).toContain(expected);
   });
 });

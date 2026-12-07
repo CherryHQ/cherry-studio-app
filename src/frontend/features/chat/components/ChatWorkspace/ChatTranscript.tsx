@@ -74,8 +74,9 @@ export function ChatTranscript({
   );
   const liveDockHeight = composer?.meta.compactDockHeight;
   const dockLift = composer?.meta.dockLift;
-  const visualBottomAccessoryHeight = useDerivedValue(
-    () => (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0),
+  const dockDrop = composer?.meta.dockDrop;
+  const visualBottomAccessoryHeight = useDerivedValue(() =>
+    Math.max(0, (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0) - (dockDrop?.get() ?? 0)),
   );
   const scrollProgress = useSharedValue(1);
   const reportedHeaderHeight = useHeaderHeight();
@@ -110,7 +111,15 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10"
+          pointerEvents="none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+        </View>
+      ) : null}
       {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
         <View
           className="absolute right-0 left-0 z-10 px-4 py-1.5"

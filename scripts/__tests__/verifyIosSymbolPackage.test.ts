@@ -263,7 +263,7 @@ afterEach(() => {
 });
 
 it.each(['success', 'missing-symbols', 'verify-failed', 'submit-failed'])(
-  'submission checks the local symbol directory before eas submit --path (%s)',
+  'submission checks the local symbol directory before direct iOS store upload (%s)',
   (scenario) => {
     const root = mkdtempSync(join(tmpdir(), 'cherry-workflow-test-'));
     roots.push(root);
@@ -288,9 +288,9 @@ it.each(['success', 'missing-symbols', 'verify-failed', 'submit-failed'])(
   echo '{"slices":3,"thirdPartySymbols":[]}'
   exit 0
 fi
-if [[ "$1 $2" == "--import tsx" && "$3" == "scripts/releaseLocalBuild.ts" && "$4" == "dispatch-submit" ]]; then
-  echo "dispatch" >> "$CALLS"
-  [[ "$*" == *"--platform ios"* && "$*" == *"--profile production"* && "$*" == *"--artifact-path $IOS_IPA_PATH"* ]] || exit 2
+if [[ "$1 $2" == "--import tsx" && "$3" == "scripts/releaseLocalBuild.ts" && "$4" == "submit-store" ]]; then
+  echo "submit-store" >> "$CALLS"
+  [[ "$*" == *"--platform ios"* && "$*" == *"--profile production"* && "$*" == *"--artifact-path $IOS_IPA_PATH"* && "$*" == *"--app-version $APP_VERSION"* ]] || exit 2
   if [[ "$SCENARIO" == submit-failed ]]; then exit 1; fi
   exit 0
 fi
@@ -306,11 +306,11 @@ exit 2`,
     );
     const steps = workflow.jobs['submit-ios'].steps.filter(
       (step: { run?: string }) =>
-        step.run?.includes('verifyIosSymbolPackage.ts') || step.run?.includes('dispatch-submit'),
+        step.run?.includes('verifyIosSymbolPackage.ts') || step.run?.includes('submit-store'),
     );
     expect(steps.map((step: { name: string }) => step.name)).toEqual([
       'Verify local iOS symbols',
-      'Dispatch iOS build to App Store Connect',
+      'Upload iOS IPA directly to App Store Connect',
     ]);
     const result = spawnSync(
       'bash',
@@ -327,6 +327,7 @@ exit 2`,
           IOS_ARCHIVE_DIR: archiveDir,
           IOS_IPA_PATH: ipaPath,
           IOS_EXPECTED_SHA256: 'a'.repeat(64),
+          APP_VERSION: '0.6.2',
           NATIVE_BUILD_VERSION: '70',
           GITHUB_OUTPUT: join(root, 'github-output'),
           GITHUB_STEP_SUMMARY: join(root, 'summary'),
@@ -338,7 +339,9 @@ exit 2`,
     expect(result.status === 0).toBe(scenario === 'success');
     const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
     expect(calls).toEqual(
-      scenario === 'success' || scenario === 'submit-failed' ? ['verify', 'dispatch'] : ['verify'],
+      scenario === 'success' || scenario === 'submit-failed'
+        ? ['verify', 'submit-store']
+        : ['verify'],
     );
   },
 );

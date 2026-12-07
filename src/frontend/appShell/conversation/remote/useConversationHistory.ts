@@ -28,6 +28,7 @@ import { useConversationSnapshot } from './useConversation';
 
 const RETIRED = new ConversationReadError({ code: 'retired', retry: 'none' });
 const MAX_PAGING_VERSION_RECOVERIES = 2;
+const EMPTY_MESSAGES: readonly ConversationMessage[] = [];
 
 /** The shared window view plus the installed revision the presenter reconciles against. */
 export type RemoteConversationHistoryView = ConversationHistoryView & {
@@ -172,6 +173,15 @@ export function useConversationHistory(
   }, [hasPreviousPage, isFetching, loadPage, fetchPreviousPage]);
   const visibleStartIndex =
     retired || around ? 0 : Math.max(0, messages.length - renderWindow.visibleMessages.length);
+  const visibleMessages = useMemo(
+    () =>
+      retired
+        ? EMPTY_MESSAGES
+        : around || visibleStartIndex === 0
+          ? messages
+          : messages.slice(visibleStartIndex),
+    [around, messages, retired, visibleStartIndex],
+  );
   let hiddenUserTurnCount = 0;
   if (!retired) {
     for (let index = 0; index < visibleStartIndex; index += 1) {
@@ -182,7 +192,7 @@ export function useConversationHistory(
     dataKey: JSON.stringify([session?.scope, session?.ref.sessionId, around, navigationKey]),
     revision: version,
     readCitations: retired ? undefined : session?.history.readCitations,
-    messages: retired ? [] : around ? messages : messages.slice(visibleStartIndex),
+    messages: visibleMessages,
     installedVersion: query.isPlaceholderData ? undefined : query.data?.pages[0]?.version,
     error: retired ? RETIRED : (query.error ?? undefined),
     isLoadingInitial: Boolean(

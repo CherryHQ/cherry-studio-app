@@ -7,6 +7,8 @@ let mockPathname = '/';
 let mockParams: Record<string, string | undefined> = {};
 let mockLocalViewMode: 'sessions' | 'agents' = 'sessions';
 let mockConnections: { id: string; status: string }[] = [];
+let mockConnectionsLoading = false;
+let mockConnectionsError: unknown = undefined;
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn((params: Record<string, string | undefined>) => {
   mockParams = { ...mockParams, ...params };
@@ -28,7 +30,11 @@ jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockLocalViewMode, mockSetLocalViewMode] as const,
 }));
 jest.mock('@/frontend/hooks/useDesktopConnections', () => ({
-  useDesktopConnections: () => ({ connections: mockConnections }),
+  useDesktopConnections: () => ({
+    connections: mockConnections,
+    error: mockConnectionsError,
+    isLoading: mockConnectionsLoading,
+  }),
 }));
 
 const Probe = memo(function Probe() {
@@ -59,6 +65,8 @@ describe('ChatSourceProvider', () => {
     mockParams = {};
     mockLocalViewMode = 'sessions';
     mockConnections = [];
+    mockConnectionsLoading = false;
+    mockConnectionsError = undefined;
     localTargets.length = 0;
     sourceRenders.mockClear();
     mockReplace.mockClear();
@@ -110,6 +118,7 @@ describe('ChatSourceProvider', () => {
   });
 
   test('updates only local chat consumers when switching local sessions', () => {
+    mockConnections = [{ id: 'pc', status: 'paired' }];
     navigate('/', { sessionId: 's1' });
     render();
     const initial = snapshot;
@@ -135,6 +144,7 @@ describe('ChatSourceProvider', () => {
   });
 
   test('keeps a desktop source while settings fill the content region', () => {
+    mockConnections = [{ id: 'pc', status: 'paired' }];
     navigate('/remote', { connectionId: 'pc', sessionId: 'r1' });
     render();
     navigate('/settings', {});
@@ -193,6 +203,7 @@ describe('ChatSourceProvider', () => {
     rerender();
     expect(snapshot.viewMode).toBe('agents');
 
+    mockConnections = [{ id: 'pc', status: 'paired' }];
     navigate('/remote', { connectionId: 'pc', sessionId: 'r1' });
     rerender();
     expect(snapshot.remoteViewMode).toBe('agents');
@@ -238,6 +249,10 @@ describe('ChatSourceProvider', () => {
   });
 
   test('replaces the /remote route cleanly without calling router.setParams when switching desktops', () => {
+    mockConnections = [
+      { id: 'pc1', status: 'paired' },
+      { id: 'pc2', status: 'paired' },
+    ];
     navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
     render();
     act(() => snapshot.selectDevice('pc2'));
@@ -259,5 +274,71 @@ describe('ChatSourceProvider', () => {
       params: { connectionId: 'pc1' },
     });
     expect(mockSetParams).not.toHaveBeenCalled();
+  });
+
+  test('falls back to another paired desktop when the active remote desktop is removed', () => {
+    mockConnections = [
+      { id: 'pc1', status: 'paired' },
+      { id: 'pc2', status: 'paired' },
+    ];
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    render();
+    mockReplace.mockClear();
+
+    mockConnections = [{ id: 'pc2', status: 'paired' }];
+    rerender();
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/remote',
+      params: { connectionId: 'pc2' },
+    });
+  });
+
+  test('switches back to local chat and navigates to / when the last paired desktop is removed', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/', { sessionId: 'local-1' });
+    render();
+    act(() => snapshot.selectDevice('pc1'));
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    rerender();
+    mockReplace.mockClear();
+
+    mockConnections = [];
+    rerender();
+
+    expect(snapshot.source).toBe('local');
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/',
+      params: expect.objectContaining({ sessionId: 'local-1' }),
+    });
+  });
+
+  test('waits until returning from settings to navigate away when removing the last desktop', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    render();
+    navigate('/settings/device-connections/pc1', {});
+    rerender();
+    mockReplace.mockClear();
+
+    mockConnections = [];
+    rerender();
+
+    expect(snapshot.source).toBe('local');
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    rerender();
+    expect(mockReplace).toHaveBeenCalledWith('/');
+  });
+
+  test('does not redirect away from /remote while desktop connections are still loading', () => {
+    mockConnections = [];
+    mockConnectionsLoading = true;
+    navigate('/remote', { connectionId: 'pc1', sessionId: 'r1' });
+    render();
+
+    expect(snapshot.source).toBe('remote');
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

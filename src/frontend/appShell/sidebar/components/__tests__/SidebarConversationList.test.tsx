@@ -144,6 +144,9 @@ jest.mock('@/frontend/appShell/navigation', () => {
   };
 });
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ reconnect: jest.fn() }),
+}));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockIsSessionTreeEnabled, jest.fn()],
 }));

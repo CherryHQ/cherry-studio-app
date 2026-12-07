@@ -23,6 +23,10 @@ const disconnect = jest.fn((id: string) => {
   connections = connections.filter((item) => item.id !== id);
   changed();
 });
+const suspendPersistent = jest.fn((id: string) => {
+  connections = connections.filter((item) => item.id !== id);
+  changed();
+});
 let runtime: RemoteConnectionNotificationRuntime;
 
 beforeEach(async () => {
@@ -37,6 +41,7 @@ beforeEach(async () => {
         return () => {};
       },
       disconnect,
+      suspendPersistent,
     } as unknown as DesktopConnectionManager,
     { acquire } as unknown as KeepAliveCoordinator,
     {
@@ -102,13 +107,14 @@ test('a current disconnect releases the connection while a stale card cannot dis
   expect(release).toHaveBeenCalledTimes(2);
 });
 
-test('platform expiry disconnects every PC and does not reacquire protection during cleanup', () => {
+test('platform expiry suspends every PC without persisting user disconnect or reacquiring protection', () => {
   connect();
   connections.push({ id: 'pc 2', name: 'Second PC', token: 'second', status: 'connecting' });
   changed();
   interrupted();
   expect(connections).toEqual([]);
-  expect(disconnect.mock.calls.map(([id]) => id)).toEqual(['pc 1', 'pc 2']);
+  expect(suspendPersistent.mock.calls.map(([id]) => id)).toEqual(['pc 1', 'pc 2']);
+  expect(disconnect).not.toHaveBeenCalled();
   expect(acquire).toHaveBeenCalledTimes(1);
   expect(notifications).toHaveBeenLastCalledWith([]);
 });
