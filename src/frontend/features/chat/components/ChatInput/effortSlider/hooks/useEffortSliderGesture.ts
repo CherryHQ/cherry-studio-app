@@ -32,7 +32,7 @@ type EffortSliderGestureConfig = {
 };
 
 export type EffortSliderGesture = {
-  gesture: ReturnType<typeof Gesture.Pan>;
+  gesture: ReturnType<typeof Gesture.Simultaneous>;
   /** Normalized thumb position, 0..1. */
   position: SharedValue<number>;
   /** Measured track width in dp; write from onLayout. */
@@ -57,6 +57,10 @@ export function useEffortSliderGesture({
   const activeStopIndex = useSharedValue(initialIndex);
   const committedStop = useSharedValue({ index: initialIndex, stopCount });
   const isPressed = useSharedValue(false);
+  const didActivate = useSharedValue(false);
+  const didCommit = useSharedValue(false);
+  const panEnded = useSharedValue(false);
+  const tapEnded = useSharedValue(false);
   const trackWidth = useSharedValue(0);
   const notifyStopChange = useCommittedCallback((index: number) => onStopChange?.(index));
   const commit = useCommittedCallback(onCommit);
@@ -80,11 +84,16 @@ export function useEffortSliderGesture({
   );
 
   const gesture = useMemo(() => {
-    const seek = (x: number) => {
+    const indexForX = (x: number) => {
       'worklet';
       const width = Math.max(trackWidth.value, 1);
       const raw = trackXToFraction(x, width, thumbCenterInset);
-      const snapIndex = nearestStopIndex(raw, stopCount);
+      return { raw, snapIndex: nearestStopIndex(raw, stopCount) };
+    };
+
+    const seek = (x: number) => {
+      'worklet';
+      const { raw, snapIndex } = indexForX(x);
       position.value = magnetize(raw, stopCount, effortSliderMagnetRadius);
       if (snapIndex !== activeStopIndex.value) {
         activeStopIndex.value = snapIndex;
@@ -92,13 +101,36 @@ export function useEffortSliderGesture({
       }
     };
 
-    return Gesture.Pan()
+    const finish = (target: number, targetStopCount: number, committed: boolean) => {
+      'worklet';
+      isPressed.value = false;
+      didCommit.value = committed;
+      const targetFraction = stopFraction(target, targetStopCount);
+      if (reducedMotion) {
+        position.value = targetFraction;
+      } else {
+        position.value = withTiming(targetFraction, effortSliderSnapTiming);
+      }
+      activeStopIndex.value = target;
+      if (committed) runOnJS(commit)(target);
+      else runOnJS(cancel)();
+    };
+
+    const pan = Gesture.Pan()
       .enabled(!disabled)
       .minDistance(0)
       .onBegin((event) => {
         'worklet';
         isPressed.value = true;
+        didActivate.value = false;
+        didCommit.value = false;
+        panEnded.value = false;
+        tapEnded.value = false;
         seek(event.x);
+      })
+      .onStart(() => {
+        'worklet';
+        didActivate.value = true;
       })
       .onUpdate((event) => {
         'worklet';
@@ -106,31 +138,62 @@ export function useEffortSliderGesture({
       })
       .onFinalize((_event, success) => {
         'worklet';
-        if (!isPressed.value) return;
-        isPressed.value = false;
-        const committed = committedStop.get();
-        const target = success ? nearestStopIndex(position.value, stopCount) : committed.index;
-        const targetFraction = stopFraction(target, success ? stopCount : committed.stopCount);
-        if (reducedMotion) {
-          position.value = targetFraction;
-        } else {
-          position.value = withTiming(targetFraction, effortSliderSnapTiming);
+        panEnded.value = true;
+        if (!isPressed.value || didCommit.value) return;
+        if (success) {
+          finish(nearestStopIndex(position.value, stopCount), stopCount, true);
+          return;
         }
-        activeStopIndex.value = target;
-        if (success) runOnJS(commit)(target);
-        else runOnJS(cancel)();
+        // On Android a quick tap ends Pan as failed without activating; wait for Tap to settle.
+        if (didActivate.value || tapEnded.value) {
+          const committed = committedStop.get();
+          finish(committed.index, committed.stopCount, false);
+        }
       });
+
+    const tap = Gesture.Tap()
+      .enabled(!disabled)
+      .onEnd((event, success) => {
+        'worklet';
+        if (!success || didActivate.value || didCommit.value) return;
+        const { snapIndex } = indexForX(event.x);
+        if (snapIndex !== activeStopIndex.value) {
+          activeStopIndex.value = snapIndex;
+          runOnJS(notifyStopChange)(snapIndex);
+        }
+        finish(snapIndex, stopCount, true);
+      })
+      .onFinalize((_event, success) => {
+        'worklet';
+        tapEnded.value = true;
+        if (
+          !success &&
+          isPressed.value &&
+          !didActivate.value &&
+          !didCommit.value &&
+          panEnded.value
+        ) {
+          const committed = committedStop.get();
+          finish(committed.index, committed.stopCount, false);
+        }
+      });
+
+    return Gesture.Simultaneous(pan, tap);
   }, [
     activeStopIndex,
     cancel,
     commit,
     committedStop,
+    didActivate,
+    didCommit,
     disabled,
     isPressed,
     notifyStopChange,
+    panEnded,
     position,
     reducedMotion,
     stopCount,
+    tapEnded,
     thumbCenterInset,
     trackWidth,
   ]);

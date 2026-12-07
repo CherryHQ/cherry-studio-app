@@ -178,11 +178,46 @@ jest.mock('react-native-gesture-handler', () => ({
       onBegin(callback: unknown) {
         return Object.assign(this, { begin: callback });
       },
+      onStart(callback: unknown) {
+        return Object.assign(this, { start: callback });
+      },
       onUpdate(callback: unknown) {
         return Object.assign(this, { update: callback });
       },
       onFinalize(callback: unknown) {
         return Object.assign(this, { finalize: callback });
+      },
+    }),
+    Tap: () => ({
+      enabled() {
+        return this;
+      },
+      onEnd(callback: unknown) {
+        return Object.assign(this, { end: callback });
+      },
+      onFinalize(callback: unknown) {
+        return Object.assign(this, { finalize: callback });
+      },
+    }),
+    Simultaneous: (
+      pan: {
+        begin?: (event: unknown) => void;
+        start?: (event: unknown) => void;
+        update?: (event: unknown) => void;
+        finalize?: (event: unknown, success: boolean) => void;
+      },
+      tap?: {
+        finalize?: (event: unknown, success: boolean) => void;
+      },
+    ) => ({
+      begin: (event: unknown) => pan.begin?.(event),
+      update: (event: unknown) => {
+        pan.start?.(event);
+        pan.update?.(event);
+      },
+      finalize: (event: unknown, success: boolean) => {
+        pan.finalize?.(event, success);
+        tap?.finalize?.(event, success);
       },
     }),
   },
