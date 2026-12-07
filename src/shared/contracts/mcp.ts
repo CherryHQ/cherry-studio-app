@@ -1,4 +1,4 @@
-import type { McpServer } from '@/shared/data/types/mcpServer';
+import type { McpServer, RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
 import type { McpAppLaunch, McpAppChannel, McpAppView, McpAppHostContext } from './mcpApp';
 import type { McpResourceReference } from './mcpContent';
@@ -8,7 +8,7 @@ export type McpConnectionConfig = {
   origin?: 'remote';
   endpointUrl: string;
   headers?: Record<string, string>;
-  oauth?: { authorizationId: string; clientId: string };
+  oauth?: RemoteMcpServer['oauth'];
 };
 
 export type McpToolSummary = {
@@ -75,29 +75,51 @@ export type McpAuthorizationStage =
   | 'token_exchange'
   | 'token_refresh';
 
-export type McpAuthorizationErrorOptions = {
-  cause?: unknown;
+type McpAuthorizationReason =
+  | 'authorization_header_conflict'
+  | 'callback_error'
+  | 'https_required'
+  | 'invalid_callback'
+  | 'invalid_client'
+  | 'invalid_client_metadata'
+  | 'invalid_grant'
+  | 'redirect_uri_rejected'
+  | 'invalid_request'
+  | 'invalid_scope'
+  | 'invalid_url'
+  | 'issuer_mismatch'
+  | 'metadata_missing'
+  | 'missing_code'
+  | 'pkce_unsupported'
+  | 'registration_unsupported'
+  | 'resource_mismatch'
+  | 'server_error'
+  | 'temporarily_unavailable'
+  | 'timeout'
+  | 'unauthorized_client'
+  | 'unsupported_auth_method'
+  | 'unsupported_response_type';
+
+type McpAuthorizationErrorOptions = {
   stage?: McpAuthorizationStage;
-  detailCode?: string;
+  reason?: McpAuthorizationReason;
+  statusCode?: number;
 };
 
 export class McpAuthorizationError extends Error {
   readonly stage?: McpAuthorizationStage;
-  readonly detailCode?: string;
+  readonly reason?: McpAuthorizationReason;
+  readonly statusCode?: number;
 
   constructor(
     readonly code: McpAuthorizationErrorCode,
     options?: McpAuthorizationErrorOptions,
   ) {
-    super(
-      options?.stage
-        ? `MCP authorization (${options.stage}): ${code}`
-        : `MCP authorization: ${code}`,
-      options?.cause !== undefined ? { cause: options.cause } : undefined,
-    );
+    super(`MCP authorization: ${code}`);
     this.name = 'McpAuthorizationError';
     this.stage = options?.stage;
-    this.detailCode = options?.detailCode;
+    this.reason = options?.reason;
+    this.statusCode = options?.statusCode;
     this.stack = undefined;
   }
 }

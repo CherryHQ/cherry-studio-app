@@ -1,3 +1,4 @@
+import { createHash as mockCreateHash } from 'node:crypto';
 import { TransformStream as NodeTransformStream } from 'node:stream/web';
 
 import {
@@ -7,12 +8,26 @@ import {
   SdkHttpError,
 } from '@modelcontextprotocol/client';
 
+import { mcpServerService } from '@/backend/data/services/McpServerService';
 import { McpLegacyFallbackError } from '@/shared/contracts/mcp';
+import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
 import { createRemoteMcpClient } from '../mcpProtocolClient';
+import { McpRuntimeService } from '../McpRuntimeService';
 
 const mockFetch = jest.fn();
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockFetch(...args) }));
+
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_algorithm: string, value: string) =>
+    mockCreateHash('sha256').update(value).digest('hex'),
+}));
+jest.mock('../mcpToolCatalogStore', () => ({
+  ...jest.requireActual('../mcpToolCatalogStore'),
+  readMcpToolCatalog: jest.fn(),
+  writeMcpToolCatalog: jest.fn(),
+}));
 
 globalThis.TransformStream = NodeTransformStream as typeof TransformStream;
 
@@ -276,9 +291,11 @@ it('closes the connected legacy client when fallback publication throws', async 
   }
 });
 
-it('paginates a 300-tool remote server by cursor without dropping earlier pages', async () => {
+it('loads all 300 tools through the runtime and calls tools from different pages on later turns', async () => {
+  const calls: string[] = [];
   const cursorsSeen: (string | undefined)[] = [];
   mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+    if (init.method === 'GET') return new Response(null, { status: 405 });
     if (init.method === 'DELETE') return new Response(null, { status: 200 });
     const request = JSON.parse(String(init.body));
     if (request.method === 'server/discover') {
@@ -323,6 +340,7 @@ it('paginates a 300-tool remote server by cursor without dropping earlier pages'
       );
     }
     if (request.method === 'tools/call') {
+      calls.push(request.params.name);
       return new Response(
         JSON.stringify({
           jsonrpc: '2.0',
@@ -339,32 +357,44 @@ it('paginates a 300-tool remote server by cursor without dropping earlier pages'
     throw new Error(`Unexpected method ${request.method}`);
   });
 
-  const client = await open();
+  const service = new McpRuntimeService();
+  const config = { endpointUrl: 'https://example.com/mcp' };
   try {
-    const signal = new AbortController().signal;
-    // Explicit cursor pagination through mcpProtocolClient.listTools
-    const page2 = await client.listTools({ params: { cursor: '1' }, options: { signal } });
-    expect(page2.tools).toHaveLength(100);
-    expect(page2.tools[0]!.name).toBe('tool_100');
-    expect(page2.nextCursor).toBe('2');
+    const info = await service.getServerInfo(config);
+    expect(info.name).toBe('paginated-fixture');
+    expect(cursorsSeen).toEqual([]);
 
-    const page3 = await client.listTools({ params: { cursor: '2' }, options: { signal } });
-    expect(page3.tools).toHaveLength(100);
-    expect(page3.tools[99]!.name).toBe('tool_299');
-    expect(page3.nextCursor).toBeUndefined();
+    const server: RemoteMcpServer = {
+      ...config,
+      id: 'saved-paginated-server',
+      name: info.name,
+      isEnabled: true,
+      disabledTools: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    jest.spyOn(mcpServerService, 'getById').mockResolvedValue(server);
+    await expect(service.listTools(server.id)).resolves.toHaveLength(300);
+    expect(cursorsSeen).toEqual([undefined, '1', '2']);
 
-    // Calling a tool from page 2 still succeeds after page 3 was loaded.
-    await expect(
-      client.callTool({ name: 'tool_100', args: {}, options: { abortSignal: signal } }),
-    ).resolves.toMatchObject({ content: [{ type: 'text', text: 'tool_100' }] });
-
-    // Full no-cursor listing aggregates all 300 tools cleanly.
-    const all = await client.listTools({ options: { signal } });
-    expect(all.tools).toHaveLength(300);
-    expect(all.tools[0]!.name).toBe('tool_0');
-    expect(all.tools[299]!.name).toBe('tool_299');
-    expect(cursorsSeen).toEqual(['1', '2', undefined, '1', '2']);
+    for (const [turn, toolIndex] of [0, 299].entries()) {
+      const descriptors = await service.listExecutableToolDescriptors(server.id);
+      expect(descriptors).toHaveLength(300);
+      const descriptor = descriptors[toolIndex]!;
+      const [tool] = service.createRuntimeTools([{ approval: 'ask', descriptor }]);
+      await expect(
+        tool!.execute({
+          input: {},
+          signal: new AbortController().signal,
+          toolCallId: `call-${turn}`,
+          turnId: `turn-${turn}`,
+        }),
+      ).resolves.toMatchObject({ modelContent: [{ type: 'text', text: `tool_${toolIndex}` }] });
+    }
+    expect(calls).toEqual(['tool_0', 'tool_299']);
+    expect(cursorsSeen).toEqual([undefined, '1', '2']);
   } finally {
-    await client.close();
+    await service._doStop();
+    jest.restoreAllMocks();
   }
 });

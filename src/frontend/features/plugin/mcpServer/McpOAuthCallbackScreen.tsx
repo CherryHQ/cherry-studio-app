@@ -8,7 +8,7 @@ import { queryKeys, useBackendModule } from '@/frontend/data';
 import { McpAuthorizationError } from '@/shared/contracts/mcp';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import { describeMcpError } from './mcpServerForm';
+import { describeMcpError, getMcpErrorLogContext } from './mcpServerForm';
 
 const logger = loggerService.withContext('McpOAuthCallbackScreen');
 
@@ -34,10 +34,7 @@ export function McpOAuthCallbackScreen() {
         .catch((error: unknown) => {
           if (error instanceof McpAuthorizationError && error.code === 'cancelled') return;
           const failure = describeMcpError(error, 'connect');
-          logger.error('Failed to complete MCP OAuth callback', {
-            detail: failure.technicalDetail,
-            error,
-          });
+          logger.error('Failed to complete MCP OAuth callback', getMcpErrorLogContext(error));
           toast.show({
             label: t(failure.summaryKey, failure.summaryParams),
             variant: 'danger',

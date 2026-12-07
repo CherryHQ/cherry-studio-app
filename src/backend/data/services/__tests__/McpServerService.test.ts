@@ -159,6 +159,13 @@ describe('McpServerService', () => {
     },
   );
 
+  it('persists a dynamic OAuth grant without a configured public client ID', async () => {
+    const reference = { authorizationId: oauth.authorizationId };
+    const server = await service.saveOAuthConnection(oauthInput, reference);
+    await expect(service.getById(server.id)).resolves.toMatchObject({ oauth: reference });
+    expect(server.origin === 'builtin' ? undefined : server.oauth).toEqual(reference);
+  });
+
   it('preserves OAuth when editing routing headers or disabling, and clears it on removal', async () => {
     const server = await service.saveOAuthConnection(oauthInput, oauth);
     const headers = { 'X-Tenant': 'tenant-1' };

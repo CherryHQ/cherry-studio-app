@@ -11,23 +11,20 @@ export function assertMcpOAuthUrl(
   } catch {
     throw new McpAuthorizationError('configuration', {
       stage,
-      detailCode: 'invalid_url',
-      cause: new Error('Invalid OAuth URL'),
+      reason: 'invalid_url',
     });
   }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
     throw new McpAuthorizationError('configuration', {
       stage,
-      detailCode: 'https_required',
-      cause: new Error('OAuth URL must use HTTPS'),
+      reason: 'https_required',
     });
   }
   if (url.username || url.password || url.hash) {
     throw new McpAuthorizationError('configuration', {
       stage,
-      detailCode: 'invalid_url',
-      cause: new Error('OAuth URL must not include credentials or a fragment'),
+      reason: 'invalid_url',
     });
   }
   return url;
@@ -37,12 +34,7 @@ export function assertMcpOAuthUrl(
 export function createMcpOAuthFetch(): typeof globalThis.fetch {
   return createFetchBridge({
     assertUrl: assertMcpOAuthUrl,
-    unsupportedMethodError: () =>
-      new McpAuthorizationError('configuration', {
-        stage: 'configuration',
-        detailCode: 'unsupported_method',
-        cause: new Error('Unsupported OAuth HTTP method'),
-      }),
+    unsupportedMethodError: () => new McpAuthorizationError('configuration'),
     maxResponseBytes: 512 * 1024,
     timeoutMs: 30_000,
   });

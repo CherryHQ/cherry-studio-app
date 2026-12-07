@@ -1,20 +1,22 @@
 import {
   checkResourceAllowed,
   computeScopeUnion,
-  discoverOAuthServerInfo,
+  discoverAuthorizationServerMetadata,
+  discoverOAuthProtectedResourceMetadata,
   exchangeAuthorization,
+  extractWWWAuthenticateParams,
   InsecureTokenEndpointError,
   IssuerMismatchError,
+  LATEST_PROTOCOL_VERSION,
   OAuthError,
-  extractWWWAuthenticateParams,
   refreshAuthorization,
   registerClient,
   RegistrationRejectedError,
+  resourceUrlFromServerUrl,
   validateAuthorizationResponseIssuer,
   validateClientMetadataUrl,
   type AuthorizationServerMetadata,
   type FetchLike,
-  type OAuthClientInformation,
   type OAuthTokens,
 } from '@modelcontextprotocol/client';
 import { randomUUID } from 'expo-crypto';
@@ -41,11 +43,18 @@ const ATTEMPT_LIFETIME_MS = 10 * 60 * 1000;
 const secretKey = (id: string) => profileScopedName(`mcp-oauth.${z.uuidv4().parse(id)}`);
 const secret = z.string().min(1).max(65_536).regex(/^\S+$/);
 
+const ClientAuthMethod = z.enum(['none', 'client_secret_post', 'client_secret_basic']);
+const ClientSchema = z.object({
+  client_id: z.string().min(1),
+  client_secret: secret.optional(),
+  token_endpoint_auth_method: ClientAuthMethod.optional(),
+});
+
 const GrantSchema = z.object({
   version: z.literal(1),
   endpointUrl: z.url(),
   resource: z.url().optional(),
-  client: z.object({ client_id: z.string().min(1), client_secret: secret.optional() }),
+  client: ClientSchema,
   // Keep only fields used after discovery. Both OAuth and OIDC discovery are handled by the SDK.
   metadata: z.object({
     issuer: z.url(),
@@ -71,126 +80,193 @@ type Attempt = {
   expiresAt: number;
   input: McpOAuthStartInput;
   previous?: McpServer;
+  configuredClientId?: string;
   state: string;
   verifier: string;
   redirectUrl: string;
   metadata: AuthorizationServerMetadata;
-  resource?: string;
-  client: OAuthClientInformation;
+  resource: string;
+  client: Grant['client'];
   completing: boolean;
   scope?: string;
 };
 
-const SAFE_OAUTH_TOKEN_PATTERN = /^[a-z0-9_]{1,64}$/i;
-const SAFE_SYSTEM_CODE_PATTERN = /^[A-Z][A-Z0-9_]{2,48}$/;
-const CALLBACK_CONFIG_ERRORS = new Set([
-  'invalid_request',
-  'unauthorized_client',
-  'unsupported_response_type',
-  'invalid_scope',
-]);
-const CALLBACK_SERVER_ERRORS = new Set(['server_error', 'temporarily_unavailable']);
-
-function isWithinOrigin(from: URL, to: URL): boolean {
-  if (from.protocol === to.protocol && from.host === to.host) return true;
-  return (
-    from.protocol === 'http:' &&
-    to.protocol === 'https:' &&
-    from.hostname === to.hostname &&
-    !from.port &&
-    !to.port
-  );
-}
-
-function parseRegistrationErrorCode(body: string): string | undefined {
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown };
-    if (typeof parsed.error === 'string' && SAFE_OAUTH_TOKEN_PATTERN.test(parsed.error)) {
-      return parsed.error;
+function projectOAuthError(
+  error: unknown,
+  stage: McpAuthorizationStage,
+  statusCode?: number,
+): McpAuthorizationError {
+  if (error instanceof McpAuthorizationError) return error;
+  if (RegistrationRejectedError.isInstance(error)) {
+    const statusCode = error.status;
+    if (statusCode === 429 || (statusCode >= 500 && statusCode !== 501))
+      return new McpAuthorizationError('network', { stage, statusCode });
+    if ([404, 405, 501].includes(statusCode)) {
+      return new McpAuthorizationError('configuration', {
+        stage,
+        reason: 'registration_unsupported',
+        statusCode,
+      });
     }
-  } catch {
-    // Non-JSON error bodies are never echoed verbatim.
-  }
-  return undefined;
-}
-
-/**
- * Extracts only closed, non-secret diagnostic facts (HTTP status, OAuth/system code, timeout/network kind)
- * so callers and logs can explain why OAuth failed without leaking tokens or attacker-controlled text.
- */
-function sanitizeOAuthCause(error: unknown, fallbackMessage: string): Error {
-  if (isHttpError(error)) {
-    return Object.assign(
-      new Error(
-        `OAuth HTTP ${error.kind}${error.status !== undefined ? ` (${error.status})` : ''}`,
-      ),
+    let reason: unknown;
+    try {
+      reason = JSON.parse(error.body)?.error;
+    } catch {
+      // Only known OAuth codes from a JSON body are retained.
+    }
+    return new McpAuthorizationError(
+      statusCode >= 400 && statusCode < 500 ? 'configuration' : 'invalid_response',
       {
-        name: 'HttpError',
-        kind: error.kind,
-        ...(error.status !== undefined ? { status: error.status } : {}),
-        ...(error.code && SAFE_SYSTEM_CODE_PATTERN.test(error.code) ? { code: error.code } : {}),
+        stage,
+        statusCode,
+        reason:
+          reason === 'invalid_redirect_uri'
+            ? 'redirect_uri_rejected'
+            : reason === 'invalid_client_metadata'
+              ? reason
+              : undefined,
       },
     );
   }
-  if (RegistrationRejectedError.isInstance(error)) {
-    const oauthCode = parseRegistrationErrorCode(error.body);
-    return Object.assign(new Error(`OAuth registration rejected (HTTP ${error.status})`), {
-      status: error.status,
-      ...(oauthCode ? { code: oauthCode } : {}),
-    });
-  }
-  if (error instanceof OAuthError) {
-    const safeCode = SAFE_OAUTH_TOKEN_PATTERN.test(error.code) ? error.code : undefined;
-    return Object.assign(new Error(safeCode ? `OAuth error: ${safeCode}` : fallbackMessage), {
-      ...(safeCode ? { code: safeCode } : {}),
-    });
-  }
+  const facts = { stage, statusCode };
   if (IssuerMismatchError.isInstance(error)) {
-    return Object.assign(new Error(`OAuth issuer mismatch (${error.kind})`), {
-      code: 'issuer_mismatch',
+    return new McpAuthorizationError(stage === 'callback' ? 'invalid_response' : 'configuration', {
+      ...facts,
+      reason: 'issuer_mismatch',
     });
   }
   if (InsecureTokenEndpointError.isInstance(error)) {
-    return Object.assign(new Error('OAuth token endpoint must use HTTPS'), {
-      code: 'https_required',
-    });
+    return new McpAuthorizationError('configuration', { ...facts, reason: 'https_required' });
   }
-  if (error instanceof Error) {
-    const record = error as {
-      code?: unknown;
-      kind?: unknown;
-      status?: unknown;
-      statusCode?: unknown;
-    };
-    const status =
-      typeof record.status === 'number' &&
-      Number.isSafeInteger(record.status) &&
-      record.status >= 100 &&
-      record.status <= 599
-        ? record.status
-        : typeof record.statusCode === 'number' &&
-            Number.isSafeInteger(record.statusCode) &&
-            record.statusCode >= 100 &&
-            record.statusCode <= 599
-          ? record.statusCode
-          : /^HTTP (\d{3})\b/.exec(error.message)?.[1]
-            ? Number(/^HTTP (\d{3})\b/.exec(error.message)![1])
-            : undefined;
-    const code =
-      typeof record.code === 'string' && SAFE_SYSTEM_CODE_PATTERN.test(record.code)
-        ? record.code
-        : undefined;
-    const isTimeout = error.name === 'TimeoutError' || record.kind === 'timeout';
-    return Object.assign(
-      new Error(status !== undefined ? `${fallbackMessage} (HTTP ${status})` : fallbackMessage),
+  if (error instanceof OAuthError) {
+    switch (error.code) {
+      case 'invalid_grant':
+      case 'invalid_client':
+      case 'unauthorized_client':
+        return new McpAuthorizationError('reauthorize', { ...facts, reason: error.code });
+      case 'invalid_client_metadata':
+        return new McpAuthorizationError('configuration', { ...facts, reason: error.code });
+      case 'invalid_redirect_uri':
+        return new McpAuthorizationError('configuration', {
+          ...facts,
+          reason: 'redirect_uri_rejected',
+        });
+    }
+  }
+  if (isHttpError(error)) {
+    return new McpAuthorizationError(
+      error.kind === 'invalid_response' ? 'invalid_response' : 'network',
       {
-        ...(isTimeout ? { name: 'TimeoutError', kind: 'timeout' } : {}),
-        ...(status !== undefined ? { status } : {}),
-        ...(code ? { code } : {}),
+        stage,
+        statusCode: error.status ?? statusCode,
+        reason: error.kind === 'timeout' ? 'timeout' : undefined,
       },
     );
   }
-  return new Error(fallbackMessage);
+  const invalidJson =
+    error && typeof error === 'object' && 'name' in error && error.name === 'SyntaxError';
+  return new McpAuthorizationError(
+    invalidJson || error instanceof z.ZodError ? 'invalid_response' : 'network',
+    facts,
+  );
+}
+
+function tokenMetadata(grant: Pick<Grant, 'client' | 'metadata'>) {
+  const method = grant.client.token_endpoint_auth_method;
+  // An explicit per-client registration overrides the server's general defaults.
+  return method
+    ? { ...grant.metadata, token_endpoint_auth_methods_supported: [method] }
+    : grant.metadata;
+}
+
+async function probeChallenge(
+  endpoint: URL,
+  headers: McpOAuthStartInput['headers'],
+  signal: AbortSignal,
+) {
+  const request: RequestInit = {
+    redirect: 'manual',
+    credentials: 'omit',
+    headers: { ...headers, Accept: 'application/json, text/event-stream' },
+    signal,
+  };
+  const inspect = async (response: Response) => {
+    const location =
+      response.status >= 300 && response.status < 400 && response.headers.get('location');
+    const authenticate =
+      response.status === 401 || response.status === 403
+        ? response.headers.get('www-authenticate')
+        : null;
+    const challenge =
+      authenticate && /^(Bearer|DPoP)(?:\s|$)/i.test(authenticate)
+        ? extractWWWAuthenticateParams(response)
+        : undefined;
+    await response.body?.cancel().catch(() => undefined);
+    if (location) {
+      const target = new URL(location, endpoint);
+      target.username = target.password = target.search = target.hash = '';
+      throw new McpRedirectError(target.href);
+    }
+    if (
+      challenge &&
+      authenticate &&
+      !challenge.resourceMetadataUrl &&
+      /(?:^|[\s,])resource_metadata\s*=/i.test(authenticate)
+    ) {
+      throw new McpAuthorizationError('invalid_response', { stage: 'discovery' });
+    }
+    return challenge;
+  };
+  const getChallenge = await inspect(await expoFetch(endpoint.href, { ...request, method: 'GET' }));
+  if (getChallenge) return getChallenge;
+  return inspect(
+    await expoFetch(endpoint.href, {
+      ...request,
+      method: 'POST',
+      headers: { ...request.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: 'Cherry Studio', version: '1' },
+        },
+      }),
+    }),
+  );
+}
+
+async function discoverProtectedResource(
+  endpoint: URL,
+  advertised: URL | undefined,
+  fetchFn: FetchLike,
+) {
+  if (advertised) assertMcpOAuthUrl(advertised, 'discovery');
+  let missing = false;
+  try {
+    return await discoverOAuthProtectedResourceMetadata(
+      endpoint,
+      { resourceMetadataUrl: advertised },
+      async (url, init) => {
+        missing = false;
+        const response = await fetchFn(url, init);
+        missing = !advertised && response.status === 404;
+        // The SDK falls back on several non-success statuses. Only a well-known 404 signals absence.
+        if (!response.ok && !missing) {
+          throw new McpAuthorizationError('network', {
+            stage: 'discovery',
+            statusCode: response.status,
+          });
+        }
+        return response;
+      },
+    );
+  } catch (error) {
+    if (!missing) throw error;
+    return undefined;
+  }
 }
 
 function callbackUrl(): string {
@@ -238,99 +314,41 @@ export class McpOAuthRuntime {
   private async network<T>(
     initialStage: McpAuthorizationStage,
     signal: AbortSignal,
-    operation: (fetchFn: FetchLike, setStage: (stage: McpAuthorizationStage) => void) => Promise<T>,
+    operation: (
+      fetchFn: FetchLike,
+      setStage: (stage: McpAuthorizationStage) => void,
+      signal: AbortSignal,
+    ) => Promise<T>,
   ): Promise<T> {
-    let stage: McpAuthorizationStage = initialStage;
+    let stage = initialStage;
+    let statusCode: number | undefined;
     const setStage = (next: McpAuthorizationStage) => {
       stage = next;
+      statusCode = undefined;
     };
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 30_000);
     const combined = AbortSignal.any([signal, abort.signal, this.lifetime.signal]);
     const fetchFn: FetchLike = async (input, init) => {
       const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      return this.fetchOAuth(input, {
+      statusCode = undefined;
+      const response = await this.fetchOAuth(input, {
         ...init,
         signal: requestSignal ? AbortSignal.any([combined, requestSignal]) : combined,
       });
+      if (!response.ok) statusCode = response.status;
+      return response;
     };
     try {
       combined.throwIfAborted();
-      return await operation(fetchFn, setStage);
+      return await operation(fetchFn, setStage, combined);
     } catch (error) {
       if (signal.aborted || this.lifetime.signal.aborted)
         throw new McpAuthorizationError('cancelled', { stage });
-      if (error instanceof McpAuthorizationError || error instanceof McpRedirectError) throw error;
-      if (abort.signal.aborted) {
-        throw new McpAuthorizationError('network', {
-          stage,
-          cause: Object.assign(new Error(`OAuth ${stage} timed out`), {
-            name: 'HttpError',
-            kind: 'timeout',
-            code: 'ETIMEDOUT',
-          }),
-        });
-      }
-      if (isHttpError(error) && error.kind === 'invalid_response') {
-        throw new McpAuthorizationError('invalid_response', {
-          stage,
-          cause: sanitizeOAuthCause(error, 'Invalid OAuth response'),
-        });
-      }
-      if (RegistrationRejectedError.isInstance(error)) {
-        const oauthCode = parseRegistrationErrorCode(error.body);
-        throw new McpAuthorizationError(
-          error.status >= 400 && error.status < 500 ? 'configuration' : 'network',
-          {
-            stage: 'registration',
-            detailCode: oauthCode ?? 'registration_rejected',
-            cause: sanitizeOAuthCause(error, 'Dynamic client registration rejected'),
-          },
-        );
-      }
-      if (IssuerMismatchError.isInstance(error)) {
-        throw new McpAuthorizationError(
-          error.kind === 'metadata' ? 'configuration' : 'invalid_response',
-          {
-            stage,
-            detailCode: 'issuer_mismatch',
-            cause: sanitizeOAuthCause(error, 'Authorization server issuer mismatch'),
-          },
-        );
-      }
-      if (InsecureTokenEndpointError.isInstance(error)) {
-        throw new McpAuthorizationError('configuration', {
-          stage,
-          detailCode: 'https_required',
-          cause: sanitizeOAuthCause(error, 'Token endpoint must use HTTPS'),
-        });
-      }
-      if (error instanceof OAuthError) {
-        if (['invalid_grant', 'invalid_client', 'unauthorized_client'].includes(error.code)) {
-          throw new McpAuthorizationError('reauthorize', {
-            stage,
-            detailCode: error.code,
-            cause: sanitizeOAuthCause(error, 'OAuth reauthorization required'),
-          });
-        }
-        if (['invalid_client_metadata', 'invalid_redirect_uri'].includes(error.code)) {
-          throw new McpAuthorizationError('configuration', {
-            stage,
-            detailCode: error.code,
-            cause: sanitizeOAuthCause(error, 'Invalid OAuth client configuration'),
-          });
-        }
-        throw new McpAuthorizationError('network', {
-          stage,
-          detailCode: SAFE_OAUTH_TOKEN_PATTERN.test(error.code) ? error.code : undefined,
-          cause: sanitizeOAuthCause(error, `OAuth ${stage} failed`),
-        });
-      }
-      // SDK and HTTP errors may contain tokens, metadata, or attacker-controlled callback text.
-      throw new McpAuthorizationError('network', {
-        stage,
-        cause: sanitizeOAuthCause(error, `OAuth ${stage} failed`),
-      });
+      if (error instanceof McpRedirectError) throw error;
+      if (abort.signal.aborted)
+        throw new McpAuthorizationError('network', { stage, reason: 'timeout' });
+      throw projectOAuthError(error, stage, statusCode);
     } finally {
       clearTimeout(timer);
     }
@@ -338,18 +356,12 @@ export class McpOAuthRuntime {
 
   async begin(input: McpOAuthStartInput, previous?: McpServer) {
     const endpoint = assertMcpOAuthUrl(input.endpointUrl, 'configuration');
-    if (!input.name.trim()) {
-      throw new McpAuthorizationError('configuration', {
-        stage: 'configuration',
-        detailCode: 'name_required',
-        cause: new Error('Server name is required'),
-      });
-    }
+    if (!input.name.trim())
+      throw new McpAuthorizationError('configuration', { stage: 'configuration' });
     if (Object.keys(input.headers ?? {}).some((key) => key.toLowerCase() === 'authorization')) {
       throw new McpAuthorizationError('configuration', {
         stage: 'configuration',
-        detailCode: 'authorization_header_conflict',
-        cause: new Error('Manual Authorization header cannot be combined with OAuth'),
+        reason: 'authorization_header_conflict',
       });
     }
     for (const [id, attempt] of this.attempts) {
@@ -362,189 +374,142 @@ export class McpOAuthRuntime {
     const redirectUrl = callbackUrl();
     const state = randomOauthValue();
     const { verifier, challenge } = await createPkceChallenge();
-    const prior =
-      previous?.origin !== 'builtin' && previous?.oauth
-        ? await this.read(previous.oauth.authorizationId).catch(() => undefined)
-        : undefined;
-    const discovered = await this.network('probe', abort.signal, async (fetchFn, setStage) => {
-      // This read-only probe obtains RFC 9728 challenge routing and operation scopes. Never send a token here.
-      const probeAbort = new AbortController();
-      const probeTimer = setTimeout(() => probeAbort.abort(), 15_000);
-      let challengeParams: ReturnType<typeof extractWWWAuthenticateParams> = {};
-      try {
-        // The MCP endpoint can return an open SSE stream. Read only challenge headers here;
-        // metadata, registration, and token requests below use the shared HTTP transport.
-        const probeSignal = AbortSignal.any([
-          abort.signal,
-          probeAbort.signal,
-          this.lifetime.signal,
-        ]);
-        let probeTarget = input.endpointUrl;
-        for (let hop = 0; hop < 2; hop += 1) {
-          const response = await expoFetch(probeTarget, {
-            method: 'GET',
-            redirect: 'manual',
-            headers: { ...input.headers, Accept: 'application/json, text/event-stream' },
-            signal: probeSignal,
-          });
-          const location =
-            response.status >= 300 && response.status < 400
-              ? response.headers.get('location')
-              : null;
-          if (location) {
-            await response.body?.cancel().catch(() => undefined);
-            const target = new URL(location, probeTarget);
-            if (!isWithinOrigin(endpoint, target)) {
-              target.username = target.password = target.search = target.hash = '';
-              throw new McpRedirectError(target.href);
-            }
-            probeTarget = target.href;
-            continue;
-          }
-          if (response.status === 401 || response.status === 403)
-            challengeParams = extractWWWAuthenticateParams(response);
-          await response.body?.cancel().catch(() => undefined);
-          break;
-        }
-      } catch (error) {
-        if (probeAbort.signal.aborted && !abort.signal.aborted && !this.lifetime.signal.aborted) {
-          throw Object.assign(new Error('OAuth endpoint probe timed out'), {
-            name: 'HttpError',
-            kind: 'timeout',
-            code: 'ETIMEDOUT',
-          });
-        }
-        throw error;
-      } finally {
-        clearTimeout(probeTimer);
-      }
-
-      setStage('discovery');
-      const info = await discoverOAuthServerInfo(input.endpointUrl, {
-        resourceMetadataUrl: challengeParams.resourceMetadataUrl,
-        fetchFn,
-      });
-      const metadata = info.authorizationServerMetadata;
-      if (!metadata) {
-        throw new McpAuthorizationError('configuration', {
-          stage: 'discovery',
-          detailCode: 'metadata_missing',
-          cause: new Error('Authorization server metadata was not found'),
-        });
-      }
-      const resource = info.resourceMetadata?.resource;
-      if (
-        info.resourceMetadata &&
-        (!resource ||
-          !checkResourceAllowed({
-            requestedResource: input.endpointUrl,
-            configuredResource: resource,
-          }))
-      ) {
-        throw new McpAuthorizationError('configuration', {
-          stage: 'discovery',
-          detailCode: 'resource_mismatch',
-          cause: new Error('Protected resource metadata does not match the server URL'),
-        });
-      }
-
-      setStage('metadata');
-      assertMcpOAuthUrl(metadata.issuer, 'metadata');
-      assertMcpOAuthUrl(metadata.authorization_endpoint, 'metadata');
-      assertMcpOAuthUrl(metadata.token_endpoint, 'metadata');
-      if (!metadata.response_types_supported.includes('code')) {
-        throw new McpAuthorizationError('configuration', {
-          stage: 'metadata',
-          detailCode: 'unsupported_response_type',
-          cause: new Error('Authorization server does not support response_type=code'),
-        });
-      }
-      if (!metadata.code_challenge_methods_supported?.includes('S256')) {
-        throw new McpAuthorizationError('configuration', {
-          stage: 'metadata',
-          detailCode: 'pkce_unsupported',
-          cause: new Error('Authorization server does not advertise PKCE S256 support'),
-        });
-      }
-      const scope = computeScopeUnion(
-        challengeParams.scope ?? info.resourceMetadata?.scopes_supported?.join(' '),
-        prior?.tokens.scope,
-        prior?.requiredScope,
-      );
-      let client: OAuthClientInformation;
-      if (input.clientId?.trim()) {
-        setStage('configuration');
-        const clientId = input.clientId.trim();
-        if (prior?.client.client_id === clientId && prior.metadata.issuer !== metadata.issuer) {
-          throw new McpAuthorizationError('configuration', {
-            stage: 'configuration',
-            detailCode: 'issuer_mismatch',
-            cause: new Error('Authorization server issuer changed for existing client'),
-          });
-        }
-        if (clientId.startsWith('https://')) validateClientMetadataUrl(clientId);
-        client = { client_id: clientId };
-      } else {
-        setStage('registration');
-        if (!metadata.registration_endpoint) {
-          throw new McpAuthorizationError('configuration', {
-            stage: 'registration',
-            detailCode: 'registration_unsupported',
-            cause: new Error('Authorization server does not advertise a registration endpoint'),
-          });
-        }
-        const grantTypes =
-          metadata.grant_types_supported &&
-          !metadata.grant_types_supported.includes('refresh_token')
-            ? ['authorization_code']
-            : ['authorization_code', 'refresh_token'];
-        const supportedAuthMethods = metadata.token_endpoint_auth_methods_supported;
-        const preferredAuthMethod =
-          supportedAuthMethods && !supportedAuthMethods.includes('none')
-            ? supportedAuthMethods.includes('client_secret_post')
-              ? 'client_secret_post'
-              : supportedAuthMethods.includes('client_secret_basic')
-                ? 'client_secret_basic'
-                : 'none'
-            : 'none';
-        const registration = await registerClient(info.authorizationServerUrl, {
-          metadata,
-          scope,
+    const previousReference = previous?.origin !== 'builtin' ? previous?.oauth : undefined;
+    const prior = previousReference
+      ? await this.read(previousReference.authorizationId).catch(() => undefined)
+      : undefined;
+    const discovered = await this.network(
+      'probe',
+      abort.signal,
+      async (fetchFn, setStage, signal) => {
+        const challengeParams = await probeChallenge(endpoint, input.headers, signal);
+        setStage('discovery');
+        const resourceMetadata = await discoverProtectedResource(
+          endpoint,
+          challengeParams?.resourceMetadataUrl,
           fetchFn,
-          clientMetadata: {
-            client_name: 'Cherry Studio',
-            client_uri: 'https://github.com/CherryHQ/cherry-studio-app',
-            redirect_uris: [redirectUrl],
-            response_types: ['code'],
-            grant_types: grantTypes,
-            application_type: 'native',
-            token_endpoint_auth_method: preferredAuthMethod,
-          },
-        });
-        const registeredAuthMethod = registration.token_endpoint_auth_method;
-        if (!registeredAuthMethod || registeredAuthMethod === 'none') {
-          client = registration.client_secret
-            ? { client_id: registration.client_id, client_secret: registration.client_secret }
-            : { client_id: registration.client_id };
-        } else if (
-          (registeredAuthMethod === 'client_secret_post' ||
-            registeredAuthMethod === 'client_secret_basic') &&
-          registration.client_secret
-        ) {
+        );
+        const resource = resourceMetadata?.resource ?? resourceUrlFromServerUrl(endpoint).href;
+        assertMcpOAuthUrl(resource, 'discovery');
+        if (!checkResourceAllowed({ requestedResource: endpoint, configuredResource: resource })) {
+          throw new McpAuthorizationError('configuration', {
+            stage: 'discovery',
+            reason: 'resource_mismatch',
+          });
+        }
+        const authorizationServer = resourceMetadata
+          ? resourceMetadata.authorization_servers?.[0]
+          : new URL('/', endpoint).href;
+        const metadata =
+          authorizationServer &&
+          (await discoverAuthorizationServerMetadata(
+            assertMcpOAuthUrl(authorizationServer, 'discovery').href,
+            { fetchFn },
+          ));
+        if (!metadata || !authorizationServer) {
+          throw new McpAuthorizationError('configuration', {
+            stage: 'discovery',
+            reason: 'metadata_missing',
+          });
+        }
+
+        setStage('metadata');
+        assertMcpOAuthUrl(metadata.issuer, 'metadata');
+        assertMcpOAuthUrl(metadata.authorization_endpoint, 'metadata');
+        assertMcpOAuthUrl(metadata.token_endpoint, 'metadata');
+        if (!metadata.response_types_supported.includes('code')) {
+          throw new McpAuthorizationError('configuration', {
+            stage: 'metadata',
+            reason: 'unsupported_response_type',
+          });
+        }
+        if (!metadata.code_challenge_methods_supported?.includes('S256')) {
+          throw new McpAuthorizationError('configuration', {
+            stage: 'metadata',
+            reason: 'pkce_unsupported',
+          });
+        }
+        const enteredClientId = input.clientId?.trim() || undefined;
+        const priorClient = prior?.client;
+        const priorUsedRegistration = Boolean(
+          priorClient?.client_secret || priorClient?.token_endpoint_auth_method,
+        );
+        // Older records exposed the registered ID as a public client ID in the editor.
+        const legacyRegisteredId =
+          enteredClientId === previousReference?.clientId &&
+          enteredClientId === priorClient?.client_id &&
+          priorUsedRegistration;
+        const configuredClientId = legacyRegisteredId ? undefined : enteredClientId;
+        const reuseGrant =
+          prior?.endpointUrl === input.endpointUrl &&
+          prior.metadata.issuer === metadata.issuer &&
+          (enteredClientId
+            ? enteredClientId === prior.client.client_id
+            : priorUsedRegistration || !previousReference?.clientId);
+        const scope = computeScopeUnion(
+          challengeParams?.scope ?? resourceMetadata?.scopes_supported?.join(' '),
+          reuseGrant ? prior.tokens.scope : undefined,
+          reuseGrant ? prior.requiredScope : undefined,
+        );
+        let client: Grant['client'];
+        if (reuseGrant) {
+          client = prior.client;
+        } else if (configuredClientId) {
+          setStage('configuration');
+          if (configuredClientId.startsWith('https://'))
+            validateClientMetadataUrl(configuredClientId);
+          client = { client_id: configuredClientId };
+        } else {
+          setStage('registration');
+          if (!metadata.registration_endpoint) {
+            throw new McpAuthorizationError('configuration', {
+              stage: 'registration',
+              reason: 'registration_unsupported',
+            });
+          }
+          assertMcpOAuthUrl(metadata.registration_endpoint, 'registration');
+          const grantTypes =
+            metadata.grant_types_supported &&
+            !metadata.grant_types_supported.includes('refresh_token')
+              ? ['authorization_code']
+              : ['authorization_code', 'refresh_token'];
+          const supportedAuthMethods = metadata.token_endpoint_auth_methods_supported;
+          const preferredAuthMethod =
+            ['none', 'client_secret_post', 'client_secret_basic'].find((method) =>
+              supportedAuthMethods?.includes(method),
+            ) ?? 'none';
+          const registration = await registerClient(authorizationServer, {
+            metadata,
+            scope,
+            fetchFn,
+            clientMetadata: {
+              client_name: 'Cherry Studio',
+              client_uri: 'https://github.com/CherryHQ/cherry-studio-app',
+              redirect_uris: [redirectUrl],
+              response_types: ['code'],
+              grant_types: grantTypes,
+              application_type: 'native',
+              token_endpoint_auth_method: preferredAuthMethod,
+            },
+          });
+          const method = ClientAuthMethod.safeParse(
+            registration.token_endpoint_auth_method ?? preferredAuthMethod,
+          );
+          if (!method.success || (method.data !== 'none' && !registration.client_secret)) {
+            throw new McpAuthorizationError('configuration', {
+              stage: 'registration',
+              reason: 'unsupported_auth_method',
+            });
+          }
           client = {
             client_id: registration.client_id,
             client_secret: registration.client_secret,
+            token_endpoint_auth_method: method.data,
           };
-        } else {
-          throw new McpAuthorizationError('configuration', {
-            stage: 'registration',
-            detailCode: 'unsupported_auth_method',
-            cause: new Error('Authorization server required an unsupported client auth method'),
-          });
         }
-      }
-      return { metadata, resource, client, scope };
-    });
+        return { metadata, resource, client, configuredClientId, scope };
+      },
+    );
     this.lifetime.signal.throwIfAborted();
     const url = new URL(discovered.metadata.authorization_endpoint);
     for (const [key, value] of Object.entries({
@@ -554,7 +519,7 @@ export class McpOAuthRuntime {
       state,
       code_challenge: challenge,
       code_challenge_method: 'S256',
-      ...(discovered.resource && { resource: discovered.resource }),
+      resource: discovered.resource,
       ...(discovered.scope && { scope: discovered.scope }),
     }))
       url.searchParams.set(key, value);
@@ -593,8 +558,7 @@ export class McpOAuthRuntime {
       ) {
         throw new McpAuthorizationError('invalid_response', {
           stage: 'callback',
-          detailCode: 'invalid_callback',
-          cause: new Error('Authorization callback did not match the pending request'),
+          reason: 'invalid_callback',
         });
       }
       validateAuthorizationResponseIssuer({
@@ -608,51 +572,40 @@ export class McpOAuthRuntime {
         if (callbackError === 'access_denied') {
           throw new McpAuthorizationError('cancelled', { stage: 'callback' });
         }
-        if (CALLBACK_CONFIG_ERRORS.has(callbackError)) {
-          throw new McpAuthorizationError('configuration', {
-            stage: 'callback',
-            detailCode: callbackError,
-            cause: Object.assign(new Error(`OAuth callback error: ${callbackError}`), {
-              code: callbackError,
-            }),
-          });
-        }
-        if (CALLBACK_SERVER_ERRORS.has(callbackError)) {
-          throw new McpAuthorizationError('network', {
-            stage: 'callback',
-            detailCode: callbackError,
-            cause: Object.assign(new Error(`OAuth callback error: ${callbackError}`), {
-              code: callbackError,
-            }),
-          });
+        switch (callbackError) {
+          case 'invalid_request':
+          case 'unauthorized_client':
+          case 'unsupported_response_type':
+          case 'invalid_scope':
+            throw new McpAuthorizationError('configuration', {
+              stage: 'callback',
+              reason: callbackError,
+            });
+          case 'server_error':
+          case 'temporarily_unavailable':
+            throw new McpAuthorizationError('network', {
+              stage: 'callback',
+              reason: callbackError,
+            });
         }
         throw new McpAuthorizationError('invalid_response', {
           stage: 'callback',
-          detailCode: 'callback_error',
-          cause: new Error('Authorization server returned an unrecognized error'),
+          reason: 'callback_error',
         });
       }
       if (!url.searchParams.get('code')) {
         throw new McpAuthorizationError('invalid_response', {
           stage: 'callback',
-          detailCode: 'missing_code',
-          cause: new Error('Authorization callback did not include an authorization code'),
+          reason: 'missing_code',
         });
       }
     } catch (error) {
       this.cancel(attemptId);
       if (error instanceof McpAuthorizationError) throw error;
-      if (IssuerMismatchError.isInstance(error)) {
-        throw new McpAuthorizationError('invalid_response', {
-          stage: 'callback',
-          detailCode: 'issuer_mismatch',
-          cause: sanitizeOAuthCause(error, 'Authorization callback issuer mismatch'),
-        });
-      }
+      if (IssuerMismatchError.isInstance(error)) throw projectOAuthError(error, 'callback');
       throw new McpAuthorizationError('invalid_response', {
         stage: 'callback',
-        detailCode: 'invalid_callback',
-        cause: new Error('Authorization callback could not be parsed'),
+        reason: 'invalid_callback',
       });
     }
     attempt.completing = true;
@@ -660,7 +613,7 @@ export class McpOAuthRuntime {
       const startedAt = Date.now();
       const tokens = await this.network('token_exchange', attempt.abort.signal, (fetchFn) =>
         exchangeAuthorization(attempt.metadata.issuer, {
-          metadata: attempt.metadata,
+          metadata: tokenMetadata(attempt),
           clientInformation: attempt.client,
           authorizationCode: url.searchParams.get('code')!,
           iss: url.searchParams.get('iss') ?? undefined,
@@ -676,7 +629,7 @@ export class McpOAuthRuntime {
         {
           version: 1,
           endpointUrl: attempt.input.endpointUrl,
-          ...(attempt.resource ? { resource: attempt.resource } : {}),
+          resource: attempt.resource,
           metadata: attempt.metadata,
           client: attempt.client,
           tokens,
@@ -691,7 +644,7 @@ export class McpOAuthRuntime {
       }
       return {
         authorizationId,
-        clientId: attempt.client.client_id,
+        clientId: attempt.configuredClientId,
         input: attempt.input,
         previous: attempt.previous,
       };
@@ -753,10 +706,10 @@ export class McpOAuthRuntime {
       const startedAt = Date.now();
       const tokens = await this.network('token_refresh', this.lifetime.signal, (fetchFn) =>
         refreshAuthorization(grant.metadata.issuer, {
-          metadata: grant.metadata,
+          metadata: tokenMetadata(grant),
           clientInformation: grant.client,
           refreshToken: grant.tokens.refresh_token!,
-          resource: grant.resource,
+          resource: grant.resource ?? resourceUrlFromServerUrl(grant.endpointUrl).href,
           fetchFn,
         }),
       );

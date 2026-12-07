@@ -474,7 +474,8 @@ describe('native MCP protocol boundary', () => {
     const page3Tool = { name: 'page_3_tool', inputSchema: { type: 'object' } };
     mockListTools.mockImplementation(async (params?: { cursor?: string }) => {
       if (!params?.cursor) return { tools: [page1Tool], nextCursor: 'cursor-2', ttlMs: 1_800_000 };
-      if (params.cursor === 'cursor-2') return { tools: [page2Tool], nextCursor: 'cursor-3' };
+      if (params.cursor === 'cursor-2')
+        return { tools: [page2Tool], nextCursor: 'cursor-3', ttlMs: 60_000 };
       if (params.cursor === 'cursor-3') return { tools: [page3Tool] };
       throw new Error(`Unexpected cursor ${params.cursor}`);
     });
@@ -500,7 +501,7 @@ describe('native MCP protocol boundary', () => {
       [{ cursor: 'cursor-2' }, { signal, cacheMode: 'refresh' }],
       [{ cursor: 'cursor-3' }, { signal, cacheMode: 'refresh' }],
     ]);
-    // Subsequent pages without ttlMs do not clobber the TTL negotiated on page 1.
+    // Later pages cannot replace the catalog TTL, even if they have a different hint.
     expect(client.catalogExpiresAt).toBe(expiresAfterPage1);
 
     // Tools from all pages remain callable with their pinned definitions.
