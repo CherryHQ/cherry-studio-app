@@ -19,6 +19,7 @@ import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
 import { queryKeys } from '@/frontend/data';
+import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -100,38 +101,7 @@ export function FileImageViewer({
           uri={file.uri}
           getGeometry={imageEditGeometry}
           isSaving={editing.isSaving}
-          labels={{
-            cancel: t('common.cancel'),
-            done: t('common.done'),
-            title: t('imageEditor.title'),
-            loading: t('fileViewer.loading'),
-            saving: t('imageEditor.saving'),
-            reset: t('imageEditor.reset'),
-            rotate: t('imageEditor.rotate'),
-            undo: t('imageEditor.undo'),
-            redo: t('imageEditor.redo'),
-            aspect: t('imageEditor.aspect'),
-            aspectRatio: t('imageEditor.aspectRatio'),
-            direction: t('imageEditor.direction'),
-            perspective: t('imageEditor.perspective'),
-            compare: t('imageEditor.compare'),
-            zero: t('imageEditor.zero'),
-            increase: (label) => t('imageEditor.increase', { label }),
-            decrease: (label) => t('imageEditor.decrease', { label }),
-            free: t('imageEditor.free'),
-            original: t('imageEditor.original'),
-            screen: t('imageEditor.screen'),
-            screenLandscape: t('imageEditor.screenLandscape'),
-            straighten: t('imageEditor.straighten'),
-            horizontal: t('imageEditor.horizontal'),
-            vertical: t('imageEditor.vertical'),
-            flipHorizontal: t('imageEditor.flipHorizontal'),
-            flipVertical: t('imageEditor.flipVertical'),
-            cropLeft: t('imageEditor.cropLeft'),
-            cropRight: t('imageEditor.cropRight'),
-            cropTop: t('imageEditor.cropTop'),
-            cropBottom: t('imageEditor.cropBottom'),
-          }}
+          labels={imageEditorLabels(t)}
           onCancel={editing.cancel}
           onSubmit={(edit) => void editing.save(edit)}
           onError={() => {

@@ -5,6 +5,7 @@ import type {
   SkillInstallRecord,
 } from '@/backend/data/services/AgentGlobalSkillService';
 import type { HttpClient } from '@/backend/services/http';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { Skill } from '@/shared/data/types/skill';
 import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
@@ -287,6 +288,49 @@ describe('createSkillsModule', () => {
       await expect(module.install({ candidateId: good!.candidateId })).resolves.toMatchObject({
         name: 'good',
       });
+    },
+  );
+
+  it('reports a different source occupying the name without exposing its installed ID', async () => {
+    const fakes = createFakes();
+    const module = createModule(fakes, [reviewed]);
+    const [candidate] = await module.resolve('https://github.com/owner/repo');
+    const input = { candidateId: candidate!.candidateId };
+    const installed = await module.install(input);
+    fakes.rows.set(installed.id, {
+      ...installed,
+      sourceUrl: cherryinSkillUrl('another-skill', 'SKILL.md'),
+    });
+
+    const [differentSource] = await module.resolve('https://github.com/owner/repo');
+    expect(differentSource?.installedSkillId).toBeNull();
+    await expect(module.install(input)).rejects.toMatchObject({ code: 'name-conflict' });
+    expect(fakes.rows.size).toBe(1);
+    expect(fakes.published).toHaveLength(1);
+  });
+
+  it.each([
+    [true, 'already-installed'],
+    [false, 'name-conflict'],
+  ])(
+    'classifies a concurrent installation with the same name (same source: %s)',
+    async (sameSource, code) => {
+      const fakes = createFakes();
+      const module = createModule(fakes, [reviewed]);
+      const [candidate] = await module.resolve('https://github.com/owner/repo');
+      const createTx = fakes.skills.createTx;
+      fakes.skills.createTx = async (tx, record) => {
+        const sourceUrl = sameSource
+          ? record.sourceUrl
+          : cherryinSkillUrl('another-skill', 'SKILL.md');
+        await createTx(tx, { ...record, sourceUrl }, []);
+        throw DataApiErrorFactory.conflict('Skill is already installed', record.name);
+      };
+
+      await expect(module.install({ candidateId: candidate!.candidateId })).rejects.toMatchObject({
+        code,
+      });
+      expect(fakes.rows.size).toBe(1);
     },
   );
 

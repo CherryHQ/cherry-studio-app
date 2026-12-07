@@ -77,6 +77,7 @@ export type SkillsErrorCode =
   | 'admission-unsupported'
   | 'storage-unavailable'
   | 'already-installed'
+  | 'name-conflict'
   | 'content-changed'
   | 'not-found';
 

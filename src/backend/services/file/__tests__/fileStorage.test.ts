@@ -396,6 +396,22 @@ describe('fileStorage', () => {
     expect(onFileChange).toHaveBeenCalledTimes(1);
   });
 
+  test('discards a 0-byte image before creating its entry', async () => {
+    const entries = createEntryStore();
+    await expect(
+      createInternalEntry(entries, {
+        data: 'data:image/png;base64,',
+        mediaType: 'image/png',
+        provenance: 'generated',
+        source: 'base64',
+      }),
+    ).rejects.toThrow('Internal image file is empty after write');
+
+    expect(entries.create).not.toHaveBeenCalled();
+    expect(testState.files.size).toBe(0);
+    expect(onFileChange).not.toHaveBeenCalled();
+  });
+
   test('copies a generated local file with the declared Office type and generated provenance', async () => {
     testState.files.set('file:///cache/OfficeJobs/output.docx', 6);
     const entries = createEntryStore();

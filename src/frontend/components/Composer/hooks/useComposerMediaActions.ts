@@ -10,6 +10,7 @@ import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
 import { useComposerActions, useComposerPresentationActions } from '../context/ComposerProvider';
 import {
+  type ComposerAttachmentSource,
   createCameraAttachmentDraft,
   createPhotoAttachmentDraft,
 } from '../utils/composerAttachments';
@@ -20,21 +21,20 @@ export function useComposerMediaActions() {
   const { runInputReplacement } = useComposerPresentationActions();
   const requestCameraAccess = useCameraAccess();
 
+  const captureCameraPhoto = useCallback(
+    (): Promise<ComposerAttachmentSource | null> =>
+      runInputReplacement(async () => {
+        if (!(await requestCameraAccess())) return null;
+        const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+        const asset = result.canceled ? undefined : result.assets[0];
+        return asset ? createCameraAttachmentDraft({ uri: asset.uri }) : null;
+      }),
+    [requestCameraAccess, runInputReplacement],
+  );
   const openCamera = useCallback(async () => {
-    await runInputReplacement(async () => {
-      if (!(await requestCameraAccess())) {
-        return;
-      }
-
-      const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
-
-      if (result.canceled) {
-        return;
-      }
-
-      addAttachments(result.assets.map((asset) => createCameraAttachmentDraft({ uri: asset.uri })));
-    });
-  }, [addAttachments, requestCameraAccess, runInputReplacement]);
+    const shot = await captureCameraPhoto();
+    if (shot) addAttachments([shot]);
+  }, [addAttachments, captureCameraPhoto]);
   const openPhotoLibrary = useCallback(async () => {
     await runInputReplacement(async () => {
       const result = await launchImageLibraryAsync({
@@ -66,5 +66,5 @@ export function useComposerMediaActions() {
       );
     });
   }, [addAttachments, runInputReplacement]);
-  return { openCamera, openPhotoLibrary };
+  return { captureCameraPhoto, openCamera, openPhotoLibrary };
 }

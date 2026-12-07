@@ -12,7 +12,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { formatSkillError, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -79,7 +79,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
       });
     } catch (error) {
       toast.show({
-        label: formatSkillError(toSkillErrorSummary(error), t, language),
+        label: formatSkillErrorToast(toSkillErrorSummary(error), t, language),
         variant: 'danger',
       });
     } finally {

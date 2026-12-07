@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
-import { formatSkillError, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import { formatSkillError, type SkillFeedbackMessage } from '@/frontend/utils/skillFeedback';
 import { isSkillsError } from '@/shared/contracts/skills';
 
 import { MarketplaceList } from '../components/MarketplaceList';
@@ -94,18 +94,20 @@ export function SkillDiscoveryState({
   const { t, i18n } = useTranslation();
   const { hasQuery, query } = discovery;
   const language = i18n.resolvedLanguage ?? i18n.language;
-  return query.isPending || isSettling ? (
-    <ContentState.Loading title={t('skills.loading')} />
-  ) : query.isError ? (
-    <ContentState.Error
-      title={
-        isSkillsError(query.error)
-          ? formatSkillError(toSkillErrorSummary(query.error), t, language)
-          : t('skills.error.search-unavailable')
-      }
-      primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
-    />
-  ) : (
+  if (query.isPending || isSettling) return <ContentState.Loading title={t('skills.loading')} />;
+  if (query.isError) {
+    const message: SkillFeedbackMessage = isSkillsError(query.error)
+      ? formatSkillError(query.error, t, language)
+      : { title: t('skills.error.search-unavailable') };
+    return (
+      <ContentState.Error
+        title={message.title}
+        description={message.description}
+        primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
+      />
+    );
+  }
+  return (
     <ContentState.Empty
       icon={<EmptyIllustration scene={hasQuery ? 'search' : 'collection'} size="panel" />}
       title={t('skills.discover.empty')}

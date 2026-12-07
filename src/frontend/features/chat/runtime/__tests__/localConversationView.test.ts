@@ -96,6 +96,14 @@ test('a queued-only session blocks history edits while leaving its queue outside
   const projected = f.projector.message(row, f.state);
   expect(projected.actions.remove?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(f.projector.snapshot(f.state, undefined).executions).toEqual([]);
+
+  // A cancelled active turn with held queued inputs must not advertise a stale cancel action.
+  f.set({
+    activeTurn: { id: 'stopped', status: 'cancelled' } as AgentSessionChatState['activeTurn'],
+  });
+  const afterStop = f.projector.snapshot(f.state, undefined);
+  expect(afterStop.executions).toEqual([{ id: 'stopped', state: 'cancelled' }]);
+  expect(afterStop.executions[0]?.cancel).toBeUndefined();
 });
 
 test('every successful answer offers editing, disabled together while the session is busy', () => {
