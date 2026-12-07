@@ -8,9 +8,13 @@ import { Text, View } from 'react-native';
 import { useBackendModule } from '@/frontend/data';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import {
+  formatByteSize,
+  formatSkillError,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 import { cherryinSkillUrl, marketplaceText } from '@/shared/utils/cherryinSkills';
 
-import { skillErrorCode } from '../skillErrorCode';
 import { SkillPage } from '../SkillPage';
 import { useCherryinSkillInstall } from './useCherryinSkillInstall';
 
@@ -22,6 +26,7 @@ export function CherryinSkillScreen() {
 
 function CherryinSkill({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const skills = useBackendModule('skills');
   const [visibleMembers, setVisibleMembers] = useState(20);
@@ -35,7 +40,7 @@ function CherryinSkill({ id }: { id: string }) {
   });
   const data = detail.data;
   const {
-    inspections,
+    members,
     selected,
     selectedCount,
     failures,
@@ -62,26 +67,29 @@ function CherryinSkill({ id }: { id: string }) {
     }, [activate, deactivate, id, refetch]),
   );
 
-  if (!data)
+  if (!data) {
+    const message = formatSkillError(toSkillErrorSummary(detail.error), t, language);
     return (
       <SkillPage headerProps={{ title: t('skills.candidate.title') }}>
         {detail.isLoading ? (
           <ContentState.Loading title={t('skills.loading')} />
         ) : (
           <ContentState.Error
-            title={t(`skills.error.${skillErrorCode(detail.error)}`)}
+            title={message.title}
+            description={message.description}
             primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
           />
         )}
       </SkillPage>
     );
+  }
 
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const name = marketplaceText(data.name, language);
   const description = marketplaceText(data.description, language);
   const body = marketplaceText(data.longDescription, language);
   const singleInstalled =
     !isCollection && data.installed.length === 1 ? data.installed[0]!.skillId : null;
+  const operationMessage = operationError ? formatSkillError(operationError, t, language) : null;
 
   return (
     <SkillPage
@@ -98,17 +106,22 @@ function CherryinSkill({ id }: { id: string }) {
           </Button>
         ) : (
           <>
-            {operationError ? (
-              <Text accessibilityRole="alert" className="text-sm text-error">
-                {t(`skills.error.${operationError}`)}
-              </Text>
+            {operationMessage ? (
+              <View accessibilityRole="alert" accessibilityLiveRegion="polite" className="gap-0.5">
+                <Text className="text-sm font-medium text-error">{operationMessage.title}</Text>
+                {operationMessage.description ? (
+                  <Text className="text-xs text-muted-foreground">
+                    {operationMessage.description}
+                  </Text>
+                ) : null}
+              </View>
             ) : null}
             <Button
               size="lg"
               loading={busy}
               disabled={
                 !data.hasPackage ||
-                (Boolean(inspections) && isCollection && selectedCount === 0 && !canRecheck)
+                (Boolean(members) && isCollection && selectedCount === 0 && !canRecheck)
               }
               onPress={() => void act()}
             >
@@ -116,7 +129,7 @@ function CherryinSkill({ id }: { id: string }) {
                 ? t('skills.marketplace.noPackage')
                 : canRecheck || operationError
                   ? t('common.retry')
-                  : inspections && isCollection
+                  : members && isCollection
                     ? t('skills.marketplace.installSelected', { total: selectedCount })
                     : isCollection
                       ? t('skills.marketplace.viewCollection')
@@ -143,10 +156,7 @@ function CherryinSkill({ id }: { id: string }) {
             label={t('skills.marketplace.packageSize')}
             trailing={
               <Text className="text-sm text-muted-foreground">
-                {(data.packageSize / 1024 / 1024).toLocaleString(language, {
-                  maximumFractionDigits: 2,
-                })}{' '}
-                MiB
+                {formatByteSize(data.packageSize, language)}
               </Text>
             }
           />
@@ -158,57 +168,71 @@ function CherryinSkill({ id }: { id: string }) {
           {body}
         </Text>
       ) : null}
-      {inspections ? (
+      {members && isCollection ? (
         <Section title={t('skills.marketplace.contents')}>
-          {inspections.slice(0, visibleMembers).map((item) => {
-            const candidateId = item.candidate.candidateId;
+          {members.slice(0, visibleMembers).map((item) => {
+            const { candidateId } = item;
             const installedId = installedIdFor(item);
-            const failure = failures[candidateId];
-            const disabled = busy || (!installedId && !item.package);
+            const failure = installedId ? undefined : failures[candidateId];
+            const message = failure ? formatSkillError(failure, t, language) : null;
+            const rejected = failure?.code === 'package-invalid';
             return (
               <Section.Item
                 key={candidateId}
-                label={item.package?.name ?? item.candidate.name}
-                accessibilityRole={installedId ? 'button' : 'checkbox'}
+                label={item.name}
+                accessibilityLabel={
+                  message && !rejected
+                    ? [item.name, message.title, message.description].filter(Boolean).join('\n')
+                    : undefined
+                }
+                accessibilityRole={rejected ? undefined : installedId ? 'button' : 'checkbox'}
                 showChevron={Boolean(installedId)}
                 accessibilityState={
-                  installedId ? undefined : { checked: selected.has(candidateId), disabled }
+                  installedId
+                    ? undefined
+                    : { checked: selected.has(candidateId), disabled: busy || rejected }
                 }
-                disabled={disabled}
+                disabled={busy && !rejected}
                 leading={
                   installedId ? undefined : (
                     <SelectionIndicator
                       control="checkbox"
                       selected={selected.has(candidateId)}
-                      disabled={disabled}
+                      disabled={busy || rejected}
                     />
                   )
                 }
-                onPress={() => {
-                  if (installedId)
-                    router.push({
-                      pathname: '/skills/[skillId]',
-                      params: { skillId: installedId },
-                    });
-                  else toggleSelected(candidateId);
-                }}
+                onPress={
+                  rejected
+                    ? undefined
+                    : () => {
+                        if (installedId)
+                          router.push({
+                            pathname: '/skills/[skillId]',
+                            params: { skillId: installedId },
+                          });
+                        else toggleSelected(candidateId);
+                      }
+                }
                 description={
                   <View className="gap-1">
                     <Text className="text-sm text-muted-foreground" numberOfLines={2}>
-                      {item.package?.description ?? item.candidate.description}
+                      {item.description}
                     </Text>
                     {installedId ? (
                       <Text className="text-sm text-muted-foreground">
                         {t('skills.candidate.openInstalled')}
                       </Text>
                     ) : null}
-                    {item.issues.map((issue) => (
-                      <Text key={`${issue.code}:${issue.subject}`} className="text-sm text-error">
-                        {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
-                      </Text>
-                    ))}
-                    {failure ? (
-                      <Text className="text-sm text-error">{t(`skills.error.${failure}`)}</Text>
+                    {message ? (
+                      <View className="gap-0.5">
+                        <Text className="text-xs font-medium text-error">{message.title}</Text>
+                        {message.description ? (
+                          <Text className="text-xs text-muted-foreground">
+                            {message.description}
+                          </Text>
+                        ) : null}
+                      </View>
                     ) : null}
                   </View>
                 }
@@ -217,7 +241,7 @@ function CherryinSkill({ id }: { id: string }) {
           })}
         </Section>
       ) : null}
-      {inspections && visibleMembers < inspections.length ? (
+      {members && visibleMembers < members.length ? (
         <Button variant="ghost" onPress={() => setVisibleMembers((value) => value + 20)}>
           {t('skills.loadMore')}
         </Button>

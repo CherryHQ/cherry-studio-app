@@ -5,15 +5,20 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import {
+  formatSkillError,
+  formatSkillIssue,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
-import { skillErrorCode } from './skillErrorCode';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
 import { useSkillCandidate } from './useSkillCandidate';
 
 export function SkillCandidateScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const params = useLocalSearchParams<{
     candidateId?: string | string[];
@@ -42,11 +47,13 @@ export function SkillCandidateScreen() {
     );
   }
   if (inspection.isError || !inspection.data) {
+    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, language);
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
+          description={message.description}
           primaryAction={{ children: t('common.retry'), onPress: () => void inspection.refetch() }}
-          title={t(`skills.error.${skillErrorCode(inspection.error)}`)}
+          title={message.title}
         />
       </SkillPage>
     );
@@ -96,17 +103,32 @@ export function SkillCandidateScreen() {
 
   return (
     <SkillPage footer={installAction} headerProps={headerProps}>
+      <Text className="text-base text-foreground" selectable>
+        {candidate.description}
+      </Text>
       <View className="gap-3">
-        <Text className="text-base text-foreground">{candidate.description}</Text>
-        <Text className="text-sm text-error">{t('skills.candidate.invalidPackage')}</Text>
-        {issues.map((issue) => (
-          <Text
-            className="text-sm text-muted-foreground"
-            key={`${issue.code}:${issue.subject ?? ''}`}
-          >
-            {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
-          </Text>
-        ))}
+        <Text accessibilityRole="header" className="text-base font-semibold text-error">
+          {t('skills.candidate.invalidPackage')}
+        </Text>
+        {issues.map((issue) => {
+          const message = formatSkillIssue(issue, t, language);
+          return (
+            <View
+              className="gap-0.5 border-t border-border-subtle pt-3"
+              key={`${issue.code}:${issue.subject ?? ''}`}
+            >
+              <Text className="text-sm font-medium text-foreground">{message.title}</Text>
+              {message.subject ? (
+                <Text className="font-mono text-xs text-muted-foreground" selectable>
+                  {message.subject}
+                </Text>
+              ) : null}
+              {message.description ? (
+                <Text className="text-xs text-muted-foreground">{message.description}</Text>
+              ) : null}
+            </View>
+          );
+        })}
       </View>
     </SkillPage>
   );

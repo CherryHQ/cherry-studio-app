@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createInstance } from 'i18next';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import en from '@/frontend/i18n/locales/en-us.json';
 import { SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
@@ -11,6 +13,16 @@ const mockInspect = jest.fn();
 const mockInstall = jest.fn();
 const mockToastShow = jest.fn();
 const mockReplace = jest.fn();
+const mockI18n = createInstance();
+
+beforeAll(async () => {
+  await mockI18n.init({
+    lng: 'en-US',
+    keySeparator: false,
+    interpolation: { escapeValue: false },
+    resources: { 'en-US': { translation: en } },
+  });
+});
 
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({ resolve: mockResolve, inspect: mockInspect, install: mockInstall }),
@@ -19,7 +31,9 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace }) }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: mockI18n.t, i18n: mockI18n }),
+}));
 
 const stableUrl = cherryinSkillUrl('demo-skill', 'notes/SKILL.md');
 const makeInspection = (candidateId: string): SkillInspection => ({
@@ -125,6 +139,10 @@ describe('useSkillCandidate', () => {
     await flushQueryNotifications();
 
     expect(mockResolve).toHaveBeenCalledWith(stableUrl, expect.anything());
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: en['skills.error.candidate-expired'],
+      variant: 'danger',
+    });
     expect(mockInspect.mock.calls.map(([id]) => id)).toEqual(['old', 'fresh']);
     expect(state.inspection.data).toEqual(fresh);
     expect(mockReplace).not.toHaveBeenCalled();
@@ -135,6 +153,24 @@ describe('useSkillCandidate', () => {
       pathname: '/skills/[skillId]',
       params: { skillId: 'skill-1' },
     });
+  });
+
+  test('shows the structured file limit as a concise install toast', async () => {
+    mockInspect.mockResolvedValueOnce(old);
+    mockInstall.mockRejectedValueOnce(
+      new SkillsError('package-too-large', 'File too large', {
+        details: { subject: 'notes/SKILL.md', limit: 2_097_152, unit: 'bytes' },
+      }),
+    );
+    await renderHook('old');
+
+    await act(async () => state.install());
+
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'File too large · notes/SKILL.md · Limit 2 MB',
+      variant: 'danger',
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   test('a failed refresh retries the stable source without inspecting the retired ID again', async () => {
