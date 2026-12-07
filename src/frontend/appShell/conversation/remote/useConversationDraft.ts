@@ -2,20 +2,23 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
-import type { AgentRef, WorkspaceRef } from '../contracts';
+import type { AgentSummary, WorkspaceRef } from '../contracts';
 import type { ConversationDraft, DraftId } from './remoteContracts';
 import { useRemoteConversationSource } from './useRemoteConversationSource';
 
 export function useConversationDraft(
-  agent: AgentRef | undefined,
+  agent: AgentSummary | undefined,
   workspace: WorkspaceRef | undefined,
   draftId: DraftId | undefined,
   model?: RemoteModelSelection,
 ) {
   const source = useRemoteConversationSource();
+  const agentRef = agent?.ref;
+  const agentConfiguration = agent?.configuration;
   const key = JSON.stringify([
     source.scope,
-    agent,
+    agentRef,
+    agentConfiguration,
     workspace,
     draftId,
     model?.providerId,
@@ -27,11 +30,14 @@ export function useConversationDraft(
     error?: unknown;
   }>();
   useEffect(() => {
-    if (!agent || !draftId) return;
+    if (!agentRef || !draftId) return;
     const lifetime = new AbortController();
     let draft: ConversationDraft | undefined;
     void source.catalog
-      .prepareDraft({ agent, workspace, draftId, model }, lifetime.signal)
+      .prepareDraft(
+        { agent: agentRef, agentConfiguration, workspace, draftId, model },
+        lifetime.signal,
+      )
       .then((value) => {
         draft = value;
         if (lifetime.signal.aborted) value.dispose();
@@ -44,7 +50,7 @@ export function useConversationDraft(
       lifetime.abort();
       draft?.dispose();
     };
-  }, [source, agent, workspace, draftId, model, key]);
+  }, [source, agentRef, agentConfiguration, workspace, draftId, model, key]);
   const draft = resolved?.key === key ? resolved.draft : undefined;
   const state = useSyncExternalStore(
     draft?.state.subscribe ?? subscribeNone,

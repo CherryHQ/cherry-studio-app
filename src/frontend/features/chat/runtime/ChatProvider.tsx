@@ -20,12 +20,14 @@ import {
 import {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,
+  getLocalDraftNavigationEpoch,
   useAgentChatDraftHandoffReceipt,
   chatHref,
   chatRouteParams,
 } from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { cacheService } from '@/frontend/data/CacheService';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
@@ -197,6 +199,8 @@ export function ChatProvider({ children }: PropsWithChildren) {
           ...(sessionModelId ? { sessionModelId } : {}),
         });
         if (isCurrent()) {
+          cacheService.setPersist('chat.last_agent_id', agentId);
+          cacheService.setPersist('chat.interrupted_session_id', session.id);
           draftHandoff.handoffToSession({ agentId, sessionId: session.id }, openSession);
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions.all() });
@@ -409,7 +413,9 @@ export function useAgentChatControls(
         throw Object.assign(new Error('The Agent Host is not accepting submissions.'), {
           name: 'AbortError',
         });
-      const isCurrent = () => mountedComposer.current === composer;
+      const sendEpoch = getLocalDraftNavigationEpoch();
+      const isCurrent = () =>
+        mountedComposer.current === composer && sendEpoch === getLocalDraftNavigationEpoch();
       const request = {
         ...message,
         sessionId: sessionId ?? uuidv7(),
@@ -637,6 +643,12 @@ export function useAgentRuntimeStatus(sessionId: string | undefined): AgentRunti
 export function useAgentQueuedInputs(sessionId: string | undefined): readonly AgentQueuedInput[] {
   const { client } = useAgentChatContext();
   return useAgentSessionSelection(client, sessionId, selectQueuedInputs);
+}
+
+/** Whether any answer is actively generating in this Session; stable across streamed text deltas. */
+export function useAgentSessionExecuting(sessionId: string | undefined): boolean {
+  const { client } = useAgentChatContext();
+  return useAgentSessionSelection(client, sessionId, isAgentSessionExecuting);
 }
 
 function selectQueuedInputs(state: AgentSessionChatState) {

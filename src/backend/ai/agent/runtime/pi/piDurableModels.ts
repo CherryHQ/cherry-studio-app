@@ -63,6 +63,8 @@ export function createPiDurableModels(
   ) => Promise<TraceSpan | undefined>,
   /** Routes of a conversation request that may still use the web; absent for every other call. */
   webRoutes?: (signal: AbortSignal | undefined) => PiWebToolRoutes | undefined,
+  /** Optional serialized request payload guard that triggers auto-compaction before sending. */
+  maxPayloadBytes?: number,
 ) {
   const models = createModels({
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -200,6 +202,7 @@ export function createPiDurableModels(
             const stream = await resolved.streamFn(resolved.model, requestContext, {
               ...options,
               trace,
+              maxPayloadBytes,
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();
@@ -223,12 +226,15 @@ export function createPiDurableModels(
                   wire,
                   requestContext.messages,
                 );
-                if (!continuedContent) return prepared;
-                const body = prepared as { messages: unknown[] };
-                return {
-                  ...body,
-                  messages: [...body.messages, { role: 'assistant', content: continuedContent }],
-                };
+                return continuedContent
+                  ? {
+                      ...(prepared as { messages: unknown[] }),
+                      messages: [
+                        ...(prepared as { messages: unknown[] }).messages,
+                        { role: 'assistant', content: continuedContent },
+                      ],
+                    }
+                  : prepared;
               },
               ...(web
                 ? {

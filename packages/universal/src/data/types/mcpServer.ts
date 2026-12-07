@@ -41,7 +41,8 @@ const McpServerBaseSchema = z.strictObject({
 /** Opaque device-local grant reference; tokens never enter connection records. */
 export const McpOAuthReferenceSchema = z.strictObject({
   authorizationId: z.uuidv4(),
-  clientId: z.string().refine((value) => value.trim().length > 0, 'Client ID is required'),
+  /** Public client ID or metadata URL explicitly configured by the user. */
+  clientId: z.string().trim().min(1).optional(),
 });
 
 export const RemoteMcpServerSchema = McpServerBaseSchema.extend({

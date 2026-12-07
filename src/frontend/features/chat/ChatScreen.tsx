@@ -31,14 +31,13 @@ import {
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
-import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
-import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
+import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
-import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
 import { ChatHeader } from './components/ChatHeader';
@@ -48,6 +47,7 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
+import { ChatTabBarMinimizeGuard } from './components/ChatTabBarMinimizeGuard';
 import {
   AssistantMessageUsage,
   ChatComposerClearance,
@@ -60,6 +60,7 @@ import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
+import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
 import { ChatQuoteProvider } from './quotes/ChatQuoteProvider';
 import { useChatQuoteNavigation } from './quotes/useChatQuoteNavigation';
@@ -87,33 +88,22 @@ export function ChatScreen() {
   );
 }
 
-function ChatRouteParamSync() {
-  useRestoreChatRoute();
-  return null;
-}
-
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
-  const route = parseChatRoute(params);
-  const [lastAgentId] = usePersistCache('chat.last_agent_id');
-
-  const target: ChatTarget | undefined =
-    route.status === 'ready'
-      ? route.target
-      : route.status === 'empty' && lastAgentId
-        ? { kind: 'draft', agentId: lastAgentId }
-        : undefined;
-
-  if (!target) {
-    return <ChatRouteResolver />;
-  }
-
-  return (
-    <>
-      {route.status === 'empty' ? <ChatRouteParamSync /> : null}
-      <ResolvedChatContent target={target} />
-    </>
+  const { target, session, isRouteCommitted, restoreState, retry } = useRestoreChatRoute(
+    parseChatRoute(params),
   );
+  return target ? (
+    <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
+  ) : (
+    <ChatRouteResolver restoreState={restoreState} retry={retry} />
+  );
+}
+
+/** Leaf observer bridging local message-edit mode into the shared minimize lock. */
+function LocalChatTabBarMinimizeGuard({ locked }: { locked: boolean }) {
+  const { editing } = useChatEditing();
+  return <ChatTabBarMinimizeGuard locked={locked || Boolean(editing)} />;
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
@@ -128,7 +118,15 @@ function ChatComposerDropArea({
   return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
 }
 
-function ResolvedChatContent({ target }: { target: ChatTarget }) {
+function ResolvedChatContent({
+  target,
+  session,
+  isRouteCommitted,
+}: {
+  target: ChatTarget;
+  session: ReturnType<typeof useRestoreChatRoute>['session'];
+  isRouteCommitted: boolean;
+}) {
   const { t } = useTranslation();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
@@ -144,7 +142,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   );
   const draftHandoff = useAgentChatDraftHandoff(sessionId);
   const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const session = useAgentSession(sessionId);
   const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
@@ -281,13 +278,18 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const isNewAgentAvailable =
     !sessionId && Boolean(agentId) && !agent.error && (agent.isLoading || Boolean(agent.agent));
   const hasComposer =
-    !isPreview && Boolean(agent.agent) && (isSessionAvailable || isNewAgentAvailable);
-  const activeAgentId = hasComposer && !agent.error ? agent.agent?.id : undefined;
-  // Both drafts and existing chats select the next launch's Agent; previews never do.
+    !isPreview &&
+    !agent.error &&
+    Boolean(agent.agent) &&
+    (isSessionAvailable || isNewAgentAvailable);
+  const activeAgentId = hasComposer ? agent.agent?.id : undefined;
   useFocusEffect(
     useCallback(() => {
       if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
-    }, [activeAgentId]),
+      if (!sessionId && activeAgentId) {
+        cacheService.setPersist('chat.interrupted_session_id', null);
+      }
+    }, [activeAgentId, sessionId]),
   );
   const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
@@ -297,8 +299,9 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     (height: number) => composerHeight.set(height),
     [composerHeight],
   );
-  const composerDockBackgroundClassName =
-    isLiquidGlassAvailable && dockClearance > 0 ? undefined : ('bg-chat-background' as const);
+  const composerDockBackgroundClassName = isLiquidGlassAvailable
+    ? undefined
+    : ('bg-chat-background' as const);
   const composerDockProps = useMemo(
     () => ({
       backgroundClassName: composerDockBackgroundClassName,
@@ -376,7 +379,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
     () => (
-      <View>
+      <View pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
         <ChatInput
           agentId={resolvedAgentId}
@@ -407,10 +410,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
     : 0;
 
-  if (sessionId && session.error && isNotFoundError(session.error)) {
-    return <ChatRouteResolver />;
-  }
-
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
       <ComposerSessionProvider
@@ -421,6 +420,7 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
         isFocused={isFocused}
       >
         <ChatEditingProvider>
+          <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
             <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
           ) : null}
@@ -441,6 +441,12 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                 {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
                 <ChatComposerDropArea enabled={hasComposer}>
+                  {!isPreview && sessionId && session.data && !session.error ? (
+                    <InterruptedSessionTracker
+                      sessionId={sessionId}
+                      isRouteCommitted={isRouteCommitted}
+                    />
+                  ) : null}
                   {!isPreview &&
                   sessionId &&
                   session.data &&
@@ -570,6 +576,13 @@ function SessionReadReceipt({ sessionId }: { sessionId: string }) {
   return null;
 }
 
-function isNotFoundError(error: Error) {
-  return error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND;
+function InterruptedSessionTracker({
+  sessionId,
+  isRouteCommitted,
+}: {
+  sessionId: string;
+  isRouteCommitted: boolean;
+}) {
+  useInterruptedSessionTracker(sessionId, isRouteCommitted);
+  return null;
 }

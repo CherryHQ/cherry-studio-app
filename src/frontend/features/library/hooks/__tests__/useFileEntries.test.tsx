@@ -205,6 +205,7 @@ describe('useFileEntries', () => {
     expect(latestResult?.entries).toEqual([
       {
         entry,
+        isPreviewLoading: true,
         libraryFile: libraryFile(entry),
         previewUri: undefined,
         uri: 'file:///documents/photo.png',
@@ -429,6 +430,7 @@ describe('useFileEntries', () => {
           expect(result.isLoading).toBe(false);
           expect(result.entries.find((item) => item.entry.id === entry.id)).toEqual({
             entry,
+            ...(isPreviewReady ? {} : { isPreviewLoading: true }),
             libraryFile: libraryFile(entry),
             previewUri: isPreviewReady ? `file:///cache/${entry.id}.webp` : undefined,
             uri: 'file:///documents/photo.png',
@@ -579,6 +581,34 @@ describe('useFileEntries', () => {
     await act(async () => latestResult?.loadMore());
     await flushQueryNotifications();
     expect(dataApi.get).toHaveBeenCalledTimes(2);
+  });
+
+  test('keeps the original image URI when preview generation returns no thumbnail', async () => {
+    await act(async () => {
+      renderer = create(
+        <Providers>
+          <Probe enabled />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+    expect(generatePreviewUri).toHaveBeenCalledWith(entry);
+    expect(latestResult?.entries[0].isPreviewLoading).toBe(true);
+
+    await act(async () => {
+      completePreview?.(undefined);
+    });
+    await flushQueryNotifications();
+    expect(latestResult?.entries[0].isPreviewLoading).toBeUndefined();
+
+    await act(async () => latestResult?.refresh());
+    await flushQueryNotifications();
+
+    const imageItem = latestResult?.entries.find((item) => item.entry.id === entry.id);
+    expect(imageItem?.previewUri).toBeUndefined();
+    expect(imageItem?.uri).toBe('file:///documents/photo.png');
+    expect(generatePreviewUri).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -182,6 +182,9 @@ async function writeInternalFile(
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`Internal file has an invalid size: ${destination.uri}`);
     }
+    if (size === 0 && (input.source === 'base64' || mediaType.toLowerCase().startsWith('image/'))) {
+      throw new Error(`Internal image file is empty after write: ${destination.uri}`);
+    }
 
     return { filename, id, mediaType, provenance: input.provenance, size };
   } catch (error) {

@@ -177,9 +177,6 @@ export function createPaintingGenerateJobHandler(
         });
         throwIfAborted(ctx.signal);
 
-        if (result.images.length === 0) {
-          throw new Error('Image provider returned no image');
-        }
         ctx.reportProgress(50);
 
         const createdOutputs: FileEntry[] = [];

@@ -1,16 +1,31 @@
 import { createFetchBridge } from '@/backend/services/http';
-import { McpAuthorizationError } from '@/shared/contracts/mcp';
+import { McpAuthorizationError, type McpAuthorizationStage } from '@/shared/contracts/mcp';
 
-export function assertMcpOAuthUrl(value: string | URL): URL {
-  const url = new URL(value);
+export function assertMcpOAuthUrl(
+  value: string | URL,
+  stage: McpAuthorizationStage = 'configuration',
+): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new McpAuthorizationError('configuration', {
+      stage,
+      reason: 'invalid_url',
+    });
+  }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (
-    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
-    throw new McpAuthorizationError('configuration');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new McpAuthorizationError('configuration', {
+      stage,
+      reason: 'https_required',
+    });
+  }
+  if (url.username || url.password || url.hash) {
+    throw new McpAuthorizationError('configuration', {
+      stage,
+      reason: 'invalid_url',
+    });
   }
   return url;
 }

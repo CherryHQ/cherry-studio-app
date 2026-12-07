@@ -79,4 +79,40 @@ describe('AiHubMix response boundary (Ideogram branches)', () => {
     );
     expect(result.images).toEqual(['https://img/d1.png', 'data:image/png;base64,QUJD']);
   });
+  it('keeps Seedream 5.5 on the legacy endpoint', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ data: [{ url: 'https://img/d1.png' }] }));
+    const result = await createAihubmixImageModel('doubao-seedream-5.5', {
+      ...config,
+      fetch,
+    }).doGenerate(opts({}));
+    expect(result.images).toEqual(['https://img/d1.png']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe('https://aihubmix.com/v1/images/generations');
+  });
+  it('polls the accepted GPT Image 2.5 Flare edit without submitting twice', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ task_id: 'legacy_edit', status: 'pending' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          task: {
+            task_id: 'legacy_edit',
+            status: 'completed',
+            images: ['https://img/edit.png'],
+          },
+        }),
+      );
+    const model = createAihubmixImageModel('gpt-image-2.5-flare', { ...config, fetch });
+    const result = await model.doGenerate(
+      opts({ files: [{ type: 'file', mediaType: 'image/png', data: new Uint8Array([0]) }] }),
+    );
+
+    expect(result.images).toEqual(['https://img/edit.png']);
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ['https://aihubmix.com/v1/images/edits', 'POST'],
+      ['https://aihubmix.com/api/async/tasks/legacy_edit', 'GET'],
+    ]);
+  });
 });

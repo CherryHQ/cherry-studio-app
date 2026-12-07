@@ -1,24 +1,28 @@
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { cacheService } from '@/frontend/data/CacheService';
+import type { AgentTurnView } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 
 import { ChatScreen } from '../ChatScreen';
 
 const mockShareApi = { get: jest.fn() };
-let mockLastAgentId: string | null = null;
-const mockUseRestoreChatRoute = jest.fn(() => ({
-  restoreState: { status: 'loading' as const },
-  retry: jest.fn(),
+const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
+  mockRouteParams = { ...mockRouteParams, ...params };
+  notifyTestStore();
+});
+const mockQueryClient = { getQueryData: jest.fn(), setQueryData: jest.fn() };
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => mockQueryClient,
 }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
   useBackendModule: () => ({ getTarget: () => null }),
-  usePersistCache: () => [mockLastAgentId, jest.fn()],
+  usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
+  useQuery: () => ({ data: { items: [] } }),
   queryKeys: { agentSessions: { messages: (id: string) => ['agentSessions', id, 'messages'] } },
-}));
-jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  ...jest.requireActual('@/frontend/appShell/navigation/chat'),
-  useRestoreChatRoute: () => mockUseRestoreChatRoute(),
 }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -26,6 +30,18 @@ jest.mock('../share/ChatShareSelectionProvider', () => ({
 jest.mock('../share/ChatShareControls', () => ({
   ChatShareComposerGuard: ({ children }: { children: React.ReactNode }) => children,
   ChatShareSelectionControls: () => null,
+}));
+jest.mock('../share/chatShareSelection', () => ({
+  ...jest.requireActual('../share/chatShareSelection'),
+  useIsChatShareSelecting: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return mockIsSelecting;
+  },
+}));
+jest.mock('../context/ChatEditingProvider', () => ({
+  ChatEditingProvider: ({ children }: { children?: React.ReactNode }) => children,
+  useChatEditing: () => ({ editing: mockEditing }),
 }));
 jest.mock('../runtime/agentMessageProjection', () => ({ resolveMessageModel: () => undefined }));
 
@@ -36,14 +52,41 @@ let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
 let mockComposerProviderMountCount: number;
-let mockRouteParams: { agentId?: string; sessionId?: string };
+let mockRouteParams: { agentId?: string; sessionId?: string; messageId?: string };
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
+let mockSessionStatus: AgentTurnView['status'] | undefined;
+let mockAgentError: Error | undefined;
 let mockSessionIsLoading: boolean;
 let mockDockClearance = 0;
 let mockLiquidGlass = false;
+let mockDraftText = '';
+let mockAttachments: unknown[] = [];
+let mockIsSelecting = false;
+let mockMessages: unknown[] = [];
+let mockEditing: unknown = undefined;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
+let mockActiveLockCount = 0;
+const initialAppState = AppState.currentState;
+const appStateListeners = new Set<(state: AppStateStatus) => void>();
+const changeAppState = (state: AppStateStatus) => {
+  AppState.currentState = state;
+  act(() => appStateListeners.forEach((listener) => listener(state)));
+};
+const testListeners = new Set<() => void>();
+let testStoreVersion = 0;
+const subscribeTestStore = (listener: () => void) => {
+  testListeners.add(listener);
+  return () => {
+    testListeners.delete(listener);
+  };
+};
+const getTestStoreVersion = () => testStoreVersion;
+const notifyTestStore = () => {
+  testStoreVersion += 1;
+  testListeners.forEach((listener) => listener());
+};
 
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
@@ -51,6 +94,16 @@ jest.mock('heroui-native/utils', () => ({
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
+  useLockTabBarMinimize: (locked: boolean) => {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    useEffect(() => {
+      if (!locked) return;
+      mockActiveLockCount += 1;
+      return () => {
+        mockActiveLockCount = Math.max(0, mockActiveLockCount - 1);
+      };
+    }, [locked]);
+  },
 }));
 jest.mock('@/frontend/utils/constants', () => ({
   get isLiquidGlassAvailable() {
@@ -110,6 +163,16 @@ jest.mock('@/frontend/components/Composer', () => ({
     dockProps = props;
     return children;
   },
+  useComposerAttachments: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return mockAttachments;
+  },
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
+    return selector(mockDraftText);
+  },
   useComposerHandoffAppend: jest.fn(),
   ComposerDropArea: ({ children }: { children?: React.ReactNode }) => children,
   ComposerSessionProvider: ({ children }: { children?: React.ReactNode }) => {
@@ -130,26 +193,36 @@ jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (callback: () => void) => {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    useEffect(callback, [callback]);
+  },
   useIsPreview: () => false,
   useIsFocused: () => true,
-  useLocalSearchParams: () => mockRouteParams,
+  useLocalSearchParams: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion);
+    return mockRouteParams;
+  },
+  useNavigation: () => ({ setParams: mockSetParams }),
   useRouter: () => ({ push: jest.fn() }),
 }));
 
 jest.mock('@/frontend/appShell/header', () => ({ MainHeader: () => null }));
+jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 
 jest.mock('@/frontend/hooks/agent', () => ({
-  useAgentApiById: (agentId: string | undefined) => ({
-    agent: agentId === 'agent-1' ? { id: 'agent-1' } : undefined,
-    isLoading: false,
-  }),
-  useAgentSession: () => ({
-    data: mockSessionData,
-    error: mockSessionError,
-    isLoading: mockSessionIsLoading,
+  useAgentApiById: (agentId: string | undefined) => {
+    const agent = agentId === 'agent-1' ? { id: 'agent-1' } : undefined;
+    return { agent, error: mockAgentError, query: { data: agent, error: mockAgentError } };
+  },
+  useAgentSession: (sessionId: string | undefined) => ({
+    data: sessionId === mockSessionData?.id ? mockSessionData : undefined,
+    error: sessionId === 'session-1' ? mockSessionError : undefined,
+    isLoading: Boolean(sessionId) && mockSessionIsLoading,
     refetch: mockSessionRefetch,
   }),
+  useAgentSessionStatus: () => ({ status: mockSessionStatus }),
 }));
 
 const mockChatControls = {
@@ -181,7 +254,7 @@ jest.mock('../runtime', () => ({
       executions: [],
       interactions: [],
     },
-    messages: [],
+    messages: mockMessages,
     messageWindow: {
       dataKey: 'session-1',
       isLoadingInitial: false,
@@ -204,6 +277,8 @@ jest.mock('@/frontend/hooks/file', () => ({
   useFileWorkspace: () => ({ folderId: null }),
 }));
 
+jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
+
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
 
 jest.mock('../components/ChatInput', () => ({
@@ -222,6 +297,7 @@ jest.mock('../components/ChatRouteResolver', () => ({
 
 jest.mock('../components/ChatWorkspace', () => ({
   AssistantMessageUsage: () => null,
+  ChatComposerClearance: ({ children }: { children?: React.ReactNode }) => children,
   ChatDraftState: () => null,
   ChatEmptyState: () => null,
   ChatWorkspace: (props: Record<string, unknown>) => {
@@ -258,17 +334,34 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerProviderInstance = undefined;
     mockComposerProviderMountCount = 0;
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
-    mockLastAgentId = null;
+    cacheService.setPersist('chat.last_agent_id', null);
+    cacheService.setPersist('chat.interrupted_session_id', null);
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
     mockSessionError = undefined;
+    mockSessionStatus = undefined;
+    mockAgentError = undefined;
     mockSessionIsLoading = false;
     mockDockClearance = 0;
     mockLiquidGlass = false;
+    mockDraftText = '';
+    mockAttachments = [];
+    mockIsSelecting = false;
+    mockMessages = [];
+    mockEditing = undefined;
+    mockActiveLockCount = 0;
+    AppState.currentState = 'active';
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      appStateListeners.add(listener);
+      return { remove: () => appStateListeners.delete(listener) };
+    });
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    AppState.currentState = initialAppState;
+    appStateListeners.clear();
+    jest.restoreAllMocks();
   });
 
   it('keeps composer measurements outside screen rendering and overlays the transcript', () => {
@@ -344,7 +437,10 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockDismissInput).not.toHaveBeenCalled();
   });
 
-  it('resolves a draft when the requested Session is missing', () => {
+  it('clears a remembered Session confirmed missing and restores the last available draft', () => {
+    mockRouteParams = {};
+    cacheService.setPersist('chat.last_agent_id', 'agent-1');
+    cacheService.setPersist('chat.interrupted_session_id', 'session-1');
     mockSessionData = undefined;
     mockSessionError = DataApiErrorFactory.notFound('AgentSession', 'session-1');
 
@@ -352,8 +448,61 @@ describe('ChatScreen composer dock wiring', () => {
       renderer = create(<ChatScreen />);
     });
 
-    expect(mockRouteResolverRendered).toBe(true);
+    expect(mockSetParams).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', sessionId: undefined }),
+    );
+    expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+  });
+
+  it.each([false, true])(
+    'keeps the interrupted Session after a temporary detail failure (cached detail: %s)',
+    (hasCachedDetail) => {
+      mockRouteParams = {};
+      cacheService.setPersist('chat.interrupted_session_id', 'session-1');
+      if (!hasCachedDetail) mockSessionData = undefined;
+      mockSessionError = new Error('Database unavailable');
+
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+
+      expect(mockRouteResolverRendered).toBe(false);
+      expect(mockRouteParams.sessionId).toBe('session-1');
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+    },
+  );
+
+  it('restores a different interrupted Session when the requested Session is missing', () => {
+    cacheService.setPersist('chat.interrupted_session_id', 'session-2');
+    mockSessionData = { agentId: 'agent-1', id: 'session-2' };
+    mockSessionStatus = 'running';
+    mockSessionError = DataApiErrorFactory.notFound('AgentSession', 'session-1');
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteParams.sessionId).toBe('session-2');
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-2' });
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-2');
+  });
+
+  it('keeps search history readable after the owning Agent is deleted', () => {
+    mockRouteParams = { sessionId: 'session-1', messageId: 'saved-message' };
+    mockSessionData = { agentId: 'deleted-agent', id: 'session-1' };
+    mockAgentError = DataApiErrorFactory.notFound('Agent', 'deleted-agent');
+    mockMessages = [{ display: { id: 'saved-message', role: 'user' } }];
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockRouteResolverRendered).toBe(false);
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-1', messages: mockMessages });
     expect(chatInputProps).toBeUndefined();
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
   });
 
   it('isolates a new Draft composer from the established Session composer', () => {
@@ -387,7 +536,7 @@ describe('ChatScreen composer dock wiring', () => {
 
   it('mounts the cached draft route immediately without unmounting when params finish syncing', () => {
     mockRouteParams = {};
-    mockLastAgentId = 'agent-1';
+    cacheService.setPersist('chat.last_agent_id', 'agent-1');
     mockSessionData = undefined;
 
     act(() => {
@@ -395,22 +544,146 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(mockRouteResolverRendered).toBe(false);
-    expect(mockUseRestoreChatRoute).toHaveBeenCalledTimes(1);
+
     expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
     expect(mockComposerProviderInstance).toBe(1);
 
-    mockRouteParams = { agentId: 'agent-1' };
-    act(() => {
-      renderer?.update(<ChatScreen />);
-    });
-
+    expect(mockRouteParams.agentId).toBe('agent-1');
     expect(mockComposerProviderInstance).toBe(1);
     expect(mockComposerProviderMountCount).toBe(1);
   });
 
+  it('opens a fresh draft on cold launch after viewing an idle session', () => {
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-1' });
+    expect(cacheService.getPersist('chat.last_agent_id')).toBe('agent-1');
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+
+    act(() => renderer?.unmount());
+    mockRouteParams = {};
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteParams).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+    expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+  });
+
+  it.each(['running', 'completed'] as const)(
+    'restores a %s background turn without remounting while params sync',
+    (backgroundStatus) => {
+      mockSessionStatus = 'running';
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+      changeAppState('background');
+      mockSessionStatus = backgroundStatus;
+      act(() => renderer?.update(<ChatScreen />));
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+      act(() => renderer?.unmount());
+
+      AppState.currentState = 'active';
+      mockRouteParams = {};
+      mockSetParams.mockImplementationOnce(() => undefined);
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+
+      expect(mockRouteResolverRendered).toBe(false);
+      expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-1' });
+      expect(mockComposerProviderInstance).toBe(2);
+      expect(mockRouteParams.sessionId).toBeUndefined();
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+      expect(mockSetParams).toHaveBeenCalledTimes(1);
+      expect(mockSetParams).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 'session-1' }),
+      );
+
+      mockRouteParams = mockSetParams.mock.calls[0][0];
+      act(() => notifyTestStore());
+      expect(mockComposerProviderMountCount).toBe(2);
+      expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: 'session-1' });
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBe(
+        backgroundStatus === 'running' ? 'session-1' : null,
+      );
+
+      mockSessionStatus = 'completed';
+      act(() => renderer?.update(<ChatScreen />));
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+      expect(mockRouteParams.sessionId).toBe('session-1');
+      expect(mockComposerProviderMountCount).toBe(2);
+
+      act(() => renderer?.unmount());
+      mockRouteParams = {};
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+      expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+    },
+  );
+
+  it('clears a foreground completion immediately and opens a draft on the next cold launch', () => {
+    mockSessionStatus = 'running';
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+
+    mockSessionStatus = 'completed';
+    act(() => renderer?.update(<ChatScreen />));
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+    expect(mockRouteParams.sessionId).toBe('session-1');
+
+    act(() => renderer?.unmount());
+    mockRouteParams = {};
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+  });
+
+  it('retains a background completion until the user returns to the same chat', () => {
+    mockSessionStatus = 'running';
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    changeAppState('background');
+    mockSessionStatus = 'completed';
+    act(() => renderer?.update(<ChatScreen />));
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+
+    changeAppState('active');
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-1' });
+    expect(mockComposerProviderMountCount).toBe(1);
+  });
+
+  it('clears the interrupted Session when the user switches to a draft', () => {
+    mockSessionStatus = 'running';
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(cacheService.getPersist('chat.last_agent_id')).toBe('agent-1');
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('session-1');
+
+    mockRouteParams = { agentId: 'agent-1' };
+    mockSessionData = undefined;
+    act(() => {
+      renderer?.update(<ChatScreen />);
+    });
+
+    expect(cacheService.getPersist('chat.last_agent_id')).toBe('agent-1');
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBeNull();
+  });
+
   it('falls back to ChatRouteResolver when route is empty and no last agent is cached', () => {
     mockRouteParams = {};
-    mockLastAgentId = null;
+    cacheService.setPersist('chat.last_agent_id', null);
     mockSessionData = undefined;
 
     act(() => {
@@ -418,12 +691,12 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(mockRouteResolverRendered).toBe(true);
-    expect(mockUseRestoreChatRoute).not.toHaveBeenCalled();
+    expect(mockSetParams).not.toHaveBeenCalled();
   });
 
   test.each([
     { dockClearance: 32, glass: true, expectedBackground: undefined },
-    { dockClearance: 0, glass: true, expectedBackground: 'bg-chat-background' },
+    { dockClearance: 0, glass: true, expectedBackground: undefined },
     { dockClearance: 32, glass: false, expectedBackground: 'bg-chat-background' },
   ] as const)(
     'passes $expectedBackground to ComposerDock when glass=$glass and dockClearance=$dockClearance',
@@ -438,4 +711,43 @@ describe('ChatScreen composer dock wiring', () => {
       expect(dockProps?.backgroundClassName).toBe(expectedBackground);
     },
   );
+
+  it('locks tab bar minimize when empty, drafting, attaching, selecting, or editing', () => {
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockMessages = [{ display: { role: 'user' } }];
+    act(() => renderer?.update(<ChatScreen />));
+    expect(mockActiveLockCount).toBe(0);
+
+    mockDraftText = 'Draft';
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockDraftText = '';
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockAttachments = [{ id: 'a1' }];
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockAttachments = [];
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockIsSelecting = true;
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+
+    mockIsSelecting = false;
+    act(() => notifyTestStore());
+    expect(mockActiveLockCount).toBe(0);
+
+    mockEditing = { messageId: 'm1', initialText: 'hi' };
+    act(() => renderer?.update(<ChatScreen />));
+    expect(mockActiveLockCount).toBeGreaterThan(0);
+  });
 });

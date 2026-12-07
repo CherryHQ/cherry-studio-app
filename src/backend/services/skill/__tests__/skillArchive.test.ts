@@ -1,6 +1,10 @@
 import { strToU8, zipSync } from 'fflate';
 
-import { readSkillArchive, SKILL_ARCHIVE_MAX_BYTES } from '../skillArchive';
+import {
+  openSkillCollectionArchive,
+  readSkillArchive,
+  SKILL_ARCHIVE_MAX_BYTES,
+} from '../skillArchive';
 
 function directoryOffset(bytes: Uint8Array) {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
@@ -36,7 +40,7 @@ describe('Skill ZIP packages', () => {
     view.setUint32(offset + 38, 0o120777 << 16, true);
     await expect(readSkillArchive(symlink)).rejects.toMatchObject({ code: 'package-invalid' });
 
-    const oversized = zipSync({ 'SKILL.md': strToU8('Skill') });
+    const oversized = zipSync({ 'SKILL.md': strToU8('Skill'), 'reference.md': strToU8('More') });
     new DataView(oversized.buffer).setUint32(
       directoryOffset(oversized) + 24,
       SKILL_ARCHIVE_MAX_BYTES + 1,
@@ -59,5 +63,56 @@ describe('Skill ZIP packages', () => {
     await expect(
       readSkillArchive(zipSync({ 'SKILL.md': strToU8('Skill') }), controller.signal),
     ).rejects.toBe(controller.signal.reason);
+  });
+
+  it('reports only the limit when the directory scan stops at the first oversized entry', async () => {
+    const oversized = zipSync({ 'SKILL.md': strToU8('Skill'), 'reference.md': strToU8('More') });
+    new DataView(oversized.buffer).setUint32(
+      directoryOffset(oversized) + 24,
+      SKILL_ARCHIVE_MAX_BYTES + 1,
+      true,
+    );
+    await expect(readSkillArchive(oversized)).rejects.toMatchObject({
+      code: 'package-too-large',
+      details: {
+        actual: undefined,
+        limit: SKILL_ARCHIVE_MAX_BYTES,
+        unit: 'bytes',
+        archive: true,
+      },
+    });
+  });
+
+  it('accepts a highly compressible 2 MiB attachment in both archive modes', async () => {
+    const attachment = new Uint8Array(2 * 1024 * 1024);
+    const archive = zipSync({ 'SKILL.md': strToU8('Skill'), 'zero.bin': attachment }, { level: 9 });
+    expect(archive.byteLength).toBeLessThan(attachment.byteLength / 100);
+    const opened = openSkillCollectionArchive(archive);
+    const fromCollection = await opened.extract(opened.entries);
+    const fromSingleArchive = await readSkillArchive(archive);
+    expect(Buffer.compare(fromCollection.get('zero.bin')!, attachment)).toBe(0);
+    expect(Buffer.compare(fromSingleArchive.get('zero.bin')!, attachment)).toBe(0);
+  });
+
+  it('rejects overlapping local ranges across collection members before extraction', () => {
+    const archive = zipSync({ 'a/SKILL.md': strToU8('Alpha'), 'b/SKILL.md': strToU8('Beta') });
+    const view = new DataView(archive.buffer);
+    const directory = directoryOffset(archive);
+    const overlappingSize = view.getUint32(directory + 20, true) + 1;
+    view.setUint32(directory + 20, overlappingSize, true);
+    view.setUint32(18, overlappingSize, true);
+
+    expect(() => openSkillCollectionArchive(archive)).toThrow(
+      expect.objectContaining({ code: 'package-invalid' }),
+    );
+  });
+
+  it('rejects inflation past the declared output size', async () => {
+    const archive = zipSync({ 'payload.bin': new Uint8Array(2 * 1024 * 1024) });
+    const view = new DataView(archive.buffer);
+    view.setUint32(directoryOffset(archive) + 24, 1, true);
+    view.setUint32(22, 1, true);
+
+    await expect(readSkillArchive(archive)).rejects.toMatchObject({ code: 'package-invalid' });
   });
 });
