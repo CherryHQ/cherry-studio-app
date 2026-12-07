@@ -2565,7 +2565,7 @@
   "settings.provider.desktopSync.providerDescription": "Models: {{count}}",
   "settings.provider.desktopSync.retry": "Retry",
   "settings.provider.desktopSync.source": "Source: {{name}}",
-  "settings.provider.desktopSync.success": "Added {{providers}} provider(s) and updated {{providersUpdated}} provider configuration(s); added {{models}} model(s) and skipped {{modelsSkipped}} existing model(s)",
+  "settings.provider.desktopSync.success": "Providers added: {{providers}}, configurations updated: {{providersUpdated}}. Models added: {{models}}, notes updated: {{modelsUpdated}}, skipped: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Sync from desktop",
   "settings.provider.desktopSync.unavailable.missing-api-key": "No usable API key configured on the PC",
   "settings.provider.desktopSync.unavailable.unreadable": "Its configuration contains data this version cannot read",

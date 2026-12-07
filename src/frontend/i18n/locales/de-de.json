@@ -2565,7 +2565,7 @@
   "settings.provider.desktopSync.providerDescription": "Modelle: {{count}}",
   "settings.provider.desktopSync.retry": "Wiederholen",
   "settings.provider.desktopSync.source": "Quelle: {{name}}",
-  "settings.provider.desktopSync.success": "{{providers}}-Anbieter hinzugefügt und {{providersUpdated}}-Anbieterkonfiguration(en) aktualisiert; {{models}} Modell(e) hinzugefügt und {{modelsSkipped}} vorhandene(s) Modell(e) übersprungen",
+  "settings.provider.desktopSync.success": "Anbieter hinzugefügt: {{providers}}, Konfigurationen aktualisiert: {{providersUpdated}}. Modelle hinzugefügt: {{models}}, Modellnotizen aktualisiert: {{modelsUpdated}}, Modelle übersprungen: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Vom Desktop synchronisieren",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Auf dem PC ist kein verwendbarer API-Schlüssel konfiguriert",
   "settings.provider.desktopSync.unavailable.unreadable": "Die Konfiguration enthält Daten, die diese Version nicht lesen kann",

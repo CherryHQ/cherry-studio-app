@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { eq } from 'drizzle-orm';
 
+import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import {
   desktopConnectionTable,
@@ -17,6 +18,7 @@ import {
 import { ENDPOINT_TYPE, REASONING_EFFORT } from '@/shared/data/types/model';
 
 import { DesktopConnectionService } from '../DesktopConnectionService';
+import { ModelService } from '../ModelService';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -442,6 +444,7 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 1,
       modelsAdded: 1,
       modelsSkipped: 1,
+      modelsUpdated: 0,
     });
     const [syncedProvider] = await testDb.database.select().from(userProviderTable);
     expect(syncedProvider).toMatchObject({
@@ -479,6 +482,7 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 1,
       modelsAdded: 0,
       modelsSkipped: 2,
+      modelsUpdated: 0,
     });
     expect(await testDb.database.select().from(userModelTable)).toEqual(beforeRepeat);
   });
@@ -499,6 +503,7 @@ describe('DesktopConnectionService provider synchronization', () => {
         providersUpdated: 1,
         modelsAdded: 0,
         modelsSkipped: 1,
+        modelsUpdated: 0,
       });
       expect(await testDb.database.select().from(userProviderTable)).toMatchObject([
         {
@@ -606,6 +611,7 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 0,
       modelsAdded: 2,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     });
     expect(await testDb.database.select().from(userProviderTable)).toMatchObject([
       { providerId: 'enabled', isEnabled: true },
@@ -636,6 +642,7 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 0,
       modelsAdded: 0,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     });
     data.providers[0]!.apiKeys = [{ id: 'replacement', key: 'new-secret', isEnabled: true }];
     await expect(importSnapshot(data)).resolves.toEqual({
@@ -643,6 +650,7 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 1,
       modelsAdded: 0,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     });
     expect(await testDb.database.select().from(userProviderTable)).toMatchObject([
       { apiKeys: data.providers[0]!.apiKeys, isEnabled: true },
@@ -740,12 +748,14 @@ describe('DesktopConnectionService provider synchronization', () => {
       providersUpdated: 0,
       modelsAdded: 8,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     });
     await expect(service.import(connectionId, data, input, signal())).resolves.toEqual({
       providersAdded: 0,
       providersUpdated: 9,
       modelsAdded: 0,
       modelsSkipped: 8,
+      modelsUpdated: 0,
     });
     const providers = await testDb.database.select().from(userProviderTable);
     expect(providers).toHaveLength(9);
@@ -770,9 +780,10 @@ describe('DesktopConnectionService provider synchronization', () => {
   it('validates custom endpoints inside the import and rolls back the whole import', async () => {
     await importSnapshot(snapshot(provider()));
     const data = snapshot(
-      provider('relay', ['missing']),
+      provider('relay', ['existing', 'missing']),
       provider('new-provider', ['unsupported']),
     );
+    data.providers[0]!.models[0]!.remark = 'Rolled back with the import';
     data.providers[1]!.apiHost = undefined;
     data.providers[0]!.apiKeys = [{ id: 'replacement', key: 'new-secret', isEnabled: true }];
     const beforeProviders = await testDb.database.select().from(userProviderTable);
@@ -822,6 +833,54 @@ describe('DesktopConnectionService provider synchronization', () => {
     await importSnapshot(snapshot(provider('openai', ['gpt-5'])));
     const [model] = await testDb.database.select().from(userModelTable);
     expect(model).toMatchObject({ presetModelId: 'gpt-5', reasoning });
+  });
+
+  it.each([
+    ['relay', 'custom-model'],
+    ['openai', 'gpt-5'],
+  ])('imports and resyncs model remarks for %s', async (providerId, modelId) => {
+    const desktop = provider(providerId, [modelId]);
+    const desktopSnapshot = (fields: { remark?: string | null }) =>
+      snapshot({ ...desktop, models: [{ ...desktop.models[0]!, ...fields }] });
+    const id = `${providerId}::${modelId}`;
+    const models = new ModelService();
+    await installTestHost({ DbService: testDb.dbService });
+    try {
+      await importSnapshot(desktopSnapshot({ remark: 'First remark\nSecond line' }));
+      await expect(models.getById(id)).resolves.toMatchObject({
+        notes: 'First remark\nSecond line',
+      });
+
+      await models.update(providerId, modelId, { name: 'Mobile name', notes: 'Edited on mobile' });
+      const update = desktopSnapshot({ remark: 'Updated on desktop' });
+      await expect(service.preview(update)).resolves.toMatchObject({
+        providers: [{ models: [{ action: 'update' }] }],
+      });
+      await expect(importSnapshot(update)).resolves.toMatchObject({
+        modelsAdded: 0,
+        modelsSkipped: 0,
+        modelsUpdated: 1,
+      });
+      await expect(models.getById(id)).resolves.toMatchObject({
+        name: 'Mobile name',
+        notes: 'Updated on desktop',
+      });
+      await expect(importSnapshot(update)).resolves.toMatchObject({
+        modelsSkipped: 1,
+        modelsUpdated: 0,
+      });
+
+      await models.update(providerId, modelId, { notes: 'Keep this mobile note' });
+      for (const fields of [{}, { remark: null }, { remark: '' }, { remark: '  ' }]) {
+        await expect(importSnapshot(desktopSnapshot(fields))).resolves.toMatchObject({
+          modelsSkipped: 1,
+          modelsUpdated: 0,
+        });
+        await expect(models.getById(id)).resolves.toMatchObject({ notes: 'Keep this mobile note' });
+      }
+    } finally {
+      await uninstallTestHost();
+    }
   });
 
   it('rechecks existing IDs inside serialized transactions for concurrent imports', async () => {

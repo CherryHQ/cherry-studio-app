@@ -122,11 +122,15 @@ function createStore() {
       ReturnType<DesktopConnectionService['preview']>,
       Parameters<DesktopConnectionService['preview']>
     >(async () => ({ providers: [] })),
-    import: jest.fn(async () => ({
+    import: jest.fn<
+      ReturnType<DesktopConnectionService['import']>,
+      Parameters<DesktopConnectionService['import']>
+    >(async () => ({
       providersAdded: 0,
       providersUpdated: 0,
       modelsAdded: 0,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     })),
   } satisfies Pick<
     DesktopConnectionService,
@@ -946,8 +950,20 @@ describe('DesktopConnectionRuntime', () => {
   });
 
   it('waits for the shared registry download before importing and allows a failed download to retry', async () => {
+    const model = {
+      id: 'openai::gpt-5',
+      apiModelId: 'gpt-5',
+      providerId: 'openai',
+      remark: 'Desktop note',
+    };
     connect.mockImplementation(
-      async () => createSession(exportHandlers({ version: 1, providers: [] })) as never,
+      async () =>
+        createSession(
+          exportHandlers({
+            version: 1,
+            providers: [{ id: 'openai', name: 'OpenAI', models: [model] }],
+          }),
+        ) as never,
     );
     const input = { selections: [{ mode: 'provider-models' as const, providerId: 'openai' }] };
     ensureModelRegistryReady.mockRejectedValueOnce(new Error('registry unavailable'));
@@ -966,6 +982,9 @@ describe('DesktopConnectionRuntime', () => {
     ready.resolve();
     await request;
     expect(store.import).toHaveBeenCalledTimes(1);
+    expect(store.import.mock.calls[0]?.[1]).toMatchObject({
+      providers: [{ models: [{ modelId: model.apiModelId, remark: model.remark }] }],
+    });
   });
 
   it('prepares the model catalog before returning a selectable preview and retries failed preparation', async () => {

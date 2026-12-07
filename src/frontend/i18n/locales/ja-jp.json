@@ -2543,7 +2543,7 @@
   "settings.provider.desktopSync.providerDescription": "モデル: {{count}}",
   "settings.provider.desktopSync.retry": "再試行",
   "settings.provider.desktopSync.source": "出典: {{name}}",
-  "settings.provider.desktopSync.success": "{{providers}} プロバイダーを追加し、{{providersUpdated}} プロバイダー構成を更新しました。 {{models}} モデルを追加し、{{modelsSkipped}} 既存モデルをスキップしました",
+  "settings.provider.desktopSync.success": "プロバイダーの追加: {{providers}} 件、設定の更新: {{providersUpdated}} 件。モデルの追加: {{models}} 件、メモの更新: {{modelsUpdated}} 件、スキップ: {{modelsSkipped}} 件。",
   "settings.provider.desktopSync.title": "デスクトップから同期",
   "settings.provider.desktopSync.unavailable.missing-api-key": "パソコンに使用可能な API キーが設定されていません",
   "settings.provider.desktopSync.unavailable.unreadable": "設定にこのバージョンでは読み取れないデータが含まれています",

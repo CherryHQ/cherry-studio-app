@@ -2543,7 +2543,7 @@
   "settings.provider.desktopSync.providerDescription": "{{count}} 个模型",
   "settings.provider.desktopSync.retry": "重试",
   "settings.provider.desktopSync.source": "来源：{{name}}",
-  "settings.provider.desktopSync.success": "新增 {{providers}} 个服务商、更新 {{providersUpdated}} 个服务商配置；新增 {{models}} 个模型、跳过 {{modelsSkipped}} 个已有模型",
+  "settings.provider.desktopSync.success": "新增 {{providers}} 个服务商，更新 {{providersUpdated}} 个服务商配置。新增 {{models}} 个模型，更新 {{modelsUpdated}} 个模型的备注，跳过 {{modelsSkipped}} 个模型。",
   "settings.provider.desktopSync.title": "从桌面端同步",
   "settings.provider.desktopSync.unavailable.missing-api-key": "桌面端未配置可用的 API 密钥",
   "settings.provider.desktopSync.unavailable.unreadable": "配置包含当前版本无法识别的内容",

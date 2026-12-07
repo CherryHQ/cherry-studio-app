@@ -2543,7 +2543,7 @@
   "settings.provider.desktopSync.providerDescription": "Model: {{count}}",
   "settings.provider.desktopSync.retry": "Thử lại",
   "settings.provider.desktopSync.source": "Nguồn: {{name}}",
-  "settings.provider.desktopSync.success": "Đã thêm {{providers}} nhà cung cấp và cập nhật {{providersUpdated}} cấu hình nhà cung cấp; đã thêm {{models}} mẫu và bỏ qua {{modelsSkipped}} mẫu hiện có",
+  "settings.provider.desktopSync.success": "Nhà cung cấp đã thêm: {{providers}}, cấu hình đã cập nhật: {{providersUpdated}}. Mô hình đã thêm: {{models}}, mô hình đã cập nhật ghi chú: {{modelsUpdated}}, mô hình đã bỏ qua: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Đồng bộ từ ứng dụng máy tính",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Chưa có khóa API khả dụng nào được cấu hình trên máy tính",
   "settings.provider.desktopSync.unavailable.unreadable": "Cấu hình chứa dữ liệu mà phiên bản này không đọc được",

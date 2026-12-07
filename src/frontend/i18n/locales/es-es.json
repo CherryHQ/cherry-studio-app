@@ -2587,7 +2587,7 @@
   "settings.provider.desktopSync.providerDescription": "Modelos: {{count}}",
   "settings.provider.desktopSync.retry": "Reintentar",
   "settings.provider.desktopSync.source": "Fuente: {{name}}",
-  "settings.provider.desktopSync.success": "Se agregaron {{providers}} proveedores y se actualizaron las configuraciones de {{providersUpdated}} proveedores; Se agregaron {{models}} modelos y se omitieron {{modelsSkipped}} modelos existentes.",
+  "settings.provider.desktopSync.success": "Proveedores añadidos: {{providers}}, configuraciones actualizadas: {{providersUpdated}}. Modelos añadidos: {{models}}, notas de modelos actualizadas: {{modelsUpdated}}, modelos omitidos: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Sincronización desde la aplicación de escritorio",
   "settings.provider.desktopSync.unavailable.missing-api-key": "No hay ninguna clave de API utilizable configurada en el PC",
   "settings.provider.desktopSync.unavailable.unreadable": "Su configuración contiene datos que esta versión no puede leer",

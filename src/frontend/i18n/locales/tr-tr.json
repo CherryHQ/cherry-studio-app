@@ -2565,7 +2565,7 @@
   "settings.provider.desktopSync.providerDescription": "Modeller: {{count}}",
   "settings.provider.desktopSync.retry": "Yeniden dene",
   "settings.provider.desktopSync.source": "Kaynak: {{name}}",
-  "settings.provider.desktopSync.success": "{{providers}} sağlayıcıları eklendi ve {{providersUpdated}} sağlayıcı yapılandırmaları güncellendi; {{models}} model(ler) eklendi ve mevcut {{modelsSkipped}} model(ler) atlandı",
+  "settings.provider.desktopSync.success": "Eklenen sağlayıcı: {{providers}}, güncellenen yapılandırma: {{providersUpdated}}. Eklenen model: {{models}}, notu güncellenen model: {{modelsUpdated}}, atlanan model: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Masaüstünden senkronizasyon",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Bilgisayarda kullanılabilir bir API anahtarı yapılandırılmamış",
   "settings.provider.desktopSync.unavailable.unreadable": "Yapılandırması bu sürümün okuyamadığı veriler içeriyor",

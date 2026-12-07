@@ -2587,7 +2587,7 @@
   "settings.provider.desktopSync.providerDescription": "Modelos: {{count}}",
   "settings.provider.desktopSync.retry": "Tentar novamente",
   "settings.provider.desktopSync.source": "Fonte: {{name}}",
-  "settings.provider.desktopSync.success": "Adicionados fornecedores {{providers}} e configurações atualizadas do fornecedor {{providersUpdated}}; adicionou o(s) modelo(s) {{models}} e ignorou o(s) modelo(s) existente(s) {{modelsSkipped}}",
+  "settings.provider.desktopSync.success": "Fornecedores adicionados: {{providers}}, configurações atualizadas: {{providersUpdated}}. Modelos adicionados: {{models}}, notas de modelos atualizadas: {{modelsUpdated}}, modelos ignorados: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Sincronizar a partir da aplicação para computador",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Não há nenhuma chave de API utilizável configurada no PC",
   "settings.provider.desktopSync.unavailable.unreadable": "A configuração contém dados que esta versão não consegue ler",

@@ -99,6 +99,7 @@ function DesktopProviderSync({
           models: result.modelsAdded,
           providers: result.providersAdded,
           modelsSkipped: result.modelsSkipped,
+          modelsUpdated: result.modelsUpdated,
           providersUpdated: result.providersUpdated,
         }),
         variant: 'success',

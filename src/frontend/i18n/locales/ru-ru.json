@@ -2609,7 +2609,7 @@
   "settings.provider.desktopSync.providerDescription": "Модели: {{count}}",
   "settings.provider.desktopSync.retry": "Повторить",
   "settings.provider.desktopSync.source": "Источник: {{name}}",
-  "settings.provider.desktopSync.success": "Добавлены провайдеры {{providers}} и обновлены конфигурации провайдеров {{providersUpdated}}; добавлено {{models}} моделей и пропущено {{modelsSkipped}} существующих моделей",
+  "settings.provider.desktopSync.success": "Добавлено провайдеров: {{providers}}, обновлено конфигураций: {{providersUpdated}}. Добавлено моделей: {{models}}, обновлено примечаний к моделям: {{modelsUpdated}}, пропущено моделей: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Синхронизация из настольного приложения",
   "settings.provider.desktopSync.unavailable.missing-api-key": "На компьютере не настроен пригодный API-ключ",
   "settings.provider.desktopSync.unavailable.unreadable": "Конфигурация содержит данные, которые эта версия не может прочитать",

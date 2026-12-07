@@ -2565,7 +2565,7 @@
   "settings.provider.desktopSync.providerDescription": "Μοντέλα: {{count}}",
   "settings.provider.desktopSync.retry": "Επανάληψη",
   "settings.provider.desktopSync.source": "Πηγή: {{name}}",
-  "settings.provider.desktopSync.success": "Προστέθηκαν {{providers}} πάροχοι και ενημερώθηκαν οι ρυθμίσεις παραμέτρων παρόχου {{providersUpdated}}. πρόσθεσε {{models}} μοντέλο(α) και παράβλεψε {{modelsSkipped}} υπάρχοντα μοντέλα",
+  "settings.provider.desktopSync.success": "Πάροχοι που προστέθηκαν: {{providers}}, ρυθμίσεις παρόχων που ενημερώθηκαν: {{providersUpdated}}. Μοντέλα που προστέθηκαν: {{models}}, σημειώσεις μοντέλων που ενημερώθηκαν: {{modelsUpdated}}, μοντέλα που παραλείφθηκαν: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Συγχρονισμός από την εφαρμογή υπολογιστή",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Δεν έχει ρυθμιστεί χρησιμοποιήσιμο κλειδί API στον υπολογιστή",
   "settings.provider.desktopSync.unavailable.unreadable": "Η διαμόρφωση περιέχει δεδομένα που δεν μπορεί να διαβάσει αυτή η έκδοση",

@@ -2587,7 +2587,7 @@
   "settings.provider.desktopSync.providerDescription": "Modele: {{count}}",
   "settings.provider.desktopSync.retry": "Reîncercați",
   "settings.provider.desktopSync.source": "Sursa: {{name}}",
-  "settings.provider.desktopSync.success": "Furnizor(i) {{providers}} adăugat(i) și configurația(e) de furnizor {{providersUpdated}} actualizată(i); a adăugat {{models}} model(e) și a omis {{modelsSkipped}} model(e) existente",
+  "settings.provider.desktopSync.success": "Furnizori adăugați: {{providers}}, configurații actualizate: {{providersUpdated}}. Modele adăugate: {{models}}, note ale modelelor actualizate: {{modelsUpdated}}, modele omise: {{modelsSkipped}}.",
   "settings.provider.desktopSync.title": "Sincronizare de pe desktop",
   "settings.provider.desktopSync.unavailable.missing-api-key": "Nicio cheie API utilizabilă nu este configurată pe PC",
   "settings.provider.desktopSync.unavailable.unreadable": "Configurația conține date pe care această versiune nu le poate citi",

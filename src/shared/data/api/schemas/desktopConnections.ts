@@ -208,6 +208,10 @@ export const DesktopProviderModelSchema = z
     pricing: RuntimeModelPricingSchema.optional(),
     providerId: ProviderIdSchema,
     reasoning: ReasoningConfigSchema.optional(),
+    remark: z
+      .string()
+      .nullish()
+      .transform((remark) => remark?.trim() || undefined),
     supportsStreaming: z.boolean().optional(),
   })
   .transform(({ apiModelId, parameterSupport, ...model }) => ({
@@ -339,7 +343,7 @@ export type DesktopImportPreview = {
   providers: {
     action: 'add' | 'update';
     id: string;
-    models: { action: 'add' | 'skip'; modelId: string; name: string }[];
+    models: { action: 'add' | 'skip' | 'update'; modelId: string; name: string }[];
     name: string;
     unavailableReason?: DesktopImportUnavailableReason;
     accountNotice?: 'sign-in-for-balance';
@@ -349,6 +353,7 @@ export type DesktopImportPreview = {
 export type DesktopImportResult = {
   modelsAdded: number;
   modelsSkipped: number;
+  modelsUpdated: number;
   providersAdded: number;
   providersUpdated: number;
 };

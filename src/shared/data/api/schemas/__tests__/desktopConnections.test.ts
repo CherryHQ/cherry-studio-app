@@ -1,5 +1,6 @@
 import {
   DesktopPairingQrSchema,
+  DesktopProviderModelSchema,
   DesktopProvidersSnapshotSchema,
   PairDesktopConnectionSchema,
   parseSupportedAuthConfig,
@@ -157,6 +158,7 @@ describe('desktop connection api schemas', () => {
               isHidden: true,
               presetModelId: 'gpt-5',
               providerId: 'openai-work',
+              remark: '  Work deployment\nPrefer for long documents  ',
             },
           ],
           name: 'OpenAI Work',
@@ -181,8 +183,23 @@ describe('desktop connection api schemas', () => {
       isHidden: true,
       modelId: 'deployment-gpt-5',
       presetModelId: 'gpt-5',
+      remark: 'Work deployment\nPrefer for long documents',
     });
   });
+
+  test.each([{}, { remark: null }, { remark: '' }, { remark: '  \n' }])(
+    'parses an absent or blank remark as no update (%j)',
+    (fields) => {
+      const model = DesktopProviderModelSchema.parse({
+        apiModelId: 'gpt-5',
+        id: 'openai::gpt-5',
+        providerId: 'openai',
+        ...fields,
+      });
+      expect(model).toMatchObject({ modelId: 'gpt-5' });
+      expect(model.remark).toBeUndefined();
+    },
+  );
 
   test('retains unsupported OAuth metadata without treating it as mobile auth config', () => {
     const snapshot = DesktopProvidersSnapshotSchema.parse({
