@@ -1,16 +1,15 @@
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CherryinSkillLibraryDetail } from '@/shared/contracts/skillMarketplace';
 import { SkillsError, type SkillInspection } from '@/shared/contracts/skills';
+import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
 import { useCherryinSkillInstall } from '../useCherryinSkillInstall';
 
 const mockToastShow = jest.fn();
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
-const mockCancelQueries = jest.fn(async () => undefined);
-const mockSetQueryData = jest.fn();
-const mockInvalidateQueries = jest.fn(async () => undefined);
 const mockResolve = jest.fn();
 const mockInspect = jest.fn();
 const mockInstall = jest.fn();
@@ -20,13 +19,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
-}));
-jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({
-    cancelQueries: mockCancelQueries,
-    setQueryData: mockSetQueryData,
-    invalidateQueries: mockInvalidateQueries,
-  }),
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -58,9 +50,12 @@ function makeDetail(
     tags: [],
     hasPackage: true,
     packageSize: 1024,
+    mobileSupport: 'supported',
+    downloads: 1,
+    sourceUrl: null,
     installed: [],
     ...overrides,
-  } as unknown as CherryinSkillLibraryDetail;
+  };
 }
 
 function makeInspection(
@@ -73,9 +68,15 @@ function makeInspection(
       candidateId,
       name: candidateId,
       description: 'Desc',
+      author: null,
+      version: null,
+      tags: [],
+      installedSkillId: null,
       source: {
-        kind: 'cherryin',
-        url: `https://skills.cherryin.ai/skills/demo-skill#${entryPath}`,
+        registry: 'cherryin',
+        locator: cherryinSkillLocator('demo-skill', entryPath),
+        revision: candidateId,
+        url: cherryinSkillUrl('demo-skill', entryPath),
       },
     },
     issues: [],
@@ -84,29 +85,58 @@ function makeInspection(
       ? {
           name: candidateId,
           description: 'Desc',
-          files: [],
+          author: null,
+          version: null,
+          license: null,
+          compatibility: null,
+          tags: [],
+          invocation: { modelInvocable: true, userInvocable: true },
+          manifest: [],
+          contentHash: candidateId,
+          instructions: 'Demo instructions.',
         }
       : null,
-  } as unknown as SkillInspection;
+  };
 }
 
 describe('useCherryinSkillInstall', () => {
   let renderer: ReactTestRenderer;
+  let queryClient: QueryClient;
   let state: ReturnType<typeof useCherryinSkillInstall>;
   const queryKey = ['skills', 'cherryin-detail', 'demo-skill'] as const;
 
   function renderHook(detail: CherryinSkillLibraryDetail = makeDetail()) {
+    queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    queryClient.setQueryData(queryKey, detail);
     function Probe() {
+      const query = useQuery<CherryinSkillLibraryDetail>({
+        queryKey,
+        queryFn: async () => detail,
+        enabled: false,
+      });
       state = useCherryinSkillInstall({
         id: 'demo-skill',
         queryKey,
-        detail,
-        autoActivate: true,
+        detail: query.data,
       });
       return null;
     }
     act(() => {
-      renderer = create(<Probe />);
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      );
+    });
+    act(() => state.activate());
+  }
+
+  async function tap() {
+    await act(async () => {
+      await state.act();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
 
@@ -121,22 +151,42 @@ describe('useCherryinSkillInstall', () => {
     act(() => {
       renderer.unmount();
     });
+    queryClient.clear();
   });
 
-  test('shows a danger toast and footer operationError when prepare() throws during resolve', async () => {
-    mockResolve.mockRejectedValueOnce(new SkillsError('package-too-large', 'Archive too large'));
+  test('reports a resolve failure and downloads again on the second tap', async () => {
+    const checked = makeInspection('valid');
+    mockResolve
+      .mockRejectedValueOnce(new SkillsError('package-invalid', 'Archive has no SKILL.md'))
+      .mockResolvedValueOnce([checked.candidate]);
+    mockInspect.mockResolvedValueOnce(checked);
+    mockInstall.mockResolvedValueOnce({
+      id: 'skill-1',
+      name: checked.candidate.name,
+      sourceUrl: checked.candidate.source.url,
+    });
     renderHook();
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
-    expect(state.operationError).toBe('skills.error.package-too-large');
+    expect(state.operationError).toBe('package-invalid');
     expect(mockToastShow).toHaveBeenCalledWith({
-      label: 'skills.error.package-too-large',
+      label: 'skills.error.package-invalid',
       variant: 'danger',
     });
     expect(state.inspections).toBeNull();
+
+    await tap();
+
+    expect(mockResolve).toHaveBeenNthCalledWith(
+      2,
+      cherryinSkillUrl('demo-skill'),
+      expect.anything(),
+    );
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/skills/[skillId]',
+      params: { skillId: 'skill-1' },
+    });
   });
 
   test('shows a danger toast and resets inspections when prepare() throws candidate-expired during inspect', async () => {
@@ -145,11 +195,9 @@ describe('useCherryinSkillInstall', () => {
     mockInspect.mockRejectedValueOnce(new SkillsError('candidate-expired', 'Expired'));
     renderHook();
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
-    expect(state.operationError).toBe('skills.error.candidate-expired');
+    expect(state.operationError).toBe('candidate-expired');
     expect(state.inspections).toBeNull();
     expect(state.selected.size).toBe(0);
     expect(mockToastShow).toHaveBeenCalledWith({
@@ -158,66 +206,91 @@ describe('useCherryinSkillInstall', () => {
     });
   });
 
-  test('falls back to source-unreachable toast and footer error for non-SkillsError failures', async () => {
-    mockResolve.mockRejectedValueOnce(new Error('network down'));
-    renderHook();
-
-    await act(async () => {
-      await state.act();
-    });
-
-    expect(state.operationError).toBe('skills.error.source-unreachable');
-    expect(mockToastShow).toHaveBeenCalledWith({
-      label: 'skills.error.source-unreachable',
-      variant: 'danger',
-    });
-  });
-
-  test('shows a danger toast, sets operationError, and resets inspections when install() hits candidate-expired', async () => {
+  test.each([
+    [new Error('disk write failed'), 'operation-failed'],
+    [new SkillsError('storage-unavailable', 'Disk full'), 'storage-unavailable'],
+    [new SkillsError('name-conflict', 'Another source owns the name'), 'name-conflict'],
+  ])('surfaces %s accurately in the single Skill footer', async (error, code) => {
     const inspected = makeInspection('cand-1');
     mockResolve.mockResolvedValueOnce([inspected.candidate]);
     mockInspect.mockResolvedValueOnce(inspected);
-    mockInstall.mockRejectedValueOnce(new SkillsError('candidate-expired', 'Expired'));
+    mockInstall.mockRejectedValueOnce(error);
     renderHook();
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
-    expect(state.operationError).toBe('skills.error.candidate-expired');
+    expect(state.operationError).toBe(code);
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: `skills.error.${code}`,
+      variant: 'danger',
+    });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('resets an expired inspection and installs from a fresh candidate on retry', async () => {
+    const expired = makeInspection('expired');
+    const fresh = makeInspection('fresh');
+    mockResolve.mockResolvedValueOnce([expired.candidate]).mockResolvedValueOnce([fresh.candidate]);
+    mockInspect.mockResolvedValueOnce(expired).mockResolvedValueOnce(fresh);
+    mockInstall.mockRejectedValueOnce(new SkillsError('candidate-expired', 'Expired'));
+    mockInstall.mockResolvedValueOnce({
+      id: 'skill-1',
+      name: fresh.candidate.name,
+      sourceUrl: fresh.candidate.source.url,
+    });
+    renderHook();
+
+    await tap();
+
+    expect(state.operationError).toBe('candidate-expired');
     expect(state.inspections).toBeNull();
     expect(state.selected.size).toBe(0);
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'skills.error.candidate-expired',
       variant: 'danger',
     });
+
+    await tap();
+
+    expect(mockResolve).toHaveBeenNthCalledWith(
+      2,
+      cherryinSkillUrl('demo-skill'),
+      expect.anything(),
+    );
+    expect(mockInstall).toHaveBeenNthCalledWith(2, { candidateId: 'fresh' }, expect.anything());
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/skills/[skillId]',
+      params: { skillId: 'skill-1' },
+    });
   });
 
-  test('does not cache an empty inspection list so a second tap retries resolving', async () => {
+  test('a second tap checks a new download after package validation fails', async () => {
     const inspected = makeInspection('cand-1');
-    mockResolve.mockResolvedValueOnce([]).mockResolvedValueOnce([inspected.candidate]);
-    mockInspect.mockResolvedValueOnce(inspected);
+    const broken = makeInspection('broken', { hasPackage: false });
+    broken.issues = [{ code: 'frontmatter-missing', subject: null }];
+    mockResolve
+      .mockResolvedValueOnce([broken.candidate])
+      .mockResolvedValueOnce([inspected.candidate]);
+    mockInspect.mockResolvedValueOnce(broken).mockResolvedValueOnce(inspected);
     mockInstall.mockResolvedValueOnce({
       id: 'skill-1',
       name: 'cand-1',
-      sourceUrl: 'https://skills.cherryin.ai/skills/demo-skill#SKILL.md',
+      sourceUrl: cherryinSkillUrl('demo-skill', 'SKILL.md'),
     });
     renderHook();
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
-    expect(state.inspections).toBeNull();
-    expect(state.operationError).toBe('skills.marketplace.noInstallablePackage');
+    expect(state.inspections?.[0]?.issues).toEqual(broken.issues);
+    expect(state.canRecheck).toBe(true);
+    expect(state.operationError).toBe('package-invalid');
     expect(mockToastShow).toHaveBeenLastCalledWith({
-      label: 'skills.marketplace.noInstallablePackage',
+      label: 'skills.error.package-invalid',
       variant: 'danger',
     });
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
     expect(mockResolve).toHaveBeenCalledTimes(2);
     expect(mockInstall).toHaveBeenCalledTimes(1);
@@ -231,26 +304,23 @@ describe('useCherryinSkillInstall', () => {
     });
   });
 
-  test('surfaces the concrete failure reason instead of generic 0/1 count when a single skill install fails', async () => {
+  test('opens a same-source Skill confirmed by inspection before trying to install', async () => {
     const inspected = makeInspection('cand-1');
+    inspected.candidate.installedSkillId = 'skill-1';
     mockResolve.mockResolvedValueOnce([inspected.candidate]);
     mockInspect.mockResolvedValueOnce(inspected);
-    mockInstall.mockRejectedValueOnce(new SkillsError('already-installed', 'Already exists'));
     renderHook();
 
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
 
-    expect(state.operationError).toBe('skills.error.already-installed');
-    expect(mockToastShow).toHaveBeenCalledWith({
-      label: 'skills.error.already-installed',
-      variant: 'danger',
+    expect(mockInstall).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/skills/[skillId]',
+      params: { skillId: 'skill-1' },
     });
-    expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  test('keeps aggregate installResult toast for multi-item collection installs', async () => {
+  test('projects partial collection success into the detail cache and retries only the failed member', async () => {
     const itemA = makeInspection('cand-a', { entryPath: 'a/SKILL.md' });
     const itemB = makeInspection('cand-b', { entryPath: 'b/SKILL.md' });
     mockResolve.mockResolvedValueOnce([itemA.candidate, itemB.candidate]);
@@ -259,29 +329,69 @@ describe('useCherryinSkillInstall', () => {
       .mockResolvedValueOnce({
         id: 'skill-a',
         name: 'cand-a',
-        sourceUrl: 'https://skills.cherryin.ai/skills/demo-skill#a/SKILL.md',
+        sourceUrl: cherryinSkillUrl('demo-skill', 'a/SKILL.md'),
       })
-      .mockRejectedValueOnce(new SkillsError('package-invalid', 'Broken'));
+      .mockRejectedValueOnce(new SkillsError('storage-unavailable', 'Disk full'))
+      .mockRejectedValueOnce(new SkillsError('storage-unavailable', 'Disk still full'))
+      .mockResolvedValueOnce({
+        id: 'skill-b',
+        name: 'cand-b',
+        sourceUrl: cherryinSkillUrl('demo-skill', 'b/SKILL.md'),
+      });
     renderHook(makeDetail({ tags: ['collection'] }));
 
-    // First tap reveals collection
-    await act(async () => {
-      await state.act();
-    });
+    await tap();
     expect(state.inspections).toHaveLength(2);
 
-    // Select both and install
     act(() => {
       state.toggleSelected('cand-a');
       state.toggleSelected('cand-b');
     });
-    await act(async () => {
-      await state.act();
-    });
+    let staleReadSignal: AbortSignal | undefined;
+    void queryClient
+      .fetchQuery({
+        queryKey,
+        queryFn: ({ signal }) => {
+          staleReadSignal = signal;
+          return new Promise<never>(() => {});
+        },
+      })
+      .catch(() => undefined);
 
+    await tap();
+
+    expect(staleReadSignal?.aborted).toBe(true);
     expect(mockToastShow).toHaveBeenLastCalledWith({
       label: 'skills.marketplace.installResult:{"installed":1,"failed":1}',
       variant: 'danger',
     });
+
+    expect(queryClient.getQueryData<CherryinSkillLibraryDetail>(queryKey)?.installed).toEqual([
+      { skillId: 'skill-a', name: 'cand-a', entryPath: 'a/SKILL.md' },
+    ]);
+    expect(state.installedIdFor(itemA)).toBe('skill-a');
+    expect(state.selected).toEqual(new Set(['cand-b']));
+    expect(state.selectedCount).toBe(1);
+
+    await tap();
+
+    expect(state.failures).toEqual({ 'cand-b': 'storage-unavailable' });
+    expect(state.operationError).toBeNull();
+    expect(mockToastShow).toHaveBeenLastCalledWith({
+      label: 'skills.error.storage-unavailable',
+      variant: 'danger',
+    });
+
+    await tap();
+
+    expect(mockInstall.mock.calls.map(([input]) => input.candidateId)).toEqual([
+      'cand-a',
+      'cand-b',
+      'cand-b',
+      'cand-b',
+    ]);
+    expect(state.installedIdFor(itemB)).toBe('skill-b');
+    expect(state.selectedCount).toBe(0);
+    expect(state.failures).toEqual({});
   });
 });

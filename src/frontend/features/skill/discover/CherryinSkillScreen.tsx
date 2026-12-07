@@ -8,19 +8,11 @@ import { Text, View } from 'react-native';
 import { useBackendModule } from '@/frontend/data';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { isSkillsError, type SkillsErrorCode } from '@/shared/contracts/skills';
-import {
-  cherryinSkillUrl,
-  marketplaceText,
-  parseCherryinSkillUrl,
-} from '@/shared/utils/cherryinSkills';
+import { cherryinSkillUrl, marketplaceText } from '@/shared/utils/cherryinSkills';
 
+import { skillErrorCode } from '../skillErrorCode';
 import { SkillPage } from '../SkillPage';
-import { skillErrorTranslationKey } from './cherryinInstallPlan';
 import { useCherryinSkillInstall } from './useCherryinSkillInstall';
-
-const errorCode = (error: unknown): SkillsErrorCode =>
-  isSkillsError(error) ? error.code : 'source-unreachable';
 
 export function CherryinSkillScreen() {
   const params = useLocalSearchParams<{ marketplaceId?: string | string[] }>();
@@ -50,7 +42,8 @@ function CherryinSkill({ id }: { id: string }) {
     operationError,
     busy,
     isCollection,
-    installedByEntry,
+    canRecheck,
+    installedIdFor,
     act,
     toggleSelected,
     activate,
@@ -76,7 +69,7 @@ function CherryinSkill({ id }: { id: string }) {
           <ContentState.Loading title={t('skills.loading')} />
         ) : (
           <ContentState.Error
-            title={t(skillErrorTranslationKey(errorCode(detail.error)))}
+            title={t(`skills.error.${skillErrorCode(detail.error)}`)}
             primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
           />
         )}
@@ -107,7 +100,7 @@ function CherryinSkill({ id }: { id: string }) {
           <>
             {operationError ? (
               <Text accessibilityRole="alert" className="text-sm text-error">
-                {t(operationError)}
+                {t(`skills.error.${operationError}`)}
               </Text>
             ) : null}
             <Button
@@ -115,18 +108,19 @@ function CherryinSkill({ id }: { id: string }) {
               loading={busy}
               disabled={
                 !data.hasPackage ||
-                (Boolean(inspections) && isCollection && selectedCount === 0) ||
-                (inspections?.length === 1 && !inspections[0]?.package)
+                (Boolean(inspections) && isCollection && selectedCount === 0 && !canRecheck)
               }
               onPress={() => void act()}
             >
               {!data.hasPackage
                 ? t('skills.marketplace.noPackage')
-                : inspections && isCollection
-                  ? t('skills.marketplace.installSelected', { total: selectedCount })
-                  : isCollection
-                    ? t('skills.marketplace.viewCollection')
-                    : t('skills.candidate.install')}
+                : canRecheck || operationError
+                  ? t('common.retry')
+                  : inspections && isCollection
+                    ? t('skills.marketplace.installSelected', { total: selectedCount })
+                    : isCollection
+                      ? t('skills.marketplace.viewCollection')
+                      : t('skills.candidate.install')}
             </Button>
           </>
         )
@@ -168,9 +162,9 @@ function CherryinSkill({ id }: { id: string }) {
         <Section title={t('skills.marketplace.contents')}>
           {inspections.slice(0, visibleMembers).map((item) => {
             const candidateId = item.candidate.candidateId;
-            const entryPath = parseCherryinSkillUrl(item.candidate.source.url!)?.entryPath ?? '';
-            const installedId = installedByEntry.get(entryPath);
-            const disabled = busy || !item.package;
+            const installedId = installedIdFor(item);
+            const failure = failures[candidateId];
+            const disabled = busy || (!installedId && !item.package);
             return (
               <Section.Item
                 key={candidateId}
@@ -213,10 +207,8 @@ function CherryinSkill({ id }: { id: string }) {
                         {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
                       </Text>
                     ))}
-                    {failures[candidateId] ? (
-                      <Text className="text-sm text-error">
-                        {t(skillErrorTranslationKey(failures[candidateId]))}
-                      </Text>
+                    {failure ? (
+                      <Text className="text-sm text-error">{t(`skills.error.${failure}`)}</Text>
                     ) : null}
                   </View>
                 }
