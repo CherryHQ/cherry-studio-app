@@ -1,5 +1,5 @@
 import type { RuntimeTool, RuntimeWebTools } from '../types';
-import { WEB_FAILURE_GROUP } from '../webFailureGroup';
+import type { WEB_FAILURE_GROUP } from '../webFailureGroup';
 
 /** The wire protocol of a provider's native web tools: request shape, metadata and replay. */
 export type PiWebDialect =
@@ -37,8 +37,11 @@ export type PiWebToolRoutes = {
 };
 
 const WEB_TOOL_NAMES = { search: 'web_search', fetch: 'web_fetch' } as const;
-/** Conservative fallback for a native endpoint of unknown identity. */
-export const PI_WEB_FAILURE_GROUP = WEB_FAILURE_GROUP;
+/**
+ * Conservative fallback for a native endpoint of unknown identity.
+ * Kept as a type-checked literal so Node ESM fixtures can import this module directly.
+ */
+export const PI_WEB_FAILURE_GROUP: typeof WEB_FAILURE_GROUP = 'web';
 
 function isPiWebTool(tool: RuntimeTool, capability: WebToolCapability): boolean {
   return tool.ref.source === 'builtin' && tool.ref.capabilityId === WEB_TOOL_NAMES[capability];
