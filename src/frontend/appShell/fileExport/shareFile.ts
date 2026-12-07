@@ -125,7 +125,11 @@ export async function prepareSharedFile(
       try {
         await new File(prepared.uri).copy(exported, { overwrite: true });
       } catch (error) {
-        if (exported.exists) exported.delete();
+        try {
+          if (exported.exists) exported.delete();
+        } catch {
+          // Preserve the copy error if cleanup also fails.
+        }
         throw error;
       }
     }

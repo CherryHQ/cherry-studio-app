@@ -225,4 +225,21 @@ describe('FileEntryPreview', () => {
       operation: 'thumbnail',
     });
   });
+
+  it('shows an explicit error placeholder when an existing image entry has unreadable bytes', () => {
+    mockUseResolvedFile.mockReturnValue({
+      data: null,
+      entry: { ...entry, provenance: 'generated' },
+      isLoading: false,
+    });
+    let renderer: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(<FileEntryAttachment entryId={entry.id} />);
+    });
+
+    expect(mockFileEntryImage).not.toHaveBeenCalled();
+    const texts = renderer!.root.findAllByType('Text' as never).map((node) => node.props.children);
+    expect(texts).toContain(entry.filename);
+    expect(texts).toContain('fileViewer.previewFailed');
+  });
 });

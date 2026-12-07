@@ -1,4 +1,11 @@
 import {
+  InsufficientScopeError,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from '@modelcontextprotocol/client';
+
+import {
   McpAuthorizationError,
   McpLegacyFallbackError,
   McpRedirectError,
@@ -7,7 +14,7 @@ import { DataApiError, DataApiErrorFactory, ErrorCode } from '@/shared/data/api/
 
 import {
   describeMcpError,
-  extractMcpErrorDetail,
+  getMcpErrorLogContext,
   getMcpServerSaveErrorKey,
   hasMcpUnsavedChanges,
   resolveMcpServerName,
@@ -98,17 +105,13 @@ describe('MCP unsaved changes detection', () => {
 });
 
 describe('MCP error diagnostics', () => {
-  test('classifies HTTP status and preserves nested transport causes instead of discarding them', () => {
+  test('classifies HTTP status from a nested transport cause', () => {
     const cause = Object.assign(new Error('Unauthorized'), { status: 401 });
     const outer = new Error('Streamable HTTP transport failed', { cause });
 
-    expect(extractMcpErrorDetail(outer)).toBe(
-      'Streamable HTTP transport failed\nHTTP 401: Unauthorized',
-    );
     expect(describeMcpError(outer, 'connect')).toEqual({
       summaryKey: 'settings.mcp.error.httpStatus',
       summaryParams: { status: '401' },
-      technicalDetail: 'Streamable HTTP transport failed\nHTTP 401: Unauthorized',
     });
   });
 
@@ -119,15 +122,13 @@ describe('MCP error diagnostics', () => {
 
     expect(describeMcpError(timeoutError, 'connect')).toEqual({
       summaryKey: 'settings.mcp.error.timeout',
-      technicalDetail: 'ETIMEDOUT: Request timed out',
     });
     expect(describeMcpError(timeoutError, 'tools')).toEqual({
       summaryKey: 'settings.mcp.error.timeout',
-      technicalDetail: 'ETIMEDOUT: Request timed out',
     });
   });
 
-  test('preserves both negotiation and legacy errors for McpLegacyFallbackError', () => {
+  test('keeps existing fallback guidance for McpLegacyFallbackError', () => {
     const error = new McpLegacyFallbackError(
       Object.assign(new Error('Method not allowed'), { statusCode: 405 }),
       new Error('SSE handshake timed out'),
@@ -135,18 +136,15 @@ describe('MCP error diagnostics', () => {
 
     expect(describeMcpError(error, 'tools')).toEqual({
       summaryKey: 'settings.mcp.tools.legacyFallbackFailed',
-      technicalDetail: 'HTTP 405: Method not allowed\nSSE handshake timed out',
     });
   });
 
   test('returns localized summary copy for load, tools, redirect, and auth failures', () => {
     expect(describeMcpError(new Error('ECONNREFUSED 127.0.0.1:8080'), 'load')).toEqual({
       summaryKey: 'settings.mcp.detail.loadFailedDescription',
-      technicalDetail: 'ECONNREFUSED 127.0.0.1:8080',
     });
     expect(describeMcpError(new Error('socket hang up'), 'tools')).toEqual({
       summaryKey: 'settings.mcp.tools.loadFailedDescription',
-      technicalDetail: 'socket hang up',
     });
     expect(describeMcpError(new McpRedirectError('https://other.example/mcp'), 'connect')).toEqual({
       summaryKey: 'settings.mcp.toast.redirected',
@@ -155,5 +153,96 @@ describe('MCP error diagnostics', () => {
     expect(describeMcpError(new McpAuthorizationError('reauthorize'), 'connect')).toEqual({
       summaryKey: 'settings.mcp.oauth.errors.reauthorize',
     });
+  });
+
+  test.each([
+    [
+      'configuration',
+      { stage: 'registration', reason: 'registration_unsupported' },
+      'settings.mcp.oauth.errors.registrationUnsupported',
+    ],
+    [
+      'configuration',
+      { stage: 'registration', reason: 'redirect_uri_rejected', statusCode: 400 },
+      'settings.mcp.oauth.errors.redirectUriRejected',
+    ],
+    [
+      'configuration',
+      { stage: 'configuration', reason: 'authorization_header_conflict' },
+      'settings.mcp.oauth.errors.authorizationHeaderConflict',
+    ],
+    ['invalid_response', { stage: 'discovery' }, 'settings.mcp.oauth.errors.discoveryFailed'],
+    [
+      'configuration',
+      { stage: 'metadata', reason: 'pkce_unsupported' },
+      'settings.mcp.oauth.errors.configuration',
+    ],
+  ] as const)('maps OAuth %s (%j) to actionable copy', (code, facts, summaryKey) => {
+    expect(describeMcpError(new McpAuthorizationError(code, facts), 'connect')).toEqual({
+      summaryKey,
+    });
+  });
+
+  test('uses retry guidance for registration rate limits and records the actual status', () => {
+    const error = new McpAuthorizationError('network', { stage: 'registration', statusCode: 429 });
+    expect(describeMcpError(error, 'connect')).toEqual({
+      summaryKey: 'settings.mcp.error.httpStatus',
+      summaryParams: { status: '429' },
+    });
+    expect(getMcpErrorLogContext(error)).toEqual({
+      code: 'network',
+      phase: 'registration',
+      reasonCode: undefined,
+      statusCode: 429,
+    });
+  });
+
+  test('uses existing tool, timeout, and re-authorization guidance where possible', () => {
+    expect(
+      describeMcpError(new SdkError(SdkErrorCode.RequestTimeout, 'Timed out'), 'tools'),
+    ).toEqual({
+      summaryKey: 'settings.mcp.error.timeout',
+    });
+    expect(describeMcpError(new ProtocolError(-32601, 'Method not found'), 'tools')).toEqual({
+      summaryKey: 'settings.mcp.tools.loadFailedDescription',
+    });
+    expect(
+      describeMcpError(new InsufficientScopeError({ requiredScope: 'tools:read' }), 'connect'),
+    ).toEqual({
+      summaryKey: 'settings.mcp.oauth.errors.reauthorize',
+    });
+    expect(
+      describeMcpError(
+        new SdkError(SdkErrorCode.ClientHttpUnexpectedContent, 'Unexpected HTML'),
+        'connect',
+      ),
+    ).toEqual({
+      summaryKey: 'settings.mcp.error.invalidResponse',
+    });
+    expect(
+      describeMcpError(Object.assign(new Error('Network error'), { kind: 'network' }), 'connect'),
+    ).toEqual({
+      summaryKey: 'settings.mcp.error.network',
+    });
+  });
+
+  test('recognizes OAuth save conflicts and ignores validation message text', () => {
+    expect(
+      describeMcpError(
+        new DataApiError(ErrorCode.CONFLICT, 'private diagnostic', {
+          resource: 'McpServer',
+          field: 'name',
+        }),
+        'connect',
+      ),
+    ).toEqual({ summaryKey: 'settings.mcp.toast.nameConflict' });
+    expect(
+      describeMcpError(
+        DataApiErrorFactory.validation({
+          headers: ['OAuth cannot be combined with a manual Authorization header'],
+        }),
+        'save',
+      ),
+    ).toEqual({ summaryKey: 'settings.mcp.toast.saveFailed' });
   });
 });

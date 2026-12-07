@@ -5,6 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { FileSharingError, useSaveImagesToPhotos } from '@/frontend/appShell/fileExport';
 import { retainShareOperation } from '@/frontend/appShell/sharing';
 import { type AsyncActionContext, useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { loggerService } from '@/shared/core/logger/LoggerService';
+
+const logger = loggerService.withContext('FileSharing');
 
 type DeliveryKind = 'share' | 'save' | 'save-photos';
 type DeliveryContext = AsyncActionContext<DeliveryKind>;
@@ -30,6 +33,7 @@ export function useShareDelivery(requestId: string) {
     if (outcome.status === 'completed' && saveToLibrary) {
       toast.show({ label: t('sharing.savedToLibrary'), variant: 'success' });
     } else if (outcome.status === 'failed') {
+      logger.warn('File share delivery failed', outcome.error as Error, { kind });
       toast.show({
         label: t(
           outcome.error instanceof FileSharingError

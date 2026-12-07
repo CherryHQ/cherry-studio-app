@@ -1,14 +1,29 @@
-import type { AiFailureSnapshot } from '@cherrystudio/remote-protocol/failure';
-
-export {
+import {
   aiFailureReasonSchema as AiFailureReasonSchema,
-  aiFailureSnapshotSchema as AiFailureSnapshotSchema,
+  aiFailureSnapshotSchema,
+  type AiFailureReason,
+  type ExecutionFailure,
 } from '@cherrystudio/remote-protocol/failure';
-export type {
-  AiFailureReason,
-  AiFailureSnapshot,
-  ExecutionFailure,
-} from '@cherrystudio/remote-protocol/failure';
+import * as z from 'zod';
+
+export { AiFailureReasonSchema };
+export type { AiFailureReason, ExecutionFailure };
+
+export const AiRequestStageSchema = z.enum(['submit', 'poll', 'download']);
+
+export const AiFailureSnapshotSchema = aiFailureSnapshotSchema.extend({
+  context: aiFailureSnapshotSchema.shape.context
+    .unwrap()
+    .extend({
+      requestUrl: z.string().max(512).optional(),
+      protocol: z.string().max(128).optional(),
+      stage: AiRequestStageSchema.optional(),
+      taskId: z.string().max(256).optional(),
+    })
+    .optional(),
+});
+
+export type AiFailureSnapshot = z.infer<typeof AiFailureSnapshotSchema>;
 
 /** Credential-free diagnostic facts shared by request and execution adapters. */
 export type AiFailureInput = {

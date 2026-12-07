@@ -12,10 +12,12 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
+import { readPaintingJobFailure } from '@/frontend/data/paintings/usePaintingJobs';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../hooks/usePaintingBoard';
 import { layoutPaintingBoard } from '../utils/paintingBoardGraph';
+import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
 
 const IMAGE_WIDTH = 120;
 const IMAGE_HEIGHT = 160;
@@ -285,9 +287,11 @@ function BoardNodeCard({
         ? t('painting.status.generating')
         : node.status.kind === 'stopped'
           ? t(
-              node.status.reason === 'failed'
-                ? 'painting.status.failed'
-                : 'painting.status.interrupted',
+              paintingFailurePresentation(
+                node.status.reason,
+                readPaintingJobFailure(node.status.job),
+                node.status.job?.error?.message,
+              ).titleKey,
             )
           : modelName;
   const label = (

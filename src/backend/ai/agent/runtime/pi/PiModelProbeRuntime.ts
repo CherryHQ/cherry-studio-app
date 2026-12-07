@@ -204,7 +204,7 @@ class PiModelProbeSession implements AgentRuntimeSession {
       piSubmissionMetadata(input, request.tools),
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
-    if (this.controller.signal.aborted) await this.runtime.stop(request.sessionId);
+    if (this.controller.signal.aborted) await this.runtime.abort(request.sessionId);
     await submission.wait(BACKGROUND_CONTEXT);
   }
 
@@ -212,7 +212,7 @@ class PiModelProbeSession implements AgentRuntimeSession {
     if (this.request?.turnId !== turnId) return;
     this.controller.abort(new Error('The model probe was cancelled.'));
     if (this.runtime && (await this.runtime.conversation(this.request.sessionId)))
-      await this.runtime.stop(this.request.sessionId);
+      await this.runtime.abort(this.request.sessionId);
   }
   async respondApproval(): Promise<void> {
     throw new Error('Model probes expose no approval-capable tools.');

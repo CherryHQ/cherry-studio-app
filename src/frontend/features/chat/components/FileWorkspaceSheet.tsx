@@ -13,7 +13,6 @@ import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-nati
 import {
   FileEntrySkeleton,
   LoadedFileEntryPreview,
-  fileEntryPreviewKind,
   useOpenFileEntry,
 } from '@/frontend/components/FileEntryPreview';
 import { useCreateFileFolder } from '@/frontend/components/FileFolderPicker';
@@ -358,7 +357,7 @@ function WorkspaceFolderFiles({
               importantForAccessibility="no-hide-descendants"
               pointerEvents="none"
             >
-              {fileEntryPreviewKind(item.entry) === 'image' && item.uri && !item.previewUri ? (
+              {item.isPreviewLoading ? (
                 <FileEntrySkeleton size={24} variant="icon" />
               ) : (
                 <LoadedFileEntryPreview
