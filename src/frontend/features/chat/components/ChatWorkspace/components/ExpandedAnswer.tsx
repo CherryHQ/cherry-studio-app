@@ -11,7 +11,6 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -55,7 +54,11 @@ import { useAfterNextFrame } from '@/frontend/hooks/useNextFrame';
 
 import { useAgentAnswers } from '../../../runtime';
 import { ConversationMessageContent } from '../../ConversationMessageContent';
-import { useFullScreenLayer, useFullScreenLayerProgress } from '../../FullScreenLayer';
+import {
+  useFullScreenLayer,
+  useFullScreenLayerProgress,
+  useIsFullScreenLayerPresented,
+} from '../../FullScreenLayer';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { useChatSessionId } from '../context/ChatSessionContext';
@@ -72,15 +75,16 @@ import { AnswerDots, AnswerStatus, useAnswerGroup } from './MessageAnswerCards';
 /** A card's corner radius, which the layer grows from and shrinks back to. */
 const CARD_RADIUS = 16;
 /**
- * Past this point of growing the layer covers the header and composer, and shrinking back below
- * it returns them, so they come and go inside the motion instead of after it.
+ * Past this point of growing the layer covers screen chrome (header and floating dock), and
+ * shrinking back below it returns them, so they come and go inside the motion instead of after it.
  */
 const COVER_PROGRESS = 0.5;
 /**
- * Android draws its header and composer in the app, so the layer covers them from the start: the
- * header fades and the composer dims under it, and nothing re-lays out mid-motion.
+ * `spring.settle` reaches ~99% in ~420ms, whereas Reanimated 4's default `energyThreshold` (6e-9)
+ * keeps the closing spring alive in an invisible tail until ~786ms. Settling at 2e-4 matches the
+ * ~420ms visual landing (progress ~0.01, card opacity ~3.5%) without cutting the motion short.
  */
-const COVERS_FROM_START = Platform.OS === 'android';
+const CLOSE_SPRING = { ...spring.settle, energyThreshold: 2e-4 } as const;
 /** How far past the top an iOS reader pulls before letting go closes the layer. */
 const PULL_CLOSE_DISTANCE = 72;
 /** Within this distance of the end, a running answer keeps its newest text in view. */
@@ -100,47 +104,89 @@ export function ExpandedAnswerProvider({
   messages: readonly MessageListItem[];
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
 }>) {
-  const [request, setRequest] = useState<ExpandAnswerRequest>();
+  const [expanded, setExpanded] = useState<{
+    request: ExpandAnswerRequest;
+    selectionRejected: boolean;
+  }>();
+  const request = expanded?.request;
+  const row = useMemo(
+    () =>
+      request
+        ? messages.find(
+            (message) =>
+              message.role === 'assistant' &&
+              message.branch?.siblings.some((sibling) => sibling.id === request.id),
+          )
+        : undefined,
+    [messages, request],
+  );
+  // Losing the branch closes the layer instead of letting it reopen on a later transcript.
+  if (request && !row) setExpanded(undefined);
   // The region grows over the composer while an answer is open; the transcript keeps its size so
   // nothing under the layer moves.
   const [transcriptHeight, setTranscriptHeight] = useState<number>();
   const fixedTranscriptHeight = request ? transcriptHeight : undefined;
   const composerInset = useComposerExpansion()?.meta.contentInset;
+  const hasFullScreenLayer = Boolean(useFullScreenLayerProgress());
+  const isFullScreenLayerPresented = useIsFullScreenLayerPresented();
+  // Clip only while the elevated workspace sits above the composer. Releasing the layer clears
+  // the clip a frame before `onClosed` frees the inner viewport, avoiding a transient shrink.
+  const clippedTranscriptHeight =
+    fixedTranscriptHeight && (!hasFullScreenLayer || isFullScreenLayerPresented)
+      ? fixedTranscriptHeight
+      : undefined;
   // The elevated workspace also contains the transcript's background. Clip it above the composer
   // so shrinking the answer reveals the input before the layer's closing spring has finished.
+  // Return a concrete value when unclipped: Reanimated drops `undefined` keys across JSI
+  // (`JSIDynamic.cpp`), leaving the last numeric `maxHeight` stuck in native updates and
+  // `settledStyle` after closing.
   const transcriptClipStyle = useAnimatedStyle(() => ({
-    maxHeight: fixedTranscriptHeight
-      ? Math.max(0, fixedTranscriptHeight - (composerInset?.get() ?? 0))
-      : undefined,
+    maxHeight: clippedTranscriptHeight
+      ? Math.max(0, clippedTranscriptHeight - (composerInset?.get() ?? 0))
+      : UNCLIPPED_MAX_HEIGHT,
   }));
   const expand = useCallback((next: ExpandAnswerRequest) => {
     Keyboard.dismiss();
-    setRequest((current) => current ?? next);
+    const candidate = { request: next, selectionRejected: false };
+    setExpanded((current) => current ?? candidate);
+    void next.selection?.then((applied) => {
+      if (!applied) {
+        setExpanded((current) =>
+          current === candidate ? { ...candidate, selectionRejected: true } : current,
+        );
+      }
+    });
   }, []);
-  const close = useCallback(() => setRequest(undefined), []);
+  const close = useCallback(() => setExpanded(undefined), []);
   return (
     <ExpandAnswerContextProvider value={expand}>
-      {/* The transcript under an open answer leaves the accessibility tree. */}
-      <Animated.View
+      {/* Measure the unclipped workspace height here so a clipped frame can never overwrite the
+          resting baseline used on subsequent opens. */}
+      <View
         accessibilityElementsHidden={Boolean(request)}
-        className={request ? 'flex-1 overflow-hidden' : 'flex-1'}
+        className="flex-1"
         importantForAccessibility={request ? 'no-hide-descendants' : 'auto'}
         onLayout={(event) => {
           if (!request) setTranscriptHeight(event.nativeEvent.layout.height);
         }}
-        style={transcriptClipStyle}
       >
-        {/* Clipping must not resize the list's viewport or move the card it returns to. */}
-        <View style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : fillStyle}>
-          {children}
-        </View>
-      </Animated.View>
-      {request ? (
+        <Animated.View
+          className={clippedTranscriptHeight ? 'flex-1 overflow-hidden' : 'flex-1'}
+          style={transcriptClipStyle}
+        >
+          {/* Clipping must not resize the list's viewport or move the card it returns to. */}
+          <View style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : fillStyle}>
+            {children}
+          </View>
+        </Animated.View>
+      </View>
+      {expanded && row ? (
         <ExpandedAnswer
-          messages={messages}
+          row={row}
+          selectionRejected={expanded.selectionRejected}
           onClosed={close}
           renderUsage={renderUsage}
-          request={request}
+          request={expanded.request}
         />
       ) : null}
     </ExpandAnswerContextProvider>
@@ -154,12 +200,14 @@ export function ExpandedAnswerProvider({
  * now shown.
  */
 function ExpandedAnswer({
-  messages,
+  row,
+  selectionRejected,
   onClosed,
   renderUsage,
   request,
 }: {
-  messages: readonly MessageListItem[];
+  row: MessageListItem;
+  selectionRejected: boolean;
   onClosed: () => void;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   request: ExpandAnswerRequest;
@@ -182,24 +230,19 @@ function ExpandedAnswer({
       },
     [onClosed, parentSelectionAction],
   );
-  // The opened answer finds its row, whichever answer of the group the row shows.
-  const row = useMemo(
-    () =>
-      messages.find(
-        (message) =>
-          message.role === 'assistant' &&
-          message.branch?.siblings.some((sibling) => sibling.id === request.id),
-      ),
-    [messages, request.id],
-  );
   const siblings = row?.branch?.siblings;
   const ids = useMemo(() => (siblings ?? []).map((sibling) => sibling.id), [siblings]);
   const { answers } = useAgentAnswers(sessionId, ids);
-  const group = useAnswerGroup(row ?? emptyRow, answers);
+  const group = useAnswerGroup(row, answers);
   // The page moves on release; the row follows once the selection is read back.
   const [choice, setChoice] = useState(() =>
-    row && row.id !== request.id ? { from: row.id, to: request.id } : undefined,
+    !selectionRejected && row.id !== request.id ? { from: row.id, to: request.id } : undefined,
   );
+  const [seenRejection, setSeenRejection] = useState(selectionRejected);
+  if (selectionRejected && !seenRejection) {
+    setSeenRejection(true);
+    if (choice?.to === request.id) setChoice(undefined);
+  }
   // Spent once the row shows it; kept, it would redirect the row's next return to `from`.
   if (row && choice && choice.to === row.id) setChoice(undefined);
   const shownId = row && choice?.from === row.id ? choice.to : row?.id;
@@ -217,16 +260,24 @@ function ExpandedAnswer({
   const origin = useSharedValue<AnswerFrame | null>(null);
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;
-  const isClosing = useRef(false);
+  // Android draws its header and composer in the app, so the host stays elevated over the composer
+  // from mount until close completes. The floating dock also hides immediately on open so its
+  // opaque backdrop never overlaps the growing card, then releases at `COVER_PROGRESS` on close.
+  const coversFromStart = Platform.OS === 'android';
+  const isClosingRef = useRef(false);
+  const [isClosing, setIsClosing] = useState(false);
   const rootRef = useRef<ViewInstance>(null);
   const pagerRef = useRef<ScrollViewInstance>(null);
-  const [isCovering, setIsCovering] = useState(COVERS_FROM_START);
+  const [isCovering, setIsCovering] = useState(false);
   const [isClosed, setIsClosed] = useState(false);
-  useFullScreenLayer(isCovering && !isClosed);
+  useFullScreenLayer(
+    (coversFromStart || isCovering) && !isClosed,
+    ((coversFromStart && !isClosing) || isCovering) && !isClosed,
+  );
   useAnimatedReaction(
-    () => COVERS_FROM_START || progress.get() > COVER_PROGRESS,
+    () => progress.get() > COVER_PROGRESS,
     (covering, previous) => {
-      if (covering !== previous) runOnJS(setIsCovering)(covering);
+      if (covering !== (previous ?? false)) runOnJS(setIsCovering)(covering);
     },
   );
 
@@ -244,13 +295,6 @@ function ExpandedAnswer({
     },
     [row, selectBranch],
   );
-  // A card for another answer opened it while its selection was still on the way.
-  useEffect(() => {
-    void request.selection?.then((applied) => {
-      if (!applied) setChoice((current) => (current?.to === request.id ? undefined : current));
-    });
-  }, [request]);
-
   const measureCard = useCallback(
     async (id: string): Promise<AnswerFrame | undefined> => {
       const [root, card] = await Promise.all([measureFrame(rootRef.current), request.measure(id)]);
@@ -267,8 +311,9 @@ function ExpandedAnswer({
   );
 
   const close = useCallback(() => {
-    if (isClosing.current) return;
-    isClosing.current = true;
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+    setIsClosing(true);
     const shrink = (frame: AnswerFrame | undefined) => {
       origin.set(frame ?? null);
       const done = (finished?: boolean) => {
@@ -277,7 +322,7 @@ function ExpandedAnswer({
       };
       progress.set(
         frame
-          ? withSpring(0, spring.settle, done)
+          ? withSpring(0, CLOSE_SPRING, done)
           : withTiming(0, { duration: duration.fast, easing: easing.settle }, done),
       );
     };
@@ -288,25 +333,30 @@ function ExpandedAnswer({
   // already finished; together they would show the transcript out of place for a frame.
   useAfterNextFrame(isClosed, onClosed);
 
-  // The screen's chrome follows the progress; a layer removed mid-motion must not leave it hidden.
-  useEffect(() => () => progress.set(0), [progress]);
-
-  // The group is gone once its turn is deleted or the Session changes underneath.
-  useEffect(() => {
-    if (!row?.branch) onClosed();
-  }, [onClosed, row?.branch]);
+  const attachRoot = useCallback(
+    (view: ViewInstance | null) => {
+      rootRef.current = view;
+      if (!view) return;
+      return () => {
+        rootRef.current = null;
+        progress.set(0);
+      };
+    },
+    [progress],
+  );
 
   // A route pushed over the chat keeps back for itself; the layer stays open underneath.
   useFocusedBackPress(close);
 
   const openDuration = useRef<number>(undefined);
   const handleHostLayout = () => {
+    if (isClosingRef.current) return;
     const isOpening = !host;
     void Promise.all([
       measureFrame(rootRef.current),
       isOpening && !reduceMotion ? measureCard(request.id) : undefined,
     ]).then(([frame, card]) => {
-      if (!frame) return;
+      if (!frame || isClosingRef.current) return;
       setHost(frame);
       if (!isOpening) return;
       origin.set(card ?? null);
@@ -315,6 +365,7 @@ function ExpandedAnswer({
   };
   // Grows once the answer has laid out, so mounting it does not use up the motion's first frames.
   const handleContentLayout = () => {
+    if (isClosingRef.current) return;
     const ms = openDuration.current;
     if (ms === undefined) return;
     openDuration.current = undefined;
@@ -325,10 +376,7 @@ function ExpandedAnswer({
     );
   };
 
-  // The shown answer's page stays in view: after a new answer, a refused selection or a rotation.
-  useEffect(() => {
-    if (width) pagerRef.current?.scrollTo({ animated: false, x: shownIndex * width });
-  }, [shownIndex, width]);
+  const contentOffset = useMemo(() => ({ x: shownIndex * width, y: 0 }), [shownIndex, width]);
 
   const frameStyle = useAnimatedStyle(() => {
     const from = origin.get();
@@ -374,7 +422,7 @@ function ExpandedAnswer({
         className="absolute inset-0"
         onLayout={handleHostLayout}
         pointerEvents="none"
-        ref={rootRef}
+        ref={attachRoot}
       />
       {size ? (
         <View
@@ -430,7 +478,7 @@ function ExpandedAnswer({
                     <ScrollView
                       accessibilityLabel={t('chat.branch.answers')}
                       className="flex-1"
-                      contentOffset={{ x: shownIndex * width, y: 0 }}
+                      contentOffset={contentOffset}
                       horizontal
                       keyboardShouldPersistTaps="handled"
                       onMomentumScrollEnd={handlePageEnd}
@@ -532,4 +580,4 @@ function AnswerPage({
 }
 
 const fillStyle = { flex: 1 } as const;
-const emptyRow: MessageListItem = { data: {}, id: '', role: 'assistant', status: 'success' };
+const UNCLIPPED_MAX_HEIGHT = '100%' as const;

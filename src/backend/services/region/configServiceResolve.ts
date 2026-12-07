@@ -5,7 +5,7 @@ import { createHttpClient } from '@/backend/services/http';
 export const NetworkRegionSchema = z.enum(['CN', 'GLOBAL']);
 export type NetworkRegion = z.infer<typeof NetworkRegionSchema>;
 
-const httpsOrigin = z
+export const ConfigServiceHttpsEndpointSchema = z
   .url({ protocol: /^https$/ })
   .refine((value) => {
     try {
@@ -19,7 +19,7 @@ const httpsOrigin = z
 
 /** Validates and normalizes a bare HTTPS origin with no credentials, path, query, or hash. */
 export function configOrigin(value: unknown): string | undefined {
-  const parsed = httpsOrigin.safeParse(value);
+  const parsed = ConfigServiceHttpsEndpointSchema.safeParse(value);
   if (!parsed.success) return undefined;
   const url = new URL(parsed.data);
   return url.pathname === '/' ? url.origin : undefined;

@@ -12,3 +12,4 @@ export {
 
 export { FeedbackHintProvider, useFeedbackHint } from './FeedbackHintProvider';
 export { useShakeFeedbackPreference } from './useShakeFeedbackPreference';
+export { useConversationFeedbackHint } from './useConversationFeedbackHint';

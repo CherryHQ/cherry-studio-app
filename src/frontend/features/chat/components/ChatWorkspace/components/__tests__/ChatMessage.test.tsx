@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FadeIn } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -13,6 +14,37 @@ jest.mock('../../../../quotes/MessageQuoteHighlight', () => ({
 }));
 
 const mockLocalUsage = jest.fn(() => null);
+const mockEntrance = jest.fn();
+
+jest.mock('react-native-reanimated', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { Easing, Text, View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const trackEntrance = (Component: typeof View | typeof Text) =>
+    function TrackEntrance({ entering, ...props }: { entering?: unknown }) {
+      const [mountAnimation] = React.useState(() => entering);
+      React.useLayoutEffect(() => {
+        mockEntrance(mountAnimation);
+      }, [mountAnimation]);
+      return React.createElement(Component as typeof View, props);
+    };
+  return {
+    __esModule: true,
+    default: { View: trackEntrance(View), Text: trackEntrance(Text) },
+    Easing,
+    FadeIn: class MockFadeIn {
+      static duration() {
+        return new MockFadeIn();
+      }
+      easing() {
+        return this;
+      }
+      reduceMotion() {
+        return this;
+      }
+    },
+    ReduceMotion: { System: 'system' },
+  };
+});
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
@@ -133,6 +165,49 @@ describe('ChatMessage', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('fades in the toolbar and disclaimer when this streaming message settles', () => {
+    act(() => {
+      renderer = create(renderMessage(createMessage('pending'), true, true));
+    });
+    expect(mockEntrance).not.toHaveBeenCalled();
+
+    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
+
+    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+    expect(mockEntrance).toHaveBeenCalledTimes(2);
+  });
+
+  test('mounts already settled history with no entrance', () => {
+    act(() => {
+      renderer = create(renderMessage(createMessage('success'), true, true));
+    });
+    expect(mockEntrance.mock.calls).toEqual([[undefined], [undefined]]);
+  });
+
+  test('does not fade in a disclaimer enabled after the message has settled', () => {
+    act(() => {
+      renderer = create(renderMessage(createMessage('pending')));
+    });
+    act(() => renderer!.update(renderMessage(createMessage('success'))));
+    expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
+
+    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
+  });
+
+  test('does not fade a settled message that replaces a pending one in a recycled row', () => {
+    act(() => {
+      renderer = create(renderMessage(createMessage('pending'), true, true));
+    });
+    act(() =>
+      renderer!.update(
+        renderMessage({ ...createMessage('success'), id: 'assistant-2' }, true, true),
+      ),
+    );
+    expect(mockEntrance.mock.calls).toEqual([[undefined], [undefined]]);
   });
 
   test('only displays usage supplied by the conversation owner, without reading the local ledger by default', () => {

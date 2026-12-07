@@ -5,7 +5,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 
 import { ComposerDraft } from '../../ComposerDraft';
-import { useComposerActions, useComposerState } from '../../context/ComposerProvider';
+import {
+  useComposerActions,
+  useComposerPresentationActions,
+  useComposerState,
+} from '../../context/ComposerProvider';
 import type {
   ComposerAttachmentDraft,
   ComposerAttachmentReady,
@@ -30,13 +34,14 @@ const mockAlertShow = jest.fn();
 // Stable like the real providers, so handler identity reflects only the surface's own inputs.
 const mockToast = { show: mockToastShow };
 const mockAlert = { show: mockAlertShow };
-const mockTranslate = (key: string) => key;
+const mockTranslate = jest.fn((key: string) => key);
 const mockLoggerDebug = jest.fn();
 const mockLoggerError = jest.fn();
 const mockLoggerWarn = jest.fn();
 let mockComposerProps: MockComposerProps | undefined;
 let mockComposerActions: ReturnType<typeof useComposerActions> | undefined;
 let mockComposerState: ReturnType<typeof useComposerState> | undefined;
+let mockPresentationActions: ReturnType<typeof useComposerPresentationActions> | undefined;
 
 jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
@@ -90,11 +95,28 @@ describe('ComposerSurface', () => {
     mockComposerProps = undefined;
     mockComposerActions = undefined;
     mockComposerState = undefined;
+    mockPresentationActions = undefined;
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('updates Composer.value without rendering the surface for every non-empty draft edit', async () => {
+    const onSend = jest.fn(async () => {});
+    render(<ComposerSurface onSend={onSend} onStop={jest.fn()} streaming={false} />, 'First');
+    const { onChangeText, onSend: send } = mockComposerProps!;
+    mockTranslate.mockClear();
+
+    act(() => onChangeText('Latest'));
+    expect(mockComposerProps?.value).toBe('Latest');
+    expect(mockComposerProps?.onSend).toBe(send);
+    expect(mockTranslate).not.toHaveBeenCalled();
+    await act(async () => send());
+    expect(onSend).toHaveBeenCalledWith({ attachments: [], text: 'Latest' });
+    expect(mockComposerProps?.value).toBe('');
+    expect(mockComposerProps?.canSend).toBe(false);
   });
 
   it('hands the draft back before field edits, including clearing or unchanged text', () => {
@@ -480,6 +502,45 @@ describe('ComposerSurface', () => {
     });
   });
 
+  it('dismisses the focused input on send by default and leaves it open when disabled', async () => {
+    const blur = jest.fn();
+
+    const defaultOnSend = jest.fn(async () => undefined);
+    render(
+      <ComposerSurface onSend={defaultOnSend} onStop={jest.fn()} streaming={false}>
+        <StateProbe />
+      </ComposerSurface>,
+      'hello',
+    );
+    act(() => mockPresentationActions?.setFocusedInput({ blur }));
+    await act(async () => mockComposerProps?.onSend());
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(defaultOnSend).toHaveBeenCalledWith({ attachments: [], text: 'hello' });
+    expect(mockComposerState?.draft).toBe('');
+
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    blur.mockClear();
+
+    const retainedOnSend = jest.fn(async () => undefined);
+    render(
+      <ComposerSurface
+        dismissKeyboardOnSend={false}
+        onSend={retainedOnSend}
+        onStop={jest.fn()}
+        streaming={false}
+      >
+        <StateProbe />
+      </ComposerSurface>,
+      'follow-up',
+    );
+    act(() => mockPresentationActions?.setFocusedInput({ blur }));
+    await act(async () => mockComposerProps?.onSend());
+    expect(blur).not.toHaveBeenCalled();
+    expect(retainedOnSend).toHaveBeenCalledWith({ attachments: [], text: 'follow-up' });
+    expect(mockComposerState?.draft).toBe('');
+  });
+
   function render(
     children: ReactNode,
     initialDraft = '',
@@ -498,11 +559,13 @@ describe('ComposerSurface', () => {
 function StateProbe() {
   const composerActions = useComposerActions();
   const composerState = useComposerState();
+  const presentationActions = useComposerPresentationActions();
 
   useEffect(() => {
     mockComposerActions = composerActions;
     mockComposerState = composerState;
-  }, [composerActions, composerState]);
+    mockPresentationActions = presentationActions;
+  }, [composerActions, composerState, presentationActions]);
 
   return null;
 }

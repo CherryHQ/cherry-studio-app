@@ -1,6 +1,6 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
-import { type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type StyleProp, type TextStyle, View } from 'react-native';
 
@@ -8,12 +8,13 @@ import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerSurface,
+  useComposerDraftSelector,
+  useComposerHasSendableContent,
   useComposerPresentationState,
-  useComposerState,
   useComposerSubmit,
 } from '@/frontend/components/Composer';
-import { hasComposerSendableContent } from '@/frontend/components/Composer/utils/composerAttachments';
 import { usePreference } from '@/frontend/data/hooks';
+import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
 import { DictationCancelAction } from '../../voice/DictationCancelAction';
@@ -38,6 +39,7 @@ type ChatInputSurfaceProps = {
   contextUsage?: ContextUsage;
   contextUsageSessionId?: string;
   contextUsageMessageId?: string;
+  contextStatus?: AgentSessionSnapshot['contextStatus'];
   onCompactContext?: () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
   compactDisabled?: boolean;
   leadingAction?: ReactNode;
@@ -57,6 +59,10 @@ export function ChatInputSurface({ dictation = false, ...props }: ChatInputSurfa
   return dictation ? <DictationChatInputSurface {...props} /> : <ChatInputLayout {...props} />;
 }
 
+function selectHasDraftText(draft: string) {
+  return draft.length > 0;
+}
+
 /**
  * Dictation spans three slots: cancel replaces the leading action, its status stands in for the
  * placeholder until text arrives, and the primary slot finishes it.
@@ -64,9 +70,21 @@ export function ChatInputSurface({ dictation = false, ...props }: ChatInputSurfa
 function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation'>) {
   const dictation = useDictation();
   const canDictate = useDictationAvailability();
-  const { draft } = useComposerState();
+  const hasDraft = useComposerDraftSelector(selectHasDraftText);
   const { state } = dictation;
-  const status = (state === 'listening' || state === 'finishing') && !draft ? state : null;
+  const status = (state === 'listening' || state === 'finishing') && !hasDraft ? state : null;
+  const { streaming } = props;
+  const renderPrimary = useCallback(
+    (send: ReactNode) => (
+      <ChatInputPrimaryAction
+        canDictate={canDictate}
+        dictation={dictation}
+        send={send}
+        streaming={streaming}
+      />
+    ),
+    [canDictate, dictation, streaming],
+  );
   return (
     <ChatInputLayout
       {...props}
@@ -79,14 +97,7 @@ function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation
       }
       placeholder={status ? '' : props.placeholder}
       status={status ? <DictationStatus state={status} /> : undefined}
-      renderPrimary={(send) => (
-        <ChatInputPrimaryAction
-          canDictate={canDictate}
-          dictation={dictation}
-          send={send}
-          streaming={props.streaming}
-        />
-      )}
+      renderPrimary={renderPrimary}
     />
   );
 }
@@ -95,6 +106,7 @@ function ChatInputLayout({
   contextUsage,
   contextUsageSessionId,
   contextUsageMessageId,
+  contextStatus,
   onCompactContext,
   compactDisabled,
   leadingAction,
@@ -117,8 +129,9 @@ function ChatInputLayout({
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
   const submit = useComposerSubmit();
   const { isEditing } = useComposerPresentationState();
-  const { attachments, draft } = useComposerState();
-  const hasFollowUp = onStop !== undefined && hasComposerSendableContent(draft, attachments);
+  const hasSendableContent = useComposerHasSendableContent();
+  const hasFollowUp = onStop !== undefined && hasSendableContent;
+  const showFollowUpStop = streaming && hasFollowUp && onStop !== undefined;
   const send = (
     <Composer.Send
       testID={streaming && !hasFollowUp ? 'chat-composer-stop' : 'chat-composer-send'}
@@ -128,6 +141,7 @@ function ChatInputLayout({
     <ContextUsageRing
       key={JSON.stringify([contextUsageSessionId, contextUsageMessageId])}
       usage={contextUsage}
+      contextStatus={contextStatus}
       onCompact={onCompactContext}
       compactDisabled={compactDisabled ?? streaming}
       testID={isEditing ? 'chat-context-usage-editing' : 'chat-context-usage-compact'}
@@ -135,7 +149,7 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={1}
+      restingTrailingActionCount={showFollowUpStop ? 2 : 1}
       attachmentMode={attachmentMode}
       fieldStyle={fieldStyle}
       onLinkPress={onLinkPress}
@@ -144,10 +158,14 @@ function ChatInputLayout({
       submitOnReturn={submitOnReturn}
       testID="chat-composer"
     >
-      {leadingAction ?? <View className="w-8" />}
+      {leadingAction ?? <View className="w-8 shrink-0" />}
       {status ?? <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>}
-      {streaming && hasFollowUp && onStop ? (
-        <Composer.EditorSecondary>
+      <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
+        {trailingAction ? (
+          <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
+        ) : null}
+        {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
+        {showFollowUpStop ? (
           <Composer.Action
             accessibilityLabel={t('chat.input.action.stopGenerating')}
             className="bg-transparent"
@@ -156,13 +174,7 @@ function ChatInputLayout({
           >
             <PauseIcon className="size-6 text-foreground" />
           </Composer.Action>
-        </Composer.EditorSecondary>
-      ) : null}
-      <View className="ml-auto flex-row items-center gap-1.5" pointerEvents="box-none">
-        {trailingAction ? (
-          <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
         ) : null}
-        {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
         {renderPrimary ? renderPrimary(send) : send}
       </View>
     </ComposerEditor>

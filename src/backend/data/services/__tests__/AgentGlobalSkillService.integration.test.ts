@@ -255,4 +255,32 @@ describe('AgentGlobalSkillService', () => {
       { folderName: 'first', contentHash: 'directory-sha256:v2' },
     ]);
   });
+
+  it('supports Agents with non-v4 UUIDs while still rejecting non-UUID agentId values', async () => {
+    const agentId = '77ccd98a-be02-527c-9a41-866f76604a76';
+    sqlite
+      .prepare(
+        'INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(agentId, 'UUIDv5 Agent', 'z0', 1, 1);
+    const skill = await install(record('brief'));
+
+    const beforeBind = await service.list({ scope: 'agent', agentId });
+    expect(beforeBind.items).toHaveLength(1);
+    expect(beforeBind.items[0]?.skill.id).toBe(skill.id);
+    expect(beforeBind.items[0]?.binding).toBeNull();
+
+    const replaced = await service.replaceBindings(agentId, {
+      updates: [{ skillId: skill.id, isEnabled: true }],
+    });
+    expect(replaced.items).toMatchObject([{ agentId, skillId: skill.id, isEnabled: true }]);
+
+    const listedBindings = await service.listBindings(agentId);
+    expect(listedBindings.items).toMatchObject([{ agentId, skillId: skill.id, isEnabled: true }]);
+
+    const composer = await service.list({ scope: 'composer', agentId });
+    expect(composer.items.map((item) => item.skill.id)).toEqual([skill.id]);
+
+    await expect(service.list({ scope: 'agent', agentId: 'not-a-uuid' })).rejects.toThrow();
+  });
 });

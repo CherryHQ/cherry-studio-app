@@ -55,9 +55,22 @@ clean install.
   itself changes or that stay unique, not at the top of a file or between two functions.
   `scripts/__tests__/patchReapplication.test.ts` checks each registered patch.
 
+### WebRTC Android Package Patch
+
+`patches/react-native-webrtc@155.0.1.patch` registers `WebRTCModule` through React Native's
+`BaseReactPackage` with `needsEagerInit=false`. Package discovery reads metadata without creating
+the peer factory, EGL context, codecs or audio module; requesting `WebRTCModule` still creates the
+same legacy native module. It does not advertise a TurboModule implementation. The patch also
+preserves the R8 exclusion for Jitsi M155's orphaned `Dav1dDecoderJni` adapter.
+
+Remove the package-registration change when upstream supports lazy native registration, and the
+R8 change when the shipped WebRTC artifact no longer includes the orphaned adapter. The installed
+source and lockfile guards live in `scripts/__tests__/webRtcAndroidPackage.test.ts`. A new Android
+binary is required; JavaScript lazy imports alone cannot defer native package initialization.
+
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 90
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 93
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -69,6 +82,7 @@ block leaves when upstream ships an equivalent.
 | Android input null and long-press guards | Bug fix | #973, #1015 | 1.1.1 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
 | Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
+| Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.1.1 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
 | Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.1.1 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
 | iOS input measurement without main-thread waits | Bug fix | Duo startup and display-transition deadlock | [#582](https://github.com/software-mansion/enriched-markdown/pull/582) leaves input measurement unresolved | Upstream input layout consumes immutable text without waiting for the main thread |
 | Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
@@ -158,6 +172,21 @@ ordering, cancellation, rearming, pressed feedback, and accessibility activation
 acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
 `patchReapplication.test.ts` guard installation and both published entry paths.
 
+### LegendList User-Drag Scroll Cancellation Patch
+
+`patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
+in-flight non-initial imperative scrolls when `onScrollBeginDrag` fires, resolving
+`pendingScrollResolve` so awaiting callers do not leak. Without it, a `scrollToEnd()` queued just
+before the user starts dragging during streaming fires mid-drag and pulls the viewport back to the
+bottom. The patch changes only all four published `./react-native` JavaScript entry paths
+(`react-native.mjs`, `react-native.js`, `react-native.web.mjs`, `react-native.web.js`); it does not
+change native inputs.
+
+Remove it when upstream cancels queued and in-flight imperative scrolls on user drag and the real
+component regression in `legendListDragCancel.test.tsx` passes without the patch.
+`legendListDragCancelPatch.test.ts` and `patchReapplication.test.ts` guard installation and all
+published entry paths.
+
 ### Android Offline Model Storage Patch
 
 `patches/expo-modules-core@58.0.29.patch` includes `noBackupFilesDir` in Expo's canonical internal
@@ -235,8 +264,10 @@ Sentry credentials are only needed for production monitoring.
 ## Validation And Contributions
 
 Follow [Testing And CI](./testing-and-ci.md) for focused checks and pre-PR gates. The complete
-repository type check is `pnpm typecheck`; it also builds the required workspace packages. Pull
-request CI runs the complete repository test suite after a draft is marked ready for review.
+repository type check is `pnpm typecheck`; it also builds the required workspace packages. After a
+draft is marked ready for review, pull request CI runs change-aware static checks and scoped
+typechecks with `--no-tests`; the complete repository test suite runs when the `ci:full` label is
+added (or manually dispatched with `mode: full`), on nightly runs, and on release tags.
 
 Read [Git Workflow](./git-workflow.md) before preparing a contribution. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

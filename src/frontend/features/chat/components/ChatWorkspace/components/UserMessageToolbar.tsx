@@ -14,6 +14,7 @@ import {
   useAssistantMessageActionsState,
 } from '../context/AssistantMessageActionsProvider';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import { ActionIconMorph } from './ActionIconMorph';
 
 type UserMessageToolbarProps = {
   message: MessageListItem;
@@ -59,11 +60,13 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         <Button
           accessibilityLabel={t(isCopied ? 'chat.messageActions.copied' : 'common.copy')}
           icon={
-            isCopied ? (
-              <CheckIcon className="text-success" size={15} />
-            ) : (
-              <CopyIcon className="text-muted-foreground" size={15} />
-            )
+            <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+              {isCopied ? (
+                <CheckIcon className="text-success" size={15} />
+              ) : (
+                <CopyIcon className="text-muted-foreground" size={15} />
+              )}
+            </ActionIconMorph>
           }
           onPress={() => copyAssistantMessage({ messageId: message.id, text: copyText })}
           size="xs"

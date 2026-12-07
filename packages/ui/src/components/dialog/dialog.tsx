@@ -1,4 +1,4 @@
-import { Dialog as HeroDialog } from 'heroui-native';
+import { Dialog as HeroDialog } from 'heroui-native/dialog';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 

@@ -83,6 +83,7 @@ module.exports = {
       '<rootDir>/node_modules/@earendil-works/pi-ai/dist/utils/$1.js',
     '^@cherrystudio/ui/background-activity/ios$':
       '<rootDir>/packages/ui/src/background-activity/background-activity.ios.tsx',
+    '^@cherrystudio/ui/icons/general$': '<rootDir>/packages/ui/src/icons-webp/general/index.ts',
     '^@cherrystudio/ui/icons/models$': '<rootDir>/packages/ui/src/icons-webp/models/index.ts',
     '^@cherrystudio/ui/icons/providers$': '<rootDir>/packages/ui/src/icons-webp/providers/index.ts',
     '^@cherrystudio/file-preview/core$':
@@ -109,7 +110,7 @@ module.exports = {
     // `@cherryinternal/accounts-portal` ships ESM only; bootstrap suites reach it.
     // `uuid` arrives transitively: the service registry names `DbService`, which
     // pulls in the drizzle schemas, which generate ids.
-    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
+    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/relay-client|@cherrystudio/relay-protocol|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
     '/node_modules/react-native-reanimated/plugin/',
   ],
 };

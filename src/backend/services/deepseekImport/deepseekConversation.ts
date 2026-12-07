@@ -45,8 +45,13 @@ export function convertDeepseekConversation(
   const turns = new Map(
     ordered.filter((message) => message.role === 'USER').map((message) => [message.id, createId()]),
   );
+  const nearestUsers = new Map<number, number>();
   let missingAttachments = 0;
-  const rows: InsertAgentSessionMessageRow[] = [];
+  const rows: (InsertAgentSessionMessageRow & {
+    id: string;
+    createdAt: number;
+    parts: AgentMessagePart[];
+  })[] = [];
   for (const message of ordered) {
     const parts: AgentMessagePart[] = [];
     const isUser = message.role === 'USER';
@@ -127,19 +132,29 @@ export function convertDeepseekConversation(
         }
       }
     }
+    const messageId = ids.get(message.id)!;
+    const nearestUserId = isUser
+      ? message.id
+      : message.parent_id === null
+        ? undefined
+        : nearestUsers.get(message.parent_id);
+    if (nearestUserId !== undefined) nearestUsers.set(message.id, nearestUserId);
     rows.push({
-      id: ids.get(message.id)!,
+      id: messageId,
       sessionId,
-      parentId: message.parent_id === null ? null : ids.get(message.parent_id)!,
+      parentId: message.parent_id === null ? null : (ids.get(message.parent_id) ?? null),
       siblingsGroupId: 0,
-      turnId: isUser ? turns.get(message.id)! : turns.get(message.parent_id!)!,
+      pos: rows.length + 1,
+      replyId: !isUser && nearestUserId !== undefined ? ids.get(nearestUserId)! : null,
+      turnId: nearestUserId === undefined ? messageId : turns.get(nearestUserId)!,
       role: isUser ? 'user' : 'assistant',
       status: excludedReply
         ? 'error'
         : !isUser && message.status === 'INCOMPLETE'
           ? 'interrupted'
           : 'success',
-      data: { parts },
+      data: {},
+      parts,
       modelId: null,
       searchableText: toSearchableText(parts),
       // Imported creation times are historical facts, not new local mutation versions.
@@ -154,6 +169,7 @@ export function convertDeepseekConversation(
     isNameManuallyEdited: true,
     activeNodeId: selectedId === undefined ? null : (ids.get(selectedId) ?? null),
     lastActivityAt,
+    lastPos: rows.length,
     createdAt,
     updatedAt: input.updatedAt ?? lastActivityAt,
   };

@@ -85,7 +85,7 @@ export function LogoDrawAnimation({
     onFinish?.();
   }, [controlled, onFinish]);
 
-  const { play, finish } = useLogoDrawProgress({
+  const { play, finish, attachCanvas } = useLogoDrawProgress({
     progress: master,
     controlled,
     autoPlay,
@@ -148,7 +148,7 @@ export function LogoDrawAnimation({
   ];
 
   return (
-    <Canvas pointerEvents="none" style={{ height, width }}>
+    <Canvas ref={attachCanvas} pointerEvents="none" style={{ height, width }}>
       <Group transform={fitTransform}>
         {finished ? (
           <>

@@ -57,7 +57,7 @@ export const PI_CODEMODE_VM_SOURCE = `(function (emit, clock, input, engine) {
   }
   post({ type: "started", fingerprint: engine + ", driver " + data.fingerprint });
   try {
-    api.run(evaluate("(async (tools, console) => {" + data.code + "\\n})"));
+    api.run(evaluate("(async () => {" + data.code + "\\n})"));
   } catch (error) {
     finished = true;
     post({ type: "done", ok: false, error: describe(error), during: { seq: current, issued } });

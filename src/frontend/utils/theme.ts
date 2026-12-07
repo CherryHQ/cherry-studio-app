@@ -27,11 +27,17 @@ export function applyThemeModePreference(themeMode: ThemeMode) {
   }
 }
 
+let hasCustomizedTypography = false;
+
 export function applyFontSizeStepPreference(fontSizeStep: FontSizeStep) {
+  if (fontSizeStep === 0 && !hasCustomizedTypography) {
+    return;
+  }
+  hasCustomizedTypography = fontSizeStep !== 0;
   updateBothThemes(createTypographyCSSVariables(fontSizeStep));
 }
 
 export function applyThemePreferences(themeMode: ThemeMode, fontSizeStep: FontSizeStep) {
   applyThemeModePreference(themeMode);
-  updateBothThemes(createTypographyCSSVariables(fontSizeStep));
+  applyFontSizeStepPreference(fontSizeStep);
 }

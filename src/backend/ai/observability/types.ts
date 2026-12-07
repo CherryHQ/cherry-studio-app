@@ -13,7 +13,7 @@ export type {
 } from '@/backend/utils/diagnosticTrace';
 
 export type TraceFileStorage = {
-  writeBatch(lines: readonly string[], now: number): Promise<void>;
+  writeBatch(lines: readonly string[], now: number): Promise<void | { rotated?: boolean }>;
   prune(now: number): Promise<void>;
   snapshot(now: number, diagnostics: TraceStorageDiagnostics): Promise<TraceDiagnosticSnapshot>;
 };

@@ -27,6 +27,26 @@ describe('ProviderService integration', () => {
     testDatabase.sqlite.close();
   });
 
+  it('reads provider lists and pages through async SQLite', async () => {
+    const sqliteReader = testDatabase.dbService.getSqlite();
+    const getAllAsync = jest.spyOn(sqliteReader, 'getAllAsync');
+    jest.spyOn(testDatabase.dbService, 'getSqlite').mockReturnValue(sqliteReader);
+    insertProvider('enabled', true, 'a');
+    insertProvider('disabled', false, 'b');
+
+    await expect(service.list({ enabled: true })).resolves.toEqual([
+      expect.objectContaining({ id: 'enabled', isEnabled: true }),
+    ]);
+    expect(getAllAsync).toHaveBeenCalledTimes(1);
+    await expect(service.listPage()).resolves.toMatchObject({
+      items: [
+        { id: 'enabled', isEnabled: true },
+        { id: 'disabled', isEnabled: false },
+      ],
+    });
+    expect(getAllAsync).toHaveBeenCalledTimes(2);
+  });
+
   it('pages enabled providers before disabled providers without gaps or duplicates', async () => {
     insertProvider('disabled-b', false, 'a');
     insertProvider('enabled-b', true, 'a');

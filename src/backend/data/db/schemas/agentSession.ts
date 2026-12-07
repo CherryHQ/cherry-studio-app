@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { type AnySQLiteColumn, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers';
@@ -52,12 +53,24 @@ export const agentSessionTable = sqliteTable(
     // and model history walk parentId upward from it. Application-owned, like
     // forkBoundaryMessageId; NULL only for a Session without messages.
     activeNodeId: text(),
+    /** Highest message position allocated in this session, including deleted positions. */
+    lastPos: integer('last_pos').notNull().default(0),
+    /** Fork family membership and root-only recency, maintained by migration 0020 triggers. */
+    rootSessionId: text('root_session_id'),
+    familyLastActivityAt: integer('family_last_activity_at').notNull().default(0),
   },
   (t) => [
     index('agent_session_agent_id_idx').on(t.agentId),
     index('agent_session_last_activity_at_idx').on(t.lastActivityAt),
     // Mobile loads one expanded sibling list at a time in stable creation order.
     index('agent_session_forked_from_created_id_idx').on(t.forkedFromSessionId, t.createdAt, t.id),
+    index('agent_session_root_agent_family_activity_idx')
+      .on(t.agentId, t.familyLastActivityAt, t.id)
+      .where(sql`${t.forkedFromSessionId} IS NULL`),
+    index('agent_session_root_family_activity_idx')
+      .on(t.familyLastActivityAt, t.id)
+      .where(sql`${t.forkedFromSessionId} IS NULL`),
+    index('agent_session_root_session_activity_idx').on(t.rootSessionId, t.lastActivityAt),
   ],
 );
 

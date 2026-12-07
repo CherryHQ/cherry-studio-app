@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 import {
   buildPublishReleaseDispatchPayload,
   dispatchPublishRelease,
@@ -243,5 +246,25 @@ describe('dispatchPublishRelease', () => {
         execCommand: failExec,
       }),
     ).toThrow('HTTP 422: tag missing');
+  });
+
+  it('titles GitHub and GitCode releases as Cherry Studio <version> across release workflows', () => {
+    const repo = resolve(__dirname, '../..');
+    const releaseWorkflow = readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8');
+    const retryWorkflow = readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8');
+    const publishWorkflow = readFileSync(
+      join(repo, '.github/workflows/publish-release.yml'),
+      'utf8',
+    );
+
+    for (const workflow of [releaseWorkflow, retryWorkflow]) {
+      expect(workflow).toContain('--title "Cherry Studio ${RELEASE_TAG#v}"');
+      expect(workflow).not.toContain('--title "$RELEASE_TAG"');
+    }
+
+    expect(publishWorkflow).toContain('--title "Cherry Studio $VERSION"');
+    expect(publishWorkflow).toContain('--name "Cherry Studio $VERSION"');
+    expect(publishWorkflow).toContain('VERSION: ${{ needs.validate.outputs.version }}');
+    expect(publishWorkflow).not.toContain('--title "$RELEASE_TAG"');
   });
 });

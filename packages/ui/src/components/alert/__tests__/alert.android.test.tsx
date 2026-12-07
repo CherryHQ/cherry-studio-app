@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Alert } from '../components/alert/alert.android';
 
-jest.mock('heroui-native', () => {
+jest.mock('heroui-native/dialog', () => {
   const React = require('react');
   const { Text, View } = require('react-native');
 

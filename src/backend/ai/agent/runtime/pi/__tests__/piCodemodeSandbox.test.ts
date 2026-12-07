@@ -153,6 +153,25 @@ test('does not expose native callbacks or nondeterministic collection APIs to sc
   });
 });
 
+test.each(['tools', 'console'])('lets a script shadow the global %s binding', (name) => {
+  const vm = driver(`
+    const ${name} = 'local';
+    return [${name}, typeof globalThis.tools.echo, typeof globalThis.console.log];
+  `);
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.at(-1)).toMatchObject({
+    type: 'done',
+    ok: true,
+    value: '["local","function","function"]',
+  });
+});
+
+test('resolves unshadowed tools and console from the sandbox globals', () => {
+  const vm = driver('return [tools === globalThis.tools, console === globalThis.console];');
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.at(-1)).toMatchObject({ type: 'done', ok: true, value: '[true,true]' });
+});
+
 test('a script that does not compile reports its error text ahead of the stack frames', () => {
   const vm = driver('const = 1;');
   const done = vm.messages.at(-1);

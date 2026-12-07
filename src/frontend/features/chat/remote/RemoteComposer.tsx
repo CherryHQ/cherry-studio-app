@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, Composer, Section, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -14,27 +14,34 @@ import {
   type RemoteDraftHandoff,
   type RemoteConversationSession,
   type RemoteConversationSnapshot,
+  restoreRemoteInput,
   type useConversationDraft,
+  useRemoteDraftAttachmentRecovery,
+  type useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
 import {
   ComposerAttachments,
   ComposerModelPillButton,
   ComposerSurface,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerEvents,
+  useComposerHasSendableContent,
   useComposerPresentationActions,
-  useComposerState,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 
 import { ChatInputAccessories, ChatInputSurface } from '../components/ChatInput';
 import { toAgentInputParts } from '../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from './RemoteComposerMenu';
 import { RemoteModelPicker } from './RemoteModelPicker';
-import { restoreRemoteInput } from './restoreRemoteInput';
 import { UndeliveredMessageRow } from './UndeliveredMessageRow';
-import { type useRemoteDraftModel, useRemoteDraftPersistence } from './useRemoteDraftPersistence';
 
 export function RemoteComposer({
   agent,
@@ -66,20 +73,17 @@ export function RemoteComposer({
   const { t } = useTranslation();
   const { toast } = useToast();
   const existing = draftId === undefined;
-  const { draft: text, attachments } = useComposerState();
+  const attachments = useComposerAttachments();
+  const hasContent = useComposerHasSendableContent();
   const files = useBackendModule('file');
-  const { setDraft, addAttachments, setAttachments, subscribeAttachmentChanges } =
-    useComposerActions();
+  const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const { model: selectedModel, setModel } = modelSelection;
   const [choosingModel, setChoosingModel] = useState(false);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const [choosingExecution, setChoosingExecution] = useState(false);
   const canSelectModel = !existing && draft.state?.sessionModelSelection === true;
-  const created = draft.state?.created;
-  useEffect(() => {
-    if (!session && created && onSessionCreated?.(created)) created.release();
-  }, [created, session, onSessionCreated]);
+  useRemoteDraftPromotion(draft.state?.created, Boolean(session), onSessionCreated);
 
   const undelivered = existing ? snapshot.undelivered : draft.state?.undelivered;
   const startAvailability = draft.state?.start.availability;
@@ -109,17 +113,14 @@ export function RemoteComposer({
       : selectedWorkspace;
   const workspaceId =
     boundWorkspace?.kind === 'registered' ? boundWorkspace.id : snapshot.workspaceId;
-  useEffect(() => {
-    if (
-      snapshot.workspaceKind !== 'system' &&
-      workspaceId &&
-      !visibleWorkspace &&
-      workspaces.hasNextPage &&
-      !workspaces.isFetchingNextPage &&
-      !workspaces.isError
-    )
-      void workspaces.fetchNextPage();
-  }, [workspaceId, snapshot.workspaceKind, visibleWorkspace, workspaces]);
+  useAutoLoadNextPage({
+    needsMore: snapshot.workspaceKind !== 'system' && Boolean(workspaceId) && !visibleWorkspace,
+    hasNextPage: workspaces.hasNextPage,
+    isFetching: workspaces.isFetchingNextPage,
+    hasError: workspaces.isError,
+    progress: workspaces.data,
+    fetchNextPage: workspaces.fetchNextPage,
+  });
   const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
   const modelIdentity = (boundTarget ? stagedModel : selectedModel) ?? agent?.modelIdentity;
   const modelName =
@@ -153,42 +154,6 @@ export function RemoteComposer({
     !selectedWorkspace &&
     startAvailability?.state === 'disabled' &&
     startAvailability.reason === 'workspace-required';
-  const restoreDraft = useEffectEvent(async (isCurrent: () => boolean) => {
-    if (attachments.length || !preparation?.draft?.items.length) return;
-    const restored = await restoreRemoteInput(
-      {
-        parts: preparation.draft.items.map((file) => ({
-          type: 'file',
-          fileEntryId: file.fileEntryId,
-          filename: file.name,
-          mediaType: file.mediaType,
-        })),
-      },
-      (id) => files.getUri(id),
-    );
-    if (!isCurrent() || !canRestore()) return;
-    setAttachments(restored.attachments);
-    if (restored.missing.length) {
-      toast.show({
-        label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
-        variant: 'danger',
-      });
-      stageAttachments(restored.attachments);
-    }
-  });
-  const canRestore = useEffectEvent(() => attachments.length === 0);
-  const restoredKey = useRef<string | undefined>(undefined);
-  const hasPreparation = Boolean(preparation);
-  useEffect(() => {
-    if (!hasPreparation || restoredKey.current === draftKey) return;
-    let current = true;
-    void restoreDraft(() => current).then(() => {
-      if (current) restoredKey.current = draftKey;
-    });
-    return () => {
-      current = false;
-    };
-  }, [hasPreparation, draftKey]);
   const stageAttachments = (items: typeof attachments) => {
     try {
       preparation?.stage(
@@ -202,11 +167,14 @@ export function RemoteComposer({
       toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
     }
   };
-  const stage = useEffectEvent(stageAttachments);
-  useEffect(
-    () => subscribeAttachmentChanges?.((items) => stage(items)),
-    [subscribeAttachmentChanges],
-  );
+  useRemoteDraftAttachmentRecovery(draftKey, preparation, (restored) => {
+    toast.show({
+      label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
+      variant: 'danger',
+    });
+    stageAttachments(restored.attachments);
+  });
+  useComposerEvents({ onAttachmentsChange: stageAttachments });
   const uploadsReady =
     !attachments.length ||
     Boolean(
@@ -224,7 +192,6 @@ export function RemoteComposer({
   const canStop = cancellations.some(
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
-  useRemoteDraftPersistence(draftKey, text);
   const stop = async (index: number) => {
     setChoosingExecution(false);
     const result = await cancellations[index]?.cancel?.execute(undefined);
@@ -233,6 +200,7 @@ export function RemoteComposer({
   };
   return (
     <>
+      <RemoteDraftPersistence draftKey={draftKey} />
       <UndeliveredMessageRow
         message={undelivered}
         onEdit={async (input) => {
@@ -247,8 +215,8 @@ export function RemoteComposer({
         }}
       />
       {draft.error ? (
-        <View className="min-h-8 flex-row items-center gap-2 px-4">
-          <View className="size-2 rounded-full bg-destructive" />
+        <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
+          <View className="size-2 shrink-0 rounded-full bg-destructive" />
           <Text
             accessibilityLiveRegion="polite"
             className="min-w-0 flex-1 text-sm text-muted-foreground"
@@ -268,11 +236,11 @@ export function RemoteComposer({
           action?.availability.state === 'enabled' &&
           !upload &&
           uploadsReady &&
-          Boolean(text.trim() || attachments.length) &&
+          hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
-        dismissKeyboardOnSend
+        dismissKeyboardOnSend={false}
         onSend={async (input) => {
           if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
           const result = await action.execute({ parts: toAgentInputParts(input) });
@@ -340,14 +308,16 @@ export function RemoteComposer({
           ) : null}
           {upload ? (
             <View className="flex-row items-center gap-2 px-4">
-              <Text className="flex-1 text-sm text-muted-foreground">
+              <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
                 {t('remoteAgent.uploadProgress', {
                   percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
                 })}
               </Text>
-              <Button size="xs" variant="ghost" onPress={upload.cancel}>
-                {t('common.cancel')}
-              </Button>
+              <View className="shrink-0">
+                <Button size="xs" variant="ghost" onPress={upload.cancel}>
+                  <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
+                </Button>
+              </View>
             </View>
           ) : null}
         </ChatInputAccessories>
@@ -390,25 +360,37 @@ export function RemoteComposer({
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
-                  <Button size="xs" variant="ghost" onPress={() => selectModel()}>
-                    {t('remoteAgent.followAgentModel')}
-                  </Button>
+                  <View className="min-w-0 shrink">
+                    <Button size="xs" variant="ghost" onPress={() => selectModel()}>
+                      <Button.Label numberOfLines={1}>
+                        {t('remoteAgent.followAgentModel')}
+                      </Button.Label>
+                    </Button>
+                  </View>
                 ) : null}
                 {isWorkspaceRequired ? (
-                  <Composer.Pill
-                    accessibilityLabel={t('remoteAgent.workspace')}
-                    disabled={!canChangeWorkspace}
-                    onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
-                    icon={<FolderIcon className="size-5 text-foreground" />}
-                    testID="composer-workspace-button"
+                  <View
+                    className={
+                      canSelectModel || needsDefaultModel
+                        ? 'min-w-0 max-w-[45%] shrink-0'
+                        : 'min-w-0 shrink'
+                    }
                   >
-                    <Text
-                      className="min-w-0 shrink font-semibold text-sm text-foreground"
-                      numberOfLines={1}
+                    <Composer.Pill
+                      accessibilityLabel={t('remoteAgent.workspace')}
+                      disabled={!canChangeWorkspace}
+                      onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
+                      icon={<FolderIcon className="size-5 text-foreground" />}
+                      testID="composer-workspace-button"
                     >
-                      {t('remoteAgent.workspace')}
-                    </Text>
-                  </Composer.Pill>
+                      <Text
+                        className="min-w-0 shrink font-semibold text-sm text-foreground"
+                        numberOfLines={1}
+                      >
+                        {t('remoteAgent.workspace')}
+                      </Text>
+                    </Composer.Pill>
+                  </View>
                 ) : null}
               </View>
             ) : undefined
@@ -463,4 +445,14 @@ export function RemoteComposer({
       ) : null}
     </>
   );
+}
+
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function RemoteDraftPersistence({ draftKey }: { draftKey: string }) {
+  const text = useComposerDraftSelector(selectDraft);
+  useRemoteDraftPersistence(draftKey, text);
+  return null;
 }

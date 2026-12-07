@@ -18,7 +18,12 @@ const acquire = jest.fn((_tag: string, interrupt: () => void) => {
   return { release };
 });
 const notifications = jest.fn(async () => {});
+const subscribeActionsSpy = jest.fn();
 const disconnect = jest.fn((id: string) => {
+  connections = connections.filter((item) => item.id !== id);
+  changed();
+});
+const suspendPersistent = jest.fn((id: string) => {
   connections = connections.filter((item) => item.id !== id);
   changed();
 });
@@ -36,12 +41,14 @@ beforeEach(async () => {
         return () => {};
       },
       disconnect,
+      suspendPersistent,
     } as unknown as DesktopConnectionManager,
     { acquire } as unknown as KeepAliveCoordinator,
     {
       connectionNotices: { setRemoteConnections: notifications },
       translate: (key: string) => key,
       subscribeActions: (listener: typeof action) => {
+        subscribeActionsSpy(listener);
         action = listener;
         return () => {};
       },
@@ -58,6 +65,25 @@ function connect(token = 'generation-1') {
   connections = [{ id: 'pc 1', name: 'Desktop', token, status: 'connected' }];
   changed();
 }
+
+test('cold start without persistent connections avoids waking notice and action bridges', () => {
+  expect(notifications).not.toHaveBeenCalled();
+  expect(subscribeActionsSpy).not.toHaveBeenCalled();
+  connect();
+  expect(subscribeActionsSpy).toHaveBeenCalledTimes(1);
+  expect(notifications).toHaveBeenCalledTimes(1);
+});
+
+test('clears a stale notice when the connection ends after a failed update', async () => {
+  connect();
+  notifications.mockRejectedValueOnce(new Error('Could not update notice'));
+  connect('generation-2');
+  await Promise.resolve();
+
+  disconnect('pc 1');
+
+  expect(notifications).toHaveBeenNthCalledWith(3, []);
+});
 
 test('a current disconnect releases the connection while a stale card cannot disconnect its replacement', () => {
   connect();
@@ -81,13 +107,14 @@ test('a current disconnect releases the connection while a stale card cannot dis
   expect(release).toHaveBeenCalledTimes(2);
 });
 
-test('platform expiry disconnects every PC and does not reacquire protection during cleanup', () => {
+test('platform expiry suspends every PC without persisting user disconnect or reacquiring protection', () => {
   connect();
   connections.push({ id: 'pc 2', name: 'Second PC', token: 'second', status: 'connecting' });
   changed();
   interrupted();
   expect(connections).toEqual([]);
-  expect(disconnect.mock.calls.map(([id]) => id)).toEqual(['pc 1', 'pc 2']);
+  expect(suspendPersistent.mock.calls.map(([id]) => id)).toEqual(['pc 1', 'pc 2']);
+  expect(disconnect).not.toHaveBeenCalled();
   expect(acquire).toHaveBeenCalledTimes(1);
   expect(notifications).toHaveBeenLastCalledWith([]);
 });

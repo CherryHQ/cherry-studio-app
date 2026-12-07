@@ -32,6 +32,7 @@ const installed = {
   binding: { isEnabled: true },
 } as SkillListItem;
 const onClose = jest.fn();
+const onSelect = () => true;
 let installationListener: (() => void) | undefined;
 const unsubscribe = jest.fn(() => {
   installationListener = undefined;
@@ -70,7 +71,7 @@ async function render(open: boolean) {
               agentId="agent-1"
               onAdd={onClose}
               onClose={onClose}
-              onSelect={onClose}
+              onSelect={onSelect}
               open={open}
             />
           </DataApiProvider>

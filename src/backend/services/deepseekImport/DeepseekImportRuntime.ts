@@ -12,6 +12,7 @@ import {
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
+import { writeAgentSessionMessagePartsByIdTx } from '@/backend/data/services/utils/agentSessionMessageParts';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { discardInternalEntries } from '@/backend/services/file/fileStorage';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
@@ -26,16 +27,16 @@ import { DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
 import { type FileEntry, SafeNameSchema } from '@/shared/data/types/file';
 import { parseDeepseekExportUrl } from '@/shared/utils/deepseekExportUrl';
 
-import {
-  type DeepseekArchiveConversation,
-  readDeepseekImageMediaType,
-  readDeepseekJson,
-  unpackDeepseekArchive,
-} from './deepseekArchive';
+import type { DeepseekArchiveConversation } from './deepseekArchive';
 import { convertDeepseekConversation, deepseekFileKey } from './deepseekConversation';
 import { DEEPSEEK_IMPORT_LIMITS, deepseekConversationSchema } from './deepseekFormat';
 
 const logger = loggerService.withContext('DeepseekImport');
+
+function loadDeepseekArchive() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy archive extractor load
+  return require('./deepseekArchive') as typeof import('./deepseekArchive');
+}
 
 /** Composition owns cancellation and joins accepted work before its database is closed. */
 export class DeepseekImportRuntime implements DeepseekImportModule {
@@ -122,6 +123,7 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
       progress({ phase: 'reading', completed: 0, total: archive.size });
       let percentage = -1;
       const contents = new Directory(root, 'contents');
+      const { unpackDeepseekArchive } = loadDeepseekArchive();
       const { conversations, files } = await unpackDeepseekArchive(
         archive,
         contents,
@@ -169,7 +171,10 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
                   {
                     uri: sourceUri,
                     name: attachmentName(file.file_name, file.export_path),
-                    mediaType: readDeepseekImageMediaType(new File(sourceUri), file.export_path),
+                    mediaType: loadDeepseekArchive().readDeepseekImageMediaType(
+                      new File(sourceUri),
+                      file.export_path,
+                    ),
                   },
                   signal,
                 );
@@ -223,11 +228,21 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
           for (let offset = 0; offset < converted.messages.length; offset += 40) {
             await slice();
             const batch = converted.messages.slice(offset, offset + 40);
-            await tx.insert(agentSessionMessageTable).values(batch);
-            if (importedFiles.size > 0) {
-              for (const { data } of batch)
-                for (const part of data.parts)
+            await tx
+              .insert(agentSessionMessageTable)
+              .values(batch.map(({ parts: _parts, ...message }) => message));
+            for (const { id, sessionId, createdAt, parts } of batch) {
+              await writeAgentSessionMessagePartsByIdTx(tx, {
+                sessionId,
+                messageId: id,
+                parts,
+                timestampMs: createdAt,
+                updateSearchableText: false,
+              });
+              if (importedFiles.size > 0) {
+                for (const part of parts)
                   if (part.type === 'file') usedFileIds.add(part.fileEntryId);
+              }
             }
           }
           missingAttachments += converted.missingAttachments;
@@ -285,7 +300,9 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
   private async readConversation(uri: string | undefined) {
     if (uri === undefined) return undefined;
     try {
-      const parsed = deepseekConversationSchema.safeParse(await readDeepseekJson(new File(uri)));
+      const parsed = deepseekConversationSchema.safeParse(
+        await loadDeepseekArchive().readDeepseekJson(new File(uri)),
+      );
       if (parsed.success) return parsed.data;
     } catch (error) {
       if (!(error instanceof DeepseekImportError)) throw error;

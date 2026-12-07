@@ -1,34 +1,9 @@
-import { MODALITY, VENDOR_PATTERNS } from '@cherrystudio/provider-registry';
+import { VENDOR_PATTERNS } from '@cherrystudio/provider-registry';
 import type { Model } from '@shared/data/types/model';
 import { MODEL_CAPABILITY, parseUniqueModelId } from '@shared/data/types/model';
 
 export const isReasoningModel = (model: Model): boolean =>
   model.capabilities.includes(MODEL_CAPABILITY.REASONING) || model.reasoning != null;
-
-export const isVisionModel = (model: Model): boolean =>
-  model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) ||
-  model.inputModalities?.includes(MODALITY.IMAGE) === true;
-
-export const isVideoModel = (model: Model): boolean =>
-  model.capabilities.includes(MODEL_CAPABILITY.VIDEO_RECOGNITION) ||
-  model.inputModalities?.includes(MODALITY.VIDEO) === true;
-
-export const isAudioModel = (model: Model): boolean =>
-  model.capabilities.includes(MODEL_CAPABILITY.AUDIO_RECOGNITION) ||
-  model.inputModalities?.includes(MODALITY.AUDIO) === true;
-
-export const isWebSearchModel = (model: Model): boolean =>
-  model.capabilities.includes(MODEL_CAPABILITY.WEB_SEARCH);
-
-export const isFunctionCallingModel = (model: Model): boolean =>
-  model.capabilities.includes(MODEL_CAPABILITY.FUNCTION_CALL);
-
-export const isSupportedReasoningEffortModel = (model: Model): boolean =>
-  (model.reasoning?.selectableEfforts?.length ?? 0) > 0;
-
-export const getModelSupportedReasoningEffortOptions = (
-  model: Model | undefined | null,
-): string[] | undefined => model?.reasoning?.selectableEfforts;
 
 export const getBaseModelName = (id: string, delimiter = '/'): string => {
   const parts = id.split(delimiter);
@@ -65,17 +40,12 @@ export function deriveModelGroupName(modelId: string): string | undefined {
 }
 
 function getRawModelId(model: Model): string {
-  return model.modelId ?? parseUniqueModelId(model.id).modelId;
+  return model.modelId || (model.id ? parseUniqueModelId(model.id).modelId : '');
 }
 
-const vendorCheck =
-  (pattern: RegExp) =>
-  (model: Model): boolean =>
-    pattern.test(getLowerBaseModelName(getRawModelId(model), '/'));
-
-export const isGeminiModel = vendorCheck(VENDOR_PATTERNS.gemini);
-export const isGrokModel = vendorCheck(VENDOR_PATTERNS.grok);
-export const isOpenAIModel = vendorCheck(VENDOR_PATTERNS.openai);
+function getSamplingModelId(model: Model): string {
+  return getLowerBaseModelName(model.apiModelId || getRawModelId(model));
+}
 
 export const isDeepSeekModel = (model?: Model): boolean => {
   if (!model) return false;
@@ -84,40 +54,57 @@ export const isDeepSeekModel = (model?: Model): boolean => {
   return model.name ? VENDOR_PATTERNS.deepseek.test(model.name.toLowerCase()) : false;
 };
 
-export const isOpenAILLMModel = (model: Model): boolean =>
-  isOpenAIModel(model) && !getLowerBaseModelName(getRawModelId(model)).includes('gpt-4o-image');
-
-const isOpenAIWebSearchChatCompletionOnlyModel = (model: Model): boolean => {
-  const id = getLowerBaseModelName(getRawModelId(model));
-  return id.includes('gpt-4o-search-preview') || id.includes('gpt-4o-mini-search-preview');
-};
-
 export const isClaude47SeriesModel = (model: Model): boolean => {
   const id = getLowerBaseModelName(getRawModelId(model), '/');
   return /(?:anthropic\.)?claude-opus-4[.-]7(?:[@\-:][\w\-:]+)?$/i.test(id);
 };
 
+/** Drop the trailing Claude context marker before matching the model family. */
+export function stripClaudeContextMarker(apiModelId: string): string {
+  return apiModelId.trimEnd().replace(/\s*\[[^\]]+\]$/, '');
+}
+
+export const isClaudeFixedSamplingModel = (model: Model): boolean => {
+  const rawId = model.apiModelId || getRawModelId(model);
+  const id = getLowerBaseModelName(stripClaudeContextMarker(rawId).trimStart());
+  return /(?:^|\.)(?:anthropic\.)?claude-(?:opus-4[.-](?:[7-9]|1\d)|(?:opus|sonnet|haiku|fable|mythos)-[5-9](?:[.-]\d+)?|(?:fable|mythos)-(?:latest|preview))(?:[@:-][\w:-]+)?$/.test(
+    id,
+  );
+};
+
 export const isMaxTemperatureOneModel = (model: Model): boolean => {
-  const max = model.parameters?.temperature?.range?.max;
+  const max =
+    model.parameters?.temperature?.range?.max ??
+    model.parameters?.temperature?.max ??
+    model.parameterSupport?.temperature?.range?.max ??
+    model.parameterSupport?.temperature?.max;
   if (max !== undefined) return max <= 1;
-  const id = getLowerBaseModelName(getRawModelId(model));
+  const id = getSamplingModelId(model);
   return (
     id.startsWith('claude') || id.includes('glm') || id.includes('kimi') || id.includes('moonshot')
   );
 };
 
+export const isGeminiModel = (model: Model): boolean =>
+  VENDOR_PATTERNS.gemini.test(getSamplingModelId(model));
+
 export const isGemini3Model = (model: Model): boolean => {
-  const id = getLowerBaseModelName(getRawModelId(model));
+  const id = getSamplingModelId(model);
   return id.includes('gemini-3') || id === 'gemini-flash-latest' || id === 'gemini-pro-latest';
 };
 
-export const isOpenAIWebSearchModel = (model: Model): boolean =>
-  isOpenAIModel(model) && isWebSearchModel(model);
+export const isGemini4Model = (model: Model): boolean =>
+  /^gemini-4(?:[.-]|$)/.test(getSamplingModelId(model));
 
-export const isOpenRouterBuiltInWebSearchModel = (model: Model): boolean => {
-  if (model.providerId !== 'openrouter') return false;
-  const id = getLowerBaseModelName(getRawModelId(model));
-  return isOpenAIWebSearchChatCompletionOnlyModel(model) || id.includes('sonar');
-};
+export const isQwenModel = (model: Model): boolean =>
+  VENDOR_PATTERNS.qwen.test(getSamplingModelId(model));
 
-export const GEMINI_FLASH_MODEL_REGEX = /gemini.*flash/i;
+export const isSupportTemperatureModel = (model: Model): boolean =>
+  !isGemini4Model(model) &&
+  model.parameters?.temperature?.supported !== false &&
+  model.parameterSupport?.temperature?.supported !== false;
+
+export const isSupportTopPModel = (model: Model): boolean =>
+  !isGemini4Model(model) &&
+  model.parameters?.topP?.supported !== false &&
+  model.parameterSupport?.topP?.supported !== false;

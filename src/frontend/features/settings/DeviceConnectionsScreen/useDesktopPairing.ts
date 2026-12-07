@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
 import type { DesktopPairingProgress } from '@/shared/contracts';
@@ -9,16 +9,28 @@ import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
 import { isMissingPairingConnection } from '../desktopConnectionError';
 
+function isSameInvitation(
+  left: PairDesktopConnectionDto | null,
+  right: PairDesktopConnectionDto | null,
+): boolean {
+  if (!left || !right) return false;
+  return (
+    left === right ||
+    (left.invitationId === right.invitationId && left.desktopIdentity === right.desktopIdentity)
+  );
+}
+
 export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
   const connections = useBackendModule('desktopConnections');
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<DesktopPairingProgress[]>([]);
   const [connection, setConnection] = useState<DesktopConnection>();
   const [error, setError] = useState<unknown>();
+  const completedInputRef = useRef<PairDesktopConnectionDto | null>(null);
 
   useFocusEffect(
     useCallback(() => {
-      if (!input) return;
+      if (!input || isSameInvitation(completedInputRef.current, input)) return;
       const controller = new AbortController();
       setProgress([]);
       setConnection(undefined);
@@ -28,7 +40,10 @@ export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
           const result = await connections.pair(input, controller.signal, (next) => {
             if (!controller.signal.aborted) setProgress((previous) => [...previous, next]);
           });
-          if (!controller.signal.aborted) setConnection(result);
+          if (!controller.signal.aborted) {
+            completedInputRef.current = input;
+            setConnection(result);
+          }
         } catch (failure) {
           if (!controller.signal.aborted) setError(failure);
         } finally {

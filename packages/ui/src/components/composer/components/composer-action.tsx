@@ -1,6 +1,9 @@
 import { Pressable } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
+import { pressMotion } from '../../../motion';
+import { useTactilePress } from '../../button/use-tactile-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerActionProps } from '../composer.types';
 import { actionHitSlop, actionStyle, composerActionSize } from '../utils/composer-layout';
@@ -27,6 +30,10 @@ export function ComposerAction({
   const fallbackClassName = className ?? 'bg-secondary';
   const fill = useResolveClassNames(className ?? 'bg-secondary');
   const tintColor = typeof fill.backgroundColor === 'string' ? fill.backgroundColor : undefined;
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.scale,
+  });
 
   return (
     <Pressable
@@ -36,18 +43,22 @@ export function ComposerAction({
       disabled={disabled}
       hitSlop={actionHitSlop}
       onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       style={style}
       testID={testID}
     >
-      <SurfaceFrame
-        className={fallbackClassName}
-        cornerRadius={composerActionSize / 2}
-        interactive
-        style={actionStyle}
-        tintColor={tintColor}
-      >
-        {children}
-      </SurfaceFrame>
+      <Animated.View style={animatedStyle}>
+        <SurfaceFrame
+          className={fallbackClassName}
+          cornerRadius={composerActionSize / 2}
+          interactive
+          style={actionStyle}
+          tintColor={tintColor}
+        >
+          {children}
+        </SurfaceFrame>
+      </Animated.View>
     </Pressable>
   );
 }

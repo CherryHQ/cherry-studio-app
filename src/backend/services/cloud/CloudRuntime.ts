@@ -14,6 +14,7 @@ import { Phase } from '@/backend/core/lifecycle/types';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
@@ -27,14 +28,17 @@ import {
   cloudModelUnavailable,
   isCloudAmdModel,
   isCloudModelListed,
+  resolveCloudDefaultModelId,
   supportsCloudModelUse,
   type CloudModelUse,
   type CloudModule,
   type CloudState,
 } from '@/shared/contracts/cloud';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 
+import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
 import { cloudClientSignatureHeaders } from './cloudClientSignature';
 import { createCloudIdempotencyKey, loadCloudDevice, type CloudDevice } from './cloudDevice';
@@ -45,7 +49,12 @@ import {
   readCloudGatewayCode,
   readCloudUpstreamErrorBody,
 } from './cloudGatewayError';
-import { CloudSession, type CloudIdentitySource } from './CloudSession';
+import { CloudSession, type CloudIdentity, type CloudIdentitySource } from './CloudSession';
+import {
+  officialRelayCloudOrigin,
+  type RelayGrantProvider,
+  relayGrantFailure,
+} from './officialRelayGrant';
 import { projectCloudModels } from './projectCloudModels';
 
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
@@ -74,14 +83,16 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
-@DependsOn(['DbService'])
+@DependsOn(['DbService', 'PreferenceService'])
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
+  private readonly relayAccessChanges = new Emitter<void>();
   private source: CloudIdentitySource | undefined;
   private configuration: CloudServiceConfig | undefined;
   private version = '';
   private identityKey: string | null = null;
+  private pendingDefaultAdoption = false;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
@@ -100,7 +111,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private projectedCatalog: string | undefined;
   private writingCatalog = false;
 
-  constructor(private readonly db: DbService) {
+  constructor(
+    private readonly db: DbService,
+    private readonly preference: PreferenceService,
+  ) {
     super();
   }
 
@@ -115,14 +129,22 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return () => subscription.dispose();
   };
 
+  readonly subscribeRelayAccess = (listener: () => void): (() => void) => {
+    const subscription = this.relayAccessChanges.event(listener);
+    return () => subscription.dispose();
+  };
+
   protected override onAllReady(): void {
     if (isEnterpriseProfile() || !this.source) return;
     this.started = true;
     this.registerDisposable(this.source.subscribe(() => this.changeIdentity()));
-    // Also disable a previously persisted catalog on a signed-out cold start.
-    this.project([], this.lifetime.signal);
     this.changeIdentity();
-    if (!this.identityKey) void this.refreshState('background').catch(() => {});
+    if (!this.identityKey) {
+      // Disable a previously persisted catalog on a signed-out cold start.
+      this.project([], this.lifetime.signal);
+      void this.refreshState('background').catch(() => {});
+    }
+    this.relayAccessChanges.fire();
   }
 
   private changeIdentity(): void {
@@ -142,6 +164,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .withContext('CloudRuntime')
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
+    this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
     this.refreshing = undefined;
     this.loadingPlans = undefined;
     this.guestOrigin = undefined;
@@ -154,6 +177,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     // Restore once when the cold-start account becomes available; repeated identity notifications
     // keep the same key. A newly signed-in account must load its own state as well.
     void this.refreshState('background').catch(() => {});
+    this.relayAccessChanges.fire();
   }
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
@@ -362,6 +386,59 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.refreshPlans(this.session, current);
   }
 
+  readonly getRelayGrant: RelayGrantProvider = async (audience, rejectedGrant) => {
+    if (this.stopped || isEnterpriseProfile()) throw new RelayAdmissionError('relay-unavailable');
+    if (!this.started) throw new RelayAdmissionError('relay-unavailable', true);
+    const source = this.source;
+    const identity = source?.getIdentity();
+    if (source?.isRestoring?.() && !identity)
+      throw new RelayAdmissionError('relay-unavailable', true);
+    if (!source || !identity) throw new RelayAdmissionError('relay-sign-in-required');
+
+    const { signal } = this.lifetime;
+    try {
+      if (!this.configuration) await source.refreshServices?.(identity.key, signal);
+      signal.throwIfAborted();
+      const origin = this.configuration?.apiOrigin;
+      if (!origin) throw new RelayAdmissionError('relay-unavailable', true);
+      if (officialRelayCloudOrigin(audience) !== origin)
+        throw new RelayAdmissionError('relay-region-mismatch');
+      const session = await this.getSession(source, identity, origin, signal);
+      return await session.getRelayGrant(audience, rejectedGrant);
+    } catch (error) {
+      // Service discovery can replace the identity generation too. Never use its old
+      // credentials, but let the next attempt use the newly selected account/services.
+      if (signal.aborted) {
+        if (!this.stopped && (source.getIdentity() || source.isRestoring?.()))
+          throw new RelayAdmissionError('relay-unavailable', true);
+        throw new RelayAdmissionError('relay-sign-in-required');
+      }
+      throw relayGrantFailure(error);
+    }
+  };
+
+  private async getSession(
+    source: CloudIdentitySource,
+    identity: CloudIdentity,
+    apiOrigin: string,
+    signal: AbortSignal,
+  ): Promise<CloudSession> {
+    this.device ??= loadCloudDevice().catch((error: unknown) => {
+      this.device = undefined;
+      throw error;
+    });
+    const device = await this.device;
+    signal.throwIfAborted();
+    return (this.session ??= new CloudSession(
+      apiOrigin,
+      identity,
+      source,
+      device,
+      this.version,
+      signal,
+    ));
+  }
+
   private async load(
     signal: AbortSignal,
     mode: 'manual' | 'background' | 'admission',
@@ -382,21 +459,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal.throwIfAborted();
     const configuration = this.configuration;
     if (!configuration) throw new CloudAccessError('unavailable');
-    this.device ??= loadCloudDevice().catch((error: unknown) => {
-      this.device = undefined;
-      throw error;
-    });
-    const device = await this.device;
-    signal.throwIfAborted();
-    this.session ??= new CloudSession(
-      configuration.apiOrigin,
-      identity,
-      this.source,
-      device,
-      this.version,
-      signal,
-    );
-    const session = this.session;
+    const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
     const [accountRead, catalogRead] = await Promise.allSettled([
       session.get('/api/v1/account'),
@@ -433,6 +496,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const entitledModels = models.filter((model) => isCloudModelListed(next, model.id));
     await this.project(entitledModels, signal);
     signal.throwIfAborted();
+    if (this.pendingDefaultAdoption) {
+      const defaultModelId = resolveCloudDefaultModelId(next, checkedAt);
+      this.pendingDefaultAdoption = false;
+      if (defaultModelId) await this.adoptDefaultModel(defaultModelId, signal);
+      signal.throwIfAborted();
+    }
     this.modelRefreshedAt = checkedAt;
     this.refreshedQuotaRevision = quotaRevision;
     this.publish({
@@ -731,13 +800,47 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return work;
   }
 
+  private adoptDefaultModel(modelId: string, signal: AbortSignal): Promise<void> {
+    const assertWritable = () => {
+      signal.throwIfAborted();
+      storageMutationGate.assertWritable();
+    };
+    const work = this.projection
+      .catch(() => {})
+      .then(async () => {
+        signal.throwIfAborted();
+        while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
+        signal.throwIfAborted();
+        this.writingCatalog = true;
+        try {
+          await adoptCloudDefaultModel(
+            { db: this.db, preference: this.preference },
+            modelId,
+            assertWritable,
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          loggerService
+            .withContext('CloudRuntime')
+            .warn('Could not adopt the Cherry Cloud default model', error as Error);
+        } finally {
+          this.writingCatalog = false;
+        }
+      });
+    this.projection = work;
+    void work.catch(() => {});
+    return work;
+  }
+
   hasPendingStorageWork(): boolean {
     return this.writingCatalog;
   }
 
   private publish(state: CloudState): void {
+    const becameReady = state.phase === 'ready' && this.snapshot.phase !== 'ready';
     this.snapshot = state;
     this.changes.fire();
+    if (becameReady) this.relayAccessChanges.fire();
   }
 
   protected override async onStop(): Promise<void> {

@@ -188,8 +188,6 @@ test('reads a complete source path in one metadata request', async () => {
 test('catalog previews retain status and unread updates without opening transcripts', async () => {
   const f = fixture();
   const ref = { source: f.source.ref, sessionId: 'session' };
-  const metadata = await f.source.catalog.readSession!(ref, f.signal);
-  expect(metadata).toMatchObject({ agentId: 'agent', title: 'Conversation' });
   const preview = f.source.catalog.previewSession!(ref);
   const changed = jest.fn();
   const release = preview.status!.subscribe(changed);

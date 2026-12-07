@@ -23,6 +23,7 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  remoteDraftKey,
   useConversation,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
@@ -36,7 +37,6 @@ import { useBackendModule } from '@/frontend/data';
 import { useDesktopConnection } from '@/frontend/hooks/useDesktopConnections';
 
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
-import { remoteDraftKey } from './useRemoteDraftPersistence';
 
 type SessionTarget = Extract<RemoteSessionSheetTarget, { sessionId: string }>;
 type DispatchTarget = Extract<RemoteSessionSheetTarget, { draftId: string }>;
@@ -366,7 +366,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
         <Pressable
           accessibilityLabel={t('common.cancel')}
           accessibilityRole="button"
-          className="-ml-2.5 size-11 items-center justify-center rounded-full active:bg-secondary"
+          className="-ml-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
           onPress={selection.onExit}
           testID="remote-session-modal-close"
         >
@@ -396,10 +396,20 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
             {displayTitle}
           </Text>
           {status ? (
-            <View className="flex-row items-center gap-1.5">
+            <View className="min-w-0 flex-row items-center gap-1.5">
               <BreathingStatusDot dotClassName={dotClassName} isRunning={isRunning} />
-              <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
-                {connectionName ? `${connectionName} · ${status}` : status}
+              {connectionName ? (
+                <>
+                  <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
+                    {connectionName}
+                  </Text>
+                  <Text accessible={false} className="shrink-0 text-xs text-muted-foreground">
+                    ·
+                  </Text>
+                </>
+              ) : null}
+              <Text className="shrink-0 text-xs text-muted-foreground" numberOfLines={1}>
+                {status}
               </Text>
             </View>
           ) : connectionName ? (
@@ -413,7 +423,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
         <Pressable
           accessibilityLabel={t('desktopDispatch.modal.expand')}
           accessibilityRole="button"
-          className="-mr-2.5 size-11 items-center justify-center rounded-full active:bg-secondary"
+          className="-mr-2.5 size-11 shrink-0 items-center justify-center rounded-full active:bg-secondary"
           onPress={() => onExpand(expandTarget)}
           testID="remote-session-modal-expand"
         >

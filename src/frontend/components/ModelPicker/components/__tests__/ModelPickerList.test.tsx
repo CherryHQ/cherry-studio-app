@@ -219,6 +219,7 @@ describe('ModelPickerList', () => {
                     requires_plan: !isAmd,
                     standalone: false,
                     is_free: true,
+                    is_default: false,
                     provider: isAmd ? 'amd' : null,
                     activation_endpoint: isAmd ? '/api/v1/amd/desktop/entry' : null,
                     activation_required: isAmd,

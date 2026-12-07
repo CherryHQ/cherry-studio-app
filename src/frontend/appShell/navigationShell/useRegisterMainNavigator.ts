@@ -1,7 +1,11 @@
 import {
+  CommonActions,
   type NavigationAction,
   type NavigationState,
+  type ParamListBase,
   StackActions,
+  TabActions,
+  type TabNavigationState,
 } from 'expo-router/react-navigation';
 import { useEffect } from 'react';
 
@@ -14,13 +18,17 @@ export type MainStackNavigationLike = {
   getState: () => Readonly<NavigationState> | undefined;
 };
 
-export type MainStackNavigationPlan =
+export type MainDispatchStep =
+  | { target: string; type: 'popToTop' }
+  | { state: Parameters<typeof CommonActions.reset>[0]; target: string; type: 'stackReset' }
+  | { count: number; target: string; type: 'tabGoBack' }
+  | { route: string; target: string; type: 'tabJumpTo' }
+  | { route: string; target: string; type: 'tabReplace' };
+
+export type MainNavigationPlan =
   | { type: 'fallback' }
   | { type: 'noop' }
-  | { target: string; type: 'popToTop' }
-  | { type: 'push' }
-  | { popCount?: number; target?: string; type: 'replace' }
-  | { count: number; type: 'dismiss' };
+  | { actions: MainDispatchStep[]; type: 'dispatch' };
 
 function resolveMainStackState(
   navigation: MainStackNavigationLike,
@@ -36,79 +44,137 @@ function resolveMainStackState(
   return rootState;
 }
 
-/** Pure transition planner for top-level switches inside `(drawer)/(content)/(main)` Stack. */
-export function planMainStackNavigation(
-  stackState: Readonly<NavigationState> | undefined,
+/**
+ * Pure transition planner for top-level switches across `(drawer)/(content)/(main)` Stack
+ * and its nested keep-alive `(tabs)` navigator.
+ */
+export function planMainNavigation(
+  mainStackState: Readonly<NavigationState> | undefined,
   id: NavDestinationId,
-): MainStackNavigationPlan {
-  if (!stackState?.routes?.length) {
+): MainNavigationPlan {
+  if (!mainStackState?.routes?.length) {
+    return { type: 'fallback' };
+  }
+
+  const tabsRoute = mainStackState.routes.find((route) => route.name === '(tabs)');
+  const tabsState = tabsRoute?.state as Readonly<TabNavigationState<ParamListBase>> | undefined;
+  if (!tabsState?.routes?.length) {
     return { type: 'fallback' };
   }
 
   const targetRoute = getNavStackRoute(id);
-  const activeRoute = stackState.routes[stackState.index];
-  const currentRoute = activeRoute?.name;
+  const needsPopMainStack = mainStackState.index > 0;
+  const activeTabRoute = tabsState.routes[tabsState.index];
+  const currentTabName = activeTabRoute?.name;
+  const routeHistory = (tabsState.history ?? []).filter(
+    (item): item is { key: string; type: 'route' } => item.type === 'route',
+  );
+  const actions: MainDispatchStep[] = [];
+
+  if (currentTabName === targetRoute) {
+    const nestedState = activeTabRoute?.state;
+    if (id !== 'chat' && nestedState?.key) {
+      const rootRoute = nestedState.routes?.[0];
+      if (rootRoute?.name === 'index') {
+        if ((nestedState.index ?? 0) > 0) {
+          actions.push({ target: nestedState.key, type: 'popToTop' });
+        }
+      } else if (
+        rootRoute &&
+        nestedState.stale === false &&
+        Array.isArray(nestedState.routeNames) &&
+        nestedState.routeNames.includes('index')
+      ) {
+        const { crossTabReturnEntries: _ignored, ...cleanState } =
+          nestedState as NavigationState & {
+            crossTabReturnEntries?: unknown;
+          };
+        const existingIndexRoute = nestedState.routes.find((route) => route.name === 'index');
+        actions.push({
+          state: { ...cleanState, index: 0, routes: [existingIndexRoute ?? { name: 'index' }] },
+          target: nestedState.key,
+          type: 'stackReset',
+        });
+      }
+    }
+    if (needsPopMainStack) {
+      actions.push({ target: mainStackState.key, type: 'popToTop' });
+    }
+    return actions.length > 0 ? { actions, type: 'dispatch' } : { type: 'noop' };
+  }
 
   if (id === 'chat') {
-    if (stackState.index > 0) {
-      return { target: stackState.key, type: 'popToTop' };
+    const chatRoute = tabsState.routes.find((route) => route.name === '(chat)');
+    const chatHistoryIndex = chatRoute
+      ? routeHistory.findIndex((item) => item.key === chatRoute.key)
+      : -1;
+    if (routeHistory.length > 1) {
+      actions.push({ count: routeHistory.length - 1, target: tabsState.key, type: 'tabGoBack' });
     }
-    return { type: 'noop' };
-  }
-
-  if (currentRoute === targetRoute) {
-    const nestedState = activeRoute?.state as Readonly<NavigationState> | undefined;
-    if (nestedState?.key && nestedState.index > 0) {
-      return { target: nestedState.key, type: 'popToTop' };
+    if (chatHistoryIndex !== 0 || routeHistory.length <= 1) {
+      actions.push({ route: '(chat)', target: tabsState.key, type: 'tabReplace' });
     }
-    return { type: 'noop' };
+    if (needsPopMainStack) {
+      actions.push({ target: mainStackState.key, type: 'popToTop' });
+    }
+    return { actions, type: 'dispatch' };
   }
 
-  if (stackState.index === 0) {
-    return { type: 'push' };
+  if (currentTabName === '(chat)') {
+    actions.push({ route: targetRoute, target: tabsState.key, type: 'tabJumpTo' });
+    if (needsPopMainStack) {
+      actions.push({ target: mainStackState.key, type: 'popToTop' });
+    }
+    return { actions, type: 'dispatch' };
   }
 
-  const existingIndex = stackState.routes.findIndex((route) => route.name === targetRoute);
-  if (existingIndex > 0 && existingIndex < stackState.index) {
-    return { count: stackState.index - existingIndex, type: 'dismiss' };
+  const existingTargetRoute = tabsState.routes.find((route) => route.name === targetRoute);
+  const targetHistoryIndex = existingTargetRoute
+    ? routeHistory.findIndex((item) => item.key === existingTargetRoute.key)
+    : -1;
+  if (targetHistoryIndex >= 0 && targetHistoryIndex < routeHistory.length - 1) {
+    actions.push({
+      count: routeHistory.length - 1 - targetHistoryIndex,
+      target: tabsState.key,
+      type: 'tabGoBack',
+    });
+  } else {
+    if (routeHistory.length > 2) {
+      actions.push({ count: routeHistory.length - 2, target: tabsState.key, type: 'tabGoBack' });
+    }
+    actions.push({ route: targetRoute, target: tabsState.key, type: 'tabReplace' });
   }
 
-  if (stackState.index === 1) {
-    return { type: 'replace' };
+  if (needsPopMainStack) {
+    actions.push({ target: mainStackState.key, type: 'popToTop' });
   }
-
-  return {
-    popCount: stackState.index - 1,
-    target: stackState.key,
-    type: 'replace',
-  };
+  return { actions, type: 'dispatch' };
 }
 
-/**
- * Applies a rail switch under the Settings card before revealing the content. The focused
- * Settings route would otherwise make Expo Router target the outer stack for push/replace.
- */
-function applyCoveredContentPlan(
+function applyMainNavigationPlan(
   navigation: MainStackNavigationLike,
-  state: Readonly<NavigationState>,
-  plan: Exclude<MainStackNavigationPlan, { type: 'fallback' | 'push' }>,
-  route: string,
+  actions: readonly MainDispatchStep[],
 ) {
-  switch (plan.type) {
-    case 'noop':
-      break;
-    case 'popToTop':
-      navigation.dispatch({ ...StackActions.popToTop(), target: plan.target });
-      break;
-    case 'dismiss':
-      navigation.dispatch({ ...StackActions.pop(plan.count), target: state.key });
-      break;
-    case 'replace':
-      if (plan.popCount) {
-        navigation.dispatch({ ...StackActions.pop(plan.popCount), target: state.key });
-      }
-      navigation.dispatch({ ...StackActions.replace(route), target: state.key });
-      break;
+  for (const step of actions) {
+    switch (step.type) {
+      case 'popToTop':
+        navigation.dispatch({ ...StackActions.popToTop(), target: step.target });
+        break;
+      case 'stackReset':
+        navigation.dispatch({ ...CommonActions.reset(step.state), target: step.target });
+        break;
+      case 'tabGoBack':
+        for (let i = 0; i < step.count; i += 1) {
+          navigation.dispatch({ ...CommonActions.goBack(), target: step.target });
+        }
+        break;
+      case 'tabJumpTo':
+        navigation.dispatch({ ...TabActions.jumpTo(step.route), target: step.target });
+        break;
+      case 'tabReplace':
+        navigation.dispatch({ ...TabActions.replace(step.route), target: step.target });
+        break;
+    }
   }
 }
 
@@ -132,10 +198,12 @@ export function useRegisterMainNavigator(navigation: MainStackNavigationLike): v
       }
 
       const state = resolveMainStackState(navigation);
-      const plan = planMainStackNavigation(state, id);
+      const plan = planMainNavigation(state, id);
       if (settingsIsOpen && shellState && parent) {
-        if (state && plan.type !== 'fallback' && plan.type !== 'push') {
-          applyCoveredContentPlan(navigation, state, plan, getNavStackRoute(id));
+        if (plan.type === 'dispatch') {
+          applyMainNavigationPlan(navigation, plan.actions);
+          parent.dispatch({ ...StackActions.popToTop(), target: shellState.key });
+        } else if (plan.type === 'noop') {
           parent.dispatch({ ...StackActions.popToTop(), target: shellState.key });
         } else {
           router.dismissTo(href);
@@ -148,20 +216,8 @@ export function useRegisterMainNavigator(navigation: MainStackNavigationLike): v
           return false;
         case 'noop':
           return true;
-        case 'popToTop':
-          navigation.dispatch({ ...StackActions.popToTop(), target: plan.target });
-          return true;
-        case 'push':
-          router.push(href);
-          return true;
-        case 'dismiss':
-          router.dismiss(plan.count);
-          return true;
-        case 'replace':
-          if (plan.popCount && plan.target) {
-            navigation.dispatch({ ...StackActions.pop(plan.popCount), target: plan.target });
-          }
-          router.replace(href);
+        case 'dispatch':
+          applyMainNavigationPlan(navigation, plan.actions);
           return true;
       }
     };

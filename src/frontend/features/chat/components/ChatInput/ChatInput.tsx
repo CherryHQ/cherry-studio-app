@@ -1,8 +1,9 @@
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Dialog } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -16,9 +17,12 @@ import {
 import {
   ComposerAttachments,
   type ComposerSendPayload,
+  useChatInputReasoningEffortSelection,
   useComposerActions,
-  useComposerState,
+  useComposerDraftModelHandoff,
+  useComposerDraftSelector,
 } from '@/frontend/components/Composer';
+import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
   McpAppContextNotice,
   toMcpAppContextText,
@@ -39,7 +43,6 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
-import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -64,13 +67,11 @@ import { ChatInputQueue } from './components/ChatInputQueue';
 import { type ChatEditDraft, useChatEditDraft } from './hooks/useChatEditDraft';
 import { useChatInputModelPicker } from './hooks/useChatInputModelPicker';
 import { useChatInputReasoningEfforts } from './hooks/useChatInputReasoningEfforts';
-import { useChatInputReasoningEffortSelection } from './hooks/useChatInputReasoningEffortSelection';
 import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionModelSelection';
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
-import { getChatInputReasoningEffortSnapshot } from './utils/chatInputReasoning';
-import { deriveContextUsage } from './utils/contextUsage';
+import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
@@ -93,7 +94,7 @@ type ChatInputProps = {
 
 const logger = loggerService.withContext('ChatInput');
 
-export function ChatInput({
+export const ChatInput = memo(function ChatInput({
   agentId,
   contextUsage,
   controls,
@@ -121,7 +122,6 @@ export function ChatInput({
     imageAttempt.current = undefined;
   }, []);
   useChatSelectionHandoff(selectionHandoff);
-  const { draft } = useComposerState();
   const { setDraft } = useComposerActions();
   const previousAgentId = useRef(agentId);
   useLayoutEffect(() => {
@@ -131,13 +131,21 @@ export function ChatInput({
   }, [agentId, setDraft]);
   const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
-  const { beginEditSend, cancelEdit, commitEdit, editing, settleEditSend } = edit;
-  const canSendEdit =
-    !editing || (!isBusy && draft.trim().length > 0 && draft.trim() !== editing.initialText.trim());
+  const { cancelEdit, editing, submitEdit } = edit;
+  const editingInitialTrimmed = editing?.initialText.trim();
+  const canSendEdit = useComposerDraftSelector((draft) =>
+    editingInitialTrimmed === undefined
+      ? true
+      : !isBusy && draft.trim().length > 0 && draft.trim() !== editingInitialTrimmed,
+  );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
-  const skillAction = mode === 'standard' ? readSkillMentions(draft).skillAction : undefined;
+  const skillAction = useComposerDraftSelector((draft) =>
+    mode === 'standard' && /skill:\/\//i.test(draft)
+      ? readSkillMentions(draft).skillAction
+      : undefined,
+  );
   const { data: session } = useAgentSession(sessionId);
   const { updateAgentSession } = useAgentSessionMutations(sessionId);
   const { allowedModelIds } = useModelChoice();
@@ -146,7 +154,6 @@ export function ChatInput({
     modelId: UniqueModelId;
     followsDefault: boolean;
   }>();
-  const submittedDraft = useRef<{ agentId: string; selection: typeof draftModel }>(undefined);
   // Parallel replies are a temporary composer choice, scoped to the mounted conversation.
   const [replySelection, setReplySelection] = useState<{
     agentId: string | undefined;
@@ -218,35 +225,14 @@ export function ChatInput({
     },
     [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId],
   );
-  const submitMessage = useCallback<typeof sendMessage>(
-    async (input) => {
-      if (sessionId || !agentId) return sendMessage(input);
-      const submitted = { agentId, selection: draftModel };
-      submittedDraft.current = submitted;
-      try {
-        return await sendMessage(input);
-      } catch (error) {
-        if (submittedDraft.current === submitted) submittedDraft.current = undefined;
-        throw error;
-      }
-    },
-    [agentId, draftModel, sendMessage, sessionId],
-  );
-  useEffect(() => {
-    const submitted = submittedDraft.current;
-    if (!sessionId || !submitted) return;
-    submittedDraft.current = undefined;
-    // The first reply has its own snapshot. Save a later pick on the Session it created.
-    if (
-      draftModel &&
-      draftModel.agentId === submitted.agentId &&
-      draftModel.agentId === agentId &&
-      draftModel !== submitted.selection &&
-      isModelAvailable(draftModel.modelId)
-    ) {
-      selectSessionModel(draftModel.modelId);
-    }
-  }, [agentId, draftModel, isModelAvailable, selectSessionModel, sessionId]);
+  const submitMessage = useComposerDraftModelHandoff({
+    agentId,
+    sessionId,
+    selection: draftModel,
+    send: sendMessage,
+    isAvailable: isModelAvailable,
+    saveSelection: selectSessionModel,
+  });
   const replyModels = useMemo(() => {
     if (!replySelection || replySelection.agentId !== agentId) return null;
     const available = replySelection.models.filter((id) => isModelAvailable(id));
@@ -290,19 +276,12 @@ export function ChatInput({
     async (input: PaintingInputSubmission) => {
       // An edit submitted from the painting presentation still branches from
       // the edited question; the current model and image settings go with it.
-      if (editing) {
-        if (!input.prompt.trim() || input.prompt.trim() === editing.initialText.trim() || isBusy)
-          throw new AgentProtocolError({
-            code: isBusy ? 'SESSION_BUSY' : 'MESSAGE_CONFLICT',
-            message: 'Question edit is unchanged or the Session is busy.',
-            retryable: false,
-          });
-        beginEditSend();
-        try {
-          await editMessage(
+      if (editing)
+        return submitEdit(input.prompt, isBusy, (messageId) =>
+          editMessage(
             buildEditUserMessageInput({
               sessionId,
-              messageId: editing.messageId,
+              messageId,
               text: input.prompt,
               attachmentCount: input.attachments.length,
               mode,
@@ -312,15 +291,8 @@ export function ChatInput({
               reasoningSelection,
               imageGeneration: { mode: input.mode, paramValues: input.paramValues },
             }),
-          );
-        } catch (error) {
-          // A cancel that won the race owns the buffer; its restore stands.
-          if (settleEditSend()) throw error;
-          return undefined;
-        }
-        if (settleEditSend()) commitEdit();
-        return undefined;
-      }
+          ),
+        );
       const attempt = imageAttempt.current;
       try {
         const result = await submitMessage({
@@ -340,8 +312,6 @@ export function ChatInput({
       }
     },
     [
-      beginEditSend,
-      commitEdit,
       draftModelId,
       editMessage,
       editing,
@@ -350,13 +320,17 @@ export function ChatInput({
       reasoningEfforts,
       reasoningSelection,
       sessionId,
-      settleEditSend,
+      submitEdit,
       submitMessage,
     ],
   );
   const cancelGeneration = useCallback(() => {
     void cancel();
   }, [cancel]);
+  const textControls = useMemo(
+    () => ({ ...controls, sendMessage: submitMessage }),
+    [controls, submitMessage],
+  );
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -365,25 +339,50 @@ export function ChatInput({
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
         {editing ? (
-          <View className="flex-row items-center justify-between px-3 pb-1 pt-2">
-            <Text className="text-xs font-medium text-muted-foreground">
-              {t('chat.input.editing.title')}
-            </Text>
-            {(editing.attachmentCount ?? 0) > 0 ? (
-              <Text className="text-xs text-muted-foreground">
-                {t('chat.input.editing.attachments', {
-                  number: editing.attachmentCount,
-                })}
-              </Text>
-            ) : null}
-            <Button
-              accessibilityLabel={t('common.cancel')}
-              icon={<XIcon className="size-4 text-muted-foreground" />}
-              onPress={cancelEdit}
-              size="xs"
-              variant="ghost"
-            />
-          </View>
+          <BackgroundPressExclusion>
+            <View className="rounded-full shadow-sm">
+              <Surface shape="pill" testID="chat-input-editing-banner">
+                <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
+                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Text
+                      className="min-w-0 shrink text-xs font-medium text-foreground"
+                      numberOfLines={1}
+                    >
+                      {t('chat.input.editing.title')}
+                    </Text>
+                    {(editing.attachmentCount ?? 0) > 0 ? (
+                      <>
+                        <Text
+                          accessibilityElementsHidden
+                          className="shrink-0 text-xs text-muted-foreground"
+                        >
+                          ·
+                        </Text>
+                        <Text
+                          className="min-w-0 shrink text-xs text-muted-foreground"
+                          numberOfLines={1}
+                        >
+                          {t('chat.input.editing.attachments', {
+                            number: editing.attachmentCount,
+                          })}
+                        </Text>
+                      </>
+                    ) : null}
+                  </View>
+                  <Button
+                    accessibilityLabel={t('common.cancel')}
+                    icon={<XIcon className="size-4 text-muted-foreground" />}
+                    onPress={cancelEdit}
+                    shape="pill"
+                    size="xs"
+                    testID="chat-input-editing-cancel"
+                    variant="ghost"
+                  />
+                </View>
+              </Surface>
+            </View>
+          </BackgroundPressExclusion>
         ) : null}
         {mode === 'standard' &&
         !replyModels &&
@@ -400,6 +399,7 @@ export function ChatInput({
                 agentId={agentId}
                 enabled={!controls.isApprovalPending}
                 media="images"
+                mediaDisabled={Boolean(editing)}
               />
             }
             modelSelection={modelSelection}
@@ -421,7 +421,7 @@ export function ChatInput({
             edit={edit}
             agentId={agentId}
             skillAction={skillAction}
-            controls={{ ...controls, sendMessage: submitMessage }}
+            controls={textControls}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             placeholder={placeholder}
             providerSetupReturnTo={providerSetupReturnTo}
@@ -439,9 +439,9 @@ export function ChatInput({
       </View>
     </PaintingInputProvider>
   );
-}
+});
 
-function TextChatInput({
+const TextChatInput = memo(function TextChatInput({
   sessionId,
   draftModelId,
   mode,
@@ -492,27 +492,31 @@ function TextChatInput({
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
-  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
-  const { beginEditSend, commitEdit, editing, settleEditSend } = edit;
+  const { cancel, canSend, compactContext, editMessage, isApprovalPending, isBusy, sendMessage } =
+    controls;
+  const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
-  const compatibleUsage =
-    !isParallel &&
-    selectedModelItem &&
-    contextUsage &&
-    !isImageGenerationModel(selectedModelItem.model) &&
-    selectedModelItem.modelId === contextUsage.modelId &&
-    selectedModelItem.model.providerId === contextUsage.providerId &&
-    selectedModelItem.model.modelId === contextUsage.providerModelId
-      ? deriveContextUsage(
-          selectedModelItem.model.contextWindow,
-          contextUsage.tokens,
-          contextUsage.estimated,
-        )
-      : undefined;
+  const compatibleUsage = useMemo(
+    () =>
+      !isParallel &&
+      selectedModelItem &&
+      contextUsage &&
+      !isImageGenerationModel(selectedModelItem.model) &&
+      selectedModelItem.modelId === contextUsage.modelId &&
+      selectedModelItem.model.providerId === contextUsage.providerId &&
+      selectedModelItem.model.modelId === contextUsage.providerModelId
+        ? deriveContextUsage(
+            resolveContextInputBudget(selectedModelItem.model),
+            contextUsage.tokens,
+            contextUsage.estimated,
+          )
+        : undefined,
+    [contextUsage, isParallel, selectedModelItem],
+  );
   const { isReasoningEffortSelected, reasoningEffort, selectReasoningEffort } = reasoningSelection;
-  function prepareSshPicker() {
+  const prepareSshPicker = useCallback(() => {
     let contextId = sshContextId;
     if (!contextId) {
       const id = randomUUID();
@@ -520,7 +524,7 @@ function TextChatInput({
       contextId = `draft:${id}`;
     }
     setSshPickerContext(contextId);
-  }
+  }, [router, sshContextId]);
   const isSshAvailable = mode === 'standard' && ssh.isAvailable();
   const modelPicker = useChatInputModelPicker({
     agentId,
@@ -544,32 +548,36 @@ function TextChatInput({
     sessionId,
     isSshAvailable && focused && !isParallel,
   );
-  useEffect(() => {
-    if (focused && cloudModel && !cloudAnswerMessage) openModelPicker();
-  }, [cloudAnswerMessage, cloudModel, focused, openModelPicker]);
-  const dismissPicker = () => {
+  useFocusEffect(
+    useCallback(() => {
+      if (cloudModel && !cloudAnswerMessage) openModelPicker();
+    }, [cloudAnswerMessage, cloudModel, openModelPicker]),
+  );
+  const dismissPicker = useCallback(() => {
     if (cloudModel && !cloudAnswerMessage) router.setParams({ cloudModel: undefined });
     closeModelPicker();
-  };
+  }, [closeModelPicker, cloudAnswerMessage, cloudModel, router]);
+  const handleStop = useCallback(() => {
+    void cancel();
+  }, [cancel]);
+  const compactMessageId =
+    sessionId && contextUsage?.canCompact && !editing ? contextUsage.messageId : undefined;
+  const handleCompactContext = useMemo(
+    () => (compactMessageId ? () => compactContext(compactMessageId) : undefined),
+    [compactContext, compactMessageId],
+  );
   const handleAddProvider = useCallback(() => {
     closeModelPicker();
     openProviderSetup();
   }, [closeModelPicker, openProviderSetup]);
   const handleSendPress = useCallback(
     async ({ attachments, text }: ComposerSendPayload) => {
-      if (editing) {
-        if (!text.trim() || text.trim() === editing.initialText.trim() || isBusy)
-          throw new AgentProtocolError({
-            code: isBusy ? 'SESSION_BUSY' : 'MESSAGE_CONFLICT',
-            message: 'Question edit is unchanged or the Session is busy.',
-            retryable: false,
-          });
-        beginEditSend();
-        try {
-          await editMessage(
+      if (editing)
+        return submitEdit(text, isBusy, (messageId) =>
+          editMessage(
             buildEditUserMessageInput({
               sessionId,
-              messageId: editing.messageId,
+              messageId,
               text,
               attachmentCount: attachments.length,
               mode,
@@ -579,15 +587,8 @@ function TextChatInput({
               reasoningEfforts,
               reasoningSelection,
             }),
-          );
-        } catch (error) {
-          // A cancel that won the race owns the buffer; its restore stands.
-          if (settleEditSend()) throw error;
-          return;
-        }
-        if (settleEditSend()) commitEdit();
-        return;
-      }
+          ),
+        );
       const attempt = quoteActions?.capture(text);
       try {
         const plugins =
@@ -674,14 +675,11 @@ function TextChatInput({
       }
     },
     [
-      beginEditSend,
       draftModelId,
       editMessage,
       editing,
       isBusy,
       isParallel,
-      commitEdit,
-      settleEditSend,
       quoteActions,
       reasoningSelection,
       sessionId,
@@ -698,6 +696,7 @@ function TextChatInput({
       ssh,
       sshContextId,
       sshPickerContext,
+      submitEdit,
     ],
   );
   const getSendErrorLabel = useCallback(
@@ -732,7 +731,7 @@ function TextChatInput({
               dismissKeyboardOnSend={dismissKeyboardOnSend}
               getSendErrorLabel={getSendErrorLabel}
               onSend={handleSendPress}
-              onStop={() => void cancel()}
+              onStop={handleStop}
               streaming={isBusy}
               testID="chat-composer"
             >
@@ -748,11 +747,8 @@ function TextChatInput({
                 contextUsage={compatibleUsage}
                 contextUsageSessionId={sessionId}
                 contextUsageMessageId={contextUsage?.messageId}
-                onCompactContext={
-                  sessionId && contextUsage?.canCompact && !editing
-                    ? () => controls.compactContext(contextUsage.messageId)
-                    : undefined
-                }
+                contextStatus={contextUsage?.contextStatus}
+                onCompactContext={handleCompactContext}
                 compactDisabled={isBusy || controls.canSend === false}
                 onLinkPress={quoteActions?.previewQuote}
                 streaming={isBusy}
@@ -761,21 +757,20 @@ function TextChatInput({
                     ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
                     : placeholder
                 }
-                onStop={() => void cancel()}
+                onStop={handleStop}
                 leadingAction={
-                  editing ? null : (
-                    <ChatInputMenu
-                      key={agentId}
-                      agentId={agentId}
-                      enabled={!isApprovalPending}
-                      onPickSsh={isSshAvailable ? prepareSshPicker : undefined}
-                      sshContextId={sshPickerContext ?? sshContextId}
-                      media={mode === 'minimal' ? 'images' : 'all'}
-                      promptAgentId={mode === 'standard' ? agentId : undefined}
-                      showPlugins={mode === 'standard' && !isParallel}
-                      skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
-                    />
-                  )
+                  <ChatInputMenu
+                    key={agentId}
+                    agentId={agentId}
+                    enabled={!isApprovalPending}
+                    media={mode === 'minimal' ? 'images' : 'all'}
+                    mediaDisabled={Boolean(editing)}
+                    onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
+                    promptAgentId={mode === 'standard' ? agentId : undefined}
+                    showPlugins={mode === 'standard' && !isParallel && !editing}
+                    skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
+                    sshContextId={sshPickerContext ?? sshContextId}
+                  />
                 }
                 secondaryAction={
                   <ChatInputModelPill
@@ -838,4 +833,4 @@ function TextChatInput({
       />
     </>
   );
-}
+});

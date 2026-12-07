@@ -4,6 +4,7 @@ import type {
   AgentMessageToolRef,
   AgentToolInputPreview,
   AgentToolProgress,
+  DeferredToolResultRef,
 } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
@@ -17,10 +18,18 @@ export type ToolMessagePart = Extract<
   mcpApp?: import('@/shared/contracts/mcpApp').McpAppReference;
   mcpSource?: import('@/shared/contracts/mcpContent').McpResultSource;
   progress?: AgentToolProgress;
+  deferredToolResult?: DeferredToolResultRef;
   /** Preserve the local runtime's queued/executing distinction across the UI SDK's shared state. */
   executionState?: 'pending' | 'running';
   /** Original failure code retained by the chat's presentation projection. */
   errorCode?: string;
+};
+
+export type ToolPartDetailProps = {
+  part: ToolMessagePart;
+  sessionId?: string;
+  messageId?: string;
+  partId?: string;
 };
 
 const WEB_SEARCH_TOOL_NAMES = new Set([

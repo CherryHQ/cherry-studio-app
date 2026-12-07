@@ -1,7 +1,6 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { usePreference } from '@/frontend/data/hooks';
 import type { ResolvedCitationText } from '@/frontend/utils/messageCitations';
@@ -19,6 +18,7 @@ import {
   type MessageProcessItem,
 } from './partitionMessageParts';
 import { ToolGroupPart } from './tools/ToolGroupPart';
+import { useMessageProcessElapsed } from './useMessageProcessElapsed';
 
 type ProcessGroupItem = MessageProcessItem & { key: string };
 
@@ -30,21 +30,29 @@ type ProcessGroupPartProps = {
   renderMode: MessagePartRenderMode;
 };
 
-/** The process disclosure's title: its persisted duration, or a plain label before one exists. */
-export function useMessageProcessTitle(
-  stats: MessageListItem['stats'],
-  parts: readonly CherryMessagePart[],
-) {
-  const { t } = useTranslation();
+function getProcessDuration(stats: MessageListItem['stats'], parts: readonly CherryMessagePart[]) {
   const reasoningDurations = parts.flatMap((part) => {
     if (part.type !== 'reasoning') return [];
     const thinkingMs = readCherryMeta(part)?.thinkingMs;
     return thinkingMs === undefined ? [] : [thinkingMs];
   });
-  const durationMs = getMessageProcessDurationMs(stats, reasoningDurations);
+  return getMessageProcessDurationMs(stats, reasoningDurations);
+}
+
+/** The reply editor describes its restored process by duration. */
+export function useMessageProcessTitle(
+  stats: MessageListItem['stats'],
+  parts: readonly CherryMessagePart[],
+) {
+  const { t } = useTranslation();
+  const durationMs = getProcessDuration(stats, parts);
   return durationMs === undefined
     ? t('chat.process.title')
     : t('chat.process.duration', { seconds: Math.max(1, Math.round(durationMs / 1000)) });
+}
+
+function ProcessElapsedLabel({ startedAt }: { startedAt: number }) {
+  return useMessageProcessElapsed(startedAt, true) ?? null;
 }
 
 export function ProcessGroupPart({
@@ -54,16 +62,13 @@ export function ProcessGroupPart({
   messageParts,
   renderMode,
 }: ProcessGroupPartProps) {
+  const { t } = useTranslation();
   const [isAutoCollapseEnabled] = usePreference('chat.process.auto_collapse');
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const isStreaming = message.status === 'pending';
   const groups = groupMessageProcessItems(items);
   const latestActivityPart = findLatestActivityPart(messageParts);
-  const title = useMessageProcessTitle(
-    message.stats,
-    items.map(({ part }) => part),
-  );
 
   const renderItem = ({ index, key, part }: ProcessGroupItem) => (
     <MessagePartRenderer
@@ -92,10 +97,6 @@ export function ProcessGroupPart({
         expanded={expandedGroups[key] ?? false}
         isStreaming={isStreaming}
         isThinking={isThinking}
-        startedAt={
-          message.stats?.runtimeTiming?.startedAt ??
-          (message.createdAt ? Date.parse(message.createdAt) : undefined)
-        }
         onExpandedChange={(expanded) =>
           setExpandedGroups((current) => ({ ...current, [key]: expanded }))
         }
@@ -106,10 +107,38 @@ export function ProcessGroupPart({
     );
   });
 
-  if (isStreaming) return <View className="gap-1">{content}</View>;
+  if (isStreaming) {
+    const startedAt =
+      message.stats?.runtimeTiming?.startedAt ??
+      (message.createdAt ? Date.parse(message.createdAt) : undefined);
+    return (
+      <MessagePart.Process
+        key="running"
+        state="running"
+        statusText={
+          startedAt !== undefined && Number.isFinite(startedAt) ? (
+            <ProcessElapsedLabel startedAt={startedAt} />
+          ) : undefined
+        }
+        title={t('chat.process.processing')}
+      >
+        {content}
+      </MessagePart.Process>
+    );
+  }
+
+  const count = groups.reduce(
+    (total, group) => total + (group.kind === 'tools' ? group.tools.length : 0),
+    0,
+  );
+  const durationMs = getProcessDuration(
+    message.stats,
+    items.map(({ part }) => part),
+  );
 
   return (
     <MessagePart.Process
+      key="complete"
       defaultExpanded={
         message.status === 'success'
           ? !isAutoCollapseEnabled
@@ -117,7 +146,12 @@ export function ProcessGroupPart({
       }
       onDisclosureToggle={handleDisclosureToggle}
       state="complete"
-      title={title}
+      statusText={
+        durationMs === undefined
+          ? undefined
+          : t('chat.process.elapsed', { seconds: Math.max(1, Math.round(durationMs / 1000)) })
+      }
+      title={count > 0 ? t('chat.process.toolCalls', { count }) : t('chat.process.processed')}
     >
       {content}
     </MessagePart.Process>

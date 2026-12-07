@@ -49,12 +49,12 @@ export class MessageTranslationStore {
 
   get(source: MessageTranslationSource): MessageTranslationState {
     const current = this.states.get(source.messageId);
-    let state =
-      current?.contentHash === source.contentHash && current.revision === source.revision
-        ? current.state
-        : EMPTY_TRANSLATION;
     const saved = this.persistence.read?.(source) ?? source.translations;
-    if (saved?.sourceHash === source.contentHash) {
+    if (!current && !saved) return EMPTY_TRANSLATION;
+    const { contentHash, revision } = source;
+    const matches = current?.contentHash === contentHash && current.revision === revision;
+    let state = matches ? current.state : EMPTY_TRANSLATION;
+    if (saved?.sourceHash === contentHash) {
       const languages = Object.keys(saved.results) as AppLanguage[];
       if (languages.some((language) => saved.results[language] && !state.translations[language])) {
         const translations = { ...state.translations };
@@ -77,16 +77,11 @@ export class MessageTranslationStore {
             : { ...state, translations };
       }
     }
-    if (
-      current?.state !== state ||
-      current?.contentHash !== source.contentHash ||
-      current?.revision !== source.revision
-    )
-      this.states.set(source.messageId, {
-        contentHash: source.contentHash,
-        revision: source.revision,
-        state,
-      });
+    if (state === EMPTY_TRANSLATION) {
+      if (current) this.states.delete(source.messageId);
+    } else if (!matches || current.state !== state) {
+      this.states.set(source.messageId, { contentHash, revision, state });
+    }
     return state;
   }
 
@@ -210,6 +205,7 @@ export class MessageTranslationStore {
 
   /** Cancel stale work and discard visible state when its source text or revision changes. */
   reconcile(messages: readonly ConversationMessage[]) {
+    if (this.active.size === 0 && this.states.size === 0) return;
     for (const [messageId, request] of this.active) {
       const message = messages.find((candidate) => candidate.key === messageId);
       const source =

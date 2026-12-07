@@ -35,6 +35,7 @@ export function ChatInputMenu({
   agentId,
   enabled,
   media,
+  mediaDisabled = false,
   onPickSsh,
   promptAgentId,
   showPlugins = false,
@@ -44,6 +45,7 @@ export function ChatInputMenu({
   agentId?: string;
   enabled: boolean;
   media: 'all' | 'images';
+  mediaDisabled?: boolean;
   onPickSsh?: () => void;
   promptAgentId?: string;
   showPlugins?: boolean;
@@ -91,6 +93,7 @@ export function ChatInputMenu({
       dismissToken={selectionHandoff}
       enabled={enabled}
       media={media}
+      mediaDisabled={mediaDisabled}
       onAfterClose={() => setWorkspaceAddress(undefined)}
       renderRows={(menu) => (
         <>
@@ -186,6 +189,7 @@ export function ChatInputMenu({
           {menu.panel === 'prompts' && promptAgentId ? (
             <ChatInputPromptPanel
               agentId={agentId}
+              allowAttachments={!mediaDisabled}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
               onSelect={menu.completeSelection}
@@ -194,7 +198,7 @@ export function ChatInputMenu({
               returnFocusRef={promptRef}
             />
           ) : null}
-          {menu.panel === 'ssh' ? (
+          {menu.panel === 'ssh' && onPickSsh ? (
             <ChatInputSshSheet
               contextId={sshContextId}
               onClose={menu.closePanel}
@@ -274,7 +278,7 @@ function ChatInputPluginPanel({
   onClose: () => void;
   onClosed: () => void;
   onConnect: () => void;
-  onSelect: () => void;
+  onSelect: () => boolean;
   open: boolean;
   returnFocusRef: RefObject<ViewInstance | null>;
 }) {
@@ -300,6 +304,7 @@ function ChatInputPluginPanel({
 
 function ChatInputPromptPanel({
   agentId,
+  allowAttachments = true,
   onClose,
   onClosed,
   onSelect,
@@ -308,6 +313,7 @@ function ChatInputPromptPanel({
   returnFocusRef,
 }: {
   agentId?: string;
+  allowAttachments?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onSelect: () => void;
@@ -320,6 +326,7 @@ function ChatInputPromptPanel({
   return (
     <ChatInputPromptSheet
       agentId={agentId}
+      allowAttachments={allowAttachments}
       prompts={prompts}
       onClose={onClose}
       onClosed={onClosed}

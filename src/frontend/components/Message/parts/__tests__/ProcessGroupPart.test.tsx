@@ -5,6 +5,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
 import type { ToolMessagePart } from '../tools/toolPartState';
+import { ToolRendererProvider } from '../tools/ToolRendererContext';
 
 let mockAutoCollapseProcess = true;
 
@@ -36,8 +37,8 @@ jest.mock('@/frontend/hooks/file', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values: { seconds?: number; count?: number } = {}) =>
-      key === 'chat.process.duration'
-        ? `用时 ${values.seconds}秒`
+      key === 'chat.process.elapsed'
+        ? `${values.seconds} 秒`
         : values.count === undefined
           ? key
           : `${key}:${values.count}`,
@@ -103,8 +104,11 @@ describe('ProcessGroupPart', () => {
 
       act(() => renderer!.update(draw([call('first'), call('second')], 'pending')));
       expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(2);
-      expect(renderer!.root.findAllByType('MessagePartProcess')).toHaveLength(0);
+      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
       act(() => renderer!.update(draw([call('first'), call('second')], status)));
+      expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
+        'chat.process.toolCalls:2',
+      );
       expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
         isProcessOpen,
       );
@@ -133,7 +137,7 @@ describe('ProcessGroupPart', () => {
       act(() => {
         renderer = create(draw('pending'));
       });
-      expect(renderer!.root.findAllByType('MessagePartProcess')).toHaveLength(0);
+      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
       expect(renderer!.root.findByType('MessagePartRenderer').props.part).toBe(reasoning);
 
       act(() => renderer!.update(draw('success')));
@@ -184,6 +188,65 @@ describe('ProcessGroupPart', () => {
 
     act(() => renderer!.root.findByType('MessagePartToolGroup').props.onExpandedChange(false));
     expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
+  });
+
+  test('shows a neutral operation count on multi-tool groups without mutating tool titles and omits count on single-tool groups', () => {
+    const getToolTitle = jest.fn((name: string) => `title:${name}`);
+    const commands = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
+      type: 'dynamic-tool',
+      toolName: 'bash',
+      toolCallId,
+      state: 'output-available',
+      input: undefined,
+      output: undefined,
+    }));
+    act(() => {
+      renderer = create(
+        <ToolRendererProvider getToolTitle={getToolTitle} renderTool={() => null}>
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={commands.map((part, index) => ({ part, index, key: part.toolCallId }))}
+            message={{
+              id: 'remote-reply',
+              role: 'assistant',
+              status: 'success',
+              data: { parts: commands },
+            }}
+            messageParts={commands}
+            renderMode="markdown"
+          />
+        </ToolRendererProvider>,
+      );
+    });
+    const repeatedGroup = renderer!.root.findByType('MessagePartToolGroup');
+    expect(repeatedGroup.props.title).toBe('title:bash');
+    expect(repeatedGroup.props.statusText).toBe('chat.toolGroup.title:2');
+    expect(repeatedGroup.props.statusTone).toBe('default');
+    expect(repeatedGroup.props.expanded).toBe(false);
+    expect(getToolTitle).toHaveBeenCalledWith('bash');
+
+    const singleCommand = commands.slice(0, 1);
+    act(() => {
+      renderer!.update(
+        <ToolRendererProvider getToolTitle={getToolTitle} renderTool={() => null}>
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={singleCommand.map((part, index) => ({ part, index, key: part.toolCallId }))}
+            message={{
+              id: 'remote-reply',
+              role: 'assistant',
+              status: 'success',
+              data: { parts: singleCommand },
+            }}
+            messageParts={singleCommand}
+            renderMode="markdown"
+          />
+        </ToolRendererProvider>,
+      );
+    });
+    const singleGroup = renderer!.root.findByType('MessagePartToolGroup');
+    expect(singleGroup.props.title).toBe('title:bash');
+    expect(singleGroup.props.statusText).toBeUndefined();
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {
@@ -270,9 +333,11 @@ describe('ProcessGroupPart', () => {
         />,
       );
     });
-    expect(renderer!.root.findByType('MessagePartToolGroup').props.title).toBe(
-      'chat.toolGroup.activity',
-    );
+    expect(renderer!.root.findByType('MessagePartToolGroup').props).toMatchObject({
+      title: 'chat.toolGroup.activity',
+      statusText: 'chat.toolGroup.title:3',
+      statusTone: 'default',
+    });
   });
 
   test('does not keep an earlier remote reasoning run active once narration follows it', () => {
@@ -326,7 +391,9 @@ describe('ProcessGroupPart', () => {
         />,
       );
     });
-    expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe('chat.process.title');
+    expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
+      'chat.process.processed',
+    );
   });
 
   test('uses runtime timing and excludes overlapping approval waits', () => {
@@ -377,7 +444,8 @@ describe('ProcessGroupPart', () => {
 
     expect(renderer!.root.findByType('MessagePartProcess').props).toMatchObject({
       state: 'complete',
-      title: '用时 14秒',
+      title: 'chat.process.processed',
+      statusText: '14 秒',
     });
     expect(renderer!.root.findByType('MessagePartRenderer').props.isStreaming).toBe(false);
   });

@@ -18,44 +18,13 @@ import {
   DefaultBackendPersistCache,
   type InferBackendCacheValue,
 } from '@/shared/data/cache/cacheSchemas';
+import { adaptCacheStorage, type CacheStorage } from '@/shared/data/cache/cacheStorage';
 import type { CacheEntry } from '@/shared/data/cache/cacheTypes';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 const logger = loggerService.withContext('BackendCacheService');
 
-interface BackendCacheStorage {
-  delete(key: string): void;
-  getAllKeys(): string[];
-  getString(key: string): string | undefined;
-  set(key: string, value: string): void;
-}
-
-function createBackendCacheStorage(): BackendCacheStorage {
-  const mmkv = createMMKV({ id: profileScopedName('cherry-backend-cache-persist') });
-  return {
-    delete: (key) => {
-      mmkv.remove(key);
-    },
-    getAllKeys: () => mmkv.getAllKeys(),
-    getString: (key) => mmkv.getString(key),
-    set: (key, value) => mmkv.set(key, value),
-  };
-}
-
-/** Map-backed storage for isolated backend CacheService tests. */
-export function createInMemoryBackendCacheStorage(): BackendCacheStorage {
-  const values = new Map<string, string>();
-  return {
-    delete: (key) => {
-      values.delete(key);
-    },
-    getAllKeys: () => [...values.keys()],
-    getString: (key) => values.get(key),
-    set: (key, value) => {
-      values.set(key, value);
-    },
-  };
-}
+export { createInMemoryCacheStorage as createInMemoryBackendCacheStorage } from '@/shared/data/cache/cacheStorage';
 
 type MemorySubscriber<K extends BackendCacheKey> = (
   newValue: InferBackendCacheValue<K> | undefined,
@@ -73,6 +42,7 @@ type Subscriber = (newValue: unknown, oldValue: unknown) => void;
 export class CacheService extends BaseService {
   private readonly memory = new Map<string, CacheEntry>();
   private readonly persist = new Map<BackendPersistCacheKey, unknown>();
+  private readonly failedPersistKeys = new Set<BackendPersistCacheKey>();
   private readonly memorySubscribers = new Map<string, Set<Subscriber>>();
   private readonly persistSubscribers = new Map<string, Set<Subscriber>>();
   private initialized = false;
@@ -83,7 +53,11 @@ export class CacheService extends BaseService {
    * process-wide: a second instance would read the same file, so there is
    * nothing for the container to own. Tests pass an in-memory storage directly.
    */
-  constructor(private readonly storage: BackendCacheStorage = createBackendCacheStorage()) {
+  constructor(
+    private readonly storage: CacheStorage = adaptCacheStorage(
+      createMMKV({ id: profileScopedName('cherry-backend-cache-persist') }),
+    ),
+  ) {
     super();
   }
 
@@ -111,6 +85,7 @@ export class CacheService extends BaseService {
 
     this.memory.clear();
     this.persist.clear();
+    this.failedPersistKeys.clear();
     this.memorySubscribers.clear();
     this.persistSubscribers.clear();
     this.initialized = false;
@@ -174,6 +149,10 @@ export class CacheService extends BaseService {
     this.assertReady();
     const oldValue = this.getPersist(key);
     const changed = !deepEqual(oldValue, value);
+    if (!changed && !this.failedPersistKeys.has(key)) {
+      return;
+    }
+
     const isDefault = deepEqual(value, DefaultBackendPersistCache[key]);
 
     if (changed) {
@@ -191,7 +170,9 @@ export class CacheService extends BaseService {
       } else {
         this.storage.set(key, JSON.stringify(value));
       }
+      this.failedPersistKeys.delete(key);
     } catch (error) {
+      this.failedPersistKeys.add(key);
       logger.error(`Failed to persist backend cache key "${key}"`, error as Error);
     }
   }
@@ -256,6 +237,7 @@ export class CacheService extends BaseService {
     for (const key of this.storage.getAllKeys()) this.storage.delete(key);
     this.memory.clear();
     this.persist.clear();
+    this.failedPersistKeys.clear();
   }
 
   private loadPersist(): void {

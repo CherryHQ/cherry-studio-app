@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { queryKeys, useApiClient } from '@/frontend/data';
@@ -6,9 +6,10 @@ import { useMessageRenderWindow } from '@/frontend/hooks/chat/useMessageRenderWi
 import { getOlderLoadAction } from '@/frontend/hooks/chat/utils/messageHistoryWindowStrategy';
 import { messageWindowPolicy } from '@/frontend/hooks/chat/utils/messageWindowPolicy';
 import type { AgentMessageView } from '@/shared/contracts/agent';
-import type {
-  AgentSessionMessagePage,
-  ListAgentSessionMessagesQueryParams,
+import {
+  AGENT_SESSION_MESSAGES_MAX_LIMIT,
+  type AgentSessionMessagePage,
+  type ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
 
 export type AgentMessageHistoryWindow = {
@@ -71,6 +72,7 @@ export function useAgentMessageHistoryWindow(
   } = {},
 ): AgentMessageHistoryWindow {
   const apiClient = useApiClient();
+  const queryClient = useQueryClient();
   const { messageId, messageRequestId, aroundMode } = navigation;
   const navigationKey = JSON.stringify([
     sessionId,
@@ -94,6 +96,20 @@ export function useAgentMessageHistoryWindow(
     aroundMessageId,
     ...(aroundMessageId && aroundMode ? { aroundMode } : {}),
   };
+  const queryKey = useMemo(
+    () =>
+      [
+        ...queryKeys.agentSessions.messages(sessionId ?? '__missing_session__'),
+        {
+          aroundMessageId,
+          aroundMode,
+          ...(aroundMessageId ? { messageRequestId } : {}),
+          limit: messageWindowPolicy.initialFetchCount,
+          settledOnly,
+        },
+      ] as const,
+    [aroundMessageId, aroundMode, messageRequestId, sessionId, settledOnly],
+  );
   // Preparing changes the transcript, which refetches this window; preparing again on that
   // refetch would loop and undo the reader's later choices.
   const preparedNavigationKey = useRef<string>(undefined);
@@ -121,31 +137,95 @@ export function useAgentMessageHistoryWindow(
         signal.throwIfAborted();
         preparedNavigationKey.current = navigationKey;
       }
-      const page = await apiClient.get(
-        `/agent-sessions/${sessionId ?? '__missing_session__'}/messages`,
-        {
-          query: { ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly },
-          signal,
-        },
+      const fetchPage = async (queryParams: ListAgentSessionMessagesQueryParams) => {
+        const page = await apiClient.get(
+          `/agent-sessions/${sessionId ?? '__missing_session__'}/messages`,
+          { query: queryParams, signal },
+        );
+        if (signal.aborted) throw new Error('Message history request cancelled');
+        if (
+          queryParams.aroundMode === 'exact' &&
+          !page.items.some((item) => item.id === queryParams.aroundMessageId)
+        )
+          throw new Error('Exact message window does not contain its target.');
+        return page;
+      };
+
+      const isLiveEdgeHeadRefetch = !pageParam.aroundMessageId && !pageParam.cursor;
+      const previousPage0 = isLiveEdgeHeadRefetch
+        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)?.pages[0]
+        : undefined;
+      const anchorId = previousPage0?.items.at(-1)?.id;
+      if (!previousPage0 || !anchorId) {
+        return fetchPage({
+          ...pageParam,
+          limit: messageWindowPolicy.initialFetchCount,
+          settledOnly,
+        });
+      }
+
+      // Preserve loaded older messages in page 0 across live-edge refetches so settling turns
+      // append to the tail without evicting older items from the head of the list.
+      const initialLimit = Math.min(
+        AGENT_SESSION_MESSAGES_MAX_LIMIT,
+        previousPage0.items.length + messageWindowPolicy.initialFetchCount,
       );
-      if (signal.aborted) throw new Error('Message history request cancelled');
+      const maxScanItems = previousPage0.items.length + messageWindowPolicy.initialFetchCount * 2;
+      const firstPage = await fetchPage({ ...pageParam, limit: initialLimit, settledOnly });
+      const collected: AgentMessageView[] = [];
+      const seenIds = new Set<string>();
+      const appendUnique = (items: readonly AgentMessageView[]) => {
+        let added = 0;
+        for (const item of items) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            collected.push(item);
+            added += 1;
+          }
+        }
+        return added;
+      };
+
+      appendUnique(firstPage.items);
+      let lastPage = firstPage;
+      let anchorIndex = collected.findIndex((item) => item.id === anchorId);
+      while (anchorIndex < 0 && lastPage.nextCursor && collected.length < maxScanItems) {
+        const currentCursor = lastPage.nextCursor;
+        const olderPage = await fetchPage({
+          cursor: currentCursor,
+          direction: 'older',
+          limit: AGENT_SESSION_MESSAGES_MAX_LIMIT,
+          settledOnly,
+        });
+        lastPage = olderPage;
+        const added = appendUnique(olderPage.items);
+        anchorIndex = collected.findIndex((item) => item.id === anchorId);
+        if (added === 0 || olderPage.nextCursor === currentCursor) {
+          break;
+        }
+      }
+
+      if (anchorIndex >= 0) {
+        const preservedItems = collected.slice(0, anchorIndex + 1);
+        const hasOlderAfterAnchor =
+          anchorIndex < collected.length - 1 || Boolean(lastPage.nextCursor);
+        if (!hasOlderAfterAnchor) {
+          return { items: preservedItems };
+        }
+        if (previousPage0.nextCursor) {
+          return { items: preservedItems, nextCursor: previousPage0.nextCursor };
+        }
+      }
+
       if (
-        pageParam.aroundMode === 'exact' &&
-        !page.items.some((item) => item.id === pageParam.aroundMessageId)
-      )
-        throw new Error('Exact message window does not contain its target.');
-      return page;
+        initialLimit === messageWindowPolicy.initialFetchCount ||
+        (!firstPage.nextCursor && firstPage.items.length <= messageWindowPolicy.initialFetchCount)
+      ) {
+        return firstPage;
+      }
+      return fetchPage({ ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly });
     },
-    queryKey: [
-      ...queryKeys.agentSessions.messages(sessionId ?? '__missing_session__'),
-      {
-        aroundMessageId,
-        aroundMode,
-        ...(aroundMessageId ? { messageRequestId } : {}),
-        limit: messageWindowPolicy.initialFetchCount,
-        settledOnly,
-      },
-    ],
+    queryKey,
     staleTime: messageWindowPolicy.staleTimeMs,
     // Loaded pages outlive the page only while still fresh; past that a revisit refetches every
     // page anyway, so retaining a long transcript in memory buys nothing.

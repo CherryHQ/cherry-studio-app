@@ -1,3 +1,4 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,10 +44,15 @@ export function WideNavRail() {
               accessibilityLabel={t(getNavTitleKey(dest))}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
-              className={`h-10 w-10 items-center justify-center rounded-xl ${
+              className={`h-10 w-10 items-center justify-center rounded-xl active:scale-[0.97] active:bg-secondary ${
                 isActive ? 'bg-secondary-active' : ''
               }`}
-              onPress={() => navigateToDestination(dest)}
+              onPress={() => {
+                if (!isActive) {
+                  haptics.selection();
+                }
+                navigateToDestination(dest);
+              }}
               testID={`wide-rail-tab-${dest}`}
             >
               <NavIcon
@@ -64,12 +70,17 @@ export function WideNavRail() {
         accessibilityLabel={t('navigation.settings')}
         accessibilityRole="button"
         accessibilityState={{ selected: activeDestination === 'settings' }}
-        className={`h-10 w-10 items-center justify-center rounded-full ${
+        className={`h-10 w-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80 ${
           activeDestination === 'settings'
             ? 'bg-secondary-active border-border-selected border'
             : ''
         }`}
-        onPress={() => navigateToDestination('settings')}
+        onPress={() => {
+          if (activeDestination !== 'settings') {
+            haptics.selection();
+          }
+          navigateToDestination('settings');
+        }}
         testID="wide-rail-settings"
       >
         <ProfileAvatarImage accessibilityLabel={t('navigation.settings')} size={30} />

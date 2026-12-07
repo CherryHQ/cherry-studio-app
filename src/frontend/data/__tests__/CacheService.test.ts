@@ -3,6 +3,7 @@ import { DefaultPersistCache } from '@/shared/data/cache/cacheSchemas';
 import { CacheService, createInMemoryKvStorage } from '../CacheService';
 
 const MEMORY_KEY = 'internal.memory_probe.frontend' as const;
+const SCROLL_ANCHOR_LIMIT = 100;
 
 describe('CacheService memory tier', () => {
   let service: CacheService;
@@ -88,6 +89,145 @@ describe('CacheService memory tier', () => {
     expect(broken).toHaveBeenCalledTimes(1);
     expect(healthy).toHaveBeenCalledTimes(1);
   });
+
+  test('subscriber unsubscribe and resubscribe during notification iterates a stable snapshot', () => {
+    let calls = 0;
+    let unsubscribe = () => {};
+    const resubscribing = jest.fn(() => {
+      calls += 1;
+      unsubscribe();
+      unsubscribe = service.subscribe(MEMORY_KEY, resubscribing);
+    });
+    const sibling = jest.fn();
+
+    unsubscribe = service.subscribe(MEMORY_KEY, resubscribing);
+    service.subscribe(MEMORY_KEY, sibling);
+
+    service.set(MEMORY_KEY, 'key-1');
+    expect(calls).toBe(1);
+    expect(resubscribing).toHaveBeenCalledTimes(1);
+    expect(sibling).toHaveBeenCalledTimes(1);
+
+    service.set(MEMORY_KEY, 'key-2');
+    expect(calls).toBe(2);
+    expect(sibling).toHaveBeenCalledTimes(2);
+  });
+
+  test('bounds scroll anchors to 100 and notifies subscribers after eviction', () => {
+    const oldest = 'chat.scroll_anchor.0';
+    service.set(MEMORY_KEY, 'other template');
+    service.set(oldest, null);
+    const observed = jest.fn(() => service.get(oldest));
+    service.subscribe(oldest, observed);
+    const scan = jest.spyOn(service['memoryCache'], 'keys');
+
+    for (let index = 1; index <= SCROLL_ANCHOR_LIMIT; index++) {
+      service.set(`chat.scroll_anchor.${index}`, null);
+    }
+
+    expect(scan).not.toHaveBeenCalled();
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(observed).toHaveReturnedWith(undefined);
+    expect(service.get(oldest)).toBeUndefined();
+    expect(service.get('chat.scroll_anchor.100')).toBeNull();
+    expect(service.get(MEMORY_KEY)).toBe('other template');
+    expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT + 1);
+  });
+
+  test.each(['chat.last_seen_turn', 'chat.draft_workspace'] as const)(
+    'retains all %s entries beyond 100',
+    (prefix) => {
+      for (let index = 0; index <= SCROLL_ANCHOR_LIMIT; index++) {
+        service.set(`${prefix}.${index}`, `value-${index}`);
+      }
+
+      expect(service.get(`${prefix}.0`)).toBe('value-0');
+      expect(service.get(`${prefix}.100`)).toBe('value-100');
+      expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT + 1);
+    },
+  );
+
+  test('refreshes scroll anchor eviction order on same-value writes only', () => {
+    for (let index = 0; index < SCROLL_ANCHOR_LIMIT; index++) {
+      service.set(`chat.scroll_anchor.${index}`, null);
+    }
+    expect(service.get('chat.scroll_anchor.0')).toBeNull();
+    service.set('chat.scroll_anchor.1', null);
+
+    service.set('chat.scroll_anchor.new', null);
+    service.set('chat.scroll_anchor.newer', null);
+
+    expect(service.get('chat.scroll_anchor.0')).toBeUndefined();
+    expect(service.get('chat.scroll_anchor.1')).toBeNull();
+    expect(service.get('chat.scroll_anchor.2')).toBeUndefined();
+    expect(service.get('chat.scroll_anchor.3')).toBeNull();
+  });
+
+  test('reads a live scroll anchor without writing to the memory cache', () => {
+    const key = 'chat.scroll_anchor.session';
+    service.set(key, null);
+    const set = jest.spyOn(service['memoryCache'], 'set');
+    const remove = jest.spyOn(service['memoryCache'], 'delete');
+
+    expect(service.get(key)).toBeNull();
+    expect(set).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  test('does not iterate the memory cache on scroll anchor writes under the cap', () => {
+    const memory = service['memoryCache'];
+    const scans = [
+      jest.spyOn(memory, 'keys'),
+      jest.spyOn(memory, 'values'),
+      jest.spyOn(memory, 'entries'),
+      jest.spyOn(memory, 'forEach'),
+      jest.spyOn(memory, Symbol.iterator),
+    ];
+    service.set('chat.scroll_anchor.session', null);
+    service.registerHook('chat.scroll_anchor.session');
+    service.set('chat.scroll_anchor.session', { key: 'message', offset: 10 });
+    service.unregisterHook('chat.scroll_anchor.session');
+
+    for (const scan of scans) expect(scan).not.toHaveBeenCalled();
+  });
+
+  test('keeps mounted entries over the cap until their final hook unregisters', () => {
+    const first = 'chat.scroll_anchor.0';
+    for (let index = 0; index <= SCROLL_ANCHOR_LIMIT; index++) {
+      const key = `chat.scroll_anchor.${index}` as const;
+      service.registerHook(key);
+      service.set(key, null);
+    }
+    service.registerHook(first);
+    expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT + 1);
+    service.set('chat.scroll_anchor.unmounted', null);
+    expect(service.get('chat.scroll_anchor.unmounted')).toBeUndefined();
+
+    service.unregisterHook(first);
+    expect(service.get(first)).toBeNull();
+    service.unregisterHook(first);
+
+    expect(service.get(first)).toBeUndefined();
+    expect(service.get('chat.scroll_anchor.1')).toBeNull();
+    expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT);
+  });
+
+  test.each(['resetForRestore', 'cleanup'] as const)(
+    '%s releases scroll anchor capacity',
+    (reset) => {
+      for (let index = 0; index < SCROLL_ANCHOR_LIMIT; index++) {
+        service.set(`chat.scroll_anchor.old-${index}`, null);
+      }
+      service[reset]();
+      expect(service['boundedTemplateEntries'].every(({ keys }) => keys.size === 0)).toBe(true);
+      for (let index = 0; index < SCROLL_ANCHOR_LIMIT; index++) {
+        service.set(`chat.scroll_anchor.new-${index}`, null);
+      }
+      expect(service.get('chat.scroll_anchor.old-0')).toBeUndefined();
+      expect(service.get('chat.scroll_anchor.new-0')).toBeNull();
+      expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT);
+    },
+  );
 });
 
 describe('CacheService TTL', () => {
@@ -121,6 +261,25 @@ describe('CacheService TTL', () => {
     expect(service.get(MEMORY_KEY)).toBeUndefined();
     expect(subscriber).toHaveBeenCalledTimes(1);
   });
+
+  test.each(['get', 'has', 'delete'] as const)(
+    'frees space for a new scroll anchor after removal via %s',
+    (remove) => {
+      const removedKey = 'chat.scroll_anchor.removed';
+      for (let index = 0; index < SCROLL_ANCHOR_LIMIT - 1; index++) {
+        service.set(`chat.scroll_anchor.${index}`, null);
+      }
+      service.set(removedKey, null, 1000);
+
+      jest.advanceTimersByTime(1001);
+      service[remove](removedKey);
+      expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT - 1);
+      service.set('chat.scroll_anchor.new', null);
+      expect(service.get('chat.scroll_anchor.0')).toBeNull();
+      expect(service.get('chat.scroll_anchor.new')).toBeNull();
+      expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT);
+    },
+  );
 
   test('same-value set still refreshes the TTL', () => {
     service.set(MEMORY_KEY, 'key-1', 1000);
@@ -164,15 +323,20 @@ describe('CacheService persist tier', () => {
   });
 
   test('setPersist notifies subscribers and skips no-op writes', () => {
-    const service = new CacheService(createInMemoryKvStorage());
+    const storage = createInMemoryKvStorage();
+    const write = jest.spyOn(storage, 'set');
+    const remove = jest.spyOn(storage, 'delete');
+    const service = new CacheService(storage);
     const subscriber = jest.fn();
-    service.subscribe('internal.persist_probe', subscriber);
+    service.subscribe('skills.translations', subscriber);
 
-    service.setPersist('internal.persist_probe', 42);
-    expect(subscriber).toHaveBeenCalledTimes(1);
+    service.setPersist('skills.translations', {});
+    service.setPersist('skills.translations', { 'revision:en-US': 'text' });
+    service.setPersist('skills.translations', { 'revision:en-US': 'text' });
 
-    service.setPersist('internal.persist_probe', 42);
     expect(subscriber).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   test('setting the default value removes the stored entry (absent = default)', () => {
@@ -231,10 +395,29 @@ describe('CacheService persist tier', () => {
     storage.set('internal.persist_probe', JSON.stringify(0));
 
     const service = new CacheService(storage);
-    service.deletePersist('internal.persist_probe');
-
     expect(storage.getAllKeys()).not.toContain('internal.persist_probe');
     expect(service.getPersist('internal.persist_probe')).toBe(0);
+  });
+
+  test('retries a failed default removal without notifying subscribers again', () => {
+    const storage = createInMemoryKvStorage();
+    const service = new CacheService(storage);
+    service.setPersist('internal.persist_probe', 42);
+    const subscriber = jest.fn();
+    service.subscribe('internal.persist_probe', subscriber);
+    const remove = jest.spyOn(storage, 'delete').mockImplementationOnce(() => {
+      throw new Error('mmkv delete failed');
+    });
+
+    service.deletePersist('internal.persist_probe');
+    expect(service.getPersist('internal.persist_probe')).toBe(0);
+    expect(storage.getString('internal.persist_probe')).toBe('42');
+    service.deletePersist('internal.persist_probe');
+    service.deletePersist('internal.persist_probe');
+
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(storage.getString('internal.persist_probe')).toBeUndefined();
+    expect(subscriber).toHaveBeenCalledTimes(1);
   });
 
   test('a corrupted stored entry falls back to default and is dropped', () => {

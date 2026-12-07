@@ -1,24 +1,32 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
-import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
 import { MetaToolPartRenderer } from '../metaTool/MetaToolPartRenderer';
 import { ReadOnlyToolContent } from '../ReadOnlyToolContent';
+import { SshToolPart } from '../SshToolPart';
+import type { ToolMessagePart } from '../toolPartState';
 import { WebSearchToolPart } from '../WebSearchToolPart';
 
-type ToolMessagePart = Extract<CherryMessagePart, { type: 'dynamic-tool' | `tool-${string}` }>;
-
-const mockMcpAppLauncher = jest.fn(() => null);
+const mockMcpAppLauncher = jest.fn((_props: object) => null);
+const mockReadToolOutput = jest.fn();
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ readToolOutput: mockReadToolOutput }),
+}));
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
 
+jest.mock('@/frontend/hooks/ssh', () => ({
+  sshErrorLabel: () => 'ssh.error.command',
+}));
+
 jest.mock('@/frontend/components/McpApp', () => ({
-  McpAppLauncher: () => mockMcpAppLauncher(),
+  McpAppLauncher: (props: object) => mockMcpAppLauncher(props),
   McpAppConversationBridge: ({ children }: { children: ReactNode }) => children,
   useMcpAppConversation: () => null,
 }));
@@ -90,6 +98,10 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    ContentState: {
+      Loading: () => <MockView testID="tool-output-loading" />,
+      Error: (props: object) => <MockView {...props} testID="tool-output-error" />,
+    },
     BackgroundPressExclusion: (props: object) => React.createElement(MockView, props),
     Button: ({ children, ...props }: { children: ReactNode }) => (
       <MockView {...props}>
@@ -861,6 +873,168 @@ function makeToolPart(overrides: Record<string, unknown>): ToolMessagePart {
     ...overrides,
   } as unknown as ToolMessagePart;
 }
+
+it('shows literal command and output across command tool variants, including failed JSON error text', async () => {
+  const command = 'printf "hello"\nexit 7';
+  const output = 'hello\n';
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <ReadOnlyToolContent
+        name="commandExecution"
+        input={{ command }}
+        output={JSON.stringify({ type: 'commandExecution', aggregatedOutput: output, exitCode: 7 })}
+        failed
+      />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: output, language: undefined },
+    { code: command, language: 'bash' },
+  ]);
+  expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+    'ssh.command.exit',
+  );
+
+  await act(async () => {
+    renderer.update(
+      <ReadOnlyToolContent
+        name="pwsh"
+        input={{ command: 'Get-Location' }}
+        output={{ stdout: '/tmp', stderr: 'warning', exitCode: 1 }}
+      />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: '/tmp\nstderr:\nwarning', language: undefined },
+    { code: 'Get-Location', language: 'powershell' },
+  ]);
+  expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+    'ssh.command.exit',
+  );
+
+  await act(async () => {
+    renderer.update(
+      <ReadOnlyToolContent name="bash" input={{ command: 'pwd' }} output="/workspace" />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: '/workspace', language: undefined },
+    { code: 'pwd', language: 'bash' },
+  ]);
+  expect(renderer.root.findAllByProps({ testID: 'mock-text-body' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+it('shows inline command preview on SSH rows while keeping the localized sheet title and shared detail layout', async () => {
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <SshToolPart
+        part={makeToolPart({
+          toolName: 'ssh_execute',
+          input: { command: 'ls -la\npwd' },
+          output: { state: 'completed', stdout: 'total 0', stderr: '', exitCode: 0 },
+        })}
+      />,
+    );
+  });
+
+  const trigger = renderer.root.findByProps({ testID: 'ssh-tool-part-trigger' });
+  expect(trigger.props.title).toBe('ls -la …');
+  expect(trigger.props.statusText).toBe('ssh.command.exit');
+
+  await act(async () => {
+    trigger.props.onPress();
+  });
+
+  const detail = renderer.root.findByProps({ testID: 'ssh-tool-part-detail' });
+  expect(detail.props.title).toBe('ssh.command.run');
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: 'total 0', language: undefined },
+    { code: 'ls -la\npwd', language: 'bash' },
+  ]);
+  await act(async () => renderer.unmount());
+});
+
+it('preserves a deferred MCP error row and sends the full result to its App only after opening', async () => {
+  jest.useFakeTimers();
+  mockMcpAppLauncher.mockClear();
+  mockReadToolOutput.mockReset();
+  const queryClient = new QueryClient();
+  const lookup = { sessionId: 'session', messageId: 'answer', toolCallId: 'call', partId: 'part' };
+  const mcpSource = { serverId: 'server', connectionKey: `remote:${'a'.repeat(64)}` };
+  const mcpApp = { ...mcpSource, toolName: 'report', resourceUri: 'ui://report' };
+  const output = { isError: true, content: [{ type: 'text', text: 'Full MCP response' }] };
+  mockReadToolOutput.mockResolvedValue({
+    output: { value: output, artifacts: [], mcpSource, mcpApp },
+  });
+  let renderer!: ReactTestRenderer;
+
+  try {
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <McpToolPart
+            part={{
+              ...makeToolPart({ toolName: 'report', input: {}, output: { isError: true } }),
+              toolCallId: lookup.toolCallId,
+              deferredToolResult: { ...lookup, byteLength: 40_000 },
+              mcpSource,
+              mcpApp,
+            }}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    const trigger = renderer.root.findByProps({ testID: 'mcp-tool-part-trigger' });
+    expect(trigger.props).toMatchObject({
+      statusText: 'chat.mcpTool.callError',
+      statusTone: 'danger',
+    });
+    expect(mockReadToolOutput).not.toHaveBeenCalled();
+    expect(mockMcpAppLauncher).not.toHaveBeenCalled();
+
+    act(() => trigger.props.onPress());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(20);
+    });
+    expect(mockReadToolOutput).toHaveBeenCalledTimes(1);
+    expect(mockReadToolOutput).toHaveBeenCalledWith(lookup);
+    expect(mockMcpAppLauncher).toHaveBeenLastCalledWith({
+      reference: mcpApp,
+      input: {},
+      result: output,
+    });
+    expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+      'Full MCP response',
+    );
+  } finally {
+    act(() => renderer?.unmount());
+    queryClient.clear();
+    jest.useRealTimers();
+  }
+});
 
 it('renders remote MCP text without activating local Apps from result metadata', async () => {
   mockMcpAppLauncher.mockClear();

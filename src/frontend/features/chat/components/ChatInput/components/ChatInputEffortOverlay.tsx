@@ -24,6 +24,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
+import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
+import { getChatInputReasoningEffortOption } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import { useAfterNextFrame } from '@/frontend/hooks/useNextFrame';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -33,8 +36,6 @@ import {
   type ChatInputEffortOverlayLayout,
   getChatInputEffortOverlayLayout,
 } from '../utils/chatInputEffortLayout';
-import type { ChatInputReasoningEffort } from '../utils/chatInputReasoning';
-import { getChatInputReasoningEffortOption } from '../utils/chatInputReasoning';
 import { ChatInputEffortBackdrop } from './ChatInputEffortBackdrop/ChatInputEffortBackdrop';
 import { ChatInputEffortGauge } from './ChatInputEffortGauge';
 
@@ -192,6 +193,7 @@ export function ChatInputEffortOverlay({
       (layout.keyboardVisible && Math.abs(layout.keyboardHeight - keyboard.height) > 1)),
   );
   useAfterNextFrame(shouldCloseOnEnvironmentChange, close);
+  useFocusedBackPress(close, Boolean(layout));
 
   // Start after the active overlay host has laid out and its native blur has mounted, so mount
   // work lands before the morph instead of skipping its eased start.

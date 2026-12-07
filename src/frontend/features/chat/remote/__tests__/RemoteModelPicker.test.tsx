@@ -3,20 +3,35 @@ import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
-import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
-import { ComposerModelPillButton } from '@/frontend/components/Composer';
+import {
+  useRemoteDraftPersistence,
+  useRemoteModels,
+} from '@/frontend/appShell/conversation/remote';
+import { ComposerModelPillButton, ComposerSurface } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
 
 import { RemoteComposer } from '../RemoteComposer';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
+const mockText = createComposerValue('');
+const mockAttachments: readonly never[] = [];
 jest.mock('@/frontend/components/Composer', () => ({
-  ComposerSurface: ({ children }: { children: ReactNode }) => children,
+  ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
   ComposerModelPillButton: jest.fn(() => null),
   ComposerAttachments: () => null,
-  useComposerState: () => ({ draft: '', attachments: [] }),
+  useComposerAttachments: () => mockAttachments,
+  useComposerDraftSelector: (select: (text: string) => unknown) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.useSyncExternalStore(mockText.subscribe, () => select(mockText.get()));
+  },
+  useComposerHasSendableContent: () => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.useSyncExternalStore(mockText.subscribe, () => Boolean(mockText.get().trim()));
+  },
   useComposerActions: () => ({}),
+  useComposerEvents: () => undefined,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
 jest.mock('../../components/ChatInput', () => ({
@@ -24,9 +39,14 @@ jest.mock('../../components/ChatInput', () => ({
   ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
-jest.mock('../useRemoteDraftPersistence', () => ({ useRemoteDraftPersistence: () => {} }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
-jest.mock('@/frontend/appShell/conversation/remote', () => ({ useRemoteModels: jest.fn() }));
+jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined }));
+jest.mock('@/frontend/appShell/conversation/remote', () => ({
+  useRemoteModels: jest.fn(),
+  useRemoteDraftAttachmentRecovery: () => undefined,
+  useRemoteDraftPersistence: jest.fn(),
+  useRemoteDraftPromotion: () => undefined,
+}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ...jest.requireActual('@/frontend/components/ModelPicker/components/ModelPickerSheet'),
   ...jest.requireActual('@/frontend/components/ModelPicker/utils/modelPickerListItems'),
@@ -50,14 +70,17 @@ jest.mock('@cherrystudio/ui/components', () => ({
         {footer}
       </>
     ) : null,
-  Button: ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
-    const { Text } = jest.requireActual('react-native');
-    return (
-      <Text accessibilityRole="button" onPress={onPress}>
-        {children}
-      </Text>
-    );
-  },
+  Button: Object.assign(
+    ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
+      const { Text } = jest.requireActual('react-native');
+      return (
+        <Text accessibilityRole="button" onPress={onPress}>
+          {children}
+        </Text>
+      );
+    },
+    { Label: ({ children }: { children: ReactNode }) => children },
+  ),
   SearchField: () => null,
   ContentState: { Empty: () => null, Loading: () => null, Error: () => null },
 }));
@@ -82,6 +105,7 @@ function list() {
   return screen.root.findByType(ModelPickerList).props as ComponentProps<typeof ModelPickerList>;
 }
 beforeEach(() => {
+  mockText.set('');
   jest.clearAllMocks();
   jest.mocked(useRemoteModels).mockReturnValue({
     data: { pages: [{ items: [first] }, { items: [first, second] }] },
@@ -146,6 +170,40 @@ test('recovery keeps selection provisional until Resend and drops it on close', 
   expect(select).toHaveBeenCalledWith(second);
 });
 
+test('remote draft persistence receives each edit while sendability updates only across empty and non-empty', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  const ready = {
+    sessionModelSelection: true,
+    start: { availability: { state: 'enabled' } },
+  } as NonNullable<Props['draft']['state']>;
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        draftId={'d' as Props['draftId']}
+        draftKey="draft:d"
+        modelSelection={{ model: undefined, setModel: jest.fn() }}
+        draft={{ draft: undefined, state: ready, error: undefined }}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+  act(() => mockText.set('D'));
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(true);
+  jest.mocked(ComposerSurface).mockClear();
+
+  act(() => mockText.set('Draft'));
+  expect(useRemoteDraftPersistence).toHaveBeenLastCalledWith('draft:d', 'Draft');
+  expect(ComposerSurface).not.toHaveBeenCalled();
+
+  act(() => mockText.set(''));
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+});
+
 test('remote composer retains the full-height picker through closing while its new model draft is unresolved', async () => {
   type Props = ComponentProps<typeof RemoteComposer>;
   const ready = {
@@ -203,7 +261,14 @@ test('an older desktop asks for confirmation before resending with the default, 
     screen = create(<UndeliveredMessageRow message={message} onEdit={jest.fn()} />);
   });
   const button = (label: string) =>
-    screen.root.findAllByType(Button).find((node) => node.props.children === label)!;
+    screen.root
+      .findAllByType(Button)
+      .find(
+        (node) =>
+          node.props.children === label ||
+          (node.props.children as { props?: { children?: unknown } } | undefined)?.props
+            ?.children === label,
+      )!;
   act(() => void button('remoteAgent.followAgentModel').props.onPress());
   act(() => screen.root.findByType(BottomSheet).props.onClose());
   expect(execute).not.toHaveBeenCalled();

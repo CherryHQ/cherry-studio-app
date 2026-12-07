@@ -7,7 +7,9 @@ export function toModelToolResult(result: RuntimeToolResult): RuntimeToolResult 
   return {
     value: result.modelValue === undefined ? result.value : result.modelValue,
     artifacts: result.artifacts,
-    ...(result.failure ? { failure: result.failure } : {}),
+    ...(result.failure
+      ? { failure: { error: result.failure.error, scope: result.failure.scope } }
+      : {}),
   };
 }
 

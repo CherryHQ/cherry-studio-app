@@ -18,12 +18,12 @@ import { schema } from '@/backend/data/db/schemas';
 
 type MigrationJournal = { entries: { tag: string }[] };
 
-export function applyMigrations(database: DatabaseSync): void {
+export function applyMigrations(database: DatabaseSync, start = 0, end?: number): void {
   const directory = `${process.cwd()}/migrations/sqlite-drizzle`;
   const journal = JSON.parse(
     readFileSync(`${directory}/meta/_journal.json`, 'utf8'),
   ) as MigrationJournal;
-  for (const { tag } of journal.entries) {
+  for (const { tag } of journal.entries.slice(start, end)) {
     const migration = readFileSync(`${directory}/${tag}.sql`, 'utf8');
     for (const statement of migration.split('--> statement-breakpoint')) {
       if (statement.trim()) {
@@ -110,6 +110,8 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
       getAllAsync: async (sql: string, params: SQLInputValue[]) =>
         sqlite.prepare(sql).all(...params),
     }),
+    withRead: async <TValue>(fn: (reader: unknown) => Promise<TValue>) => fn(dbService.getSqlite()),
+    withReadDb: async <TValue>(fn: (db: Database) => Promise<TValue>) => fn(database),
     withWriteTx,
   } as unknown as DbService;
   return {
@@ -123,4 +125,26 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
     },
     sqlite,
   };
+}
+
+/** Store protocol fixtures in the current schema, including intentionally malformed payloads. */
+export function replaceMessageParts(
+  sqlite: DatabaseSync,
+  messageId: string,
+  parts: readonly unknown[],
+): void {
+  sqlite.prepare('DELETE FROM agent_session_message_part WHERE message_id = ?').run(messageId);
+  const insert = sqlite.prepare(`
+    INSERT INTO agent_session_message_part
+      (id, message_id, session_id, seq, type, payload, created_at, updated_at)
+    SELECT lower(hex(randomblob(16))), id, session_id, ?, ?, ?, created_at, updated_at
+    FROM agent_session_message WHERE id = ?
+  `);
+  for (const [index, part] of parts.entries()) {
+    const type =
+      typeof part === 'object' && part !== null && 'type' in part && typeof part.type === 'string'
+        ? part.type
+        : '';
+    insert.run(index, type, JSON.stringify(part), messageId);
+  }
 }

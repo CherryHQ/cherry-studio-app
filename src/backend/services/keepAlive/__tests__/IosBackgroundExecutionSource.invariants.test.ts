@@ -1,6 +1,6 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { IosBackgroundExecutionSource } from '../IosBackgroundExecutionSource';
 import type { KeepAliveLease, KeepAliveTask } from '../KeepAliveCoordinator';
@@ -33,6 +33,8 @@ let mockExpire: ((event: { id: string }) => void) | undefined;
 let mockAudioState: ((event: { id: string; active: boolean }) => void) | undefined;
 let consent: boolean | null = null;
 let notifyConsentChange: (() => void) | undefined;
+let continuedProcessingEnabled: boolean;
+let notifyContinuedProcessingChange: () => void;
 
 const preference = {
   readCached: jest.fn(),
@@ -81,6 +83,8 @@ describe('IosBackgroundExecutionSource lease state-machine invariants', () => {
     activeNativeTasks.clear();
     activeAudioTasks.clear();
     consent = null;
+    continuedProcessingEnabled = true;
+    Object.defineProperty(Platform, 'Version', { configurable: true, value: '26.0' });
 
     mockBegin.mockImplementation(async (id) => {
       activeNativeTasks.add(id);
@@ -100,9 +104,12 @@ describe('IosBackgroundExecutionSource lease state-machine invariants', () => {
     mockUpdateContinued.mockResolvedValue(undefined);
     mockEndContinued.mockResolvedValue(undefined);
 
-    preference.readCached.mockImplementation(() => consent);
-    preference.subscribeChange.mockImplementation(() => (listener: () => void) => {
-      notifyConsentChange = listener;
+    preference.readCached.mockImplementation((key: string) =>
+      key === 'app.ios_continued_processing.enabled' ? continuedProcessingEnabled : consent,
+    );
+    preference.subscribeChange.mockImplementation((key: string) => (listener: () => void) => {
+      if (key === 'app.background_audio.consent') notifyConsentChange = listener;
+      else notifyContinuedProcessingChange = listener;
       return jest.fn();
     });
     Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
@@ -114,6 +121,43 @@ describe('IosBackgroundExecutionSource lease state-machine invariants', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('retires in-flight admission and skips queued requests even if the preference is re-enabled', async () => {
+    const admission = Promise.withResolvers<boolean>();
+    mockBeginContinued.mockReturnValueOnce(admission.promise);
+    const source = new IosBackgroundExecutionSource(preference);
+    await source._doInit();
+    const task = {
+      title: 'Conversation',
+      subtitle: 'Preparing',
+      completedUnitCount: 0,
+      totalUnitCount: 3,
+    };
+    const first = source.acquire('first', undefined, { ...task, deepLinkUrl: 'cherry://first' });
+    await flushMicrotasks();
+    const [id] = mockBeginContinued.mock.calls[0];
+    const second = source.acquire('second', undefined, { ...task, deepLinkUrl: 'cherry://second' });
+    try {
+      continuedProcessingEnabled = false;
+      notifyContinuedProcessingChange();
+      continuedProcessingEnabled = true;
+      notifyContinuedProcessingChange();
+      await flushMicrotasks();
+
+      expect(mockEndContinued).toHaveBeenCalledWith(id, false);
+      expect(source.systemActivities.has('cherry://first')).toBe(false);
+      expect(source.systemActivities.has('cherry://second')).toBe(false);
+      admission.resolve(true);
+    } finally {
+      admission.resolve(false);
+      first.release();
+      second.release();
+      await source._doStop();
+    }
+    expect(source.getStatus()).toBe('idle');
+    expect(mockBeginContinued).toHaveBeenCalledTimes(1);
+    expect(mockEndContinued).toHaveBeenCalledTimes(1);
   });
 
   it('preserves K1-K4 across 50 seeded randomized acquire/release/appstate/expiry sequences', async () => {

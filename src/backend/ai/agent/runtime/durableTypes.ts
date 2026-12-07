@@ -43,6 +43,26 @@ export class RuntimeCorruptLaneError extends Error {
   }
 }
 
+/** Storage exhaustion can be wrapped by Expo, a transaction rollback, or Pi. */
+export function isStorageOutOfMemoryError(error: unknown): boolean {
+  const pending = [error];
+  const seen = new Set<object>();
+  const pattern =
+    /\b(?:SQLITE_NOMEM|(?:SQLite)?OutOfMemory(?:Error|Exception)|WindowTooLarge(?:Exception)?|CursorWindowAllocationException)\b|(?:could not allocate|row too big to fit).*CursorWindow|(?:SQLite|NativeDatabase|error code 7).*out of memory|^out of memory$/is;
+  while (pending.length) {
+    const current = pending.pop();
+    if (typeof current === 'string' && pattern.test(current)) return true;
+    if (typeof current !== 'object' || current === null || seen.has(current)) continue;
+    seen.add(current);
+    const { code, message, name, cause, errors } = current as Record<string, unknown>;
+    if ([code, message, name].some((value) => typeof value === 'string' && pattern.test(value)))
+      return true;
+    pending.push(cause);
+    if (Array.isArray(errors)) pending.push(...errors);
+  }
+  return false;
+}
+
 /** Confirmed capability revocation: the tool disappeared from the owning input's catalog. */
 export class RuntimeToolUnavailableError extends Error {
   constructor(message = 'This capability is no longer available for the owning input.') {
@@ -166,7 +186,9 @@ export type RuntimeExecutionPorts = {
     signal: AbortSignal,
   ): Promise<RuntimeArtifact>;
   /** The shared storage session closed itself; reopen its working copies before accepting work. */
-  onFailure?(error: RuntimeError): void;
+  onFailure?(error: RuntimeError, cause?: unknown): void;
+  /** Skip a working copy the Host already isolated during this process. */
+  shouldRestoreLane?(lane: RuntimeLane): boolean;
   /** Preserve an unreadable working copy while the Host isolates its Session before resume. */
   onRecoveryFailure?(lane: RuntimeLane, error: unknown): Promise<void>;
   traceModel?(owner: RuntimeUsageOwner): Promise<TraceSpan | undefined>;
@@ -200,6 +222,27 @@ export type RuntimeMcpNamespace = {
   description: string;
   instructions?: string;
 };
+
+/**
+ * Serializable tool contract persisted in durable conversation snapshots and compared
+ * before queuing follow-up input behind an active turn.
+ */
+export type RuntimeDurableToolBlueprint = Pick<
+  RuntimeTool,
+  | 'ref'
+  | 'providerName'
+  | 'displayName'
+  | 'description'
+  | 'inputSchema'
+  | 'outputSchema'
+  | 'inputPreview'
+  | 'executionSettingsKey'
+  | 'approval'
+  | 'effect'
+  | 'failureGroup'
+  | 'autoApprovalEligible'
+  | 'deferred'
+>;
 
 export type RuntimeConversationConfiguration = {
   /** Direct image requests execute as a single unsafe capability, without a language-model request. */
@@ -337,6 +380,7 @@ export type RuntimeConversationSnapshot = {
 
 export type RuntimeConversationEvent =
   | { type: 'snapshot'; snapshot: RuntimeConversationSnapshot }
+  | { type: 'projection.failed'; error: unknown }
   | { type: 'turn.updated'; turn: RuntimeDurableTurn }
   | { type: 'context.updated'; status: 'compacting' | 'compaction-failed' | null }
   | { type: 'context.usage.updated'; usage: RuntimeContextUsage | null }
@@ -450,7 +494,7 @@ export interface DurableAgentRuntime {
   message(
     lane: RuntimeLane,
     messageId: string,
-    options?: { fullReasoning?: boolean },
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
   ): Promise<{ turn: RuntimeDurableTurn; role: 'user' | 'assistant' } | undefined>;
   exportTurn(
     lane: RuntimeLane,

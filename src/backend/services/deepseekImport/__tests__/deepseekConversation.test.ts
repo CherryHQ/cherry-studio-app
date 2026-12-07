@@ -1,7 +1,7 @@
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 
 import { convertDeepseekConversation, deepseekFileKey } from '../deepseekConversation';
-import { deepseekConversationSchema } from '../deepseekFormat';
+import * as format from '../deepseekFormat';
 
 const time = '2026-11-01T10:00:00.000Z';
 function fixture() {
@@ -42,7 +42,7 @@ function fixture() {
   };
 }
 function convert(value: unknown, files: ReadonlyMap<string, FileEntry> = new Map()) {
-  const conversation = deepseekConversationSchema.parse(value);
+  const conversation = format.deepseekConversationSchema.parse(value);
   let id = 0;
   return convertDeepseekConversation(conversation, {
     agentId: 'agent',
@@ -60,14 +60,20 @@ test('retains sibling answers and the selected older branch with remapped identi
   expect(result.session).toMatchObject({
     name: 'Original title',
     activeNodeId: selected.id,
+    lastPos: 3,
     createdAt: Date.parse(time),
     lastActivityAt: Date.parse(time),
   });
+  expect(result.messages.map(({ pos, replyId }) => [pos, replyId])).toEqual([
+    [1, null],
+    [2, question.id],
+    [3, question.id],
+  ]);
   expect(selected.parentId).toBe(question.id);
   expect(other.parentId).toBe(question.id);
   expect(selected.turnId).toBe(question.turnId);
   expect(other.turnId).toBe(question.turnId);
-  expect(selected.data.parts).toEqual(
+  expect(selected.parts).toEqual(
     expect.arrayContaining([expect.objectContaining({ type: 'reasoning', text: 'Reasoning' })]),
   );
   expect(selected.searchableText).toBe('Selected answer');
@@ -118,6 +124,46 @@ test('repairs a damaged tree into alternating questions and answers instead of r
   expect(result.session.activeNodeId).toBe(result.messages[1].id);
 });
 
+test('resolves turns across retained assistant and tool output hops and falls back at a missing parent', () => {
+  const value = fixture();
+  const [question, assistant] = value.messages;
+  const repair = jest
+    .spyOn(format, 'repairDeepseekTree')
+    .mockImplementationOnce((conversation) => ({
+      messages: conversation.messages,
+      selectedId: 6,
+    }));
+  try {
+    const { messages } = convert({
+      ...value,
+      messages: [
+        question,
+        assistant,
+        {
+          ...assistant,
+          id: 3,
+          parent_id: 2,
+          fragments: [{ type: 'TOOL_OPEN', url: 'https://example.com' }],
+        },
+        { ...assistant, id: 4, parent_id: 3 },
+        { ...assistant, id: 5, parent_id: 99 },
+        { ...assistant, id: 6, parent_id: 5 },
+      ],
+    });
+    const [user, first, tool, followUp, orphan, orphanChild] = messages;
+    expect([first.turnId, tool.turnId, followUp.turnId]).toEqual(Array(3).fill(user.turnId));
+    expect([first.replyId, tool.replyId, followUp.replyId]).toEqual(Array(3).fill(user.id));
+    expect(orphan).toMatchObject({ parentId: null, turnId: orphan.id, replyId: null });
+    expect(orphanChild).toMatchObject({
+      parentId: orphan.id,
+      turnId: orphanChild.id,
+      replyId: null,
+    });
+  } finally {
+    repair.mockRestore();
+  }
+});
+
 test('drops malformed messages and fragments, accepts lowercase roles and fills missing times', () => {
   const value = fixture();
   const messages: unknown[] = [
@@ -156,7 +202,7 @@ test('retains stopped answer text while excluding failure templates from model-v
     searchableText: 'Selected answer',
   });
   expect(result.messages[2]).toMatchObject({ status: 'error', searchableText: '' });
-  expect(result.messages[2].data.parts).toEqual([
+  expect(result.messages[2].parts).toEqual([
     expect.objectContaining({
       type: 'data-error',
       data: expect.objectContaining({
@@ -216,7 +262,7 @@ test.each([
     });
     const result = convert(source, new Map([[deepseekFileKey(value.id, file), entry]]));
     expect(result.missingAttachments).toBe(1);
-    expect(result.messages[0].data.parts).toEqual([
+    expect(result.messages[0].parts).toEqual([
       expect.objectContaining({ type: 'file', fileEntryId: entry.id, filename, mediaType }),
       expect.objectContaining({ type: 'text', text: '📎 notes.pdf' }),
     ]);

@@ -1,9 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useQuery as useQueryResource } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
+import { useProviderEndpointRepair } from '@/frontend/data/providers/useProviderEndpointRepair';
 import { useProviderAvatar, useProviderAvatarActions } from '@/frontend/hooks/useProviderAvatar';
 import type {
   ProviderAddress,
@@ -215,25 +216,23 @@ export function useSavedProviderConfiguration(providerId: string) {
       ? createProviderConfigurationValues({ avatarUri, provider }).endpointUrls
       : {};
 
-  // A custom provider whose default protocol lost its address is repaired once, the way
-  // saving the old form did, so requests never resolve to a missing endpoint.
-  const repairedProviderId = useRef<string | null>(null);
   const repairKey =
     provider && providerDefaultEndpointNeedsRepair(provider) && !isLoading ? provider.id : null;
-  useEffect(() => {
-    if (!provider || !repairKey || repairedProviderId.current === repairKey) return;
-    repairedProviderId.current = repairKey;
+  const prepareEndpointRepair = () => {
+    if (!provider || !repairKey) return undefined;
     const { defaultChatEndpoint, endpointUrls } = createProviderConfigurationValues({
       avatarUri: null,
       provider,
     });
-    if (!hasConfiguredCustomProviderTextEndpoint(endpointUrls)) return;
-    void queries.saveProviderMutation
-      .mutateAsync(
-        buildProviderTextEndpointUpdates({ defaultChatEndpoint, endpointUrls, provider }),
-      )
-      .catch(() => undefined);
-  }, [provider, queries.saveProviderMutation, repairKey]);
+    return hasConfiguredCustomProviderTextEndpoint(endpointUrls)
+      ? buildProviderTextEndpointUpdates({ defaultChatEndpoint, endpointUrls, provider })
+      : undefined;
+  };
+  useProviderEndpointRepair(
+    repairKey,
+    prepareEndpointRepair,
+    queries.saveProviderMutation.mutateAsync,
+  );
 
   const address: ProviderAddress =
     !provider || oauthSignedIn

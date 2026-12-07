@@ -1,7 +1,3 @@
-import {
-  OpenAICompatibleChatLanguageModel,
-  OpenAICompatibleEmbeddingModel,
-} from '@ai-sdk/openai-compatible';
 import type {
   EmbeddingModelV3,
   ImageModelV3,
@@ -10,9 +6,11 @@ import type {
   RerankingModelV3,
 } from '@ai-sdk/provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
+import { withoutTrailingSlash } from '@ai-sdk/provider-utils';
 import { OpenAICompatibleRerankingModel } from '@cherrystudio/ai-sdk-provider';
+import { normalizeModelId } from '@cherrystudio/provider-registry';
 
+import { createCompatibleTextModels } from '../createCompatibleProvider';
 import { createImageGenerationModel, type ImageGenerationTransport } from '../imageGenerationModel';
 import { createDashScopeTransport, DEFAULT_DASHSCOPE_IMAGE_BASE_URL } from './dashscopeTransport';
 
@@ -24,19 +22,23 @@ const DASHSCOPE_RERANK_BASE_PATH = '/compatible-api/v1';
 // Only admitted models whose native request supports `parameters.n` may batch.
 const DASHSCOPE_IMAGE_BATCH_LIMITS: Readonly<Record<string, number>> = {
   'qwen-image': 4,
-  'qwen-image-2.0': 6,
-  'qwen-image-2.0-pro': 6,
-  'qwen-image-3.0': 6,
-  'qwen-image-3.0-pro': 6,
-  'wan2.5-i2i-preview': 4,
-  'wan2.6-image': 4,
-  'wan2.7-image': 4,
-  'wan2.7-image-pro': 4,
+  'qwen-image-2-0': 6,
+  'qwen-image-2-0-pro': 6,
+  'qwen-image-2-1-pro': 6,
+  'qwen-image-2-1-turbo': 6,
+  'qwen-image-3-0': 6,
+  'qwen-image-3-0-pro': 6,
+  'qwen-image-edit-max': 6,
+  'qwen-image-edit-plus': 6,
+  'wan2-5-i2i-preview': 4,
+  'wan2-6-image': 4,
+  'wan2-7-image': 4,
+  'wan2-7-image-pro': 4,
   'wanx-v1': 4,
-  'wanx2.0-t2i-turbo': 4,
-  'wanx2.1-imageedit': 4,
-  'wanx2.1-t2i-plus': 4,
-  'wanx2.1-t2i-turbo': 4,
+  'wanx2-0-t2i-turbo': 4,
+  'wanx2-1-imageedit': 4,
+  'wanx2-1-t2i-plus': 4,
+  'wanx2-1-t2i-turbo': 4,
 };
 
 export interface DashScopeProviderSettings {
@@ -98,66 +100,46 @@ export function buildDashScopeTransport(
 export function createDashScopeProvider(
   settings: DashScopeProviderSettings = {},
 ): DashScopeProvider {
-  const { baseURL, fetch: customFetch } = settings;
+  const { baseURL } = settings;
   if (!baseURL) {
     throw new Error(
       'DashScope provider requires a non-empty `baseURL`. An empty value would resolve fetch paths against the renderer process origin (app://, file://) and surface as opaque "Failed to fetch" errors.',
     );
   }
 
-  const resolveApiKey = () =>
-    loadApiKey({
-      apiKey: settings.apiKey,
+  const models = createCompatibleTextModels(
+    settings,
+    {
+      name: DASHSCOPE_PROVIDER_NAME,
+      baseURL,
       environmentVariableName: 'DASHSCOPE_API_KEY',
       description: 'DashScope',
-    });
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${resolveApiKey()}`,
-    ...settings.headers,
-  });
-
-  const url = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(baseURL)}${path}`;
+    },
+    () => ({ includeUsage: settings.includeUsage }),
+  );
 
   // DashScope chat uses /compatible-mode/v1; rerank uses /compatible-api/v1 on the same user-configured host.
   const rerankBaseURL = getDashScopeRerankBaseURL(baseURL);
   const rerankUrl = ({ path }: { path: string; modelId: string }) =>
     `${rerankBaseURL}${path === '/rerank' ? '/reranks' : path}`;
 
-  const createChatModel = (modelId: string) =>
-    new OpenAICompatibleChatLanguageModel(modelId, {
-      provider: `${DASHSCOPE_PROVIDER_NAME}.chat`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-      includeUsage: settings.includeUsage,
-    });
-
   const transport = buildDashScopeTransport(settings);
 
-  const provider = (modelId: string) => createChatModel(modelId);
+  const provider = (modelId: string) => models.chat(modelId);
   provider.specificationVersion = 'v3' as const;
-  provider.languageModel = createChatModel;
-  provider.embeddingModel = (modelId: string) =>
-    new OpenAICompatibleEmbeddingModel(modelId, {
-      provider: `${DASHSCOPE_PROVIDER_NAME}.embedding`,
-      url,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.languageModel = models.chat;
+  provider.embeddingModel = models.embedding;
   provider.imageModel = (modelId: string) =>
     createImageGenerationModel(modelId, {
-      maxImagesPerCall: DASHSCOPE_IMAGE_BATCH_LIMITS[modelId] ?? 1,
+      maxImagesPerCall: DASHSCOPE_IMAGE_BATCH_LIMITS[normalizeModelId(modelId)] ?? 1,
       provider: DASHSCOPE_PROVIDER_NAME,
       transport,
     });
   provider.rerankingModel = (modelId: string) =>
     new OpenAICompatibleRerankingModel(modelId, {
       provider: `${DASHSCOPE_PROVIDER_NAME}.rerank`,
+      ...models.request,
       url: rerankUrl,
-      headers: authHeaders,
-      fetch: customFetch,
     });
 
   return provider as DashScopeProvider;

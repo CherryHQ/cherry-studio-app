@@ -1,3 +1,4 @@
+import type { InteractionForm } from '@/shared/contracts/interaction';
 import type {
   RemoteAgentSource,
   RemoteSessionSnapshot,
@@ -174,6 +175,50 @@ it('sends a follow-up to the verified task session once the desktop reports it i
     undefined,
   );
   expect(test.remote.start).not.toHaveBeenCalled();
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('exposes a deferred Desktop form and forwards its dynamic response to the bound interaction', async () => {
+  const test = fixture();
+  const form: InteractionForm = {
+    version: 1,
+    formType: 'approval',
+    title: 'Allow access?',
+    actions: [{ id: 'once', label: 'Allow once', tone: 'primary', submitMode: 'always' }],
+  };
+  jest.mocked(test.remote.readResource).mockResolvedValue({ kind: 'interaction-form', form });
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish({
+    ...test.snapshot,
+    interactions: [
+      {
+        id: 'interaction',
+        executionId: 'run',
+        title: 'Access request',
+        kind: 'decision',
+        toolName: 'desktop_configure',
+        hasForm: true,
+        state: 'pending',
+        input: 'scoped-form-resource',
+        respondTarget: 'bound-target',
+      },
+    ],
+  });
+  const interaction = handle.state.getSnapshot().interactions[0];
+  expect(interaction).toMatchObject({ hasForm: true, toolName: 'desktop_configure' });
+  expect(test.remote.readResource).not.toHaveBeenCalled();
+  if (interaction.input.kind !== 'deferred') throw new Error('Expected a deferred form');
+  await expect(interaction.input.read(signal())).resolves.toEqual({
+    kind: 'interaction-form',
+    form,
+  });
+  expect(test.remote.readResource).toHaveBeenCalledWith('scoped-form-resource', expect.anything());
+  const response = { kind: 'submit' as const, actionId: 'once', values: { reason: 'Reviewed' } };
+  await expect(interaction.respond!.execute(response)).resolves.toMatchObject({ state: 'applied' });
+  expect(test.remote.respond).toHaveBeenCalledWith('bound-target', response);
   release();
   handle.dispose();
   test.source.dispose();
@@ -726,21 +771,12 @@ it('offers a system workspace only when advertised and sends an explicit selecti
   test.source.dispose();
 });
 
-test('selected catalog metadata does not observe history or expose unsupported row mutations', async () => {
+test('listing sessions does not observe history or expose unsupported row actions', async () => {
   const { source, remote } = fixture();
-  const ref = { source: source.ref, sessionId: 's' };
-  expect(await source.catalog.readSession!(ref, signal())).toMatchObject({
-    agentId: 'a',
-    title: 'Conversation',
-  });
+  const page = await source.catalog.listSessions({}, undefined, signal());
+  expect(page.items).toMatchObject([{ agentId: 'a', title: 'Conversation' }]);
   expect(remote.observe).not.toHaveBeenCalled();
-  expect(source.catalog.previewSession?.(ref)).toBeUndefined();
-  await expect(
-    source.catalog.readSession!(
-      { source: { kind: 'desktop', connectionId: 'other' }, sessionId: 's' },
-      signal(),
-    ),
-  ).rejects.toMatchObject({ failure: { code: 'invalid-input' } });
+  expect(source.catalog.previewSession?.(page.items[0]!.ref)).toBeUndefined();
   source.dispose();
 });
 
@@ -1051,6 +1087,42 @@ it('finds earlier tool sources independently of the visible window and excludes 
   test.source.dispose();
 });
 
+it('finds a scoped native URL on an older page without fetching tool output', async () => {
+  const test = fixture();
+  const id = 'a1b2c3d4-1';
+  const nativeMessage = (messageId: string) => ({
+    ...message(messageId),
+    parts: [
+      {
+        id: `${messageId}:source`,
+        kind: 'presentation' as const,
+        part: {
+          id: `${messageId}:source`,
+          type: 'source-url' as const,
+          sourceId: id,
+          title: messageId,
+          url: `https://example.com/${messageId}`,
+        },
+      },
+      ...citationToolMessage(messageId, `${messageId}-output`).parts,
+    ],
+  });
+  jest
+    .mocked(test.remote.history)
+    .mockResolvedValueOnce({ items: [nativeMessage('later'), message('answer')], next: 'older' })
+    .mockResolvedValueOnce({ items: [nativeMessage('earlier')], next: 'unused' });
+  const handle = await test.source.openSession(address, signal());
+  try {
+    await expect(handle.history.readCitations!('answer', [id], signal())).resolves.toEqual([
+      { id, title: 'earlier', url: 'https://example.com/earlier' },
+    ]);
+    expect(test.remote.history).toHaveBeenCalledTimes(2);
+    expect(test.remote.readResource).not.toHaveBeenCalled();
+  } finally {
+    test.source.dispose();
+  }
+});
+
 it('shares an answer without citation markers even when its tool output has expired', async () => {
   const test = fixture();
   const tool = citationToolMessage('answer', 'expired-output');
@@ -1154,5 +1226,345 @@ it('keeps prose and other messages exportable when a remote image returns metada
     { type: 'prepared-file', id: 'img-missing', filename: 'Missing.png', mediaType: 'image/png' },
     { type: 'text', id: 'body', text: 'Normal text remains exportable.', state: 'done' },
   ]);
+  test.source.dispose();
+});
+
+it('retries version-expired openLatest reads by dropping stale bootstrap and re-reading session head', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [message('recovered')] });
+
+    const handle = await test.source.openSession(address, signal());
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+
+    const openPromise = handle.history.openLatest(signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['recovered']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries version-expired openAround reads with a refreshed history head and directory scan', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({ items: [{ id: 'm2', role: 'assistant' as const }] });
+    jest.mocked(test.remote.history).mockResolvedValueOnce({ items: [message('m2')] });
+
+    const handle = await test.source.openSession(address, signal());
+    const target = createConversationReferences(handle.scope, address.sessionId).issue<MessageRef>(
+      'message',
+      'm2',
+    );
+    const openPromise = handle.history.openAround!(target, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const window = await openPromise;
+
+    expect(test.remote.readSession).toHaveBeenCalledTimes(3);
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(2);
+    expect(window.initial.items.map((item) => item.key)).toEqual(['m2']);
+    window.dispose();
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('retries root readTurns on version-expired but does not retry an expired turn cursor', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.readSession)
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '1' })
+      .mockResolvedValueOnce({ ...session, historyVersion: '2' });
+    jest
+      .mocked(test.remote.historyIndex)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }))
+      .mockResolvedValueOnce({
+        items: [{ id: 'u2', role: 'user' as const, preview: 'Turn 2' }],
+        next: 'older',
+      })
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+
+    const handle = await test.source.openSession(address, signal());
+    const rootPromise = handle.history.readTurns!(undefined, signal());
+    await jest.advanceTimersByTimeAsync(150);
+    const first = await rootPromise;
+    expect(first.items).toHaveLength(1);
+    expect(first.next).toBeDefined();
+
+    await expect(handle.history.readTurns!(first.next, signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    expect(test.remote.historyIndex).toHaveBeenCalledTimes(3);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('cancels version-expired retry backoff immediately when the caller aborts', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValueOnce(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+    const controller = new AbortController();
+
+    const expectation = expect(handle.history.openLatest(controller.signal)).rejects.toMatchObject({
+      failure: { code: 'cancelled' },
+    });
+    await jest.advanceTimersByTimeAsync(20);
+    controller.abort();
+    await expectation;
+    expect(test.remote.readSession).toHaveBeenCalledTimes(1);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('surfaces version-expired once openLatest exhausts automatic retries', async () => {
+  jest.useFakeTimers();
+  const test = fixture();
+  try {
+    jest
+      .mocked(test.remote.history)
+      .mockRejectedValue(Object.assign(new Error('Expired'), { code: 'REVISION_EXPIRED' }));
+    const handle = await test.source.openSession(address, signal());
+
+    const expectation = expect(handle.history.openLatest(signal())).rejects.toMatchObject({
+      failure: { code: 'version-expired' },
+    });
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expectation;
+    expect(test.remote.history).toHaveBeenCalledTimes(4);
+  } finally {
+    test.source.dispose();
+    jest.useRealTimers();
+  }
+});
+
+it('guards against double-submitting a queued respond command and exposes failed responses for recovery', async () => {
+  const test = fixture();
+  let commands: ReturnType<RemoteAgentSource['getCommands']> = [];
+  test.remote.getCommands = () => commands;
+  jest.mocked(test.remote.respond).mockResolvedValueOnce({
+    id: 'resp-1',
+    kind: 'respond',
+    sessionId: 's',
+    interactionId: 'approval-1',
+    status: 'pending',
+  });
+
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish({
+    ...test.snapshot,
+    interactions: [
+      {
+        id: 'approval-1',
+        executionId: 'run',
+        title: 'Approve command',
+        kind: 'decision',
+        hasForm: true,
+        state: 'pending',
+        input: 'form-ref',
+        respondTarget: 'respond-target',
+      },
+    ],
+  });
+
+  const firstRespond = handle.state.getSnapshot().interactions[0].respond!;
+  expect(firstRespond.availability).toEqual({ state: 'enabled' });
+
+  // Simulate queued respond command recorded in journal.
+  commands = [
+    {
+      id: 'resp-1',
+      kind: 'respond',
+      sessionId: 's',
+      interactionId: 'approval-1',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+
+  const whileQueued = handle.state.getSnapshot().interactions[0].respond!;
+  expect(whileQueued.availability).toEqual({ state: 'disabled', reason: 'busy' });
+  await expect(whileQueued.execute({ kind: 'deny' })).resolves.toMatchObject({
+    state: 'rejected',
+    failure: { code: 'conflict' },
+  });
+  expect(test.remote.respond).not.toHaveBeenCalled();
+
+  // When the queued command fails/rejects, availability re-enables and failedInteractionResponses records the op ID.
+  commands = [
+    {
+      id: 'resp-1',
+      kind: 'respond',
+      sessionId: 's',
+      interactionId: 'approval-1',
+      status: 'rejected',
+      error: 'CONNECTION_LOST',
+    },
+  ];
+  test.publishOperations();
+
+  const afterFailure = handle.state.getSnapshot();
+  expect(afterFailure.interactions[0].respond?.availability).toEqual({ state: 'enabled' });
+  expect(afterFailure.failedInteractionResponses?.['approval-1']).toBeDefined();
+
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('surfaces pendingSubmission for queued pending session sends and draft starts until settled', async () => {
+  const test = fixture();
+  let commands: ReturnType<RemoteAgentSource['getCommands']> = [];
+  let starts: ReturnType<RemoteAgentSource['getStarts']> = [];
+  test.remote.getCommands = () => commands;
+  test.remote.getStarts = () => starts;
+
+  const handle = await test.source.openSession(address, signal());
+  const release = handle.activate();
+  test.publish();
+
+  commands = [
+    {
+      id: 'send-1',
+      kind: 'send',
+      sessionId: 's',
+      userMessageId: 'user-msg-1',
+      text: 'Hello over weak network',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+
+  const pendingSnap = handle.state.getSnapshot();
+  expect(pendingSnap.pendingSubmission).toMatchObject({
+    userMessageId: 'user-msg-1',
+    input: { parts: [{ type: 'text', text: 'Hello over weak network' }] },
+  });
+  expect(pendingSnap.actions.send?.availability).toEqual({ state: 'disabled', reason: 'busy' });
+
+  // Reference stays stable across unrelated republishes while the same operation stays pending.
+  test.publishOperations();
+  expect(handle.state.getSnapshot().pendingSubmission).toBe(pendingSnap.pendingSubmission);
+
+  commands = [{ ...commands[0], status: 'applied' }];
+  test.publishOperations();
+  expect(handle.state.getSnapshot().pendingSubmission).toBeUndefined();
+
+  // Draft pending start also surfaces pendingSubmission.
+  const agents = await test.source.catalog.listAgents(undefined, signal());
+  const workspaces = await test.source.catalog.listWorkspaces!(
+    agents.items[0].ref,
+    undefined,
+    signal(),
+  );
+  const draft = await test.source.catalog.prepareDraft(
+    {
+      agent: agents.items[0].ref,
+      workspace: workspaces.items[0].ref,
+      draftId: 'draft-1' as DraftId,
+    },
+    signal(),
+  );
+  starts = [
+    {
+      id: 'start-1',
+      draftId: 'draft-1',
+      agentId: 'a',
+      workspace: { kind: 'registered', id: 'w' },
+      text: 'First draft message',
+      status: 'pending',
+    },
+  ];
+  test.publishOperations();
+  expect(draft.state.getSnapshot().pendingSubmission).toMatchObject({
+    input: { parts: [{ type: 'text', text: 'First draft message' }] },
+  });
+
+  draft.dispose();
+  release();
+  handle.dispose();
+  test.source.dispose();
+});
+
+it('does not cache incomplete history rows so partial content recovery updates immediately (M-B9)', async () => {
+  const test = fixture();
+  const makePartial = (firstLoaded: boolean) => ({
+    ...message('m1'),
+    version: 'rev-1',
+    parts: [
+      {
+        id: 'p1',
+        kind: 'text' as const,
+        state: 'completed' as const,
+        text: firstLoaded ? 'Recovered part 1' : '',
+        complete: firstLoaded,
+      },
+      {
+        id: 'p2',
+        kind: 'text' as const,
+        state: 'completed' as const,
+        text: '',
+        complete: false,
+      },
+    ],
+  });
+  jest
+    .mocked(test.remote.history)
+    .mockResolvedValueOnce({ items: [makePartial(false)] })
+    .mockResolvedValueOnce({ items: [makePartial(true)] });
+
+  const handle = await test.source.openSession(address, signal());
+  const firstWindow = await handle.history.openLatest(signal());
+  expect(firstWindow.initial.items[0].completeness).toBe('partial');
+  expect(
+    firstWindow.initial.items[0].display.data.parts?.some(
+      (part) => part.type === 'text' && part.text === 'Recovered part 1',
+    ),
+  ).toBe(false);
+  firstWindow.dispose();
+
+  const secondWindow = await handle.history.openLatest(signal());
+  expect(secondWindow.initial.items[0].completeness).toBe('partial');
+  expect(
+    secondWindow.initial.items[0].display.data.parts?.some(
+      (part) => part.type === 'text' && part.text === 'Recovered part 1',
+    ),
+  ).toBe(true);
+  secondWindow.dispose();
+  handle.dispose();
   test.source.dispose();
 });

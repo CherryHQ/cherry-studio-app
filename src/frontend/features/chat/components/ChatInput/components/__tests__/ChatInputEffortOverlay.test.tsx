@@ -3,8 +3,9 @@ import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
+
 import { EffortSliderTrack } from '../../effortSlider/components/EffortSliderTrack';
-import type { ChatInputReasoningEffort } from '../../utils/chatInputReasoning';
 import { ChatInputEffortBackdrop } from '../ChatInputEffortBackdrop/ChatInputEffortBackdrop';
 import { ChatInputEffortOverlay } from '../ChatInputEffortOverlay';
 
@@ -24,6 +25,7 @@ let mockAnimation: TestAnimation | undefined;
 let mockReducedMotion = false;
 let mockKeyboardVisible = false;
 let mockTime = 0;
+let mockBackHandler: { enabled: boolean; onBack: () => void } | null = null;
 const mockAnimatedStyles = new WeakMap<object, () => ViewStyle>();
 
 jest.mock('react-native', () => {
@@ -50,6 +52,7 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
+    useAnimatedReaction: jest.fn(),
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: unknown) => {
@@ -105,6 +108,11 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnUI: (callback: () => void) => callback(),
 }));
 
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFocusedBackPress: (onBack: () => void, enabled = true) => {
+    mockBackHandler = { enabled, onBack };
+  },
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
   Portal: ({ children }: { children: ReactNode }) => children,
   TextAnimation: { Rotating: () => null },
@@ -173,6 +181,7 @@ describe('ChatInputEffortOverlay motion', () => {
     mockReducedMotion = false;
     mockKeyboardVisible = false;
     mockTime = 0;
+    mockBackHandler = null;
   });
   afterEach(() => act(() => renderer?.unmount()));
 
@@ -466,5 +475,40 @@ describe('ChatInputEffortOverlay motion', () => {
     close();
     expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
     expect(mockAnimation).toBeUndefined();
+  });
+
+  test('registers focused Android back press only while open and dismisses the overlay', () => {
+    mockReducedMotion = true;
+    const createWithNodeMock = create as unknown as (
+      element: ReactElement,
+      options: { createNodeMock: () => unknown },
+    ) => ReactTestRenderer;
+    act(() => {
+      renderer = createWithNodeMock(
+        <ChatInputEffortOverlay
+          onChange={jest.fn()}
+          reasoningEffort="high"
+          reasoningEfforts={['low', 'high']}
+        >
+          {(gauge) => <View>{gauge}</View>}
+        </ChatInputEffortOverlay>,
+        {
+          createNodeMock: () => ({
+            measureInWindow: (callback: (...frame: number[]) => void) =>
+              callback(16, 1040, 788, 100),
+          }),
+        },
+      );
+    });
+
+    expect(mockBackHandler?.enabled).toBe(false);
+
+    open();
+    expect(mockBackHandler?.enabled).toBe(true);
+    expect(node('chat-input-effort-slider')).toBeDefined();
+
+    act(() => mockBackHandler!.onBack());
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    expect(mockBackHandler?.enabled).toBe(false);
   });
 });

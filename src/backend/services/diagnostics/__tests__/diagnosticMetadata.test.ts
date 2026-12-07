@@ -1,9 +1,11 @@
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { sanitizeTraceAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
+import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
 
 import { projectDiagnosticLog, projectDiagnosticTrace } from '../diagnosticMetadata';
 import { projectDiagnosticLine } from '../sourceCollector';
@@ -24,6 +26,45 @@ const trace: TraceSpanRecord = {
   endedAt: 200,
   durationMs: 100,
 };
+
+test('preserves signed provider codes through trace sanitization and export', () => {
+  // Synthetic trace attributes with provider and runtime codes.
+  const attributes = {
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+    'error.code': '-10003',
+    'error.source.code': '-10003',
+  };
+  const sanitized = sanitizeTraceAttributes(attributes);
+  expect(sanitized).toEqual({
+    'error.provider.code': '-10003',
+    'error.provider.type': '-10004',
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: sanitized })?.attributes).toEqual(
+    sanitized,
+  );
+  const privateCode = { 'error.provider.code': '-private' };
+  expect(sanitizeTraceAttributes(privateCode)).toEqual({});
+  expect(projectDiagnosticTrace({ ...trace, attributes: privateCode })?.attributes).toEqual({});
+});
+
+test('admits signed provider codes in projected diagnostic log summaries', () => {
+  // Synthetic provider failure as captured by the logger.
+  const error = {
+    origin: 'provider',
+    code: 'provider_error',
+    context: { statusCode: 503, responseBody: '{"error":{"err_code":-10003}}' },
+  };
+  const raw = {
+    ...createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, []),
+    error,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(DiagnosticLogsSchema.element.shape.facts.parse(projected?.facts)).toMatchObject({
+    'error.provider.code': '-10003',
+    'error.code': 'provider_error',
+  });
+});
 
 test('exports captured context without attributing legacy records to the submitting account', () => {
   installDiagnosticContextReader(() => ({ accountSubjectId: 'submitter', jsVersion: '0.6.0' }));
@@ -416,6 +457,40 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       },
     })?.attributes,
   ).toEqual({});
+});
+
+test('projects safe final Responses request facts through capture and archive export', () => {
+  const attributes = sanitizeTraceAttributes({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    ...summarizeResponsesRequestParameters({
+      reasoning: { effort: 'high', summary: 'concise' },
+      include: ['reasoning.encrypted_content', 'private-include'],
+      max_output_tokens: 1024,
+      text: { format: { type: 'json_schema', description: 'private schema description' } },
+    }),
+  });
+  const record = { ...trace, name: 'pi.generate_content', attributes };
+  expect(projectDiagnosticTrace(record)?.attributes).toEqual({
+    'gen_ai.request.message_roles': 'user',
+    'gen_ai.request.reasoning.effort': 'high',
+    'gen_ai.request.reasoning.summary': 'concise',
+    'gen_ai.request.include': 'reasoning.encrypted_content',
+    'gen_ai.request.max_tokens': 1024,
+    'gen_ai.request.max_tokens_field': 'max_output_tokens',
+    'gen_ai.request.text.format.type': 'json_schema',
+  });
+
+  expect(
+    projectDiagnosticTrace({
+      ...record,
+      attributes: {
+        'gen_ai.request.include': 'reasoning.encrypted_content|private-value',
+        'gen_ai.request.reasoning.summary': 'private-value',
+        'gen_ai.request.text.format.type': 'private-value',
+      },
+    })?.attributes,
+  ).toEqual({ 'gen_ai.request.include': 'reasoning.encrypted_content' });
 });
 
 test('retains observed compaction lifecycle facts without its error or summary text', () => {

@@ -1,4 +1,5 @@
-import { Dialog } from '@cherrystudio/ui/components';
+import { MarkdownText } from '@cherrystudio/ui/components';
+import { Dialog } from '@cherrystudio/ui/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
@@ -27,11 +28,13 @@ jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-us' } }),
 }));
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
   Button: ({ children }: { children: ReactNode }) => children,
-  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
   Spinner: () => null,
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  MarkdownText: ({ markdown }: { markdown: string }) => markdown,
 }));
 const release: AppUpdateRelease = {
   channel: 'domestic-stores',
@@ -120,6 +123,26 @@ test('an open update dialog requests and displays release notes', async () => {
   expect(rendered()).toContain('Release notes');
   expect(rendered()).toContain('appUpdate.currentVersion');
   expect(rendered()).toContain('appUpdate.openStore');
+  expect(renderer.root.findAllByType(MarkdownText)).toHaveLength(0);
+});
+
+test('the OPPO update dialog renders GitHub release notes as Markdown', async () => {
+  const notes = '## Fixes\n\n- One';
+  mockUpdate.releaseNotes.mockResolvedValue(notes);
+  await act(async () => {
+    renderer = create(
+      tree({
+        ...release,
+        store: 'oppo',
+        id: 'domestic-stores:oppo:apk:2.0.0',
+        notes,
+        notesSource: 'github',
+      }),
+    );
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  expect(renderer.root.findByType(MarkdownText).props.markdown).toBe(notes);
 });
 
 test('reopening an update dialog shows cached notes without another request', async () => {

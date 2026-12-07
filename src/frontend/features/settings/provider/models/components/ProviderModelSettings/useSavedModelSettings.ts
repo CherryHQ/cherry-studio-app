@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useMutation } from '@/frontend/data';
+import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import type { UpdateModelDto } from '@/shared/data/api/schemas/models';
 import { ENDPOINT_TYPE, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -28,7 +29,6 @@ import {
   type ProviderModelAddFormState,
 } from '../../utils/providerModelAdd';
 import { createModelPricingDraft } from '../../utils/providerModelPricing';
-import { refreshProviderModelQueries } from '../../utils/refreshProviderModelQueries';
 import type { ProviderModelLimitField, ProviderModelSettingsValue } from './types';
 
 type SwitchField = ProviderModelAddCapability | 'supportsStreaming';

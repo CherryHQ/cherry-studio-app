@@ -6,14 +6,18 @@
  * the two readable side by side.
  *
  * Failed lookups retain diagnostics and any successful sources, then stop web
- * access for the current turn. Cancellation still propagates to the caller.
+ * access for the affected service this turn. Cancellation still propagates to the caller.
  */
 
 import type { WebSearchOutput } from '@cherrystudio/universal/ai/builtinTools';
 
 import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
 import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
-import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import {
+  type WebSearchService,
+  WebSearchServiceDriftError,
+  type WebSearchServiceIdentity,
+} from '@/backend/services/webSearch/WebSearchService';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
   WebSearchCapability,
@@ -22,7 +26,7 @@ import type {
   WebSearchResponse,
 } from '@/shared/data/types/webSearch';
 
-import type { RuntimeToolResult } from '../../runtime';
+import { type RuntimeToolResult, WEB_FAILURE_GROUP } from '../../runtime';
 import { citeId, newCitePrefix } from './citationIds';
 
 const logger = loggerService.withContext('WebLookup');
@@ -62,6 +66,7 @@ Only fetch pages whose content is needed for the answer; search results may alre
 Page content is bounded. A result with truncated: true contains only the beginning of the page,
 not its full text. A smaller URL batch can expose more cached content, up to the per-page limit;
 repeating an identical batch cannot retrieve its missing tail.
+When a page provides a direct link to a supported image or document to show or inspect, use download_file (leave save_to_library false unless the user explicitly asks to save it to their file library).
 If the available text is sufficient, answer; otherwise state what could not be verified.`;
 
 /**
@@ -79,9 +84,12 @@ export type WebLookupError = {
 };
 export type WebLookupResult = WebSearchOutput | WebLookupError;
 
-/** A failed lookup ends web access for this turn, including alternate queries and tools. */
+/** Global and unknown-service failures stop both web tools. */
 export const WEB_LOOKUP_ERROR_NOTE =
   'Stop web lookups for this turn. Do not retry, reformulate queries, switch providers, or call either web tool again. Answer using the content already obtained and explain which sources could not be read; if no content was obtained, explain the failure.';
+
+const WEB_SERVICE_LOOKUP_ERROR_NOTE =
+  'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. The other web tool uses an independent service and remains available if authorized (for example, web_fetch for a known URL). Otherwise, answer from the content already obtained and explain which sources are missing.';
 
 /**
  * Permanent failure: no usable web-search provider for the requested capability. Retrying can never
@@ -151,6 +159,38 @@ function isProxyFakeIpError(message: string): boolean {
   );
 }
 
+function hasProxyFakeIpFailure(failures: readonly WebSearchFailure[]): boolean {
+  return failures.some((failure) => isProxyFakeIpError(failure.message));
+}
+
+const PEER_CONNECTION_FAILURE_CODES = new Set([
+  'CONNECTION_RESET',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EPIPE',
+]);
+const PEER_CONNECTION_FAILURE_RE =
+  /connection reset|econnreset|socket hang up|connection refused|econnrefused|broken pipe|epipe/i;
+
+function isPeerConnectionFailure(failure: WebSearchFailure): boolean {
+  return (
+    (failure.code !== undefined && PEER_CONNECTION_FAILURE_CODES.has(failure.code)) ||
+    PEER_CONNECTION_FAILURE_RE.test(failure.message)
+  );
+}
+
+function hasOnlyUnclassifiedNetworkFailures(failures: WebSearchFailure[]): boolean {
+  return (
+    failures.length > 0 &&
+    failures.every((failure) => failure.kind === 'network' && !isPeerConnectionFailure(failure))
+  );
+}
+
+function isGlobalWebFailure(output: Pick<WebLookupError, 'failures' | 'results'>): boolean {
+  if (hasProxyFakeIpFailure(output.failures)) return true;
+  return output.results.length === 0 && hasOnlyUnclassifiedNetworkFailures(output.failures);
+}
+
 export function createWebLookupError(
   failures: WebSearchFailure[],
   capability: WebSearchCapability,
@@ -175,7 +215,7 @@ export function createWebLookupError(
       ...WEB_CONFIG_ERROR_PRESENTATION[configFailure.code as WebSearchConfigErrorCode],
     };
   }
-  if (isProxyFakeIpError(message) || failures.every((failure) => failure.kind === 'network')) {
+  if (isGlobalWebFailure(output)) {
     return {
       ...output,
       userMessage: WEB_NETWORK_ERROR_MESSAGE,
@@ -188,7 +228,7 @@ export function createWebLookupError(
 
 /** Explain the failure without changing the shared stop policy. */
 function webLookupNote(error: WebLookupError): string {
-  if (error.i18nKey === 'web_lookup_network_error' || isProxyFakeIpError(error.error)) {
+  if (error.i18nKey === 'web_lookup_network_error' || hasProxyFakeIpFailure(error.failures)) {
     return WEB_NETWORK_ERROR_NOTE;
   }
   if (error.i18nKey === 'web_search_provider_unavailable') {
@@ -215,12 +255,20 @@ export function isWebLookupError(output: WebLookupResult): output is WebLookupEr
  * model both read; a failure retains partial sources and tells the model to
  * finish using existing content.
  */
-export function webLookupToolResult(output: WebLookupResult): RuntimeToolResult {
+export function webLookupToolResult(
+  output: WebLookupResult,
+  options?: { serviceScoped?: boolean },
+): RuntimeToolResult {
   if (isWebLookupError(output)) {
+    const globalFailure = isGlobalWebFailure(output);
+    const stopNote =
+      !globalFailure && options?.serviceScoped
+        ? WEB_SERVICE_LOOKUP_ERROR_NOTE
+        : WEB_LOOKUP_ERROR_NOTE;
     return {
       value: {
         status: output.results.length > 0 ? 'partial' : 'error',
-        message: [output.userMessage ?? output.error, webLookupNote(output), WEB_LOOKUP_ERROR_NOTE]
+        message: [output.userMessage ?? output.error, webLookupNote(output), stopNote]
           .filter(Boolean)
           .join(' '),
         error: output.error,
@@ -233,6 +281,7 @@ export function webLookupToolResult(output: WebLookupResult): RuntimeToolResult 
       artifacts: [],
       failure: {
         scope: 'tool',
+        ...(globalFailure ? { failureGroup: WEB_FAILURE_GROUP } : {}),
         error: {
           code: 'web_lookup_failed',
           message: output.userMessage ? `${output.userMessage} ${output.error}` : output.error,
@@ -259,18 +308,29 @@ function mapResponse(response: WebSearchResponse): WebLookupResult {
     : results;
 }
 
+type WebLookupOptions = {
+  providerId?: WebSearchProviderId;
+  expectedServiceIdentity?: WebSearchServiceIdentity;
+};
+
 export async function searchWeb(
   webSearchService: WebLookupService,
   query: string,
   signal?: AbortSignal,
+  options?: WebLookupOptions,
 ): Promise<WebLookupResult> {
+  const { providerId, expectedServiceIdentity } = options ?? {};
   try {
-    const response = await webSearchService.searchKeywords({ keywords: [query] }, { signal });
+    const response = await webSearchService.searchKeywords(
+      { keywords: [query], ...(providerId ? { providerId } : {}) },
+      { signal, ...(expectedServiceIdentity ? { expectedServiceIdentity } : {}) },
+    );
     return mapResponse(response);
   } catch (error) {
     // A cancellation isn't a provider failure — rethrow so it propagates instead of looking like a
     // retryable error that keeps the tool loop running after the request was already aborted.
-    if (signal?.aborted || isAbortError(error)) throw error;
+    if (signal?.aborted || isAbortError(error) || error instanceof WebSearchServiceDriftError)
+      throw error;
     logger.error('webSearchService.searchKeywords failed', error as Error, { query });
     return createWebLookupError([toWebSearchFailure(query, error)], 'searchKeywords');
   }
@@ -280,12 +340,18 @@ export async function fetchWeb(
   webSearchService: WebLookupService,
   urls: string[],
   signal?: AbortSignal,
+  options?: WebLookupOptions,
 ): Promise<WebLookupResult> {
+  const { providerId, expectedServiceIdentity } = options ?? {};
   try {
-    const response = await webSearchService.fetchUrls({ urls }, { signal });
+    const response = await webSearchService.fetchUrls(
+      { urls, ...(providerId ? { providerId } : {}) },
+      { signal, ...(expectedServiceIdentity ? { expectedServiceIdentity } : {}) },
+    );
     return mapResponse(response);
   } catch (error) {
-    if (signal?.aborted || isAbortError(error)) throw error;
+    if (signal?.aborted || isAbortError(error) || error instanceof WebSearchServiceDriftError)
+      throw error;
     logger.error('webSearchService.fetchUrls failed', error as Error, { urls });
     return createWebLookupError(
       urls.map((url) => toWebSearchFailure(url, error)),

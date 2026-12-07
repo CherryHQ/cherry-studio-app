@@ -1,13 +1,30 @@
 import { z } from 'zod';
 
-import { createHttpClient, HttpError } from '@/backend/services/http';
+import { createHttpClient, isHttpError } from '@/backend/services/http';
 import type { ApkUpdateRelease, AppUpdateResult } from '@/shared/contracts/appUpdate';
 
 import { normalizeReleaseNotes } from './releaseNotes';
 import { compareReleaseVersions } from './releaseVersion';
 
 const REPOSITORY = 'CherryHQ/cherry-studio-app';
+const MAX_RETRY_AFTER_MS = 60 * 60_000;
+const IMF_FIXDATE =
+  /^(?<weekday>[A-Z][a-z]{2}), (?<day>\d{2}) (?<month>[A-Z][a-z]{2}) (?<year>\d{4}) (?<time>\d{2}:\d{2}:\d{2}) GMT$/;
+const RFC850_DATE =
+  /^(?<weekday>[A-Z][a-z]+), (?<day>\d{2})-(?<month>[A-Z][a-z]{2})-(?<year>\d{2}) (?<time>\d{2}:\d{2}:\d{2}) GMT$/;
+const ASCTIME_DATE =
+  /^(?<weekday>[A-Z][a-z]{2}) (?<month>[A-Z][a-z]{2}) (?<day>\d{2}| \d) (?<time>\d{2}:\d{2}:\d{2}) (?<year>\d{4})$/;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export type ApkReleaseSource = 'gitcode' | 'github';
+type ApkReleaseResult =
+  | ({ status: 'available' } & ApkUpdateRelease)
+  | Exclude<AppUpdateResult, { status: 'available' }>;
+type FetchApkRelease = () => ReturnType<typeof fetchReleaseFromSource>;
+type RunApkReleaseCheck = (
+  source: ApkReleaseSource,
+  fetchRelease: FetchApkRelease,
+) => ReturnType<FetchApkRelease>;
 const ReleaseSchema = z.object({
   tag_name: z.string().regex(/^v?\d+\.\d+\.\d+$/),
   prerelease: z.boolean(),
@@ -58,6 +75,124 @@ export async function checkApkRelease(
   source: ApkReleaseSource,
   signal?: AbortSignal,
 ): Promise<AppUpdateResult> {
+  return (await checkApkReleaseWithSource(currentVersion, source, signal)).result;
+}
+
+export async function checkApkReleaseWithSource(
+  currentVersion: string,
+  source: ApkReleaseSource,
+  signal?: AbortSignal,
+  runCheck: RunApkReleaseCheck = (_source, fetchRelease) => fetchRelease(),
+): Promise<{ source: ApkReleaseSource; result: ApkReleaseResult }> {
+  const { source: resolvedSource, release } = await fetchReleaseWithFallback(
+    source,
+    runCheck,
+    signal,
+  );
+  let result: ApkReleaseResult;
+  if (!release) {
+    result = { status: 'unavailable', reason: 'noRelease' };
+  } else if (compareReleaseVersions(release.latestVersion, currentVersion) <= 0) {
+    result = { status: 'upToDate', currentVersion };
+  } else {
+    result = {
+      status: 'available',
+      channel: 'apk',
+      id: `apk:${release.latestVersion}`,
+      currentVersion,
+      ...release,
+    };
+  }
+  return { source: resolvedSource, result };
+}
+
+export function apkRetryAfterDeadline(error: unknown, now: number): number | undefined {
+  if (!isHttpError(error) || error.status !== 429) return undefined;
+  const value = error.retryAfter?.replace(/^[ \t]+|[ \t]+$/g, '');
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return now + Math.min(Number(value) * 1000, MAX_RETRY_AFTER_MS);
+  const retryAt = parseHttpDate(value, now);
+  if (retryAt === undefined) return undefined;
+  return Math.min(Math.max(retryAt, now), now + MAX_RETRY_AFTER_MS);
+}
+
+function parseHttpDate(value: string, now: number): number | undefined {
+  const parts = (IMF_FIXDATE.exec(value) ?? RFC850_DATE.exec(value) ?? ASCTIME_DATE.exec(value))
+    ?.groups;
+  if (!parts) return undefined;
+  const { weekday, day, month, year, time } = parts;
+  const monthIndex = MONTHS.indexOf(month);
+  const dayOfMonth = Number(day);
+  const [hour, minute, second] = time.split(':').map(Number);
+  if (hour > 23 || minute > 59 || second > 60) return undefined;
+  if (second === 60 && (hour !== 23 || minute !== 59)) return undefined;
+
+  const date = new Date(0);
+  date.setUTCHours(hour, minute, Math.min(second, 59));
+  const leapSecondMs = second === 60 ? 1000 : 0;
+  let fullYear = Number(year);
+  if (year.length === 2) {
+    // RFC 9110 resolves RFC 850 years within the 100-year window ending 50 years from now.
+    const upperLimit = new Date(now);
+    upperLimit.setUTCFullYear(upperLimit.getUTCFullYear() + 50);
+    fullYear += Math.floor((upperLimit.getUTCFullYear() - fullYear) / 100) * 100;
+    const candidate = date.setUTCFullYear(fullYear, monthIndex, dayOfMonth) + leapSecondMs;
+    if (candidate > upperLimit.getTime()) {
+      fullYear -= 100;
+    }
+  }
+  date.setUTCFullYear(fullYear, monthIndex, dayOfMonth);
+  const expectedWeekday = WEEKDAYS[date.getUTCDay()];
+  if (
+    fullYear < 1900 ||
+    date.getUTCMonth() !== monthIndex ||
+    date.getUTCDate() !== dayOfMonth ||
+    weekday !== (year.length === 2 ? expectedWeekday : expectedWeekday.slice(0, 3))
+  ) {
+    return undefined;
+  }
+  return date.getTime() + leapSecondMs;
+}
+
+async function fetchReleaseWithFallback(
+  source: ApkReleaseSource,
+  runCheck: RunApkReleaseCheck,
+  signal?: AbortSignal,
+) {
+  const fetchFrom = async (mirror: ApkReleaseSource) => ({
+    source: mirror,
+    release: await runCheck(mirror, () => fetchReleaseFromSource(mirror, signal)),
+  });
+  signal?.throwIfAborted();
+  try {
+    return await fetchFrom(source);
+  } catch (primaryError) {
+    signal?.throwIfAborted();
+    if (!isHttpError(primaryError) || primaryError.status !== 429) throw primaryError;
+
+    const alternate = source === 'gitcode' ? 'github' : 'gitcode';
+    try {
+      return await fetchFrom(alternate);
+    } catch (alternateError) {
+      signal?.throwIfAborted();
+      // The module records each mirror's cooldown before the fallback selects the reported error.
+      if (isHttpError(alternateError) && alternateError.status === 429) {
+        const now = Date.now();
+        const primaryRetryAt = apkRetryAfterDeadline(primaryError, now);
+        const alternateRetryAt = apkRetryAfterDeadline(alternateError, now);
+        if (
+          primaryRetryAt !== undefined &&
+          (alternateRetryAt === undefined || primaryRetryAt > alternateRetryAt)
+        ) {
+          throw primaryError;
+        }
+      }
+      throw alternateError;
+    }
+  }
+}
+
+async function fetchReleaseFromSource(source: ApkReleaseSource, signal?: AbortSignal) {
   let data: unknown;
   try {
     const response = await sources[source].api.request<unknown>({
@@ -69,8 +204,7 @@ export async function checkApkRelease(
     });
     data = response.data;
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404)
-      return { status: 'unavailable', reason: 'noRelease' };
+    if (isHttpError(error) && error.status === 404) return null;
     throw error;
   }
   const release = ReleaseSchema.parse(data);
@@ -89,19 +223,9 @@ export async function checkApkRelease(
     !hasAttachment(`cherry-studio-${latestVersion}-android.apk`, urls.downloadUrl) ||
     !hasAttachment('SHA256SUMS', urls.checksumUrl)
   ) {
-    return { status: 'unavailable', reason: 'noRelease' };
+    return null;
   }
-  return compareReleaseVersions(latestVersion, currentVersion) > 0
-    ? {
-        status: 'available',
-        channel: 'apk',
-        id: `apk:${latestVersion}`,
-        currentVersion,
-        latestVersion,
-        notes: normalizeReleaseNotes(release.body),
-        ...urls,
-      }
-    : { status: 'upToDate', currentVersion };
+  return { latestVersion, notes: normalizeReleaseNotes(release.body), ...urls };
 }
 
 export function assertApkRelease(release: ApkUpdateRelease, currentVersion: string): void {

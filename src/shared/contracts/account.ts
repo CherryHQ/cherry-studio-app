@@ -51,7 +51,17 @@ export type AccountState = Readonly<{
   organizationName?: string;
 }>;
 
-export type PrivateSignIn = { address: string; username: string; password: string };
+export type PrivateSignIn =
+  | { method: 'password'; address: string; username: string; password: string }
+  /** Browser single sign-on through the deployment's identity provider. */
+  | { method: 'sso'; address: string };
+
+/** How a private deployment accepts sign-in, read before its credentials are requested. */
+export type PrivateServer = Readonly<{
+  /** Normalized address, as the following sign-in uses it. */
+  address: string;
+  sso: boolean;
+}>;
 
 /**
  * Sign-in, switching and sign-out. A community account, signed in or not, uses the installation's
@@ -62,11 +72,13 @@ export interface AccountModule {
   getState(): AccountState;
   subscribe(listener: () => void): () => void;
   /**
-   * Cloud browser sign-in, or direct password sign-in to a private deployment. Resolves true when
-   * the app stays where it is: a community account signed in, or the open organization signed in
-   * again. Another organization reloads the app instead.
+   * Cloud browser sign-in, or password or single sign-on to a private deployment. Resolves true
+   * when the app stays where it is: a community account signed in, or the open organization signed
+   * in again. Another organization reloads the app instead. A dismissed browser resolves false.
    */
   signIn(options?: PrivateSignIn): Promise<boolean>;
+  /** Reaches a private deployment and reads whether it offers single sign-on. */
+  inspectPrivateServer(address: string): Promise<PrivateServer>;
   /** Opens the web space chooser using the current browser sign-in. */
   switchSpace(): Promise<boolean>;
   /** Completes live and cold-start callbacks once, then activates the admitted local profile. */

@@ -105,4 +105,27 @@ describe('createSiliconProvider', () => {
     expect(sent).not.toHaveProperty('image3');
     expect(sent).not.toHaveProperty('batch_size');
   });
+
+  it.each([
+    ['OpenMOSS-Team/MOSS-Image', undefined, '1024x1024'],
+    ['OpenMOSS-Team/MOSS-Image', '1536x1024', '1536x1024'],
+    ['Kwai-Kolors/Kolors', undefined, undefined],
+  ] as const)('sends the correct size for %s with size %s', async (modelId, size, expected) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ images: [{ url: 'https://images.example.com/result.png' }] }),
+      );
+    await createSiliconProvider({ apiKey: 'sk-test', fetch }).imageModel(modelId).doGenerate({
+      prompt: 'A fox',
+      size,
+      n: 1,
+      aspectRatio: undefined,
+      seed: undefined,
+      files: undefined,
+      mask: undefined,
+      providerOptions: {},
+    });
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).image_size).toBe(expected);
+  });
 });

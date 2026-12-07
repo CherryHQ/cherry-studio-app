@@ -8,29 +8,16 @@
  *
  * All requests include the APP-Code header.
  */
-import { AnthropicMessagesLanguageModel } from '@ai-sdk/anthropic/internal';
-import { GoogleGenerativeAILanguageModel } from '@ai-sdk/google/internal';
-import {
-  OpenAICompatibleChatLanguageModel,
-  OpenAICompatibleEmbeddingModel,
-} from '@ai-sdk/openai-compatible';
-import {
-  OpenAIChatLanguageModel,
-  OpenAIResponsesLanguageModel,
-  OpenAISpeechModel,
-} from '@ai-sdk/openai/internal';
-import type {
-  EmbeddingModelV3,
-  ImageModelV3,
-  LanguageModelV3,
-  ProviderV3,
-  RerankingModelV3,
-} from '@ai-sdk/provider';
-import type { FetchFunction } from '@ai-sdk/provider-utils';
-import { loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
-import { OpenAICompatibleRerankingModel } from '@cherrystudio/ai-sdk-provider';
+import { OpenAIChatLanguageModel, OpenAISpeechModel } from '@ai-sdk/openai/internal';
+import type { LanguageModelV3 } from '@ai-sdk/provider';
+import { type FetchFunction, loadApiKey, withoutTrailingSlash } from '@ai-sdk/provider-utils';
 import { ENDPOINT_TYPE, type EndpointType } from '@cherrystudio/universal/data/types/model';
 
+import {
+  createGatewayModels,
+  gatewayEndpointUrl,
+  type GatewayProvider,
+} from '../gateway/gatewayModels';
 import { createAihubmixImageModel } from './aihubmixImageModel';
 import { resolveAihubmixChatFamily } from './aihubmixRouting';
 
@@ -45,13 +32,7 @@ export interface AihubmixProviderSettings {
   fetch?: FetchFunction;
 }
 
-export interface AihubmixProvider extends ProviderV3 {
-  (modelId: string): LanguageModelV3;
-  languageModel(modelId: string): LanguageModelV3;
-  embeddingModel(modelId: string): EmbeddingModelV3;
-  imageModel(modelId: string): ImageModelV3;
-  rerankingModel(modelId: string): RerankingModelV3;
-}
+export type AihubmixProvider = GatewayProvider;
 
 export function createAihubmix(options: AihubmixProviderSettings = {}): AihubmixProvider {
   const { baseURL = 'https://aihubmix.com/v1', fetch: customFetch } = options;
@@ -78,81 +59,38 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
     ...options.headers,
   });
 
-  const chatUrl = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(chatBaseURL)}${path}`;
-  const responsesUrl = ({ path }: { path: string; modelId: string }) =>
-    `${withoutTrailingSlash(responsesBaseURL)}${path}`;
-
+  const chatUrl = gatewayEndpointUrl(chatBaseURL);
   const rootURL = (withoutTrailingSlash(baseURL) ?? baseURL).replace(/\/v1$/, '');
-  const geminiBaseURL =
-    options.endpointBaseURLs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT] ?? `${rootURL}/gemini/v1beta`;
+  const geminiBaseURL = options.endpointBaseURLs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT];
 
-  const createAnthropicModel = (modelId: string) => {
-    const headers = authHeaders();
-    return new AnthropicMessagesLanguageModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.anthropic`,
-      baseURL: anthropicBaseURL,
-      headers: () => ({ ...headers, 'x-api-key': resolveApiKey() }),
-      fetch: customFetch,
-      supportedUrls: () => ({ 'image/*': [/^https?:\/\/.*$/] }),
-      // AiHubMix may route Claude models to Vertex/Bedrock backends, which reject the
-      // `structured-outputs-2025-11-13` beta header added by @ai-sdk/anthropic for
-      // claude-opus-4-6 / claude-sonnet-4-6 / claude-*-4-5 / claude-opus-4-1. Falling
-      // back to function-tool-based structured outputs keeps tool use (incl. MCP) working
-      // across all downstream backends. See issue #14375.
-      supportsNativeStructuredOutput: false,
-    });
-  };
-
-  const createGeminiModel = (modelId: string) => {
-    const headers = authHeaders();
-    return new GoogleGenerativeAILanguageModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.google`,
-      baseURL: geminiBaseURL,
-      headers: () => ({ ...headers, 'x-goog-api-key': resolveApiKey() }),
-      fetch: customFetch,
-      generateId: () => `${AIHUBMIX_PROVIDER_NAME}-${Date.now()}`,
-      supportedUrls: () => ({}),
-    });
-  };
-
-  const createOpenAICompatibleChatModel = (modelId: string): LanguageModelV3 =>
-    new OpenAICompatibleChatLanguageModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.chat`,
-      url: chatUrl,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
-
-  const createOpenAIChatModel = (modelId: string): LanguageModelV3 =>
-    new OpenAIChatLanguageModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.chat`,
-      url: chatUrl,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
-
-  const createResponsesModel = (modelId: string): LanguageModelV3 =>
-    new OpenAIResponsesLanguageModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.openai-response`,
-      url: responsesUrl,
-      headers: authHeaders,
-      fetch: customFetch,
-      fileIdPrefixes: ['file-'],
-    });
+  const models = createGatewayModels({
+    name: AIHUBMIX_PROVIDER_NAME,
+    chatBaseURL,
+    responsesBaseURL,
+    anthropicBaseURL,
+    geminiBaseURL: geminiBaseURL ?? `${rootURL}/gemini/v1beta`,
+    headers: authHeaders,
+    resolveApiKey,
+    fetch: customFetch,
+  });
 
   const createChatModel = (modelId: string): LanguageModelV3 => {
     switch (resolveAihubmixChatFamily(modelId)) {
       case 'anthropic':
-        return createAnthropicModel(modelId);
+        return models.anthropic(modelId);
       case 'gemini':
-        return createGeminiModel(modelId);
+        return models.gemini(modelId);
       case 'openai-chat':
-        return createOpenAIChatModel(modelId);
+        return new OpenAIChatLanguageModel(modelId, {
+          provider: `${AIHUBMIX_PROVIDER_NAME}.chat`,
+          url: chatUrl,
+          headers: authHeaders,
+          fetch: customFetch,
+        });
       case 'openai-responses':
-        return createResponsesModel(modelId);
+        return models.responses(modelId, ['file-']);
       case 'compat':
-        return createOpenAICompatibleChatModel(modelId);
+        return models.compatibleChat(modelId);
     }
   };
 
@@ -161,17 +99,12 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
 
   provider.languageModel = createChatModel;
 
-  provider.embeddingModel = (modelId: string) =>
-    new OpenAICompatibleEmbeddingModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.embedding`,
-      url: chatUrl,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.embeddingModel = models.embedding;
 
   provider.imageModel = (modelId: string) =>
     createAihubmixImageModel(modelId, {
       baseURL: chatBaseURL,
+      geminiBaseURL,
       resolveApiKey,
       headers: authHeaders,
       fetch: customFetch,
@@ -185,13 +118,7 @@ export function createAihubmix(options: AihubmixProviderSettings = {}): Aihubmix
       fetch: customFetch,
     });
 
-  provider.rerankingModel = (modelId: string) =>
-    new OpenAICompatibleRerankingModel(modelId, {
-      provider: `${AIHUBMIX_PROVIDER_NAME}.rerank`,
-      url: chatUrl,
-      headers: authHeaders,
-      fetch: customFetch,
-    });
+  provider.rerankingModel = models.reranking;
 
-  return provider as AihubmixProvider;
+  return provider;
 }

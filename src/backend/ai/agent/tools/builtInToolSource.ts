@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   canRequestDevicePermission,
   canUseDevicePermission,
@@ -90,7 +91,7 @@ import { createSkillInventoryTool } from './skill/skillInventoryTool';
 import { createSshFileTools } from './sshFileTools';
 import { createSshListConnectionsTool, createSshTool, type SshToolAccess } from './sshTool';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
-import { createWebTools, type WebSearchToolDependencies } from './web';
+import { createDownloadFileTool, createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
 import { createWriteFileTool } from './writeFileTool';
 
@@ -111,6 +112,7 @@ export type BuiltInToolScope = {
   paintingModel: ConfiguredPaintingModel | null;
   platform: string;
   webSearchAvailability: WebSearchAvailability;
+  serviceIdentities?: WebSearchToolDependencies['serviceIdentities'];
 };
 
 export type { TurnFileScope, TurnToolResources } from '../resources/managedFileResolver';
@@ -133,21 +135,21 @@ export type SystemCapabilitySource = {
   }): Promise<readonly RuntimeTool[]>;
 };
 
-export type SystemCapabilitySourceDependencies = DeviceToolDependencies &
-  WebSearchToolDependencies & {
-    voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
-    agents: AgentManagementData;
-    skillLibrary: Pick<AgentGlobalSkillService, 'list' | 'countLibrary'>;
-    trash: FileLibraryTrashAccess;
-    /** Null on clients built without the native sandbox, omitting JS and Office tools. */
-    jsSandbox: JsSandbox | null;
-    painting: PaintingToolDependencies;
-    platform: string;
-    preference: PaintingToolDependencies['preference'];
-    supportsToolCalling(model: RuntimeModel): Promise<boolean>;
-    agentConfiguration?: AgentConfigurationAccess;
-    desktopDispatch?: DesktopDispatchAccess;
-  };
+export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
+  webSearch: SystemCapabilityServices['webSearch'];
+  voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  agents: AgentManagementData;
+  skillLibrary: Pick<AgentGlobalSkillService, 'list' | 'countLibrary'>;
+  trash: FileLibraryTrashAccess;
+  /** Null on clients built without the native sandbox, omitting JS and Office tools. */
+  jsSandbox: JsSandbox | null;
+  painting: PaintingToolDependencies;
+  platform: string;
+  preference: PaintingToolDependencies['preference'];
+  supportsToolCalling(model: RuntimeModel): Promise<boolean>;
+  agentConfiguration?: AgentConfigurationAccess;
+  desktopDispatch?: DesktopDispatchAccess;
+};
 
 /**
  * The app services this catalog needs, supplied by whoever constructs it. The
@@ -163,7 +165,8 @@ export type SystemCapabilityServices = {
   ai: PaintingToolDependencies['ai'];
   model: Pick<ModelService, 'getById'>;
   preference: PaintingToolDependencies['preference'];
-  webSearch: WebSearchToolDependencies['webSearch'];
+  webSearch: WebSearchToolDependencies['webSearch'] &
+    Partial<Pick<WebSearchService, 'resolveServiceIdentity'>>;
   trash: FileLibraryTrashAccess;
   agentConfiguration?: AgentConfigurationAccess;
 };
@@ -394,8 +397,9 @@ function createCatalog(
     ...createReminderTools(deviceDeps),
     ...createHealthTools(deviceDeps),
     ...createLocationTools(deviceDeps),
-    ...createWebTools({ webSearch: deps.webSearch }),
+    ...createWebTools({ webSearch: deps.webSearch, serviceIdentities: scope.serviceIdentities }),
     createHttpRequestTool(),
+    createDownloadFileTool(fileAccess.folderId),
     createGenerateImageTool(
       {
         ...deps.painting,
@@ -446,20 +450,24 @@ function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): Run
 }
 
 async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<BuiltInToolScope> {
-  const [deviceAccess, paintingModel, webSearchAvailability] = await Promise.all([
-    resolveDeviceAccess(deps),
-    resolveConfiguredPaintingModel(deps.painting).catch((error: unknown) => {
-      logger.warn('Drawing model lookup failed; omitting generate_image', error as Error);
-      return null;
-    }),
-    resolveWebSearchAvailability(deps),
-  ]);
+  const [deviceAccess, paintingModel, webSearchAvailability, searchIdentity, fetchIdentity] =
+    await Promise.all([
+      resolveDeviceAccess(deps),
+      resolveConfiguredPaintingModel(deps.painting).catch((error: unknown) => {
+        logger.warn('Drawing model lookup failed; omitting generate_image', error as Error);
+        return null;
+      }),
+      resolveWebSearchAvailability(deps),
+      deps.webSearch.resolveServiceIdentity?.('searchKeywords') ?? null,
+      deps.webSearch.resolveServiceIdentity?.('fetchUrls') ?? null,
+    ]);
 
   return {
     deviceAccess,
     paintingModel,
     platform: deps.platform,
     webSearchAvailability,
+    serviceIdentities: { searchKeywords: searchIdentity, fetchUrls: fetchIdentity },
   };
 }
 

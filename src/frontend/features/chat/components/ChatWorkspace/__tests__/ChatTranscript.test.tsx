@@ -9,6 +9,10 @@ let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
 const mockList = jest.fn((_props: { contentTopInset: number }) => null);
+const mockEdgeScrims = jest.fn(
+  (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
+    null,
+);
 const mockTurnDirectory = jest.fn(
   (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
 );
@@ -69,6 +73,22 @@ jest.mock('../components/ChatOlderMessagesIndicator', () => ({
   ChatOlderMessagesIndicator: () => null,
 }));
 
+jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
+  ChatTranscriptEdgeScrims: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
+}));
+
+jest.mock('../components/ChatHistoryErrorBanner', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    ChatHistoryErrorBanner: (props: {
+      title: string;
+      isRetrying?: boolean;
+      onRetry?: () => void;
+    }) => React.createElement(View, { testID: 'history-error-banner', ...props }),
+  };
+});
+
 jest.mock('../hooks/useMessageListInitialRenderGate', () => ({
   useMessageListInitialRenderGate: () => ({
     isCoverVisible: mockCoverVisible,
@@ -86,6 +106,7 @@ describe('ChatTranscript', () => {
     mockCoverVisible = false;
     mockComposerPresented = false;
     mockList.mockClear();
+    mockEdgeScrims.mockClear();
     mockTurnDirectory.mockClear();
   });
 
@@ -201,6 +222,27 @@ describe('ChatTranscript', () => {
     );
   });
 
+  test('renders top and bottom edge scrims only on default surface when composer is not presented', () => {
+    mockHeaderHeight = 104;
+    act(() => {
+      renderer = create(transcript());
+    });
+    expect(mockEdgeScrims).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        contentTopInset: 104,
+        statusBarInset: 0,
+      }),
+    );
+
+    mockEdgeScrims.mockClear();
+    act(() => renderer!.update(transcript({ surface: 'sheet' })));
+    expect(mockEdgeScrims).not.toHaveBeenCalled();
+
+    mockComposerPresented = true;
+    act(() => renderer!.update(transcript({ surface: 'default' })));
+    expect(mockEdgeScrims).not.toHaveBeenCalled();
+  });
+
   test.each([
     { hasOlderMessages: true, hasNewerMessages: false },
     { hasOlderMessages: false, hasNewerMessages: true },
@@ -261,6 +303,65 @@ describe('ChatTranscript', () => {
       );
     });
     expect(mockTurnDirectory.mock.lastCall?.[0].turnCount).toBe(3);
+  });
+
+  test('renders history error banner below the header inset only when unobstructed and not loading', () => {
+    const banners = () =>
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'history-error-banner',
+      );
+    const onRetryHistory = jest.fn();
+    mockHeaderHeight = 84;
+    const renderBanner = (overrides: Partial<Parameters<typeof ChatTranscript>[0]> = {}) =>
+      transcript({
+        historyErrorTitle: 'Failed to load history',
+        isRetryingHistory: true,
+        onRetryHistory,
+        ...overrides,
+      });
+
+    act(() => {
+      renderer = create(renderBanner());
+    });
+    expect(banners()).toHaveLength(1);
+    expect(banners()[0].props).toMatchObject({
+      title: 'Failed to load history',
+      isRetrying: true,
+      onRetry: onRetryHistory,
+    });
+    const wrappers = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        node.props.pointerEvents === 'box-none' &&
+        node.props.style?.top === 84,
+    );
+    expect(wrappers).toHaveLength(1);
+    expect(
+      wrappers[0].findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'history-error-banner',
+      ),
+    ).toHaveLength(1);
+
+    mockIsSelecting = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockIsSelecting = false;
+    mockCoverVisible = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockCoverVisible = false;
+    mockComposerPresented = true;
+    act(() => renderer!.update(renderBanner()));
+    expect(banners()).toHaveLength(0);
+
+    mockComposerPresented = false;
+    act(() => renderer!.update(renderBanner({ isLoadingMore: true })));
+    expect(banners()).toHaveLength(0);
+
+    act(() => renderer!.update(renderBanner({ isLoadingMore: false })));
+    expect(banners()).toHaveLength(1);
   });
 });
 

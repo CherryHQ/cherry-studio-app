@@ -8,16 +8,24 @@ import {
   getPriority,
   getServiceName,
 } from './decorators';
-import type {
-  DependencyNode,
+import {
+  type DependencyNode,
+  isLazyServiceRegistration,
   Phase,
-  ServiceConstructor,
-  ServiceEntry,
-  ServiceMetadata,
-  ServiceToken,
+  type ServiceConstructor,
+  type ServiceEntry,
+  type ServiceMetadata,
+  type ServiceRegistration,
+  type ServiceToken,
 } from './types';
 
 const logger = loggerService.withContext('Lifecycle');
+
+type PendingLazyEntry = {
+  readonly name: string;
+  phase: Phase;
+  readonly load: () => ServiceConstructor;
+};
 
 /**
  * Registration and resolution for one ApplicationHost generation.
@@ -38,6 +46,7 @@ const logger = loggerService.withContext('Lifecycle');
  */
 export class ServiceContainer {
   private readonly services = new Map<string, ServiceEntry>();
+  private readonly lazyServices = new Map<string, PendingLazyEntry>();
   private readonly overrides: ReadonlyMap<string, unknown>;
 
   /**
@@ -51,27 +60,31 @@ export class ServiceContainer {
     this.overrides = new Map(Object.entries(overrides));
   }
 
-  register<T>(target: ServiceConstructor<T>): void {
+  register<T>(target: ServiceRegistration<T>): void {
+    if (isLazyServiceRegistration(target)) {
+      if (this.services.has(target.name) || this.lazyServices.has(target.name)) {
+        logger.warn(`Service '${target.name}' is already registered, skipping`);
+        return;
+      }
+      this.lazyServices.set(target.name, {
+        name: target.name,
+        phase: target.phase,
+        load: target.load,
+      });
+      return;
+    }
+
     const name = getServiceName(target);
 
-    if (this.services.has(name)) {
+    if (this.services.has(name) || this.lazyServices.has(name)) {
       logger.warn(`Service '${name}' is already registered, skipping`);
       return;
     }
 
-    const metadata: ServiceMetadata = {
-      name,
-      dependencies: getDependencies(target),
-      priority: getPriority(target),
-      errorStrategy: getErrorStrategy(target),
-      phase: getPhase(target),
-      appStatePolicy: getAppStatePolicy(target),
-    };
-
-    this.services.set(name, { metadata, useClass: target });
+    this.services.set(name, this.createServiceEntry(target, name));
   }
 
-  registerAll(targets: readonly ServiceConstructor[]): void {
+  registerAll(targets: readonly ServiceRegistration[]): void {
     for (const target of targets) {
       this.register(target);
     }
@@ -95,7 +108,7 @@ export class ServiceContainer {
       return override as T;
     }
 
-    const entry = this.services.get(name);
+    const entry = this.resolveEntry(name);
     if (!entry) {
       throw new Error(`[ServiceContainer] Service '${name}' is not registered`);
     }
@@ -119,7 +132,7 @@ export class ServiceContainer {
 
   has(token: ServiceToken): boolean {
     const name = typeof token === 'string' ? token : getServiceName(token);
-    return this.services.has(name) || this.overrides.has(name);
+    return this.services.has(name) || this.lazyServices.has(name) || this.overrides.has(name);
   }
 
   /** The already-constructed instance, if any. Does not construct. */
@@ -132,12 +145,14 @@ export class ServiceContainer {
 
   getMetadata(token: ServiceToken): ServiceMetadata | undefined {
     const name = typeof token === 'string' ? token : getServiceName(token);
-    return this.services.get(name)?.metadata;
+    return this.resolveEntry(name)?.metadata;
   }
 
   /** Names of services the lifecycle manages — overridden ones are excluded. */
   getManagedNames(): string[] {
-    return [...this.services.keys()].filter((name) => !this.overrides.has(name));
+    return [...this.services.keys(), ...this.lazyServices.keys()].filter(
+      (name) => !this.overrides.has(name),
+    );
   }
 
   isOverridden(name: string): boolean {
@@ -146,6 +161,12 @@ export class ServiceContainer {
 
   /** Dependency graph nodes, optionally for one phase only. Overridden services are excluded. */
   buildDependencyGraph(phase?: Phase): DependencyNode[] {
+    for (const [name, lazy] of [...this.lazyServices.entries()]) {
+      if (this.overrides.has(name)) continue;
+      if (phase !== undefined && lazy.phase !== phase) continue;
+      this.resolveEntry(name);
+    }
+
     const nodes: DependencyNode[] = [];
 
     for (const entry of this.services.values()) {
@@ -164,11 +185,50 @@ export class ServiceContainer {
     return nodes;
   }
 
+  /**
+   * Build the minimal graph needed to validate `Gate` phase promotions.
+   *
+   * Starts from `Gate` services and follows declared dependencies transitively,
+   * leaving unreferenced lazy `PostReady` modules unloaded during `Phase.Gate`.
+   */
+  buildGateValidationGraph(): DependencyNode[] {
+    const nodes = this.buildDependencyGraph(Phase.Gate);
+    const included = new Set(nodes.map((node) => node.name));
+    const queue = [...nodes];
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const dependencyName of current.dependencies) {
+        if (included.has(dependencyName) || this.overrides.has(dependencyName)) continue;
+        const entry = this.resolveEntry(dependencyName);
+        if (!entry) continue;
+
+        const { metadata } = entry;
+        const node: DependencyNode = {
+          name: metadata.name,
+          dependencies: metadata.dependencies,
+          priority: metadata.priority,
+          phase: metadata.phase,
+        };
+        included.add(node.name);
+        nodes.push(node);
+        queue.push(node);
+      }
+    }
+
+    return nodes;
+  }
+
   /** Applied after `DependencyResolver.hoistGateDependencies` adjusts a node. */
   updatePhase(name: string, phase: Phase): void {
     const entry = this.services.get(name);
     if (entry) {
       entry.metadata.phase = phase;
+      return;
+    }
+    const lazy = this.lazyServices.get(name);
+    if (lazy) {
+      lazy.phase = phase;
     }
   }
 
@@ -199,6 +259,51 @@ export class ServiceContainer {
       `Service '${this.initializingService}' resolved '${resolved}' during initialization without declaring it. ` +
         `Add it to @DependsOn, or move the resolution out of onInit/onReady if it is a deliberate runtime back-edge.`,
     );
+  }
+
+  private createServiceEntry(
+    target: ServiceConstructor,
+    name: string,
+    phaseOverride?: Phase,
+  ): ServiceEntry {
+    const actualPhase = getPhase(target);
+    const metadata: ServiceMetadata = {
+      name,
+      dependencies: getDependencies(target),
+      priority: getPriority(target),
+      errorStrategy: getErrorStrategy(target),
+      phase: phaseOverride === Phase.Gate ? Phase.Gate : actualPhase,
+      appStatePolicy: getAppStatePolicy(target),
+    };
+    return { metadata, useClass: target };
+  }
+
+  private resolveEntry(name: string): ServiceEntry | undefined {
+    const existing = this.services.get(name);
+    if (existing) return existing;
+
+    const lazy = this.lazyServices.get(name);
+    if (!lazy) return undefined;
+
+    const target = lazy.load();
+    const actualName = getServiceName(target);
+    if (actualName !== lazy.name) {
+      throw new Error(
+        `[ServiceContainer] Lazy service '${lazy.name}' loaded constructor named '${actualName}'`,
+      );
+    }
+
+    const actualPhase = getPhase(target);
+    if (lazy.phase === Phase.PostReady && actualPhase === Phase.Gate) {
+      throw new Error(
+        `[ServiceContainer] Lazy service '${lazy.name}' is registered as PostReady but declared @ServicePhase(Phase.Gate)`,
+      );
+    }
+
+    const entry = this.createServiceEntry(target, actualName, lazy.phase);
+    this.lazyServices.delete(name);
+    this.services.set(name, entry);
+    return entry;
   }
 
   private createInstance(entry: ServiceEntry): unknown {

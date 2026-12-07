@@ -1,3 +1,4 @@
+import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
 import { Keyboard, type LayoutChangeEvent } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -14,6 +15,18 @@ const mockGetPersist = jest.fn();
 const mockSetPersist = jest.fn();
 const mockHaptic = jest.fn();
 const mockWithDelay = jest.fn((_delay: number, next: number) => next);
+const mockPanelExits: ((finished: boolean) => void)[] = [];
+let mockDeferPanelExit: boolean;
+let mockReducedMotion: boolean;
+const mockWithTiming = jest.fn(
+  (target: number, _config: object, onFinish?: (finished: boolean) => void) => {
+    if (onFinish) {
+      if (mockDeferPanelExit) mockPanelExits.push(onFinish);
+      else onFinish(true);
+    }
+    return target;
+  },
+);
 const mockMinDistance = jest.fn();
 const mockOpenFile = jest.fn();
 const mockResolveFile = jest.fn();
@@ -106,8 +119,8 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: () => mockHaptic() } }));
 jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200 },
-  easing: { inOut: 'inOut' },
+  duration: { base: 250, fast: 200 },
+  easing: { inOut: 'inOut', settle: 'settle' },
   spring: { settle: {} },
 }));
 jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
@@ -131,9 +144,10 @@ jest.mock('react-native-reanimated', () => {
     },
     useAnimatedStyle: (read: () => object) => read(),
     useDerivedValue: <T,>(read: () => T) => ({ get: read }),
-    useReducedMotion: () => false,
+    useReducedMotion: () => mockReducedMotion,
     cancelAnimation: jest.fn(),
-    withTiming: (value: number) => value,
+    withTiming: (value: number, config: object, onFinish?: (finished: boolean) => void) =>
+      mockWithTiming(value, config, onFinish),
     withSpring: (value: number) => value,
     withDelay: (delay: number, value: number) => mockWithDelay(delay, value),
     ReduceMotion: { System: 'system', Never: 'never' },
@@ -210,6 +224,9 @@ describe('ChatArtifactsDrawer', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLiveListeners.clear();
+    mockPanelExits.length = 0;
+    mockDeferPanelExit = false;
+    mockReducedMotion = false;
     mockGetPersist.mockReturnValue(null);
     mockResolveFile.mockReturnValue({ isLoading: false });
     mockPreview = undefined;
@@ -296,6 +313,101 @@ describe('ChatArtifactsDrawer', () => {
     act(() => mockBack!());
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
     expect(mockWithDelay).toHaveBeenCalledTimes(3);
+  });
+
+  test('removes the backdrop press target while the scrim and panel finish closing', () => {
+    mockDeferPanelExit = true;
+    render(remoteResources);
+    act(() => mockTap!(null, true));
+
+    const scrims = () =>
+      renderer!.root.findAll(
+        (node) =>
+          typeof node.type === 'string' && node.props.className === 'absolute inset-0 bg-scrim',
+      );
+    const backdropLayers = () =>
+      renderer!.root
+        .findAllByType(BackgroundPressExclusion)
+        .filter((layer) => layer.props.className === 'absolute inset-0');
+    const [scrim] = scrims();
+    const [backdropLayer] = backdropLayers();
+    const popover = identified('chat-artifacts-popover')[0];
+    const backdrop = identified('chat-artifacts-backdrop')[0];
+    expect(backdropLayers()).toHaveLength(1);
+    expect(backdropLayer.findAllByProps({ testID: 'chat-artifacts-backdrop' })).toContain(backdrop);
+    expect(scrim.props.pointerEvents).toBe('none');
+    expect(popover.props.pointerEvents).toBe('auto');
+    expect(backdrop.props.accessible).toBe(false);
+    expect(mockWithTiming).toHaveBeenCalledWith(
+      1,
+      {
+        duration: 250,
+        easing: 'settle',
+        reduceMotion: 'system',
+      },
+      undefined,
+    );
+
+    act(() => backdrop.props.onClick({ nativeEvent: {} }));
+    expect(mockBack).toBeUndefined();
+    expect(identified('chat-artifacts-handle')).toHaveLength(1);
+    expect(identified('chat-artifacts-popover')[0]).toBe(popover);
+    expect(identified('chat-artifacts-backdrop')).toHaveLength(0);
+    expect(backdropLayers()).toHaveLength(0);
+    expect(scrims()).toHaveLength(1);
+    expect(scrims()[0]).toBe(scrim);
+    expect(popover.props).toMatchObject({
+      accessibilityElementsHidden: true,
+      accessibilityViewIsModal: false,
+      importantForAccessibility: 'no-hide-descendants',
+      pointerEvents: 'none',
+    });
+
+    act(() => mockPanelExits[0](true));
+    expect(identified('chat-artifacts-popover')).toHaveLength(0);
+    expect(scrims()).toHaveLength(0);
+  });
+
+  test('reopens the same panel mid-exit and rejects the stale completion on another close', () => {
+    mockDeferPanelExit = true;
+    render(remoteResources);
+    act(() => mockTap!(null, true));
+    const popover = identified('chat-artifacts-popover')[0];
+
+    act(() => mockBack!());
+    act(() => mockTap!(null, true));
+    expect(identified('chat-artifacts-popover')[0]).toBe(popover);
+    expect(popover.props.pointerEvents).toBe('auto');
+    expect(identified('chat-artifacts-handle')).toHaveLength(0);
+    act(() => mockPanelExits[0](true));
+    expect(identified('chat-artifacts-popover')[0]).toBe(popover);
+
+    act(() => mockBack!());
+    act(() => mockPanelExits[0](true));
+    expect(identified('chat-artifacts-popover')[0]).toBe(popover);
+    act(() => mockPanelExits[1](true));
+    expect(identified('chat-artifacts-popover')).toHaveLength(0);
+  });
+
+  test('shows and removes the panel immediately with reduced motion', () => {
+    mockReducedMotion = true;
+    mockDeferPanelExit = true;
+    render(remoteResources);
+    act(() => mockTap!(null, true));
+    const popover = identified('chat-artifacts-popover')[0];
+    act(() =>
+      popover.props.onLayout({
+        nativeEvent: { layout: { width: 280, height: 120 } },
+      } as LayoutChangeEvent),
+    );
+    expect(popover.props.style).toMatchObject({
+      opacity: 1,
+      transform: [{ translateX: 0 }, { scale: 1 }],
+    });
+    act(() => mockBack!());
+    expect(identified('chat-artifacts-popover')).toHaveLength(0);
+    expect(identified('chat-artifacts-backdrop')).toHaveLength(0);
+    expect(mockPanelExits).toHaveLength(0);
   });
 
   test('follows live status while tucked and closes before opening a remote destination', () => {

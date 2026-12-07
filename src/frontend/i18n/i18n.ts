@@ -1,4 +1,3 @@
-import 'intl-pluralrules';
 import { getLocales } from 'expo-localization';
 import { createInstance, type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -13,17 +12,32 @@ import {
 
 import { loadLocaleCatalog } from './resources';
 
+if (typeof Intl === 'undefined' || typeof Intl.PluralRules?.prototype?.select !== 'function') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- only runtimes without Intl plural selection need the polyfill
+  require('intl-pluralrules');
+}
+
 const i18n = createInstance();
 let updatePromise: Promise<void> = Promise.resolve();
 
 function createInitialResources(language: AppLanguage): Resource {
-  const resources: Resource = {
-    [DEFAULT_APP_LANGUAGE]: { translation: loadLocaleCatalog(DEFAULT_APP_LANGUAGE) },
+  return {
+    [language]: { translation: loadLocaleCatalog(language) },
   };
-  if (language !== DEFAULT_APP_LANGUAGE) {
-    resources[language] = { translation: loadLocaleCatalog(language) };
+}
+
+function ensureFallbackLocaleLoaded(): boolean {
+  if (i18n.hasResourceBundle(DEFAULT_APP_LANGUAGE, 'translation')) {
+    return false;
   }
-  return resources;
+  i18n.addResourceBundle(
+    DEFAULT_APP_LANGUAGE,
+    'translation',
+    loadLocaleCatalog(DEFAULT_APP_LANGUAGE),
+    true,
+    true,
+  );
+  return true;
 }
 
 export function resolveLanguage(preferenceLanguage?: LanguageVarious | null) {
@@ -46,6 +60,15 @@ export function initI18n(language?: LanguageVarious | null): Promise<void> {
         keySeparator: false,
         interpolation: {
           escapeValue: false,
+        },
+        parseMissingKeyHandler: (key, defaultValue, options?: Record<string, unknown>) => {
+          if (i18n.language !== DEFAULT_APP_LANGUAGE && ensureFallbackLocaleLoaded()) {
+            return i18n.getFixedT(DEFAULT_APP_LANGUAGE)(key, {
+              ...options,
+              defaultValue,
+            });
+          }
+          return defaultValue ?? key;
         },
         saveMissing: __DEV__,
         missingKeyHandler: (_languages, _namespace, key) => {

@@ -20,10 +20,11 @@ import type {
 } from './HttpClient';
 import { HttpError, isHttpError } from './HttpError';
 import {
+  HTTP_CREDENTIALS,
   httpFetch,
   type HttpFetchOptions,
-  HTTP_TEXT_RESPONSE_LIMIT,
-  HttpTextResponseLimit,
+  HTTP_RESPONSE_LIMIT,
+  HttpResponseLimit,
 } from './httpFetch';
 import { mapAxiosError } from './mapAxiosError';
 import { serializeHttpQuery } from './serializeHttpQuery';
@@ -288,12 +289,24 @@ const dispatchRequestInterceptors = async (
     const fetchOptions: HttpFetchOptions = {
       redirect: request.redirect,
       // Pass this directly to Expo as well: RN's Request.prototype has no credentials property,
-      // so Axios can otherwise ignore withCredentials and restore native cookies.
-      credentials: request.credentials,
+      // so Axios ignores withCredentials and (since 1.20+) strips string `credentials` from
+      // fetchOptions before calling fetch. The symbol survives Axios's sanitization and is
+      // restored onto Expo's init at the httpFetch boundary.
+      ...(request.credentials === undefined
+        ? {}
+        : {
+            credentials: request.credentials,
+            [HTTP_CREDENTIALS]: request.credentials,
+          }),
     };
-    if (request.truncateResponse) {
-      fetchOptions[HTTP_TEXT_RESPONSE_LIMIT] = new HttpTextResponseLimit(
-        request.maxResponseBytes!,
+    const maxBytes = request.maxResponseBytes;
+    const hasBoundedBody =
+      maxBytes !== undefined &&
+      (request.truncateResponse || request.responseType === 'arraybuffer');
+    if (hasBoundedBody) {
+      fetchOptions[HTTP_RESPONSE_LIMIT] = new HttpResponseLimit(
+        request.responseType === 'arraybuffer' ? 'arraybuffer' : 'truncate-text',
+        maxBytes,
         request.timeoutMs ?? context.route.timeoutMs,
         config,
       );
@@ -301,7 +314,7 @@ const dispatchRequestInterceptors = async (
     config.fetchOptions = fetchOptions;
     if (request.credentials) config.withCredentials = false;
     // The fetch boundary owns one deadline through headers and bounded body consumption.
-    config.timeout = request.truncateResponse ? 0 : (request.timeoutMs ?? context.route.timeoutMs);
+    config.timeout = hasBoundedBody ? 0 : (request.timeoutMs ?? context.route.timeoutMs);
     config.url = request.path;
     config.validateStatus =
       context.route.statusPolicy === 'all' ? acceptAllStatuses : acceptSuccessfulStatus;
@@ -323,14 +336,14 @@ const dispatchResponseInterceptors = async (response: AxiosResponse): Promise<Ax
     );
   }
 
-  const limit = (response.config.fetchOptions as HttpFetchOptions | undefined)?.[
-    HTTP_TEXT_RESPONSE_LIMIT
-  ];
+  const truncated = (response.config.fetchOptions as HttpFetchOptions | undefined)?.[
+    HTTP_RESPONSE_LIMIT
+  ]?.truncated;
   let httpResponse: HttpResponse<unknown> = {
     data: response.data,
     headers: toHttpHeaders(response.headers),
     status: response.status,
-    ...(limit ? { truncated: limit.truncated } : {}),
+    ...(truncated === undefined ? {} : { truncated }),
   };
 
   try {

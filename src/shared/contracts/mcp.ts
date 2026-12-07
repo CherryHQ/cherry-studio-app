@@ -131,9 +131,10 @@ export interface McpModule {
   disconnectOAuth(serverId: string): Promise<McpServer>;
   getRuntimeSummaries(
     servers: readonly McpServer[],
+    options?: { force?: boolean },
   ): Promise<Record<string, McpServerRuntimeSummary>>;
   getServerInfo(config: McpConnectionConfig): Promise<McpServerInfo>;
-  listTools(serverId: string): Promise<McpToolSummary[]>;
+  listTools(serverId: string, options?: { force?: boolean }): Promise<McpToolSummary[]>;
 }
 
 export type McpContentEntry = {

@@ -51,6 +51,7 @@ export function cloudSnapshot(accountId = 'account-a'): CloudState {
         requires_login: true,
         requires_plan: true,
         is_free: false,
+        is_default: false,
         standalone: false,
         context_window: 128000,
         max_output_tokens: 8192,

@@ -1,8 +1,13 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
+import {
+  createSqliteRowDecoder,
+  readSqliteRows,
+  sqliteSelection,
+} from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
@@ -90,6 +95,15 @@ type ModelProviderConfig = {
   defaultChatEndpoint?: EndpointType | null;
   presetProviderId?: string | null;
 };
+
+const modelSelection = sqliteSelection(getTableColumns(userModelTable));
+const decodeModelRow = createSqliteRowDecoder(userModelTable);
+const providerConfigColumns = {
+  providerId: userProviderTable.providerId,
+  presetProviderId: userProviderTable.presetProviderId,
+  defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
+};
+const providerConfigSelection = sqliteSelection(providerConfigColumns);
 
 export const UPDATE_MODEL_FIELD_MAP: (UpdateField | [UpdateField, keyof InsertUserModelRow])[] = [
   'name',
@@ -420,10 +434,6 @@ export class ModelService {
     return application.get('PreferenceService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   private async getProviderConfigs(
     providerIds: readonly string[],
     db?: Database,
@@ -435,15 +445,16 @@ export class ModelService {
     );
     const configs = new Map<string, ModelProviderConfig>();
     for (const ids of chunks(customIds, sqliteBatchSize)) {
+      const where = inArray(userProviderTable.providerId, ids);
       // react-doctor-disable-next-line async-await-in-loop -- chunks respect SQLite's variable limit
-      const rows = await (db ?? this.db)
-        .select({
-          providerId: userProviderTable.providerId,
-          presetProviderId: userProviderTable.presetProviderId,
-          defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
-        })
-        .from(userProviderTable)
-        .where(inArray(userProviderTable.providerId, ids));
+      const rows = await (db
+        ? db.select(providerConfigColumns).from(userProviderTable).where(where)
+        : this.dbService.withRead((sqlite) =>
+            readSqliteRows<ModelProviderConfig & { providerId: string }>(
+              sqlite,
+              sql`SELECT ${providerConfigSelection} FROM ${userProviderTable} WHERE ${where}`,
+            ),
+          ));
       for (const row of rows) configs.set(row.providerId, row);
     }
     return configs;
@@ -490,32 +501,35 @@ export class ModelService {
       conditions.push(eq(userModelTable.isEnabled, query.enabled));
     }
 
-    const rows = await this.db
-      .select()
-      .from(userModelTable)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(asc(userModelTable.providerId), asc(userModelTable.orderKey));
-    const models = await this.enrichModels(rows, { allowStoredFallback: true });
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${modelSelection} FROM ${userModelTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${asc(userModelTable.providerId)}, ${asc(userModelTable.orderKey)}`,
+      ),
+    );
+    const models = await this.enrichModels(rows.map(decodeModelRow), { allowStoredFallback: true });
     return query.capability
       ? models.filter((model) => model.capabilities.includes(query.capability as never))
       : models;
   }
 
   async getById(id: string): Promise<Model | null> {
-    const [row] = await this.db
-      .select()
-      .from(userModelTable)
-      .where(eq(userModelTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
+    );
     return row ? (await this.enrichModels([row]))[0] : null;
   }
 
   async getByKey(providerId: string, modelId: string): Promise<Model> {
-    const [row] = await this.db
-      .select()
-      .from(userModelTable)
-      .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userModelTable)
+        .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
+        .limit(1),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('Model', `${providerId}/${modelId}`);
     }
@@ -796,10 +810,19 @@ export class ModelService {
     if (ids.length === 0) {
       return result;
     }
-    const rows = await this.db.select().from(userModelTable).where(inArray(userModelTable.id, ids));
-    const configs = providerRegistryService.isReady()
-      ? await this.getProviderConfigs(rows.map((row) => row.providerId))
-      : new Map<string, ModelProviderConfig>();
+    const { rows, configs } = await this.dbService.withReadDb(async (db) => {
+      const modelRows = await db
+        .select()
+        .from(userModelTable)
+        .where(inArray(userModelTable.id, ids));
+      const providerConfigs = providerRegistryService.isReady()
+        ? await this.getProviderConfigs(
+            modelRows.map((row) => row.providerId),
+            db,
+          )
+        : new Map<string, ModelProviderConfig>();
+      return { rows: modelRows, configs: providerConfigs };
+    });
     for (const row of rows) {
       // History can display stored names before the first catalog download completes.
       const name = providerRegistryService.isReady()

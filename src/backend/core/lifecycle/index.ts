@@ -19,8 +19,10 @@ export {
 export { type Disposable, Emitter, type Event, toDisposable } from './event';
 export {
   type Activatable,
+  type LazyServiceRegistration,
   LifecycleState,
   type Pausable,
   Phase,
   type ServiceConstructor,
+  type ServiceRegistration,
 } from './types';

@@ -2,7 +2,10 @@ import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { PreferenceDefaults, ThemeMode } from '@/shared/data/preference';
 
 import type { DbService } from '../../DbService';
+import { hashObject } from '../hashObject';
 import { PreferenceSeeder } from '../seeders/PreferenceSeeder';
+
+jest.mock('../hashObject', () => ({ hashObject: jest.fn(() => 'preferences-hash') }));
 
 jest.mock('@/backend/data/db/schemas', () => ({
   DEFAULT_PREFERENCE_SCOPE: 'default',
@@ -34,6 +37,13 @@ function database(initial: Record<string, unknown> = {}) {
     } as unknown as DbService,
   };
 }
+
+test('hashes the preference defaults once for all seeder instances', () => {
+  expect(new PreferenceSeeder().version).toBe('preferences-hash');
+  expect(new PreferenceSeeder().version).toBe('preferences-hash');
+  expect(hashObject).toHaveBeenCalledTimes(1);
+  expect(hashObject).toHaveBeenCalledWith(PreferenceDefaults);
+});
 
 test('new installs prefer native tools even when an unrelated bootstrap preference already exists', async () => {
   const db = database({ 'app.language': 'zh-CN' });

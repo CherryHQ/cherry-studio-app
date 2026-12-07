@@ -2,22 +2,18 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
-import {
-  getTemporaryFilePreview,
-  retainTemporaryFilePreview,
-} from '@/frontend/appShell/filePreview';
+import { useTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
   parseChatPreviewSource,
   parseChatRoute,
   type ChatRouteParamsInput,
   type ChatTarget,
-  useChatSource,
+  useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
 import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -88,7 +84,7 @@ type FileViewerPaneProps = { entryId: FileEntryId; imageEditRequestId?: string }
 /** The same viewer inside Files Master-Detail; Office references use the active chat. */
 export function FileViewerPane({ entryId, imageEditRequestId }: FileViewerPaneProps) {
   const chatRoute = parseChatRoute(useGlobalSearchParams<ChatRouteParamsInput>());
-  const { localChat } = useChatSource();
+  const localChat = useLocalChat();
 
   return (
     <FileViewer
@@ -144,10 +140,7 @@ function FileViewer({
 
 function TemporaryFileViewer({ entryId, requestId }: { entryId: string; requestId: string }) {
   const { t } = useTranslation();
-  const file = getTemporaryFilePreview(requestId, entryId);
-  useEffect(() => {
-    if (file) return retainTemporaryFilePreview(requestId);
-  }, [file, requestId]);
+  const file = useTemporaryFilePreview(requestId, entryId);
 
   return (
     <View className="flex-1 bg-background">

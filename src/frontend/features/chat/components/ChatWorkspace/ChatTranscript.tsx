@@ -18,8 +18,10 @@ import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
+import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
 import { ChatInitialRenderCover } from './components/ChatInitialRenderCover';
 import { ChatOlderMessagesIndicator } from './components/ChatOlderMessagesIndicator';
+import { ChatTranscriptEdgeScrims } from './components/ChatTranscriptEdgeScrims';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
 
@@ -32,7 +34,10 @@ type ChatTranscriptProps = Omit<
   contentTopInset?: number;
   hasOlderMessages?: boolean;
   hiddenUserTurnCount?: number;
+  historyErrorTitle?: string;
   isLoadingMore: boolean;
+  isRetryingHistory?: boolean;
+  onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';
   turnNavigator?: ChatTurnNavigator;
@@ -45,9 +50,12 @@ export function ChatTranscript({
   artifactsSessionId,
   hasOlderMessages = false,
   hiddenUserTurnCount = 0,
+  historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
+  isRetryingHistory = false,
   onReady,
+  onRetryHistory,
   surface = 'default',
   turnNavigator,
   contentTopInset: topInsetOverride,
@@ -102,7 +110,28 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10"
+          pointerEvents="none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+        </View>
+      ) : null}
+      {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10 px-4 py-1.5"
+          pointerEvents="box-none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatHistoryErrorBanner
+            isRetrying={isRetryingHistory}
+            onRetry={onRetryHistory}
+            title={historyErrorTitle}
+          />
+        </View>
+      ) : null}
       <ChatShareDragSelection
         listRef={listRef}
         topInset={contentTopInset}
@@ -124,6 +153,13 @@ export function ChatTranscript({
           }}
         />
       </ChatShareDragSelection>
+      {surface === 'default' && !composer?.state.isPresented ? (
+        <ChatTranscriptEdgeScrims
+          bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
+          contentTopInset={contentTopInset}
+          statusBarInset={top}
+        />
+      ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (
         <ChatArtifactsDrawer
           key={artifactsSessionId}

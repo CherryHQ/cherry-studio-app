@@ -72,11 +72,18 @@ describe('ProviderService', () => {
     jest
       .mocked(providerRegistryService.isProviderExcluded)
       .mockImplementation((providerId) => ['grok-cli', 'openai-codex'].includes(providerId));
-    const service = await createReadService({
-      select: () => ({
-        from: () => ({ orderBy: async () => rows }),
-      }),
-    });
+    const service = await createReadService(
+      {},
+      jest.fn(async () =>
+        rows.map((row) => ({
+          ...sqliteProviderRow(row),
+          ...(row.presetProviderId &&
+          providerRegistryService.isProviderExcluded(row.presetProviderId)
+            ? { providerSettings: 'invalid JSON' }
+            : {}),
+        })),
+      ),
+    );
 
     await expect(service.list()).resolves.toEqual([
       expect.objectContaining({ id: 'openrouter' }),
@@ -90,6 +97,21 @@ describe('ProviderService', () => {
       'gemini',
       'custom-provider',
     ]);
+  });
+
+  test('does not decode the extra row used to determine whether there is another page', async () => {
+    const service = await createReadService({}, async () => [
+      sqliteProviderRow(createProviderRow({})),
+      {
+        ...sqliteProviderRow(createProviderRow({}, { providerId: 'next', orderKey: 'a1' })),
+        providerSettings: 'invalid JSON',
+      },
+    ]);
+
+    await expect(service.listPage({ limit: 1 })).resolves.toMatchObject({
+      items: [{ id: 'custom-provider', isEnabled: true }],
+      nextCursor: expect.any(String),
+    });
   });
 
   test('blocks direct access to a retained unsupported preset provider row', async () => {
@@ -421,11 +443,21 @@ describe('ProviderService', () => {
  * These helpers exercise the ordinary per-call host resolution, including cache
  * access, rather than the explicit database binding used during seeding.
  */
-async function createReadService(db: object): Promise<ProviderService> {
+async function createReadService(
+  db: object,
+  getAllAsync?: () => Promise<Record<string, unknown>[]>,
+): Promise<ProviderService> {
+  const sqliteReader = { getAllAsync };
   await installTestHost({
     ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
-    DbService: { getDb: () => db } as unknown as DbService,
+    DbService: {
+      getDb: () => db,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
+      withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback(db),
+    } as unknown as DbService,
   });
   return new ProviderService();
 }
@@ -435,6 +467,7 @@ async function createService(tx: object): Promise<ProviderService> {
     CacheService: createCacheService(),
     DbService: {
       getDb: () => ({}),
+      withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback({}),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) => callback(tx),
     } as unknown as DbService,
   });
@@ -465,6 +498,7 @@ async function createRotationService(
     CacheService: cacheService,
     DbService: {
       getDb: () => db,
+      withReadDb: async <T>(callback: (database: typeof db) => Promise<T>) => callback(db),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) =>
         callback(writeTransaction ?? {}),
     } as unknown as DbService,
@@ -522,5 +556,14 @@ function createProviderRow(
     providerSettings,
     updatedAt: 1_767_225_600_000,
     ...overrides,
+  };
+}
+
+function sqliteProviderRow(row: UserProviderRow) {
+  return {
+    ...row,
+    isEnabled: row.isEnabled ? 1 : 0,
+    apiKeys: JSON.stringify(row.apiKeys),
+    providerSettings: JSON.stringify(row.providerSettings),
   };
 }

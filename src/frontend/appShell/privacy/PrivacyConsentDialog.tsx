@@ -1,4 +1,4 @@
-import { Button, Dialog } from '@cherrystudio/ui/components';
+import { Button, Dialog } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 

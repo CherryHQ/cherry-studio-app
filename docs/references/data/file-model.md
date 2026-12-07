@@ -10,7 +10,9 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
 ## Invariants
 
 1. **Files are first-class.** A file is a peer of the Agent message or painting that uses it, not a
-   dependent of it. Every entry belongs in the file library.
+   dependent of it. Ordinary entries belong in the file library; conversation-only entries (such as
+   files downloaded for inline conversation display via `download_file` with `saveToLibrary: false`)
+   omit a `library_file` row (`library_file_id = null`) until the user promotes them.
 2. **Content is immutable once its turn ends.** An entry produced by an Agent turn is that turn's
    draft and may be rewritten in place by the same turn's `edit_file` or `write_file`; the moment the turn ends,
    or for any entry the turn did not produce, bytes never change and an "edit" creates a new
@@ -80,7 +82,10 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
 
 `file_folder` stores parent, display name, normalized name key, timestamps, and trash membership.
 `library_file` stores a stable logical file id, folder id, display name, and `currentEntryId`.
-Every `file_entry.libraryFileId` joins one immutable version to that file. The current pointer and
+Every non-null `file_entry.libraryFileId` joins one immutable version to that file; active
+conversation-only entries keep `libraryFileId = null`, are excluded from library listings and trash,
+are included in backups (passing validation while active and un-trashed), and can be promoted into
+`library_file` via `saveEntryToLibrary` while preserving `updatedAt`. The current pointer and
 new version are committed in one serialized write transaction; messages and paintings continue
 referencing exact version ids. The library shows only current versions; older versions are kept
 for those references and are not listed to users. The current version is deleted by trashing the

@@ -1,3 +1,6 @@
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import { TranslationError } from '@/shared/contracts/translation';
+
 import { createTranslationModule } from '../createTranslationModule';
 
 function setup(
@@ -17,14 +20,17 @@ function setup(
     ),
   };
   const models = { getById: jest.fn().mockResolvedValue({ id: translationModel }) };
+  const cloud = { getState: jest.fn<CloudState, []>(), refresh: jest.fn(async () => {}) };
   const screenAwake = { acquire: jest.fn((_tag: string) => ({ release: jest.fn() })) };
   return {
     ai,
+    cloud,
     preference,
     models,
     screenAwake,
     translator: createTranslationModule({
       ai,
+      cloud,
       preference,
       models,
       screenAwake: withScreenAwake ? screenAwake : undefined,
@@ -44,6 +50,40 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function paidCloudSnapshot(features: string[], entitled: boolean, expiresAt?: string): CloudState {
+  return {
+    phase: 'ready',
+    account: {
+      account: { id: 'me', status: 'active' },
+      device: { id: 'device' },
+      entitlements: entitled
+        ? [
+            {
+              plan_id: 'plus',
+              is_free: false,
+              status: 'active',
+              model_ids: ['paid'],
+              expires_at: expiresAt,
+            },
+          ]
+        : [],
+      measured_at: '2026-11-19T00:00:00Z',
+      quota_pools: [],
+    },
+    plans: null,
+    isRefreshing: false,
+    models: [CloudModelSchema.parse({ id: 'paid', available_features: features })],
+  };
+}
+
+function setupExpiredCloudTranslation() {
+  const translation = setup(`${CLOUD_PROVIDER_ID}::paid`);
+  translation.cloud.getState.mockReturnValue(
+    paidCloudSnapshot(['chat', 'translate'], true, '2020-01-01T00:00:00Z'),
+  );
+  return translation;
 }
 
 test.each(['success', 'error', 'abort'])(
@@ -205,6 +245,103 @@ test('falls back only when the translation preference is unset', async () => {
   expect(invalid.screenAwake.acquire).not.toHaveBeenCalled();
   expect(invalid.preference.get).not.toHaveBeenCalledWith('agent.default_model_id');
 });
+
+test.each([
+  { features: ['chat'], entitled: true, canTranslate: false },
+  { features: ['chat', 'translate'], entitled: false, canTranslate: false },
+  { features: ['chat', 'translate'], entitled: true, canTranslate: true },
+])(
+  'checks Cloud translation fallback with $features and entitlement=$entitled',
+  async ({ features, entitled, canTranslate }) => {
+    const { ai, cloud, translator } = setup(null, `${CLOUD_PROVIDER_ID}::paid`);
+    cloud.getState.mockReturnValue(paidCloudSnapshot(features, entitled));
+
+    if (canTranslate) {
+      await expect(translator.translate(input)).resolves.toContain('使用方法');
+      expect(cloud.refresh).not.toHaveBeenCalled();
+      expect(ai.generateText).toHaveBeenCalledWith(
+        expect.objectContaining({ model: { providerId: CLOUD_PROVIDER_ID, modelId: 'paid' } }),
+        expect.any(Object),
+      );
+    } else {
+      await expect(translator.translate(input)).rejects.toMatchObject({
+        code: 'model-unavailable',
+      });
+      expect(ai.generateText).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test('translates after refreshing a ready Cloud snapshot with expired entitlement', async () => {
+  const { ai, cloud, translator } = setupExpiredCloudTranslation();
+  cloud.refresh.mockImplementationOnce(async () => {
+    cloud.getState.mockReturnValue(paidCloudSnapshot(['chat', 'translate'], true));
+  });
+
+  await expect(translator.translate(input)).resolves.toContain('使用方法');
+  expect(cloud.refresh).toHaveBeenCalledTimes(1);
+  expect(cloud.refresh).toHaveBeenCalledWith('if-stale');
+  expect(ai.generateText).toHaveBeenCalledWith(
+    expect.objectContaining({ model: { providerId: CLOUD_PROVIDER_ID, modelId: 'paid' } }),
+    expect.any(Object),
+  );
+});
+
+test.each(['lookup succeeds', 'lookup fails'])(
+  'reports model-unavailable when Cloud access remains expired after the refresh %s',
+  async (outcome) => {
+    const { ai, cloud, translator } = setupExpiredCloudTranslation();
+    if (outcome === 'lookup fails') cloud.refresh.mockRejectedValueOnce(new Error('offline'));
+
+    await expect(translator.translate(input)).rejects.toMatchObject({
+      name: TranslationError.name,
+      code: 'model-unavailable',
+    });
+    expect(cloud.refresh).toHaveBeenCalledTimes(1);
+    expect(cloud.refresh).toHaveBeenCalledWith('if-stale');
+    expect(ai.generateText).not.toHaveBeenCalled();
+  },
+);
+
+test('propagates cancellation while waiting for a Cloud refresh', async () => {
+  const { ai, cloud, translator } = setupExpiredCloudTranslation();
+  const started = deferred<void>();
+  const refresh = deferred<void>();
+  cloud.refresh.mockImplementationOnce(() => {
+    started.resolve();
+    return refresh.promise;
+  });
+  const controller = new AbortController();
+  const result = translator.translate(input, { signal: controller.signal });
+  await Promise.race([started.promise, result]);
+
+  const reason = new Error('closed');
+  controller.abort(reason);
+  await expect(result).rejects.toBe(reason);
+  expect(cloud.refresh).toHaveBeenCalledWith('if-stale');
+  expect(ai.generateText).not.toHaveBeenCalled();
+  refresh.resolve();
+});
+
+test.each([{ phase: 'error' }, { phase: 'signed_out', guestCatalog: 'error' }] as const)(
+  'uses the stored translation model during $phase catalog failure',
+  async (snapshot) => {
+    const { ai, cloud, translator } = setup(`${CLOUD_PROVIDER_ID}::translator`);
+    cloud.getState.mockReturnValue({
+      ...snapshot,
+      account: null,
+      plans: null,
+      isRefreshing: false,
+      models: [],
+    });
+
+    await expect(translator.translate(input)).resolves.toContain('使用方法');
+    expect(ai.generateText).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerId: CLOUD_PROVIDER_ID, modelId: 'translator' } }),
+      expect.any(Object),
+    );
+  },
+);
 
 test('rejects missing configuration and removed models before generation', async () => {
   const missing = setup(null, null);

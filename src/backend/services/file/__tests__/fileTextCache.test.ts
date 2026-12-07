@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { deleteAsync, getInfoAsync, readDirectoryAsync } from 'expo-file-system/legacy';
 
 import type { FileEntryId } from '@/shared/data/types/file';
 
@@ -38,9 +39,15 @@ jest.mock('expo-file-system', () => {
       return Promise.resolve(mockFiles.get(this.uri)!.content);
     }
     writeSync(content: string) {
+      this.save(content);
+    }
+    async write(content: string) {
+      this.save(content);
+    }
+    private save(content: string) {
       mockFiles.set(this.uri, {
         content,
-        size: new TextEncoder().encode(content).length,
+        size: Buffer.byteLength(content),
         time: mockTime++,
       });
     }
@@ -71,6 +78,23 @@ jest.mock('expo-file-system', () => {
   }
   return { Directory, File, Paths: { cache: 'file:///cache' } };
 });
+
+jest.mock('expo-file-system/legacy', () => ({
+  readDirectoryAsync: jest.fn(async (uri: string) =>
+    [...mockFiles.keys()]
+      .filter((path) => path.startsWith(`${uri}/`))
+      .map((path) => path.slice(uri.length + 1)),
+  ),
+  getInfoAsync: jest.fn(async (uri: string) => {
+    const file = mockFiles.get(uri);
+    return file
+      ? { exists: true, isDirectory: false, uri, size: file.size, modificationTime: file.time }
+      : { exists: false, isDirectory: false, uri };
+  }),
+  deleteAsync: jest.fn(async (uri: string) => {
+    mockFiles.delete(uri);
+  }),
+}));
 const result: ExtractResult = {
   text: '扫描文字',
   totalPages: 3,
@@ -83,15 +107,23 @@ const result: ExtractResult = {
 };
 const source = () => new File('file:///documents/00000000-0000-7000-8000-000000000001.pdf');
 beforeEach(() => {
+  resetFileTextCacheForRestore();
+  jest.clearAllMocks();
   mockFiles.clear();
   mockDirectories.clear();
   mockTime = 1;
 });
+afterEach(() => jest.restoreAllMocks());
 
 test('persists the complete extraction result across reader instances without device paths', async () => {
   source().writeSync('pdf bytes');
   const cache = fileTextCacheFile(source(), 'zh-CN');
-  writeFileTextCache(cache, result);
+  const write = cache.write.bind(cache);
+  jest.spyOn(cache, 'write').mockImplementationOnce(async (...args) => {
+    await new Promise(setImmediate);
+    await write(...args);
+  });
+  await writeFileTextCache(cache, result);
   await expect(readFileTextCache(new File(cache.uri))).resolves.toEqual(result);
   expect(await cache.text()).not.toContain('file:///');
   const relocated = new File('file:///new-sandbox/00000000-0000-7000-8000-000000000001.pdf');
@@ -102,7 +134,7 @@ test('persists the complete extraction result across reader instances without de
 test('invalidates a replaced source and rejects truncated cache writes', async () => {
   source().writeSync('pdf bytes');
   const original = fileTextCacheFile(source(), 'zh-CN');
-  writeFileTextCache(original, result);
+  await writeFileTextCache(original, result);
   source().writeSync('replacement');
   expect(fileTextCacheFile(source(), 'zh-CN').uri).not.toBe(original.uri);
   // Recognition languages follow the app language.
@@ -117,15 +149,38 @@ test('invalidates a replaced source and rejects truncated cache writes', async (
   await expect(readFileTextCache(original)).resolves.toBeUndefined();
 });
 
-test('never persists parser or recognition engine failures', () => {
+test('never persists parser or recognition engine failures', async () => {
   const cache = fileTextCacheFile(source(), 'zh-CN');
-  writeFileTextCache(cache, { ...result, extractionError: true });
+  await writeFileTextCache(cache, { ...result, extractionError: true });
   expect(cache.exists).toBe(false);
-  writeFileTextCache(cache, { ...result, ocrError: true });
+  await writeFileTextCache(cache, { ...result, ocrError: true });
   expect(cache.exists).toBe(false);
 });
 
-test('evicts old disk entries when retained bytes exceed the cache ceiling', () => {
+test('writes small results asynchronously without allocating a UTF-8 buffer', async () => {
+  const cache = fileTextCacheFile(source(), 'zh-CN');
+  const encode = jest.spyOn(TextEncoder.prototype, 'encode');
+  const write = jest.spyOn(cache, 'write');
+  const writeSync = jest.spyOn(cache, 'writeSync');
+  await writeFileTextCache(cache, result);
+  expect(write).toHaveBeenCalledWith(JSON.stringify(result));
+  expect(writeSync).not.toHaveBeenCalled();
+  expect(encode).not.toHaveBeenCalled();
+});
+
+test('keeps successful extraction independent of write and prune failures', async () => {
+  const cache = fileTextCacheFile(source(), 'zh-CN');
+  jest.spyOn(cache, 'write').mockRejectedValueOnce(new Error('disk full'));
+  await expect(writeFileTextCache(cache, result)).resolves.toBeUndefined();
+  expect(readDirectoryAsync).not.toHaveBeenCalled();
+
+  jest.mocked(readDirectoryAsync).mockRejectedValueOnce(new Error('scan failed'));
+  await expect(writeFileTextCache(cache, result)).resolves.toBeUndefined();
+  await expect(readFileTextCache(cache)).resolves.toEqual(result);
+});
+
+test('evicts old disk entries on the first write and after the cooldown', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
   const folder = new Directory(Paths.cache, 'PdfText');
   folder.create();
   const older = new File(folder, 'old.json');
@@ -133,19 +188,39 @@ test('evicts old disk entries when retained bytes exceed the cache ceiling', () 
   mockFiles.set(older.uri, { content: '{}', size: 40 * 1024 * 1024, time: 1 });
   mockFiles.set(newer.uri, { content: '{}', size: 40 * 1024 * 1024, time: 2 });
   mockTime = 3;
-  writeFileTextCache(fileTextCacheFile(source(), 'zh-CN'), result);
+  const cache = fileTextCacheFile(source(), 'zh-CN');
+  await writeFileTextCache(cache, result);
+  await new Promise(setImmediate);
   expect(older.exists).toBe(false);
   expect(newer.exists).toBe(true);
+  expect(readDirectoryAsync).toHaveBeenCalledTimes(1);
+  expect(getInfoAsync).toHaveBeenCalledWith(older.uri);
+  expect(deleteAsync).toHaveBeenCalledWith(older.uri, { idempotent: true });
+
+  mockFiles.set(older.uri, { content: '{}', size: 40 * 1024 * 1024, time: 1 });
+  now.mockReturnValue(1_299_999);
+  await writeFileTextCache(cache, result);
+  expect(older.exists).toBe(true);
+  expect(readDirectoryAsync).toHaveBeenCalledTimes(1);
+
+  now.mockReturnValue(1_300_000);
+  await writeFileTextCache(cache, result);
+  await new Promise(setImmediate);
+  expect(older.exists).toBe(false);
+  expect(newer.exists).toBe(true);
+  expect(readDirectoryAsync).toHaveBeenCalledTimes(2);
 });
 
-test('hard deletion removes only that entry; restore clears all derived PDF text', () => {
+test('hard deletion removes only that entry; restore clears derived text and resets pruning', async () => {
   const cache = fileTextCacheFile(source(), 'zh-CN');
   const other = fileTextCacheFile(new File('file:///documents/other.pdf'), 'zh-CN');
-  writeFileTextCache(cache, result);
-  writeFileTextCache(other, result);
+  await writeFileTextCache(cache, result);
+  await writeFileTextCache(other, result);
   deleteFileTextCache({ id: '00000000-0000-7000-8000-000000000001' as FileEntryId });
   expect(cache.exists).toBe(false);
   expect(other.exists).toBe(true);
   resetFileTextCacheForRestore();
   expect(other.exists).toBe(false);
+  await writeFileTextCache(cache, result);
+  expect(readDirectoryAsync).toHaveBeenCalledTimes(2);
 });

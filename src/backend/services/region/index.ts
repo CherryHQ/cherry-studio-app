@@ -1,6 +1,7 @@
 export { RegionService } from './RegionService';
 export {
   configOrigin,
+  ConfigServiceHttpsEndpointSchema,
   NetworkRegionSchema,
   requestConfigServiceResolve,
   type NetworkRegion,

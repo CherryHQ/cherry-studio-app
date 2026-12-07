@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
-import type {
-  ConversationHistoryView,
-  ConversationMessage,
-  ConversationSnapshot,
+import {
+  type ConversationHistoryView,
+  type ConversationMessage,
+  type ConversationSnapshot,
+  usePersistedConversationReconciliation,
 } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient } from '@/frontend/data';
@@ -80,11 +81,7 @@ export function useLocalConversation(input: {
     setOwned({ sessionId, client, projector });
   }
   const { messages: history } = window;
-  // Live rows can arrive or settle after the history already holds them, so
-  // reconcile on live changes too, not only on history refetches.
-  useEffect(() => {
-    if (sessionId) client.reconcilePersistedMessages(sessionId, history);
-  }, [client, history, sessionId, state.liveMessages]);
+  usePersistedConversationReconciliation(client, sessionId, history, state.liveMessages);
   const snapshot = useMemo<ConversationSnapshot>(
     () =>
       projector

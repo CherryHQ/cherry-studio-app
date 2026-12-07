@@ -1,0 +1,224 @@
+diff --git a/react-native.js b/react-native.js
+index 229f09a..de60f7e 100644
+--- a/react-native.js
++++ b/react-native.js
+@@ -6556,6 +6556,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.pendingScrollResolve = resolve;
+     return token;
+   };
++  state.cancelImperativeScroll = () => {
++    const scrollingTo = state.scrollingTo;
++    const isInitialScroll = !!(scrollingTo == null ? void 0 : scrollingTo.isInitialScroll);
++    const hasPendingScroll = state.pendingScrollToEnd !== void 0 || state.pendingScrollResolve !== void 0;
++    const hasCancelableScroll = hasPendingScroll || scrollingTo !== void 0 && !isInitialScroll;
++    if (!hasCancelableScroll) {
++      return;
++    }
++    ++imperativeScrollToken;
++    state.pendingScrollToEnd = void 0;
++    if (scrollingTo && !isInitialScroll) {
++      if (state.animFrameCheckFinishedScroll) {
++        cancelAnimationFrame(state.animFrameCheckFinishedScroll);
++        state.animFrameCheckFinishedScroll = void 0;
++      }
++      if (state.timeoutCheckFinishedScrollFallback) {
++        clearTimeout(state.timeoutCheckFinishedScrollFallback);
++        state.timeoutCheckFinishedScrollFallback = void 0;
++      }
++      state.scrollHistory.length = 0;
++      state.scrollingTo = void 0;
++      state.scrollTargetPinnedRange = void 0;
++      state.scrollPending = state.scroll;
++      if (state.pendingTotalSize !== void 0) {
++        addTotalSize(ctx, null, state.pendingTotalSize);
++      }
++      if (state.scrollAdjustHandler.pendingAdjust !== 0) {
++        state.scrollAdjustHandler.pendingAdjust = 0;
++        set$(ctx, "scrollAdjustPending", 0);
++      }
++    }
++    const resolvePendingScroll = state.pendingScrollResolve;
++    state.pendingScrollResolve = void 0;
++    resolvePendingScroll == null ? void 0 : resolvePendingScroll();
++  };
+   const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
+     const token = startImperativeScroll(resolve);
+     runScrollRequest(token, resolve, run, isReady);
+@@ -7525,7 +7560,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       },
+       onScroll: (event) => onScroll(ctx, event),
+       onScrollBeginDrag: (event) => {
+-        var _a4, _b2;
++        var _a4, _b2, _c;
++        (_c = state.cancelImperativeScroll) == null ? void 0 : _c.call(state);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+       },
+diff --git a/react-native.mjs b/react-native.mjs
+index c2e0f38..fd7cea7 100644
+--- a/react-native.mjs
++++ b/react-native.mjs
+@@ -6535,6 +6535,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.pendingScrollResolve = resolve;
+     return token;
+   };
++  state.cancelImperativeScroll = () => {
++    const scrollingTo = state.scrollingTo;
++    const isInitialScroll = !!(scrollingTo == null ? void 0 : scrollingTo.isInitialScroll);
++    const hasPendingScroll = state.pendingScrollToEnd !== void 0 || state.pendingScrollResolve !== void 0;
++    const hasCancelableScroll = hasPendingScroll || scrollingTo !== void 0 && !isInitialScroll;
++    if (!hasCancelableScroll) {
++      return;
++    }
++    ++imperativeScrollToken;
++    state.pendingScrollToEnd = void 0;
++    if (scrollingTo && !isInitialScroll) {
++      if (state.animFrameCheckFinishedScroll) {
++        cancelAnimationFrame(state.animFrameCheckFinishedScroll);
++        state.animFrameCheckFinishedScroll = void 0;
++      }
++      if (state.timeoutCheckFinishedScrollFallback) {
++        clearTimeout(state.timeoutCheckFinishedScrollFallback);
++        state.timeoutCheckFinishedScrollFallback = void 0;
++      }
++      state.scrollHistory.length = 0;
++      state.scrollingTo = void 0;
++      state.scrollTargetPinnedRange = void 0;
++      state.scrollPending = state.scroll;
++      if (state.pendingTotalSize !== void 0) {
++        addTotalSize(ctx, null, state.pendingTotalSize);
++      }
++      if (state.scrollAdjustHandler.pendingAdjust !== 0) {
++        state.scrollAdjustHandler.pendingAdjust = 0;
++        set$(ctx, "scrollAdjustPending", 0);
++      }
++    }
++    const resolvePendingScroll = state.pendingScrollResolve;
++    state.pendingScrollResolve = void 0;
++    resolvePendingScroll == null ? void 0 : resolvePendingScroll();
++  };
+   const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
+     const token = startImperativeScroll(resolve);
+     runScrollRequest(token, resolve, run, isReady);
+@@ -7504,7 +7539,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       },
+       onScroll: (event) => onScroll(ctx, event),
+       onScrollBeginDrag: (event) => {
+-        var _a4, _b2;
++        var _a4, _b2, _c;
++        (_c = state.cancelImperativeScroll) == null ? void 0 : _c.call(state);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+       },
+diff --git a/react-native.web.js b/react-native.web.js
+index 544cca8..797f876 100644
+--- a/react-native.web.js
++++ b/react-native.web.js
+@@ -7175,6 +7175,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.pendingScrollResolve = resolve;
+     return token;
+   };
++  state.cancelImperativeScroll = () => {
++    const scrollingTo = state.scrollingTo;
++    const isInitialScroll = !!(scrollingTo == null ? void 0 : scrollingTo.isInitialScroll);
++    const hasPendingScroll = state.pendingScrollToEnd !== void 0 || state.pendingScrollResolve !== void 0;
++    const hasCancelableScroll = hasPendingScroll || scrollingTo !== void 0 && !isInitialScroll;
++    if (!hasCancelableScroll) {
++      return;
++    }
++    ++imperativeScrollToken;
++    state.pendingScrollToEnd = void 0;
++    if (scrollingTo && !isInitialScroll) {
++      if (state.animFrameCheckFinishedScroll) {
++        cancelAnimationFrame(state.animFrameCheckFinishedScroll);
++        state.animFrameCheckFinishedScroll = void 0;
++      }
++      if (state.timeoutCheckFinishedScrollFallback) {
++        clearTimeout(state.timeoutCheckFinishedScrollFallback);
++        state.timeoutCheckFinishedScrollFallback = void 0;
++      }
++      state.scrollHistory.length = 0;
++      state.scrollingTo = void 0;
++      state.scrollTargetPinnedRange = void 0;
++      state.scrollPending = state.scroll;
++      if (state.pendingTotalSize !== void 0) {
++        addTotalSize(ctx, null, state.pendingTotalSize);
++      }
++      if (state.scrollAdjustHandler.pendingAdjust !== 0) {
++        state.scrollAdjustHandler.pendingAdjust = 0;
++        set$(ctx, "scrollAdjustPending", 0);
++      }
++    }
++    const resolvePendingScroll = state.pendingScrollResolve;
++    state.pendingScrollResolve = void 0;
++    resolvePendingScroll == null ? void 0 : resolvePendingScroll();
++  };
+   const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
+     const token = startImperativeScroll(resolve);
+     runScrollRequest(token, resolve, run, isReady);
+@@ -8136,7 +8171,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       },
+       onScroll: (event) => onScroll(ctx, event),
+       onScrollBeginDrag: (event) => {
+-        var _a4, _b2;
++        var _a4, _b2, _c;
++        (_c = state.cancelImperativeScroll) == null ? void 0 : _c.call(state);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+       },
+diff --git a/react-native.web.mjs b/react-native.web.mjs
+index 6b2d901..2abf725 100644
+--- a/react-native.web.mjs
++++ b/react-native.web.mjs
+@@ -7154,6 +7154,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.pendingScrollResolve = resolve;
+     return token;
+   };
++  state.cancelImperativeScroll = () => {
++    const scrollingTo = state.scrollingTo;
++    const isInitialScroll = !!(scrollingTo == null ? void 0 : scrollingTo.isInitialScroll);
++    const hasPendingScroll = state.pendingScrollToEnd !== void 0 || state.pendingScrollResolve !== void 0;
++    const hasCancelableScroll = hasPendingScroll || scrollingTo !== void 0 && !isInitialScroll;
++    if (!hasCancelableScroll) {
++      return;
++    }
++    ++imperativeScrollToken;
++    state.pendingScrollToEnd = void 0;
++    if (scrollingTo && !isInitialScroll) {
++      if (state.animFrameCheckFinishedScroll) {
++        cancelAnimationFrame(state.animFrameCheckFinishedScroll);
++        state.animFrameCheckFinishedScroll = void 0;
++      }
++      if (state.timeoutCheckFinishedScrollFallback) {
++        clearTimeout(state.timeoutCheckFinishedScrollFallback);
++        state.timeoutCheckFinishedScrollFallback = void 0;
++      }
++      state.scrollHistory.length = 0;
++      state.scrollingTo = void 0;
++      state.scrollTargetPinnedRange = void 0;
++      state.scrollPending = state.scroll;
++      if (state.pendingTotalSize !== void 0) {
++        addTotalSize(ctx, null, state.pendingTotalSize);
++      }
++      if (state.scrollAdjustHandler.pendingAdjust !== 0) {
++        state.scrollAdjustHandler.pendingAdjust = 0;
++        set$(ctx, "scrollAdjustPending", 0);
++      }
++    }
++    const resolvePendingScroll = state.pendingScrollResolve;
++    state.pendingScrollResolve = void 0;
++    resolvePendingScroll == null ? void 0 : resolvePendingScroll();
++  };
+   const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
+     const token = startImperativeScroll(resolve);
+     runScrollRequest(token, resolve, run, isReady);
+@@ -8115,7 +8150,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       },
+       onScroll: (event) => onScroll(ctx, event),
+       onScrollBeginDrag: (event) => {
+-        var _a4, _b2;
++        var _a4, _b2, _c;
++        (_c = state.cancelImperativeScroll) == null ? void 0 : _c.call(state);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+       },

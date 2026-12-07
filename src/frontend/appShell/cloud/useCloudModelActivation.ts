@@ -2,9 +2,10 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import { isCloudAmdModel, type CloudAmdStatus } from '@/shared/contracts/cloud';
 
 import { cloudAmdReturn } from './nativeIntent';
@@ -25,12 +26,22 @@ function amdActionLabel({ action, activated, registration_enabled, status }: Clo
 }
 
 async function openActivationPage(url: string, accountId: string, activating: boolean) {
-  cloudAmdReturn.markBrowserOpened({ accountId, activating });
+  const { visitId, signal } = cloudAmdReturn.markBrowserOpened({ accountId, activating });
+  let result: Awaited<ReturnType<typeof openInAppBrowser>>;
   try {
-    await Linking.openURL(url);
+    result = await openInAppBrowser(url, { signal, fallbackToSystemBrowser: true });
   } catch (error) {
-    cloudAmdReturn.consumeBrowserOpen();
+    cloudAmdReturn.consumeBrowserOpen(visitId);
     throw error;
+  }
+  if (result?.type === 'locked') {
+    cloudAmdReturn.consumeBrowserOpen(visitId);
+    throw new Error('The in-app browser is currently busy.');
+  }
+  // On iOS, SFSafariViewController runs in-process so AppState stays active
+  // when dismissed manually; notify the bridge to run the same refresh.
+  if (result && Platform.OS === 'ios') {
+    cloudAmdReturn.markBrowserClosed(visitId);
   }
 }
 

@@ -65,7 +65,6 @@ export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = 
 ] as const;
 
 const PINNABLE_SET = new Set<string>(NAVIGATION_PINNABLE_TAB_IDS);
-const MORE_MODULE_SET = new Set<string>(MORE_MODULE_IDS);
 const REQUIRED_MIDDLE_TABS = new Set<NavigationPinTabId>(['agents']);
 
 const ROOT_PATHNAME_TO_DEST: readonly [string, NavDestinationId][] = NAV_DESTINATION_IDS.flatMap(
@@ -251,10 +250,6 @@ export function resolveDockDragPreview(
 export function resolveMoreModules(pinnedTabs: readonly NavigationPinTabId[]): MoreModuleId[] {
   const pinned = new Set(normalizePinnedTabs(pinnedTabs));
   return MORE_MODULE_IDS.filter((id) => !pinned.has(id));
-}
-
-export function isMoreModuleId(id: string): id is MoreModuleId {
-  return MORE_MODULE_SET.has(id);
 }
 
 /** Maps a drawer-shell pathname to its top-level navigation destination, if any. */

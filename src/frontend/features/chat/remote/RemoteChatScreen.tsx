@@ -12,6 +12,7 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  remoteDraftKey,
   useConversation,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
@@ -20,7 +21,6 @@ import {
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
   type RemoteChatTarget,
-  useChatSource,
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
@@ -28,7 +28,6 @@ import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
 import { useRemoteChatNavigation } from './useRemoteChatNavigation';
-import { remoteDraftKey } from './useRemoteDraftPersistence';
 
 export function RemoteChatScreen() {
   const target = parseRemoteChatRoute(useLocalSearchParams<RemoteChatRouteParams>());
@@ -46,6 +45,13 @@ export function RemoteChatScreen() {
 }
 function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpaired' }) {
   const { t } = useTranslation();
+  const returnToLocalAction = {
+    children: t('remoteAgent.local'),
+    onPress: () => {
+      Keyboard.dismiss();
+      router.replace('/');
+    },
+  };
   return (
     <ChatScreenFrame header={UnresolvedRemoteHeader}>
       <View className="flex-1 justify-center px-8 py-16">
@@ -58,6 +64,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
               children: t('settings.deviceConnections.title'),
               onPress: () => router.push('/settings/device-connections'),
             }}
+            secondaryAction={returnToLocalAction}
           />
         ) : (
           <ContentState.Empty
@@ -67,6 +74,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
               children: t('settings.deviceConnections.scan.action'),
               onPress: () => router.replace('/settings/device-connections/scan'),
             }}
+            secondaryAction={returnToLocalAction}
           />
         )}
       </View>
@@ -78,8 +86,7 @@ function UnresolvedRemoteHeader(props: {
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
-  const { startRemoteChat } = useChatSource();
-  return <MainHeaderView {...props} onNewChat={() => startRemoteChat()} />;
+  return <MainHeaderView {...props} />;
 }
 
 const HeaderContext = createContext<{

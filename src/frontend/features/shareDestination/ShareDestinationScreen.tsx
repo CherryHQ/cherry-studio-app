@@ -1,6 +1,6 @@
 import { ContentState, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
-import { useIsFocused, useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,15 +18,16 @@ import { useSystemShareDestination } from '@/frontend/appShell/systemEntry';
 export function ShareDestinationScreen() {
   const { t } = useTranslation();
   const { isPending, cancel, select } = useSystemShareDestination();
-  const focused = useIsFocused();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  useEffect(() => {
-    if (isPending || !focused) return;
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  }, [focused, isPending, router]);
+  useFocusEffect(
+    useCallback(() => {
+      if (isPending) return;
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    }, [isPending, router]),
+  );
 
   const onSelect = (destination: ConversationDestination) => {
     if (destination.kind === 'agent') {

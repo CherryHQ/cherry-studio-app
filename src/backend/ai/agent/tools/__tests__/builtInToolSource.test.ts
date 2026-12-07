@@ -1,8 +1,15 @@
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
+import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+import {
+  PreferenceDefaults,
+  type PreferenceKeyType,
+  type PreferenceSchema,
+} from '@/shared/data/preference';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -133,6 +140,7 @@ describe('createSystemCapabilitySource', () => {
       'ask_user_question',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',
@@ -149,6 +157,12 @@ describe('createSystemCapabilitySource', () => {
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
       autoApprovalEligible: true,
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'download_file')).toMatchObject({
+      approval: 'auto',
+      autoApprovalEligible: true,
+      effect: 'write',
       deferred: true,
     });
   });
@@ -449,6 +463,7 @@ describe('createSystemCapabilitySource', () => {
       'calendar_list_events',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',
@@ -573,6 +588,53 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(tools)).toContain('web_search');
     expect(capabilityIds(tools)).toContain('web_fetch');
   });
+
+  test.each([
+    ['default', {}, ['web:exa', 'web:jina']],
+    [
+      'custom',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'https://a.custom.test' } } },
+          jina: { capabilities: { fetchUrls: { apiHost: 'https://b.custom.test' } } },
+        },
+      },
+      ['web', 'web'],
+    ],
+    [
+      'unresolved',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'ftp://mcp.exa.ai/mcp' } } },
+        },
+      },
+      ['web', 'web:jina'],
+    ],
+    ['legacy', {}, ['web', 'web']],
+  ] satisfies [string, Partial<PreferenceSchema>, string[]][])(
+    'freezes web service identities from the %s scope',
+    async (scenario, overrides, groups) => {
+      const preferences = { ...PreferenceDefaults, ...overrides };
+      const service = new WebSearchService({
+        get: async (key: PreferenceKeyType) => preferences[key],
+      } as PreferenceService);
+      const resolveServiceIdentity = jest.fn(service.resolveServiceIdentity.bind(service));
+      const tools = await resolve({
+        webSearchProviders: { fetchUrls: true, searchKeywords: true },
+        resolveServiceIdentity: scenario === 'legacy' ? undefined : resolveServiceIdentity,
+      });
+      expect(
+        ['web_search', 'web_fetch'].map(
+          (id) => tools.find((tool) => tool.providerName === id)?.failureGroup,
+        ),
+      ).toEqual(groups);
+      if (scenario !== 'legacy') {
+        expect(resolveServiceIdentity).toHaveBeenCalledTimes(2);
+        expect(resolveServiceIdentity).toHaveBeenCalledWith('searchKeywords');
+        expect(resolveServiceIdentity).toHaveBeenCalledWith('fetchUrls');
+      }
+    },
+  );
 
   test('offers Agent management for conversation tasks', async () => {
     const tools = await resolve({});
@@ -1004,6 +1066,7 @@ type Scenario = {
   paintingModel?: ConfiguredPaintingModel | null;
   supportsToolCalling?: boolean;
   voice?: SystemCapabilitySourceDependencies['voice'];
+  resolveServiceIdentity?: SystemCapabilitySourceDependencies['webSearch']['resolveServiceIdentity'];
   webSearchProviders?: { fetchUrls?: boolean; searchKeywords?: boolean };
   workspaceFolderId?: string;
 };
@@ -1093,7 +1156,11 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
     jsSandbox: scenario.jsSandbox ?? null,
     supportsToolCalling: async () => scenario.supportsToolCalling ?? true,
     voice: scenario.voice,
-    webSearch: { fetchUrls: jest.fn(), searchKeywords: jest.fn() },
+    webSearch: {
+      fetchUrls: jest.fn(),
+      searchKeywords: jest.fn(),
+      resolveServiceIdentity: scenario.resolveServiceIdentity,
+    },
   };
 }
 

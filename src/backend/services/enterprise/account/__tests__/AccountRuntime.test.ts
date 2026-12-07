@@ -122,6 +122,8 @@ function setup(
         accessToken: 'rotated-token',
         refreshToken: 'refresh-2',
       })),
+      supportsSso: jest.fn(async () => true),
+      ssoUrl: jest.fn((redirectUri: string) => `https://sso.example.com/?to=${redirectUri}`),
     })),
     credentials: {
       read: jest.fn(async (): Promise<string | null> => JSON.stringify(privateCredentials)),
@@ -129,6 +131,8 @@ function setup(
       delete: jest.fn(async (_id: string) => {}),
     },
     openBrowser: jest.fn(async (): Promise<string | null> => 'cb://?code=1'),
+    privateSsoCallback: 'cb://auth/private-callback' as string | undefined,
+    createSsoState: jest.fn(() => 'state-1'),
     reload: jest.fn(async () => {}),
   };
   return {
@@ -586,6 +590,27 @@ describe('AccountRuntime', () => {
     });
   });
 
+  it('waits for the legacy registration before using a restored enterprise login', async () => {
+    const { options } = setup(signedIn('enterprise'), enterpriseProfile);
+    const registration = Promise.withResolvers<typeof options.portal | null>();
+    const runtime = new AccountRuntime({
+      ...options,
+      pendingPortal: registration.promise,
+      portal: null,
+    });
+    const token = runtime.getProductToken();
+    expect(runtime.getState()).toMatchObject({ isRestoringSession: true, needsSignIn: false });
+    expect(options.portal.getProductToken).not.toHaveBeenCalled();
+
+    registration.resolve(options.portal);
+    await expect(token).resolves.toBe('product-token');
+    expect(runtime.getState()).toMatchObject({
+      isRestoringSession: false,
+      isSignedIn: true,
+      needsSignIn: false,
+    });
+  });
+
   it.each(['signed-in', 'signed-out', 'read-error'] as const)(
     'tracks community session restoration until stored credentials settle: %s',
     async (outcome) => {
@@ -762,6 +787,7 @@ describe('AccountRuntime', () => {
       isRestoringSession: false,
     });
     await runtime.signIn({
+      method: 'password',
       address: 'private.example.com/api/',
       username: ' Ada ',
       password: ' secret ',
@@ -789,11 +815,181 @@ describe('AccountRuntime', () => {
     api.signIn.mockRejectedValue(new HttpError('Unauthorized', { kind: 'http', status: 401 }));
     options.createPrivateApi.mockReturnValue(api);
     await expect(
-      runtime.signIn({ address: privateProfile.address!, username: 'Ada', password: 'bad' }),
+      runtime.signIn({
+        method: 'password',
+        address: privateProfile.address!,
+        username: 'Ada',
+        password: 'bad',
+      }),
     ).rejects.toMatchObject({ code: 'credentials' });
     expect(options.credentials.write).not.toHaveBeenCalled();
     expect(options.profiles.setActive).not.toHaveBeenCalled();
     expect(options.openBrowser).not.toHaveBeenCalled();
+  });
+
+  describe('private single sign-on', () => {
+    const callbackUrl = 'cb://auth/private-callback/state-1?token=sso-token';
+
+    it('reads whether a reachable deployment offers single sign-on', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      await expect(runtime.inspectPrivateServer('private.example.com/api/')).resolves.toEqual({
+        address: 'https://private.example.com/api',
+        sso: true,
+      });
+      expect(options.createPrivateApi).toHaveBeenLastCalledWith('https://private.example.com/api');
+
+      const api = options.createPrivateApi();
+      api.supportsSso.mockRejectedValue(new HttpError('Offline', { kind: 'network' }));
+      options.createPrivateApi.mockReturnValue(api);
+      await expect(runtime.inspectPrivateServer('private.example.com')).rejects.toMatchObject({
+        code: 'connection',
+      });
+    });
+
+    it('offers no single sign-on where the build has no callback', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      const runtime = new AccountRuntime({ ...options, privateSsoCallback: undefined });
+      await expect(runtime.inspectPrivateServer('private.example.com')).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: false,
+      });
+      await expect(
+        runtime.signIn({ method: 'sso', address: 'private.example.com' }),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+    });
+
+    it('verifies the returned token and opens the same profile as password sign-in', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      options.openBrowser.mockResolvedValue(callbackUrl);
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      await expect(
+        runtime.signIn({ method: 'sso', address: 'private.example.com/api' }),
+      ).resolves.toBe(false);
+
+      const redirectUri = 'cb://auth/private-callback/state-1';
+      expect(options.openBrowser).toHaveBeenCalledWith(
+        `https://sso.example.com/?to=${redirectUri}`,
+        redirectUri,
+      );
+      const session = options.createApi.mock.calls.at(-1)![1]!;
+      await expect(session.getProductToken()).resolves.toBe('sso-token');
+      expect(options.profiles.resolve).toHaveBeenCalledWith(
+        privateProfile.identity,
+        privateProfile.address,
+      );
+      expect(options.credentials.write).toHaveBeenCalledWith(
+        privateProfile.id,
+        JSON.stringify({ ...privateCredentials, accessToken: 'sso-token', refreshToken: null }),
+      );
+      expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
+    });
+
+    it('keeps the open private profile when its user signs in again', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' }, privateProfile);
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      options.openBrowser.mockResolvedValue(callbackUrl);
+      runtime.reportRejected();
+
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).resolves.toBe(true);
+      expect(options.profiles.setActive).not.toHaveBeenCalled();
+      expect(runtime.getState()).toMatchObject({
+        needsSignIn: false,
+        isSignedIn: true,
+        privateUsername: 'Ada',
+      });
+      await expect(runtime.getProductToken()).resolves.toBe('sso-token');
+    });
+
+    it('completes a callback delivered by both the browser and the route once', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      let deliver!: (url: string) => void;
+      options.openBrowser.mockImplementation(
+        () => new Promise<string | null>((resolve) => (deliver = resolve)),
+      );
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
+      await Promise.resolve();
+      const routed = runtime.receiveRedirect(callbackUrl);
+      deliver(callbackUrl);
+
+      await expect(routed).resolves.toBe(false);
+      await expect(signIn).resolves.toBe(false);
+      expect(options.credentials.write).toHaveBeenCalledTimes(1);
+      expect(options.profiles.setActive).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a forged', 'cb://auth/private-callback/forged?token=attacker-token'],
+      ['an earlier attempt’s', 'cb://auth/private-callback/state-0?token=old-token'],
+    ])('rejects %s callback without failing the open attempt', async (_case, stray) => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      let deliver!: (url: string) => void;
+      options.openBrowser.mockImplementation(
+        () => new Promise<string | null>((resolve) => (deliver = resolve)),
+      );
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
+      await Promise.resolve();
+      await expect(runtime.receiveRedirect(stray)).rejects.toMatchObject({ code: 'rejected' });
+      deliver(callbackUrl);
+
+      await expect(signIn).resolves.toBe(false);
+      const session = options.createApi.mock.calls.at(-1)![1]!;
+      await expect(session.getProductToken()).resolves.toBe('sso-token');
+      expect(options.credentials.write).toHaveBeenCalledTimes(1);
+      expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
+    });
+
+    it.each([
+      ['another attempt', 'cb://auth/private-callback/state-2?token=sso-token'],
+      ['no token', 'cb://auth/private-callback/state-1'],
+    ])('rejects a callback with %s and keeps the current data', async (_case, url) => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      options.openBrowser.mockResolvedValue(url);
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).rejects.toMatchObject({ code: 'rejected' });
+      expect(options.credentials.write).not.toHaveBeenCalled();
+      expect(options.profiles.setActive).not.toHaveBeenCalled();
+    });
+
+    it('rejects a callback without a pending attempt, such as after the app restarted', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      await expect(runtime.receiveRedirect(callbackUrl)).rejects.toMatchObject({
+        code: 'rejected',
+      });
+      expect(options.credentials.write).not.toHaveBeenCalled();
+    });
+
+    it('treats a token the server refuses as a rejected session, not wrong credentials', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      const api = options.createApi();
+      api.getUser.mockRejectedValue(new HttpError('Unauthorized', { kind: 'http', status: 401 }));
+      options.createApi.mockReturnValue(api);
+      options.openBrowser.mockResolvedValue(callbackUrl);
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).rejects.toMatchObject({ code: 'rejected' });
+      expect(options.credentials.write).not.toHaveBeenCalled();
+    });
+
+    it('keeps the current data when the browser is dismissed', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      options.openBrowser.mockResolvedValue(null);
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).resolves.toBe(false);
+      expect(options.credentials.write).not.toHaveBeenCalled();
+      expect(runtime.getState().isBusy).toBe(false);
+    });
   });
 
   it('restores a private session independently of a signed-out portal, including offline starts', async () => {
@@ -843,7 +1039,12 @@ describe('AccountRuntime', () => {
       if (step === 'storage') options.credentials.write.mockRejectedValue(failure);
       else options.reload.mockRejectedValue(failure);
       await expect(
-        runtime.signIn({ address: privateProfile.address!, username: 'Ada', password: 'secret' }),
+        runtime.signIn({
+          method: 'password',
+          address: privateProfile.address!,
+          username: 'Ada',
+          password: 'secret',
+        }),
       ).rejects.toBe(failure);
     },
   );
@@ -912,7 +1113,12 @@ describe('AccountRuntime', () => {
     );
     options.profiles.resolve.mockReturnValue(privateProfile);
     const restoring = runtime.verify();
-    await runtime.signIn({ address: privateProfile.address!, username: 'Ada', password: 'new' });
+    await runtime.signIn({
+      method: 'password',
+      address: privateProfile.address!,
+      username: 'Ada',
+      password: 'new',
+    });
     failRead(new Error('Old storage read failed'));
     await restoring;
     expect(runtime.getState()).toMatchObject({
@@ -941,7 +1147,12 @@ describe('AccountRuntime', () => {
     options.profiles.resolve.mockReturnValue(privateProfile);
     const verifying = runtime.verify();
     await started;
-    await runtime.signIn({ address: privateProfile.address!, username: 'Ada', password: 'new' });
+    await runtime.signIn({
+      method: 'password',
+      address: privateProfile.address!,
+      username: 'Ada',
+      password: 'new',
+    });
     fail(new AccountError('rejected'));
     await verifying;
     expect(runtime.getState()).toMatchObject({ isSignedIn: true, needsSignIn: false });
@@ -1045,7 +1256,12 @@ describe('AccountRuntime', () => {
     await expect(restored.admit()).resolves.toBeUndefined();
     restored.reportRejected();
     await expect(restored.admit()).rejects.toMatchObject({ code: 'rejected' });
-    await restored.signIn({ address: privateProfile.address!, username: 'Ada', password: 'new' });
+    await restored.signIn({
+      method: 'password',
+      address: privateProfile.address!,
+      username: 'Ada',
+      password: 'new',
+    });
     await expect(restored.admit()).resolves.toBeUndefined();
   });
 
@@ -1282,5 +1498,256 @@ describe('normalized account service admission', () => {
     expect(runtime.getState().isSignedIn).toBe(false);
     expect(runtime.getCommunityIdentity()).toBeNull();
     await expect(runtime.signIn()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('marks community identity as justSignedIn only after an interactive sign-in completes without premature emissions', async () => {
+    const restored = setup(signedIn('cloud'));
+    await restored.options.portal.ready;
+    expect(restored.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
+
+    const interactive = setup({ _tag: 'signedOut' });
+    await interactive.options.portal.ready;
+    expect(interactive.runtime.getCommunityIdentity()).toBeNull();
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.signIn()).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('marks community identity as justSignedIn after a cold-start receiveRedirect without premature emissions', async () => {
+    const interactive = setup({ _tag: 'signedOut' });
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      interactive.select(signedIn('cloud'));
+      await expect(interactive.runtime.receiveRedirect('cb://?code=1')).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+      expect(new Set(signedInIdentities.map((entry) => entry.key)).size).toBe(1);
+      expect(interactive.runtime.getCommunityIdentity()?.justSignedIn).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('preserves justSignedIn once when switching from an enterprise profile back to community Cloud', async () => {
+    let pending = false;
+    const pendingCommunitySignIn = {
+      mark: jest.fn(() => {
+        pending = true;
+      }),
+      clear: jest.fn(() => {
+        pending = false;
+      }),
+      consume: jest.fn(() => {
+        const current = pending;
+        pending = false;
+        return current;
+      }),
+    };
+
+    const failingSwitch = setup(signedIn('cloud'), enterpriseProfile);
+    failingSwitch.options.reload.mockRejectedValueOnce(new Error('reload failed'));
+    const failingRuntime = new AccountRuntime({
+      ...failingSwitch.options,
+      pendingCommunitySignIn,
+    });
+    await expect(failingRuntime.switchSpace()).rejects.toThrow('reload failed');
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(1);
+    expect(pendingCommunitySignIn.clear).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(false);
+
+    // Leaving enterprise via signOut does not arm justSignedIn for LOCAL_PROFILE.
+    await failingRuntime.signOut();
+    expect(pending).toBe(false);
+
+    const switching = setup(signedIn('cloud'), enterpriseProfile);
+    const switchingRuntime = new AccountRuntime({
+      ...switching.options,
+      pendingCommunitySignIn,
+    });
+    await expect(switchingRuntime.switchSpace()).resolves.toBe(false);
+    expect(pendingCommunitySignIn.mark).toHaveBeenCalledTimes(2);
+    expect(switching.options.reload).toHaveBeenCalledTimes(1);
+    expect(pending).toBe(true);
+
+    // Constructing LOCAL_PROFILE after reload consumes the flag once for that community launch.
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const localAfterReload = setup(signedIn('cloud'), LOCAL_PROFILE, ready);
+    const reloadedRuntime = new AccountRuntime({
+      ...localAfterReload.options,
+      pendingCommunitySignIn,
+    });
+    expect(pending).toBe(false);
+    resolveReady();
+    await ready;
+    expect(reloadedRuntime.getCommunityIdentity()?.justSignedIn).toBe(true);
+
+    const coldRestart = setup(signedIn('cloud'), LOCAL_PROFILE);
+    const coldRuntime = new AccountRuntime({
+      ...coldRestart.options,
+      pendingCommunitySignIn,
+    });
+    await coldRestart.options.portal.ready;
+    expect(coldRuntime.getCommunityIdentity()?.justSignedIn).toBe(false);
+  });
+
+  it('ignores verify updates while completeCloudSignIn is in progress', async () => {
+    const interactive = setup({ _tag: 'signedOut' });
+    await interactive.options.portal.ready;
+    const { portal } = interactive.options;
+
+    let releaseComplete!: () => void;
+    let markEntered!: () => void;
+    const completeEntered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const completeHold = new Promise<void>((resolve) => {
+      releaseComplete = resolve;
+    });
+
+    const cloudSession = signedIn('cloud');
+    portal.completeSignIn.mockImplementation(
+      async (_url: string, options?: CompleteSignInOptions) => {
+        await options?.validate?.({
+          state: cloudSession,
+          getIdentityTokens: async () => ({ accessToken: 'a', idToken: 'i' }),
+          withIdentityTokens: async (operation) => operation({ accessToken: 'a', idToken: 'i' }),
+          getProductToken: portal.getProductToken,
+          getAccount: async () => ({}),
+        });
+        interactive.publish(cloudSession);
+        markEntered();
+        await completeHold;
+        return cloudSession;
+      },
+    );
+
+    const observedIdentities: ReturnType<typeof interactive.runtime.getCommunityIdentity>[] = [];
+    const unsubscribe = interactive.runtime.subscribe(() => {
+      observedIdentities.push(interactive.runtime.getCommunityIdentity());
+    });
+    try {
+      const signInPromise = interactive.runtime.signIn();
+      await completeEntered;
+
+      // Calling verify mid-completeCloudSignIn must not publish portal.getState() with justSignedIn: false.
+      await interactive.runtime.verify();
+      expect(interactive.runtime.getCommunityIdentity()).toBeNull();
+      expect(observedIdentities.filter((entry) => entry !== null)).toEqual([]);
+
+      releaseComplete();
+      await expect(signInPromise).resolves.toBe(true);
+      const signedInIdentities = observedIdentities.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      );
+      expect(signedInIdentities.length).toBeGreaterThanOrEqual(1);
+      expect(signedInIdentities.every((entry) => entry.justSignedIn)).toBe(true);
+    } finally {
+      releaseComplete();
+      unsubscribe();
+    }
+
+    // An in-flight verify resuming from portal.getAccount() after a replacement sign-in starts
+    // must also be discarded rather than flipping the outgoing profile prematurely.
+    let resolveAccount!: (value: Record<string, unknown>) => void;
+    let markAccountCalled!: () => void;
+    const accountCalled = new Promise<void>((resolve) => {
+      markAccountCalled = resolve;
+    });
+    const switching = setup(signedIn('enterprise'), enterpriseProfile);
+    await switching.options.portal.ready;
+    switching.options.portal.getAccount.mockImplementationOnce(() => {
+      markAccountCalled();
+      return new Promise((resolve) => {
+        resolveAccount = resolve;
+      });
+    });
+
+    let holdNextComplete!: () => void;
+    let markNextEntered!: () => void;
+    const nextEntered = new Promise<void>((resolve) => {
+      markNextEntered = resolve;
+    });
+    const nextHold = new Promise<void>((resolve) => {
+      holdNextComplete = resolve;
+    });
+    switching.options.portal.completeSignIn.mockImplementationOnce(async () => {
+      markNextEntered();
+      await nextHold;
+      return signedIn('cloud');
+    });
+
+    const verifying = switching.runtime.verify();
+    await accountCalled;
+
+    const redirectPromise = switching.runtime.receiveRedirect('cb://?code=2');
+    await nextEntered;
+
+    switching.publish({ _tag: 'signedOut' });
+    resolveAccount({});
+    await verifying;
+    expect(switching.runtime.getState().needsSignIn).toBe(false);
+
+    holdNextComplete();
+    await redirectPromise.catch(() => {});
+  });
+
+  it('preserves a restored session when portal.ready resolves during a failing completeCloudSignIn', async () => {
+    let resolveReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const restoring = setup(signedIn('cloud'), LOCAL_PROFILE, ready);
+
+    let rejectComplete!: (error: Error) => void;
+    let markEntered!: () => void;
+    const enteredComplete = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    restoring.options.portal.completeSignIn.mockImplementationOnce(async () => {
+      markEntered();
+      return new Promise((_, reject) => {
+        rejectComplete = reject;
+      });
+    });
+
+    const redirectPromise = restoring.runtime.receiveRedirect('cb://?code=1');
+    await enteredComplete;
+
+    resolveReady();
+    await ready;
+    await Promise.resolve();
+
+    rejectComplete(new Error('network down'));
+    await expect(redirectPromise).rejects.toThrow('network down');
+
+    expect(restoring.runtime.getState()).toMatchObject({
+      isSignedIn: true,
+      isRestoringSession: false,
+      isRestoringCommunitySession: false,
+    });
+    expect(restoring.runtime.getCommunityIdentity()?.justSignedIn).toBe(false);
   });
 });

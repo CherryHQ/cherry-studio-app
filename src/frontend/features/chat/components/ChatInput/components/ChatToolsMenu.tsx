@@ -29,7 +29,7 @@ export type ChatToolsMenuController<TPanel extends string> = {
   openPanel: (panel: TPanel) => void;
   closePanel: () => void;
   closeMenu: (afterClose?: () => void) => void;
-  completeSelection: () => void;
+  completeSelection: () => boolean;
   onPanelClosed: () => void;
 };
 
@@ -73,7 +73,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
     setActivePanel(null);
     setSheetMounted(false);
   }
-  if (isOpen && activePanel?.kind === 'files' && media !== 'all') {
+  if (isOpen && activePanel?.kind === 'files' && (media !== 'all' || mediaDisabled)) {
     setActivePanel(null);
   }
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);
@@ -93,16 +93,18 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const openPanel = useCallback((id: TPanel) => setActivePanel({ kind: 'custom', id }), []);
   const closeMenu = useCallback(
     (afterClose?: () => void) => {
-      if (closingSurfaces.current.size > 0) return;
+      if (closingSurfaces.current.size > 0) return false;
       if (afterClose) pendingAction.current = afterClose;
       closingSurfaces.current = new Set(activePanel ? ['menu', 'panel'] : ['menu']);
       setIsOpen(false);
+      return true;
     },
     [activePanel],
   );
-  const completeSelection = useCallback(() => {
-    closeMenu(() => inputRef.current?.focus());
-  }, [closeMenu, inputRef]);
+  const completeSelection = useCallback(
+    () => closeMenu(() => inputRef.current?.focus()),
+    [closeMenu, inputRef],
+  );
 
   const surfaceClosed = useCallback(
     (surface: 'menu' | 'panel') => {
@@ -157,7 +159,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   return (
     <>
-      <View collapsable={false} ref={triggerRef}>
+      <View className="shrink-0" collapsable={false} ref={triggerRef}>
         <Composer.Action
           accessibilityLabel={t('chat.media.attach')}
           disabled={!enabled}
@@ -296,14 +298,20 @@ export function ChatToolsMenuRow({
 }) {
   const content = (
     <>
-      {icon}
-      <Text className="min-w-0 flex-1 text-base text-foreground">{label}</Text>
+      <View className="shrink-0">{icon}</View>
+      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
+        {label}
+      </Text>
       {value ? (
-        <Text className="max-w-40 shrink text-sm text-muted-foreground" numberOfLines={1}>
+        <Text
+          className="min-w-0 max-w-40 shrink text-sm text-muted-foreground"
+          ellipsizeMode="middle"
+          numberOfLines={1}
+        >
           {value}
         </Text>
       ) : null}
-      {onPress ? <ChevronRightIcon className="size-4 text-muted-foreground" /> : null}
+      {onPress ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
     </>
   );
 

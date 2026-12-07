@@ -4,6 +4,7 @@ import { escapeMarkdown } from '@/shared/utils/documentExportMarkdown';
 import { DEFAULT_CONTENT_LABELS, exportFileType } from './contentPresentation';
 import { safeExportUrl } from './normalizeDocument';
 import {
+  createEmbeddedImageLookup,
   resolveDocumentAssets,
   type PreparedAsset,
   type ReadManagedImage,
@@ -28,12 +29,13 @@ export async function renderMarkdownWithImages(
   document.sections.forEach((section) => visit(section.blocks));
   const prepared = await resolveDocumentAssets(sources, cache, readManagedImage, signal);
   signal.throwIfAborted();
-  return { text: renderMarkdown(document, prepared.images), issues: prepared.issues };
+  const { images, issues } = prepared;
+  return { text: renderMarkdown(document, createEmbeddedImageLookup(images, issues)), issues };
 }
 
 export function renderMarkdown(
   document: ExportDocument,
-  images?: ReadonlyMap<string, string>,
+  embeddedImage?: (key: string) => string | undefined,
 ): string {
   const labels = document.labels ?? DEFAULT_CONTENT_LABELS;
   const renderBlocks = (blocks: readonly ExportBlock[]): string =>
@@ -47,11 +49,11 @@ export function renderMarkdown(
           case 'image': {
             const source = document.assets?.[block.assetId];
             const url =
-              images?.get(`asset:${block.assetId}`) ??
+              embeddedImage?.(`asset:${block.assetId}`) ??
               (source?.kind === 'remote-image' ? safeExportUrl(source.url) : undefined);
             return url
               ? `![${escapeMarkdown(block.alt)}](<${url}>)`
-              : `> **${escapeMarkdown(labels.image)}** · ${escapeMarkdown(block.alt || labels.image)}\n>\n> ${escapeMarkdown(images ? labels.imageUnavailable : labels.fileMetadataOnly)}`;
+              : `> **${escapeMarkdown(labels.image)}** · ${escapeMarkdown(block.alt || labels.image)}\n>\n> ${escapeMarkdown(embeddedImage ? labels.imageUnavailable : labels.fileMetadataOnly)}`;
           }
           case 'attachment': {
             const type = exportFileType(block.name, block.mediaType);

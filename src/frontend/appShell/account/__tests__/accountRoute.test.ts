@@ -1,4 +1,25 @@
-import { accountSessionReturnTo, accountSignInHref, readAccountReturnTo } from '../accountRoute';
+import {
+  accountSessionReturnTo,
+  accountSignInHref,
+  isAccountCallbackRoute,
+  isAccountRoute,
+  readAccountReturnTo,
+} from '../accountRoute';
+
+it.each(['/auth/callback', '/auth/private-callback/state-1'])(
+  'treats %s as a public account callback',
+  (pathname) => {
+    expect(isAccountCallbackRoute(pathname)).toBe(true);
+    expect(isAccountRoute(pathname)).toBe(true);
+  },
+);
+
+it.each(['/auth/private-callback', '/auth/private-callback/a/b', '/settings/auth/callback'])(
+  'does not treat %s as an account callback',
+  (pathname) => {
+    expect(isAccountCallbackRoute(pathname)).toBe(false);
+  },
+);
 
 it('keeps the originating chat identity when opening reauthentication', () => {
   const returnTo = accountSessionReturnTo('/', { sessionId: 'session-1', messageId: 'message-2' }, [
@@ -39,6 +60,7 @@ it.each([
   '/login',
   '/login?returnTo=%2F',
   '/auth/callback?code=secret',
+  '/auth/private-callback/state-1?token=secret',
   '/settings#profile',
   '/login/',
   '/settings/../login',

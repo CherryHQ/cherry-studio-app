@@ -1,4 +1,5 @@
-import { Button, Dialog, MarkdownText, Spinner } from '@cherrystudio/ui/components';
+import { MarkdownText } from '@cherrystudio/ui/components';
+import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -121,7 +122,7 @@ function AppUpdateDialogContent({
           <ReleaseNotes
             markdown={
               current.channel === 'apk' ||
-              (current.channel === 'domestic-stores' && current.notesSource === 'gitcode')
+              (current.channel === 'domestic-stores' && current.notesSource !== 'store')
             }
             fontSizeStep={normalizeFontSizeStep(fontSizeStep)}
             loading={notes.isPending}

@@ -1,6 +1,6 @@
 import { ThemeMode } from '@/shared/data/preference';
 
-import { applyFontSizeStepPreference, applyThemePreferences } from '../theme';
+import { applyFontSizeStepPreference } from '../theme';
 
 const mockSetTheme = jest.fn();
 const mockUpdateCSSVariables = jest.fn();
@@ -31,15 +31,38 @@ describe('theme runtime', () => {
     mockCurrentTheme = 'light';
   });
 
-  test('sets the requested mode before updating its variables', () => {
-    applyThemePreferences(ThemeMode.dark, 0);
+  test('skips resetting typography at startup when step is default 0, and resets after customization', () => {
+    jest.isolateModules(() => {
+      const {
+        applyFontSizeStepPreference: applyFontIsolated,
+        applyThemePreferences: applyPrefsIsolated,
+      } = jest.requireActual<typeof import('../theme')>('../theme');
 
-    expect(mockSetTheme).toHaveBeenCalledWith('dark');
-    expect(mockUpdateCSSVariables).toHaveBeenCalledTimes(2);
-    expect(mockUpdateCSSVariables).toHaveBeenLastCalledWith(
-      'dark',
-      expect.objectContaining({ '--ui-text-base': 16 }),
-    );
+      applyPrefsIsolated(ThemeMode.dark, 0);
+
+      expect(mockSetTheme).toHaveBeenCalledWith('dark');
+      expect(mockUpdateCSSVariables).not.toHaveBeenCalled();
+
+      applyFontIsolated(1);
+      expect(mockUpdateCSSVariables).toHaveBeenCalledTimes(2);
+      expect(mockUpdateCSSVariables).toHaveBeenLastCalledWith(
+        'dark',
+        expect.objectContaining({ '--ui-text-base': 18 }),
+      );
+
+      mockUpdateCSSVariables.mockClear();
+      applyPrefsIsolated(ThemeMode.dark, 0);
+      expect(mockUpdateCSSVariables).toHaveBeenCalledTimes(2);
+      expect(mockUpdateCSSVariables).toHaveBeenLastCalledWith(
+        'dark',
+        expect.objectContaining({ '--ui-text-base': 16 }),
+      );
+
+      // Once reset back to 0, repeated calls at default 0 skip redundant writes again.
+      mockUpdateCSSVariables.mockClear();
+      applyPrefsIsolated(ThemeMode.dark, 0);
+      expect(mockUpdateCSSVariables).not.toHaveBeenCalled();
+    });
   });
 
   test('updates typography variables for both themes with the active theme last', () => {

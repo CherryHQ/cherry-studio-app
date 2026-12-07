@@ -15,7 +15,6 @@ export {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
-  isMoreModuleId,
   isRootNavPathname,
   isUnpinnedModuleRoot,
   MAX_DOCK_TABS,
@@ -43,14 +42,15 @@ export {
 } from './dockTabs';
 export {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   FILES_MASTER_WIDTH,
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  FLOATING_DOCK_SAFE_AREA_OFFSET,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
+  usesNativeCompactTabBar,
   VERTICAL_RAIL_WIDTH,
   WIDE_RAIL_WIDTH,
   type NavigationShellMode,
@@ -71,12 +71,15 @@ export type NavPinPopoverState = {
   y: number;
 };
 
-/** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
-export type NavDragState = {
+export type NavDragMetrics = {
   draggingOut: boolean;
-  id: NavigationPinTabId;
   insertIndex: number;
   overDock: boolean;
+};
+
+/** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
+export type NavDragState = NavDragMetrics & {
+  id: NavigationPinTabId;
   source: 'dock' | 'more';
 };
 
@@ -84,6 +87,22 @@ export type NavDragPosition = {
   x: SharedValue<number>;
   y: SharedValue<number>;
 };
+
+export type NavDragLayout = {
+  pinnedCount: number;
+  orientation: 'horizontal' | 'vertical';
+  removableTabs: NavigationPinTabId[];
+};
+
+type NavigationShellDragController = {
+  activateDrag: (id: NavigationPinTabId, source: 'dock' | 'more', metrics: NavDragMetrics) => void;
+  dragDockRect: SharedValue<DockRect | null>;
+  dragLayout: SharedValue<NavDragLayout>;
+  dragPosition: NavDragPosition;
+  updateDragMetrics: (metrics: NavDragMetrics) => void;
+};
+
+export const NavigationShellDragContext = createContext<NavigationShellDragController | null>(null);
 
 export type NavigationNavigateOptions = {
   push?: boolean;
@@ -104,15 +123,12 @@ export type MainNavigatorHandler = (
   href: Href,
 ) => boolean;
 
-export type NavigationShellState = {
-  activeDestination: NavDestinationId | undefined;
-  activeDockTab: NavTabId | undefined;
-  dockClearance: number;
-  isAtRoot: boolean;
-  isDockVisible: boolean;
-  isOnboardingBlocking: boolean;
+export type NavigationShellLayoutState = {
+  isCompactDrawerLeading: boolean;
+  isDrawerOverlayEligible: boolean;
   isFileListCollapsed: boolean;
-  isVerticalRailVisible: boolean;
+  isOnboardingBlocking: boolean;
+  isSettingsRoute: boolean;
   middleColumnWidth: number;
   pinnedTabs: NavigationPinTabId[];
   restingDockClearance: number;
@@ -120,9 +136,24 @@ export type NavigationShellState = {
   shellMode: NavigationShellMode;
 };
 
+export type NavigationShellVisibilityState = {
+  dockClearance: number;
+  isDockVisible: boolean;
+  isShellNavVisible: boolean;
+  isVerticalRailVisible: boolean;
+};
+
+export type NavigationShellState = NavigationShellLayoutState &
+  NavigationShellVisibilityState & {
+    activeDestination: NavDestinationId | undefined;
+    activeDockTab: NavTabId | undefined;
+    isAtRoot: boolean;
+  };
+
 export type NavigationShellActions = {
   closePinPopover: () => void;
   endDrag: () => void;
+  getBackFallbackHref: () => Href;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
   openPinPopover: (popover: NavPinPopoverState) => void;
   pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
@@ -133,15 +164,8 @@ export type NavigationShellActions = {
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
-  startDrag: (input: {
-    id: NavigationPinTabId;
-    source: 'dock' | 'more';
-    x: number;
-    y: number;
-  }) => void;
   toggleFileListCollapsed: () => void;
   unpinTabFromDock: (id: NavigationPinTabId) => boolean;
-  updateDrag: (x: number, y: number) => void;
 };
 
 export type NavigationShellInteraction = {
@@ -153,6 +177,9 @@ export type NavigationShellInteraction = {
 export type NavigationShellContextValue = NavigationShellState & NavigationShellActions;
 
 export const NavigationShellContext = createContext<NavigationShellState | null>(null);
+export const NavigationShellLayoutContext = createContext<NavigationShellLayoutState | null>(null);
+export const NavigationShellVisibilityContext =
+  createContext<NavigationShellVisibilityState | null>(null);
 export const NavigationShellActionsContext = createContext<NavigationShellActions | null>(null);
 export const NavigationShellInteractionContext = createContext<NavigationShellInteraction | null>(
   null,
@@ -160,6 +187,49 @@ export const NavigationShellInteractionContext = createContext<NavigationShellIn
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
   return use(NavigationShellContext);
+}
+
+/**
+ * Subscribes only to structural shell layout and root drawer/settings flags so route switches
+ * between compact root tabs do not cascade re-renders into wrappers and sidebars.
+ */
+export function useOptionalNavigationShellLayout(): NavigationShellLayoutState | null {
+  const layout = use(NavigationShellLayoutContext);
+  if (layout) return layout;
+  const shell = use(NavigationShellContext);
+  if (!shell) return null;
+  return {
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
+    isFileListCollapsed: shell.isFileListCollapsed,
+    isOnboardingBlocking: shell.isOnboardingBlocking,
+    isSettingsRoute: shell.isSettingsRoute,
+    middleColumnWidth: shell.middleColumnWidth,
+    pinnedTabs: shell.pinnedTabs,
+    restingDockClearance: shell.restingDockClearance,
+    restingDockHeight: shell.restingDockHeight,
+    shellMode: shell.shellMode,
+  };
+}
+
+export function useNavigationShellLayout(): NavigationShellLayoutState {
+  const layout = useOptionalNavigationShellLayout();
+  if (!layout) {
+    throw new Error('useNavigationShellLayout must be used inside NavigationShellProvider');
+  }
+  return layout;
+}
+
+export function useOptionalNavigationShellVisibility(): NavigationShellVisibilityState | null {
+  return use(NavigationShellVisibilityContext);
+}
+
+export function useNavigationShellVisibility(): NavigationShellVisibilityState {
+  const visibility = useOptionalNavigationShellVisibility();
+  if (!visibility) {
+    throw new Error('useNavigationShellVisibility must be used inside NavigationShellProvider');
+  }
+  return visibility;
 }
 
 export function useOptionalNavigationShellActions(): NavigationShellActions | null {
@@ -255,12 +325,12 @@ export function useReportMiddleColumnWidth(source: MiddleColumnSource, width: nu
 
 /** Extra bottom padding above `insets.bottom` so scrollable roots and composers clear the dock. */
 export function useNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.dockClearance ?? 0;
+  const visibility = useOptionalNavigationShellVisibility();
+  return visibility?.dockClearance ?? 0;
 }
 
 /** Stable compact-dock bottom clearance for root screens so secondary pushes/pops never reflow. */
 export function useRootNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.restingDockClearance ?? 0;
+  const layout = useOptionalNavigationShellLayout();
+  return layout?.restingDockClearance ?? 0;
 }

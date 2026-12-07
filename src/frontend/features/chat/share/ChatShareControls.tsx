@@ -4,11 +4,12 @@ import {
   Button,
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
-import MaskedView from '@react-native-masked-view/masked-view';
-import { type PropsWithChildren, useRef, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View, type ViewInstance } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -25,8 +26,13 @@ import {
   useIsChatShareSelecting,
 } from './chatShareSelection';
 
+const COMPOSER_VISIBLE_STYLE = { opacity: 1 } as const;
+const COMPOSER_HIDDEN_STYLE = { opacity: 0 } as const;
+
 /** Preserve the draft and dock measurement while selection owns the bottom controls. */
-export function ChatShareComposerGuard({ children }: PropsWithChildren) {
+export const ChatShareComposerGuard = memo(function ChatShareComposerGuard({
+  children,
+}: PropsWithChildren) {
   const isSelecting = useIsChatShareSelecting();
   return (
     <View
@@ -34,17 +40,18 @@ export function ChatShareComposerGuard({ children }: PropsWithChildren) {
       importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
       pointerEvents={isSelecting ? 'none' : 'box-none'}
       className="absolute inset-0"
-      style={{ opacity: isSelecting ? 0 : 1 }}
+      style={isSelecting ? COMPOSER_HIDDEN_STYLE : COMPOSER_VISIBLE_STYLE}
     >
       {children}
     </View>
   );
-}
+});
 
 export function ChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  const mask = useThemeColor('constant-black');
+  const background = useThemeColor('chat-background');
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
   const { isEditing, isSharing, isSelectingAll, allSelected } = useChatShareSelectionState();
   const { cancelSelection, confirmSelection, toggleAll } = useChatShareSelectionActions();
   const { onHeightChange } = useChatShareFooterHeight();
@@ -57,20 +64,12 @@ export function ChatShareSelectionControls() {
       onLayout={({ nativeEvent }) => onHeightChange(nativeEvent.layout.height)}
       style={{ paddingBottom: Math.max(bottom, 12) }}
     >
-      <MaskedView
+      <LinearGradient
+        colors={[clearBackground ?? 'transparent', background, background]}
+        locations={[0, 0.38, 1]}
         pointerEvents="none"
-        style={{ position: 'absolute', inset: 0 }}
-        maskElement={
-          <View
-            className="flex-1"
-            style={{
-              experimental_backgroundImage: `linear-gradient(to bottom, transparent, ${mask} 38%)`,
-            }}
-          />
-        }
-      >
-        <View className="flex-1 bg-chat-background" />
-      </MaskedView>
+        style={StyleSheet.absoluteFill}
+      />
       <BackgroundPressExclusion>
         <View className="flex-row items-center gap-3">
           <Button
@@ -128,14 +127,13 @@ function ActiveMessageSelection({
   const nextSelected = useIsChatMessageSelected(
     row.nextShowsTimestamp ? undefined : row.nextMessageId,
   );
-  const ref = useRef<ViewInstance>(null);
   const unavailable =
     row.completeness === 'partial' ||
     row.messageState === 'pending' ||
     row.messageState === 'streaming' ||
     message.status === 'pending';
   const disabled = isSharing || isSelectingAll || (unavailable && !selected);
-  useChatShareDragRow(message.id, ref, !disabled);
+  const ref = useChatShareDragRow(message.id, !disabled);
   return (
     <View
       ref={ref}
@@ -180,7 +178,7 @@ function ActiveMessageSelection({
         </BackgroundPressExclusion>
         <View className="min-w-0 flex-1">
           {message.role === 'assistant' ? (
-            <SelectionExcerpt>{children}</SelectionExcerpt>
+            <SelectionExcerpt selected={selected}>{children}</SelectionExcerpt>
           ) : (
             children
           )}
@@ -190,30 +188,35 @@ function ActiveMessageSelection({
   );
 }
 
-function SelectionExcerpt({ children }: PropsWithChildren) {
-  const mask = useThemeColor('constant-black');
+function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: boolean }>) {
   const [isClipped, setIsClipped] = useState(false);
   const limit = 234;
-  const fadeStart = ((limit - 56) / limit) * 100;
   return (
-    <MaskedView
-      style={{ maxHeight: limit, overflow: 'hidden' }}
-      maskElement={
-        <View
-          className="flex-1"
-          style={
-            isClipped
-              ? {
-                  experimental_backgroundImage: `linear-gradient(to bottom, ${mask} ${fadeStart}%, transparent)`,
-                }
-              : { backgroundColor: mask }
-          }
-        />
-      }
-    >
+    <View style={{ maxHeight: limit, overflow: 'hidden' }}>
       <View onLayout={({ nativeEvent }) => setIsClipped(nativeEvent.layout.height > limit)}>
         {children}
       </View>
-    </MaskedView>
+      {isClipped ? <SelectionExcerptFade selected={selected} /> : null}
+    </View>
+  );
+}
+
+function SelectionExcerptFade({ selected }: { selected: boolean }) {
+  const [background, selection] = useThemeColor(['chat-background', 'secondary']);
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-chat-background/0');
+  const { backgroundColor: clearSelection } = useResolveClassNames('bg-secondary/0');
+  return (
+    <View pointerEvents="none" className="absolute right-0 bottom-0 left-0 h-14">
+      <LinearGradient
+        colors={[clearBackground ?? 'transparent', background]}
+        style={StyleSheet.absoluteFill}
+      />
+      {selected ? (
+        <LinearGradient
+          colors={[clearSelection ?? 'transparent', selection]}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+    </View>
   );
 }

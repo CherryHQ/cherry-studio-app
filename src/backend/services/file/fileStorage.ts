@@ -1,5 +1,6 @@
 import { Directory, File } from 'expo-file-system';
 
+import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { createOrderedUuid } from '@/backend/data/db/schemas';
 import { publishFileEntryChanges } from '@/backend/data/fileEntryChanges';
 import type { FileEntryService } from '@/backend/data/services/FileEntryService';
@@ -51,6 +52,7 @@ export type CreateInternalEntryInput = FilePlacement &
         name?: string;
         source: 'base64';
       }
+    | { data: Uint8Array; mediaType: string; name: string; source: 'bytes' }
     | {
         /** UTF-8 text written verbatim. */
         data: string;
@@ -131,7 +133,7 @@ async function writeInternalFile(
   const id = createOrderedUuid();
   let filename: string;
   let mediaType: string;
-  let write: (destination: File) => Promise<void> | void;
+  let write: (destination: File) => Promise<void>;
 
   if (input.source === 'uri') {
     const source = new File(input.uri);
@@ -148,11 +150,11 @@ async function writeInternalFile(
     const name = SafeNameSchema.parse(input.name ?? `painting-${id}`);
     filename = filenameExtension(name) ? name : `${name}.${ext}`;
     const payload = input.data.includes(',') ? (input.data.split(',', 2)[1] ?? '') : input.data;
-    write = (destination) => destination.writeSync(payload, { encoding: 'base64' });
+    write = (destination) => destination.write(payload, { encoding: 'base64' });
   } else {
     mediaType = resolveMediaType(input.mediaType);
     filename = SafeNameSchema.parse(input.name);
-    write = (destination) => destination.writeSync(input.data);
+    write = (destination) => destination.write(input.data);
   }
 
   const destination = new File(ensureFileDirectory(), `${id}${extSuffix(filename)}`);
@@ -219,10 +221,12 @@ export async function createInternalEntry(
         workspaceFolderId: input.workspaceFolderId,
         baseUpdatedAt: input.baseUpdatedAt,
         expectedName: input.expectedName,
+        ...(input.saveToLibrary === undefined ? {} : { saveToLibrary: input.saveToLibrary }),
       },
       signal,
     );
-    publishFileEntryChanges([entry.id]);
+    if (input.saveToLibrary === false) publishDataApiChanges([`/files/entries/${entry.id}`]);
+    else publishFileEntryChanges([entry.id]);
     return entry;
   } catch (error) {
     try {
@@ -283,7 +287,7 @@ export async function rewriteInternalTextEntry(
   signal?: AbortSignal,
 ): Promise<FileEntry> {
   signal?.throwIfAborted();
-  const updatedEntry = await entries.withWriteTx(async (tx) => {
+  const { entry, file } = await entries.withWriteTx(async (tx) => {
     signal?.throwIfAborted();
     const entry = await entries.findByIdTx(tx, input.id, null);
     signal?.throwIfAborted();
@@ -296,39 +300,50 @@ export async function rewriteInternalTextEntry(
       throw new Error(`Draft file bytes are missing: ${input.id}`);
     }
     await entries.assertCurrentTx(tx, entry.id, input);
-    signal?.throwIfAborted();
-    // Availability, synchronous bytes and metadata share the deletion write queue.
-    // Once bytes change, complete bookkeeping even if the caller cancels.
-    const aiContentLabel = input.aiOperation
-      ? null
-      : await readSourceAiContent({ uri: file.uri, mediaType: entry.mediaType }, signal);
-    const pending = new File(fileDirectory(), createOrderedUuid() + '.draft');
-    try {
-      pending.writeSync(input.data);
-      await completeFileAiContent(
-        {
-          uri: pending.uri,
-          mediaType: entry.mediaType,
-          aiContentLabel,
-          aiOperation: input.aiOperation,
-        },
-        signal,
-      );
-      signal?.throwIfAborted();
-      await pending.copy(file, { overwrite: true });
-    } finally {
-      try {
-        if (pending.exists) pending.delete();
-      } catch (error) {
-        logger.warn('Failed to discard draft preparation file', error as Error, { id: entry.id });
-      }
-    }
-    const size = file.size;
-    if (!Number.isSafeInteger(size) || size < 0) {
-      throw new Error(`Rewritten internal file has an invalid size: ${file.uri}`);
-    }
-    return entries.updateSizeTx(tx, entry.id, size);
+    return { entry, file };
   });
+  signal?.throwIfAborted();
+  const aiContentLabel = input.aiOperation
+    ? null
+    : await readSourceAiContent({ uri: file.uri, mediaType: entry.mediaType }, signal);
+  const pending = new File(fileDirectory(), createOrderedUuid() + '.draft');
+  let updatedEntry: FileEntry;
+  try {
+    await pending.write(input.data);
+    await completeFileAiContent(
+      {
+        uri: pending.uri,
+        mediaType: entry.mediaType,
+        aiContentLabel,
+        aiOperation: input.aiOperation,
+      },
+      signal,
+    );
+    updatedEntry = await entries.withWriteTx(async (tx) => {
+      signal?.throwIfAborted();
+      if (!(await entries.findByIdTx(tx, entry.id, null))) {
+        throw new Error(`Draft file entry does not exist: ${entry.id}`);
+      }
+      await entries.assertCurrentTx(tx, entry.id, {
+        workspaceFolderId: input.workspaceFolderId,
+        baseUpdatedAt: input.baseUpdatedAt ?? entry.updatedAt,
+      });
+      signal?.throwIfAborted();
+      // Once bytes change, complete bookkeeping even if the caller cancels.
+      await pending.copy(file, { overwrite: true });
+      const size = file.size;
+      if (!Number.isSafeInteger(size) || size < 0) {
+        throw new Error(`Rewritten internal file has an invalid size: ${file.uri}`);
+      }
+      return entries.updateSizeTx(tx, entry.id, size);
+    });
+  } finally {
+    try {
+      if (pending.exists) pending.delete();
+    } catch (error) {
+      logger.warn('Failed to discard draft preparation file', error as Error, { id: entry.id });
+    }
+  }
   publishFileEntryChanges([updatedEntry.id]);
   return updatedEntry;
 }

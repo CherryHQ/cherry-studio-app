@@ -5,6 +5,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { CloudModel, CloudState } from '@/shared/contracts/cloud';
 
 import { CloudRuntime } from '../CloudRuntime';
@@ -14,6 +15,7 @@ import { cloudSnapshot } from './_cloudFixtures';
 const mockPublicRequest = jest.fn();
 const mockGet = jest.fn();
 const mockPostEmpty = jest.fn();
+const mockGetRelayGrant = jest.fn();
 const mockRevoke = jest.fn();
 const mockInference = jest.fn();
 const mockHeaders = jest.fn();
@@ -21,6 +23,12 @@ const mockIdempotencyKey = jest.fn();
 const mockClientSignatureHeaders = jest.fn();
 const mockRefreshServices = jest.fn();
 const appStateListeners = new Set<(status: AppStateStatus) => void>();
+const mockAdoptDefaultModel = jest.fn(
+  async (_dependencies: unknown, _modelId: string, assertCurrent: () => void) => {
+    assertCurrent();
+    return true;
+  },
+);
 const mockProject = jest.fn(
   async (
     _tx: unknown,
@@ -35,6 +43,10 @@ const mockProject = jest.fn(
 jest.mock('@/backend/services/http', () => ({
   ...jest.requireActual('@/backend/services/http'),
   createHttpClient: () => ({ request: mockPublicRequest }),
+}));
+jest.mock('../adoptCloudDefaultModel', () => ({
+  adoptCloudDefaultModel: (...args: Parameters<typeof mockAdoptDefaultModel>) =>
+    mockAdoptDefaultModel(...args),
 }));
 jest.mock('../cloudDevice', () => ({
   createCloudIdempotencyKey: () => mockIdempotencyKey(),
@@ -59,6 +71,9 @@ jest.mock('../CloudSession', () => ({
     }
     postEmpty(path: string) {
       return mockPostEmpty(this.identity.profileId, path, this.origin);
+    }
+    getRelayGrant(audience: string, rejectedGrant?: string) {
+      return mockGetRelayGrant(this.origin, audience, rejectedGrant);
     }
     recoverRequest(status: number, code: string) {
       return status === 409 && code === 'REQUEST_REPLAYED';
@@ -132,12 +147,16 @@ afterAll(() => {
   Object.assign(globalThis, originalStreamingGlobals);
 });
 
-async function setup(configuration: Pick<CloudIdentity, 'apiOrigin'> | null = service) {
+async function setup(
+  configuration: (Pick<CloudIdentity, 'apiOrigin'> & { justSignedIn?: boolean }) | null = service,
+  start = true,
+) {
   let identity: CloudIdentity | null =
     configuration === null ? null : { key: 'a', profileId: 'account-a', ...configuration };
   let changed: () => void = () => {};
   const source = {
     getIdentity: () => identity,
+    isRestoring: jest.fn(() => false),
     getGuestCatalogOrigin: async () => service.apiOrigin,
     getTokens: async () => ({ accessToken: '', idToken: '' }),
     refreshServices: (key: string, signal: AbortSignal) => mockRefreshServices(key, signal),
@@ -149,12 +168,14 @@ async function setup(configuration: Pick<CloudIdentity, 'apiOrigin'> | null = se
   const db = {
     withWriteTx: (write: (tx: unknown) => Promise<unknown>) => write({}),
   } as unknown as DbService;
-  const runtime = new CloudRuntime(db);
+  const preference = { readCached: () => null } as unknown as PreferenceService;
+  const runtime = new CloudRuntime(db, preference);
   runtime.configure(source, '0.5.1');
   await runtime._doInit();
-  await runtime._doAllReady();
+  if (start) await runtime._doAllReady();
   return {
     runtime,
+    source,
     change(next: CloudIdentity | null) {
       identity = next;
       changed();
@@ -178,8 +199,10 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (account: string, path: string) => reply(account, path));
   mockPublicRequest.mockReset();
+  mockAdoptDefaultModel.mockClear();
   mockProject.mockClear();
   mockPostEmpty.mockReset();
+  mockGetRelayGrant.mockReset();
   mockRevoke.mockClear();
   mockInference.mockReset();
   mockHeaders
@@ -192,6 +215,33 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
+  const apiOrigin = 'https://cloud.cherryai.com';
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path.startsWith('/v1/models')) throw new Error('Catalog unavailable');
+    return reply(account, path);
+  });
+  mockGetRelayGrant.mockResolvedValue({
+    value: 'relay.signature',
+    signal: new AbortController().signal,
+  });
+
+  const { runtime } = await setup({ apiOrigin });
+  try {
+    await expect(runtime.refresh()).rejects.toThrow('Catalog unavailable');
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'relay.signature',
+    });
+    expect(mockGetRelayGrant).toHaveBeenCalledWith(apiOrigin, audience, undefined);
+    await expect(
+      runtime.getRelayGrant('https://cherry-studio-relay.cherryai.com.cn'),
+    ).rejects.toMatchObject({ reason: 'relay-region-mismatch' });
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('bounds a pending header wait even when the native fetch ignores abort', async () => {
@@ -719,6 +769,10 @@ test.each(['paid', 'unsubscribed', 'failed'])(
       phase: result === 'failed' ? 'error' : 'ready',
       isRefreshing: false,
     });
+    if (result === 'failed') {
+      expect(runtime.getState().models).toEqual([]);
+      expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[]]);
+    }
     changeAppState('inactive');
     changeAppState('active');
     changeAppState('background');
@@ -753,6 +807,39 @@ test('a new cold-start runtime checks the same saved account again', async () =>
   await jest.advanceTimersByTimeAsync(0);
   expect(mockGet).toHaveBeenCalledTimes(6);
   await second.runtime._doStop();
+});
+
+test('withdraws persisted models before projecting signed-in entitlements and on identity changes', async () => {
+  const { runtime, change } = await setup();
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([[], cloudSnapshot().models]);
+
+    mockProject.mockClear();
+    change({ key: 'b', profileId: 'account-b', ...replacementService });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls.map((call) => call[2])).toEqual([
+      [],
+      cloudSnapshot('account-b').models,
+    ]);
+
+    mockProject.mockClear();
+    change(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('withdraws persisted model availability on signed-out cold start', async () => {
+  const { runtime } = await setup(null);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('background refresh publishes new quota silently and coalesces concurrent reads', async () => {
@@ -1472,10 +1559,10 @@ test('a recognized plan refusal refreshes account entitlements, without signing 
   }
 });
 
-test('a subscriber can use a covered model when catalog metadata is incomplete', async () => {
+test('projects a covered chat-only plan model for Agent and rejects general generation', async () => {
   const model = {
     id: 'cloud-model',
-    available_features: ['agent'],
+    available_features: ['chat'],
   };
   mockGet.mockImplementation(async (account: string, path: string) =>
     path === '/v1/models?limit=1000&catalog=full'
@@ -1490,21 +1577,26 @@ test('a subscriber can use a covered model when catalog metadata is incomplete',
       phase: 'ready',
       models: [{ id: model.id, display_name: model.id, capabilities: [], requires_plan: true }],
     });
+    expect(mockProject.mock.lastCall?.[2]).toEqual([expect.objectContaining({ id: model.id })]);
+    const request = { method: 'POST', body: JSON.stringify({ model: model.id }) };
     await expect(
-      runtime.createModelFetch(model.id, 'agent')('https://cloud.example/v1/messages', {
-        method: 'POST',
-        body: JSON.stringify({ model: model.id }),
-      }),
+      runtime.createModelFetch(model.id, 'general')('https://cloud.example/v1/messages', request),
+    ).rejects.toMatchObject({ code: 'cloud_not_entitled' });
+    expect(mockInference).not.toHaveBeenCalled();
+    await expect(
+      runtime.createModelFetch(model.id, 'agent')('https://cloud.example/v1/messages', request),
     ).resolves.toMatchObject({ status: 200 });
   } finally {
     await runtime._doStop();
   }
 });
 
-test('an account without a plan can see a published plan model but cannot use it', async () => {
+test('an account without a plan sees a chat-only plan model without projecting it', async () => {
+  const models = [{ ...cloudSnapshot().models[0], available_features: ['chat'] }];
   mockGet.mockImplementation(async (account: string, path: string) => {
     if (path === '/api/v1/account')
       return { ...cloudSnapshot(account).account, entitlements: [], quota_pools: [] };
+    if (path === '/v1/models?limit=1000&catalog=full') return { data: models };
     return reply(account, path);
   });
   const { runtime } = await setup();
@@ -1513,7 +1605,7 @@ test('an account without a plan can see a published plan model but cannot use it
     expect(runtime.getState()).toMatchObject({
       phase: 'ready',
       account: { entitlements: [] },
-      models: cloudSnapshot().models,
+      models,
     });
     expect(mockProject.mock.lastCall?.[2]).toEqual([]);
     await expect(
@@ -1523,6 +1615,269 @@ test('an account without a plan can see a published plan model but cannot use it
       }),
     ).rejects.toMatchObject({ code: 'cloud_subscription_required' });
   } finally {
+    await runtime._doStop();
+  }
+});
+
+describe('default model adoption scheduling', () => {
+  const defaultFreeModel: CloudModel = {
+    ...cloudSnapshot().models[0],
+    id: 'deepseek-free',
+    is_free: true,
+    is_default: true,
+    requires_plan: false,
+    standalone: true,
+  };
+
+  function mockCatalogWithDefault() {
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [defaultFreeModel] }
+        : reply(account, path),
+    );
+  }
+
+  test('adopts only after an interactive sign-in load and skips subsequent refreshes', async () => {
+    mockCatalogWithDefault();
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+      expect(runtime.getState().phase).toBe('ready');
+
+      await runtime.refresh('manual');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('does not adopt on cold-start session restoration or guest catalog', async () => {
+    mockCatalogWithDefault();
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockResolvedValue({
+      data: { data: [{ ...defaultFreeModel, requires_login: false }] },
+    });
+
+    const guest = await setup(null);
+    try {
+      await guest.runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await guest.runtime._doStop();
+    }
+
+    const restored = await setup({ ...service, justSignedIn: false });
+    try {
+      await restored.runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await restored.runtime._doStop();
+    }
+  });
+
+  test('retries default model adoption if the initial sign-in load failed', async () => {
+    let fail = true;
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (fail && path === '/api/v1/account') throw new Error('temporary network error');
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [defaultFreeModel] };
+      return reply(account, path);
+    });
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('error');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      fail = false;
+      await runtime.refresh('manual');
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('logs and swallows adoption failures without breaking sign-in state publication', async () => {
+    mockCatalogWithDefault();
+    mockAdoptDefaultModel.mockRejectedValueOnce(new Error('SQLite busy'));
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'b', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(runtime.getState()).toMatchObject({
+        phase: 'ready',
+        models: [defaultFreeModel],
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('cancels adoption waiting on backup freeze on identity switch while keeping the incoming adoption', async () => {
+    let releaseFreeze: (() => void) | undefined;
+    let frozenAccountA = false;
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [defaultFreeModel] }
+        : reply(account, path),
+    );
+    mockProject.mockImplementation(
+      async (
+        _tx: unknown,
+        _origin: string | null,
+        models: readonly CloudModel[],
+        assertCurrent: () => void,
+      ) => {
+        assertCurrent();
+        if (models.length > 0 && !frozenAccountA) {
+          frozenAccountA = true;
+          releaseFreeze = storageMutationGate.freeze();
+        }
+        return [];
+      },
+    );
+
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(frozenAccountA).toBe(true);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      change({ key: 'b', profileId: 'account-b', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      releaseFreeze?.();
+      releaseFreeze = undefined;
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(runtime.getState().account?.account.id).toBe('account-b');
+    } finally {
+      releaseFreeze?.();
+      await runtime._doStop();
+    }
+  });
+
+  test('consumes pendingDefaultAdoption when the sign-in catalog has no eligible default model', async () => {
+    let includeDefault = false;
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/models?limit=1000&catalog=full'
+        ? { data: [includeDefault ? defaultFreeModel : cloudSnapshot().models[0]!] }
+        : reply(account, path),
+    );
+    const { runtime, change } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      includeDefault = true;
+      await runtime.refresh('manual');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+    } finally {
+      await runtime._doStop();
+    }
+  });
+});
+
+test('retries Relay admission before PostReady and while the account is restoring', async () => {
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  const { runtime, source, change } = await setup(null, false);
+  const accessChanged = jest.fn();
+  const unsubscribe = runtime.subscribeRelayAccess(accessChanged);
+  try {
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    source.isRestoring.mockReturnValue(true);
+    await runtime._doAllReady();
+    expect(accessChanged).toHaveBeenCalled();
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    source.isRestoring.mockReturnValue(false);
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-sign-in-required',
+      retryable: false,
+    });
+    accessChanged.mockClear();
+    change({ key: 'restored', profileId: 'account-a', apiOrigin: 'https://cloud.cherryai.com' });
+    expect(accessChanged).toHaveBeenCalled();
+    mockGetRelayGrant.mockResolvedValueOnce({ value: 'restored.signature' });
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'restored.signature',
+    });
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
+  }
+});
+
+test('rediscovers a missing Cloud origin and retries with the new identity generation', async () => {
+  const audience = 'https://cherry-studio-relay.cherryai.com';
+  const { runtime, change } = await setup({});
+  try {
+    // Let the initial directory refresh settle with the old registration first.
+    await runtime.refresh().catch(() => {});
+    mockRefreshServices.mockClear().mockImplementationOnce(() => {
+      change({
+        key: 'discovered',
+        profileId: 'account-a',
+        apiOrigin: 'https://cloud.cherryai.com',
+      });
+    });
+    await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
+      reason: 'relay-unavailable',
+      retryable: true,
+    });
+    expect(mockRefreshServices).toHaveBeenCalledWith('a', expect.any(AbortSignal));
+    expect(mockGetRelayGrant).not.toHaveBeenCalled();
+    mockGetRelayGrant.mockResolvedValueOnce({ value: 'discovered.signature' });
+    await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
+      value: 'discovered.signature',
+    });
+    expect(mockGetRelayGrant).toHaveBeenCalledWith(
+      'https://cloud.cherryai.com',
+      audience,
+      undefined,
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('notifies Relay consumers on recovery without retriggering healthy directory refreshes', async () => {
+  const { runtime } = await setup({ apiOrigin: 'https://cloud.cherryai.com' });
+  const accessChanged = jest.fn();
+  const unsubscribe = runtime.subscribeRelayAccess(accessChanged);
+  try {
+    await runtime.refresh();
+    accessChanged.mockClear();
+    await runtime.refresh();
+    expect(accessChanged).not.toHaveBeenCalled();
+    mockGet.mockRejectedValueOnce(new Error('Temporary outage'));
+    await runtime.refresh().catch(() => {});
+    await runtime.refresh();
+    expect(accessChanged).toHaveBeenCalledTimes(1);
+  } finally {
+    unsubscribe();
     await runtime._doStop();
   }
 });

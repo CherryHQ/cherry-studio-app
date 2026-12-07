@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
@@ -10,6 +10,8 @@ import {
   ConversationReadError,
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
+import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -18,8 +20,6 @@ import { useMessageCitationSources } from '../../hooks/useMessageCitationSources
 import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
-import { ConversationApprovals } from '../ConversationApprovals';
-import { ConversationQuestionSheet } from '../ConversationQuestionSheet';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatComposerClearance } from './components/ChatComposerClearance';
@@ -31,7 +31,6 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
-import { useConversationFeedbackHint } from './hooks/useConversationFeedbackHint';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
@@ -118,6 +117,7 @@ export function ChatWorkspace({
     isLoadingInitial,
     isLoadingOlder,
     isLoadingNewer,
+    isRefreshing,
     loadOlder,
     loadNewer,
     messages,
@@ -147,16 +147,7 @@ export function ChatWorkspace({
   );
   useEndReadingWithConversation(speechSource);
   const { t } = useTranslation();
-  useEffect(() => {
-    if (
-      pendingSend &&
-      pendingSend.messages.every((pending) =>
-        mergedMessages.some((message) => message.key === pending.id),
-      )
-    ) {
-      onPendingSendDisplayed(pendingSend.messages[0].id);
-    }
-  }, [mergedMessages, onPendingSendDisplayed, pendingSend]);
+  useComposerDeliveryReceipt(pendingSend, mergedMessages, onPendingSendDisplayed);
   const { editing } = useChatEditing();
   const projectedMessages = useMemo(() => {
     const projected = mergedMessages
@@ -288,13 +279,29 @@ export function ChatWorkspace({
     );
   }
 
+  const canRetryHistory = Boolean(
+    error && !(error instanceof ConversationReadError && error.failure.retry === 'none'),
+  );
+  const historyErrorTitle = error
+    ? t(
+        (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
+          (error instanceof ConversationReadError && error.failure.code === 'not-found')
+          ? 'chat.history.messageUnavailable'
+          : 'chat.history.loadFailed',
+      )
+    : undefined;
+
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
       <ChatComposerClearance className="flex-1">
         <View className="flex-1 justify-center px-8 py-16">
           <BackgroundPressExclusion>
             <ContentState.Error
-              primaryAction={{ children: t('agent.actions.retry'), onPress: () => void retry() }}
+              primaryAction={
+                canRetryHistory
+                  ? { children: t('agent.actions.retry'), onPress: () => void retry() }
+                  : undefined
+              }
               secondaryAction={
                 returnToLatest
                   ? {
@@ -303,12 +310,7 @@ export function ChatWorkspace({
                     }
                   : undefined
               }
-              title={t(
-                (error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND) ||
-                  (error instanceof ConversationReadError && error.failure.code === 'not-found')
-                  ? 'chat.history.messageUnavailable'
-                  : 'chat.history.loadFailed',
-              )}
+              title={historyErrorTitle!}
             />
           </BackgroundPressExclusion>
         </View>
@@ -360,7 +362,10 @@ export function ChatWorkspace({
                     surface={surface}
                     turnNavigator={editing ? undefined : turnNavigator}
                     requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
                     isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
                     contentBottomInset={contentBottomInset}
                     contentTopInset={contentTopInset}
                     // A draft window has no Session yet and reports an empty key. Keying the
@@ -391,12 +396,6 @@ export function ChatWorkspace({
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
-      {sessionId ? (
-        <>
-          <ConversationApprovals snapshot={live} />
-          <ConversationQuestionSheet snapshot={live} />
-        </>
-      ) : null}
     </View>
   );
 }
