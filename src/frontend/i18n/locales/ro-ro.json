@@ -727,6 +727,8 @@
   "chat.queue.remove": "Elimină mesajul {{position}} din coadă",
   "chat.queue.removeFailed": "Mesajul nu a putut fi eliminat din coadă.",
   "chat.queue.replaceDraft": "Înlocuiește conținutul",
+  "chat.queue.send": "Trimite",
+  "chat.queue.sendFailed": "Nu s-a putut trimite acest mesaj. Rămâne în coadă.",
   "chat.queue.steer": "Ghidează",
   "chat.queue.steerFailed": "Ghidarea a eșuat. Mesajul rămâne în coadă.",
   "chat.queue.takeBack": "Recuperează pentru editare",

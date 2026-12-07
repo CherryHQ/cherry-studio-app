@@ -26,6 +26,7 @@ const mockOpenFile = jest.fn();
 let mockQueueSurfaceRenders = 0;
 let mockEnterToSend = true;
 let mockIsFocused = true;
+let mockIsExecuting = true;
 let mockInputs: AgentQueuedInput[];
 let composer: ReturnType<typeof useComposerState>;
 let actions: ReturnType<typeof useComposerActions>;
@@ -86,6 +87,16 @@ jest.mock('../../../../runtime', () => ({
         return () => mockQueueListeners.delete(listener);
       },
       () => mockInputs,
+    );
+  },
+  useAgentSessionExecuting: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockQueueListeners.add(listener);
+        return () => mockQueueListeners.delete(listener);
+      },
+      () => mockIsExecuting,
     );
   },
 }));
@@ -357,6 +368,7 @@ beforeEach(() => {
   mockQuoteFields = {};
   mockEnterToSend = true;
   mockIsFocused = true;
+  mockIsExecuting = true;
   mockInputs = [input(), input('turn-2')];
   mockCancel.mockImplementation(async (_sessionId: string, turnId: string) => {
     mockInputs = mockInputs.filter((queued) => queued.turnId !== turnId);
@@ -856,4 +868,27 @@ it('does not re-render queued chrome while typing in the composer draft', () => 
     act(() => actions.editDraft(next));
   }
   expect(mockQueueSurfaceRenders).toBe(initialRenders);
+});
+
+it('offers manual Send instead of Steer when paused after stop, and keeps take-back and remove working', async () => {
+  mockIsExecuting = false;
+  mockSteer.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue('accepted');
+  render();
+  const action = tree.root.findByProps({ testID: 'chat-input-queue-steer-turn-1' });
+  expect(action.props.children).toBe('Send');
+  expect(action.props.accessibilityLabel).toBe('Send');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockToast).toHaveBeenCalledWith({
+    label: "Couldn't send this message. It remains queued.",
+    variant: 'danger',
+  });
+  expect(queueCount()).toBe('2');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(2);
+  expect(mockSteer).toHaveBeenLastCalledWith('session-1', 'turn-1');
+
+  await press('chat-input-queue-remove-turn-2');
+  expect(mockCancel).toHaveBeenCalledWith('session-1', 'turn-2');
 });

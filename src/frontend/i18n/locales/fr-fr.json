@@ -727,6 +727,8 @@
   "chat.queue.remove": "Retirer le message {{position}} de la file",
   "chat.queue.removeFailed": "Impossible de retirer le message de la file.",
   "chat.queue.replaceDraft": "Remplacer le contenu",
+  "chat.queue.send": "Envoyer",
+  "chat.queue.sendFailed": "Impossible d’envoyer ce message. Il reste dans la file d’attente.",
   "chat.queue.steer": "Orienter",
   "chat.queue.steerFailed": "Impossible d’orienter la réponse. Le message reste dans la file d’attente.",
   "chat.queue.takeBack": "Reprendre pour modifier",

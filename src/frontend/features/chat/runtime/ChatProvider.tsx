@@ -435,8 +435,10 @@ export function useAgentChatControls(
         userMessageId: request.userMessageId,
         isSubmitting: true,
         selectedMessageId: state?.snapshot?.session.activeNodeId,
-        // A follow-up behind a running answer waits in the queue, which displays it.
-        ...(state && selectRunningAnswerId(state) ? {} : { send: pending }),
+        // A follow-up behind a running answer or held queue waits in the queue, which displays it.
+        ...(state && (selectRunningAnswerId(state) || state.queuedInputs.length > 0)
+          ? {}
+          : { send: pending }),
       });
       try {
         if (!sessionId && sshDraftId) await ssh.attachDraftTarget(sshDraftId, request.sessionId);
@@ -637,6 +639,12 @@ export function useAgentRuntimeStatus(sessionId: string | undefined): AgentRunti
 export function useAgentQueuedInputs(sessionId: string | undefined): readonly AgentQueuedInput[] {
   const { client } = useAgentChatContext();
   return useAgentSessionSelection(client, sessionId, selectQueuedInputs);
+}
+
+/** Whether any answer is actively generating in this Session; stable across streamed text deltas. */
+export function useAgentSessionExecuting(sessionId: string | undefined): boolean {
+  const { client } = useAgentChatContext();
+  return useAgentSessionSelection(client, sessionId, isAgentSessionExecuting);
 }
 
 function selectQueuedInputs(state: AgentSessionChatState) {

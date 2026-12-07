@@ -715,6 +715,8 @@
   "chat.queue.remove": "移除第 {{position}} 則排隊訊息",
   "chat.queue.removeFailed": "無法移除排隊訊息。",
   "chat.queue.replaceDraft": "取代輸入框內容",
+  "chat.queue.send": "傳送",
+  "chat.queue.sendFailed": "傳送失敗，訊息仍保留在佇列中。",
   "chat.queue.steer": "引導",
   "chat.queue.steerFailed": "引導失敗，訊息仍保留在佇列中。",
   "chat.queue.takeBack": "取回編輯",

@@ -792,13 +792,19 @@ export class PiDurableRuntime {
         metadataKey(conversation.id, requestId),
         {},
       );
+      const live = await tx.doc(LiveDoc, conversation.id);
       const nextMetadata = await tx.doc(
         SubmissionMetadata,
         metadataKey(conversation.id, replacementId),
         {
           ...originalMetadata.value,
           requestId: replacementId,
-          metadata: { ...(originalMetadata.value.metadata as JsonObject), steer: true },
+          // Only mark a promotion as a steer while a run is live; starting a paused follow-up from
+          // idle begins an independent turn and must not reclassify an earlier aborted turn.
+          metadata: {
+            ...(originalMetadata.value.metadata as JsonObject),
+            ...(live.run ? { steer: true } : {}),
+          },
         },
       );
       const aliases = await Promise.all(
@@ -826,7 +832,6 @@ export class PiDurableRuntime {
             };
           }),
       );
-      const live = await tx.doc(LiveDoc, conversation.id);
       const oldParents = new Set(
         queued.map(
           ({ document }) => (document.value.metadata as JsonObject | undefined)?.parentMessageId,
@@ -1170,9 +1175,59 @@ export class PiDurableRuntime {
     return conversation.commit((tx) => change(tx, conversation.id), context);
   }
 
-  async stop(sessionId: string, context: Context = BACKGROUND_CONTEXT) {
+  async stop(
+    sessionId: string,
+    context: Context = BACKGROUND_CONTEXT,
+    options?: { withdrawQueued?: boolean },
+  ) {
     const conversation = await this.requireSession(sessionId, context);
+    if (!options?.withdrawQueued) {
+      // Unplaced steers are withdrawn on abort; repair kept follow-ups behind them before aborting.
+      await conversation.commit(async (tx) => {
+        const inbox = await tx.doc(InboxDoc, conversation.id);
+        const steers = inbox.items.filter((item) => item.mode === 'steer');
+        if (!steers.length) return;
+        const steerIds = new Set(steers.map((item) => item.id));
+        const metadataById = new Map<SubmissionId, { value: JsonObject }>();
+        for (const item of inbox.items) {
+          if (item.mode === 'write') continue;
+          const record = await tx.submission(item.id);
+          if (!record?.requestId) continue;
+          const document = await tx.doc(
+            SubmissionMetadata,
+            metadataKey(conversation.id, record.requestId),
+            {},
+          );
+          metadataById.set(item.id, document);
+        }
+        for (const steer of steers) {
+          const removed = metadataById.get(steer.id);
+          const parent = (removed?.value.metadata as JsonObject | undefined)?.parentMessageId;
+          if (!removed || parent === undefined) continue;
+          for (const [id, document] of metadataById) {
+            if (id === steer.id) continue;
+            const metadata = document.value.metadata as JsonObject | undefined;
+            if (metadata?.parentMessageId === removed.value.assistantMessageId) {
+              document.value.metadata = { ...metadata, parentMessageId: parent };
+            }
+          }
+        }
+        inbox.items = inbox.items.filter((item) => !steerIds.has(item.id));
+        for (const id of steerIds)
+          tx.settleSubmission(id, { status: 'unanswered', reason: 'aborted' });
+      }, context);
+    }
     await conversation.abort(context, { background: true });
+    if (options?.withdrawQueued) {
+      await conversation.commit(async (tx) => {
+        const inbox = await tx.doc(InboxDoc, conversation.id);
+        const remaining = inbox.items.filter((item) => item.mode !== 'write');
+        if (!remaining.length) return;
+        for (const item of remaining)
+          tx.settleSubmission(item.id, { status: 'unanswered', reason: 'aborted' });
+        inbox.items = inbox.items.filter((item) => item.mode === 'write');
+      }, context);
+    }
   }
 
   async compactContext(sessionId: string, signal: AbortSignal) {

@@ -3248,6 +3248,245 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('cancelTurn stops only the active turn, keeps queued follow-ups paused without auto-sending, and supports manual send or withdrawal', async () => {
+    const waitUntil = async (predicate: () => boolean | Promise<boolean>) => {
+      for (let attempt = 0; attempt < 200; attempt++) {
+        if (await predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('Timed out waiting for condition.');
+    };
+    const state = fixture();
+    const firstStarted = deferred<void>();
+    let modelCalls = 0;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, _context, options) => {
+        modelCalls++;
+        const call = modelCalls;
+        const stream = new AssistantMessageEventStream();
+        if (call === 1) {
+          options?.signal?.addEventListener(
+            'abort',
+            () => {
+              stream.push({
+                type: 'error',
+                reason: 'aborted',
+                error: {
+                  ...emptyAssistantMessage(wire),
+                  stopReason: 'aborted',
+                  content: [{ type: 'text', text: 'Partial first answer' }],
+                },
+              });
+              stream.end();
+            },
+            { once: true },
+          );
+          firstStarted.resolve();
+          return stream;
+        }
+        stream.push({
+          type: 'done',
+          reason: 'stop',
+          message: {
+            ...emptyAssistantMessage(wire),
+            stopReason: 'stop',
+            content: [{ type: 'text', text: `Manual answer ${call}` }],
+          },
+        });
+        stream.end();
+        return stream;
+      },
+    });
+
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      const firstAssistantId = uuid();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAssistantId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      await firstStarted.promise;
+
+      const firstCancelled = deferred<void>();
+      const secondCompleted = deferred<void>();
+      const firstFollowUpUserId = uuid();
+      const firstFollowUpAssistantId = uuid();
+      const secondFollowUpUserId = uuid();
+      const secondFollowUpAssistantId = uuid();
+
+      observation = await host.observeSession(sessionId, (event) => {
+        if (
+          event.type === 'message.finalized' &&
+          event.message.id === firstAssistantId &&
+          event.message.status === 'cancelled'
+        )
+          firstCancelled.resolve();
+        if (
+          event.type === 'message.finalized' &&
+          event.message.id === firstFollowUpAssistantId &&
+          event.message.status === 'success'
+        )
+          secondCompleted.resolve();
+      });
+      const activeTurnId = observation.snapshot.activeTurn!.id;
+
+      const firstFollowUp = await host.submitMessage({
+        sessionId,
+        userMessageId: firstFollowUpUserId,
+        assistantMessageId: firstFollowUpAssistantId,
+        parts: [{ type: 'text', text: 'First queued follow-up' }],
+      });
+      const secondFollowUp = await host.submitMessage({
+        sessionId,
+        userMessageId: secondFollowUpUserId,
+        assistantMessageId: secondFollowUpAssistantId,
+        parts: [{ type: 'text', text: 'Second queued follow-up' }],
+      });
+
+      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
+        firstFollowUp.turnId,
+        secondFollowUp.turnId,
+      ]);
+
+      await host.cancelTurn({ sessionId, turnId: activeTurnId });
+      await firstCancelled.promise;
+      await waitUntil(
+        async () =>
+          (await harness.store.getMessage(sessionId, firstAssistantId))?.status === 'cancelled',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      // Active turn is cancelled, no second model call started, and both queued follow-ups stay paused.
+      expect(modelCalls).toBe(1);
+      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
+        firstFollowUp.turnId,
+        secondFollowUp.turnId,
+      ]);
+      const pausedObservation = await host.observeSession(sessionId, () => {});
+      try {
+        expect(pausedObservation.snapshot.activeTurn).toBeNull();
+        expect(pausedObservation.snapshot.queuedInputs.map((item) => item.turnId)).toEqual([
+          firstFollowUp.turnId,
+          secondFollowUp.turnId,
+        ]);
+      } finally {
+        pausedObservation.unsubscribe();
+      }
+
+      // User can withdraw one queued message while idle.
+      await expect(
+        host.cancelQueuedInput({ sessionId, turnId: secondFollowUp.turnId }),
+      ).resolves.toBe('withdrawn');
+      await waitUntil(() => host.pendingTurns(sessionId).length === 1);
+      expect(host.pendingTurns(sessionId).map((turn) => turn.identity.turnId)).toEqual([
+        firstFollowUp.turnId,
+      ]);
+      expect(await harness.store.getMessage(sessionId, secondFollowUpUserId)).toBeNull();
+
+      // User can manually send the remaining queued message; the stopped turn remains cancelled.
+      await expect(
+        host.steerQueuedInput({ sessionId, turnId: firstFollowUp.turnId }),
+      ).resolves.toBe('accepted');
+      await secondCompleted.promise;
+      expect(modelCalls).toBe(2);
+      expect((await harness.store.getMessage(sessionId, firstAssistantId))?.status).toBe(
+        'cancelled',
+      );
+      expect((await harness.store.getMessage(sessionId, firstFollowUpAssistantId))?.status).toBe(
+        'success',
+      );
+      expect((await runtime.message(runtimeLane(sessionId), firstAssistantId))?.turn.status).toBe(
+        'cancelled',
+      );
+      expect(host.pendingTurns(sessionId)).toEqual([]);
+    } finally {
+      await observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('deleteSession clears held queued follow-ups left after cancelTurn', async () => {
+    const waitUntil = async (predicate: () => boolean | Promise<boolean>) => {
+      for (let attempt = 0; attempt < 200; attempt++) {
+        if (await predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('Timed out waiting for condition.');
+    };
+    const state = fixture();
+    const firstStarted = deferred<void>();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, _context, options) => {
+        const stream = new AssistantMessageEventStream();
+        options?.signal?.addEventListener(
+          'abort',
+          () => {
+            stream.push({
+              type: 'error',
+              reason: 'aborted',
+              error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+            });
+            stream.end();
+          },
+          { once: true },
+        );
+        firstStarted.resolve();
+        return stream;
+      },
+    });
+
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    try {
+      await host.initialize();
+      const firstAssistantId = uuid();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAssistantId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      await firstStarted.promise;
+      const obs = await host.observeSession(sessionId, () => {});
+      const activeTurnId = obs.snapshot.activeTurn!.id;
+      obs.unsubscribe();
+
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Held follow-up' }],
+      });
+
+      await host.cancelTurn({ sessionId, turnId: activeTurnId });
+      await waitUntil(
+        async () =>
+          (await harness.store.getMessage(sessionId, firstAssistantId))?.status === 'cancelled',
+      );
+      expect(host.pendingTurns(sessionId)).toHaveLength(1);
+
+      await host.deleteSession({ sessionId });
+      expect(await runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
   test('queues a follow-up behind an explicit Skill while configured tool discovery is unavailable', async () => {
     const state = fixture();
     const firstStarted = deferred<void>();

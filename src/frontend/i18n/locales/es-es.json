@@ -727,6 +727,8 @@
   "chat.queue.remove": "Quitar el mensaje {{position}} de la cola",
   "chat.queue.removeFailed": "No se pudo quitar el mensaje de la cola.",
   "chat.queue.replaceDraft": "Reemplazar el contenido",
+  "chat.queue.send": "Enviar",
+  "chat.queue.sendFailed": "No se pudo enviar este mensaje. Permanece en la cola.",
   "chat.queue.steer": "Orientar",
   "chat.queue.steerFailed": "No se pudo orientar la respuesta. El mensaje permanece en la cola.",
   "chat.queue.takeBack": "Recuperar para editar",

@@ -182,7 +182,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtimeOptions = {
@@ -279,7 +283,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtime = await PiDurableRuntime.open(new MemoryStorage(), {
@@ -325,6 +333,17 @@ describe('PiDurableRuntime identity and handoff', () => {
       });
       const guided = await runtime.inputRecord(seed.sessionId, 'guided:steer');
       expect(guided).toMatchObject({ entry: expect.any(Number) });
+      // Starting a queued input while idle is a fresh turn, not a steer of an earlier turn.
+      expect(await runtime.submissionMetadata(guided!)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      expect(
+        (
+          (await runtime.submissionMetadata(guided!))?.metadata as
+            | Record<string, unknown>
+            | undefined
+        )?.steer,
+      ).toBeUndefined();
       expect(await runtime.inputRecord(seed.sessionId, 'waiting')).toMatchObject({
         status: 'queued',
       });
@@ -345,6 +364,84 @@ describe('PiDurableRuntime identity and handoff', () => {
         id: guided!.id,
         entry: guided!.entry,
       });
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('stop preserves onAbort:keep follow-ups, repairs parents behind withdrawn steers, and withdraws all when requested', async () => {
+    const configuration = options();
+    const hold = defineTask({
+      name: 'test.stop-keep',
+      version: 1,
+      initial: () => ({ phase: 'wait' as const }),
+      phases: {
+        wait: (_task, taskRuntime, context) =>
+          taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
+      },
+      abort: (_task, taskRuntime, context) =>
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
+    });
+    configuration.registry.install({ name: 'test.stop-keep', tasks: [hold] });
+    const runtime = await PiDurableRuntime.open(new MemoryStorage(), configuration);
+    try {
+      const conversation = await runtime.ensureConversation(seed);
+      await conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id);
+        const taskId = await tx.createTask(
+          hold,
+          {},
+          { ownership: { kind: 'conversation' }, conversationId: conversation.id },
+        );
+        live.run = { taskId, inputs: [], turns: 0 };
+      }, BACKGROUND_CONTEXT);
+      for (const [id, parent] of [
+        ['first', 'active-answer'],
+        ['second', 'first-answer'],
+      ] as const) {
+        await runtime.submit(
+          seed.sessionId,
+          { type: 'input', requestId: id, content: id, whenBusy: 'followUp', onAbort: 'keep' },
+          {
+            requestId: id,
+            userMessageId: `${id}-user`,
+            assistantMessageId: `${id}-answer`,
+            metadata: { parentMessageId: parent },
+          },
+          { userMessageId: `${id}-user`, assistantMessageId: `${id}-answer` },
+        );
+      }
+      // Promote `first` to an unplaced steer while the active run is still blocked.
+      expect(await runtime.steerInput(seed.sessionId, 'first')).toMatchObject({
+        status: 'accepted',
+      });
+
+      // Normal stop withdraws the unplaced steer, repairs `second`'s parent, and keeps `second` queued.
+      await runtime.stop(seed.sessionId);
+      expect(await runtime.inputRecord(seed.sessionId, 'first:steer')).toMatchObject({
+        status: 'unanswered',
+        reason: 'aborted',
+      });
+      const kept = await runtime.inputRecord(seed.sessionId, 'second');
+      expect(kept?.status).toBe('queued');
+      expect(await runtime.submissionMetadata(kept!)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      const liveAfterStop = await runtime.snapshotDocument(LiveDoc, conversation.id);
+      expect(liveAfterStop?.run).toBeUndefined();
+
+      // Explicit withdrawQueued clears kept follow-ups too (e.g. session deletion / retirement).
+      await runtime.stop(seed.sessionId, BACKGROUND_CONTEXT, { withdrawQueued: true });
+      expect(await runtime.inputRecord(seed.sessionId, 'second')).toMatchObject({
+        status: 'unanswered',
+        reason: 'aborted',
+      });
+      const inspection = await runtime.inspect();
+      expect(inspection.submissions).toEqual([]);
     } finally {
       await runtime.close();
     }
@@ -405,7 +502,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     const configuration = options();
     configuration.registry.install({ name: 'test.steer', tasks: [hold] });

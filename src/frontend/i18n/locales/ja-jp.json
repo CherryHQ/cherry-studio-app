@@ -715,6 +715,8 @@
   "chat.queue.remove": "待機中のメッセージ {{position}} を削除",
   "chat.queue.removeFailed": "待機中のメッセージを削除できませんでした。",
   "chat.queue.replaceDraft": "入力欄の内容を置き換える",
+  "chat.queue.send": "送信",
+  "chat.queue.sendFailed": "メッセージを送信できませんでした。キューに残っています。",
   "chat.queue.steer": "方向を指示",
   "chat.queue.steerFailed": "指示を反映できませんでした。メッセージはキューに残っています。",
   "chat.queue.takeBack": "取り戻して編集",

@@ -20,13 +20,18 @@ import { fileEntryUrl } from '@/shared/data/types/file';
 import { useChatQuoteActions } from '../../../quotes/ChatQuoteContext';
 import { messageQuoteLine } from '../../../quotes/MessageQuotePreview';
 import { restoreQuoteMentions } from '../../../quotes/quoteMentions';
-import { useAgentChatClient, useAgentQueuedInputs } from '../../../runtime';
+import {
+  useAgentChatClient,
+  useAgentQueuedInputs,
+  useAgentSessionExecuting,
+} from '../../../runtime';
 import { QueuedInputPreview } from './QueuedInputSheets';
 
 const EMPTY_QUOTE_FIELDS: QuoteFields = {};
 
 export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sessionId?: string }) {
   const inputs = useAgentQueuedInputs(sessionId);
+  const isExecuting = useAgentSessionExecuting(sessionId);
   const { t } = useTranslation();
   const { client } = useAgentChatClient();
   const { alert } = useAlert();
@@ -181,13 +186,16 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
           });
         if (latest.current.sessionId === sessionId) setPreview(undefined);
       } catch {
-        toast.show({ label: t('chat.queue.steerFailed'), variant: 'danger' });
+        toast.show({
+          label: t(isExecuting ? 'chat.queue.steerFailed' : 'chat.queue.sendFailed'),
+          variant: 'danger',
+        });
       } finally {
         if (!accepted) locks.current.delete(key);
         setPending((previous) => ({ ...previous, [input.turnId]: false }));
       }
     },
-    [client, sessionId, t, toast],
+    [client, isExecuting, sessionId, t, toast],
   );
 
   const handleToggleExpanded = useCallback(() => {
@@ -242,6 +250,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
                     <QueuedInputRow
                       key={input.turnId}
                       input={input}
+                      isExecuting={isExecuting}
                       position={index + 1}
                       pending={!!pending[input.turnId]}
                       steering={pending[input.turnId] === 'steer'}
@@ -269,6 +278,7 @@ export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sess
 
 const QueuedInputRow = memo(function QueuedInputRow({
   input,
+  isExecuting,
   position,
   pending,
   steering,
@@ -277,6 +287,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
   onSteer,
 }: {
   input: AgentQueuedInput;
+  isExecuting: boolean;
   position: number;
   pending: boolean;
   steering: boolean;
@@ -331,7 +342,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
         ) : null}
       </Pressable>
       <Button
-        accessibilityLabel={t('chat.queue.steer')}
+        accessibilityLabel={t(isExecuting ? 'chat.queue.steer' : 'chat.queue.send')}
         disabled={pending}
         loading={steering}
         icon={<ArrowUpIcon className="text-muted-foreground" />}
@@ -340,7 +351,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
         variant="ghost"
         testID={`chat-input-queue-steer-${input.turnId}`}
       >
-        {t('chat.queue.steer')}
+        {t(isExecuting ? 'chat.queue.steer' : 'chat.queue.send')}
       </Button>
       <Button
         accessibilityLabel={t('chat.queue.remove', { position })}

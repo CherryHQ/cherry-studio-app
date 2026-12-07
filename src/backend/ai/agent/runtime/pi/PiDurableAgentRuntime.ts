@@ -611,7 +611,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const metadata = piSubmissionMetadata(input, tools);
     const submission = await runtime.submit(
       key,
-      { type: 'input', requestId: input.requestId, content: prompt.content, whenBusy: 'followUp' },
+      {
+        type: 'input',
+        requestId: input.requestId,
+        content: prompt.content,
+        whenBusy: 'followUp',
+        onAbort: 'keep',
+      },
       metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
@@ -754,7 +760,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const latest = (await this.history(lane, { limit: 1 })).turns[0];
     if (latest?.status !== 'completed' || !input.parts.length) return undefined;
     // A background summary prepared with the old answer must not land after the edit.
-    await runtime.stop(key);
+    await runtime.stop(key, BACKGROUND_CONTEXT, { withdrawQueued: true });
     const [tail] = (await runtime.history(key, 1)).entries;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
@@ -855,8 +861,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
-  async abort(lane: RuntimeLane) {
-    await this.requireRuntime().stop(laneKey(lane));
+  async abort(lane: RuntimeLane, options?: { clearQueue?: boolean }) {
+    await this.requireRuntime().stop(laneKey(lane), BACKGROUND_CONTEXT, {
+      withdrawQueued: options?.clearQueue,
+    });
   }
 
   async compactContext(lane: RuntimeLane, signal: AbortSignal) {
@@ -871,7 +879,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return;
-    await runtime.stop(key);
+    await runtime.stop(key, BACKGROUND_CONTEXT, { withdrawQueued: true });
     // Try to attribute usage before retiring the copy's input metadata. The outbox spans all lanes.
     await this.drainUsage().catch((error) => {
       logger.warn('Pi usage drain failed before working-copy retirement', {
