@@ -41,6 +41,8 @@ export type ProcessKey<K extends string> = IsTemplateKey<K> extends true ? Expan
 // Memory Cache Schemas
 // ============================================================================
 
+export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | null;
+
 export type ChatScrollAnchor = Readonly<{
   key: string;
   offset: number;
@@ -51,7 +53,7 @@ export type ChatScrollAnchor = Readonly<{
  */
 export type UseCacheSchema = {
   // Optional selection for one unsent chat; a new draft starts without a token.
-  'chat.draft_workspace.${workspaceDraftId}': string | null;
+  'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.

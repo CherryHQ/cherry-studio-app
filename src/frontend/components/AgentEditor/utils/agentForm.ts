@@ -16,6 +16,7 @@ export type AgentFormState = {
    * Never part of the DTO: the avatar has its own endpoint.
    */
   avatarUri: string | null;
+  defaultWorkspaceFolderId: string | null;
   instructions: string;
   mode: AgentMode;
   model: UniqueModelId | null;
@@ -34,6 +35,7 @@ export function createAgentFormState(
 ): AgentFormState {
   return {
     avatarUri: agent?.avatarUri ?? null,
+    defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
     instructions: agent?.instructions ?? template?.prompt ?? '',
     mode: agent?.mode ?? DEFAULT_AGENT_MODE,
     model: agent?.model ?? null,
@@ -55,6 +57,9 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
+      ...(form.mode === 'standard'
+        ? { defaultWorkspaceFolderId: form.defaultWorkspaceFolderId }
+        : {}),
       instructions: form.instructions,
       mode: form.mode,
       ...(options.inheritDefaultModel ? {} : { model: form.model }),

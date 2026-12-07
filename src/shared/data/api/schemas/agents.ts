@@ -15,6 +15,7 @@ import { type OrderEndpoints } from './endpointHelpers';
  * Creation can select an emoji or bundled avatar without creating a file.
  */
 const AGENT_MUTABLE_FIELDS = {
+  defaultWorkspaceFolderId: true,
   instructions: true,
   mode: true,
   model: true,
@@ -33,6 +34,10 @@ export type CreateAgentDto = z.infer<typeof CreateAgentSchema>;
 
 export const UpdateAgentSchema = AgentSchema.pick(AGENT_MUTABLE_FIELDS).partial().strict();
 export type UpdateAgentDto = z.infer<typeof UpdateAgentSchema>;
+
+export const UpdateAgentQuerySchema = z.strictObject({
+  expectedUpdatedAt: z.iso.datetime().optional(),
+});
 
 /**
  * The image avatar's own write channel, kept off the CRUD DTOs because setting one is
@@ -87,6 +92,7 @@ export type AgentSchemas = {
     };
     PATCH: {
       body: UpdateAgentDto;
+      query?: z.infer<typeof UpdateAgentQuerySchema>;
       params: { id: string };
       response: Agent;
     };

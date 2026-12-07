@@ -1,0 +1,1 @@
+ALTER TABLE `agent` ADD `default_workspace_folder_id` text;

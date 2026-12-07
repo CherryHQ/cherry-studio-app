@@ -137,12 +137,14 @@ describe('CacheService memory tier', () => {
   test.each(['chat.last_seen_turn', 'chat.draft_workspace'] as const)(
     'retains all %s entries beyond 100',
     (prefix) => {
+      const value = (index: number) =>
+        prefix === 'chat.last_seen_turn' ? `value-${index}` : { folderId: `value-${index}` };
       for (let index = 0; index <= SCROLL_ANCHOR_LIMIT; index++) {
-        service.set(`${prefix}.${index}`, `value-${index}`);
+        service.set(`${prefix}.${index}`, value(index));
       }
 
-      expect(service.get(`${prefix}.0`)).toBe('value-0');
-      expect(service.get(`${prefix}.100`)).toBe('value-100');
+      expect(service.get(`${prefix}.0`)).toEqual(value(0));
+      expect(service.get(`${prefix}.100`)).toEqual(value(100));
       expect(service.getStats().summary.memory.totalCount).toBe(SCROLL_ANCHOR_LIMIT + 1);
     },
   );

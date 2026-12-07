@@ -10,6 +10,7 @@ describe('createAgentFormState', () => {
       avatar: 'agent-avatar-file:a.b.webp',
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
       disabledCapabilities: ['reminders'],
+      defaultWorkspaceFolderId: '01900000-0000-7000-8000-000000000001',
       instructions: 'sys',
       mode: 'minimal',
       model: 'openai::gpt-5',
@@ -22,6 +23,7 @@ describe('createAgentFormState', () => {
     // also what the form renders.
     expect(state).toEqual({
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
+      defaultWorkspaceFolderId: '01900000-0000-7000-8000-000000000001',
       instructions: 'sys',
       mode: 'minimal',
       model: 'openai::gpt-5',
@@ -100,6 +102,7 @@ describe('buildAgentDto', () => {
     }
 
     expect(dto.value).toEqual({
+      defaultWorkspaceFolderId: null,
       instructions: 'system prompt',
       mode: 'standard',
       model: 'openai::gpt-5',
@@ -112,6 +115,7 @@ describe('buildAgentDto', () => {
     const result = buildAgentDto({
       ...baseForm,
       name: 'Chat',
+      defaultWorkspaceFolderId: '01900000-0000-7000-8000-000000000001',
       mode: 'minimal',
       toolApprovalMode: 'default',
     });
@@ -119,5 +123,6 @@ describe('buildAgentDto', () => {
       ok: true,
       value: { mode: 'minimal', toolApprovalMode: 'default' },
     });
+    expect(result.ok && result.value).not.toHaveProperty('defaultWorkspaceFolderId');
   });
 });

@@ -130,8 +130,14 @@ export function FileWorkspaceSheet({
       toggleFolder,
     ],
   );
+  const listError = address.sessionId ? workspace.error : workspace.folders.error;
+  const isListLoading = address.sessionId ? workspace.isLoading : workspace.folders.isLoading;
   const unavailable = Boolean(
-    workspace.folderId && !folders.some((folder) => folder.id === workspace.folderId),
+    !workspace.isLoading &&
+    !workspace.error &&
+    workspace.folderId &&
+    (workspace.workspace?.deletedAt != null ||
+      !folders.some((folder) => folder.id === workspace.folderId)),
   );
 
   return (
@@ -160,12 +166,12 @@ export function FileWorkspaceSheet({
       {unavailable ? (
         <Text className="px-5 pb-2 text-sm text-warning">{t('workspace.unavailable')}</Text>
       ) : null}
-      {workspace.error ? (
+      {listError ? (
         <ContentState.Error
           title={t('library.loadFailed')}
           primaryAction={{ children: t('common.retry'), onPress: () => void workspace.refetch() }}
         />
-      ) : workspace.isLoading ? (
+      ) : isListLoading ? (
         <ContentState.Loading title={t('library.loading')} />
       ) : (
         <LegendList

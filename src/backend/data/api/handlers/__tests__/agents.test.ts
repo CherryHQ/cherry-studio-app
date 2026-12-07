@@ -51,7 +51,7 @@ describe('agent handlers', () => {
       params: { id: AGENT_ID },
     });
 
-    expect(service.update).toHaveBeenCalledWith(AGENT_ID, { model: null });
+    expect(service.update).toHaveBeenCalledWith(AGENT_ID, { model: null }, {});
 
     await expect(
       handlers['/agents/:id'].PATCH({
@@ -73,5 +73,28 @@ describe('agent handlers', () => {
       }),
     ).rejects.toThrow();
     expect(service.reorder).not.toHaveBeenCalled();
+  });
+
+  test('validates and forwards the timestamp for a conditional workspace clear', async () => {
+    const service = createService();
+    const handlers = createAgentHandlers(service as unknown as AgentService, createAvatars());
+    const body = { defaultWorkspaceFolderId: null };
+    const params = { id: AGENT_ID };
+    const query = { expectedUpdatedAt: '2026-12-07T00:00:00.000Z' };
+
+    await handlers['/agents/:id'].PATCH({ body, params, query });
+    expect(service.update).toHaveBeenCalledWith(AGENT_ID, body, query);
+
+    await expect(
+      handlers['/agents/:id'].PATCH({
+        body,
+        params,
+        query: { expectedUpdatedAt: 'not-a-datetime' },
+      }),
+    ).rejects.toMatchObject({
+      name: 'ZodError',
+      issues: [expect.objectContaining({ path: ['expectedUpdatedAt'] })],
+    });
+    expect(service.update).toHaveBeenCalledTimes(1);
   });
 });

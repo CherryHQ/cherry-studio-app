@@ -33,6 +33,7 @@ type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'rea
 /** The tool menu stays mounted beneath its independently dismissible child sheet. */
 export function ChatInputMenu({
   agentId,
+  defaultFolderId,
   enabled,
   media,
   mediaDisabled = false,
@@ -43,6 +44,7 @@ export function ChatInputMenu({
   sshContextId,
 }: {
   agentId?: string;
+  defaultFolderId?: string | null;
   enabled: boolean;
   media: 'all' | 'images';
   mediaDisabled?: boolean;
@@ -99,6 +101,7 @@ export function ChatInputMenu({
         <>
           {target ? (
             <ChatInputWorkspaceRow
+              defaultFolderId={defaultFolderId}
               onPress={() => openWorkspace(menu.openPanel)}
               rowRef={workspaceRef}
               target={target}
@@ -147,7 +150,11 @@ export function ChatInputMenu({
         <>
           {menu.panel === 'workspace' && workspaceAddress ? (
             <FileWorkspaceSheet
-              address={workspaceAddress}
+              address={
+                workspaceAddress.sessionId || defaultFolderId === undefined
+                  ? workspaceAddress
+                  : { ...workspaceAddress, defaultFolderId }
+              }
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
               onOpenPreview={() => menu.closeMenu()}
@@ -215,16 +222,19 @@ export function ChatInputMenu({
 }
 
 function ChatInputWorkspaceRow({
+  defaultFolderId,
   onPress,
   rowRef,
   target,
 }: {
   onPress: () => void;
   rowRef: RefObject<ViewInstance | null>;
+  defaultFolderId?: string | null;
   target: ReadyChatTarget;
 }) {
   const { t } = useTranslation();
   const workspace = useFileWorkspace({
+    defaultFolderId,
     sessionId: target.kind === 'session' ? target.sessionId : undefined,
     workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
   });
@@ -233,7 +243,7 @@ function ChatInputWorkspaceRow({
     <ChatToolsMenuRow
       icon={<FolderIcon className="size-5 text-muted-foreground" />}
       label={t('library.folders.title')}
-      value={workspace.workspace?.name ?? t('workspace.none')}
+      value={workspace.workspace?.name ?? (workspace.folderId ? undefined : t('workspace.none'))}
       onPress={onPress}
       ref={rowRef}
       testID="chat-file-workspace"

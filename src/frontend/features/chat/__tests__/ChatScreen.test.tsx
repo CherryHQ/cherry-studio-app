@@ -1,13 +1,17 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useFileWorkspace } from '@/frontend/hooks/file';
 import type { AgentTurnView } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
+import type { DraftWorkspaceSelection } from '@/shared/data/cache/cacheSchemas';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { ChatScreen } from '../ChatScreen';
 
-const mockShareApi = { get: jest.fn() };
+const mockShareApi = { get: jest.fn(), patch: jest.fn() };
 const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
   mockRouteParams = { ...mockRouteParams, ...params };
   notifyTestStore();
@@ -17,11 +21,38 @@ jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => mockQueryClient,
 }));
+const mockToastShow = jest.fn();
+const mockCreateInternalEntry = jest.fn();
+const mockDraftWorkspaces = new Map<string, DraftWorkspaceSelection>();
+let mockFolderResult: { data?: FileFolder | null; error?: Error };
+let mockAgentLoading: boolean;
+let mockFocused: boolean;
+let mockUseRealComposer: boolean;
+let mockSessionFolder: FileFolder | null;
+const defaultFolderId = '01900000-0000-7000-8000-000000000001';
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
-  useBackendModule: () => ({ getTarget: () => null }),
+  useBackendModule: () => ({
+    getTarget: () => null,
+    createInternalEntry: mockCreateInternalEntry,
+  }),
+  useCache: (key: string) => [
+    mockDraftWorkspaces.get(key) ?? null,
+    (value: DraftWorkspaceSelection) => mockDraftWorkspaces.set(key, value),
+  ],
+  useQuery: (path: string) => {
+    if (path === '/files/folders/:id') {
+      return {
+        ...mockFolderResult,
+        isLoading: mockFolderResult.data === undefined && !mockFolderResult.error,
+      };
+    }
+    if (path === '/files/workspace') return { data: mockSessionFolder };
+    if (path === '/agents') return { data: { items: [] } };
+    return {};
+  },
+  useMutation: () => ({ trigger: jest.fn() }),
   usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
-  useQuery: () => ({ data: { items: [] } }),
   queryKeys: { agentSessions: { messages: (id: string) => ['agentSessions', id, 'messages'] } },
 }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
@@ -45,14 +76,20 @@ jest.mock('../context/ChatEditingProvider', () => ({
 }));
 jest.mock('../runtime/agentMessageProjection', () => ({ resolveMessageModel: () => undefined }));
 
-let chatControlsInput: { agentId?: string; composerKey: number; sessionId?: string } | undefined;
+let chatControlsInput: Record<string, unknown> | undefined;
 let chatInputProps: Record<string, unknown> | undefined;
 let chatWorkspaceProps: Record<string, unknown> | undefined;
 let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
 let mockComposerProviderMountCount: number;
-let mockRouteParams: { agentId?: string; sessionId?: string; messageId?: string };
+let mockRouteParams: {
+  agentId?: string;
+  sessionId?: string;
+  messageId?: string;
+  composerHandoff?: string;
+  workspaceDraftId?: string;
+};
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
 let mockSessionStatus: AgentTurnView['status'] | undefined;
@@ -112,6 +149,7 @@ jest.mock('@/frontend/utils/constants', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  useToast: () => ({ toast: { show: mockToastShow } }),
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
   composerContentGap: 24,
@@ -173,12 +211,29 @@ jest.mock('@/frontend/components/Composer', () => ({
     useSyncExternalStore(subscribeTestStore, getTestStoreVersion, getTestStoreVersion);
     return selector(mockDraftText);
   },
-  useComposerHandoffAppend: jest.fn(),
+  useComposerHandoffAppend: jest.requireActual(
+    '@/frontend/components/Composer/hooks/useComposerHandoffAppend',
+  ).useComposerHandoffAppend,
   ComposerDropArea: ({ children }: { children?: React.ReactNode }) => children,
-  ComposerSessionProvider: ({ children }: { children?: React.ReactNode }) => {
+  ComposerSessionProvider: ({
+    children,
+    ...props
+  }: React.ComponentProps<
+    typeof import('@/frontend/components/Composer').ComposerSessionProvider
+  >) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [instance] = useState(() => ++mockComposerProviderMountCount);
     mockComposerProviderInstance = instance;
+    if (mockUseRealComposer) {
+      const { ComposerSessionProvider } = jest.requireActual(
+        '@/frontend/components/Composer/components/ComposerSessionProvider',
+      );
+      return (
+        <ComposerSessionProvider {...props} draftStore={undefined}>
+          {children}
+        </ComposerSessionProvider>
+      );
+    }
     return children;
   },
 }));
@@ -187,7 +242,11 @@ jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
 
+jest.mock('@/frontend/components/Composer/hooks/useComposerPresentation', () => ({
+  useComposerPresentation: () => ({ state: {}, actions: {} }),
+}));
 jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
+  ...jest.requireActual('@/frontend/components/Composer/context/ComposerProvider'),
   useComposerPresentationActions: () => ({ dismissInput: mockDismissInput }),
   useComposerPresentationState: () => ({ isEditing: true }),
 }));
@@ -198,7 +257,7 @@ jest.mock('expo-router', () => ({
     useEffect(callback, [callback]);
   },
   useIsPreview: () => false,
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocused,
   useLocalSearchParams: () => {
     const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
     useSyncExternalStore(subscribeTestStore, getTestStoreVersion);
@@ -213,8 +272,21 @@ jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'clo
 
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (agentId: string | undefined) => {
-    const agent = agentId === 'agent-1' ? { id: 'agent-1' } : undefined;
-    return { agent, error: mockAgentError, query: { data: agent, error: mockAgentError } };
+    const agent =
+      !mockAgentLoading && agentId === 'agent-1'
+        ? {
+            id: 'agent-1',
+            mode: 'standard',
+            defaultWorkspaceFolderId: defaultFolderId,
+            updatedAt: '2026-12-07T00:00:00.000Z',
+          }
+        : undefined;
+    return {
+      agent,
+      error: mockAgentError,
+      isLoading: mockAgentLoading,
+      query: { data: agent, error: mockAgentError },
+    };
   },
   useAgentSession: (sessionId: string | undefined) => ({
     data: sessionId === mockSessionData?.id ? mockSessionData : undefined,
@@ -274,7 +346,7 @@ jest.mock('../runtime', () => ({
 jest.mock('../hooks/useSessionReadReceipt', () => ({ useSessionReadReceipt: jest.fn() }));
 
 jest.mock('@/frontend/hooks/file', () => ({
-  useFileWorkspace: () => ({ folderId: null }),
+  useFileWorkspace: jest.requireActual('@/frontend/hooks/file/useFileWorkspace').useFileWorkspace,
 }));
 
 jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
@@ -326,6 +398,13 @@ describe('ChatScreen composer dock wiring', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockShareApi.patch.mockReset().mockResolvedValue({});
+    mockDraftWorkspaces.clear();
+    mockFolderResult = {};
+    mockAgentLoading = false;
+    mockFocused = true;
+    mockUseRealComposer = false;
+    mockSessionFolder = null;
     chatControlsInput = undefined;
     chatInputProps = undefined;
     chatWorkspaceProps = undefined;
@@ -362,6 +441,168 @@ describe('ChatScreen composer dock wiring', () => {
     AppState.currentState = initialAppState;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it('uses the draft default for the first send while folder metadata is pending', () => {
+    mockRouteParams = { agentId: 'agent-1' };
+    mockSessionData = undefined;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(chatControlsInput).toMatchObject({ workspaceFolderId: defaultFolderId });
+  });
+
+  it('keeps an incoming attachment pending, then imports it into the default before metadata loads', async () => {
+    mockAgentLoading = true;
+    mockUseRealComposer = true;
+    mockCreateInternalEntry.mockImplementation(() => new Promise(() => {}));
+    mockRouteParams = {
+      agentId: 'agent-1',
+      composerHandoff: createChatComposerHandoff({
+        draft: 'Shared text',
+        attachments: [
+          {
+            id: 'incoming',
+            kind: 'file',
+            mediaType: 'application/pdf',
+            name: 'incoming.pdf',
+            uri: 'file:///incoming.pdf',
+          },
+        ],
+      }),
+    };
+    mockSessionData = undefined;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(mockCreateInternalEntry).not.toHaveBeenCalled();
+    expect(chatControlsInput?.initialAttachments).toBeUndefined();
+
+    mockAgentLoading = false;
+    await act(async () => renderer?.update(<ChatScreen />));
+    expect(mockCreateInternalEntry).toHaveBeenCalledTimes(1);
+    expect(mockCreateInternalEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folderId: defaultFolderId,
+        name: 'incoming.pdf',
+      }),
+    );
+  });
+
+  it('keeps an explicit draft clear across remount and inherits again on a fresh draft', async () => {
+    mockRouteParams = {
+      agentId: 'agent-1',
+      workspaceDraftId: '01900000-0000-7000-8000-000000000003',
+    };
+    mockSessionData = undefined;
+    const select = jest.fn<Promise<void>, [string | null]>();
+    function DraftPicker() {
+      const workspace = useFileWorkspace({
+        workspaceDraftId: '01900000-0000-7000-8000-000000000003',
+        defaultFolderId,
+      });
+      select.mockImplementation(workspace.select);
+      return null;
+    }
+    act(() => {
+      renderer = create(
+        <>
+          <ChatScreen />
+          <DraftPicker />
+        </>,
+      );
+    });
+    await act(async () => select(null));
+    act(() => renderer?.unmount());
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(chatControlsInput).toMatchObject({ workspaceFolderId: null });
+
+    mockRouteParams = { agentId: 'agent-1' };
+    act(() => renderer?.update(<ChatScreen />));
+    expect(chatControlsInput).toMatchObject({ workspaceFolderId: defaultFolderId });
+  });
+
+  it.each([null, '01900000-0000-7000-8000-000000000002'])(
+    'keeps an existing session binding %s isolated from the Agent default',
+    (sessionFolderId) => {
+      mockSessionFolder = sessionFolderId ? ({ id: sessionFolderId } as FileFolder) : null;
+      function BindingProbe() {
+        const workspace = useFileWorkspace({ sessionId: 'session-1', defaultFolderId });
+        expect(workspace.folderId).toBe(sessionFolderId);
+        return null;
+      }
+      act(() => {
+        renderer = create(
+          <>
+            <ChatScreen />
+            <BindingProbe />
+          </>,
+        );
+      });
+      expect(chatControlsInput?.workspaceFolderId).toBeUndefined();
+      expect(mockShareApi.patch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    'clears a deleted default only from a focused draft and only notifies on success (%s)',
+    async (succeeds) => {
+      mockRouteParams = { agentId: 'agent-1' };
+      mockSessionData = undefined;
+      mockFocused = false;
+      mockFolderResult = { data: null };
+      if (!succeeds) mockShareApi.patch.mockRejectedValue(new Error('write failed'));
+
+      function WorkspaceReader() {
+        useFileWorkspace({ defaultFolderId });
+        return null;
+      }
+      function Harness() {
+        return (
+          <>
+            <ChatScreen />
+            <WorkspaceReader />
+          </>
+        );
+      }
+      act(() => {
+        renderer = create(<Harness />);
+      });
+      expect(mockShareApi.patch).not.toHaveBeenCalled();
+
+      mockFocused = true;
+      await act(async () => renderer?.update(<Harness />));
+      await act(async () => renderer?.update(<Harness />));
+      expect(chatControlsInput).toMatchObject({ workspaceFolderId: null });
+      expect(mockShareApi.patch).toHaveBeenCalledTimes(1);
+      expect(mockShareApi.patch).toHaveBeenCalledWith('/agents/agent-1', {
+        body: { defaultWorkspaceFolderId: null },
+        query: { expectedUpdatedAt: '2026-12-07T00:00:00.000Z' },
+      });
+      expect(mockToastShow).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+      if (succeeds)
+        expect(mockToastShow).toHaveBeenCalledWith({
+          label: 'workspace.defaultFolderDeleted',
+          variant: 'warning',
+        });
+    },
+  );
+
+  it('keeps a trashed default and preserves it through a failed metadata refresh', () => {
+    mockRouteParams = { agentId: 'agent-1' };
+    mockSessionData = undefined;
+    mockFolderResult = { data: { id: defaultFolderId, deletedAt: 1 } as FileFolder };
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(chatControlsInput).toMatchObject({ workspaceFolderId: defaultFolderId });
+    mockFolderResult = { data: null, error: new Error('metadata failed') };
+    act(() => renderer?.update(<ChatScreen />));
+    expect(chatControlsInput).toMatchObject({ workspaceFolderId: defaultFolderId });
+    expect(mockShareApi.patch).not.toHaveBeenCalled();
   });
 
   it('keeps composer measurements outside screen rendering and overlays the transcript', () => {

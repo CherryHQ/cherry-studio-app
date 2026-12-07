@@ -84,6 +84,7 @@ type ChatInputProps = {
   agentId?: string;
   contextUsage?: ContextUsageSource;
   controls: ReturnType<typeof useAgentChatControls>;
+  defaultFolderId?: string | null;
   dismissKeyboardOnSend?: boolean;
   imageResult?: ConversationImageResult;
   /** Replaces the default prompt, as when it names the answer the next message continues. */
@@ -99,6 +100,7 @@ export const ChatInput = memo(function ChatInput({
   agentId,
   contextUsage,
   controls,
+  defaultFolderId,
   dismissKeyboardOnSend,
   imageResult,
   placeholder,
@@ -402,6 +404,7 @@ export const ChatInput = memo(function ChatInput({
               <ChatInputMenu
                 key={agentId}
                 agentId={agentId}
+                defaultFolderId={defaultFolderId}
                 enabled={!controls.isApprovalPending}
                 media="images"
                 mediaDisabled={Boolean(editing)}
@@ -417,6 +420,7 @@ export const ChatInput = memo(function ChatInput({
           />
         ) : (
           <TextChatInput
+            defaultFolderId={defaultFolderId}
             sessionId={sessionId}
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
@@ -458,6 +462,7 @@ const TextChatInput = memo(function TextChatInput({
   agentModelAnswersInParallel,
   skillAction,
   controls,
+  defaultFolderId,
   dismissKeyboardOnSend,
   placeholder,
   providerSetupReturnTo,
@@ -767,6 +772,7 @@ const TextChatInput = memo(function TextChatInput({
                   <ChatInputMenu
                     key={agentId}
                     agentId={agentId}
+                    defaultFolderId={defaultFolderId}
                     enabled={!isApprovalPending}
                     media={mode === 'minimal' ? 'images' : 'all'}
                     mediaDisabled={Boolean(editing)}

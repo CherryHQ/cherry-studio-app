@@ -7,6 +7,15 @@ import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/c
 
 import { AgentEditor } from '../AgentEditor';
 
+const workspaceFolder = {
+  id: '01900000-0000-7000-8000-000000000001',
+  name: 'Research',
+  parentId: null,
+  deletedAt: null,
+};
+let mockAgentMode: 'standard' | 'minimal' = 'standard';
+let mockAgentDefaultFolderId: string | null = null;
+const mockSaveField = jest.fn();
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
 let mockPathname: string;
@@ -146,9 +155,23 @@ jest.mock('@/frontend/components/ModelPicker/components/ModelPickerList', () => 
         )),
   };
 });
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [null] }));
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => [null],
+  useQuery: (path: string) => ({
+    data: path === '/files/folders' ? [workspaceFolder] : workspaceFolder,
+  }),
+}));
 jest.mock('@/frontend/hooks/agent', () => ({
-  useAgentApiById: (id?: string) => ({ agent: id ? { id, name: 'Existing Agent' } : undefined }),
+  useAgentApiById: (id?: string) => ({
+    agent: id
+      ? {
+          id,
+          name: 'Existing Agent',
+          mode: mockAgentMode,
+          defaultWorkspaceFolderId: mockAgentDefaultFolderId,
+        }
+      : undefined,
+  }),
   useAgentMutations: () => ({}),
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
@@ -164,11 +187,43 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888'
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
 jest.mock('../hooks/useAgentAutoSave', () => ({
-  useAgentAutoSave: () => ({ saveField: jest.fn(), skillBindingUpdates: [] }),
+  useAgentAutoSave: () => ({ saveField: mockSaveField, skillBindingUpdates: [] }),
 }));
 
 let renderer: ReactTestRenderer;
 afterEach(() => act(() => renderer?.unmount()));
+
+test('seeds the saved workspace in the standard editor and uses field save for a clear', () => {
+  mockPathname = '/agents/edit';
+  mockFocused = true;
+  mockAgentDefaultFolderId = workspaceFolder.id;
+  try {
+    act(() => {
+      renderer = create(<AgentEditor agentId="agent-1" />);
+    });
+    const row = renderer.root.findByProps({ label: 'agent.defaultWorkspace.title' });
+    expect(row.props.value).toBe('Research');
+    act(() => row.props.onPress());
+    const picker = renderer.root.findByProps({ testID: 'agent-default-workspace-picker' });
+    expect(picker.props.open).toBe(true);
+    expect(picker.props.selectedValue).toBe(workspaceFolder.id);
+    const none = picker.props.options.find(
+      (item: { label: string }) => item.label === 'workspace.none',
+    );
+    act(() => picker.props.onValueChange(none.value));
+    expect(mockSaveField).toHaveBeenCalledWith('defaultWorkspaceFolderId', null);
+
+    act(() => renderer.unmount());
+    mockAgentMode = 'minimal';
+    act(() => {
+      renderer = create(<AgentEditor agentId="agent-1" />);
+    });
+    expect(renderer.root.findAllByProps({ label: 'agent.defaultWorkspace.title' })).toHaveLength(0);
+  } finally {
+    mockAgentMode = 'standard';
+    mockAgentDefaultFolderId = null;
+  }
+});
 
 const agentTemplate = {
   content: {

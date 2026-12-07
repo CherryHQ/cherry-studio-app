@@ -2,6 +2,7 @@ import {
   composerContentGap,
   ContentState,
   getComposerKeyboardStickyOffset,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo } from 'react';
@@ -133,22 +134,49 @@ function ResolvedChatContent({
   const isFocused = useIsFocused() && !isPreview;
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
+  const draftHandoff = useAgentChatDraftHandoff(sessionId);
+  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
+  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const agent = useAgentApiById(resolvedAgentId);
+  const api = useApiClient();
+  const { toast } = useToast();
+  const defaultFolderId =
+    !sessionId && agent.agent?.mode === 'standard' ? agent.agent.defaultWorkspaceFolderId : null;
+  const validatedAgent = agent.agent;
+  const clearDeletedDefault = useCallback(async () => {
+    if (!validatedAgent) return;
+    try {
+      await api.patch(`/agents/${validatedAgent.id}`, {
+        body: { defaultWorkspaceFolderId: null },
+        query: { expectedUpdatedAt: validatedAgent.updatedAt },
+      });
+    } catch {
+      return;
+    }
+    toast.show({ label: t('workspace.defaultFolderDeleted'), variant: 'warning' });
+  }, [api, t, toast, validatedAgent]);
   const workspace = useFileWorkspace(
     {
       sessionId,
       workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
+      defaultFolderId,
     },
-    { loadFolders: false },
+    {
+      loadFolders: false,
+      cleanup:
+        isFocused && validatedAgent
+          ? { agentId: validatedAgent.id, clear: clearDeletedDefault }
+          : undefined,
+    },
   );
-  const draftHandoff = useAgentChatDraftHandoff(sessionId);
-  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
   const sshProfile =
     target.kind === 'draft' && target.sshDraftId
       ? ssh.getTarget(`draft:${target.sshDraftId}`)?.profile
       : undefined;
+  // Route attachments enter through the composer once their destination is known.
+  const appendSeedAttachments = !sessionId && Boolean(composerHandoff?.attachments.length);
   const handoffDraft = getHandoffDraft(composerHandoff, t);
   const initialDraft =
     sshProfile && !composerHandoff?.skillAction && !composerHandoff?.selection
@@ -160,14 +188,17 @@ function ResolvedChatContent({
     composerKey: composerSession.key,
     isFocused,
     initialDraft,
-    initialAttachments: composerHandoff?.attachments,
-    seedHandoff: composerSession.seedHandoff,
+    initialAttachments: appendSeedAttachments ? undefined : composerHandoff?.attachments,
+    seedHandoff: appendSeedAttachments ? undefined : composerSession.seedHandoff,
     sshDraftId: target.kind === 'draft' ? target.sshDraftId : undefined,
     workspaceFolderId: !sessionId ? workspace.folderId : undefined,
   });
   const handoffToken =
     composerSession.pendingAppend ??
     (!composerSession.appendHandoff ? composerSession.seedHandoff : undefined);
+  const handoff = getChatComposerHandoff(handoffToken);
+  const handoffReady =
+    sessionId || !handoff?.attachments.length || agent.agent || workspace.hasDraftOverride;
   const onHandoffApplied = useCallback(
     (token: string) => {
       controls.composer.handoffToken = token;
@@ -175,7 +206,6 @@ function ResolvedChatContent({
     },
     [completeAppend, controls.composer],
   );
-  const agent = useAgentApiById(resolvedAgentId);
   const quoteNavigation = useChatQuoteNavigation(
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
@@ -190,7 +220,6 @@ function ResolvedChatContent({
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
-  const api = useApiClient();
   const { openTurn } = quoteNavigation;
   const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
     () =>
@@ -385,6 +414,7 @@ function ResolvedChatContent({
           agentId={resolvedAgentId}
           controls={controls}
           contextUsage={contextUsage}
+          defaultFolderId={defaultFolderId}
           dismissKeyboardOnSend={false}
           imageResult={imageResult}
           placeholder={inputPlaceholder}
@@ -397,6 +427,7 @@ function ResolvedChatContent({
     [
       contextUsage,
       controls,
+      defaultFolderId,
       imageResult,
       inputPlaceholder,
       resolvedAgentId,
@@ -421,8 +452,14 @@ function ResolvedChatContent({
       >
         <ChatEditingProvider>
           <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
-          {handoffToken && handoffToken !== controls.composer.handoffToken ? (
-            <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
+          {handoffReady && handoffToken && handoffToken !== controls.composer.handoffToken ? (
+            <ComposerHandoffAppend
+              token={handoffToken}
+              attachmentsOnly={
+                appendSeedAttachments && handoffToken === composerSession.seedHandoff
+              }
+              onApplied={onHandoffApplied}
+            />
           ) : null}
           <ChatQuoteProvider
             store={controls.composer.quote}
@@ -544,9 +581,11 @@ function ResolvedChatContent({
 }
 
 function ComposerHandoffAppend({
+  attachmentsOnly,
   token,
   onApplied,
 }: {
+  attachmentsOnly: boolean;
   token: string;
   onApplied: (token: string) => void;
 }) {
@@ -554,7 +593,9 @@ function ComposerHandoffAppend({
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
-    handoff ? { ...handoff, draft: getHandoffDraft(handoff, t) ?? '' } : undefined,
+    handoff
+      ? { ...handoff, draft: attachmentsOnly ? '' : (getHandoffDraft(handoff, t) ?? '') }
+      : undefined,
     onApplied,
   );
   return null;

@@ -53,6 +53,7 @@ export const AgentSchema = z.strictObject({
   modelName: z.string().nullable(),
   name: z.string().min(1),
   orderKey: z.string(),
+  defaultWorkspaceFolderId: z.uuid().nullable(),
   toolApprovalMode: AgentToolApprovalModeSchema,
   updatedAt: z.iso.datetime(),
 });
@@ -62,6 +63,7 @@ export type Agent = z.infer<typeof AgentSchema>;
 export const MANAGED_AGENT_EDITABLE_FIELDS = [
   'model',
   'mode',
+  'defaultWorkspaceFolderId',
   'toolApprovalMode',
   'disabledCapabilities',
 ] as const satisfies readonly (keyof Agent)[];

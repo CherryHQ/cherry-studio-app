@@ -134,6 +134,30 @@ test.each([{ agentId: 'agent-b' }, { sessionId: 'session-b' }])(
   },
 );
 
+test('updates the inherited folder shown by an open draft workspace sheet', async () => {
+  mockParams = { agentId: 'agent-b', workspaceDraftId: '01900000-0000-7000-8000-000000000003' };
+  const firstFolder = '01900000-0000-7000-8000-000000000001';
+  const nextFolder = '01900000-0000-7000-8000-000000000002';
+  act(() => {
+    renderer = create(<ChatInputMenu enabled media="all" defaultFolderId={firstFolder} />);
+  });
+  await act(async () => trigger().onPress());
+  act(() => renderer.root.findByProps({ testID: 'chat-file-workspace' }).props.onPress());
+  expect(mockUseFileWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ defaultFolderId: firstFolder }),
+  );
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+    workspaceDraftId: '01900000-0000-7000-8000-000000000003',
+    defaultFolderId: firstFolder,
+  });
+
+  act(() => renderer.update(<ChatInputMenu enabled media="all" defaultFolderId={nextFolder} />));
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+    workspaceDraftId: '01900000-0000-7000-8000-000000000003',
+    defaultFolderId: nextFolder,
+  });
+});
+
 test('keeps workspace selection available in the image-only tools menu', async () => {
   mockParams = { sessionId: 'image-session' };
   await mount('images');

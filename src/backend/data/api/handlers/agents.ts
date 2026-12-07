@@ -6,6 +6,7 @@ import {
   type SetAgentAvatarDto,
   SetAgentAvatarSchema,
   type UpdateAgentDto,
+  UpdateAgentQuerySchema,
   UpdateAgentSchema,
 } from '@/shared/data/api/schemas/agents';
 import {
@@ -55,7 +56,7 @@ export function createAgentHandlers(
     '/agents/:id': {
       DELETE: async ({ params }) => service.delete(params.id),
       GET: async ({ params }) => avatars.withUri(await service.getById(params.id)),
-      PATCH: async ({ body, params }) => {
+      PATCH: async ({ body, params, query }) => {
         const parsed = UpdateAgentSchema.parse(body);
         // Zod materializes every optional key as `undefined`; forwarding those
         // would make "field absent" indistinguishable from "clear this field".
@@ -64,7 +65,9 @@ export function createAgentHandlers(
         const patch = Object.fromEntries(
           Object.entries(parsed).filter(([key]) => bodyKeys.has(key)),
         ) as UpdateAgentDto;
-        return avatars.withUri(await service.update(params.id, patch));
+        return avatars.withUri(
+          await service.update(params.id, patch, UpdateAgentQuerySchema.parse(query ?? {})),
+        );
       },
     },
     '/agents/:id/avatar': {

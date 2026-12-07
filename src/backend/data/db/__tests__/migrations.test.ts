@@ -823,6 +823,31 @@ describe('bundled SQLite migrations', () => {
     }
   });
 
+  test('upgrades an existing Agent with no default workspace', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const index = readMigrationJournal().entries.findIndex(({ idx }) => idx === 22);
+      expect(index).toBeGreaterThan(0);
+      const migrations = readMigrationSqlFiles();
+      for (const sql of migrations.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent', 'Before 0022', 'a0', 1, 1)
+      `);
+      for (const sql of migrations.slice(index)) applyMigrationSql(database, sql);
+      expect(database.prepare('SELECT name, default_workspace_folder_id FROM agent').get()).toEqual(
+        {
+          name: 'Before 0022',
+          default_workspace_folder_id: null,
+        },
+      );
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
+
   test('registers every journal entry in the Expo runtime bundle', () => {
     const journal = readMigrationJournal();
     const bundleSource = readFileSync(`${process.cwd()}/src/backend/data/db/migrations.ts`, 'utf8');
@@ -982,6 +1007,7 @@ describe('bundled SQLite migrations', () => {
         'managed_remote_id',
         'default_model_id',
         'allowed_model_ids',
+        'default_workspace_folder_id',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',

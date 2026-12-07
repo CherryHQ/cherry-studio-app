@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { invalidateLocalDraftHandoffs } from '@/frontend/appShell/navigation/chat';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useFileWorkspace } from '@/frontend/hooks/file';
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -64,8 +65,14 @@ jest.mock('@/frontend/data', () => ({
     },
   },
   useBackendModule: () => ({}),
+  useCache: () => [null, jest.fn()],
+  useMutation: () => ({ trigger: jest.fn() }),
+  useQuery: () => ({ isLoading: true }),
 }));
 
+jest.mock('@/frontend/hooks/file', () => ({
+  useFileWorkspace: jest.requireActual('@/frontend/hooks/file/useFileWorkspace').useFileWorkspace,
+}));
 jest.mock('@/frontend/components/Message', () => ({
   ToolInputPreviewProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -103,6 +110,7 @@ type HarnessProps = {
   sessionId?: string;
   composerKey?: number;
   initialDraft?: string;
+  defaultFolderId?: string;
   persistedImage?: AgentMessageView;
   routeKey?: string;
   shouldThrowAfterProbe?: boolean;
@@ -122,12 +130,20 @@ function ThrowOnRender(): null {
   throw new Error('Aborted render');
 }
 
-function Probe({ sessionId, composerKey = 0, initialDraft, persistedImage }: HarnessProps) {
+function Probe({
+  sessionId,
+  composerKey = 0,
+  defaultFolderId,
+  initialDraft,
+  persistedImage,
+}: HarnessProps) {
+  const workspace = useFileWorkspace({ sessionId, defaultFolderId }, { loadFolders: false });
   const controls = useAgentChatControls({
     agentId: 'agent-1',
     sessionId,
     composerKey,
     initialDraft,
+    workspaceFolderId: sessionId ? undefined : workspace.folderId,
   });
   const handoff = useAgentChatDraftHandoff(sessionId);
   const latestImage = useAgentChatImageResult(
@@ -151,6 +167,7 @@ function Probe({ sessionId, composerKey = 0, initialDraft, persistedImage }: Har
 function Harness({
   sessionId,
   composerKey,
+  defaultFolderId,
   initialDraft,
   persistedImage,
   routeKey,
@@ -163,6 +180,7 @@ function Harness({
           key={routeKey}
           sessionId={sessionId}
           composerKey={composerKey}
+          defaultFolderId={defaultFolderId}
           initialDraft={initialDraft}
           persistedImage={persistedImage}
         />
@@ -400,6 +418,21 @@ describe('ChatProvider Draft handoff', () => {
       renderer!.update(<Harness sessionId="session-1" />);
     });
     expect(currentControls().isBusy).toBe(false);
+  });
+
+  it('starts a session in the inherited workspace before folder metadata resolves', async () => {
+    const defaultFolderId = '01900000-0000-7000-8000-000000000001';
+    act(() => {
+      renderer = create(<Harness defaultFolderId={defaultFolderId} />);
+    });
+    await act(async () => {
+      await currentControls().sendMessage({ parts: [{ type: 'text', text: 'Hello' }] });
+    });
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceFolderId: defaultFolderId,
+      }),
+    );
   });
 
   it('publishes the admitted Draft to the destination Session for one render', async () => {

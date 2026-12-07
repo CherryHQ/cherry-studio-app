@@ -25,6 +25,7 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import {
   type Agent,
+  AgentSchema,
   CHERRY_AGENT_AVATAR,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
 } from '@/shared/data/types/agent';
@@ -34,6 +35,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
 import { modelService } from './ModelService';
+import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
 
@@ -49,6 +51,7 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     avatar: row.avatar,
     avatarUri: null,
     createdAt: timestampToISO(row.createdAt),
+    defaultWorkspaceFolderId: row.defaultWorkspaceFolderId,
     // Old switch values stay in storage but no longer constrain task-driven tools.
     disabledCapabilities: [],
     id: row.id,
@@ -257,6 +260,13 @@ export class AgentService {
       });
       if (Object.keys(updates).length === 0 && !skillUpdates?.length) {
         return { row: current, changed: false };
+      }
+
+      if (updates.defaultWorkspaceFolderId != null) {
+        await requireActiveFolder(
+          tx,
+          AgentSchema.shape.defaultWorkspaceFolderId.parse(updates.defaultWorkspaceFolderId),
+        );
       }
 
       if (updates.model && !(await this.modelExistsTx(tx, updates.model))) {
@@ -469,6 +479,12 @@ export class AgentService {
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */
   async createTx(tx: Database, dto: CreateAgentDto): Promise<AgentRow> {
     this.validateName(dto.name);
+    if (dto.defaultWorkspaceFolderId != null) {
+      await requireActiveFolder(
+        tx,
+        AgentSchema.shape.defaultWorkspaceFolderId.parse(dto.defaultWorkspaceFolderId),
+      );
+    }
     const modelId = await this.resolveCreateModelId(tx, dto.model);
     return (await insertWithOrderKey(
       tx,

@@ -32,6 +32,7 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
+import { fileFolderAncestors } from '@/frontend/components/FileFolderBreadcrumbs';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -50,7 +51,7 @@ import {
   useModelChoice,
   withCapability,
 } from '@/frontend/components/Policy';
-import { usePreference } from '@/frontend/data/hooks';
+import { usePreference, useQuery } from '@/frontend/data/hooks';
 import {
   useAgentApiById,
   useAgentMutations,
@@ -82,6 +83,7 @@ const agentFormContentPadding = 12;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
+const noWorkspaceFolder = 'none';
 const MODE_LABEL_KEYS = {
   standard: 'agent.mode.standard.label',
   minimal: 'agent.mode.minimal.label',
@@ -305,6 +307,29 @@ function AgentEditForm({
   const defaultModelId = modelPickerData.getModelItem(defaultModelPreference)?.modelId ?? null;
   const isSaving = isCreating || isSettingAvatar;
   const isNameInvalid = isEditing && !form.name.trim();
+  const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
+  const defaultFolderId = form.defaultWorkspaceFolderId;
+  const defaultFolder = useQuery('/files/folders/:id', {
+    enabled: form.mode === 'standard' && Boolean(defaultFolderId),
+    params: { id: defaultFolderId ?? '' },
+    queryKey: ['/files/folders', { folderId: defaultFolderId }],
+  });
+  const workspaceFolders = useQuery('/files/folders', {
+    enabled: form.mode === 'standard' && isWorkspacePickerOpen,
+  });
+  const workspaceOptions = useMemo(() => {
+    const folders = workspaceFolders.data ?? [];
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    return [
+      { label: t('workspace.none'), value: noWorkspaceFolder },
+      ...folders.map((folder) => ({
+        label: fileFolderAncestors(folder.id, byId)
+          .map((ancestor) => ancestor.name)
+          .join(' / '),
+        value: folder.id,
+      })),
+    ];
+  }, [t, workspaceFolders.data]);
 
   // New agents start on the global default model. Both the preference and the
   // model catalog load asynchronously, so keep following them until the user
@@ -705,6 +730,19 @@ function AgentEditForm({
                   />
                 ) : null}
               </Section>
+              {form.mode === 'standard' ? (
+                <Section>
+                  <Section.SelectItem
+                    label={t('agent.defaultWorkspace.title')}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsWorkspacePickerOpen(true);
+                    }}
+                    testID="agent-default-workspace"
+                    value={defaultFolderId ? defaultFolder.data?.name : t('workspace.none')}
+                  />
+                </Section>
+              ) : null}
               {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
                 <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
                   {t('modelPicker.addProvider')}
@@ -796,6 +834,27 @@ function AgentEditForm({
         size="compact"
         title={t('agent.mode.title')}
       />
+      {form.mode === 'standard' ? (
+        <OptionPickerBottomSheet
+          helperText={
+            workspaceFolders.error
+              ? t('library.loadFailed')
+              : defaultFolder.data && defaultFolder.data.deletedAt !== null
+                ? t('workspace.unavailable')
+                : undefined
+          }
+          onClose={() => setIsWorkspacePickerOpen(false)}
+          onValueChange={(value) =>
+            updateForm('defaultWorkspaceFolderId', value === noWorkspaceFolder ? null : value)
+          }
+          open={isWorkspacePickerOpen}
+          options={workspaceOptions}
+          selectedValue={defaultFolderId ?? noWorkspaceFolder}
+          size="large"
+          testID="agent-default-workspace-picker"
+          title={t('agent.defaultWorkspace.title')}
+        />
+      ) : null}
       <OptionPickerBottomSheet
         helperText={t('agent.toolApproval.footer')}
         onClose={closeToolApprovalModePicker}

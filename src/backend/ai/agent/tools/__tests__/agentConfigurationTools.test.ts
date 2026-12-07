@@ -18,6 +18,7 @@ const agent: Agent = {
   mode: 'standard',
   model: null,
   modelName: null,
+  defaultWorkspaceFolderId: null,
   toolApprovalMode: 'default',
   disabledCapabilities: [],
   orderKey: 'a',

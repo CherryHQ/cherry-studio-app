@@ -108,6 +108,62 @@ describe('AgentService persistence', () => {
     });
   });
 
+  it('validates newly assigned default workspace folders and preserves other edits', async () => {
+    const parent = mockRandomUUID();
+    const child = mockRandomUUID();
+    const missing = mockRandomUUID();
+    sqlite
+      .prepare(`
+      INSERT INTO file_folder (id, name, name_key, parent_id, created_at, updated_at)
+      VALUES (?, 'Parent', 'parent', NULL, 1, 1), (?, 'Child', 'child', ?, 1, 1)
+    `)
+      .run(parent, child, parent);
+
+    const agent = await agentService.create({ name: 'Writer', defaultWorkspaceFolderId: child });
+    expect(agent.defaultWorkspaceFolderId).toBe(child);
+    await expect(agentService.getById(agent.id)).resolves.toMatchObject({
+      defaultWorkspaceFolderId: child,
+    });
+    await expect(
+      agentService.create({ name: 'Missing', defaultWorkspaceFolderId: missing }),
+    ).rejects.toThrow();
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: 'malformed' }),
+    ).rejects.toThrow();
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: missing }),
+    ).rejects.toThrow();
+
+    const replaced = await agentService.update(agent.id, { defaultWorkspaceFolderId: parent });
+    await expect(
+      agentService.update(
+        agent.id,
+        { defaultWorkspaceFolderId: null },
+        {
+          expectedUpdatedAt: agent.updatedAt,
+        },
+      ),
+    ).rejects.toThrow(/changed/);
+    expect(replaced.defaultWorkspaceFolderId).toBe(parent);
+
+    sqlite.prepare('UPDATE file_folder SET deleted_at = 2 WHERE id = ?').run(parent);
+    await expect(
+      agentService.create({ name: 'Trashed', defaultWorkspaceFolderId: parent }),
+    ).rejects.toThrow();
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: child }),
+    ).rejects.toThrow();
+    await expect(agentService.update(agent.id, { name: 'Renamed' })).resolves.toMatchObject({
+      name: 'Renamed',
+      defaultWorkspaceFolderId: parent,
+    });
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: null }),
+    ).resolves.toMatchObject({
+      defaultWorkspaceFolderId: null,
+    });
+  });
+
   it('rejects stale edits and only notifies caches after successful writes', async () => {
     const changed = jest.fn();
     const unsubscribe = subscribeDataApiChanges(changed);

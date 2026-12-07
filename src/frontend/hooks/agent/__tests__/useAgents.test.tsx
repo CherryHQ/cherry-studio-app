@@ -98,7 +98,7 @@ function readAgentIds() {
 }
 
 function makeAgent(id: string): Agent {
-  return { id, name: id.toUpperCase() } as Agent;
+  return { id, name: id.toUpperCase(), defaultWorkspaceFolderId: null } as Agent;
 }
 
 function deferred<T>() {

@@ -25,7 +25,7 @@ const targetSchema = AgentToolTargetSchema;
 const modelIdSchema = z
   .templateLiteral([z.string().min(1), UNIQUE_MODEL_ID_SEPARATOR, z.string().min(1)])
   .refine((value) => UniqueModelIdSchema.safeParse(value).success, 'Invalid model id');
-const fields = UpdateAgentSchema.extend({
+const fields = UpdateAgentSchema.omit({ defaultWorkspaceFolderId: true }).extend({
   name: z.string().trim().min(1).max(255).optional(),
   instructions: z.string().max(64_000).optional(),
   model: modelIdSchema.optional(),
