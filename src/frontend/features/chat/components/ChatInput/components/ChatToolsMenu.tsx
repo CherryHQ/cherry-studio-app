@@ -22,7 +22,7 @@ import {
   useComposerMeta,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
-import type { ComposerAttachmentSource } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useCameraCropCapture } from '@/frontend/hooks/useCameraCropCapture';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
@@ -75,9 +75,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const { runInputReplacement } = useComposerPresentationActions();
   const { addAttachments } = useComposerActions();
   const { captureCameraPhoto, openPhotoLibrary } = useComposerMediaActions();
-  const [cameraShot, setCameraShot] = useState<ComposerAttachmentSource | null>(null);
-  const [cropOpen, setCropOpen] = useState(false);
-  const retakeAfterClose = useRef(false);
+  const canCrop = enabled && media !== 'none' && !mediaDisabled;
   const openDocumentPicker = useComposerDocumentPicker();
   const [isOpen, setIsOpen] = useState(false);
   const [sheetMounted, setSheetMounted] = useState(false);
@@ -144,33 +142,14 @@ export function ChatToolsMenu<TPanel extends string = never>({
     closeMenu(() => void openPicker().catch(handlePickerError));
   }
 
-  async function captureForCrop() {
-    const shot = await captureCameraPhoto();
-    if (shot) {
-      setCameraShot(shot);
-      setCropOpen(true);
-    }
-  }
-
-  function cancelCrop() {
-    if (!cropOpen) return;
-    retakeAfterClose.current = true;
-    setCropOpen(false);
-  }
-
-  function submitCrop(edit: ImageEdit) {
-    if (!cropOpen || !cameraShot) return;
-    setCropOpen(false);
-    addAttachments([{ ...cameraShot, crop: edit.crop }]);
-  }
-
-  function cropClosed() {
-    setCameraShot(null);
-    if (retakeAfterClose.current) {
-      retakeAfterClose.current = false;
-      void captureForCrop().catch(handlePickerError);
-    }
-  }
+  const crop = useCameraCropCapture({
+    canCrop,
+    capture: captureCameraPhoto,
+    dismissToken,
+    focused,
+    onCaptureError: handlePickerError,
+    onSubmit: (shot, edit: ImageEdit) => addAttachments([{ ...shot, crop: edit.crop }]),
+  });
 
   function openMenu() {
     const surfaces = closingSurfaces.current;
@@ -229,7 +208,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
                 disabled={mediaDisabled}
                 icon={<CameraIcon className="size-6 text-foreground" />}
                 label={t('chat.media.camera')}
-                onPress={() => openMedia(captureForCrop)}
+                onPress={() => openMedia(crop.startCapture)}
               />
               <MediaTile
                 disabled={mediaDisabled}
@@ -253,27 +232,27 @@ export function ChatToolsMenu<TPanel extends string = never>({
           ) : null}
         </View>
       </BottomSheet>
-      {cameraShot ? (
+      {crop.shot ? (
         <BottomSheet
           dismissible={false}
-          onBack={cancelCrop}
-          onClose={cancelCrop}
-          onClosed={cropClosed}
-          open={cropOpen}
+          onBack={crop.cancel}
+          onClose={crop.cancel}
+          onClosed={crop.onClosed}
+          open={crop.open}
           presentation="overlay"
           size="full"
           title={t('imageEditor.aspect')}
           testID="chat-camera-crop-sheet"
         >
           <ImageEditor
-            uri={cameraShot.uri}
+            uri={crop.shot.uri}
             getGeometry={imageEditGeometry}
             labels={imageEditorLabels(t, 'crop')}
             mode="crop"
-            onCancel={cancelCrop}
-            onSubmit={submitCrop}
+            onCancel={crop.cancel}
+            onSubmit={crop.submit}
             onError={() => {
-              setCropOpen(false);
+              crop.fail();
               toast.show({ label: t('fileViewer.previewFailed'), variant: 'danger' });
             }}
           />

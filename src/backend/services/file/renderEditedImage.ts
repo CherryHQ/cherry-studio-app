@@ -6,12 +6,18 @@ import type { ImageEditInput } from '@/shared/contracts/fileImageEdit';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import { generatedImageExtension } from '@/shared/utils/imageFileTypes';
 
-/** CPU rendering keeps source resolution and shares the exact preview transform. */
+export type RenderEditedImageOptions = {
+  /** Caps the rendered crop's longest edge to preserve source quality without exceeding downstream bounds. */
+  maxDimension?: number;
+};
+
+/** CPU rendering keeps source resolution unless bounded and shares the exact preview transform. */
 export async function renderEditedImage(
   uri: string,
   mediaType: string,
   edit: ImageEditInput,
   signal?: AbortSignal,
+  options?: RenderEditedImageOptions,
 ): Promise<{ uri: string; release(): void }> {
   const resources: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(resource: T): T => {
@@ -47,10 +53,24 @@ export async function renderEditedImage(
       geometry.height,
       Math.max(originY + 1, Math.round((crop.y + crop.height) * geometry.height)),
     );
-    const surface = Skia.Surface.Make(right - originX, bottom - originY);
+    const cropWidth = right - originX;
+    const cropHeight = bottom - originY;
+    const maxDimension = options?.maxDimension;
+    const scale =
+      maxDimension !== undefined &&
+      maxDimension > 0 &&
+      Math.max(cropWidth, cropHeight) > maxDimension
+        ? maxDimension / Math.max(cropWidth, cropHeight)
+        : 1;
+    const outputWidth = Math.max(1, Math.round(cropWidth * scale));
+    const outputHeight = Math.max(1, Math.round(cropHeight * scale));
+    const surface = Skia.Surface.Make(outputWidth, outputHeight);
     if (!surface) throw new Error('Cannot allocate edited image surface.');
     keep(surface);
     const canvas = surface.getCanvas();
+    if (scale !== 1) {
+      canvas.scale(outputWidth / cropWidth, outputHeight / cropHeight);
+    }
     canvas.translate(-originX, -originY);
     canvas.concat(geometry.matrix);
     canvas.drawImageRectOptions(
@@ -58,7 +78,7 @@ export async function renderEditedImage(
       Skia.XYWHRect(0, 0, image.width(), image.height()),
       Skia.XYWHRect(0, 0, image.width(), image.height()),
       FilterMode.Linear,
-      MipmapMode.None,
+      scale !== 1 ? MipmapMode.Linear : MipmapMode.None,
     );
     surface.flush();
     const snapshot = keep(surface.makeImageSnapshot());

@@ -49,8 +49,8 @@ import {
 } from './fileStorage';
 import { observeFileOcr } from './fileTextExtraction';
 import { readImageUriText } from './imageText';
-import { withExtension } from './importedImageNormalization';
-import { importManagedFile } from './importManagedFile';
+import { IMPORTED_IMAGE_MAX_DIMENSION, withExtension } from './importedImageNormalization';
+import { importManagedFile, readImportedSourceAiContent } from './importManagedFile';
 import { prepareFileAttachments } from './prepareFileAttachments';
 import { renderEditedImage } from './renderEditedImage';
 
@@ -154,11 +154,19 @@ export const fileContent = {
       return resolveCreatedEntry(entry);
     }
 
+    const aiContentLabel = await readImportedSourceAiContent(validated);
     const mediaType = 'image/jpeg';
-    const rendered = await renderEditedImage(validated.uri, mediaType, { rotation: 0, crop });
+    const rendered = await renderEditedImage(
+      validated.uri,
+      mediaType,
+      { rotation: 0, crop },
+      undefined,
+      { maxDimension: IMPORTED_IMAGE_MAX_DIMENSION },
+    );
     try {
       const entry = await importManagedFile(fileEntryService, {
         ...validated,
+        aiContentLabel,
         mediaType,
         name: validated.name === undefined ? undefined : withExtension(validated.name, 'jpg'),
         uri: rendered.uri,

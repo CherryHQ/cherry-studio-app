@@ -2,10 +2,15 @@ import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { MAX_IMAGE_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
+import * as aiContentMetadata from '../aiContentMetadata';
 import { fileContent } from '../fileContent';
 import { createInternalEntryWithPreview } from '../filePreviewStorage';
 import { readFileUriBytes, resolveFileEntry } from '../fileStorage';
-import { discardNormalizedImage, normalizeImportedImage } from '../importedImageNormalization';
+import {
+  discardNormalizedImage,
+  IMPORTED_IMAGE_MAX_DIMENSION,
+  normalizeImportedImage,
+} from '../importedImageNormalization';
 import { renderEditedImage } from '../renderEditedImage';
 
 const mockHashLocalFile = jest.fn();
@@ -189,10 +194,16 @@ describe('fileContent attachment boundary', () => {
         if (outcome === 'import failure') await expect(result).rejects.toThrow('disk full');
         else await expect(result).resolves.toEqual(managed);
 
-        expect(renderEditedImage).toHaveBeenCalledWith(cameraImport.uri, 'image/jpeg', {
-          rotation: 0,
-          crop: cameraImport.crop,
-        });
+        expect(renderEditedImage).toHaveBeenCalledWith(
+          cameraImport.uri,
+          'image/jpeg',
+          {
+            rotation: 0,
+            crop: cameraImport.crop,
+          },
+          undefined,
+          { maxDimension: IMPORTED_IMAGE_MAX_DIMENSION },
+        );
         const expected = {
           folderId,
           mediaType: 'image/jpeg',
@@ -212,6 +223,51 @@ describe('fileContent attachment boundary', () => {
       }
     },
   );
+
+  test('preserves source AI content metadata across cropped image rendering and normalization', async () => {
+    const label = {
+      Label: '1' as const,
+      ContentProducer: 'VendorA',
+      ProduceID: 'prod-1',
+      ReservedCode1: '',
+      ContentPropagator: 'VendorA',
+      PropagateID: 'prop-1',
+      ReservedCode2: '',
+    };
+    const readAiSpy = jest
+      .spyOn(aiContentMetadata, 'readSourceAiContent')
+      .mockResolvedValueOnce(label);
+    const rendered = { uri: 'file:///cache/cropped.jpg', release: jest.fn() };
+    const normalized = {
+      mediaType: 'image/jpeg',
+      name: 'Image.jpg',
+      uri: 'file:///cache/encoded.jpg',
+    };
+    const managed = resolvedFile('image/jpeg', 'imported', 'Image.jpg');
+    jest.mocked(renderEditedImage).mockResolvedValueOnce(rendered);
+    jest.mocked(normalizeImportedImage).mockResolvedValueOnce(normalized);
+    jest.mocked(resolveFileEntry).mockResolvedValueOnce(managed);
+    jest.mocked(createInternalEntryWithPreview).mockResolvedValueOnce(managed.entry);
+
+    await fileContent.createInternalEntry({ ...cameraImport, mediaType: 'image/heic' });
+
+    expect(readAiSpy).toHaveBeenCalledTimes(1);
+    expect(readAiSpy).toHaveBeenCalledWith(
+      { uri: cameraImport.uri, mediaType: 'image/heic' },
+      undefined,
+    );
+    expect(createInternalEntryWithPreview).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        ...normalized,
+        aiContentLabel: label,
+        provenance: 'imported',
+        source: 'uri',
+      }),
+      undefined,
+    );
+    readAiSpy.mockRestore();
+  });
 
   test('imports without parsing, then resolves library metadata and text on submission', async () => {
     jest.mocked(createInternalEntryWithPreview).mockResolvedValue(resolvedFile().entry);

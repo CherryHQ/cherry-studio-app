@@ -12,7 +12,7 @@ const logger = loggerService.withContext('importedImageNormalization');
  */
 export const IMPORTED_IMAGE_MAX_BYTES = 2_330_168;
 /** Vision models downscale beyond roughly this edge, so larger pixels only cost upload time. */
-const MAX_DIMENSION = 2048;
+export const IMPORTED_IMAGE_MAX_DIMENSION = 2048;
 const MAX_ATTEMPTS = 5;
 
 // PNG ignores encoder quality, so an oversized PNG can only shrink as a JPEG.
@@ -140,8 +140,8 @@ async function encodeWithinLimit(
   maxBytes: number,
 ): Promise<string | undefined> {
   const sourceContext = ImageManipulator.manipulate(uri, {
-    maxHeight: MAX_DIMENSION,
-    maxWidth: MAX_DIMENSION,
+    maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
+    maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
   });
   let sourceImage: Awaited<ReturnType<typeof sourceContext.renderAsync>> | undefined;
   try {
@@ -150,7 +150,7 @@ async function encodeWithinLimit(
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
       return undefined;
     }
-    let scale = Math.min(1, MAX_DIMENSION / Math.max(width, height));
+    let scale = Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(width, height));
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       // Reuse the bounded source pixels, never an already lossy derivative.
       const context = ImageManipulator.manipulate(sourceImage);
