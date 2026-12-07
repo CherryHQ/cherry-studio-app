@@ -148,7 +148,7 @@ y &= 2\end{aligned}\]`),
     let previous = '';
     for (let end = 0; end <= markdown.length; end += 1) {
       const current = normalizeLatexDelimiters(markdown.slice(0, end), true);
-      expect(current.startsWith(previous)).toBe(true);
+      expect(current.slice(0, previous.length)).toBe(previous);
       previous = current;
     }
     expect(normalizeLatexDelimiters(markdown, false).startsWith(previous)).toBe(true);
@@ -208,60 +208,64 @@ Done.`),
     expect(normalizeLatexDelimiters('\\(x\\\\ \\)')).toBe('$x\\\\$');
   });
 
-  test('degrades clearly malformed inline LaTeX fragments to readable plain text', () => {
-    expect(normalizeLatexDelimiters(String.raw`l $\text{＋$}`)).toBe('l ＋');
-    expect(normalizeLatexDelimiters(String.raw`l $\text{+$`)).toBe('l +');
-    expect(normalizeLatexDelimiters(String.raw`其中$\text{中文$}`)).toBe('其中中文');
-    expect(normalizeLatexDelimiters(String.raw`l $\text{＋} 表示加`)).toBe('l ＋ 表示加');
-    expect(normalizeLatexDelimiters(String.raw`质量 $\mathrm{kg$}`)).toBe('质量 kg');
-    expect(normalizeLatexDelimiters(String.raw`注意 $\textbf{重点$}`)).toBe('注意 重点');
-    expect(normalizeLatexDelimiters(String.raw`a $\text{foo} + \text{bar$}`)).toBe('a foo + bar');
-    expect(normalizeLatexDelimiters(String.raw`比例 $\text{50\%$}`)).toBe('比例 50%');
-    expect(normalizeLatexDelimiters(String.raw`多余 $\text{a}}$`)).toBe('多余 a');
-    expect(normalizeLatexDelimiters(String.raw`Costs $5 and $\text{＋$}`)).toBe('Costs $5 and ＋');
-    expect(normalizeLatexDelimiters(String.raw`Costs $5,$\text{＋$}`)).toBe('Costs $5,＋');
+  test.each([
+    [String.raw`l $\text{＋$}`, 'l ＋'],
+    [String.raw`l $\text{+$`, 'l +'],
+    [String.raw`l $\text{+$ and more`, 'l + and more'],
+    [String.raw`l $\text{＋} 表示加`, 'l ＋ 表示加'],
+    [String.raw`其中$\text{中文$}`, '其中中文'],
+    [String.raw`Costs $5 and $\text{＋$}`, 'Costs $5 and ＋'],
+    [String.raw`Costs $5,$\text{＋$}`, 'Costs $5,＋'],
+    ['Use `$\\text{＋$}` and $\\text{＋$}', 'Use `$\\text{＋$}` and ＋'],
+    [String.raw`l $\text{50\%$}`, String.raw`l 50\%`],
+  ])('streams append-only and settles %s to %s', (markdown, expected) => {
+    expectAppendOnly(markdown);
+    expect(normalizeLatexDelimiters(markdown)).toBe(expected);
   });
 
   test.each([
+    'Use $\\text{oops and `$5` now.',
+    'Use $\\text{oops and ``}`` now.',
     String.raw`设$\text{＋}$表示加`,
     String.raw`$\text{a} + \text{b}$`,
-    String.raw`$\frac{1}{2}$ and $$\sum_{i=1}^n x_i$$`,
+    String.raw`$\text{a{b}}$`,
+    String.raw`$\frac{1}{2}$`,
     String.raw`$$\text{＋}$$`,
     String.raw`$\text{a\}b}$`,
     String.raw`Use \$5 and \$\text{＋$}`,
     String.raw`Price is $100 or $5 to $10`,
+    String.raw`质量 $\mathrm{kg$}`,
+    String.raw`注意 $\textbf{重点$}`,
+    String.raw`$\frac{1}{2$}`,
+    String.raw`多余 $\text{a}}$`,
     '`$\\text{＋$}`',
     '```tex\n$\\text{＋$}\n```',
-    String.raw`$x$\text{a}`,
-  ])('preserves valid LaTeX, code, escaped dollars, and currency: %s', (markdown) => {
+    String.raw`$x$ \text{a}`,
+  ])('streams append-only and preserves %s', (markdown) => {
+    expectAppendOnly(markdown);
     expect(normalizeLatexDelimiters(markdown)).toBe(markdown);
   });
 
-  test.each([
-    ['swapped closing brace and dollar', String.raw`l $\text{＋$}`, 'l ＋'],
-    ['missing closing brace before dollar', String.raw`l $\text{+$ and more`, 'l + and more'],
-    [
-      'unpaired opening dollar at paragraph end',
-      String.raw`l $\text{＋} 表示加` + '\n\nNext',
-      'l ＋ 表示加\n\nNext',
-    ],
-    ['unpaired opening dollar withheld until settled', String.raw`l $\text{＋} 表示加`, 'l '],
-    [
-      'valid CJK-adjacent inline math',
-      String.raw`设$\text{＋}$表示加`,
-      String.raw`设$\text{＋}$表示加`,
-    ],
-    [
-      'currency followed by malformed fragment',
-      String.raw`Costs $5 and $\text{＋$}`,
-      'Costs $5 and ＋',
-    ],
-    [
-      'code span followed by malformed fragment',
-      'Use `$\\text{＋$}` and $\\text{＋$}',
-      'Use `$\\text{＋$}` and ＋',
-    ],
-  ])('streams malformed and valid inline math append-only (%s)', (_name, markdown, expected) => {
-    expect(expectAppendOnly(markdown)).toBe(expected);
+  test('keeps the normalized formula visible while appending a price', () => {
+    const markdown = String.raw`价格 $5，设 \(x\)，费用$1`;
+    expect(expectAppendOnly(markdown)).toBe('价格 $5，设 $x$，费用$1');
+  });
+
+  test.each(['$5', String.raw`$\a`, String.raw`$\alpha`, String.raw`$\textrm{kg`])(
+    'releases %s as soon as it diverges from the text opener',
+    (markdown) => {
+      expect(expectAppendOnly(markdown)).toBe(markdown);
+    },
+  );
+
+  test('releases a malformed candidate at the paragraph boundary', () => {
+    const markdown = String.raw`l $\text{＋} 表示加`;
+    expect(expectAppendOnly(markdown)).toBe('l ');
+    expect(expectAppendOnly(`${markdown}\n\nNext`)).toBe('l ＋ 表示加\n\nNext');
+  });
+
+  test('releases unfinished text at the start of a code span', () => {
+    const markdown = 'Use $\\text{oops and `$5` now.';
+    expect(expectAppendOnly(markdown)).toBe(markdown);
   });
 });

@@ -52,20 +52,13 @@ describe('MarkdownText adapter', () => {
     expect(mockOpenExternalUrl).toHaveBeenCalledWith('https://cherry-ai.com');
   });
 
-  it('forwards the stored math rendering toggle and honors an explicit override', () => {
+  it('uses the saved math rendering preference when disabled', () => {
     mockStoredMathRenderingEnabled = false;
     act(() => {
       create(<MarkdownText markdown="Formula $x^2$" />);
     });
     expect(mockCherryMarkdownText).toHaveBeenLastCalledWith(
       expect.objectContaining({ mathEnabled: false }),
-    );
-
-    act(() => {
-      create(<MarkdownText markdown="Formula $x^2$" mathEnabled />);
-    });
-    expect(mockCherryMarkdownText).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mathEnabled: true }),
     );
   });
 

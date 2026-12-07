@@ -23,7 +23,7 @@ export default function PrivacySettingsScreen() {
     try {
       await setDataCollectionEnabled(value);
     } catch {
-      toast.show({ label: t('settings.privacy.saveFailed'), variant: 'danger' });
+      toast.show({ label: t('settings.saveFailed'), variant: 'danger' });
     }
   };
 
@@ -32,7 +32,7 @@ export default function PrivacySettingsScreen() {
     try {
       await setSentryConsent(value);
     } catch {
-      toast.show({ label: t('settings.privacy.saveFailed'), variant: 'danger' });
+      toast.show({ label: t('settings.saveFailed'), variant: 'danger' });
     } finally {
       setIsSaving(false);
     }
@@ -44,7 +44,7 @@ export default function PrivacySettingsScreen() {
       // Starting sensor observation waits for a durable opt-in, not an optimistic value.
       await setIsShakeEnabled(value);
     } catch {
-      toast.show({ label: t('settings.privacy.saveFailed'), variant: 'danger' });
+      toast.show({ label: t('settings.saveFailed'), variant: 'danger' });
     } finally {
       setIsShakeSaving(false);
     }

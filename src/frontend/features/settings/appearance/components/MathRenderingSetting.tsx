@@ -5,7 +5,7 @@ export function MathRenderingSetting() {
     <PreferenceSwitchItem
       preferenceKey="chat.math_rendering.enabled"
       labelKey="settings.mathRendering.title"
-      failedKey="settings.mathRendering.saveFailed"
+      failedKey="settings.saveFailed"
       testID="settings-math-rendering"
     />
   );

@@ -66,7 +66,7 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
             await ignoreHint();
           }
         } catch {
-          toast.show({ label: t('settings.privacy.saveFailed'), variant: 'danger' });
+          toast.show({ label: t('settings.saveFailed'), variant: 'danger' });
         } finally {
           isSaving.current = false;
         }

@@ -41,7 +41,7 @@ export function SidebarRecents({
   const handleModeChange = useCallback(
     (nextMode: 'sessions' | 'agents') => {
       void setMode(nextMode).catch(() => {
-        toast.show({ label: t('settings.privacy.saveFailed'), variant: 'danger' });
+        toast.show({ label: t('settings.saveFailed'), variant: 'danger' });
       });
     },
     [setMode, t, toast],

@@ -17,7 +17,6 @@ type MarkdownTextProps = {
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
-  mathEnabled?: boolean;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
 };
@@ -26,7 +25,6 @@ export function MarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
-  mathEnabled,
   selectable = true,
   selectionAction,
 }: MarkdownTextProps) {
@@ -46,7 +44,7 @@ export function MarkdownText({
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? storedFontSizeStep)}
       isStreaming={isStreaming}
       markdown={markdown}
-      mathEnabled={mathEnabled ?? storedMathEnabled}
+      mathEnabled={storedMathEnabled}
       onLinkPress={handleLinkPress}
       renderMermaid={renderMermaid}
       selectable={selectable}

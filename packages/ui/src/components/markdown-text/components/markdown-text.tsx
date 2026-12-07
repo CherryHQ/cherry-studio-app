@@ -410,7 +410,7 @@ function ThemedMarkdownContent({
   const { mutedForeground, secondary } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
-    () => (mathEnabled ? normalizeLatexDelimiters(markdown, isStreaming) : markdown),
+    () => normalizeLatexDelimiters(markdown, isStreaming, mathEnabled),
     [isStreaming, markdown, mathEnabled],
   );
   const md4cFlags = mathEnabled ? MD4C_FLAGS_WITH_MATH : MD4C_FLAGS_WITHOUT_MATH;

@@ -8,18 +8,14 @@ const BLANK_LINE = /\n[ \t]*\r?\n/g;
 // `\[1\]` is how Markdown escapes a citation bracket; only convert brackets that
 // contain something a TeX formula needs.
 const TEX_SIGNAL = /[\\^_={}+<>]/;
-const TEX_COMMAND = /\\[a-zA-Z]+/;
-const TEXT_COMMAND_PREFIX =
-  /^\\(?:text|textrm|textbf|textit|textsf|texttt|mathrm|mathbf|mathit|mathsf|mathtt|operatorname|mbox|hbox)\{/;
+const TEXT_FRAGMENT_OPENER = '$\\text{';
 
-/**
- * Adapt TeX `\(...\)` and `\[...\]` delimiters to dollar math and conservatively
- * degrade clearly malformed/unpaired inline LaTeX fragments (such as `$\text{＋$}`)
- * to readable plain text without rewriting stored messages. Inline decisions never
- * depend on text beyond the current paragraph, and while streaming an undecidable
- * tail is withheld, so every output is a prefix of the next one.
- */
-export function normalizeLatexDelimiters(markdown: string, isStreaming = false): string {
+/** Adapt TeX delimiters when enabled and make malformed `\text` fragments readable in both modes. */
+export function normalizeLatexDelimiters(
+  markdown: string,
+  isStreaming = false,
+  mathEnabled = true,
+): string {
   if (!markdown.includes('\\') && !(isStreaming && markdown.endsWith('$'))) return markdown;
 
   const parts: string[] = [];
@@ -56,7 +52,7 @@ export function normalizeLatexDelimiters(markdown: string, isStreaming = false):
         continue;
       }
 
-      const block = BLOCK_OPENER.exec(line);
+      const block = mathEnabled && BLOCK_OPENER.exec(line);
       if (block) {
         const opener = index + line.indexOf('\\[');
         const closing = findBlockEnd(markdown, lineEnd);
@@ -92,103 +88,33 @@ export function normalizeLatexDelimiters(markdown: string, isStreaming = false):
     }
 
     if (character === '$') {
-      const end = runEnd(markdown, index);
-      // Display math `$$...$$` is never treated as an inline malformed fragment.
-      if (end - index >= 2) {
-        index = end;
-        continue;
+      const start = index;
+      index = runEnd(markdown, index);
+      if (index !== start + 1) continue;
+
+      // A trailing `$` may still be the first character of this exact opener.
+      const opener = markdown.slice(start, start + TEXT_FRAGMENT_OPENER.length);
+      if (!TEXT_FRAGMENT_OPENER.startsWith(opener)) continue;
+
+      const bodyStart = start + TEXT_FRAGMENT_OPENER.length;
+      const fragment =
+        opener === TEXT_FRAGMENT_OPENER
+          ? findMalformedTextFragment(markdown, bodyStart, paragraphEnd, isStreaming)
+          : undefined;
+      if (isStreaming && (fragment === undefined || (fragment && pendingCodeSpan))) {
+        return parts.join('') + markdown.slice(copiedUntil, start);
       }
-
-      const next = markdown[index + 1];
-      // A streaming chunk can end right after `$` before `\` arrives.
-      if (next === undefined && isStreaming) {
-        return parts.join('') + markdown.slice(copiedUntil, index);
-      }
-
-      if (next !== '\\') {
-        const closing = findClosingDollar(markdown, index + 1, paragraphEnd);
-        if (closing !== -1) {
-          const body = markdown.slice(index + 1, closing);
-          const hasBalancedBody =
-            body.length > 0 && !/^\s|\s$/.test(body) && analyzeBraces(body).balanced;
-          const afterClosing = markdown[closing + 1];
-          const deferClosing =
-            (isStreaming && afterClosing === undefined) ||
-            (afterClosing === '\\' &&
-              ((isStreaming && paragraphEnd === markdown.length) ||
-                findClosingDollar(markdown, closing + 1, paragraphEnd) !== -1));
-          if (hasBalancedBody && !deferClosing) {
-            index = closing + 1;
-            continue;
-          }
-        }
-        index += 1;
-        continue;
-      }
-
-      // Single `$` immediately followed by a backslash (`$\...`).
-      const closing = findClosingDollar(markdown, index + 1, paragraphEnd);
-      if (closing !== -1) {
-        const body = markdown.slice(index + 1, closing);
-        const braces = analyzeBraces(body);
-        if (braces.balanced || !TEX_COMMAND.test(body)) {
-          if (isStreaming && pendingCodeSpan) {
-            return parts.join('') + markdown.slice(copiedUntil, index);
-          }
-          index = closing + 1;
-          continue;
-        }
-
-        // Clearly malformed inline `$...$` with unbalanced braces (e.g. `$\text{＋$}` or `$\text{+$`).
-        if (isStreaming && pendingCodeSpan) {
-          return parts.join('') + markdown.slice(copiedUntil, index);
-        }
-        let trailingBraces = 0;
-        while (trailingBraces < braces.unclosed && markdown[closing + 1 + trailingBraces] === '}') {
-          trailingBraces += 1;
-        }
-        if (
-          isStreaming &&
-          trailingBraces < braces.unclosed &&
-          closing + 1 + trailingBraces === markdown.length
-        ) {
-          return parts.join('') + markdown.slice(copiedUntil, index);
-        }
-
-        const degraded = degradeMalformedLatexBody(body);
-        parts.push(markdown.slice(copiedUntil, index), degraded);
-        index = closing + 1 + trailingBraces;
+      if (fragment) {
+        parts.push(markdown.slice(copiedUntil, start), markdown.slice(bodyStart, fragment.bodyEnd));
+        index = fragment.end;
         copiedUntil = index;
-        continue;
       }
-
-      // No closing `$` in this paragraph yet.
-      if (isStreaming && (paragraphEnd === markdown.length || pendingCodeSpan)) {
-        return parts.join('') + markdown.slice(copiedUntil, index);
-      }
-      const commandMatch = TEXT_COMMAND_PREFIX.exec(markdown.slice(index + 1, paragraphEnd));
-      if (commandMatch) {
-        const closeBrace = findMatchingBrace(
-          markdown,
-          index + 1 + commandMatch[0].length,
-          paragraphEnd,
-        );
-        if (closeBrace !== -1) {
-          const degraded = degradeMalformedLatexBody(markdown.slice(index + 1, closeBrace + 1));
-          parts.push(markdown.slice(copiedUntil, index), degraded);
-          index = closeBrace + 1;
-          copiedUntil = index;
-          continue;
-        }
-      }
-
-      index += 1;
       continue;
     }
 
     if (character === '\\') {
       const next = markdown[index + 1];
-      if (next === '(' || next === '[') {
+      if (mathEnabled && (next === '(' || next === '[')) {
         const closing = findClosingDelimiter(markdown, index + 2, next, paragraphEnd);
         // Streaming withholds the tail while a later chunk could still change
         // this formula, which keeps Streamdown's input append-only.
@@ -218,7 +144,7 @@ export function normalizeLatexDelimiters(markdown: string, isStreaming = false):
       }
 
       // A chunk can end between the backslash and its opening bracket.
-      if (next === undefined && isStreaming) {
+      if (next === undefined && isStreaming && mathEnabled) {
         return parts.join('') + markdown.slice(copiedUntil, index);
       }
       index += 2;
@@ -328,108 +254,34 @@ function trimInlineBody(body: string): string {
   return backslashes % 2 === 1 ? `${trimmed} ` : trimmed;
 }
 
-function findClosingDollar(text: string, start: number, limit: number): number {
-  let index = start;
-  while (index < limit) {
-    if (text[index] === '\\') {
-      index += 2;
-      continue;
-    }
-    if (text[index] === '$') {
-      const end = runEnd(text, index);
-      if (end - index === 1) return index;
-      index = end;
-      continue;
-    }
-    index += 1;
-  }
-  return -1;
-}
-
-function analyzeBraces(body: string): { balanced: boolean; unclosed: number } {
-  let depth = 0;
-  let minDepth = 0;
-  let index = 0;
-  while (index < body.length) {
-    if (body[index] === '\\') {
-      index += 2;
-      continue;
-    }
-    if (body[index] === '{') {
-      depth += 1;
-    } else if (body[index] === '}') {
-      depth -= 1;
-      if (depth < minDepth) minDepth = depth;
-    }
-    index += 1;
-  }
-  return { balanced: depth === 0 && minDepth === 0, unclosed: Math.max(0, depth) };
-}
-
-function findMatchingBrace(text: string, start: number, limit: number): number {
+// Undefined means the streaming tail is incomplete; null leaves the source untouched.
+function findMalformedTextFragment(
+  text: string,
+  start: number,
+  limit: number,
+  isStreaming: boolean,
+): { bodyEnd: number; end: number } | null | undefined {
   let depth = 1;
+  let closingBrace = -1;
   let index = start;
-  while (index < limit) {
-    if (text[index] === '\\') {
-      index += 2;
-      continue;
-    }
-    if (text[index] === '{') {
-      depth += 1;
-    } else if (text[index] === '}' && --depth === 0) {
-      return index;
-    }
-    index += 1;
-  }
-  return -1;
-}
-
-function degradeMalformedLatexBody(body: string): string {
-  const tokens: string[] = [];
-  const braceStack: { kind: 'wrapper' | 'literal'; tokenIndex?: number }[] = [];
-  let index = 0;
-
-  while (index < body.length) {
-    if (body[index] === '\\') {
-      const match = TEXT_COMMAND_PREFIX.exec(body.slice(index));
-      if (match) {
-        braceStack.push({ kind: 'wrapper' });
-        index += match[0].length;
-        continue;
-      }
-      const next = body[index + 1];
-      if (next && '%&#_${}'.includes(next)) {
-        tokens.push(next);
-        index += 2;
-        continue;
-      }
-    }
-
-    if (body[index] === '{') {
-      braceStack.push({ kind: 'literal', tokenIndex: tokens.length });
-      tokens.push('{');
+  for (; index < limit && text[index] !== '`'; index += 1) {
+    const character = text[index];
+    if (character === '\\' && text[index + 1] !== '`') {
       index += 1;
       continue;
     }
-
-    if (body[index] === '}') {
-      const open = braceStack.pop();
-      if (open?.kind === 'literal') {
-        tokens.push('}');
-      }
-      index += 1;
-      continue;
+    if (character === '$') {
+      // Recover a missing or displaced outer brace only.
+      const next = text[index + 1];
+      if (depth !== 1 || next === '$') return null;
+      if (isStreaming && next === undefined) return undefined;
+      return { bodyEnd: index, end: index + (next === '}' ? 2 : 1) };
     }
-
-    tokens.push(body[index]);
-    index += 1;
-  }
-
-  for (const open of braceStack) {
-    if (open.kind === 'literal' && open.tokenIndex !== undefined) {
-      tokens[open.tokenIndex] = '';
+    if (depth > 0) {
+      if (character === '{') depth += 1;
+      if (character === '}' && --depth === 0) closingBrace = index;
     }
   }
-
-  return tokens.join('');
+  if (isStreaming && index >= text.length) return undefined;
+  return closingBrace === -1 ? null : { bodyEnd: closingBrace, end: closingBrace + 1 };
 }
