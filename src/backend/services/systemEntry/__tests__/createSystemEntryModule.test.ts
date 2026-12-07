@@ -40,10 +40,17 @@ function setup() {
   return { runtime, native, importFiles };
 }
 
-test('a claimed share arrives as library files and leaves no native staging behind', async () => {
+test('claiming reserves a share without importing until accepted, then drops staging', async () => {
   const { runtime, native, importFiles } = setup();
 
-  const action = await runtime.module.claimNext();
+  const share = await runtime.module.claimNext();
+
+  expect(share).toEqual({ kind: 'share.receive', id });
+  expect(importFiles).not.toHaveBeenCalled();
+  expect(native.completeEntry).not.toHaveBeenCalled();
+  expect(native.releaseEntry).not.toHaveBeenCalled();
+
+  const action = await runtime.module.accept(id);
 
   expect(action).toEqual({ kind: 'share.receive', text: 'hello', files: [file] });
   expect(importFiles).toHaveBeenCalledTimes(1);
@@ -52,7 +59,22 @@ test('a claimed share arrives as library files and leaves no native staging behi
   await runtime.dispose();
 });
 
-test('a share reports receiving only while its attachments import', async () => {
+test('discarding a reserved share removes staging without importing files', async () => {
+  const { runtime, native, importFiles } = setup();
+
+  const share = await runtime.module.claimNext();
+  expect(share).toEqual({ kind: 'share.receive', id });
+
+  await runtime.module.discard(id);
+
+  expect(importFiles).not.toHaveBeenCalled();
+  expect(native.completeEntry).toHaveBeenCalledWith(id);
+  await expect(runtime.module.accept(id)).rejects.toThrow(`System share is unavailable: ${id}`);
+  await runtime.dispose();
+  expect(native.releaseEntry).not.toHaveBeenCalled();
+});
+
+test('a share reports receiving only while an accepted share imports its attachments', async () => {
   const { runtime, importFiles } = setup();
   const observed: boolean[] = [];
   runtime.module.subscribeReceiving(() => observed.push(runtime.module.isReceiving()));
@@ -64,22 +86,25 @@ test('a share reports receiving only while its attachments import', async () => 
       }),
   );
 
-  const claim = runtime.module.claimNext();
+  await runtime.module.claimNext();
+  expect(runtime.module.isReceiving()).toBe(false);
+  const accept = runtime.module.accept(id);
   await Promise.resolve();
   expect(runtime.module.isReceiving()).toBe(true);
   finish();
-  await claim;
+  await accept;
 
   expect(runtime.module.isReceiving()).toBe(false);
   expect(observed).toEqual([true, false]);
   await runtime.dispose();
 });
 
-test('an import failure leaves the share staged for a later claim', async () => {
+test('an import failure on accept leaves the share staged for a later claim', async () => {
   const { runtime, native, importFiles } = setup();
   importFiles.mockRejectedValueOnce(new Error('disk full'));
 
-  await expect(runtime.module.claimNext()).rejects.toThrow('System share import failed');
+  await runtime.module.claimNext();
+  await expect(runtime.module.accept(id)).rejects.toThrow('System share import failed');
   expect(native.releaseEntry).toHaveBeenCalledWith(id);
   expect(native.completeEntry).not.toHaveBeenCalled();
   await runtime.dispose();
@@ -97,14 +122,15 @@ test('an invalid entry does not block the next valid share in the same pass', as
     files: [],
   });
 
-  const action = await runtime.module.claimNext();
+  const share = await runtime.module.claimNext();
 
-  expect(action).toMatchObject({ kind: 'share.receive', text: 'hello' });
+  expect(share).toEqual({ kind: 'share.receive', id });
   expect(native.completeEntry).toHaveBeenCalledWith(rejectedId);
   await runtime.dispose();
+  expect(native.releaseEntry).toHaveBeenCalledWith(id);
 });
 
-test('disposal aborts an in-flight import and releases the share', async () => {
+test('disposal aborts an in-flight import and releases both active and unaccepted shares', async () => {
   const { runtime, native, importFiles } = setup();
   let observed: AbortSignal | undefined;
   importFiles.mockImplementationOnce(
@@ -115,11 +141,12 @@ test('disposal aborts an in-flight import and releases the share', async () => {
       }),
   );
 
-  const claim = runtime.module.claimNext();
+  await runtime.module.claimNext();
+  const accept = runtime.module.accept(id);
   await Promise.resolve();
   await runtime.dispose();
 
-  await expect(claim).rejects.toThrow('System share import failed');
+  await expect(accept).rejects.toThrow('System share import failed');
   expect(observed?.aborted).toBe(true);
   expect(native.releaseEntry).toHaveBeenCalledWith(id);
 });
@@ -133,8 +160,9 @@ test('disposal retains staging even if the last attachment finishes importing su
         finish = () => resolve([file]);
       }),
   );
-  const claim = runtime.module.claimNext();
-  const rejected = expect(claim).rejects.toThrow('System share import failed');
+  await runtime.module.claimNext();
+  const accept = runtime.module.accept(id);
+  const rejected = expect(accept).rejects.toThrow('System share import failed');
   await Promise.resolve();
 
   const disposing = runtime.dispose();

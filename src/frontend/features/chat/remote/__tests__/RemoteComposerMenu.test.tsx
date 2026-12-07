@@ -47,7 +47,8 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerMeta: () => ({ inputRef: { current: { focus: mockFocus } } }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockReplaceInput }),
-  useComposerMediaActions: () => ({ openCamera: mockCamera, openPhotoLibrary: mockPhotos }),
+  useComposerActions: () => ({ addAttachments: jest.fn() }),
+  useComposerMediaActions: () => ({ captureCameraPhoto: mockCamera, openPhotoLibrary: mockPhotos }),
   useComposerDocumentPicker: () => mockUpload,
 }));
 

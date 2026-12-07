@@ -48,6 +48,9 @@ jest.mock('react-native-gesture-handler/src/useIsScreenReaderEnabled', () => ({
 const StatefulPressable = jest.requireActual<{
   default: ComponentType<PressableProps>;
 }>('react-native-gesture-handler/src/v3/components/StatefulPressable').default;
+const { PointerType } = jest.requireActual<
+  typeof import('react-native-gesture-handler/src/PointerType')
+>('react-native-gesture-handler/src/PointerType');
 
 const dependency = { handlerTag: 1 } as LongPressGesture;
 const touch = { id: 1, x: 20, y: 20, absoluteX: 20, absoluteY: 20 };
@@ -59,10 +62,11 @@ describe('Android context-menu Pressable event ordering', () => {
   const onPressIn = jest.fn();
   const onPressOut = jest.fn();
 
-  function mount(withDependency = true) {
+  function mount(withDependency = true, hitSlop?: number) {
     act(() => {
       renderer = create(
         <StatefulPressable
+          hitSlop={hitSlop}
           onPress={onPress}
           onPressIn={onPressIn}
           onPressOut={onPressOut}
@@ -88,6 +92,14 @@ describe('Android context-menu Pressable event ordering', () => {
 
   function up() {
     act(() => mockTouch.onTouchesUp?.(touchEvent as never));
+  }
+
+  function cancelTouches(
+    recognizer: LongPressGestureConfig | NativeGestureConfig,
+    pointerType = PointerType.MOUSE,
+    override?: Partial<typeof touchEvent>,
+  ) {
+    act(() => recognizer.onTouchesCancel?.({ ...touchEvent, ...override, pointerType } as never));
   }
 
   function finalize(canceled = false) {
@@ -124,6 +136,112 @@ describe('Android context-menu Pressable event ordering', () => {
     up();
     expect(onPress).toHaveBeenCalledTimes(1);
   });
+
+  it('delivers an Android mouse click after the inner long press cancels', () => {
+    mount();
+    down();
+    cancelTouches(mockTouch);
+    finalize();
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onPressOut).toHaveBeenCalledTimes(1);
+    expect(opacity()).toBe(1);
+
+    down();
+    expect(opacity()).toBe(0.5);
+    cancelTouches(mockTouch);
+    finalize();
+    expect(onPress).toHaveBeenCalledTimes(2);
+    expect(onPressOut).toHaveBeenCalledTimes(2);
+    expect(opacity()).toBe(1);
+  });
+
+  it.each([
+    { path: 'button touch cancel', buttonCancels: true, pressOutCount: 1 },
+    { path: 'canceled finalize alone', buttonCancels: false, pressOutCount: 0 },
+  ])(
+    'cancels an Android mouse click through $path and rearms',
+    ({ buttonCancels, pressOutCount }) => {
+      mount();
+      down();
+      cancelTouches(mockTouch);
+      expect(opacity()).toBe(0.5);
+      if (buttonCancels) cancelTouches(mockButton);
+      finalize(true);
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onPressOut).toHaveBeenCalledTimes(pressOutCount);
+      expect(opacity()).toBe(1);
+
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch);
+      finalize();
+      expect(onPress).toHaveBeenCalledTimes(1);
+      expect(onPressOut).toHaveBeenCalledTimes(pressOutCount + 1);
+      expect(opacity()).toBe(1);
+    },
+  );
+
+  it.each([
+    {
+      label: 'outside bounds',
+      hitSlop: undefined,
+      override: { changedTouches: [{ id: 1, x: 300, y: 20, absoluteX: 300, absoluteY: 20 }] },
+    },
+    {
+      label: 'empty changedTouches',
+      hitSlop: 10,
+      override: { changedTouches: [] },
+    },
+  ])(
+    'cancels an Android mouse press when inner cancel has $label and rearms',
+    ({ hitSlop, override }) => {
+      mount(true, hitSlop);
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch, PointerType.MOUSE, override);
+      finalize();
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onPressOut).toHaveBeenCalledTimes(1);
+      expect(opacity()).toBe(1);
+
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch);
+      finalize();
+      expect(onPress).toHaveBeenCalledTimes(1);
+      expect(onPressOut).toHaveBeenCalledTimes(2);
+      expect(opacity()).toBe(1);
+    },
+  );
+
+  it.each([
+    { input: 'touch', pointerType: PointerType.TOUCH, withDependency: true },
+    { input: 'stylus', pointerType: PointerType.STYLUS, withDependency: true },
+    {
+      input: 'mouse without a failure dependency',
+      pointerType: PointerType.MOUSE,
+      withDependency: false,
+    },
+  ])(
+    'keeps the inner cancel effective for $input and rearms',
+    ({ pointerType, withDependency }) => {
+      mount(withDependency);
+      down();
+      expect(opacity()).toBe(0.5);
+      cancelTouches(mockTouch, pointerType);
+      finalize();
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onPressOut).toHaveBeenCalledTimes(1);
+      expect(opacity()).toBe(1);
+
+      down();
+      expect(opacity()).toBe(0.5);
+      finalize();
+      expect(onPress).toHaveBeenCalledTimes(1);
+      expect(onPressOut).toHaveBeenCalledTimes(2);
+      expect(opacity()).toBe(1);
+    },
+  );
 
   it.each(['before UP', 'after UP'])('does not navigate when long press wins %s', (order) => {
     mount();

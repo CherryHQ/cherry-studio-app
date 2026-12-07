@@ -159,6 +159,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Composer: Object.assign(host('NormalComposer'), {
       Action: host('ComposerAction'),
       Send: host('ComposerSend'),
+      EditorLeading: host('EditorLeading'),
       EditorSecondary: host('EditorSecondary'),
     }),
     FilePreview: host('FilePreview'),
