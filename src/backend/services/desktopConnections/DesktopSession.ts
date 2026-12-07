@@ -1,6 +1,7 @@
 import {
   connectionMethods,
   pairingMethods,
+  p2pMethods,
   remoteAuthorizationSchema,
   remoteFailureSchema,
   remoteLimits,
@@ -25,6 +26,11 @@ export { DesktopUnreachableError, RemoteFailureError, RemoteTransportError } fro
 
 const PROTOCOL_VERSIONS = [1];
 const REFRESH_MARGIN_MS = 60_000;
+const MIN_REFRESH_DELAY_MS = 30_000;
+const DEFAULT_TOKEN_TTL_MS = remoteLimits.tokenMs;
+const MAX_REFRESH_DELAY_MS = DEFAULT_TOKEN_TTL_MS - REFRESH_MARGIN_MS;
+const CLOCK_SKEW_TOLERANCE_MS = 30_000;
+const PROBE_TIMEOUT_MS = 3_000;
 // json-rpc-2.0 reports its own timeouts, send failures and rejectAllPendingRequests() as error
 // responses with this code and no `data`; a desktop verdict always carries protocol `data`.
 const LOCAL_ERROR_CODE = 0;
@@ -40,6 +46,7 @@ type SendBudget = { readonly limit: number; readonly times: number[] };
 export const desktopMethods = {
   ...connectionMethods(remoteAuthorizationSchema),
   ...pairingMethods(remoteAuthorizationSchema),
+  ...p2pMethods,
   ...configurationMethods,
   ...agentMethods,
 };
@@ -87,6 +94,7 @@ export class DesktopSession {
   agentMessageSummariesVersion?: number;
   agentInteractionFormsVersion?: number;
   connectionEndpointsVersion?: number;
+  connectionP2PVersion?: number;
   static async connect(options: DesktopSessionOptions): Promise<DesktopSession> {
     let session: DesktopSession | undefined;
     try {
@@ -114,6 +122,7 @@ export class DesktopSession {
       session.agentMessageSummariesVersion = hello.agentMessageSummariesVersion;
       session.agentInteractionFormsVersion = hello.agentInteractionFormsVersion;
       session.connectionEndpointsVersion = hello.connectionEndpointsVersion;
+      session.connectionP2PVersion = hello.connectionP2PVersion;
       options.signal.throwIfAborted();
       return session;
     } catch (error) {
@@ -177,6 +186,12 @@ export class DesktopSession {
   private authorization: RemoteAuthorization | undefined;
   private readonly authorizationListeners = new Set<(authorization: RemoteAuthorization) => void>();
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private clockOffsetMs: number | undefined;
+  private tokenIssuedAtMs: number | undefined;
+  private tokenIssuedMonoMs: number | undefined;
+  private tokenRefreshAfterMs: number | undefined;
+  private refreshing: Promise<void> | undefined;
+  private probing: Promise<boolean> | undefined;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private closed = false;
   private inFlight = 0;
@@ -270,6 +285,10 @@ export class DesktopSession {
         signal,
       );
       const parsed = schema.result.parse(result);
+      if (method === 'connection.ping') {
+        const serverMs = Date.parse((parsed as DesktopResult<'connection.ping'>).serverTime);
+        if (Number.isFinite(serverMs)) this.clockOffsetMs = serverMs - Date.now();
+      }
       if (method === 'pairing.get') {
         const decision = parsed as DesktopResult<'pairing.get'>;
         if (decision.status === 'approved') this.adopt(decision.authorization, decision.expiresAt);
@@ -278,7 +297,15 @@ export class DesktopSession {
     } catch (error) {
       if (error instanceof JSONRPCErrorException) {
         const failure = remoteFailureSchema.safeParse(error.data);
-        if (failure.success) throw new RemoteFailureError(failure.data);
+        if (failure.success) {
+          if (
+            failure.data.reason === 'TOKEN_EXPIRED' &&
+            method !== 'connection.refresh' &&
+            this.authorization
+          )
+            void this.refreshAuthorization();
+          throw new RemoteFailureError(failure.data);
+        }
         if (error.code === -32601 && method === 'agent.tasks.list')
           throw new RemoteFailureError({
             reason: 'UPGRADE_REQUIRED',
@@ -321,6 +348,47 @@ export class DesktopSession {
     return result.authorization;
   }
 
+  /** Fast liveness check after network interface changes or foreground resume. */
+  probe(timeoutMs = PROBE_TIMEOUT_MS): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false);
+    if (this.probing) return this.probing;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new RemoteTransportError('timeout', TIMEOUT_MESSAGE)),
+      timeoutMs,
+    );
+    const run = this.request('connection.ping', { nonce: String(Date.now()) }, controller.signal)
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (error instanceof RemoteFailureError) return true;
+        this.close();
+        return false;
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (this.probing === run) this.probing = undefined;
+      });
+    this.probing = run;
+    return run;
+  }
+
+  /** Proactively refreshes an authorization nearing expiry after OS background freeze. */
+  refreshIfNeeded(): Promise<void> {
+    if (this.closed || !this.authorization || this.tokenRefreshAfterMs === undefined)
+      return Promise.resolve();
+    const elapsedWall = this.tokenIssuedAtMs !== undefined ? Date.now() - this.tokenIssuedAtMs : 0;
+    const elapsedMono =
+      this.tokenIssuedMonoMs !== undefined ? performance.now() - this.tokenIssuedMonoMs : 0;
+    if (Math.max(elapsedWall, elapsedMono) >= this.tokenRefreshAfterMs)
+      return this.refreshAuthorization();
+    return Promise.resolve();
+  }
+
+  /** Refreshes the connection authorization, joining any refresh already in flight. */
+  refresh(signal?: AbortSignal): Promise<void> {
+    return withAbort(this.refreshAuthorization(), signal);
+  }
+
   onNotification(listener: (notification: DesktopNotification) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -346,12 +414,42 @@ export class DesktopSession {
     this.authorization = authorization;
     for (const listener of this.authorizationListeners) listener(authorization);
     clearTimeout(this.refreshTimer);
-    const delay = Math.max(1_000, Date.parse(expiresAt) - Date.now() - REFRESH_MARGIN_MS);
+    const parsedExpiresAt = Date.parse(expiresAt);
+    let ttlMs: number = DEFAULT_TOKEN_TTL_MS;
+    if (Number.isFinite(parsedExpiresAt)) {
+      const estimatedNow = Date.now() + (this.clockOffsetMs ?? 0);
+      const remainingMs = parsedExpiresAt - estimatedNow;
+      if (
+        remainingMs > REFRESH_MARGIN_MS &&
+        remainingMs <= DEFAULT_TOKEN_TTL_MS + CLOCK_SKEW_TOLERANCE_MS
+      ) {
+        ttlMs = Math.min(DEFAULT_TOKEN_TTL_MS, remainingMs);
+      }
+    }
+    const delay = Math.max(
+      MIN_REFRESH_DELAY_MS,
+      Math.min(MAX_REFRESH_DELAY_MS, ttlMs - REFRESH_MARGIN_MS),
+    );
+    this.tokenIssuedAtMs = Date.now();
+    this.tokenIssuedMonoMs = performance.now();
+    this.tokenRefreshAfterMs = delay;
     this.refreshTimer = setTimeout(() => {
-      void this.request('connection.refresh', {})
-        .then((result) => this.adopt(result.authorization, result.expiresAt))
-        .catch(() => this.close());
+      void this.refreshAuthorization();
     }, delay);
+  }
+
+  private refreshAuthorization(): Promise<void> {
+    if (this.closed || !this.authorization) return Promise.resolve();
+    if (this.refreshing) return this.refreshing;
+    clearTimeout(this.refreshTimer);
+    const run = this.request('connection.refresh', {})
+      .then((result) => this.adopt(result.authorization, result.expiresAt))
+      .catch(() => this.close())
+      .finally(() => {
+        if (this.refreshing === run) this.refreshing = undefined;
+      });
+    this.refreshing = run;
+    return run;
   }
 
   private async pump(): Promise<void> {

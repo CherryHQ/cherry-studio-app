@@ -1,3 +1,4 @@
+export { AppStatusBar } from './AppStatusBar';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
 export { MainTabsNavigator } from './MainTabsNavigator';

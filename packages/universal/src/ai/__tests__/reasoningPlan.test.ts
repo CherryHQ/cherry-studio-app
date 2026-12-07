@@ -30,4 +30,9 @@ describe('resolveBudgetTokens', () => {
   it('caps the budget at maxTokens', () => {
     expect(resolveBudgetTokens('high', reasoning, 2048)).toBe(2048);
   });
+
+  it('gives ultra the declared ceiling and still respects an output cap', () => {
+    expect(resolveBudgetTokens('ultra', reasoning)).toBe(64_000);
+    expect(resolveBudgetTokens('auto', { ...reasoning, defaultEffort: 'ultra' }, 8192)).toBe(8192);
+  });
 });

@@ -7,7 +7,7 @@ import { useFieldText } from '../input/use-field-text';
 import type { SearchFieldProps } from './search-field.types';
 
 const groupClassNames = {
-  default: 'min-h-10 rounded-full border border-border bg-field',
+  default: 'min-h-10 rounded-full border border-border-strong bg-field dark:border-border',
   filled: 'min-h-12 rounded-full bg-card shadow-sm',
   subtle: 'min-h-10 rounded-xl border border-border bg-card shadow-none dark:bg-background',
 } satisfies Record<NonNullable<SearchFieldProps['variant']>, string>;

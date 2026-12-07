@@ -618,3 +618,18 @@ it('surfaces version-expired when automatic paging rebuilds are exhausted', asyn
   expect(result.error).toBeInstanceOf(ConversationReadError);
   expect((result.error as ConversationReadError).failure.code).toBe('version-expired');
 });
+
+it('keeps a stable messages array reference across unrelated re-renders to avoid render loops', async () => {
+  const test = setup();
+  await render(test.session, '1');
+  await act(async () => {
+    test.opens.at(-1)!.result.resolve(test.window('stable'));
+    await settle();
+  });
+  await act(settle);
+  const firstMessages = result.messages;
+  expect(firstMessages).toHaveLength(1);
+
+  await render(test.session, '1');
+  expect(result.messages).toBe(firstMessages);
+});

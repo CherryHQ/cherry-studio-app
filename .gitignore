@@ -52,3 +52,11 @@ yarn-error.*
 
 # eslint
 .eslintcache
+
+# AI coding assistants & local tooling
+.context/
+.devin/config.local.json
+.claude/settings.local.json
+.claude/worktrees/
+.cindy-worktrees/
+.playwright-cli/

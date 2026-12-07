@@ -11,7 +11,12 @@ import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
-import { FakeRuntime, type RuntimeModel, type RuntimeTool } from '../../runtime';
+import {
+  FakeRuntime,
+  type RuntimeConversationConfiguration,
+  type RuntimeModel,
+  type RuntimeTool,
+} from '../../runtime';
 import type {
   StoredRuntimeContextCheckpoint,
   StoredRuntimeTurnContext,
@@ -20,11 +25,13 @@ import type {
 import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
 import type { AgentDefinition } from '../agentDefinitions';
+import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnScope } from '../skillScope';
 import {
   prepareDurableTurn,
   prepareInitialTurn,
+  prepareQueuedTurn,
   prepareTurn,
   type TurnPreparationDependencies,
 } from '../turnPreparation';
@@ -66,10 +73,306 @@ const EMPTY_CONTEXT: StoredRuntimeTurnContext = {
   referencedFileEntryIds: [],
 };
 
+const ACTIVE_CONFIGURATION: RuntimeConversationConfiguration = {
+  model: BASE_MODEL,
+  instructions: 'Active prompt.',
+  options: {},
+  tools: [],
+};
+
 jest.mock('@/backend/services/file/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
+
+describe('queued turn preparation', () => {
+  const skillId = '00000000-0000-4000-8000-000000000124';
+  const instructions = [
+    { key: `skill:${skillId}`, text: 'Use a concise outline.' },
+    { key: 'workflow:plugin:notes', text: 'Review the existing outline.' },
+  ];
+
+  test.each([{ initialInstructions: undefined }, { initialInstructions: instructions }])(
+    'uses the active catalog and queues plain input without loading capabilities or history (%j)',
+    async ({ initialInstructions }) => {
+      const harness = createHarness();
+      const resolveSkills = jest.fn();
+      const resolveWebTools = jest.fn();
+      harness.dependencies.skills = { resolve: resolveSkills };
+      harness.dependencies.webTools = resolveWebTools;
+      const active = {
+        ...ACTIVE_CONFIGURATION,
+        tools: [harness.configuredTool],
+        mcpNamespaces: [{ serverId: 'server', name: 'namespace', description: 'A server' }],
+        webTools: {
+          modelTools: 'preferred' as const,
+          clientSearchAvailable: true,
+          clientFetchAvailable: false,
+        },
+        initialInstructions,
+      };
+      const plan = await prepareQueuedTurn(
+        harness.dependencies,
+        textInput(),
+        [],
+        active,
+        new AbortController().signal,
+      );
+      expect(plan).toMatchObject({
+        tools: active.tools,
+        mcpNamespaces: active.mcpNamespaces,
+        webTools: active.webTools,
+        hasMessages: true,
+        history: [],
+        runtimeContextCheckpoint: null,
+        workflowInstructions: [],
+        skills: { selected: [] },
+      });
+      for (const loader of [
+        harness.getSystemTools,
+        harness.resolveRuntimeTools,
+        resolveWebTools,
+        resolveSkills,
+        harness.getLatestContextCheckpoint,
+        harness.loadRuntimeTurnContext,
+        harness.loadSkillActivations,
+        harness.loadWorkflowLoads,
+        harness.loadDispatchedDesktopSessions,
+      ])
+        expect(loader).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ['default', undefined],
+    ['none', 'off'],
+    [undefined, 'medium'],
+  ] as const)(
+    'uses active options for equivalent or omitted effort (%s/%s)',
+    async (effort, activeEffort) => {
+      const harness = createHarness();
+      const options = { reasoningEffort: activeEffort, temperature: 0.7, maxOutputTokens: 1024 };
+      const plan = await prepareQueuedTurn(
+        harness.dependencies,
+        { ...textInput(), reasoningEffort: effort },
+        [],
+        { ...ACTIVE_CONFIGURATION, options },
+        new AbortController().signal,
+      );
+      expect(plan.agent.options).toEqual(options);
+      expect(plan.inferenceSnapshot.reasoningEffort).toBe(activeEffort);
+      expect(plan.inferenceSnapshot.parameters).toEqual({
+        temperature: 0.7,
+        maxOutputTokens: 1024,
+      });
+    },
+  );
+
+  test('ignores effort submitted for a different model', async () => {
+    const harness = createHarness();
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        reasoningEffort: 'high',
+        reasoningEffortModelId: createUniqueModelId(
+          OVERRIDE_MODEL.providerId,
+          OVERRIDE_MODEL.modelId,
+        ),
+      },
+      [],
+      ACTIVE_CONFIGURATION,
+      new AbortController().signal,
+    );
+    expect(plan.agent.options.reasoningEffort).toBeUndefined();
+  });
+
+  test.each<{ input: Partial<AgentSubmitMessageInput>; change: string }>([
+    {
+      input: { modelId: createUniqueModelId(OVERRIDE_MODEL.providerId, OVERRIDE_MODEL.modelId) },
+      change: 'switching models',
+    },
+    {
+      input: { imageGeneration: { mode: 'generate', paramValues: {} } },
+      change: 'switching between chat and image generation',
+    },
+    { input: { reasoningEffort: 'high' }, change: 'changing reasoning effort' },
+    { input: { skillAction: 'create' }, change: 'starting a Skill action' },
+    { input: { skillIds: [skillId] }, change: 'loading a new Skill' },
+  ])('rejects $change with a retryable busy error', async ({ input, change }) => {
+    const harness = createHarness();
+    const resolveSkills = jest.fn();
+    harness.dependencies.skills = { resolve: resolveSkills };
+    harness.dependencies.skillWorkflow = { create: jest.fn() } as unknown as NonNullable<
+      typeof harness.dependencies.skillWorkflow
+    >;
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        { ...textInput(), ...input },
+        [],
+        ACTIVE_CONFIGURATION,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'SESSION_BUSY',
+        retryable: true,
+        message: `Wait for the current turn before ${change}.`,
+      },
+    });
+    expect(resolveSkills).not.toHaveBeenCalled();
+  });
+
+  test('records a selected Skill only when its instructions are already loaded', async () => {
+    const harness = createHarness();
+    const skill = {
+      id: skillId,
+      name: 'outline',
+      description: 'Outline a document.',
+      invocation: { modelInvocable: true, userInvocable: true },
+      contentHash: 'directory-sha256:abc',
+      folderName: 'outline',
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const readInstructions = jest.fn(async () => instructions[0]!.text);
+    harness.dependencies.skills = {
+      resolve: async () => ({ entries: [skill], readInstructions, readFile: async () => null }),
+    };
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      { ...textInput(), skillIds: [skillId] },
+      [],
+      { ...ACTIVE_CONFIGURATION, initialInstructions: instructions },
+      new AbortController().signal,
+    );
+    expect(readInstructions).toHaveBeenCalledWith(skillId);
+    expect(plan.userParts[0]).toMatchObject({
+      skillSelections: [
+        { skillId, name: skill.name, contentHash: skill.contentHash, origin: 'explicit' },
+      ],
+    });
+    expect(harness.loadSkillActivations).not.toHaveBeenCalled();
+  });
+
+  test('verifies current attachments and retains the active conversation’s referenced files', async () => {
+    const harness = createHarness();
+    const resolveAvailable = jest.spyOn(harness.files, 'resolveAvailable');
+    const part = { type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' };
+    const priorFile = '00000000-0000-7000-8000-000000000002';
+    const signal = new AbortController().signal;
+    const input = { ...textInput(), parts: [part] };
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      input,
+      [priorFile],
+      ACTIVE_CONFIGURATION,
+      signal,
+    );
+    expect(resolveAvailable.mock.calls).toEqual([[[FILE_ENTRY_ID]]]);
+    expect(plan.resources.fileEntryIds).toEqual(new Set([FILE_ENTRY_ID, priorFile]));
+    expect(plan.userParts).toMatchObject([
+      { ...part, filename: 'notes.txt', purpose: 'input-attachment' },
+    ]);
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        { ...input, parts: [{ ...part, filename: 'incorrect.txt' }] },
+        [],
+        ACTIVE_CONFIGURATION,
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'ATTACHMENT_METADATA_MISMATCH' } });
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, input, [], ACTIVE_CONFIGURATION, signal),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'CAPABILITY_UNSUPPORTED',
+        attachmentIssue: { fileEntryId: FILE_ENTRY_ID, code: 'runtime-unsupported' },
+      },
+    });
+  });
+
+  test.each(['image', 'language'] as const)(
+    'rejects files before resolving them if %s attachments are unsupported',
+    async (kind) => {
+      const harness = createHarness();
+      const resolveAvailable = jest.spyOn(harness.files, 'resolveAvailable');
+      const { descriptor } = harness.runtime;
+      harness.dependencies.runtime = {
+        descriptor: {
+          ...descriptor,
+          capabilities: { ...descriptor.capabilities, attachments: false },
+        },
+        preflightModel: (model) => harness.runtime.preflightModel(model),
+      };
+      await expect(
+        prepareQueuedTurn(
+          harness.dependencies,
+          {
+            ...textInput(),
+            parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' }],
+          },
+          [],
+          { ...ACTIVE_CONFIGURATION, kind },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({
+        view: {
+          code: 'CAPABILITY_UNSUPPORTED',
+          message: 'File attachments are not supported for this Agent.',
+        },
+      });
+      expect(resolveAvailable).not.toHaveBeenCalled();
+    },
+  );
+
+  test('prepares an image follow-up under the active model and rejects a switch back to chat', async () => {
+    const harness = createHarness();
+    const settings = { mode: 'generate' as const, paramValues: {} };
+    const prepare = jest.fn(
+      async (): Promise<AgentImageGenerationPlan | null> => ({
+        settings,
+        execute: async () => [],
+      }),
+    );
+    harness.dependencies.imageGeneration = { prepare };
+    const active = { ...ACTIVE_CONFIGURATION, kind: 'image' as const };
+    const signal = new AbortController().signal;
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      { ...textInput(), imageGeneration: settings },
+      [],
+      active,
+      signal,
+    );
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ model: active.model, settings, signal }),
+    );
+    expect(plan).toMatchObject({
+      agent: { model: active.model, options: active.options },
+      inferenceSnapshot: { imageGeneration: settings },
+      modelPreflight: null,
+      hasMessages: true,
+      history: [],
+      tools: [],
+    });
+    expect(harness.preflightModel).not.toHaveBeenCalled();
+    prepare.mockResolvedValue(null);
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], active, signal),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'SESSION_BUSY',
+        retryable: true,
+        message: 'Wait for the current turn before switching between chat and image generation.',
+      },
+    });
+  });
+});
 
 describe('turn preparation', () => {
   test('falls back after a conversation pick is withdrawn and ignores its model-specific effort', async () => {

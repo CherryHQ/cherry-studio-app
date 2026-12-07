@@ -26,17 +26,18 @@ index 05ee22665d..c28be351f4 100644
      readonly sandbox: CodemodeSandboxBase;
      /** Estimated tokens the tool declarations in the `codemode` section may use. Default 3000. */
 diff --git a/dist/codemode/codemode.js b/dist/codemode/codemode.js
-index 6a3a2b9283..cb480b960a 100644
+index 6fafd93d0c..8cb319f9a3 100644
 --- a/dist/codemode/codemode.js
 +++ b/dist/codemode/codemode.js
-@@ -342,13 +342,14 @@ class CodemodeCall {
+@@ -347,6 +347,7 @@ class CodemodeCall {
      /** The script's own outcome, stored with its store writes in one transaction. */
      async complete(result) {
          const details = this.details();
 +        const writes = result.ok ? result.storeWrites : undefined;
-         const formatted = await formatResult(result, {
-             generatedImages: this.generatedImages,
-             wallMs: this.api.now() - this.start.startedAt,
+         const diagnostics = this.truncations.map(({ message }) => ({
+             severity: "warn",
+             code: "nested_output_truncated",
+@@ -365,7 +366,7 @@ class CodemodeCall {
              maxOutputTokens: this.start.maxOutputTokens,
              calls: details.calls,
              limits: OUTPUT_LIMITS,
@@ -45,7 +46,7 @@ index 6a3a2b9283..cb480b960a 100644
          });
          const tool = {
              output: formatted.content,
-@@ -358,24 +359,41 @@ class CodemodeCall {
+@@ -376,24 +377,41 @@ class CodemodeCall {
                  ...(formatted.fullOutputPath === undefined ? {} : { fullOutputPath: formatted.fullOutputPath }),
              },
          };
@@ -94,7 +95,7 @@ index 6a3a2b9283..cb480b960a 100644
          let directory;
          return async (name, data) => {
 diff --git a/dist/errors.d.ts b/dist/errors.d.ts
-index bc4c61a..871f669 100644
+index bc4c61a8fe..871f669e3c 100644
 --- a/dist/errors.d.ts
 +++ b/dist/errors.d.ts
 @@ -18,7 +18,7 @@ export declare class ReadAfterWrite extends Error {
@@ -107,7 +108,7 @@ index bc4c61a..871f669 100644
  /**
   * The Session failed, so nothing runs or commits any more. It fails when a Storage method throws, a commit cannot be
 diff --git a/dist/errors.js b/dist/errors.js
-index 555bc15..a4c8618 100644
+index 555bc15b3d..a4c8618eae 100644
 --- a/dist/errors.js
 +++ b/dist/errors.js
 @@ -29,8 +29,8 @@ export class ReadAfterWrite extends Error {
@@ -189,7 +190,7 @@ index 7b05ef0be2..3d53359e9d 100644
          .map((word) => (/^[a-z0-9]+$/.test(word) ? stem(word) : word));
  }
 diff --git a/dist/session/session.js b/dist/session/session.js
-index 86978d80b5..32c4d98f0d 100644
+index 9167948312..5fe7d355db 100644
 --- a/dist/session/session.js
 +++ b/dist/session/session.js
 @@ -226,7 +226,8 @@ export class SessionImpl {
@@ -228,10 +229,10 @@ index 8bdc8172d9..5adf8b4dea 100644
      /** Committed submission record. */
      submission(id: SubmissionId): Promise<SubmissionRecord | undefined>;
 diff --git a/dist/session/transaction.js b/dist/session/transaction.js
-index c8dda056cc..b64f689131 100644
+index 9ce3e9f717..40dd8e3a9f 100644
 --- a/dist/session/transaction.js
 +++ b/dist/session/transaction.js
-@@ -103,8 +103,11 @@ export class Transaction {
+@@ -104,8 +104,11 @@ export class Transaction {
      latestHeadMarker(conversationId) {
          return this.#read("latestHeadMarker", () => this.#host.latestHeadMarker(conversationId, this.#context));
      }
@@ -246,7 +247,7 @@ index c8dda056cc..b64f689131 100644
      scanTasks(query, limit, cursor) {
          return this.#read("scanTasks", () => this.#host.storage.scanTasks(query, limit, cursor, this.#context));
 diff --git a/dist/storage/sqlite/statements.js b/dist/storage/sqlite/statements.js
-index e4c23f3..cfe4545 100644
+index e4c23f3367..cfe4545533 100644
 --- a/dist/storage/sqlite/statements.js
 +++ b/dist/storage/sqlite/statements.js
 @@ -31,7 +31,7 @@ export async function insertRows(executor, table, columns, rows, conflict = "")
@@ -304,11 +305,11 @@ index e4c23f3..cfe4545 100644
  function jsonArrays(parts) {
      const arrays = [];
 diff --git a/dist/storage/sqlite/storage.d.ts b/dist/storage/sqlite/storage.d.ts
-index 22a6246..e03426d 100644
+index e08d2f72e8..173b403efc 100644
 --- a/dist/storage/sqlite/storage.d.ts
 +++ b/dist/storage/sqlite/storage.d.ts
 @@ -3,25 +3,32 @@ import type { JsonValue } from "@earendil-works/chord/json";
- import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
+ import { type SqliteDatabase } from "@earendil-works/chord/sqlite";
  import type { CommitResult, ConversationId, ConversationQuery, ConversationRecord, Cursor, DocumentAddress, DocumentId, DocumentPoint, DocumentQuery, DocumentRecord, EntryId, EntryQuery, EntryRecord, Id, Page, Seq, Storage, StorageWrite, StoredDocument, SubmissionId, SubmissionQuery, SubmissionRecord, TaskId, TaskQuery, TaskRecord } from "../../types.ts";
  type StoredTask = TaskRecord<JsonValue, JsonValue, JsonValue>;
 +interface DurableSqliteDatabase extends SqliteDatabase {
@@ -352,18 +353,19 @@ index 22a6246..e03426d 100644
      scanTasks(query: TaskQuery, limit: number, cursor: Cursor | undefined, _context: Context): Promise<Page<StoredTask, Cursor>>;
      submission(id: SubmissionId, _context: Context): Promise<SubmissionRecord | undefined>;
 diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
-index 5167818..12f6585 100644
+index 047a2a4e88..f7a27b03c0 100644
 --- a/dist/storage/sqlite/storage.js
 +++ b/dist/storage/sqlite/storage.js
-@@ -1,11 +1,54 @@
+@@ -1,12 +1,55 @@
  import { apply } from "@earendil-works/chord/delta";
+ import { BOUND_LIMIT } from "@earendil-works/chord/sqlite";
 -import { StorageRequestError } from "../../errors.js";
 +import { errorMessage, StorageRequestError } from "../../errors.js";
  import { idFromNumber, seqFromNumber } from "../../ids.js";
  import { nextCursor, scanStart } from "../scan.js";
  import { CommitState, claimOf, PendingWrites, prepareDocumentActions } from "./commit.js";
  import { applySqliteMigrationsForSchema } from "./migrations.js";
- import { addressParts, encodeIndexedString, isCurrentOnly, parseJson, scopeColumns } from "./rows.js";
+ import { addressParts, isCurrentOnly, parseJson, scopeColumns } from "./rows.js";
  import { createSqliteSchema } from "./schema.js";
 +function isSqliteReadOutOfMemoryError(error) {
 +    const pending = [error];
@@ -411,7 +413,7 @@ index 5167818..12f6585 100644
  const cursorId = (cursor) => {
      const after = cursor?.after;
      if (after === undefined)
-@@ -51,29 +94,52 @@ function watchCalls(executor, calls) {
+@@ -52,29 +95,52 @@ function watchCalls(executor, calls) {
          all: (sql, ...params) => watched(() => executor.all(sql, ...params)),
      };
  }
@@ -466,7 +468,7 @@ index 5167818..12f6585 100644
          }
          catch (error) {
              try {
-@@ -197,13 +263,13 @@ export class SqliteStorage {
+@@ -198,13 +264,13 @@ export class SqliteStorage {
          return page(rows.map((row) => parseJson(row.record)), limit, start.order);
      }
      entry(idOrConversationId, idOrContext, context) {
@@ -483,7 +485,7 @@ index 5167818..12f6585 100644
      }
      async readEntry(idOrConversationId, idOrContext, context) {
          const id = context === undefined
-@@ -266,19 +332,7 @@ export class SqliteStorage {
+@@ -267,19 +333,7 @@ export class SqliteStorage {
              upper = Math.min(upper ?? Number.MAX_SAFE_INTEGER, after - 1);
          const values = [];
          while (true) {
@@ -498,13 +500,13 @@ index 5167818..12f6585 100644
 -                params.push(upper);
 -            }
 -            params.push(limit + 1 - values.length);
--            const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.entries} WHERE ${clauses.join(" AND ")} ORDER BY id DESC LIMIT ?`, ...params);
+-            const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.entries} WHERE ${clauses.join(" AND ")} ORDER BY id DESC ${BOUND_LIMIT}`, ...params);
 -            values.push(...rows.map((row) => parseJson(row.record)));
 +            await this.readEntrySegment(conversation.id, query.minEntryId, upper, limit + 1 - values.length, "DESC", values);
              if (values.length > limit || conversation.parent === undefined)
                  break;
              upper = upper === undefined ? conversation.parent.at : Math.min(upper, conversation.parent.at);
-@@ -309,31 +363,59 @@ export class SqliteStorage {
+@@ -310,31 +364,59 @@ export class SqliteStorage {
              lower = Math.max(lower ?? after + 1, after + 1);
          const values = [];
          for (const segment of segments.reverse()) {
@@ -519,7 +521,7 @@ index 5167818..12f6585 100644
 -                params.push(segment.upper);
 -            }
 -            params.push(limit + 1 - values.length);
--            const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.entries} WHERE ${clauses.join(" AND ")} ORDER BY id ASC LIMIT ?`, ...params);
+-            const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.entries} WHERE ${clauses.join(" AND ")} ORDER BY id ASC ${BOUND_LIMIT}`, ...params);
 -            values.push(...rows.map((row) => parseJson(row.record)));
 +            await this.readEntrySegment(segment.conversationId, lower, segment.upper, limit + 1 - values.length, "ASC", values);
              if (values.length > limit)
@@ -548,14 +550,14 @@ index 5167818..12f6585 100644
 +            const range = after === undefined ? where : `${where} AND id ${comparison} ?`;
 +            const bindings = after === undefined ? params : [...params, after];
 +            if (this.maxPayloadReadBytes === undefined || remaining <= 1) {
-+                const rows = await executor.all(`SELECT record FROM ${table} WHERE ${range} ORDER BY id ${direction} LIMIT ?`, ...bindings, remaining);
++                const rows = await executor.all(`SELECT record FROM ${table} WHERE ${range} ORDER BY id ${direction} ${BOUND_LIMIT}`, ...bindings, remaining);
 +                for (const row of rows)
 +                    values.push(parseJson(row.record));
 +                return;
 +            }
 +            const sql = budgetedPayloadSql(
 +                `SELECT id AS payload_id, octet_length(record) + ${PAYLOAD_ROW_OVERHEAD_BYTES} AS row_bytes
-+                 FROM ${table} WHERE ${range} ORDER BY id ${direction} LIMIT ?`,
++                 FROM ${table} WHERE ${range} ORDER BY id ${direction} ${BOUND_LIMIT}`,
 +                `SELECT r.id, r.record, picked.total FROM picked JOIN ${table} r ON r.id = picked.payload_id`,
 +                direction,
 +            );
@@ -578,18 +580,18 @@ index 5167818..12f6585 100644
          const start = scanStart(query.order, cursor, "ascending");
          const scan = scanSql(start);
          const clauses = [scan.clause];
-@@ -358,9 +440,7 @@ export class SqliteStorage {
+@@ -359,9 +441,7 @@ export class SqliteStorage {
              clauses.push("background = ?");
              params.push(query.background ? 1 : 0);
          }
 -        params.push(limit + 1);
--        const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.tasks} WHERE ${clauses.join(" AND ")} ORDER BY id ${scan.direction} LIMIT ?`, ...params);
+-        const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.tasks} WHERE ${clauses.join(" AND ")} ORDER BY id ${scan.direction} ${BOUND_LIMIT}`, ...params);
 -        return page(rows.map((row) => parseJson(row.record)), limit, start.order);
 +        return this.scanRecordPage(this.schema.tables.tasks, clauses, params, limit, scan.direction, start.order, query.conversationId !== undefined);
      }
      async submission(id, _context) {
          this.assertOpen();
-@@ -368,7 +448,6 @@ export class SqliteStorage {
+@@ -369,7 +449,6 @@ export class SqliteStorage {
          return row === undefined ? undefined : parseJson(row.record);
      }
      async scanSubmissions(query, limit, cursor, _context) {
@@ -597,12 +599,12 @@ index 5167818..12f6585 100644
          const start = scanStart(query.order, cursor, "ascending");
          const scan = scanSql(start);
          const clauses = [scan.clause];
-@@ -381,14 +460,30 @@ export class SqliteStorage {
+@@ -382,14 +461,30 @@ export class SqliteStorage {
              clauses.push("status = ?");
              params.push(query.status);
          }
 -        params.push(limit + 1);
--        const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.submissions} WHERE ${clauses.join(" AND ")} ORDER BY id ${scan.direction} LIMIT ?`, ...params);
+-        const rows = await this.db.all(`SELECT record FROM ${this.schema.tables.submissions} WHERE ${clauses.join(" AND ")} ORDER BY id ${scan.direction} ${BOUND_LIMIT}`, ...params);
 -        return page(rows.map((row) => parseJson(row.record)), limit, start.order);
 +        return this.scanRecordPage(this.schema.tables.submissions, clauses, params, limit, scan.direction, start.order, query.conversationId !== undefined);
 +    }
@@ -621,10 +623,10 @@ index 5167818..12f6585 100644
      }
      async submissionByRequest(conversationId, requestId, _context) {
          this.assertOpen();
--        const row = await this.db.get(`SELECT record FROM ${this.schema.tables.submissions} WHERE conversation_id = ? AND request_id = ?`, conversationId, encodeIndexedString(requestId));
+-        const row = await this.db.get(`SELECT record FROM ${this.schema.tables.submissions} WHERE conversation_id = ? AND request_id = ?`, conversationId, requestId);
 -        return row === undefined ? undefined : parseJson(row.record);
 +        try {
-+            const row = await this.db.get(`SELECT record FROM ${this.schema.tables.submissions} WHERE conversation_id = ? AND request_id = ?`, conversationId, encodeIndexedString(requestId));
++            const row = await this.db.get(`SELECT record FROM ${this.schema.tables.submissions} WHERE conversation_id = ? AND request_id = ?`, conversationId, requestId);
 +            return row === undefined ? undefined : parseJson(row.record);
 +        }
 +        catch (error) {
@@ -633,7 +635,7 @@ index 5167818..12f6585 100644
      }
      async findDocument(address, at, _context) {
          this.assertOpen();
-@@ -410,7 +505,12 @@ export class SqliteStorage {
+@@ -411,7 +506,12 @@ export class SqliteStorage {
      async document(id, at, _context) {
          this.assertOpen();
          // The record and revision queries must observe one committed state; a commit between them can replace the base.
@@ -647,7 +649,7 @@ index 5167818..12f6585 100644
      }
      async scanDocuments(query, limit, cursor, _context) {
          this.assertOpen();
-@@ -482,15 +582,44 @@ export class SqliteStorage {
+@@ -483,15 +583,44 @@ export class SqliteStorage {
          if (base === undefined)
              throw new Error(`Document ${id} is missing a required base`);
          let value = parseJson(base.content);
@@ -714,7 +716,7 @@ index 117f75ef28..aa9d25d82d 100644
                  ? "No matching tools found."
                  : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index 2bc11e93fb..1794a67042 100644
+index d8435c749e..1ef48e324d 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
 @@ -950,7 +950,9 @@ export interface Tx {

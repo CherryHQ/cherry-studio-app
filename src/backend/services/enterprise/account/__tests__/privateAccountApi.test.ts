@@ -53,6 +53,37 @@ describe('private account protocol', () => {
     );
   });
 
+  const authorize = 'https://sso.example.com/login/oauth/authorize?client_id=app';
+  it.each([
+    [302, authorize, true],
+    [302, 'https://private.example.com/maintenance', false],
+    [401, undefined, false],
+    [404, undefined, false],
+  ])('reads single sign-on from a %i to %s', async (status, location, expected) => {
+    request.mockResolvedValue({ data: '', status, headers: location ? { location } : {} });
+    const api = createPrivateAccountApi('https://private.example.com/api');
+    await expect(api.supportsSso()).resolves.toBe(expected);
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        path: '/auth/casdoor',
+        query: { client: 'web' },
+        credentials: 'omit',
+        redirect: 'manual',
+      }),
+    );
+  });
+
+  it('builds the single sign-on page that returns its token to the app', () => {
+    const api = createPrivateAccountApi('https://private.example.com/api');
+    const url = new URL(api.ssoUrl('cherrystudio://auth/private-callback/state-1'));
+    expect(url.origin + url.pathname).toBe('https://private.example.com/api/auth/casdoor');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client: 'web',
+      redirect_uri: 'cherrystudio://auth/private-callback/state-1',
+    });
+  });
+
   it('rejects malformed authentication responses without exposing their content', async () => {
     request.mockResolvedValue({
       data: { accessToken: 'secret', user: {} },

@@ -417,4 +417,37 @@ describe('resolved architecture boundaries', () => {
       expect(files.filter((file) => !fs.existsSync(path.join(root, String(file))))).toEqual([]);
     });
   });
+
+  describe('direct expo-web-browser guardrail', () => {
+    async function webBrowserImportErrors(filePath: string, source: string) {
+      const [result] = await eslint.lintText(source, { filePath: path.join(root, filePath) });
+      expect(result.fatalErrorCount).toBe(0);
+      return result.messages.filter((message) => message.ruleId === 'no-restricted-imports');
+    }
+
+    it.each([
+      ['src/frontend/appShell/account/probe.ts', "import * as WebBrowser from 'expo-web-browser';"],
+      [
+        'src/frontend/features/plugin/detail/connect/probe.ts',
+        "import { openBrowserAsync } from 'expo-web-browser';",
+      ],
+      ['src/bootstrap/profile/probe.ts', "import * as WebBrowser from 'expo-web-browser';"],
+    ])('rejects direct expo-web-browser import in %s', async (filePath, source) => {
+      expect(await webBrowserImportErrors(filePath, source)).not.toHaveLength(0);
+    });
+
+    it.each([
+      [
+        'src/frontend/appShell/account/probe.ts',
+        "import { openInAppBrowser } from '@/frontend/utils/openExternalUrl';",
+      ],
+      [
+        'src/frontend/features/plugin/detail/connect/probe.ts',
+        "import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';",
+      ],
+      ['src/frontend/utils/openExternalUrl.ts', "import * as WebBrowser from 'expo-web-browser';"],
+    ])('allows shared openExternalUrl import or owner import in %s', async (filePath, source) => {
+      expect(await webBrowserImportErrors(filePath, source)).toEqual([]);
+    });
+  });
 });

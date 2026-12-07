@@ -13,13 +13,11 @@ const EFFORT_RATIO: Record<BudgetEffort, number> = {
   high: 0.8,
   xhigh: 0.9,
   max: 1,
+  ultra: 1,
 };
 
 const EFFORT_ORDER_INDEX = new Map<ReasoningEffortOption, number>(
-  REASONING_EFFORT_ORDER.filter((effort) => effort !== 'ultra').map((effort, index) => [
-    effort,
-    index,
-  ]),
+  REASONING_EFFORT_ORDER.map((effort, index) => [effort, index]),
 );
 
 export function deriveThinkingOptions(model: Model): ReasoningEffortOption[] | undefined {
@@ -27,7 +25,7 @@ export function deriveThinkingOptions(model: Model): ReasoningEffortOption[] | u
   const vocabulary = model.reasoning?.selectableEfforts;
   if (!vocabulary?.length) return undefined;
 
-  const rest = vocabulary.filter((effort) => effort !== 'none' && effort !== 'ultra');
+  const rest = vocabulary.filter((effort) => effort !== 'none');
   return ['default', ...(vocabulary.includes('none') ? (['none'] as const) : []), ...rest];
 }
 
@@ -41,13 +39,19 @@ export function nearestThinkingOption(
   );
   if (selectable.includes(target)) return target;
 
+  const hasConcreteIntensity = selectable.some((option) => option !== 'auto' && option !== 'none');
+  const candidates =
+    target !== 'auto' && hasConcreteIntensity
+      ? selectable.filter((option) => option !== 'auto')
+      : selectable;
+
   const targetIndex = EFFORT_ORDER_INDEX.get(target);
-  if (targetIndex === undefined) return selectable[0];
+  if (targetIndex === undefined) return candidates[0] ?? selectable[0];
 
   let best: ReasoningEffortOption | undefined;
   let bestIndex = -1;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const option of selectable) {
+  for (const option of candidates) {
     const index = EFFORT_ORDER_INDEX.get(option);
     if (index === undefined) continue;
     const distance = Math.abs(index - targetIndex);
@@ -57,7 +61,7 @@ export function nearestThinkingOption(
       bestDistance = distance;
     }
   }
-  return best ?? selectable[0];
+  return best ?? candidates[0] ?? selectable[0];
 }
 
 export function computeBudgetTokens(
@@ -78,7 +82,6 @@ function resolveBudgetEffort(
 ): BudgetEffort | undefined {
   if (selection === 'default' || selection === 'none') return undefined;
   const effort = selection === 'auto' ? (reasoning?.defaultEffort ?? 'high') : selection;
-  if (effort === 'ultra') return undefined;
   if (effort === 'none' || effort === 'auto') return effort === 'auto' ? 'high' : undefined;
   return effort;
 }

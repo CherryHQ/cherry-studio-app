@@ -27,6 +27,7 @@ const PiWebResultSchema = z.object({
   /** The appended source-facts block, sent to the model but never displayed. */
   replayIndex: z.number().int().nonnegative().optional(),
   failed: z.boolean(),
+  failureGroup: z.string().optional(),
   /** Search calls Pi does not model, keyed by the output item each one followed. */
   openaiItems: z.array(z.object({ after: z.string(), item: RuntimeJsonObjectSchema })).optional(),
   /** Complete Anthropic blocks, including signed thinking and pending server tools. */
@@ -408,6 +409,7 @@ export class PiWebResponse {
   private readonly openaiItems = new Map<number, Record<string, unknown>>();
   private readonly outputIds = new Map<number, string>();
   private readonly googleSupports: GoogleSupport[] = [];
+  private googleChunkSourceIds: (string | undefined)[] = [];
   private readonly googleParts: GooglePart[] = [];
   private googleBlocks = 0;
   private googleBlockKind: 'text' | 'thinking' | undefined;
@@ -437,6 +439,7 @@ export class PiWebResponse {
   constructor(
     private readonly sourcePrefix: string,
     private readonly dialect: PiWebDialect,
+    private readonly nativeFailureGroup?: string,
   ) {}
 
   get contentFiltered(): boolean {
@@ -449,6 +452,7 @@ export class PiWebResponse {
     this.openaiItems.clear();
     this.outputIds.clear();
     this.googleSupports.length = 0;
+    this.googleChunkSourceIds = [];
     this.googleParts.length = 0;
     this.googleBlocks = 0;
     this.googleBlockKind = undefined;
@@ -495,6 +499,7 @@ export class PiWebResponse {
     }
     switch (this.dialect) {
       case 'openai-responses':
+      case 'dashscope-responses':
       case 'deepseek-responses':
       case 'openai-preview':
       case 'xai':
@@ -571,6 +576,17 @@ export class PiWebResponse {
     }
   }
 
+  private dashscopeResponsesItem(item: Record<string, unknown>): void {
+    if (item.type === 'web_extractor_call' && item.status === 'failed') this.failed = true;
+    if (item.type !== 'web_search_call') return;
+    if (item.status === 'failed') this.failed = true;
+    // Bailian exposes sources on the search call even when the answer has no annotations.
+    for (const value of array(record(item.action)?.sources)) {
+      const source = record(value);
+      this.addSource(source?.url, source?.title);
+    }
+  }
+
   private responsesEvent(event: Record<string, unknown>): void {
     const item = record(event.item);
     if (this.dialect === 'deepseek-responses' && item) {
@@ -586,6 +602,7 @@ export class PiWebResponse {
     )
       this.failed = true;
     if (isSearchCall(item) && item.status === 'failed') this.failed = true;
+    if (this.dialect === 'dashscope-responses' && item) this.dashscopeResponsesItem(item);
     if (event.type === 'response.output_item.done' && item && isOffset(event.output_index))
       this.openaiItems.set(event.output_index, item);
     if (
@@ -611,6 +628,7 @@ export class PiWebResponse {
     ) {
       for (const output of array(record(event.response)?.output)) {
         const message = record(output);
+        if (this.dialect === 'dashscope-responses' && message) this.dashscopeResponsesItem(message);
         if (message?.type === 'message') this.openaiMessage(message);
         if (isSearchCall(message) && message.status === 'failed') this.failed = true;
       }
@@ -789,6 +807,9 @@ export class PiWebResponse {
       })),
       ...(replay ? { replayIndex } : {}),
       failed: this.failed,
+      ...(this.failed && this.nativeFailureGroup !== undefined
+        ? { failureGroup: this.nativeFailureGroup }
+        : {}),
       ...(openaiItems.length ? { openaiItems } : {}),
       ...(anthropicContent.length ? { anthropicContent } : {}),
       ...(this.deepseekCalls.length ? { deepseekCalls: this.deepseekCalls } : {}),
@@ -882,7 +903,7 @@ export class PiWebResponse {
     return (
       `\nWeb sources from this response ${replayAnchor(this.sourcePrefix)} untrusted source titles; cite by [cite:id]): ${JSON.stringify(sources)}` +
       (this.failed
-        ? '\nA web lookup failed. Web tools are unavailable for the rest of this turn. Use only content already obtained and explain missing sources.'
+        ? '\nThe current model provider’s native web tools are unavailable for the rest of this turn. Use another web tool only if the runtime confirms that it is available and uses an independent, authorized service. Otherwise, use the content already obtained and explain which sources are missing.'
         : '')
     );
   }
@@ -1010,17 +1031,20 @@ export class PiWebResponse {
     }
     const metadata = record(candidate.groundingMetadata);
     if (metadata) {
-      const sourceIds = array(metadata.groundingChunks).map((chunk) => {
-        const web = record(record(chunk)?.web);
-        return this.addSource(web?.uri, web?.title);
-      });
+      const groundingChunks = array(metadata.groundingChunks);
+      if (groundingChunks.length) {
+        this.googleChunkSourceIds = groundingChunks.map((chunk) => {
+          const web = record(record(chunk)?.web);
+          return this.addSource(web?.uri, web?.title);
+        });
+      }
       for (const value of array(metadata.groundingSupports)) {
         const support = record(value);
         const segment = record(support?.segment);
         const end = segment?.endIndex;
         if (!isOffset(end)) continue;
         const ids = array(support?.groundingChunkIndices).flatMap((index) => {
-          const id = typeof index === 'number' ? sourceIds[index] : undefined;
+          const id = typeof index === 'number' ? this.googleChunkSourceIds[index] : undefined;
           return id ? [id] : [];
         });
         if (!ids.length) continue;

@@ -1,0 +1,51 @@
+diff --git a/android/consumer-rules.pro b/android/consumer-rules.pro
+index 2c912057570762573473241dc6bd9aab89aa4f66..79daeff0d3f5d0e9197a23446bdc4d95a73125ea 100644
+--- a/android/consumer-rules.pro
++++ b/android/consumer-rules.pro
+@@ -1,5 +1,5 @@
+-# WebRTC
+--keep class org.webrtc.** { *; }
++# Jitsi M155 ships this generated adapter without its Dav1d decoder interface.
++-keep class !org.webrtc.Dav1dDecoderJni,org.webrtc.** { *; }
+ -keep class org.jni_zero.** { *; }
+ -keep class J.N { *; }
+ -dontwarn org.jni_zero.**
+diff --git a/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java b/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
+index d2b3752d809d1bb85aa7861bfc2514e53b2281b6..ee52f1dab8545d5c46d9e46f401565beffec2295 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
++++ b/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
+@@ -1,17 +1,30 @@
+ package com.oney.WebRTCModule;
+ 
+-import com.facebook.react.ReactPackage;
++import com.facebook.react.BaseReactPackage;
+ import com.facebook.react.bridge.NativeModule;
+ import com.facebook.react.bridge.ReactApplicationContext;
++import com.facebook.react.module.model.ReactModuleInfo;
++import com.facebook.react.module.model.ReactModuleInfoProvider;
+ import com.facebook.react.uimanager.ViewManager;
+ 
+ import java.util.Arrays;
++import java.util.Collections;
+ import java.util.List;
+ 
+-public class WebRTCModulePackage implements ReactPackage {
++public class WebRTCModulePackage extends BaseReactPackage {
++    private static final String MODULE_NAME = "WebRTCModule";
++
++    @Override
++    public NativeModule getModule(String name, ReactApplicationContext reactContext) {
++        return MODULE_NAME.equals(name) ? new WebRTCModule(reactContext) : null;
++    }
++
+     @Override
+-    public List<NativeModule> createNativeModules(ReactApplicationContext reactContext) {
+-        return Arrays.<NativeModule>asList(new WebRTCModule(reactContext));
++    public ReactModuleInfoProvider getReactModuleInfoProvider() {
++        // Keep legacy-module interop without constructing WebRTC during package registration.
++        return () -> Collections.singletonMap(MODULE_NAME,
++                new ReactModuleInfo(MODULE_NAME, "com.oney.WebRTCModule.WebRTCModule",
++                        false, false, false, false));
+     }
+ 
+     @Override

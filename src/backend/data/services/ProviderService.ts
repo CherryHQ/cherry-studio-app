@@ -462,10 +462,6 @@ export class ProviderService {
     return application.get('CacheService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async list(query: { enabled?: boolean } = {}): Promise<Provider[]> {
     await application.get('ProviderCatalogRuntime').ensureReady();
     const where =
@@ -530,11 +526,13 @@ export class ProviderService {
   }
 
   async getByProviderId(providerId: string): Promise<Provider> {
-    const [row] = await this.db
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
 
     if (!row || !isMobileSupportedProviderRow(row)) {
       throw DataApiErrorFactory.notFound('Provider', providerId);
@@ -544,11 +542,13 @@ export class ProviderService {
   }
 
   async getRowByProviderId(providerId: string): Promise<UserProviderRow | null> {
-    const [row] = await this.db
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
     return row ?? null;
   }
 

@@ -1,5 +1,6 @@
 import type { RemoteFailure } from '@cherrystudio/remote-protocol';
 
+import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
 export class WebSocketOpeningError extends Error {
@@ -41,7 +42,8 @@ export class DesktopUnreachableError extends Error {
       | 'unreachable'
       | 'no-location'
       | 'discovery-unavailable'
-      | 'unsupported-version' = 'unreachable',
+      | 'unsupported-version'
+      | RelayAdmissionReason = 'unreachable',
     readonly connectionFailures: DesktopConnectionFailure[] = [],
   ) {
     super(`Could not connect to the desktop (${attempts.join('; ') || 'no address'})`);

@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 
-import { StartupFailureScreen } from '@/frontend/appShell/recovery';
+import { StartupFailureScreen, StartupMigrationScreen } from '@/frontend/appShell/recovery';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import { BackupError } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -15,6 +15,10 @@ export function AppBootstrapGate({ children }: PropsWithChildren) {
     return null;
   }
 
+  if (state.status === 'migrating') {
+    return <StartupMigrationScreen progress={state.migrationProgress} />;
+  }
+
   if (state.status === 'error') {
     if (state.error instanceof BackupError && state.error.code === 'restart-required') {
       return <RestoreRestartScreen />;
@@ -22,6 +26,7 @@ export function AppBootstrapGate({ children }: PropsWithChildren) {
     // Throwing here would crash on every launch; the failure is already logged.
     return (
       <StartupFailureScreen
+        error={state.error}
         onRetry={state.retry}
         onSignOut={isEnterpriseProfile() ? () => void installationAccount().signOut() : undefined}
       />

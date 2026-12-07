@@ -39,7 +39,7 @@ const PoeModelSchema = OpenAIModelSchema.extend({
 });
 
 export const PoeModelsResponseSchema = z
-  .object({
+  .looseObject({
     data: z.array(
       z.unknown().transform((model) => {
         const parsed = PoeModelSchema.safeParse(model);
@@ -104,6 +104,11 @@ export const OllamaTagsResponseSchema = z.object({
         .optional(),
     }),
   ),
+});
+
+/** Model info keys are prefixed with the architecture, for example `llama.context_length`. */
+export const OllamaShowResponseSchema = z.looseObject({
+  model_info: z.record(z.string(), z.unknown()).optional(),
 });
 
 // === Gemini ===
@@ -177,6 +182,32 @@ export const TogetherModelsResponseSchema = z.array(
   }),
 );
 
+// === LM Studio (/api/v1/models) ===
+
+export const LMStudioModelsResponseSchema = z.object({
+  models: z.array(
+    z.looseObject({
+      key: z.string(),
+      display_name: z.string().nullish(),
+      capabilities: z
+        .looseObject({ vision: z.boolean().nullish(), trained_for_tool_use: z.boolean().nullish() })
+        .nullish(),
+      type: z
+        .string()
+        .nullish()
+        .transform((value) => value ?? undefined),
+      publisher: z
+        .string()
+        .nullish()
+        .transform((value) => value ?? undefined),
+      max_context_length: z
+        .number()
+        .nullish()
+        .transform((value) => value ?? undefined),
+    }),
+  ),
+});
+
 // === NewAPI (extends OpenAI with endpoint types) ===
 
 export const NewApiModelsResponseSchema = z.object({
@@ -195,6 +226,48 @@ export const NewApiModelsResponseSchema = z.object({
   ),
   object: z.string().optional(),
 });
+
+// === TokenDance ===
+
+export const TokenDanceModelsResponseSchema = z.object({
+  data: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string().optional(),
+      created: z.number().optional(),
+      description: z.string().optional(),
+      context_length: z.number().optional(),
+      supported_protocols: z
+        .array(z.string())
+        .nullish()
+        .transform((value) => value ?? undefined),
+    }),
+  ),
+});
+
+// === Command Code ===
+
+export const CommandCodeModelsResponseSchema = z.object({
+  data: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string().optional(),
+      created: z.number().optional(),
+      owned_by: z.string().optional(),
+      context_length: z.number().optional(),
+      supported_endpoints: z
+        .array(z.string())
+        .nullish()
+        .transform((value) => value ?? undefined),
+    }),
+  ),
+});
+
+// === ComfyUI (/v2/userdata) ===
+
+export const ComfyuiWorkflowListSchema = z.array(
+  z.object({ name: z.string(), type: z.string(), path: z.string().optional() }),
+);
 
 // === OVMS (OpenVINO Model Server) ===
 
@@ -278,4 +351,29 @@ export const AIHubMixModelsResponseSchema = z.object({
   ),
   message: z.string().optional(),
   success: z.boolean().optional(),
+});
+
+// === oMLX (/v1/models/status) ===
+
+export const OmlxModelStatusSchema = z.looseObject({
+  id: z.string(),
+  model_type: z.string().optional(),
+  config_model_type: z.string().optional(),
+  is_hidden: z.boolean().optional(),
+  model_alias: z
+    .string()
+    .nullish()
+    .transform((value) => value || undefined),
+  max_context_window: z
+    .number()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  max_tokens: z
+    .number()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+export const OmlxModelStatusResponseSchema = z.object({
+  models: z.array(OmlxModelStatusSchema),
 });

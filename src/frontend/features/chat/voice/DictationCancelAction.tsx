@@ -1,6 +1,6 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Composer } from '@cherrystudio/ui/components';
-import * as Haptics from 'expo-haptics';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
@@ -15,7 +15,7 @@ export function DictationCancelAction({ onCancel }: { onCancel: () => void }) {
       <Composer.Action
         accessibilityLabel={t('voice.dictation.cancel')}
         onPress={() => {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          haptics.light();
           onCancel();
         }}
         testID="chat-composer-dictation-cancel"

@@ -141,6 +141,14 @@ responses. They use the same boundary without buffering the response or construc
   `agent.session_naming.model_id` stay unchanged so unset values continue falling back to
   `agent.default_model_id`.
 
+## Cherry Relay admission
+
+The desktop connection manager receives a backend-only grant provider from bootstrap. The provider
+uses the current account's Product Session to sign a zero-byte `POST /api/v1/relay/grants` for the
+matching official regional Relay. It can issue grants independently of model and subscription
+reads. The session validates audience and expiry, caches the grant in memory, and clears it when
+the account scope ends. Self-hosted Relay and direct connections do not use the provider.
+
 ## Signed model discovery and guest inference
 
 Guests and members request the full model directory with `GET /v1/models?limit=1000&catalog=full`.

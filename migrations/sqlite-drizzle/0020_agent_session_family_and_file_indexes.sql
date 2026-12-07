@@ -1,11 +1,5 @@
 ALTER TABLE `agent_session` ADD `root_session_id` text;--> statement-breakpoint
 ALTER TABLE `agent_session` ADD `family_last_activity_at` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-CREATE INDEX `agent_session_root_agent_family_activity_idx` ON `agent_session` (`agent_id`,`family_last_activity_at`,`id`) WHERE "agent_session"."forked_from_session_id" IS NULL;--> statement-breakpoint
-CREATE INDEX `agent_session_root_family_activity_idx` ON `agent_session` (`family_last_activity_at`,`id`) WHERE "agent_session"."forked_from_session_id" IS NULL;--> statement-breakpoint
-CREATE INDEX `agent_session_root_session_activity_idx` ON `agent_session` (`root_session_id`,`last_activity_at`);--> statement-breakpoint
-CREATE INDEX `fe_library_file_deleted_at_idx` ON `file_entry` (`library_file_id`,`deleted_at`);--> statement-breakpoint
-DROP INDEX `fe_library_file_idx`;--> statement-breakpoint
-CREATE INDEX `library_file_deleted_folder_updated_id_idx` ON `library_file` (`deleted_at`,`folder_id`,`updated_at`,`id`);--> statement-breakpoint
 WITH RECURSIVE rooted(id, root_id) AS (
   SELECT id, id FROM agent_session WHERE forked_from_session_id IS NULL
   UNION
@@ -15,6 +9,7 @@ WITH RECURSIVE rooted(id, root_id) AS (
 UPDATE agent_session
 SET root_session_id = coalesce((SELECT root_id FROM rooted WHERE rooted.id = agent_session.id), id);
 --> statement-breakpoint
+CREATE INDEX `agent_session_root_session_activity_idx` ON `agent_session` (`root_session_id`,`last_activity_at`);--> statement-breakpoint
 UPDATE agent_session
 SET family_last_activity_at = (
   SELECT max(member.last_activity_at) FROM agent_session AS member
@@ -22,6 +17,11 @@ SET family_last_activity_at = (
 )
 WHERE forked_from_session_id IS NULL;
 --> statement-breakpoint
+CREATE INDEX `agent_session_root_agent_family_activity_idx` ON `agent_session` (`agent_id`,`family_last_activity_at`,`id`) WHERE "agent_session"."forked_from_session_id" IS NULL;--> statement-breakpoint
+CREATE INDEX `agent_session_root_family_activity_idx` ON `agent_session` (`family_last_activity_at`,`id`) WHERE "agent_session"."forked_from_session_id" IS NULL;--> statement-breakpoint
+CREATE INDEX `fe_library_file_deleted_at_idx` ON `file_entry` (`library_file_id`,`deleted_at`);--> statement-breakpoint
+DROP INDEX `fe_library_file_idx`;--> statement-breakpoint
+CREATE INDEX `library_file_deleted_folder_updated_id_idx` ON `library_file` (`deleted_at`,`folder_id`,`updated_at`,`id`);--> statement-breakpoint
 CREATE TRIGGER agent_session_family_ai
 AFTER INSERT ON agent_session
 BEGIN
