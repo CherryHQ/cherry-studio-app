@@ -89,7 +89,7 @@ export const WEB_LOOKUP_ERROR_NOTE =
   'Stop web lookups for this turn. Do not retry, reformulate queries, switch providers, or call either web tool again. Answer using the content already obtained and explain which sources could not be read; if no content was obtained, explain the failure.';
 
 const WEB_SERVICE_LOOKUP_ERROR_NOTE =
-  'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. You may use the other web tool only if the runtime confirms it uses an independent, authorized service, such as web_fetch for a known URL. Otherwise, answer from the content already obtained and explain which sources are missing.';
+  'Stop using the failed web service for this turn. Do not retry, reformulate queries, or switch providers. The other web tool uses an independent service and remains available if authorized (for example, web_fetch for a known URL). Otherwise, answer from the content already obtained and explain which sources are missing.';
 
 /**
  * Permanent failure: no usable web-search provider for the requested capability. Retrying can never

@@ -24,6 +24,7 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
 import {
   formatDirectWebFailureGroup,
+  isOverlappingFailureGroup,
   raceAbort,
   WEB_FAILURE_GROUP,
   WEB_LOCAL_FAILURE_GROUP,
@@ -63,6 +64,12 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
   const fetchIdentity = deps.serviceIdentities?.fetchUrls;
   const searchGroup = resolveWebToolFailureGroup(searchIdentity);
   const fetchGroup = resolveWebToolFailureGroup(fetchIdentity);
+  const searchServiceScoped =
+    searchGroup !== WEB_FAILURE_GROUP &&
+    (fetchIdentity === undefined || !isOverlappingFailureGroup(searchGroup, fetchGroup));
+  const fetchServiceScoped =
+    fetchGroup !== WEB_FAILURE_GROUP &&
+    (searchIdentity === undefined || !isOverlappingFailureGroup(searchGroup, fetchGroup));
   const searchOptions = {
     providerId: searchIdentity?.providerId,
     expectedServiceIdentity:
@@ -94,7 +101,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
             () => searchWeb(deps.webSearch, query, signal, searchOptions),
             signal,
           ),
-          { serviceScoped: searchGroup !== WEB_FAILURE_GROUP },
+          { serviceScoped: searchServiceScoped },
         );
       },
     },
@@ -131,7 +138,7 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
                 failures[0].providerId,
               )
             : results,
-          { serviceScoped: fetchGroup !== WEB_FAILURE_GROUP },
+          { serviceScoped: fetchServiceScoped },
         );
       },
     },

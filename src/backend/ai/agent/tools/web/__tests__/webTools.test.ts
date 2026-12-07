@@ -72,7 +72,11 @@ describe('createWebTools', () => {
       expect(fetch.failureGroup).toBe(group);
       const result = await execute(search, { query: 'query' });
       expect(result.failure?.failureGroup).toBeUndefined();
-      expect(result.value).toMatchObject({ message: expect.stringContaining(scopedNote) });
+      const expectedNote = group === 'web:exa' ? globalNote : scopedNote;
+      expect(result.value).toMatchObject({ message: expect.stringContaining(expectedNote) });
+      if (group === 'web:exa') {
+        expect((result.value as { message: string }).message).not.toContain(scopedNote);
+      }
       expect(webSearch.searchKeywords).toHaveBeenLastCalledWith(
         { keywords: ['query'], providerId: 'exa-mcp' },
         { signal: expect.any(AbortSignal), expectedServiceIdentity: exaIdentity },
@@ -152,6 +156,27 @@ describe('createWebTools', () => {
       failures: [{ kind: 'network', code: 'network_error' }],
       message: expect.stringContaining(globalNote),
     });
+  });
+
+  test('keeps remote transport peer connection reset scoped through the real WebSearchService chain', async () => {
+    jest.mocked(mobileWebSearchTransport.request).mockRejectedValueOnce(
+      new WebSearchTransportError('network', 'Web search transport failed (network)', {
+        cause: mapAxiosError(new AxiosError('socket hang up', 'ECONNRESET')),
+      }),
+    );
+    const [search] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    const result = await execute(search, { query: 'query' });
+    expect(result.failure?.failureGroup).toBeUndefined();
+    expect(result.value).toMatchObject({
+      failures: [{ kind: 'network', code: 'CONNECTION_RESET' }],
+      message: expect.stringContaining(scopedNote),
+    });
+    expect((result.value as { message: string }).message).not.toContain(
+      'check their network connection',
+    );
   });
 
   test.each([
