@@ -3,11 +3,14 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationShellProvider } from '../NavigationShellProvider';
 import {
+  type TabBarInlineMetrics,
+  useIsTabBarMinimizeLocked,
   useNavigationDockClearance,
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
+  useNavigationTabBarInlineMetrics,
   useRootNavigationDockClearance,
 } from '../state';
 
@@ -216,5 +219,71 @@ describe('NavigationShellLayoutContext isolation', () => {
 
     expect(renderLayout).toHaveBeenCalledTimes(1);
     expect(renderVisibility.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
+  it('keeps layout and visibility consumers isolated when minimize lock or inline metrics change', () => {
+    const renderLayout = jest.fn();
+    const renderVisibility = jest.fn();
+    const renderLock = jest.fn();
+    let lockMinimize!: ReturnType<typeof useNavigationShellActions>['registerLockTabBarMinimize'];
+    let reportInlineMetrics!: ReturnType<
+      typeof useNavigationShellActions
+    >['reportTabBarInlineMetrics'];
+    let latestInlineMetrics: TabBarInlineMetrics | undefined;
+
+    const LayoutConsumer = memo(function LayoutConsumer() {
+      renderLayout(useNavigationShellLayout());
+      const actions = useNavigationShellActions();
+      lockMinimize = actions.registerLockTabBarMinimize;
+      reportInlineMetrics = actions.reportTabBarInlineMetrics;
+      return null;
+    });
+    const VisibilityConsumer = memo(function VisibilityConsumer() {
+      renderVisibility(useNavigationShellVisibility().isShellNavVisible);
+      return null;
+    });
+    const LockConsumer = memo(function LockConsumer() {
+      renderLock(useIsTabBarMinimizeLocked());
+      latestInlineMetrics = useNavigationTabBarInlineMetrics()?.get();
+      return null;
+    });
+
+    act(() => {
+      renderer = create(
+        <NavigationShellProvider>
+          <LayoutConsumer />
+          <VisibilityConsumer />
+          <LockConsumer />
+        </NavigationShellProvider>,
+      );
+    });
+
+    expect(renderLayout).toHaveBeenCalledTimes(1);
+    expect(renderVisibility).toHaveBeenCalledTimes(1);
+    expect(renderLock.mock.calls).toEqual([[false]]);
+
+    let unlock!: () => void;
+    act(() => {
+      unlock = lockMinimize();
+      reportInlineMetrics({
+        minimized: true,
+        orbLeadingExtent: 83,
+        orbCenterFromBottom: 52,
+        orbHeight: 62,
+      });
+    });
+    expect(renderLock.mock.calls).toEqual([[false], [true]]);
+
+    act(() => unlock());
+
+    expect(renderLayout).toHaveBeenCalledTimes(1);
+    expect(renderVisibility).toHaveBeenCalledTimes(1);
+    expect(renderLock.mock.calls).toEqual([[false], [true], [false]]);
+    expect(latestInlineMetrics).toEqual({
+      minimized: true,
+      orbLeadingExtent: 83,
+      orbCenterFromBottom: 52,
+      orbHeight: 62,
+    });
   });
 });
