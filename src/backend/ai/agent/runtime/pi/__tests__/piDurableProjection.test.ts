@@ -5,6 +5,7 @@ import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
+import { projectDurableHostTurn } from '../../../host/durableHostProjection';
 import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProjection';
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
 import { RuntimeJsonValueSchema } from '../../runtimeSchemas';
@@ -1239,9 +1240,15 @@ describe('Pi turn projection', () => {
       entries: [
         { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('body', 2000)] },
       ] as unknown as EntryRecord[],
-      nestedTools: new Map([
-        ['child', { parentCallId: 'call', name: 'write_file', args: '{}', status: 'running' }],
-        ['remote', { parentCallId: 'call', name: 'mcp_lookup_0ab12cd', args: '{}', status: 'ok' }],
+      nestedToolsByParent: new Map([
+        ['other', [{ id: 'other-child', name: 'write_file', args: '{}', status: 'pending' }]],
+        [
+          'call',
+          [
+            { id: 'child', name: 'write_file', args: '{}', status: 'running' },
+            { id: 'remote', name: 'mcp_lookup_0ab12cd', args: '{}', status: 'ok' },
+          ],
+        ],
       ]),
     });
     const part = turn.parts[0];
@@ -1695,6 +1702,7 @@ test('reuses committed projection across partial frames without retaining merged
   try {
     const settled = projectPiTurn({ ...options, active: false });
     expect(settled.parts[0]).toMatchObject({ state: 'interrupted' });
+    expect(projectPiTurn(options).parts[1]).toBe(settled.parts[1]);
     for (const text of ['First partial', 'Second partial']) {
       const partial: AssistantMessage = {
         ...call('', 3_000),
@@ -1704,6 +1712,7 @@ test('reuses committed projection across partial frames without retaining merged
       expect(turn.parts[0]).toMatchObject({ state: 'input-available' });
       expect(turn.parts[0]).not.toHaveProperty('output');
       expect(turn.parts[1]).toMatchObject({ text: `Saved phase\n\n${text}`, state: 'streaming' });
+      expect(turn.parts[1]).not.toBe(settled.parts[1]);
       expect(turn.usage?.inputTokens).toBe(10);
     }
     expect(parseInput).toHaveBeenCalledTimes(1);
@@ -1766,6 +1775,32 @@ test('merges adjacent Anthropic text within each assistant message across partia
 
   partial.content.push({ type: 'text', text: ' continues' });
   const latest = projectPiTurn(options);
+  expect(latest.parts[0]).toBe(first.parts[0]);
+  expect(latest.parts[1]).not.toBe(first.parts[1]);
+  const projectView = (turn: typeof first) =>
+    projectDurableHostTurn({
+      ...turn,
+      metadata: {
+        userParts: [],
+        referencedFileEntryIds: [],
+        hasHistoryBeforeActiveTurn: false,
+        inferenceSnapshot: {
+          version: 1,
+          model: {
+            uniqueModelId: 'provider::model',
+            providerId: 'provider',
+            modelId: 'model',
+            name: 'Model',
+          },
+          tools: [],
+          parameters: {},
+        },
+      },
+    }).assistant!;
+  const firstView = projectView(first);
+  const latestView = projectView(latest);
+  expect(latestView.parts[0]).toBe(firstView.parts[0]);
+  expect(latestView.parts[1]).not.toBe(firstView.parts[1]);
   expect(latest.parts.map((part) => (part.type === 'text' ? part.text : undefined))).toEqual([
     'Saved answer',
     'Live answer',

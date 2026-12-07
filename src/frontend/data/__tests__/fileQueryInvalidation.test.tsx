@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from '@tanstack/react-query';
 import { Image as ExpoImage } from 'expo-image';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -240,6 +240,82 @@ it.each([false, true])(
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   },
 );
+
+it('coalesces transcript invalidations with immediate turn-settle refreshes', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const active = [path, { limit: 12 }];
+  const completed = [path, { limit: 50 }];
+  const inactive = [path, { limit: 30 }];
+  const otherPath = '/agent-sessions/other/messages';
+  for (const key of [active, completed, inactive, [otherPath]]) client.setQueryData(key, []);
+  let resolveActive!: (data: string[]) => void;
+  const activeRead = jest.fn(
+    ({ signal }: { signal: AbortSignal }) =>
+      new Promise<string[]>((resolve) => {
+        resolveActive = resolve;
+        expect(signal.aborted).toBe(false);
+      }),
+  );
+  const observer = new QueryObserver(client, { queryKey: active, queryFn: activeRead });
+  const release = observer.subscribe(() => {});
+  const completedRead = jest.fn(async () => ['persisted']);
+  const releaseCompleted = new QueryObserver(client, {
+    queryKey: completed,
+    queryFn: completedRead,
+  }).subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+    changed([path, otherPath]);
+    // ChatProvider already refreshed both active windows for this session.
+    const refresh = client.invalidateQueries({ queryKey: [path], type: 'active' });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(activeRead).toHaveBeenCalledTimes(1);
+    expect(completedRead).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(completed)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(inactive)?.isInvalidated).toBe(true);
+    expect(client.getQueryState([otherPath])?.isInvalidated).toBe(true);
+
+    resolveActive(['persisted']);
+    await refresh;
+    expect(client.getQueryData(active)).toEqual(['persisted']);
+
+    // Another committed change without a live observer callback still refreshes active history.
+    changed([path]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(activeRead).toHaveBeenCalledTimes(2);
+    expect(completedRead).toHaveBeenCalledTimes(2);
+    resolveActive(['new persisted']);
+  } finally {
+    releaseCompleted();
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
 
 async function waitForCondition(predicate: () => boolean) {
   for (let index = 0; index < 20; index += 1) {

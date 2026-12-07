@@ -421,6 +421,19 @@ export type RuntimeOutputPart =
       error?: RuntimeError;
     };
 
+const immutableRuntimeParts = new WeakSet<RuntimeOutputPart>();
+
+/** Only the producer of a committed part can promise that its contents will stay unchanged. */
+export function markImmutableRuntimePart<T extends RuntimeOutputPart>(part: T): T {
+  Object.freeze(part);
+  immutableRuntimeParts.add(part);
+  return part;
+}
+
+export function isImmutableRuntimePart(part: RuntimeOutputPart): boolean {
+  return immutableRuntimeParts.has(part);
+}
+
 export type RuntimeApproval = {
   id: string;
   turnId: string;

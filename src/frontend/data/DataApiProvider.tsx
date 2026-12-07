@@ -13,9 +13,29 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
   const queryClient = useQueryClient();
   useEffect(() => {
     const paths = new Set<string>();
+    const refreshedTranscripts = new Map<string, Set<string>>();
+    // Record refreshes after the latest queued write, including events in the same clock tick.
+    const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+      if (!refreshedTranscripts.size || event.type !== 'updated') return;
+      if (
+        event.action.type === 'invalidate' ||
+        event.action.type === 'fetch' ||
+        (event.action.type === 'success' && event.action.manual)
+      ) {
+        const {
+          queryHash,
+          queryKey: [resource],
+        } = event.query;
+        refreshedTranscripts.get(String(resource))?.add(queryHash);
+      }
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = dataApi.subscribeChanges?.((changedPaths) => {
-      for (const path of changedPaths) paths.add(path);
+      for (const path of changedPaths) {
+        paths.add(path);
+        if (/^\/agent-sessions\/[^/]+\/messages$/.test(path))
+          refreshedTranscripts.set(path, new Set());
+      }
       // Coalesce a burst without postponing refresh indefinitely during long tool loops.
       timer ??= setTimeout(() => {
         const changed = new Set(paths);
@@ -26,18 +46,30 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
             path.startsWith('/files/entries/') ? [path.slice('/files/entries/'.length)] : [],
           ),
         );
+        const transcripts = new Map(refreshedTranscripts);
+        refreshedTranscripts.clear();
         void queryClient.invalidateQueries({
-          predicate: ({ queryKey: [resource, idOrKind], meta }) =>
-            changed.has(String(resource)) ||
-            (fileIds.size > 0 &&
-              ((Array.isArray(meta?.fileEntryIds) &&
-                meta.fileEntryIds.some((id) => fileIds.has(id))) ||
-                (resource === 'files' && fileIds.has(String(idOrKind))))),
+          predicate: ({ queryKey: [resource, idOrKind], queryHash, meta, state }) => {
+            const path = String(resource);
+            const refreshed = transcripts.get(path);
+            if (refreshed) {
+              // ChatProvider invalidates as soon as the last answer settles.
+              return state.fetchStatus !== 'fetching' && !refreshed.has(queryHash);
+            }
+            return (
+              changed.has(path) ||
+              (fileIds.size > 0 &&
+                ((Array.isArray(meta?.fileEntryIds) &&
+                  meta.fileEntryIds.some((id) => fileIds.has(id))) ||
+                  (resource === 'files' && fileIds.has(String(idOrKind)))))
+            );
+          },
         });
       }, 300);
     });
     return () => {
       unsubscribe?.();
+      unsubscribeCache();
       if (timer) clearTimeout(timer);
     };
   }, [dataApi, queryClient]);

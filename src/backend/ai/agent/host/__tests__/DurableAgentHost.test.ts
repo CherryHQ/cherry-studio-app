@@ -4916,6 +4916,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('shares a pending session read across frames starting the background reply', async () => {
+    const state = fixture();
+    const queued = await state.reserve('queued');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    const session = await state.store.getSession(state.sessionId);
+    const read = Promise.withResolvers<typeof session>();
+    const getSession = jest.spyOn(state.store, 'getSession').mockReturnValue(read.promise);
+    try {
+      const running = { ...queued, status: 'running' as const, parts: [] };
+      state.emit(running);
+      state.emit({ ...running, updatedAt: running.updatedAt + 1 });
+      state.emit({ ...running, updatedAt: running.updatedAt + 2 });
+      expect(getSession).toHaveBeenCalledTimes(1);
+      expect(state.background.startTurn).not.toHaveBeenCalled();
+
+      read.resolve(session);
+      await settle();
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      read.resolve(session);
+      getSession.mockRestore();
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('publishes trusted streaming deltas without reparsing or exposing the active message', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -4987,6 +5014,71 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('publishes preview-only tool updates and exposes the latest preview to new observers', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const deltas: Extract<AgentEvent, { type: 'message.delta' }>['delta'][] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type !== 'message.delta') return;
+      deltas.push(structuredClone(event.delta));
+      if (event.delta.op === 'tool.input.preview') event.delta.preview.text = 'listener mutation';
+    });
+    const tool = {
+      id: 'tool-preview',
+      type: 'tool',
+      toolCallId: 'call-preview',
+      toolRef: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write file',
+      state: 'input-streaming',
+    } satisfies RuntimeDurableTurn['parts'][number];
+    const emitTool = (part: RuntimeDurableTurn['parts'][number]) =>
+      state.emit({ ...turn, parts: [...turn.parts, part] });
+    try {
+      const named = { text: '', truncated: false, name: 'notes.md' };
+      const latest = { ...named, text: '# Notes' };
+      emitTool({ ...tool, inputPreview: { text: '', truncated: false } });
+      emitTool({ ...tool, inputPreview: named });
+      emitTool({ ...tool, inputPreview: latest });
+      emitTool({ ...tool, inputPreview: { ...latest } });
+      expect(deltas).toEqual([
+        expect.objectContaining({ op: 'part.add', index: turn.parts.length }),
+        { op: 'tool.input.preview', partId: tool.id, preview: named },
+        { op: 'tool.input.preview', partId: tool.id, preview: latest },
+      ]);
+
+      const attached = await state.host.observeSession(state.sessionId, () => {});
+      try {
+        expect(attached.snapshot.streamingMessage?.parts.at(-1)).toMatchObject({
+          id: tool.id,
+          inputPreview: latest,
+        });
+      } finally {
+        attached.unsubscribe();
+      }
+
+      deltas.length = 0;
+      const empty = { text: '', truncated: false };
+      emitTool({ ...tool, inputPreview: empty });
+      emitTool(tool);
+      emitTool({ ...tool, inputPreview: latest, input: { path: 'notes.md' } });
+      emitTool({ ...tool, inputPreview: latest, state: 'input-available' });
+      expect(deltas).toEqual([
+        { op: 'part.replace', part: expect.objectContaining({ inputPreview: empty }) },
+        {
+          op: 'part.replace',
+          part: expect.not.objectContaining({ inputPreview: expect.anything() }),
+        },
+        { op: 'part.replace', part: expect.objectContaining({ input: { path: 'notes.md' } }) },
+        { op: 'part.replace', part: expect.objectContaining({ state: 'input-available' }) },
+      ]);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('settles a live local reply after a transient transcript write failure', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -4996,6 +5088,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const events: AgentEvent[] = [];
     const onEvent = (event: AgentEvent) => events.push(event);
     const observed = await state.host.observeSession(state.sessionId, onEvent);
+    const parse = jest.spyOn(AgentEventSchema, 'parse');
     try {
       expect(observed.snapshot.activeTurn?.status).toBe('running');
       state.emit({ ...turn, status: 'completed' });
@@ -5008,7 +5101,18 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(events.findLast((event) => event.type === 'turn.updated')).toMatchObject({
         turn: { status: 'completed' },
       });
+      expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
+      expect(
+        parse.mock.calls.some(([event]) => (event as AgentEvent).type === 'message.finalized'),
+      ).toBe(false);
+      expect(() =>
+        state.host['publish'](state.sessionId, {
+          type: 'message.finalized',
+          message: { ...persisted!, id: '' },
+        }),
+      ).toThrow();
     } finally {
+      parse.mockRestore();
       observed.unsubscribe();
       await state.host.close();
     }
@@ -5098,8 +5202,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.quiesce();
       expect(save.mock.calls.map(([input]) => input.entries.map(({ seq }) => seq))).toEqual([
         [0],
-        [0, 2],
-        [0, 1, 2],
+        [2],
+        [1],
       ]);
       expect(settleMessage).toHaveBeenCalledTimes(1);
       expect(
@@ -5238,6 +5342,52 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
       ).toEqual(running.parts);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('retries only unconfirmed completed parts after a failed move and change', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const completed = (id: string, text: string) =>
+      ({ id, type: 'text', text, state: 'done' }) as const;
+    const first = completed('first', 'Original');
+    const second = completed('second', 'Move me');
+    const third = completed('third', 'Keep me');
+    state.emit({ ...running, updatedAt: 31, parts: [first, second, third] });
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    await state.host.initialize();
+    try {
+      await settle();
+      const write = [...state.host['completedPartWrites'].values()][0]!;
+      const updated = { ...first, text: 'Updated' };
+      const next = { ...running, updatedAt: 32, parts: [second, updated, third] };
+      save.mockRejectedValueOnce(new Error('Transient write failure'));
+      state.emit(next);
+      await settle();
+      expect(write.committedParts.get(first.id)).toEqual({ seq: 0, part: first });
+      expect(write.committedParts.get(second.id)).toEqual({ seq: 1, part: second });
+
+      state.emit(next);
+      await settle();
+      const sparse = [
+        { seq: 0, part: second },
+        { seq: 1, part: updated },
+      ];
+      expect(save.mock.calls.map(([input]) => input.entries)).toEqual([
+        [
+          { seq: 0, part: first },
+          { seq: 1, part: second },
+          { seq: 2, part: third },
+        ],
+        sparse,
+        sparse,
+      ]);
+      expect(write.committedParts.get(first.id)).toEqual(sparse[1]);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual(next.parts);
     } finally {
       await state.host.close();
     }
@@ -5454,12 +5604,17 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       parts: [{ id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' }],
     };
     const messageSpy = jest.spyOn(state.conversations, 'message');
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
     try {
-      state.emit({
+      const redacted: RuntimeDurableTurn = {
         ...running,
         updatedAt: 31,
         parts: [{ id: 'reasoning-2', type: 'reasoning', text: '', hasText: true, state: 'done' }],
-      });
+      };
+      state.emit(redacted);
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+      state.emit(redacted);
       state.copies.get(laneKey(runtimeLane(state.sessionId)))!.turns = [fullTurn];
       await settle();
       expect(messageSpy).toHaveBeenCalledWith(running.identity, running.assistantMessageId, {
@@ -5470,6 +5625,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ).toEqual([
         { id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' },
       ]);
+      state.emit(redacted);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(messageSpy).toHaveBeenCalledTimes(2);
     } finally {
       await state.host.close();
     }

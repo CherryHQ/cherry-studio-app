@@ -6,13 +6,18 @@ import {
   AgentUserPartsSchema,
   AgentMessageViewSchema,
   AgentTurnViewSchema,
-  readAgentInferenceSnapshot,
+  type AgentMessagePart,
   type AgentMessageView,
   type AgentTurnView,
 } from '@/shared/contracts/agent';
 import type { MessageRuntimeSpan, MessageRuntimeTiming } from '@/shared/data/types/message';
 
-import { RuntimeCorruptLaneError, type RuntimeDurableTurn } from '../runtime';
+import {
+  isImmutableRuntimePart,
+  RuntimeCorruptLaneError,
+  type RuntimeDurableTurn,
+  type RuntimeOutputPart,
+} from '../runtime';
 import { toAgentErrorView, toAgentMessagePart } from './runtimeProjection';
 
 /** Display identities accompany execution; terminal content and replay settle into Cherry. */
@@ -31,6 +36,24 @@ export const DurableTurnMetadataSchema = z.object({
   /** The question's original creation time, preserved when retrying or adding sibling answers. */
   userCreatedAt: z.string().optional(),
 });
+
+// The metadata and part boundaries validate these two fields before assembly. safeExtend
+// preserves the message-level checks, including the cross-part quote carrier refinement.
+const DurableMessageViewSchema = AgentMessageViewSchema.safeExtend({
+  parts: z.custom<AgentMessagePart[]>(),
+  inferenceSnapshot: z.custom<AgentMessageView['inferenceSnapshot']>(),
+});
+const committedMessageParts = new WeakMap<RuntimeOutputPart, AgentMessagePart>();
+
+function projectPart(part: RuntimeOutputPart): AgentMessagePart {
+  if (!isImmutableRuntimePart(part)) return toAgentMessagePart(part);
+  let projected = committedMessageParts.get(part);
+  if (!projected) {
+    projected = toAgentMessagePart(part);
+    committedMessageParts.set(part, projected);
+  }
+  return projected;
+}
 
 /** The desktop-aligned message timing: wall clock, tool execution, and approval waits. */
 export function durableRuntimeTiming(turn: RuntimeDurableTurn): MessageRuntimeTiming | undefined {
@@ -83,10 +106,10 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
       createdAt: new Date(turn.createdAt).toISOString(),
       updatedAt: new Date(turn.updatedAt).toISOString(),
       modelId: metadata.inferenceSnapshot.model.uniqueModelId,
-      inferenceSnapshot: readAgentInferenceSnapshot(metadata.inferenceSnapshot),
+      inferenceSnapshot: { status: 'supported' as const, snapshot: metadata.inferenceSnapshot },
       stats: null,
     };
-    const user = AgentMessageViewSchema.parse({
+    const user = DurableMessageViewSchema.parse({
       ...common,
       ...(metadata.userCreatedAt ? { createdAt: metadata.userCreatedAt } : {}),
       ...(metadata.parentMessageId !== undefined ? { parentId: metadata.parentMessageId } : {}),
@@ -99,7 +122,7 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
       ...(metadata.retainedParts ?? []),
       ...turn.parts
         .filter((part) => !metadata.inferenceSnapshot.imageGeneration || part.type !== 'tool')
-        .map(toAgentMessagePart),
+        .map(projectPart),
     ];
     if (error)
       parts.push({
@@ -108,7 +131,7 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
         data: error,
       });
     const assistant = turn.hasAssistant
-      ? AgentMessageViewSchema.parse({
+      ? DurableMessageViewSchema.parse({
           ...common,
           id: turn.assistantMessageId,
           parentId: turn.userMessageId,
