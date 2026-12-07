@@ -4,6 +4,7 @@ import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallbac
 import { useTranslation } from 'react-i18next';
 import { type StyleProp, type TextStyle, View } from 'react-native';
 
+import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -72,6 +73,7 @@ function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation
   const canDictate = useDictationAvailability();
   const hasDraft = useComposerDraftSelector(selectHasDraftText);
   const { state } = dictation;
+  useLockTabBarMinimize(state !== 'idle');
   const status = (state === 'listening' || state === 'finishing') && !hasDraft ? state : null;
   const { streaming } = props;
   const renderPrimary = useCallback(

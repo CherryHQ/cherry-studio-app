@@ -11,20 +11,26 @@ import {
 import { type LayoutChangeEvent, Pressable, View, type ViewInstance } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
+  ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
+  useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { spring } from '../../../motion';
 import {
   composerHorizontalScreenInset,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../utils/composer-dock-layout';
 import { useComposerExpansion } from './composer-expansion';
+
+const INLINE_MAX_CONTENT_HEIGHT = 64;
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
 const COMPOSER_DOCK_FADE_OVERLAP = 1;
@@ -54,6 +60,12 @@ const DOCK_FADE_SURFACES = {
 
 export type ComposerDockBackgroundClassName = keyof typeof DOCK_FADE_SURFACES;
 
+export type ComposerDockInlineLayout = {
+  active: boolean;
+  leadingInset: number;
+  verticalDrop: number;
+};
+
 export type ComposerDockProps = PropsWithChildren<{
   /** Paints a solid floor below the compact composer with a short soft fade into its bottom edge. */
   backgroundClassName?: ComposerDockBackgroundClassName;
@@ -63,6 +75,10 @@ export type ComposerDockProps = PropsWithChildren<{
   collapseLabel?: string;
   /** Extra resting bottom clearance (e.g. a floating bottom navigation bar), eased to 0 on keyboard/expansion. */
   extraBottomOffset?: number;
+  /** Disables inline tab bar docking (e.g. when the composer has a draft, attachment, or focus). */
+  inlineDisabled?: SharedValue<boolean>;
+  /** Target inset and downward shift when docking beside a minimized iOS tab bar orb. */
+  inlineLayout?: SharedValue<ComposerDockInlineLayout>;
   /**
    * Follows keyboard coordinates only while true, so another surface can own input. Read on the
    * UI thread: focus lifts the dock on the keyboard's first frame, not after a React commit.
@@ -77,6 +93,8 @@ export function ComposerDock({
   children,
   containerRef,
   extraBottomOffset = 0,
+  inlineDisabled,
+  inlineLayout,
   layoutMode = 'floating',
   collapseLabel = 'Collapse editor',
   keyboardTracking,
@@ -100,7 +118,9 @@ export function ComposerDock({
   const compactDockHeight = expansion?.meta.compactDockHeight;
   const contentInset = expansion?.meta.contentInset;
   const dockLift = expansion?.meta.dockLift;
+  const dockDrop = expansion?.meta.dockDrop;
   const editorMorphing = expansion?.meta.editorMorphing;
+  const restingContentHeight = useSharedValue(0);
 
   const recordCompactHeight = useCallback(
     (height: number) => {
@@ -119,8 +139,9 @@ export function ComposerDock({
       compactDockHeight?.set(0);
       contentInset?.set(0);
       dockLift?.set(0);
+      dockDrop?.set(0);
     };
-  }, [compactDockHeight, contentInset, dockLift, isExpandable]);
+  }, [compactDockHeight, contentInset, dockDrop, dockLift, isExpandable]);
 
   useEffect(() => {
     if (!isExpandable || isPresented) return;
@@ -153,18 +174,43 @@ export function ComposerDock({
     },
   );
 
+  const inlineTarget = useDerivedValue(() => {
+    if (!inlineLayout || isPresented) return 0;
+    if (inlineDisabled?.get()) return 0;
+    if (keyboardProgress.get() > 0.05) return 0;
+    const measuredContent = restingContentHeight.get();
+    if (measuredContent > INLINE_MAX_CONTENT_HEIGHT) return 0;
+    return inlineLayout.get().active ? 1 : 0;
+  });
+
+  const inlineProgress = useDerivedValue(() =>
+    withSpring(inlineTarget.get(), {
+      ...spring.settle,
+      reduceMotion: ReduceMotion.System,
+    }),
+  );
+
   const stickyTranslation = useDerivedValue(() => {
     const isTracking = keyboardTracking?.get() ?? true;
-    if (!isTracking) return 0;
     const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
+    const inlineDrop =
+      (inlineLayout?.get().verticalDrop ?? 0) *
+      inlineProgress.get() *
+      (1 - expandProgress) *
+      (1 - (isTracking ? keyboardProgress.get() : 0));
+    if (!isTracking) return inlineDrop;
     const baseTranslation = keyboardHeight.get() + keyboardProgress.get() * keyboardOffset;
     const collapsedExtraOffset =
       Math.min(restingExtraOffset, Math.max(0, -baseTranslation)) * (1 - expandProgress);
-    return baseTranslation + collapsedExtraOffset;
+    return baseTranslation + collapsedExtraOffset + inlineDrop;
   });
   useAnimatedReaction(
     () => (isExpandable ? Math.max(0, -stickyTranslation.get()) : 0),
     (lift) => dockLift?.set(lift),
+  );
+  useAnimatedReaction(
+    () => (isExpandable ? Math.max(0, stickyTranslation.get()) : 0),
+    (drop) => dockDrop?.set(drop),
   );
   const stickyStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: stickyTranslation.get() }],
@@ -186,21 +232,48 @@ export function ComposerDock({
   const dockStyle = useAnimatedStyle(() => {
     const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
     const restingOffset = restingExtraOffset * (1 - expandProgress);
+    const baseHorizontal = composerHorizontalScreenInset * (1 - expandProgress);
+    if (!inlineLayout) {
+      return {
+        paddingBottom: bottomPadding + restingOffset,
+        paddingHorizontal: baseHorizontal,
+      };
+    }
+    const targetLeading = Math.max(composerHorizontalScreenInset, inlineLayout.get().leadingInset);
+    const extraLeading =
+      (targetLeading - composerHorizontalScreenInset) * inlineProgress.get() * (1 - expandProgress);
     return {
       paddingBottom: bottomPadding + restingOffset,
-      paddingHorizontal: composerHorizontalScreenInset * (1 - expandProgress),
+      paddingEnd: baseHorizontal,
+      paddingStart: baseHorizontal + extraLeading,
     };
   });
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      if (isExpandable && !isPresented) {
-        recordCompactHeight(event.nativeEvent.layout.height);
+      const measuredHeight = event.nativeEvent.layout.height;
+      if (!isPresented && keyboardProgress.get() < 0.05) {
+        restingContentHeight.set(
+          Math.max(0, Math.ceil(measuredHeight - (bottomPadding + restingExtraOffset))),
+        );
       }
-      onHeightChange?.(event.nativeEvent.layout.height);
+      if (isExpandable && !isPresented) {
+        recordCompactHeight(measuredHeight);
+      }
+      onHeightChange?.(measuredHeight);
       onLayout?.(event);
     },
-    [isExpandable, isPresented, onHeightChange, onLayout, recordCompactHeight],
+    [
+      bottomPadding,
+      isExpandable,
+      isPresented,
+      keyboardProgress,
+      onHeightChange,
+      onLayout,
+      recordCompactHeight,
+      restingContentHeight,
+      restingExtraOffset,
+    ],
   );
 
   // Move the dock boundary with its content: Android BlurTargetView clips
@@ -212,7 +285,9 @@ export function ComposerDock({
       className={layoutMode === 'flow' ? 'z-10 shrink-0' : 'absolute right-0 bottom-0 left-0 z-10'}
       onAccessibilityEscape={isPresented ? expansion?.actions.collapse : undefined}
       onLayout={
-        (isExpandable && !isPresented) || onHeightChange || onLayout ? handleLayout : undefined
+        (isExpandable && !isPresented) || inlineLayout || onHeightChange || onLayout
+          ? handleLayout
+          : undefined
       }
       pointerEvents="box-none"
       style={isExpandable ? stickyStyle : [dockStyle, stickyStyle]}

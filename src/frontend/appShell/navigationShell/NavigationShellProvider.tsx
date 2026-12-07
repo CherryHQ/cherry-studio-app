@@ -45,6 +45,7 @@ import {
   usesNativeCompactTabBar,
 } from './shellMode';
 import {
+  DEFAULT_TAB_BAR_INLINE_METRICS,
   type DockRect,
   type MainNavigatorHandler,
   type MiddleColumnSource,
@@ -61,9 +62,12 @@ import {
   NavigationShellLayoutContext,
   type NavigationShellLayoutState,
   type NavigationShellState,
+  NavigationShellTabBarInlineContext,
+  NavigationShellTabBarMinimizeContext,
   NavigationShellVisibilityContext,
   type NavigationShellVisibilityState,
   type NavPinPopoverState,
+  type TabBarInlineMetrics,
 } from './state';
 
 export function NavigationShellProvider({ children }: PropsWithChildren) {
@@ -100,6 +104,8 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   );
 
   const [hideDockCount, setHideDockCount] = useState(0);
+  const [lockTabBarMinimizeCount, setLockTabBarMinimizeCount] = useState(0);
+  const tabBarInlineMetrics = useSharedValue<TabBarInlineMetrics>(DEFAULT_TAB_BAR_INLINE_METRICS);
   const platform = Platform?.OS ?? 'ios';
   const [restingDockHeight, setRestingDockHeight] = useState(
     usesNativeCompactTabBar(platform)
@@ -161,6 +167,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const isOnboardingBlocking = useFirstUseAdmission() !== 'admitted';
   const isDockVisible =
     !isOnboardingBlocking && shellMode === 'compact-dock' && isAtRoot && hideDockCount === 0;
+  const isTabBarMinimizeLocked = lockTabBarMinimizeCount > 0;
   const isVerticalRailVisible =
     !isOnboardingBlocking && shellMode === 'vertical-rail' && isAtRoot && hideDockCount === 0;
   const restingDockClearance =
@@ -196,12 +203,30 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
           ? columnWidths.sidebar
           : 0;
 
+  useEffect(() => {
+    tabBarInlineMetrics.set(DEFAULT_TAB_BAR_INLINE_METRICS);
+  }, [activeDockTab, isDockVisible, shellMode, tabBarInlineMetrics]);
+
   const registerHideDock = useCallback(() => {
     setHideDockCount((count) => count + 1);
     return () => {
       setHideDockCount((count) => Math.max(0, count - 1));
     };
   }, []);
+
+  const registerLockTabBarMinimize = useCallback(() => {
+    setLockTabBarMinimizeCount((count) => count + 1);
+    return () => {
+      setLockTabBarMinimizeCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
+
+  const reportTabBarInlineMetrics = useCallback(
+    (metrics: TabBarInlineMetrics) => {
+      tabBarInlineMetrics.set(metrics);
+    },
+    [tabBarInlineMetrics],
+  );
 
   const reportDockHeight = useCallback((nextHeight: number) => {
     if (nextHeight <= 0) return;
@@ -432,10 +457,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       pinTabToDock,
       registerDockRect,
       registerHideDock,
+      registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
       reportDockHeight,
       reportMiddleColumnWidth,
+      reportTabBarInlineMetrics,
       setFileListCollapsed,
       toggleFileListCollapsed,
       unpinTabFromDock,
@@ -449,10 +476,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       pinTabToDock,
       registerDockRect,
       registerHideDock,
+      registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
       reportDockHeight,
       reportMiddleColumnWidth,
+      reportTabBarInlineMetrics,
       toggleFileListCollapsed,
       unpinTabFromDock,
     ],
@@ -491,7 +520,11 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
           <NavigationShellContext value={stateValue}>
             <NavigationShellDragContext value={dragController}>
               <NavigationShellInteractionContext value={interactionValue}>
-                {children}
+                <NavigationShellTabBarInlineContext value={tabBarInlineMetrics}>
+                  <NavigationShellTabBarMinimizeContext value={isTabBarMinimizeLocked}>
+                    {children}
+                  </NavigationShellTabBarMinimizeContext>
+                </NavigationShellTabBarInlineContext>
               </NavigationShellInteractionContext>
             </NavigationShellDragContext>
           </NavigationShellContext>

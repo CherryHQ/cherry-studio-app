@@ -6,6 +6,7 @@ import {
   FileBrowserRow,
   ShimmerText,
   Skeleton,
+  Surface,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
@@ -384,14 +385,16 @@ function ArtifactsHandle({
           <Animated.View
             accessibilityElementsHidden={!isOpen}
             accessibilityViewIsModal={isOpen}
-            className="absolute top-0 left-0 max-w-full rounded-3xl border border-border-subtle bg-popover shadow-md"
+            className="absolute top-0 left-0 max-w-full rounded-3xl shadow-md"
             importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
             onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
             pointerEvents={isOpen ? 'auto' : 'none'}
             style={panelPosition}
             testID="chat-artifacts-popover"
           >
-            <DrawerSections fileEntryIds={fileEntryIds} onClose={close} sessions={sessions} />
+            <Surface shape="card" tone="popover" className="border border-border-subtle bg-popover">
+              <DrawerSections fileEntryIds={fileEntryIds} onClose={close} sessions={sessions} />
+            </Surface>
           </Animated.View>
         </>
       ) : null}
@@ -418,11 +421,17 @@ function ArtifactsHandle({
                   className="absolute left-[5px] rounded-full bg-foreground"
                   style={[BAR_SIZE, barStyle]}
                 />
-                <Animated.View
-                  className="h-11 w-9 items-center justify-center rounded-2xl border border-border-subtle bg-popover shadow-sm"
-                  style={capsuleStyle}
-                >
-                  <BoxIcon className="size-4 text-foreground" />
+                <Animated.View style={capsuleStyle}>
+                  <Surface
+                    interactive
+                    shape="pill"
+                    tone="chrome"
+                    className="border border-border-subtle bg-popover shadow-sm"
+                  >
+                    <View className="h-11 w-9 items-center justify-center">
+                      <BoxIcon className="size-4 text-foreground" />
+                    </View>
+                  </Surface>
                 </Animated.View>
               </View>
             </GestureDetector>

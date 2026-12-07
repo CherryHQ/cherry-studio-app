@@ -25,13 +25,16 @@ const mockDescriptors = Object.fromEntries(
 const mockNavigateToDestination = jest.fn();
 const mockReorderMiddleTab = jest.fn();
 const mockReportDockHeight = jest.fn();
+const mockReportTabBarInlineMetrics = jest.fn();
 const mockUnpinTabFromDock = jest.fn();
 const mockNavigatorProps = jest.fn();
 let mockPinnedTabs: NavigationShellLayoutState['pinnedTabs'];
 let mockShellMode: NavigationShellLayoutState['shellMode'];
 let mockIsDockVisible: boolean;
+let mockIsTabBarMinimizeLocked: boolean;
 let mockFocusedTab: NavTabId;
 let mockTheme: 'light' | 'dark';
+let mockLiquidGlass = false;
 
 jest.mock('expo-router', () => ({
   TabRouter: jest.fn(),
@@ -71,13 +74,30 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('../../../../../../modules/tab-bar-menu', () => ({
   TabBarMenuAnchorView: 'TabBarMenuAnchorView',
+  TabBarScrollBindingView: 'TabBarScrollBindingView',
+  TabBarStateObserverView: 'TabBarStateObserverView',
+}));
+
+jest.mock('@/frontend/utils/constants', () => ({
+  get isLiquidGlassAvailable() {
+    return mockLiquidGlass;
+  },
 }));
 
 jest.mock('../../state', () => ({
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT: 56,
+  DEFAULT_TAB_BAR_INLINE_METRICS: {
+    minimized: false,
+    orbLeadingExtent: 0,
+    orbCenterFromBottom: 0,
+    orbHeight: 0,
+  },
+  useIsTabBarMinimizeLocked: () => mockIsTabBarMinimizeLocked,
   useNavigationShellActions: () => ({
     navigateToDestination: mockNavigateToDestination,
     reorderMiddleTab: mockReorderMiddleTab,
     reportDockHeight: mockReportDockHeight,
+    reportTabBarInlineMetrics: mockReportTabBarInlineMetrics,
     unpinTabFromDock: mockUnpinTabFromDock,
   }),
   useNavigationShellLayout: () => ({ pinnedTabs: mockPinnedTabs, shellMode: mockShellMode }),
@@ -127,8 +147,10 @@ describe('MainTabsNavigator on iOS', () => {
     mockPinnedTabs = ['agents'];
     mockShellMode = 'compact-dock';
     mockIsDockVisible = true;
+    mockIsTabBarMinimizeLocked = false;
     mockFocusedTab = 'chat';
     mockTheme = 'dark';
+    mockLiquidGlass = false;
     act(() => {
       renderer = create(<MainTabsNavigator />);
     });
@@ -340,5 +362,65 @@ describe('MainTabsNavigator on iOS', () => {
       observe({ insets: { bottom: 105 } });
     }
     expect(mockReportDockHeight).toHaveBeenCalledTimes(1);
+  });
+
+  test('integrates iOS 26 per-tab minimizeBehavior, scroll binding, observer, and minimize lock', () => {
+    mockLiquidGlass = true;
+    update();
+
+    expect(host().props.ios).toMatchObject({
+      tabBarMinimizeBehavior: 'onScrollDown',
+    });
+    expect(host().props.ios.bottomAccessory).toBeUndefined();
+    const stateObserver = renderer.root.findByType('TabBarStateObserverView' as never);
+    expect(stateObserver.props.enabled).toBe(true);
+    expect(stateObserver.props.outerBottomInset).toBe(34);
+    act(() => {
+      stateObserver.props.onStateChange({
+        minimized: true,
+        orbLeadingExtent: 83,
+        orbCenterFromBottom: 52,
+        orbHeight: 62,
+      });
+    });
+    expect(mockReportTabBarInlineMetrics).toHaveBeenLastCalledWith({
+      minimized: true,
+      orbLeadingExtent: 83,
+      orbCenterFromBottom: 52,
+      orbHeight: 62,
+    });
+
+    const observer = renderer.root.findByType('SafeAreaListener' as never);
+    // Transient minimized heights below threshold are ignored; canonical 56pt height is recorded.
+    observer.props.onChange({ insets: { bottom: 68 } });
+    observer.props.onChange({ insets: { bottom: 90 } });
+    expect(mockReportDockHeight.mock.calls).toEqual([[56]]);
+    // Chat scroll binding lives inside MessageList, not duplicated on Tabs.Screen.
+    expect(renderer.root.findAllByType('TabBarScrollBindingView' as never)).toHaveLength(0);
+
+    // Locking minimize (e.g. non-empty draft or empty chat) sets never and resets inline metrics.
+    mockIsTabBarMinimizeLocked = true;
+    update();
+    expect(host().props.ios.tabBarMinimizeBehavior).toBe('never');
+    expect(renderer.root.findByType('TabBarStateObserverView' as never).props.enabled).toBe(false);
+    expect(mockReportTabBarInlineMetrics).toHaveBeenLastCalledWith({
+      minimized: false,
+      orbLeadingExtent: 0,
+      orbCenterFromBottom: 0,
+      orbHeight: 0,
+    });
+    mockIsTabBarMinimizeLocked = false;
+
+    // Content tabs enable onScrollDown minimization and mount TabBarScrollBindingView.
+    mockFocusedTab = 'agents';
+    update();
+    expect(host().props.ios.tabBarMinimizeBehavior).toBe('onScrollDown');
+    expect(renderer.root.findAllByType('TabBarScrollBindingView' as never)).toHaveLength(1);
+
+    // Canvas tab never minimizes UIKit's tab bar.
+    mockPinnedTabs = ['drawings'];
+    mockFocusedTab = 'drawings';
+    update();
+    expect(host().props.ios.tabBarMinimizeBehavior).toBe('never');
   });
 });

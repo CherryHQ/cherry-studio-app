@@ -3,6 +3,7 @@ import {
   Fragment,
   type ComponentProps,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,6 +16,7 @@ import { Screen, ScreenContainer, Tabs } from 'react-native-screens';
 import { useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
 import {
@@ -22,6 +24,8 @@ import {
   type TabBarMenuActionEvent,
   TabBarMenuAnchorView,
   type TabBarMenuItem,
+  TabBarScrollBindingView,
+  TabBarStateObserverView,
 } from '../../../../../modules/tab-bar-menu';
 import { resolveActiveDockTab, resolveDockPopoverActions, resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
@@ -33,11 +37,16 @@ import {
   type NavTabId,
 } from '../navRouteManifest';
 import {
+  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
+  DEFAULT_TAB_BAR_INLINE_METRICS,
+  useIsTabBarMinimizeLocked,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
 } from '../state';
 import { navTabBarIcons } from './navTabBarIcons';
+
+const MINIMIZED_TAB_BAR_THRESHOLD = DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT - 8;
 
 const tabIdsByStackRoute = new Map<string, NavTabId>();
 for (const id of NAV_DESTINATION_IDS) {
@@ -67,7 +76,10 @@ function NativeTabBarInsetObserver({
     <SafeAreaListener
       onChange={({ insets }) => {
         const extraBottomInset = Math.round(insets.bottom - outerBottomInset);
-        if (isObserving.current && extraBottomInset > 0) reportDockHeight(extraBottomInset);
+        // Ignore minimized or accessory-inflated bar heights so dock clearance stays canonical.
+        if (isObserving.current && extraBottomInset >= MINIMIZED_TAB_BAR_THRESHOLD) {
+          reportDockHeight(extraBottomInset);
+        }
       }}
       pointerEvents="none"
       style={StyleSheet.absoluteFill}
@@ -78,8 +90,14 @@ function NativeTabBarInsetObserver({
 function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<object>) {
   const { pinnedTabs, shellMode } = useNavigationShellLayout();
   const { isDockVisible } = useNavigationShellVisibility();
-  const { navigateToDestination, reorderMiddleTab, reportDockHeight, unpinTabFromDock } =
-    useNavigationShellActions();
+  const {
+    navigateToDestination,
+    reorderMiddleTab,
+    reportDockHeight,
+    reportTabBarInlineMetrics,
+    unpinTabFromDock,
+  } = useNavigationShellActions();
+  const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();
   const { theme } = useUniwind();
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
   const outerInsets = useSafeAreaInsets();
@@ -138,6 +156,15 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
   );
   // Let the router reconcile a native tap before sending the next controlled selection.
   const deferredRequest = useDeferredValue(navStateRequest);
+  const tabBarMinimizeBehavior =
+    isLiquidGlassAvailable && activeDockTab !== 'drawings' && !isTabBarMinimizeLocked
+      ? 'onScrollDown'
+      : 'never';
+  useEffect(() => {
+    if (tabBarMinimizeBehavior === 'never') {
+      reportTabBarInlineMetrics(DEFAULT_TAB_BAR_INLINE_METRICS);
+    }
+  }, [reportTabBarInlineMetrics, tabBarMinimizeBehavior]);
   const onTabSelected: NonNullable<TabsHostProps['onTabSelected']> = ({
     nativeEvent: { selectedScreenKey: nextKey, provenance: nextProvenance, actionOrigin },
   }) => {
@@ -154,7 +181,7 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
       ios={{
         tabBarControllerMode: 'tabBar',
         tabBarHiddenAnimationEnabled: true,
-        tabBarMinimizeBehavior: 'never',
+        tabBarMinimizeBehavior,
         tabBarTintColor: foregroundColor,
       }}
       nativeContainerStyle={{ backgroundColor }}
@@ -217,6 +244,27 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
                   enabled={isDockVisible && shellMode === 'compact-dock'}
                   items={tabBarMenuItems}
                   onAction={handleTabBarMenuAction}
+                />
+              ) : null}
+              {isSelected &&
+              isLiquidGlassAvailable &&
+              tabId !== 'chat' &&
+              TabBarScrollBindingView ? (
+                <TabBarScrollBindingView
+                  bindingKey={focusedRoute.key}
+                  edgeEffect="soft"
+                  enabled={isDockVisible && shellMode === 'compact-dock'}
+                />
+              ) : null}
+              {isSelected &&
+              isLiquidGlassAvailable &&
+              isDockVisible &&
+              shellMode === 'compact-dock' &&
+              TabBarStateObserverView ? (
+                <TabBarStateObserverView
+                  enabled={tabBarMinimizeBehavior !== 'never'}
+                  onStateChange={reportTabBarInlineMetrics}
+                  outerBottomInset={outerInsets.bottom}
                 />
               ) : null}
               {isSelected && isDockVisible && shellMode === 'compact-dock' ? (

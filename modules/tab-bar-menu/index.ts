@@ -42,9 +42,68 @@ const styles = StyleSheet.create({
   },
 });
 
+export type TabBarScrollEdgeEffect = 'automatic' | 'hard' | 'soft' | 'hidden';
+
+export type TabBarScrollBindingProps = {
+  bindingKey?: string;
+  edgeEffect?: TabBarScrollEdgeEffect;
+  enabled?: boolean;
+};
+
+type NativeTabBarScrollBindingProps = {
+  bindingKey?: string;
+  edgeEffect?: TabBarScrollEdgeEffect;
+  enabled?: boolean;
+  pointerEvents: 'none';
+  style: typeof styles.anchor;
+};
+
+export type TabBarStateChangeEvent = {
+  minimized: boolean;
+  orbLeadingExtent: number;
+  orbCenterFromBottom: number;
+  orbHeight: number;
+};
+
+export type TabBarStateObserverProps = {
+  enabled?: boolean;
+  outerBottomInset: number;
+  onStateChange: (event: TabBarStateChangeEvent) => void;
+};
+
+type NativeTabBarStateObserverProps = {
+  enabled?: boolean;
+  outerBottomInset: number;
+  onStateChange?: (event: NativeSyntheticEvent<TabBarStateChangeEvent>) => void;
+  pointerEvents: 'none';
+  style: typeof StyleSheet.absoluteFill;
+};
+
 const NativeTabBarMenuAnchor: ComponentType<NativeTabBarMenuAnchorProps> | null = (() => {
   try {
     return requireNativeView<NativeTabBarMenuAnchorProps>('TabBarMenu');
+  } catch {
+    return null;
+  }
+})();
+
+const NativeTabBarScrollBinding: ComponentType<NativeTabBarScrollBindingProps> | null = (() => {
+  try {
+    return requireNativeView<NativeTabBarScrollBindingProps>(
+      'TabBarMenu',
+      'TabBarScrollBindingView',
+    );
+  } catch {
+    return null;
+  }
+})();
+
+const NativeTabBarStateObserver: ComponentType<NativeTabBarStateObserverProps> | null = (() => {
+  try {
+    return requireNativeView<NativeTabBarStateObserverProps>(
+      'TabBarMenu',
+      'TabBarStateObserverView',
+    );
   } catch {
     return null;
   }
@@ -66,5 +125,44 @@ export const TabBarMenuAnchorView: ComponentType<TabBarMenuAnchorProps> | null =
       onAction: (event: NativeSyntheticEvent<TabBarMenuActionEvent>) => onAction(event.nativeEvent),
       pointerEvents: 'none',
       style: styles.anchor,
+    });
+})();
+
+/**
+ * Binds the container's primary vertical `UIScrollView` to its enclosing `UIViewController`
+ * via `setContentScrollView(_:for:)` and configures iOS 26 `UIScrollEdgeEffect`.
+ */
+export const TabBarScrollBindingView: ComponentType<TabBarScrollBindingProps> | null = (() => {
+  if (NativeTabBarScrollBinding === null) {
+    return null;
+  }
+  const NativeView = NativeTabBarScrollBinding;
+  return ({ bindingKey = '', edgeEffect = 'soft', enabled = true }: TabBarScrollBindingProps) =>
+    createElement(NativeView, {
+      bindingKey,
+      edgeEffect,
+      enabled,
+      pointerEvents: 'none',
+      style: styles.anchor,
+    });
+})();
+
+/**
+ * Observes the enclosing `UITabBarController`'s `UITabBar` layout and reports scroll-minimized
+ * orb geometry on iOS 26+. Resolves to `null` when unavailable.
+ */
+export const TabBarStateObserverView: ComponentType<TabBarStateObserverProps> | null = (() => {
+  if (NativeTabBarStateObserver === null) {
+    return null;
+  }
+  const NativeView = NativeTabBarStateObserver;
+  return ({ enabled = true, onStateChange, outerBottomInset }: TabBarStateObserverProps) =>
+    createElement(NativeView, {
+      enabled,
+      onStateChange: (event: NativeSyntheticEvent<TabBarStateChangeEvent>) =>
+        onStateChange(event.nativeEvent),
+      outerBottomInset,
+      pointerEvents: 'none',
+      style: StyleSheet.absoluteFill,
     });
 })();

@@ -80,6 +80,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     Input: TextInput,
     Spinner: () => null,
+    Surface: ({ children, ...props }: PropsWithChildren<object>) =>
+      createElement(View, props, children),
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),

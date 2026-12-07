@@ -14,6 +14,7 @@ import {
   parseChatRoute,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
+import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerAttachments,
   type ComposerSendPayload,
@@ -331,6 +332,14 @@ export const ChatInput = memo(function ChatInput({
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
   );
+  const isPaintingMode = Boolean(
+    mode === 'standard' &&
+    !replyModels &&
+    selectedModelItem &&
+    isImageGenerationModel(selectedModelItem.model) &&
+    !skillAction,
+  );
+  useLockTabBarMinimize(isPaintingMode);
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -384,11 +393,7 @@ export const ChatInput = memo(function ChatInput({
             </View>
           </BackgroundPressExclusion>
         ) : null}
-        {mode === 'standard' &&
-        !replyModels &&
-        selectedModelItem &&
-        isImageGenerationModel(selectedModelItem.model) &&
-        !skillAction ? (
+        {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
             canSend={editing ? canSendEdit && canSend : canSend}

@@ -7,7 +7,7 @@ import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type LayoutChangeEvent, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
   runOnJS,
@@ -16,6 +16,9 @@ import {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
+
+import { TabBarScrollBindingView } from '../../../../modules/tab-bar-menu';
 import { MessageListDisclosureProvider } from './list/MessageListDisclosureContext';
 import {
   getMessageListScrollProgress,
@@ -357,6 +360,9 @@ export function MessageList({
               // `true` whenever the scroll does not actually land at the end.
               onPress={handleScrollToEnd}
             />
+          ) : null}
+          {Platform.OS === 'ios' && isLiquidGlassAvailable && TabBarScrollBindingView ? (
+            <TabBarScrollBindingView bindingKey={dataKey ?? 'live'} edgeEffect="soft" enabled />
           ) : null}
         </View>
       </MessageListLiveTailProvider>
