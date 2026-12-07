@@ -198,7 +198,7 @@ it('keeps liveResourceMessages referentially empty for text streaming and projec
   expect(result.liveResourceMessages.map((row) => row.id)).toEqual(['live-dispatch']);
 });
 
-const citationMessage = (id: string): AgentMessageView => ({
+const citationMessage = (id: string, sourceId = 'lookup-1'): AgentMessageView => ({
   ...message(id),
   parts: [
     {
@@ -211,7 +211,7 @@ const citationMessage = (id: string): AgentMessageView => ({
       input: { query: 'source' },
       state: 'output-available',
       output: {
-        value: [{ id: 'lookup-1', title: id, url: 'https://example.com', content: 'Source' }],
+        value: [{ id: sourceId, title: id, url: 'https://example.com', content: 'Source' }],
         artifacts: [],
       },
     },
@@ -274,6 +274,43 @@ it('finds sources past the former page cap and stops once the requested source i
     await result.messageWindow.readCitations!('msg-1', ['lookup-1'], new AbortController().signal),
   ).toEqual([{ id: 'lookup-1', title: 'older-source', url: 'https://example.com' }]);
   expect(mockApi.get).toHaveBeenCalledTimes(27);
+});
+
+it('finds scoped native URLs on an older page and prefers a tool source with the same ID', async () => {
+  const nativeId = 'a1b2c3d4-1';
+  const toolId = 'a1b2c3d4-2';
+  const toolMessage = citationMessage('earlier', toolId);
+  const earlier: AgentMessageView = {
+    ...toolMessage,
+    parts: [
+      ...toolMessage.parts,
+      ...[nativeId, toolId, 'native-1'].map((sourceId) => ({
+        id: `part-${sourceId}`,
+        type: 'source-url' as const,
+        sourceId,
+        title: 'Native source',
+        url: 'https://example.com/native',
+      })),
+    ],
+  };
+  mockApi.get
+    .mockResolvedValueOnce({ items: [message('target')], nextCursor: 'older' })
+    .mockResolvedValueOnce({ items: [earlier] });
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+
+  await expect(
+    result.messageWindow.readCitations!(
+      'target',
+      [nativeId, toolId, 'native-1'],
+      new AbortController().signal,
+    ),
+  ).resolves.toEqual([
+    { id: nativeId, title: 'Native source', url: 'https://example.com/native' },
+    { id: toolId, title: 'earlier', url: 'https://example.com' },
+  ]);
+  expect(mockApi.get).toHaveBeenCalledTimes(2);
 });
 
 it('shares cached pages and in-flight fetches across concurrent reads while isolating aborts', async () => {

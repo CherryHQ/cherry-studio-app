@@ -408,6 +408,7 @@ export class PiWebResponse {
   private readonly openaiItems = new Map<number, Record<string, unknown>>();
   private readonly outputIds = new Map<number, string>();
   private readonly googleSupports: GoogleSupport[] = [];
+  private googleChunkSourceIds: (string | undefined)[] = [];
   private readonly googleParts: GooglePart[] = [];
   private googleBlocks = 0;
   private googleBlockKind: 'text' | 'thinking' | undefined;
@@ -449,6 +450,7 @@ export class PiWebResponse {
     this.openaiItems.clear();
     this.outputIds.clear();
     this.googleSupports.length = 0;
+    this.googleChunkSourceIds = [];
     this.googleParts.length = 0;
     this.googleBlocks = 0;
     this.googleBlockKind = undefined;
@@ -1024,17 +1026,20 @@ export class PiWebResponse {
     }
     const metadata = record(candidate.groundingMetadata);
     if (metadata) {
-      const sourceIds = array(metadata.groundingChunks).map((chunk) => {
-        const web = record(record(chunk)?.web);
-        return this.addSource(web?.uri, web?.title);
-      });
+      const groundingChunks = array(metadata.groundingChunks);
+      if (groundingChunks.length) {
+        this.googleChunkSourceIds = groundingChunks.map((chunk) => {
+          const web = record(record(chunk)?.web);
+          return this.addSource(web?.uri, web?.title);
+        });
+      }
       for (const value of array(metadata.groundingSupports)) {
         const support = record(value);
         const segment = record(support?.segment);
         const end = segment?.endIndex;
         if (!isOffset(end)) continue;
         const ids = array(support?.groundingChunkIndices).flatMap((index) => {
-          const id = typeof index === 'number' ? sourceIds[index] : undefined;
+          const id = typeof index === 'number' ? this.googleChunkSourceIds[index] : undefined;
           return id ? [id] : [];
         });
         if (!ids.length) continue;
