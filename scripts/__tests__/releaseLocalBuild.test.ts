@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -1455,16 +1455,15 @@ describe('release hardening & integrity guards', () => {
     ).rejects.toThrow('SHA-256 mismatch');
   });
 
-  it('eas.json configures Google Play submission as production draft via EAS credentials', () => {
+  it('eas.json omits EAS Submit configuration and retains build profiles for local native builds', () => {
     const repo = resolve(__dirname, '../..');
     const easConfig = JSON.parse(readFileSync(join(repo, 'eas.json'), 'utf8')) as {
-      submit?: Record<string, { android?: Record<string, unknown> }>;
+      build?: Record<string, Record<string, unknown>>;
+      submit?: Record<string, unknown>;
     };
-    expect(easConfig.submit?.['production-google-play']?.android).toEqual({
-      applicationId: 'com.cherryai.cherrystudio_app',
-      track: 'production',
-      releaseStatus: 'draft',
-    });
+    expect(easConfig.submit).toBeUndefined();
+    expect(easConfig.build?.['production-google-play']).toBeDefined();
+    expect(easConfig.build?.production).toBeDefined();
   });
 
   it.each([
@@ -1511,32 +1510,68 @@ describe('release hardening & integrity guards', () => {
       const summaryPath = join(root, 'summary');
       const githubOutputPath = join(root, 'github-output');
       writeFileSync(githubOutputPath, '');
-      const submissionId = '9effb99f-8aa1-4485-92fd-2670a2037a15';
-      const fakeEasCli = join(root, 'fake-eas.js');
+      const { privateKey: playPrivateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+      const playSaJson = JSON.stringify({
+        type: 'service_account',
+        client_email: 'test@example.iam.gserviceaccount.com',
+        private_key: playPrivateKey,
+      });
+      const deliveryId = 'com.cherryai.cherrystudio_app:edit-999:277';
+      const fetchPreload = join(root, 'mock-play-fetch.cjs');
       writeFileSync(
-        fakeEasCli,
-        `#!/usr/bin/env node
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-if (args[0] === 'submit') {
-  if (!args.includes('--no-wait') || !args.includes('--non-interactive')) process.exit(2);
-  fs.appendFileSync(process.env.CALLS, 'submit\\n');
-  if (process.env.SCENARIO === 'submit-failed') process.exit(1);
-  console.log('https://expo.dev/accounts/cherry-ai/projects/cherry-studio/submissions/${submissionId}');
-  process.exit(0);
-}
-process.exit(2);
-`,
-        { mode: 0o700 },
-      );
-      const resolverPreload = join(root, 'stub-eas-resolver.cjs');
-      writeFileSync(
-        resolverPreload,
-        `const Module = require('node:module');
-const orig = Module._resolveFilename;
-Module._resolveFilename = function (request, parent, isMain, options) {
-  if (request === 'eas-cli/bin/run') return ${JSON.stringify(fakeEasCli)};
-  return orig.call(this, request, parent, isMain, options);
+        fetchPreload,
+        `const fs = require('node:fs');
+const json = (status, body, headers = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  const method = (init && init.method) || 'GET';
+  if (url === 'https://oauth2.googleapis.com/token') {
+    return json(200, { access_token: 'mock-token' });
+  }
+  if (method === 'POST' && url.endsWith('/edits')) {
+    return json(200, { id: 'edit-999' });
+  }
+  if (method === 'GET' && url.endsWith('/edits/edit-999/bundles')) {
+    return json(200, { bundles: [] });
+  }
+  if (method === 'GET' && url.endsWith('/edits/edit-999/tracks/production')) {
+    return json(200, { track: 'production', releases: [] });
+  }
+  if (method === 'POST' && url.includes('/bundles?uploadType=resumable')) {
+    return new Response('', {
+      status: 200,
+      headers: { Location: 'https://upload.example.test/session-1' },
+    });
+  }
+  if (method === 'PUT' && url === 'https://upload.example.test/session-1') {
+    fs.appendFileSync(process.env.CALLS, 'submit\\n');
+    if (process.env.SCENARIO === 'submit-failed') {
+      return json(400, { error: { message: 'Mock Play API rejection' } });
+    }
+    return json(200, { versionCode: 277, sha256: process.env.GOOGLE_PLAY_EXPECTED_SHA256 });
+  }
+  if (method === 'PUT' && url.endsWith('/edits/edit-999/tracks/production')) {
+    return json(200, { track: 'production', releases: [] });
+  }
+  if (
+    method === 'POST' &&
+    url.includes('/edits/edit-999:commit') &&
+    url.includes('changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+  ) {
+    return json(200, { id: 'edit-999' });
+  }
+  if (method === 'DELETE' && url.endsWith('/edits/edit-999')) {
+    return new Response(null, { status: 204 });
+  }
+  throw new Error('Unexpected fetch in test: ' + method + ' ' + url);
 };
 `,
       );
@@ -1550,6 +1585,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
             environment?: string;
             'runs-on'?: string | string[];
             if?: string;
+            'timeout-minutes'?: number;
             outputs?: Record<string, string>;
             'continue-on-error'?: boolean;
             steps: Array<{ name: string; if?: string; run?: string }>;
@@ -1562,6 +1598,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       );
       const playJob = workflow.jobs['submit-google-play'];
       expect(playJob).toBeDefined();
+      expect(playJob['timeout-minutes']).toBe(30);
       expect(playJob.needs).toEqual(['validate', 'build-native']);
       expect(playJob.environment).toBe('local-release');
       expect(playJob['runs-on']).toEqual(['self-hosted', 'macOS', 'ARM64', 'release']);
@@ -1570,9 +1607,9 @@ Module._resolveFilename = function (request, parent, isMain, options) {
         "needs.build-native.outputs.android_google_play_ready == 'true'",
       );
 
-      // Single-runner delivery guarantees: store dispatch runs before APK staging, and cloud polling runs on ubuntu-latest.
-      expect(workflow.jobs['await-google-play']?.['runs-on']).toBe('ubuntu-latest');
-      expect(workflow.jobs['await-ios']?.['runs-on']).toBe('ubuntu-latest');
+      // Direct store uploads run directly from Mac Studio before APK staging, with no cloud await jobs.
+      expect(workflow.jobs['await-google-play']).toBeUndefined();
+      expect(workflow.jobs['await-ios']).toBeUndefined();
       expect(workflow.jobs['stage-github']?.needs).toEqual([
         'validate',
         'build-native',
@@ -1592,7 +1629,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       expect(installStep?.run).toContain('--ignore-scripts');
       const checkIdx = stepNames.indexOf('Check existing Google Play submit receipt');
       const verifyIdx = stepNames.indexOf('Verify archived Google Play AAB integrity');
-      const submitIdx = stepNames.indexOf('Dispatch AAB as Google Play production draft');
+      const submitIdx = stepNames.indexOf('Upload AAB directly to Google Play production draft');
       expect(checkIdx).toBeGreaterThan(-1);
       expect(verifyIdx).toBeGreaterThan(checkIdx);
       expect(submitIdx).toBeGreaterThan(verifyIdx);
@@ -1605,12 +1642,14 @@ Module._resolveFilename = function (request, parent, isMain, options) {
 
       const sharedEnv = {
         ...process.env,
-        NODE_OPTIONS: `--require=${resolverPreload}`,
+        NODE_OPTIONS: `--require=${fetchPreload}`,
+        GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: playSaJson,
         GOOGLE_PLAY_ARCHIVE_DIR: archiveDir,
         GOOGLE_PLAY_ARTIFACT_NAME: artifactName,
         GOOGLE_PLAY_ARTIFACT_PATH: aabPath,
         GOOGLE_PLAY_EXPECTED_SHA256: expectedSha256,
         GOOGLE_PLAY_BUILD_ID: buildId,
+        APP_VERSION: '0.6.2',
         NATIVE_BUILD_VERSION: '277',
         GITHUB_OUTPUT: githubOutputPath,
         GITHUB_STEP_SUMMARY: summaryPath,
@@ -1651,10 +1690,14 @@ Module._resolveFilename = function (request, parent, isMain, options) {
         expect(receipt).toMatchObject({ status: 'succeeded', buildId });
       } else if (scenario === 'success') {
         expect(calls).toEqual(['submit']);
-        expect(receipt).toMatchObject({ status: 'submitted', buildId, submissionId });
-        expect(readFileSync(githubOutputPath, 'utf8')).toContain(`submission_id=${submissionId}`);
-        expect(readFileSync(githubOutputPath, 'utf8')).toContain('needs_await=true');
-        expect(readFileSync(summaryPath, 'utf8')).toContain(submissionId);
+        expect(receipt).toMatchObject({
+          schemaVersion: 3,
+          transport: 'direct',
+          status: 'succeeded',
+          buildId,
+          deliveryId,
+        });
+        expect(readFileSync(summaryPath, 'utf8')).toContain(deliveryId);
       } else if (scenario === 'tampered-aab' || scenario === 'tampered-archive') {
         expect(calls).toEqual([]);
         expect(receipt).toBeNull();
@@ -1663,8 +1706,8 @@ Module._resolveFilename = function (request, parent, isMain, options) {
         expect(receipt).toMatchObject({
           status: 'failed',
           buildId,
-          message: 'eas submit --no-wait exited with 1',
         });
+        expect(receipt?.message).toContain('Mock Play API rejection');
       }
     },
   );
@@ -1844,11 +1887,10 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     expect(easCalls).toBe(1);
   });
 
-  it('release-retry.yml restricts execution to default branch, protects local-release, and chains cloud await', () => {
+  it('release-retry.yml restricts execution to default branch, protects local-release, validates submit-store support, and scopes store secrets per step', () => {
     const repo = resolve(__dirname, '../..');
-    const retryWorkflow = parse(
-      readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8'),
-    ) as {
+    const raw = readFileSync(join(repo, '.github/workflows/release-retry.yml'), 'utf8');
+    const retryWorkflow = parse(raw) as {
       on: { workflow_dispatch: { inputs: { action: { options: string[] } } } };
       jobs: Record<
         string,
@@ -1857,6 +1899,13 @@ Module._resolveFilename = function (request, parent, isMain, options) {
           environment?: string;
           'runs-on'?: string | string[];
           needs?: string[];
+          steps?: Array<{
+            id?: string;
+            name?: string;
+            if?: string;
+            env?: Record<string, string>;
+            run?: string;
+          }>;
         }
       >;
     };
@@ -1884,7 +1933,25 @@ Module._resolveFilename = function (request, parent, isMain, options) {
       'ARM64',
       'release',
     ]);
-    expect(retryWorkflow.jobs['await-store-submission']?.['runs-on']).toBe('ubuntu-latest');
+    expect(retryWorkflow.jobs['await-store-submission']).toBeUndefined();
+    expect(raw).toContain('submit-store');
+    expect(raw).toContain('scripts/releaseLocalBuild.ts?ref=$commit_sha');
+    const execSteps = retryWorkflow.jobs.execute?.steps ?? [];
+    const primaryStep = execSteps.find((s) => s.id === 'primary');
+    const playStep = execSteps.find((s) => s.name === 'Upload Google Play AAB draft');
+    const iosStep = execSteps.find((s) => s.name === 'Upload iOS IPA to App Store Connect');
+    expect(primaryStep).toBeDefined();
+    expect(playStep).toBeDefined();
+    expect(iosStep).toBeDefined();
+    expect(primaryStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeUndefined();
+    expect(primaryStep!.env?.ASC_API_KEY_P8).toBeUndefined();
+    expect(primaryStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeUndefined();
+    expect(playStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeDefined();
+    expect(playStep!.env?.ASC_API_KEY_P8).toBeUndefined();
+    expect(playStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeUndefined();
+    expect(iosStep!.env?.ASC_API_KEY_P8).toBeDefined();
+    expect(iosStep!.env?.ASC_APP_SPECIFIC_PASSWORD).toBeDefined();
+    expect(iosStep!.env?.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).toBeUndefined();
   });
 
   it('rejects skipSentryUpload when dryRun is false', async () => {
@@ -2288,13 +2355,16 @@ Module._resolveFilename = function (request, parent, isMain, options) {
     expect(dryRunWorkflow.jobs['dry-run-build-mac']?.concurrency?.group).not.toBe(
       'cherry-studio-app-native-local-build',
     );
-    expect(dryRunWorkflow.jobs['dry-run-cloud-await']?.['runs-on']).toBe('ubuntu-latest');
+    expect(dryRunWorkflow.jobs['dry-run-cloud-await']).toBeUndefined();
     expect(raw).toContain('git merge-base --is-ancestor');
     expect(raw).toContain('%{size_upload}');
     expect(raw).toContain('-attempt-${{ github.run_attempt }}');
     expect(raw).not.toContain('| grep -q');
     expect(raw).not.toContain("|| echo '[]'");
-    expect(raw).not.toContain('dispatch-submit');
+    expect(raw).not.toContain('submit-store');
+    expect(raw).not.toContain('await-submit');
+    expect(raw).not.toContain('eas submit');
+    expect(raw).toContain('verify-store-credentials');
     expect(raw).not.toContain('publishGitcodeRelease');
     expect(raw).not.toContain('gh release create');
     expect(raw).not.toContain('gh release upload');

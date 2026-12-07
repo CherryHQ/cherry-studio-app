@@ -47,6 +47,7 @@ import { conversationHref, useConversationTarget } from '@/frontend/appShell/nav
 import { useExportConversation } from '@/frontend/appShell/sharing';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
+import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
@@ -121,23 +122,19 @@ export function SidebarConversationList({
   const { availability } = useConversationSourceState();
   const router = useRouter();
   const connectionId = source.ref.kind === 'desktop' ? source.ref.connectionId : undefined;
+  const onRepair = () => router.push('/settings/device-connections');
   const catalogHeader = (
     <>
       {header}
-      <ConversationStatus
-        availability={availability}
-        className="px-5"
-        onRepair={() => router.push('/settings/device-connections')}
-        onOpenDeviceSettings={
-          connectionId
-            ? () =>
-                router.push({
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId },
-                })
-            : undefined
-        }
-      />
+      {connectionId ? (
+        <SidebarDesktopConversationStatus
+          availability={availability}
+          connectionId={connectionId}
+          onRepair={onRepair}
+        />
+      ) : (
+        <ConversationStatus availability={availability} className="px-5" onRepair={onRepair} />
+      )}
     </>
   );
   const sessions =
@@ -159,6 +156,33 @@ export function SidebarConversationList({
     </>
   );
   return renderViewport ? renderViewport(content) : content;
+}
+
+function SidebarDesktopConversationStatus({
+  availability,
+  connectionId,
+  onRepair,
+}: {
+  availability: ReturnType<typeof useConversationSourceState>['availability'];
+  connectionId: string;
+  onRepair: () => void;
+}) {
+  const router = useRouter();
+  const desktopConnections = useBackendModule('desktopConnections');
+  return (
+    <ConversationStatus
+      availability={availability}
+      className="px-5"
+      onRepair={onRepair}
+      onReconnect={() => void desktopConnections.reconnect(connectionId)}
+      onOpenDeviceSettings={() =>
+        router.push({
+          pathname: '/settings/device-connections/[connectionId]',
+          params: { connectionId },
+        })
+      }
+    />
+  );
 }
 
 function SidebarAgentGroups({
@@ -790,7 +814,9 @@ function SidebarSessionChildren({
     />
   ) : query.isLoading ? (
     <SidebarRowContent leading={rowLeading}>
-      <Text className="text-muted-foreground text-sm">{t('session.list.loading')}</Text>
+      <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
+        {t('session.list.loading')}
+      </Text>
     </SidebarRowContent>
   ) : null;
   return (
@@ -1226,7 +1252,7 @@ function LoadMore({
           className={cn('w-full', pressed && 'bg-sidebar-accent')}
           leading={leading}
         >
-          <Text className="min-w-0 flex-1 text-muted-foreground text-sm">
+          <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
             {label ?? t('session.list.loadMore')}
           </Text>
         </SidebarRowContent>

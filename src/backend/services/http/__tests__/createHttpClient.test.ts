@@ -623,6 +623,35 @@ describe('createHttpClient', () => {
     });
   });
 
+  it.each([
+    ['ECONNRESET', 'socket hang up'],
+    ['ECONNREFUSED', 'connect ECONNREFUSED 1.2.3.4:443'],
+    [AxiosError.ERR_NETWORK, 'connection reset by peer'],
+    ['EPIPE', 'broken pipe'],
+  ])(
+    'maps identifiable peer connection resets to CONNECTION_RESET without leaking raw causes (%s)',
+    async (code, message) => {
+      const adapter = mockAdapter(async (config) => {
+        throw new AxiosError(message, code, config);
+      });
+      const client = __testing.createHttpClientFactoryWithAdapter(adapter)({
+        baseUrl: 'https://api.cherry.example.com',
+      });
+      const error = await client
+        .request({ method: 'GET', path: '/agents' })
+        .catch((value) => value);
+
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({
+        code: 'CONNECTION_RESET',
+        kind: 'network',
+        message: 'HTTP connection was reset by the peer.',
+      });
+      expect(error.cause).toBeUndefined();
+      expect(JSON.stringify(error)).not.toContain(message);
+    },
+  );
+
   it('logs real transport diagnostics while the public error stays stable', async () => {
     const adapter = mockAdapter(async (config) => {
       throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config);

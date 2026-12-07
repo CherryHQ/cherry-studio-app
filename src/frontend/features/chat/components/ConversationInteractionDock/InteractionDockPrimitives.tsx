@@ -45,6 +45,14 @@ const SHEET_SURFACE_STYLE = {
 const COMPACT_FIELD_CLASS =
   'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
+function formatDetailJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
 function keyboardLift(height: number, progress: number, bottomInset: number): number {
   'worklet';
   return Math.max(0, -height - progress * (bottomInset - KEYBOARD_GAP));
@@ -157,7 +165,9 @@ export function DockHeader({
   return (
     <View className="shrink-0 flex-row items-start justify-between gap-2.5">
       <View className="min-h-7 min-w-0 flex-1 justify-center">
-        <Text className="font-medium text-base text-foreground">{title}</Text>
+        <Text className="font-medium text-base text-foreground" numberOfLines={3}>
+          {title}
+        </Text>
       </View>
       {showStepper || meta || collapsible ? (
         <View className="shrink-0 flex-row items-center gap-0.5">
@@ -240,9 +250,11 @@ export function CollapsedInteractionBar({
           <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
             {t('chat.interaction.pendingBanner', { title })}
           </Text>
-          <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
-            <Button.Label>{t('chat.interaction.expand')}</Button.Label>
-          </Button>
+          <View className="shrink-0">
+            <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
+              <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
+            </Button>
+          </View>
         </View>
       </Surface>
     </BackgroundPressExclusion>
@@ -401,13 +413,16 @@ export function DockActionPill({
         accessibilityLabel={label}
         accessibilityRole="button"
         accessibilityState={{ busy: loading, disabled: disabled || loading }}
-        className="min-h-11 flex-row items-center justify-center gap-2 rounded-full border border-border-strong px-4 active:opacity-75 disabled:opacity-45"
+        className="min-h-11 flex-row items-center justify-center gap-2 rounded-full border border-border-strong px-4 py-2 active:opacity-75 disabled:opacity-45"
         disabled={disabled || loading}
         onPress={onPress}
         testID={testID}
       >
         {loading ? <Spinner size="sm" /> : null}
-        <Text className="font-medium text-base text-error" numberOfLines={1}>
+        <Text
+          className="min-w-0 shrink text-center font-medium text-base text-error"
+          numberOfLines={2}
+        >
           {label}
         </Text>
       </Pressable>
@@ -424,7 +439,7 @@ export function DockActionPill({
       testID={testID}
       variant={tone === 'primary' ? 'default' : 'outline'}
     >
-      <Button.Label>{label}</Button.Label>
+      <Button.Label numberOfLines={2}>{label}</Button.Label>
     </Button>
   );
 }
@@ -492,7 +507,7 @@ export function DockCompactPill({
       testID={testID}
       variant={variant}
     >
-      <Button.Label>{label}</Button.Label>
+      <Button.Label numberOfLines={1}>{label}</Button.Label>
     </Button>
   );
 }
@@ -620,7 +635,7 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
     case 'json':
       content = (
         <Text className="font-mono text-foreground text-xs" selectable>
-          {block.kind === 'code' ? block.text : JSON.stringify(block.value, null, 2)}
+          {block.kind === 'code' ? block.text : formatDetailJson(block.value)}
         </Text>
       );
       break;
@@ -630,7 +645,9 @@ function DetailBlock({ block }: { block: InteractionBlock }) {
           key={index}
           className={`flex-row items-start justify-between gap-3 py-2 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
         >
-          <Text className="text-muted-foreground text-xs">{label}</Text>
+          <Text className="max-w-[45%] shrink text-muted-foreground text-xs" numberOfLines={2}>
+            {label}
+          </Text>
           <Text className="min-w-0 flex-1 text-right font-mono text-foreground text-xs" selectable>
             {value}
           </Text>

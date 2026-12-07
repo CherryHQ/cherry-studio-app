@@ -171,13 +171,15 @@ pages until `eof` → verify `byteLength` and `sha256` → parse with the existi
 `DesktopProvidersSnapshotSchema` (payload `version: 1` is unchanged) → existing
 `DesktopConnectionService.preview/import`. The export is pinned five minutes on the desktop.
 
-**Agent session.** Every `agent.sessions.subscribe` omits the cursor, including reconnects and
-process restarts. Read every checkpoint page, validate with `installAgentCheckpoint`, install the
-projection and cursor in memory, then call `agent.subscriptions.activate` to receive subsequent
-changes. Each `agent.events` batch goes through `applyAgentEvents`; on success the in-memory
-projection and cursor are updated before acknowledgement. On `gap`/`epoch`/`revision`/`content`,
-the subscription is closed and re-prepared without a cursor. `agent.subscriptions.resetRequired`
-does the same. Live parts that arrive as
+**Agent session.** Cold starts, resets (`RESET_REQUIRED`, `CHECKPOINT_EXPIRED`, `PROTOCOL_ERROR`),
+and conflict resyncs call `agent.sessions.subscribe` without a cursor, read every checkpoint page,
+validate with `installAgentCheckpoint`, install the projection and cursor in memory, then call
+`agent.subscriptions.activate` to receive subsequent changes. Reconnects with an in-memory
+projection send its `cursor` so Desktop can resume via `mode: 'replay'` when the cursor is still
+inside the replay window, falling back to a full checkpoint otherwise. Each `agent.events` batch
+goes through `applyAgentEvents`; on success the in-memory projection and cursor are updated before
+acknowledgement. On `gap`/`epoch`/`revision`/`content`, the subscription is closed and re-prepared
+without a cursor. `agent.subscriptions.resetRequired` does the same. Live parts that arrive as
 content refs are fetched with `agent.content.read` at the given revision before the batch is
 applied; the checkpoint lease covers those reads. History is read at the projection's
 `historyRevision` (`messages.list`, `parts.list`); `REVISION_EXPIRED` restarts that traversal at

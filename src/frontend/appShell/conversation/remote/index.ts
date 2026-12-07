@@ -6,6 +6,8 @@ export type {
   HistoryPosition,
   HistoryVersion,
   MessageRef,
+  OperationId,
+  PendingRemoteSubmission,
   RemoteConversationExecution,
   RemoteConversationSession,
   RemoteConversationSnapshot,

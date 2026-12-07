@@ -2269,13 +2269,22 @@ index 240cd3e5d736d370160dc1907c0760f18d5ed478..b5b6edcceb083c4345e3a717f1173541
          underline: override.underline ?? linkBase.underline,
          backgroundColor:
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb66657a5c 100644
+index b6b38b4cc1..e5c0298be8 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-@@ -57,8 +57,24 @@ class EnrichedMarkdown(
+@@ -40,6 +40,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitImagePressEvent
+ import java.util.EnumSet
+ import java.util.concurrent.ExecutorService
+ import java.util.concurrent.Executors
++import kotlin.math.abs
+ 
+ class EnrichedMarkdown(
+   context: Context,
+@@ -57,8 +58,26 @@ class EnrichedMarkdown(
    private val videoContainerClass: Class<*>? by lazy { SegmentViewCreators.videoContainerClass() }
  
    private var currentRenderId = 0L
++  private var appliedRenderId = -1L
 +
 +  // Main-thread-owned: at most one worker job, with props holding the latest
 +  // pending input instead of retaining a queue of growing Markdown snapshots.
@@ -2288,6 +2297,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +    set(value) {
 +      if (field == value) return
 +      field = value
++      MeasurementStore.clearSplitHeight(id)
 +      // A status-only completion must release filtered tails and invalidate
 +      // in-flight streaming work, including a quick stop/start transition.
 +      streamingGeneration++
@@ -2297,7 +2307,86 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
  
    // used to force a Yoga re-measure when a block image resolves its box height
    var stateWrapper: StateWrapper? = null
-@@ -362,19 +378,32 @@ class EnrichedMarkdown(
+@@ -75,6 +94,7 @@ class EnrichedMarkdown(
+     private set
+ 
+   private var markdownStyleMap: ReadableMap? = null
++  private var styleFingerprint = 0
+   private var lastKnownFontScale: Float = context.resources.configuration.fontScale
+ 
+   var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
+@@ -151,6 +171,8 @@ class EnrichedMarkdown(
+     val newConfig = style?.let { StyleConfig(it, context, allowFontScaling, maxFontSizeMultiplier) }
+     newConfig?.imageRequestHeaders = imageRequestHeaders
+     if (markdownStyle == newConfig) return
++    styleFingerprint = MeasurementStore.computeLayoutStyleFingerprint(style)
++    MeasurementStore.clearSplitHeight(id)
+     markdownStyle = newConfig
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
+@@ -160,6 +182,7 @@ class EnrichedMarkdown(
+   fun setImageRequestHeaders(headers: Map<String, String>) {
+     if (imageRequestHeaders == headers) return
+     imageRequestHeaders = headers
++    MeasurementStore.clearSplitHeight(id)
+     markdownStyle?.imageRequestHeaders = headers
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     renderPending = true
+@@ -181,6 +204,7 @@ class EnrichedMarkdown(
+     val newFontScale = newConfig.fontScale
+     if (newFontScale != lastKnownFontScale) {
+       lastKnownFontScale = newFontScale
++      MeasurementStore.clearSplitHeight(id)
+       recreateStyleConfig()
+       dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+       dirtyFlags += DirtyFlag.FORCE_HEIGHT
+@@ -191,18 +215,21 @@ class EnrichedMarkdown(
+   fun setMd4cFlags(flags: Md4cFlags) {
+     if (md4cFlags == flags) return
+     md4cFlags = flags
++    MeasurementStore.clearSplitHeight(id)
+     renderPending = true
+   }
+ 
+   fun setIsGFM(value: Boolean) {
+     if (isGFM == value) return
+     isGFM = value
++    MeasurementStore.clearSplitHeight(id)
+     renderPending = true
+   }
+ 
+   fun setAllowFontScaling(allow: Boolean) {
+     if (allowFontScaling == allow) return
+     allowFontScaling = allow
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
+     recreateStyleConfig()
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+@@ -213,6 +240,7 @@ class EnrichedMarkdown(
+   fun setMaxFontSizeMultiplier(multiplier: Float) {
+     if (maxFontSizeMultiplier == multiplier) return
+     maxFontSizeMultiplier = multiplier
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
+     recreateStyleConfig()
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+@@ -223,6 +251,7 @@ class EnrichedMarkdown(
+   fun setAllowTrailingMargin(allow: Boolean) {
+     if (trailingMarginEnabled == allow) return
+     trailingMarginEnabled = allow
++    MeasurementStore.clearSplitHeight(id)
+     dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
+     dirtyFlags += DirtyFlag.FORCE_HEIGHT
+     renderPending = true
+@@ -251,6 +280,7 @@ class EnrichedMarkdown(
+   fun setTextBreakStrategy(strategy: String) {
+     if (textBreakStrategy == strategy) return
+     textBreakStrategy = strategy
++    MeasurementStore.clearSplitHeight(id)
+     MeasurementStore.updateBreakStrategy(id, strategy)
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+       val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
+@@ -362,19 +392,32 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -2334,7 +2423,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        try {
          val filtered =
            if (isStreaming) {
-@@ -383,34 +412,42 @@ class EnrichedMarkdown(
+@@ -383,34 +426,42 @@ class EnrichedMarkdown(
              null
            }
          val renderableMarkdown = filtered?.markdown ?: markdown
@@ -2379,7 +2468,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +              markdownStyle === style && md4cFlags == flags && isGFM == gfm &&
 +              tableStreamingMode == tableMode && codeBlockStreamingMode == codeBlockMode
 +          if (generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {
-+            applyRenderedSegments(renderedSegments, hasPendingCodeBlock)
++            applyRenderedSegments(renderedSegments, hasPendingCodeBlock, renderId)
            }
 -
 -        val segments = splitASTIntoSegments(ast)
@@ -2402,10 +2491,27 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        }
      }
    }
-@@ -449,6 +486,16 @@ class EnrichedMarkdown(
+@@ -421,6 +472,7 @@ class EnrichedMarkdown(
+   private fun applyRenderedSegments(
+     renderedSegments: List<RenderedSegment>,
+     hasPendingCodeBlock: Boolean,
++    renderId: Long,
+   ) {
+     pendingCodeBlockSegment =
+       if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
+@@ -430,6 +482,7 @@ class EnrichedMarkdown(
+     dirtyFlags.clear()
+ 
+     val topologyChanged = applySegments(renderedSegments, reset)
++    appliedRenderId = renderId
+ 
+     // A just-closed block has unchanged content, so the reconciler reuses it
+     // without an update; sync pending here to trigger its deferred highlight.
+@@ -449,6 +502,17 @@ class EnrichedMarkdown(
          requestLayout()
        }
      }
++    syncRenderedHeightWithFabric(alreadyForcingHeight = forceHeight, postStateUpdate = false)
 +    if (forceHeight) {
 +      // requestLayout only updates Android's view tree. Explicitly invalidate
 +      // Fabric/Yoga as well when a status-only change releases a hidden tail.
@@ -2419,7 +2525,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
    }
  
    private fun isMathContainerView(view: View): Boolean = mathContainerClass?.isInstance(view) == true
-@@ -546,7 +593,7 @@ class EnrichedMarkdown(
+@@ -546,7 +610,7 @@ class EnrichedMarkdown(
            val tableView = view as TableContainerView
            val previousRowCount = tableView.rowCount
            tableView.applyTableNode(segment.node)
@@ -2428,7 +2534,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
              tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
            }
          }
-@@ -576,7 +623,7 @@ class EnrichedMarkdown(
+@@ -576,7 +640,7 @@ class EnrichedMarkdown(
        view: View,
        segment: RenderedSegment,
      ) {
@@ -2437,7 +2543,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
        when (segment) {
          is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
  
-@@ -590,18 +637,23 @@ class EnrichedMarkdown(
+@@ -590,18 +654,23 @@ class EnrichedMarkdown(
      }
    }
  
@@ -2463,7 +2569,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
      if (isReducedMotionEnabled(context)) return
      view.alpha = 0f
      view
-@@ -611,15 +663,6 @@ class EnrichedMarkdown(
+@@ -611,15 +680,6 @@ class EnrichedMarkdown(
        .start()
    }
  
@@ -2479,7 +2585,74 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
    override fun onLayout(
      changed: Boolean,
      l: Int,
-@@ -643,11 +686,14 @@ class EnrichedMarkdown(
+@@ -628,26 +688,77 @@ class EnrichedMarkdown(
+     b: Int,
+   ) {
+     layoutSegments()
++    syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)
++  }
++
++  private fun syncRenderedHeightWithFabric(
++    alreadyForcingHeight: Boolean,
++    postStateUpdate: Boolean,
++  ) {
++    if (disposed || id == View.NO_ID || width <= 0 ||
++      renderInFlight || renderRequested || renderPending || appliedRenderId != currentRenderId
++    ) {
++      return
++    }
++
++    val actualHeightPx = computeSegmentsTotalHeight()
++    if (abs(actualHeightPx - height) <= 1) return
++    if (!alreadyForcingHeight && stateWrapper == null) return
++
++    val updated =
++      MeasurementStore.storeSplitHeight(
++        id = id,
++        widthPx = width,
++        heightPx = actualHeightPx,
++        markdown = currentMarkdown,
++        isStreaming = streamingAnimation,
++        tableMode = tableStreamingMode,
++        codeBlockMode = codeBlockStreamingMode,
++        allowTrailingMargin = trailingMarginEnabled,
++        md4cFlags = md4cFlags,
++        isGFM = isGFM,
++        allowFontScaling = allowFontScaling,
++        maxFontSizeMultiplier = maxFontSizeMultiplier,
++        styleFingerprint = styleFingerprint,
++      )
++    if (alreadyForcingHeight || !updated) return
++
++    if (postStateUpdate) {
++      val renderId = appliedRenderId
++      post {
++        if (!disposed && !renderPending && renderId == currentRenderId) requestFabricHeightRecalculation()
++      }
++    } else {
++      requestFabricHeightRecalculation()
++    }
++  }
++
++  private fun requestFabricHeightRecalculation() {
++    val wrapper = stateWrapper ?: return
++    val state = Arguments.createMap()
++    state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)
++    wrapper.updateState(state)
+   }
+ 
+   fun onImageLayoutChanged() {
++    MeasurementStore.clearSplitHeight(id)
+     if (width > 0) {
+       layoutSegments()
+       requestLayout()
+     }
+     MeasurementStore.invalidate(id)
+-    val wrapper = stateWrapper ?: return
+-    val state = Arguments.createMap()
+-    state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)
+-    wrapper.updateState(state)
++    requestFabricHeightRecalculation()
    }
  
    fun cleanup() {
@@ -2494,6 +2667,690 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..84ee8320e68eff5df5d0c27bd1fde1fb
 +    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024
    }
  }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+index 7bb48f4..bd27fc6 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
+@@ -1,6 +1,7 @@
+ package com.swmansion.enriched.markdown
+ 
+ import android.content.Context
++import android.graphics.Paint
+ import android.graphics.Typeface
+ import android.os.Build
+ import android.text.Spannable
+@@ -10,6 +11,7 @@ import android.text.TextPaint
+ import android.text.TextUtils.TruncateAt
+ import android.util.Log
+ import com.facebook.react.bridge.ReadableMap
++import com.facebook.react.bridge.ReadableType
+ import com.facebook.react.uimanager.PixelUtil
+ import com.facebook.yoga.YogaMeasureMode
+ import com.facebook.yoga.YogaMeasureOutput
+@@ -26,6 +28,7 @@ import com.swmansion.enriched.markdown.spans.MarginBottomSpan
+ import com.swmansion.enriched.markdown.spans.MathMeasureRequest
+ import com.swmansion.enriched.markdown.spans.MathMetrics
+ import com.swmansion.enriched.markdown.spans.MathRenderMode
++import com.swmansion.enriched.markdown.styles.MathStyle
+ import com.swmansion.enriched.markdown.styles.StyleConfig
+ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
+ import com.swmansion.enriched.markdown.utils.common.CodeBlockStreamingMode
+@@ -40,7 +43,9 @@ import com.swmansion.enriched.markdown.utils.common.getMapOrNull
+ import com.swmansion.enriched.markdown.utils.common.getStringOrDefault
+ import com.swmansion.enriched.markdown.utils.common.parseImageRequestHeaders
+ import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
++import com.swmansion.enriched.markdown.utils.text.view.wrapInsertionOrderedSpannable
+ import java.util.concurrent.ConcurrentHashMap
++import kotlin.math.abs
+ import kotlin.math.ceil
+ 
+ /**
+@@ -53,18 +58,140 @@ object MeasurementStore {
+   private data class PaintParams(
+     val typeface: Typeface,
+     val fontSize: Float,
++    val density: Float,
+   )
+ 
+   private data class MeasurementParams(
+     val cachedWidth: Float,
+     val cachedSize: Long,
+     val spannable: CharSequence?,
+-    val paintParams: PaintParams,
+-    val markdownHash: Int,
++    val paintParams: PaintParams?,
++    val markdownHash: Int?,
+   )
+ 
+   private val data = ConcurrentHashMap<Int, MeasurementParams>()
+ 
++  private data class SplitHeightOverride(
++    val widthPx: Int,
++    val heightPx: Int,
++    val markdown: String,
++    val isStreaming: Boolean,
++    val tableMode: TableStreamingMode,
++    val codeBlockMode: CodeBlockStreamingMode,
++    val allowTrailingMargin: Boolean,
++    val md4cFlags: Md4cFlags,
++    val isGFM: Boolean,
++    val allowFontScaling: Boolean,
++    val maxFontSizeMultiplier: Float,
++    val styleFingerprint: Int,
++  ) {
++    fun matchesLayout(other: SplitHeightOverride): Boolean =
++      abs(widthPx - other.widthPx) <= 1 &&
++        copy(widthPx = other.widthPx, heightPx = other.heightPx) == other
++  }
++
++  private val splitHeightOverrides = ConcurrentHashMap<Int, SplitHeightOverride>()
++
++  private val textLayoutKeys = listOf("fontSize", "fontFamily", "fontWeight", "lineHeight")
++  private val marginKeys = listOf("marginTop", "marginBottom")
++  private val blockTextKeys = textLayoutKeys + marginKeys
++  private val paragraphKeys = blockTextKeys + "textAlign"
++  private val baselineKeys = listOf("fontScale", "baselineOffsetScale")
++  private val layoutStyleKeys =
++    mapOf(
++      "paragraph" to paragraphKeys,
++      "h1" to paragraphKeys,
++      "h2" to paragraphKeys,
++      "h3" to paragraphKeys,
++      "h4" to paragraphKeys,
++      "h5" to paragraphKeys,
++      "h6" to paragraphKeys,
++      "list" to blockTextKeys + listOf("bulletSize", "markerMinWidth", "markerFontWeight", "gapWidth", "marginLeft", "itemSpacing"),
++      "blockquote" to blockTextKeys + listOf("borderWidth", "gapWidth", "borderRadius", "padding"),
++      "codeBlock" to blockTextKeys + listOf("borderWidth", "borderRadius", "padding", "externalControls"),
++      "table" to
++        blockTextKeys +
++        listOf("headerFontFamily", "borderWidth", "borderRadius", "cellPaddingHorizontal", "cellPaddingVertical", "horizontalOverflow", "align"),
++      "thematicBreak" to marginKeys + "height",
++      "image" to marginKeys + listOf("height", "maxHeight", "aspectRatio", "resizeMode", "borderRadius"),
++      "math" to marginKeys + listOf("fontSize", "padding", "textAlign"),
++      "taskList" to listOf("checkboxSize", "checkboxBorderRadius", "checkedStrikethrough"),
++      "video" to marginKeys + listOf("aspectRatio", "borderRadius"),
++      "inlineImage" to listOf("size"),
++      "superscript" to baselineKeys,
++      "subscript" to baselineKeys,
++      "code" to listOf("fontFamily", "fontSize"),
++      "strong" to listOf("fontFamily", "fontWeight"),
++      "em" to listOf("fontFamily", "fontStyle"),
++      "link" to listOf("fontFamily", "underline"),
++    )
++
++  // Hash raw values shared by mounted props and Fabric's generated Float fields.
++  // Colors have different bridge representations and do not affect measurement.
++  fun computeLayoutStyleFingerprint(styleMap: ReadableMap?): Int {
++    if (styleMap == null) return 0
++    var result = 1
++    for ((section, keys) in layoutStyleKeys) {
++      val style = styleMap.getMapOrNull(section)
++      for (key in keys) {
++        result = 31 * result + rawLayoutValueHash(style, key)
++      }
++    }
++    val linkVariants = styleMap.getArrayOrNull("linkVariants")
++    if (linkVariants != null) {
++      for (index in 0 until linkVariants.size()) {
++        val variant = linkVariants.getMap(index)
++        result = 31 * result + rawLayoutValueHash(variant, "pattern")
++        result = 31 * result + rawLayoutValueHash(variant, "fontFamily")
++      }
++    }
++    return result
++  }
++
++  private fun rawLayoutValueHash(
++    style: ReadableMap?,
++    key: String,
++  ): Int {
++    if (style == null || !style.hasKey(key) || style.isNull(key)) return 0
++    return when (style.getType(key)) {
++      ReadableType.Number -> style.getDouble(key).toFloat().toBits()
++      ReadableType.String -> style.getString(key).hashCode()
++      ReadableType.Boolean -> if (style.getBoolean(key)) 1 else 0
++      else -> 0
++    }
++  }
++
++  fun storeSplitHeight(
++    id: Int,
++    widthPx: Int,
++    heightPx: Int,
++    markdown: String,
++    isStreaming: Boolean,
++    tableMode: TableStreamingMode,
++    codeBlockMode: CodeBlockStreamingMode,
++    allowTrailingMargin: Boolean,
++    md4cFlags: Md4cFlags,
++    isGFM: Boolean,
++    allowFontScaling: Boolean,
++    maxFontSizeMultiplier: Float,
++    styleFingerprint: Int,
++  ): Boolean {
++    val heightOverride =
++      SplitHeightOverride(
++        widthPx, heightPx, markdown, isStreaming, tableMode, codeBlockMode, allowTrailingMargin,
++        md4cFlags, isGFM, allowFontScaling, maxFontSizeMultiplier, styleFingerprint,
++      )
++    val existing = splitHeightOverrides[id]
++    if (existing != null && abs(existing.heightPx - heightPx) <= 1 && existing.matchesLayout(heightOverride)) return false
++    splitHeightOverrides[id] = heightOverride
++    data.remove(id)
++    return true
++  }
++
++  fun clearSplitHeight(id: Int) {
++    splitHeightOverrides.remove(id)
++  }
++
+   // Store font scaling settings per view ID
+   private data class FontScalingSettings(
+     val allowFontScaling: Boolean = true,
+@@ -101,9 +228,6 @@ object MeasurementStore {
+     )
+   }
+ 
+-  private val measurePaint = TextPaint()
+-  private val measureRenderer = Renderer()
+-
+   @Volatile
+   private var lastKnownFontScale: Float = 1.0f
+ 
+@@ -118,7 +242,7 @@ object MeasurementStore {
+     val width = cached?.cachedWidth ?: 0f
+     val oldSize = cached?.cachedSize ?: 0L
+     val existingHash = cached?.markdownHash ?: 0
+-    val paintParams = PaintParams(paint.typeface ?: Typeface.DEFAULT, paint.textSize)
++    val paintParams = PaintParams(paint.typeface ?: Typeface.DEFAULT, paint.textSize, paint.density)
+ 
+     var newSize = measure(width, spannable, paint, id)
+     if (trailingMarginBottomPx > 0f) {
+@@ -133,6 +257,7 @@ object MeasurementStore {
+   }
+ 
+   fun release(id: Int) {
++    clearSplitHeight(id)
+     data.remove(id)
+     numberOfLinesByViewId.remove(id)
+     ellipsizeModeByViewId.remove(id)
+@@ -208,6 +333,7 @@ object MeasurementStore {
+     fontScalingSettings[viewId] = FontScalingSettings(allowFontScaling, maxFontSizeMultiplier)
+     if (previous != null && (previous.allowFontScaling != allowFontScaling || previous.maxFontSizeMultiplier != maxFontSizeMultiplier)) {
+       data.remove(viewId)
++      clearSplitHeight(viewId)
+     }
+   }
+ 
+@@ -290,13 +416,14 @@ object MeasurementStore {
+ 
+     val currentHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+ 
+-    if (cached.markdownHash != currentHash) {
++    val paintParams = cached.paintParams
++    if (cached.markdownHash != currentHash || paintParams == null) {
+       return measureAndCache(context, safeId, width, props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+     }
+ 
+     // Width changed - re-measure with cached spannable
+     if (cached.cachedWidth != width) {
+-      val newSize = measure(width, cached.spannable, cached.paintParams, safeId)
++      val newSize = measure(width, cached.spannable, paintParams, safeId)
+       data[safeId] = cached.copy(cachedWidth = width, cachedSize = newSize)
+       return newSize
+     }
+@@ -343,25 +470,30 @@ object MeasurementStore {
+     allowFontScaling: Boolean,
+     maxFontSizeMultiplier: Float,
+   ): Float {
+-    if (!allowFontScaling) {
+-      // Clear cache if we switched from scaling to non-scaling
+-      if (lastKnownFontScale != 1.0f) {
+-        lastKnownFontScale = 1.0f
+-        data.clear()
+-      }
+-      return 1.0f
+-    }
+-
+-    var currentFontScale = context.resources.configuration.fontScale
+-
+-    if (maxFontSizeMultiplier >= 1.0f && currentFontScale > maxFontSizeMultiplier) {
+-      currentFontScale = maxFontSizeMultiplier
+-    }
++    val currentFontScale = context.resources.configuration.fontScale
++    // Only a configuration change invalidates every view. Per-view scaling
++    // choices are part of each measurement key.
+     if (currentFontScale != lastKnownFontScale) {
+-      lastKnownFontScale = currentFontScale
+       data.clear()
++      splitHeightOverrides.clear()
++      lastKnownFontScale = currentFontScale
+     }
+-    return currentFontScale
++    if (!allowFontScaling) return 1.0f
++    return if (maxFontSizeMultiplier >= 1.0f) currentFontScale.coerceAtMost(maxFontSizeMultiplier) else currentFontScale
++  }
++
++  private fun readMd4cFlags(props: ReadableMap?): Md4cFlags {
++    val flags = props.getMapOrNull("md4cFlags")
++    return Md4cFlags(
++      underline = flags.getBooleanOrDefault("underline", false),
++      latexMath = FeatureFlags.IS_MATH_ENABLED && flags.getBooleanOrDefault("latexMath", true),
++      superscript = flags.getBooleanOrDefault("superscript", false),
++      subscript = flags.getBooleanOrDefault("subscript", false),
++      highlight = flags.getBooleanOrDefault("highlight", false),
++      hardSoftBreaks = flags.getBooleanOrDefault("hardSoftBreaks", false),
++      preserveBlankLines = flags.getBooleanOrDefault("preserveBlankLines", false),
++      admonitions = flags.getBooleanOrDefault("admonitions", true),
++    )
+   }
+ 
+   private fun measureAndCache(
+@@ -376,26 +508,20 @@ object MeasurementStore {
+     // 1. Extract Props & Setup
+     val markdown = props.getStringOrDefault("markdown", "")
+     val styleMap = props.getMapOrNull("markdownStyle")
+-    val md4cFlags =
+-      Md4cFlags(
+-        underline = props.getMapOrNull("md4cFlags").getBooleanOrDefault("underline", false),
+-        latexMath = FeatureFlags.IS_MATH_ENABLED && props.getMapOrNull("md4cFlags").getBooleanOrDefault("latexMath", true),
+-        superscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("superscript", false),
+-        subscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("subscript", false),
+-        highlight = props.getMapOrNull("md4cFlags").getBooleanOrDefault("highlight", false),
+-        hardSoftBreaks = props.getMapOrNull("md4cFlags").getBooleanOrDefault("hardSoftBreaks", false),
+-        preserveBlankLines = props.getMapOrNull("md4cFlags").getBooleanOrDefault("preserveBlankLines", false),
+-        admonitions = props.getMapOrNull("md4cFlags").getBooleanOrDefault("admonitions", true),
+-      )
++    val md4cFlags = readMd4cFlags(props)
+     val isGFM = props.getBooleanOrDefault("isGFM", false)
+ 
+     val fontSize = getInitialFontSize(styleMap, context, allowFontScaling, fontScale, maxFontSizeMultiplier)
+     val propsHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
+ 
+     // 2. Render & Measure
+-    measurePaint.textSize = fontSize
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = context.resources.displayMetrics.density
++        textSize = fontSize
++      }
+     val imageRequestHeaders = parseImageRequestHeaders(props.getArrayOrNull("imageRequestHeaders"))
+-    val spannable =
++    val rendered =
+       tryRenderMarkdown(
+         markdown,
+         styleMap,
+@@ -406,18 +532,14 @@ object MeasurementStore {
+         maxFontSizeMultiplier,
+         imageRequestHeaders,
+       )
++    val spannable = rendered?.first
+     spannable?.replaceMathSpansWithPlaceholders(context)
+     val textToMeasure = spannable ?: markdown
+-    val (size, _) = measureWithLayout(width, textToMeasure, measurePaint, id)
++    val size = measure(width, textToMeasure, paint, id)
+ 
+     // 3. Calculate Margin
+     val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
+-    val marginBottom =
+-      if (allowTrailingMargin && spannable != null) {
+-        PixelUtil.toDIPFromPixel(measureRenderer.getLastElementMarginBottom())
+-      } else {
+-        0f
+-      }
++    val marginBottom = if (allowTrailingMargin) PixelUtil.toDIPFromPixel(rendered?.second ?: 0f) else 0f
+ 
+     // 4. Finalize Height
+     val currentWidth = YogaMeasureOutput.getWidth(size)
+@@ -425,7 +547,7 @@ object MeasurementStore {
+     val adjustedSize = YogaMeasureOutput.make(currentWidth, currentHeight + marginBottom)
+ 
+     if (id != null) {
+-      data[id] = MeasurementParams(width, adjustedSize, textToMeasure, PaintParams(Typeface.DEFAULT, fontSize), propsHash)
++      data[id] = MeasurementParams(width, adjustedSize, textToMeasure, PaintParams(Typeface.DEFAULT, fontSize, paint.density), propsHash)
+     }
+ 
+     return adjustedSize
+@@ -443,22 +565,33 @@ object MeasurementStore {
+     val isStreaming = props.getBooleanOrDefault("streamingAnimation", false)
+ 
+     val rawMarkdown = props.getStringOrDefault("markdown", "")
+-    val tableMode =
+-      if (isStreaming) {
+-        id?.let {
+-          streamingTableModes[it]
+-        } ?: TableStreamingMode.PROGRESSIVE
+-      } else {
+-        TableStreamingMode.PROGRESSIVE
+-      }
+-    val codeBlockMode =
+-      if (isStreaming) {
+-        id?.let {
+-          streamingCodeBlockModes[it]
+-        } ?: CodeBlockStreamingMode.PROGRESSIVE
+-      } else {
+-        CodeBlockStreamingMode.PROGRESSIVE
++    val tableMode = id?.let { streamingTableModes[it] } ?: TableStreamingMode.PROGRESSIVE
++    val codeBlockMode = id?.let { streamingCodeBlockModes[it] } ?: CodeBlockStreamingMode.PROGRESSIVE
++    val widthPx = ceil(width).toInt().coerceAtLeast(1)
++    val styleMap =
++      props.getMapOrNull("markdownStyle")
++        ?: return YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), 0f)
++    val isGFM = props.getBooleanOrDefault("isGFM", true)
++    val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
++    val md4cFlags = readMd4cFlags(props)
++
++    if (id != null) {
++      val heightOverride = splitHeightOverrides[id]
++      if (heightOverride != null &&
++        heightOverride.matchesLayout(
++          SplitHeightOverride(
++            widthPx, heightOverride.heightPx, rawMarkdown, isStreaming, tableMode, codeBlockMode, allowTrailingMargin,
++            md4cFlags, isGFM, allowFontScaling, maxFontSizeMultiplier, computeLayoutStyleFingerprint(styleMap),
++          ),
++        )
++      ) {
++        val result = YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), PixelUtil.toDIPFromPixel(heightOverride.heightPx.toFloat()))
++        // Keep the measured width without letting the filtered-markdown cache reuse this override under a different key.
++        data[id] = MeasurementParams(width, result, null, null, null)
++        return result
+       }
++    }
++
+     val markdown =
+       if (isStreaming) {
+         StreamingMarkdownFilter.renderableMarkdownForStreaming(rawMarkdown, tableMode, codeBlockMode).markdown
+@@ -476,25 +609,6 @@ object MeasurementStore {
+         return cached.cachedSize
+       }
+     }
+-    val styleMap =
+-      props.getMapOrNull("markdownStyle")
+-        ?: return YogaMeasureOutput.make(PixelUtil.toDIPFromPixel(width), 0f)
+-
+-    val md4cFlags =
+-      Md4cFlags(
+-        underline = props.getMapOrNull("md4cFlags").getBooleanOrDefault("underline", false),
+-        latexMath = FeatureFlags.IS_MATH_ENABLED && props.getMapOrNull("md4cFlags").getBooleanOrDefault("latexMath", true),
+-        superscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("superscript", false),
+-        subscript = props.getMapOrNull("md4cFlags").getBooleanOrDefault("subscript", false),
+-        highlight = props.getMapOrNull("md4cFlags").getBooleanOrDefault("highlight", false),
+-        hardSoftBreaks = props.getMapOrNull("md4cFlags").getBooleanOrDefault("hardSoftBreaks", false),
+-        preserveBlankLines = props.getMapOrNull("md4cFlags").getBooleanOrDefault("preserveBlankLines", false),
+-        admonitions = props.getMapOrNull("md4cFlags").getBooleanOrDefault("admonitions", true),
+-      )
+-    val isGFM = props.getBooleanOrDefault("isGFM", true)
+-    val allowTrailingMargin = props.getBooleanOrDefault("allowTrailingMargin", false)
+-    val fontSize = getInitialFontSize(styleMap, context, allowFontScaling, fontScale, maxFontSizeMultiplier)
+-
+     return try {
+       val ast =
+         Parser.shared.parseMarkdown(markdown, md4cFlags, isGFM)
+@@ -505,31 +619,8 @@ object MeasurementStore {
+       val segments = splitASTIntoSegments(ast)
+       val renderedSegments = MarkdownSegmentRenderer.render(segments, style, context, null, null)
+ 
+-      val mathHeightByIndex = HashMap<Int, Float>()
+-      val mathSegmentIndices = mutableListOf<Int>()
+-      val mathRequests = mutableListOf<MathMeasureRequest>()
+-      for ((i, segment) in renderedSegments.withIndex()) {
+-        if (segment is RenderedSegment.Math) {
+-          mathSegmentIndices.add(i)
+-          mathRequests.add(
+-            MathMeasureRequest(
+-              fontSize = style.mathStyle.fontSize,
+-              latex = segment.latex,
+-              mode = MathRenderMode.Display,
+-            ),
+-          )
+-        }
+-      }
+-      if (mathRequests.isNotEmpty()) {
+-        val mathResults = measureMathOnMainThread(context, mathRequests)
+-        for (i in mathSegmentIndices.indices) {
+-          val metrics = mathResults[i]
+-          mathHeightByIndex[mathSegmentIndices[i]] =
+-            ceil(metrics.ascent + metrics.descent).toInt() + (style.mathStyle.padding * 2)
+-        }
+-      }
++      val mathHeightByIndex = measureMathSegmentHeights(context, renderedSegments, style.mathStyle)
+ 
+-      val widthPx = ceil(width).toInt().coerceAtLeast(1)
+       val lastIndex = renderedSegments.lastIndex
+       var totalHeightPx = 0f
+       var maxContentWidthPx = 0f
+@@ -542,7 +633,7 @@ object MeasurementStore {
+           is RenderedSegment.Text -> {
+             segment.styledText.replaceMathSpansWithPlaceholders(context)
+ 
+-            val layout = createStaticLayout(segment.styledText, fontSize, widthPx, id)
++            val layout = createStaticLayout(context, segment.styledText, style.paragraphStyle.fontSize, widthPx, id)
+             totalHeightPx += layout.height
+ 
+             val segmentMaxLineWidth = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 0f
+@@ -605,7 +696,7 @@ object MeasurementStore {
+       val result = YogaMeasureOutput.make(measuredWidthDip, totalHeightDip)
+ 
+       if (id != null) {
+-        data[id] = MeasurementParams(width, result, null, PaintParams(Typeface.DEFAULT, fontSize), propsHash)
++        data[id] = MeasurementParams(width, result, null, null, propsHash)
+       }
+       result
+     } catch (e: Exception) {
+@@ -627,15 +718,21 @@ object MeasurementStore {
+   }
+ 
+   private fun createStaticLayout(
++    context: Context,
+     text: CharSequence,
+     fontSize: Float,
+     widthPx: Int,
+     viewId: Int?,
+   ): StaticLayout {
+-    measurePaint.textSize = fontSize
+-    prepareImageSpansForMeasurement(text, widthPx)
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = context.resources.displayMetrics.density
++        textSize = fontSize
++      }
++    val wrappedText = wrapInsertionOrderedSpannable(text)
++    prepareImageSpansForMeasurement(wrappedText, widthPx)
+     return StaticLayout.Builder
+-      .obtain(text, 0, text.length, measurePaint, widthPx)
++      .obtain(wrappedText, 0, wrappedText.length, paint, widthPx)
+       .setIncludePad(false)
+       .setLineSpacing(0f, 1f)
+       .apply {
+@@ -658,15 +755,17 @@ object MeasurementStore {
+     allowFontScaling: Boolean,
+     maxFontSizeMultiplier: Float,
+     imageRequestHeaders: Map<String, String> = emptyMap(),
+-  ): Spannable? {
++  ): Pair<Spannable, Float>? {
+     if (styleMap == null) return null
+ 
+     return try {
+       val ast = Parser.shared.parseMarkdown(markdown, md4cFlags, isGFM) ?: return null
+       val style = StyleConfig(styleMap, context, allowFontScaling, maxFontSizeMultiplier)
+       style.imageRequestHeaders = imageRequestHeaders
+-      measureRenderer.configure(style, context)
+-      measureRenderer.renderDocument(ast, null)
++      val renderer = Renderer()
++      renderer.configure(style, context)
++      val spannable = renderer.renderDocument(ast, null)
++      spannable to renderer.getLastElementMarginBottom()
+     } catch (e: Exception) {
+       Log.w(TAG, "Failed to render markdown for measurement, falling back to raw text", e)
+       null
+@@ -702,10 +801,13 @@ object MeasurementStore {
+     paintParams: PaintParams,
+     viewId: Int?,
+   ): Long {
+-    measurePaint.reset()
+-    measurePaint.typeface = paintParams.typeface
+-    measurePaint.textSize = paintParams.fontSize
+-    return measure(maxWidth, text, measurePaint, viewId)
++    val paint =
++      TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        density = paintParams.density
++        typeface = paintParams.typeface
++        textSize = paintParams.fontSize
++      }
++    return measure(maxWidth, text, paint, viewId)
+   }
+ 
+   private fun measure(
+@@ -714,7 +816,7 @@ object MeasurementStore {
+     paint: TextPaint,
+     viewId: Int?,
+   ): Long {
+-    val content = text ?: ""
++    val content = wrapInsertionOrderedSpannable(text ?: "")
+     val safeWidth = ceil(maxWidth).toInt().coerceAtLeast(1)
+     prepareImageSpansForMeasurement(content, safeWidth)
+ 
+@@ -811,49 +913,35 @@ object MeasurementStore {
+     return true
+   }
+ 
+-  /**
+-   * Measures text and returns both the size and the layout for calculating last line descent.
+-   */
+-  private fun measureWithLayout(
+-    maxWidth: Float,
+-    text: CharSequence?,
+-    paint: TextPaint,
+-    viewId: Int?,
+-  ): Pair<Long, StaticLayout> {
+-    val content = text ?: ""
+-    val widthPx = ceil(maxWidth).toInt().coerceAtLeast(1)
+-    prepareImageSpansForMeasurement(content, widthPx)
+-
+-    val layout =
+-      StaticLayout.Builder
+-        .obtain(content, 0, content.length, paint, widthPx)
+-        .setIncludePad(false)
+-        .setLineSpacing(0f, 1f)
+-        .apply {
+-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-            @Suppress("WrongConstant")
+-            setBreakStrategy(resolveBreakStrategy(viewId))
+-          }
+-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+-            setUseLineSpacingFromFallbacks(true)
+-          }
+-          applyLineLimit(this, viewId)
+-        }.build()
+-
+-    val visibleLineCount = visibleLineCount(layout, viewId)
+-
+-    // Find the widest visible line to get the actual content width
+-    val maxLineWidth =
+-      (0 until visibleLineCount)
+-        .maxOfOrNull { layout.getLineWidth(it) } ?: 0f
+-
+-    val size =
+-      YogaMeasureOutput.make(
+-        PixelUtil.toDIPFromPixel(ceil(maxLineWidth)),
+-        PixelUtil.toDIPFromPixel(truncatedHeight(layout, visibleLineCount, content)),
+-      )
+-
+-    return size to layout
++  internal fun measureMathSegmentHeights(
++    context: Context,
++    renderedSegments: List<RenderedSegment>,
++    mathStyle: MathStyle,
++  ): Map<Int, Float> {
++    val mathSegmentIndices = mutableListOf<Int>()
++    val mathRequests = mutableListOf<MathMeasureRequest>()
++    for ((i, segment) in renderedSegments.withIndex()) {
++      if (segment is RenderedSegment.Math) {
++        mathSegmentIndices.add(i)
++        mathRequests.add(
++          MathMeasureRequest(
++            fontSize = mathStyle.fontSize,
++            latex = segment.latex,
++            mode = MathRenderMode.Display,
++          ),
++        )
++      }
++    }
++    if (mathRequests.isEmpty()) return emptyMap()
++
++    val mathResults = measureMathOnMainThread(context, mathRequests)
++    val mathHeightByIndex = HashMap<Int, Float>()
++    for (i in mathSegmentIndices.indices) {
++      val metrics = mathResults[i]
++      mathHeightByIndex[mathSegmentIndices[i]] =
++        ceil(metrics.ascent + metrics.descent).toInt() + (mathStyle.padding * 2)
++    }
++    return mathHeightByIndex
+   }
+ 
+   private fun measureMathOnMainThread(
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
+index 4b2ad01589..4fc15d5d49 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
+@@ -17,13 +17,15 @@ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
+  */
+ private object NoCopySpannableFactory : Spannable.Factory() {
+   override fun newSpannable(source: CharSequence): Spannable =
+-    when (source) {
+-      is SpannableStringBuilder -> InsertionOrderedSpannable(source)
+-      is Spannable -> source
+-      else -> SpannableString(source)
+-    }
++    wrapInsertionOrderedSpannable(source).let { it as? Spannable ?: SpannableString(it) }
+ }
+ 
++internal fun wrapInsertionOrderedSpannable(source: CharSequence): CharSequence =
++  when (source) {
++    is SpannableStringBuilder -> InsertionOrderedSpannable(source)
++    else -> source
++  }
++
+ /**
+  * Hides that [buffer] is a `SpannableStringBuilder`. Layout reads a builder's paragraph
+  * spans in position order rather than insertion order, which paints nested list margins
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
+index f1b9c3a08a..2b9c250c68 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
+@@ -8,6 +8,7 @@ import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
+ import com.facebook.react.views.text.ReactTypefaceUtils.parseFontWeight
+ import com.swmansion.enriched.markdown.renderer.BlockStyle
+ import com.swmansion.enriched.markdown.styles.CodeBlockStyle
++import java.util.concurrent.ConcurrentHashMap
+ 
+ fun TextPaint.applyColorPreserving(
+   color: Int,
+@@ -18,8 +19,8 @@ fun TextPaint.applyColorPreserving(
+   }
+ }
+ 
+-private val typefaceCache = mutableMapOf<String, Typeface>()
+-private val fontWeightCache = mutableMapOf<String?, Int>()
++private val typefaceCache = ConcurrentHashMap<String, Typeface>()
++private val fontWeightCache = ConcurrentHashMap<String, Int>()
+ 
+ fun TextPaint.applyBlockStyleFont(
+   blockStyle: BlockStyle,
+@@ -33,9 +34,10 @@ fun TextPaint.applyBlockStyleFont(
+     return
+   }
+ 
++  val fontWeightKey = blockStyle.fontWeight ?: ""
+   val fontWeight =
+-    fontWeightCache.getOrPut(blockStyle.fontWeight) {
+-      parseFontWeight(blockStyle.fontWeight)
++    fontWeightCache[fontWeightKey] ?: parseFontWeight(blockStyle.fontWeight).also {
++      fontWeightCache[fontWeightKey] = it
+     }
+ 
+   // Pass null as base typeface - this matches React Native Text behavior
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt
 index 6f6a2eac2dfe211074eff7984775a4fb89e38fde..37fb0297f066d6a9fa741f68bc63f349dd9e37f7 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/input/formatting/FormattingStore.kt
@@ -2540,10 +3397,16 @@ index 92a4fbe06893243c3768d88b65ee9f65ec108dbb..51c80a4a7879e3d27f6657257d4d2bcc
        mergedEnd = MAX(mergedEnd, existingEnd);
        [mergeIndexes addIndex:idx];
 diff --git a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt b/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
-index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d8bf4e7fb 100644
+index c937222..6a8e445 100644
 --- a/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
 +++ b/android/src/math/java/com/swmansion/enriched/markdown/segments/MathContainerView.kt
-@@ -12,6 +12,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+@@ -7,11 +7,13 @@ import android.graphics.Canvas
+ import android.graphics.Paint
+ import android.util.Log
+ import android.view.Gravity
++import android.view.MotionEvent
+ import android.view.View
+ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
  import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
  import android.widget.FrameLayout
  import android.widget.HorizontalScrollView
@@ -2551,7 +3414,7 @@ index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d
  import com.swmansion.enriched.markdown.accessibility.AccessibilityLabels
  import com.swmansion.enriched.markdown.math.LatexErrorReporter
  import com.swmansion.enriched.markdown.spans.MathMeasureHelper
-@@ -83,7 +84,7 @@ class MathContainerView(
+@@ -83,7 +85,7 @@ class MathContainerView(
      addView(scrollView, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
  
      isFocusable = true
@@ -2560,6 +3423,26 @@ index c937222bc213002b629c14093aecc80082cdb51b..1d41a58868d7cd8728e18c974ae49e2d
      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
      updateAccessibilityLabel()
  
+@@ -91,6 +93,19 @@ class MathContainerView(
+     mathView.setOnLongClickListener { view -> showContextMenu(view) }
+   }
+ 
++  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
++    if (
++      event.actionMasked == MotionEvent.ACTION_DOWN &&
++      (scrollView.canScrollHorizontally(-1) || scrollView.canScrollHorizontally(1))
++    ) {
++      // The drawer's pending pan is cancelled by the native intercept request.
++      // Release the lock before child dispatch so vertical drags can scroll the message list.
++      parent?.requestDisallowInterceptTouchEvent(true)
++      parent?.requestDisallowInterceptTouchEvent(false)
++    }
++    return super.dispatchTouchEvent(event)
++  }
++
+   fun applyLatex(latex: String) {
+     cachedLatex = latex
+     try {
 diff --git a/ios/input/ENRMInputTextView.mm b/ios/input/ENRMInputTextView.mm
 index a5391c7e8..7def96c7b 100644
 --- a/ios/input/ENRMInputTextView.mm
@@ -3353,7 +4236,10 @@ index 90aad4a6c..79e8da8b5 100644
 diff --git a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
 --- a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
 +++ b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/EventEmitters.cpp
-@@ -123,6 +123,15 @@ payload.setProperty(runtime, "end", event.end);
+@@ -120,9 +120,18 @@
+ payload.setProperty(runtime, "end", event.end);
+     return payload;
+   });
  }
  
  
@@ -3568,7 +4454,10 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/input/layout/
 diff --git a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
 --- a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
 +++ b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/EventEmitters.cpp
-@@ -123,6 +123,15 @@ payload.setProperty(runtime, "end", event.end);
+@@ -120,9 +120,18 @@
+ payload.setProperty(runtime, "end", event.end);
+     return payload;
+   });
  }
  
  
@@ -4032,3 +4921,574 @@ diff --git a/ios/input/ENRMWordsUtils.mm b/ios/input/ENRMWordsUtils.mm
    if (right < textLength) {
      NSRange searchRange = NSMakeRange(right, textLength - right);
      NSRange whitespaceHit = [text rangeOfCharacterFromSet:whitespace options:0 range:searchRange];
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
+index 8027e6054..89c0c3bda 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/BlockquoteContainerView.kt
+@@ -14,6 +14,7 @@ import androidx.core.graphics.withSave
+ import com.facebook.react.common.ReactConstants
+ import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
+ import com.swmansion.enriched.markdown.EnrichedMarkdownInternalText
++import com.swmansion.enriched.markdown.MeasurementStore
+ import com.swmansion.enriched.markdown.parser.MarkdownASTNode
+ import com.swmansion.enriched.markdown.styles.BlockquoteStyle
+ import com.swmansion.enriched.markdown.styles.StyleConfig
+@@ -344,8 +345,8 @@ class BlockquoteContainerView(
+      * View-free height of a blockquote node at the given outer content width.
+      * The children are summed at the reduced inner width (outer minus horizontal
+      * inset) and the vertical inset is added; nested quotes recurse through this
+-     * same function via SegmentHeightMeasurer. Math child heights use the shared
+-     * estimate to avoid a main-thread measure from the layout pass.
++     * same function via SegmentHeightMeasurer. Display math uses the same
++     * measurement as at the document root.
+      *
+      * Potential win: this runs splitASTIntoSegments + render for measurement, and
+      * applyBlockquoteNode runs them again for display, so each nesting level renders
+@@ -375,6 +376,8 @@ class BlockquoteContainerView(
+       val segments = splitASTIntoSegments(node)
+       val rendered = MarkdownSegmentRenderer.render(segments, config, context, null, null, style)
+ 
++      val mathHeightByIndex = MeasurementStore.measureMathSegmentHeights(context, rendered, config.mathStyle)
++
+       val fontSize = style.fontSize
+       val breakStrategy = BreakStrategyUtils.resolveBreakStrategy(null)
+ 
+@@ -387,15 +390,10 @@ class BlockquoteContainerView(
+           fontSizePx = fontSize,
+           breakStrategy = breakStrategy,
+           allowTrailingMargin = false,
+-          mathHeightForIndex = { estimateMathHeight(config) },
++          mathHeightForIndex = { index -> mathHeightByIndex[index] ?: 0f },
+         )
+ 
+       return childrenHeight + verticalInset * 2f + headerReserved
+     }
+-
+-    private fun estimateMathHeight(config: StyleConfig): Float {
+-      val estimatedHeight = config.mathStyle.fontSize * 1.4f
+-      return estimatedHeight + config.mathStyle.padding * 2
+-    }
+   }
+ }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
+index c203527..050f50c 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
+@@ -1,6 +1,8 @@
+ package com.swmansion.enriched.markdown.segments
+ 
+ import com.swmansion.enriched.markdown.parser.MarkdownASTNode
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode.NodeType
++import com.swmansion.enriched.markdown.parser.isTopLevelBlock
+ 
+ sealed interface MarkdownSegment {
+   data class Text(
+@@ -32,54 +34,256 @@ sealed interface MarkdownSegment {
+ fun splitASTIntoSegments(root: MarkdownASTNode): List<MarkdownSegment> {
+   val segments = mutableListOf<MarkdownSegment>()
+   val currentTextNodes = mutableListOf<MarkdownASTNode>()
++  var hasTaskBefore = false
++  val childCount = root.children.size
++  val childHasTask = BooleanArray(childCount) { index ->
++    val child = root.children[index]
++    !child.isUpstreamBlockSegment() && containsTaskItem(child)
++  }
++  val hasTaskAfter = BooleanArray(childCount)
++  var seenTaskAfter = false
++  for (index in childCount - 1 downTo 0) {
++    if (root.children[index].isUpstreamBlockSegment()) {
++      seenTaskAfter = false
++    } else {
++      hasTaskAfter[index] = seenTaskAfter
++      if (childHasTask[index]) seenTaskAfter = true
++    }
++  }
+ 
+   fun flushTextNodes() {
+     if (currentTextNodes.isNotEmpty()) {
+       segments.add(MarkdownSegment.Text(currentTextNodes.toList()))
+       currentTextNodes.clear()
+     }
++    hasTaskBefore = false
++  }
++
++  fun appendParts(parts: List<MarkdownSegment>) {
++    for (part in parts) {
++      if (part is MarkdownSegment.Text) {
++        currentTextNodes.addAll(part.nodes)
++        if (part.nodes.any(::containsTaskItem)) hasTaskBefore = true
++      } else {
++        flushTextNodes()
++        segments.add(part)
++      }
++    }
+   }
+ 
+-  for (child in root.children) {
++  for ((index, child) in root.children.withIndex()) {
+     when (child.type) {
+-      MarkdownASTNode.NodeType.Table -> {
++      NodeType.Table -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Table(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.LatexMathDisplay -> {
++      NodeType.LatexMathDisplay -> {
+         flushTextNodes()
+-        val latex =
+-          if (child.children.isNotEmpty()) {
+-            child.children.first().content
+-          } else {
+-            child.content
+-          }
+-        segments.add(MarkdownSegment.Math(latex, child))
++        segments.add(mathSegment(child))
++      }
++
++      NodeType.Paragraph -> {
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfter[index]
++        val parts = if (preserveTaskOrder) null else splitMathChildren(child)
++        if (parts == null) {
++          currentTextNodes.add(child)
++          if (childHasTask[index]) hasTaskBefore = true
++        } else {
++          appendParts(parts)
++        }
+       }
+ 
+-      MarkdownASTNode.NodeType.CodeBlock -> {
++      NodeType.OrderedList,
++      NodeType.UnorderedList,
++      -> {
++        val preserveTaskOrder = hasTaskBefore && hasTaskAfter[index]
++        val parts = if (preserveTaskOrder) null else splitList(child)
++        if (parts == null) {
++          currentTextNodes.add(child)
++          if (childHasTask[index]) hasTaskBefore = true
++        } else {
++          appendParts(parts)
++        }
++      }
++
++      NodeType.CodeBlock -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.CodeBlock(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.Blockquote,
+-      MarkdownASTNode.NodeType.Admonition,
++      NodeType.Blockquote,
++      NodeType.Admonition,
+       -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Blockquote(child))
+       }
+ 
+-      MarkdownASTNode.NodeType.Video -> {
++      NodeType.Video -> {
+         flushTextNodes()
+         segments.add(MarkdownSegment.Video(child))
+       }
+ 
+       else -> {
+         currentTextNodes.add(child)
++        if (childHasTask[index]) hasTaskBefore = true
+       }
+     }
+   }
+   flushTextNodes()
+   return segments
+ }
++
++private fun containsTaskItem(node: MarkdownASTNode): Boolean =
++  (node.type == NodeType.ListItem && node.getAttribute("isTask") == "true") ||
++    node.children.any(::containsTaskItem)
++
++private fun MarkdownASTNode.isUpstreamBlockSegment(): Boolean =
++  type == NodeType.Table ||
++    type == NodeType.LatexMathDisplay ||
++    type == NodeType.CodeBlock ||
++    type == NodeType.Blockquote ||
++    type == NodeType.Admonition ||
++    type == NodeType.Video
++
++private fun mathSegment(node: MarkdownASTNode): MarkdownSegment.Math {
++  val latex = node.content.ifEmpty {
++    node.children.joinToString("") { child ->
++      when (child.type) {
++        NodeType.SoftBreak, NodeType.LineBreak -> " "
++        else -> child.content
++      }
++    }
++  }
++  return MarkdownSegment.Math(latex, node)
++}
++
++private fun isSeparator(node: MarkdownASTNode): Boolean =
++  when (node.type) {
++    NodeType.SoftBreak, NodeType.LineBreak -> true
++    NodeType.Text -> node.content.all { it == ' ' || it == '\t' || it == '\n' || it == '\r' }
++    else -> false
++  }
++
++private fun MarkdownASTNode.isTightParagraph(): Boolean =
++  type == NodeType.Paragraph && getAttribute("tight") == "true"
++
++private fun isMathBoundary(node: MarkdownASTNode?, inListItem: Boolean, beforeMath: Boolean): Boolean {
++  if (node == null || isSeparator(node)) return true
++  if (!inListItem) return false
++  if (!node.isTightParagraph()) return node.type.isTopLevelBlock()
++  val edge = if (beforeMath) node.children.lastOrNull() else node.children.firstOrNull()
++  return edge == null || isSeparator(edge)
++}
++
++private fun trimTightParagraph(node: MarkdownASTNode, beforeMath: Boolean): MarkdownASTNode? {
++  if (!node.isTightParagraph()) return node
++  val content = if (beforeMath) node.children.dropLastWhile(::isSeparator) else node.children.dropWhile(::isSeparator)
++  return if (content.isEmpty()) null else node.copy(children = content)
++}
++
++private fun splitMathChildren(node: MarkdownASTNode): List<MarkdownSegment>? {
++  val children = node.children
++  val inListItem = node.type == NodeType.ListItem
++  val mathIndices = children.indices.filter { index ->
++    children[index].type == NodeType.LatexMathDisplay &&
++      (isMathBoundary(children.getOrNull(index - 1), inListItem, beforeMath = true) ||
++        isMathBoundary(children.getOrNull(index + 1), inListItem, beforeMath = false))
++  }
++  if (mathIndices.isEmpty()) return null
++
++  val parts = mutableListOf<MarkdownSegment>()
++  var start = 0
++
++  fun appendText(end: Int) {
++    val trimmed = children.subList(start, end).mapIndexedNotNull { offset, child ->
++      val index = start + offset
++      var text: MarkdownASTNode? = child
++      if (inListItem && start > 0 && index == start) text = trimTightParagraph(child, beforeMath = false)
++      if (inListItem && end < children.size && index == end - 1 && text != null) {
++        text = trimTightParagraph(text, beforeMath = true)
++      }
++      text
++    }
++    val withoutLeadingSeparators = if (start > 0) trimmed.dropWhile(::isSeparator) else trimmed
++    val nodes = if (end < children.size) withoutLeadingSeparators.dropLastWhile(::isSeparator) else withoutLeadingSeparators
++    if (nodes.isNotEmpty()) {
++      parts.add(MarkdownSegment.Text(if (inListItem) nodes else listOf(node.copy(children = nodes))))
++    }
++  }
++
++  for (index in mathIndices) {
++    appendText(index)
++    parts.add(mathSegment(children[index]))
++    start = index + 1
++  }
++  appendText(children.size)
++  return parts
++}
++
++private fun splitListItem(item: MarkdownASTNode): List<MarkdownSegment>? {
++  val directParts = splitMathChildren(item) ?: listOf(MarkdownSegment.Text(item.children))
++  val parts = directParts.flatMap { part ->
++    if (part is MarkdownSegment.Text) {
++      part.nodes.flatMap { child ->
++        val paragraphParts = if (child.type == NodeType.Paragraph) splitMathChildren(child) else null
++        paragraphParts ?: listOf(MarkdownSegment.Text(listOf(child)))
++      }
++    } else {
++      listOf(part)
++    }
++  }
++  val firstMath = parts.indexOfFirst { it is MarkdownSegment.Math }
++  if (firstMath < 0) return null
++  if (parts.drop(firstMath + 1).any { it is MarkdownSegment.Text && it.nodes.any { node -> node.type != NodeType.Paragraph } }) {
++    return null
++  }
++  return parts
++}
++
++private fun splitList(list: MarkdownASTNode): List<MarkdownSegment>? {
++  if (containsTaskItem(list)) return null
++
++  val parts = mutableListOf<MarkdownSegment>()
++  val items = mutableListOf<MarkdownASTNode>()
++  val baseStart = list.getAttribute("start")?.toIntOrNull()?.coerceAtLeast(0) ?: 1
++  var startIndex = 0
++
++  fun flushItems() {
++    if (items.isEmpty()) return
++    val attributes =
++      if (list.type == NodeType.OrderedList && startIndex > 0) {
++        list.attributes + ("start" to (baseStart + startIndex).toString())
++      } else {
++        list.attributes
++      }
++    parts.add(MarkdownSegment.Text(listOf(list.copy(attributes = attributes, children = items.toList()))))
++    items.clear()
++  }
++
++  for ((index, item) in list.children.withIndex()) {
++    val itemParts = if (item.type == NodeType.ListItem) splitListItem(item) else null
++    if (itemParts == null) {
++      items.add(item)
++      continue
++    }
++
++    val beforeMath = itemParts.takeWhile { it is MarkdownSegment.Text }
++    val leadingNodes = beforeMath.flatMap { (it as MarkdownSegment.Text).nodes }
++    val markerNodes = leadingNodes.ifEmpty {
++      // A zero-width space keeps the existing list renderer's marker visible.
++      listOf(MarkdownASTNode(
++        NodeType.Paragraph,
++        attributes = mapOf("tight" to "true"),
++        children = listOf(MarkdownASTNode(NodeType.Text, content = "\u200B")),
++      ))
++    }
++    items.add(item.copy(children = markerNodes))
++    flushItems()
++    parts.addAll(itemParts.drop(beforeMath.size))
++    startIndex = index + 1
++  }
++  if (parts.isEmpty()) return null
++  flushItems()
++  return parts
++}
+diff --git a/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt
+new file mode 100644
+index 000000000..f10b5410f
+--- /dev/null
++++ b/android/src/test/java/com/swmansion/enriched/markdown/segments/MarkdownSegmentMathPromotionTest.kt
+@@ -0,0 +1,232 @@
++package com.swmansion.enriched.markdown.segments
++
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode
++import com.swmansion.enriched.markdown.parser.MarkdownASTNode.NodeType
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertSame
++import org.junit.Test
++
++class MarkdownSegmentMathPromotionTest {
++  @Test
++  fun rootDisplayMathUsesNodeContentOrAllChildren() {
++    val explicit = MarkdownASTNode(NodeType.LatexMathDisplay, content = "x", children = listOf(text("unused")))
++    val joined = node(NodeType.LatexMathDisplay, text("a"), softBreak, text("+"), lineBreak, text("b"))
++    assertEquals(listOf(math("x", explicit), math("a + b", joined)), split(explicit, joined))
++  }
++
++  @Test
++  fun tightListDistinguishesInlineTextFromLineBoundaries() {
++    val inline = ordered(1, item(tight(text("a ")), x, tight(text(" b"))))
++    assertUnsplit(inline)
++
++    val isolated = ordered(1, item(tight(text("a"), softBreak, text(" \t")), x, tight(lineBreak, softBreak, text("b"))))
++    assertEquals(
++      listOf(prose(ordered(1, item(tight(text("a"))))), math("x", x), prose(tight(text("b")))),
++      split(isolated),
++    )
++  }
++
++  @Test
++  fun tightItemFinalMathPromotesWithOrWithoutABreak() {
++    for ((before, expected) in listOf(
++      tight(text("a"), softBreak) to tight(text("a")),
++      tight(text("a ")) to tight(text("a ")),
++    )) {
++      assertEquals(
++        listOf(prose(ordered(1, item(expected))), math("x", x)),
++        split(ordered(1, item(before, x))),
++      )
++    }
++  }
++
++  @Test
++  fun looseItemsPromoteAndOrderedFragmentsCountOriginalItems() {
++    val lead = paragraph(text("a"))
++    val next = item(paragraph(text("next")))
++    for (start in listOf(0, 7)) {
++      assertEquals(
++        listOf(prose(ordered(start, item(lead))), math("x", x), prose(ordered(start + 1, next))),
++        split(ordered(start, item(lead, paragraph(x)), next)),
++      )
++    }
++    val unordered = node(NodeType.UnorderedList, item(lead, paragraph(x)), next)
++      .copy(attributes = mapOf("fixture" to "retained"))
++    assertEquals(
++      listOf(
++        prose(unordered.copy(children = listOf(item(lead)))),
++        math("x", x),
++        prose(unordered.copy(children = listOf(next))),
++      ),
++      split(unordered),
++    )
++    val tightLead = tight(text("a"))
++    assertEquals(
++      listOf(prose(ordered(1, item(tightLead))), math("x", x), math("y", y), prose(ordered(2, next))),
++      split(ordered(1, item(tight(text("a"), softBreak), x, softBreak, y), next)),
++    )
++  }
++
++  @Test
++  fun formulaOnlyItemsRetainExactlyOneMarker() {
++    val first = item(tight(text("第一项")))
++    val next = item(tight(text("结论")))
++    val formulaItem = item(x).copy(attributes = mapOf("fixture" to "retained"))
++    assertEquals(
++      listOf(
++        prose(ordered(7, marker.copy(attributes = formulaItem.attributes))),
++        math("x", x),
++        prose(ordered(8, next)),
++      ),
++      split(ordered(7, formulaItem, next)),
++    )
++    assertEquals(
++      listOf(prose(ordered(1, first, marker)), math("y", y), prose(ordered(3, next))),
++      split(ordered(1, first, item(y), next)),
++    )
++    val bullet = prose(node(NodeType.UnorderedList, marker))
++    assertEquals(
++      listOf(bullet, math("x", x), bullet, math("y", y)),
++      split(node(NodeType.UnorderedList, item(x), item(y))),
++    )
++  }
++
++  @Test
++  fun itemInitialMathLeavesContinuationOutsideTheList() {
++    val continuation = tight(text("续行"))
++    assertEquals(
++      listOf(prose(ordered(7, marker)), math("x", x), prose(continuation)),
++      split(ordered(7, item(tight(softBreak), x, tight(softBreak, text("续行"))))),
++    )
++    val next = item(tight(text("结论")))
++    assertEquals(
++      listOf(prose(ordered(7, marker)), math("x", x), prose(continuation, ordered(8, next))),
++      split(ordered(7, item(x, tight(softBreak, text("续行"))), next)),
++    )
++  }
++
++  @Test
++  fun blockquotesAndAdmonitionsPromoteTheirOwnParagraphsAndLists() {
++    for (container in listOf(NodeType.Blockquote, NodeType.Admonition)) {
++      val only = node(container, paragraph(x))
++      assertEquals(listOf(MarkdownSegment.Blockquote(only)), split(only))
++      assertEquals(listOf(math("x", x)), splitASTIntoSegments(only))
++
++      val lead = text("导语")
++      val end = text("结语")
++      assertEquals(
++        listOf(prose(paragraph(lead)), math("x", x), prose(paragraph(end))),
++        splitASTIntoSegments(node(container, paragraph(lead, softBreak, x, lineBreak, text(" "), end))),
++      )
++      val inline = paragraph(text("a "), x, text(" b"))
++      assertEquals(listOf(prose(inline)), splitASTIntoSegments(node(container, inline)))
++      assertEquals(
++        listOf(prose(ordered(1, item(tight(text("a"))))), math("x", x)),
++        splitASTIntoSegments(node(container, ordered(1, item(tight(text("a"), softBreak), x)))),
++      )
++    }
++  }
++
++  @Test
++  fun inlineMathTasksAndNestedListsKeepTheirStructure() {
++    val inline = paragraph(node(NodeType.LatexMathInline, text("x")))
++    assertUnsplit(inline)
++
++    val task = item(tight(text("task"))).copy(attributes = mapOf("isTask" to "true"))
++    assertUnsplit(ordered(1, item(x), task))
++
++    val nested = node(NodeType.UnorderedList, item(y))
++    assertUnsplit(ordered(1, item(nested)))
++    val protectedItem = item(tight(text("a"), softBreak), x, nested)
++    val input = ordered(7, protectedItem, item(y))
++    assertUnsplit(ordered(7, protectedItem))
++    assertEquals(
++      listOf(prose(ordered(7, protectedItem, marker)), math("y", y)),
++      split(input),
++    )
++    val promotable = ordered(7, item(tight(text("a"), softBreak), x))
++    split(promotable)
++    assertEquals(ordered(7, item(tight(text("a"), softBreak), x)), promotable)
++    assertEquals(ordered(7, protectedItem, item(y)), input)
++  }
++
++  @Test
++  fun skipsPromotionWhenSplittingWouldResetLaterTaskIndices() {
++    val taskA = item(tight(text("A"))).copy(attributes = mapOf("isTask" to "true"))
++    val taskB = item(tight(text("B"))).copy(attributes = mapOf("isTask" to "true"))
++    val firstTaskList = node(NodeType.UnorderedList, taskA)
++    val lastTaskList = node(NodeType.UnorderedList, taskB)
++    val formulaList = ordered(1, item(x))
++    val nextFormulaList = ordered(2, item(y))
++    val formulaParagraph = paragraph(x)
++    val formulaMarker = ordered(1, marker)
++
++    assertEquals(listOf(prose(firstTaskList, formulaList, lastTaskList)), split(firstTaskList, formulaList, lastTaskList))
++    assertEquals(
++      listOf(prose(firstTaskList, formulaList, nextFormulaList, lastTaskList)),
++      split(firstTaskList, formulaList, nextFormulaList, lastTaskList),
++    )
++    assertEquals(
++      listOf(prose(firstTaskList, formulaParagraph, lastTaskList)),
++      split(firstTaskList, formulaParagraph, lastTaskList),
++    )
++    assertUnsplit(ordered(1, item(tight(text("a")), firstTaskList), item(x)))
++
++    assertEquals(listOf(prose(firstTaskList, formulaMarker), math("x", x)), split(firstTaskList, formulaList))
++    assertEquals(listOf(prose(formulaMarker), math("x", x), prose(lastTaskList)), split(formulaList, lastTaskList))
++    val quote = node(NodeType.Blockquote, paragraph(text("quote")))
++    assertEquals(
++      listOf(prose(firstTaskList, formulaMarker), math("x", x), MarkdownSegment.Blockquote(quote), prose(lastTaskList)),
++      split(firstTaskList, formulaList, quote, lastTaskList),
++    )
++  }
++
++  @Test
++  fun preservesListItemWhenNonParagraphBlocksFollowMath() {
++    val code = MarkdownASTNode(NodeType.CodeBlock, content = "code")
++    val quote = node(NodeType.Blockquote, paragraph(text("quote")))
++    val next = item(paragraph(text("next")))
++    for (block in listOf(code, quote)) {
++      assertUnsplit(ordered(1, item(x, block), next))
++    }
++
++    val itemWithCode = item(x, code)
++    assertEquals(
++      listOf(prose(ordered(1, itemWithCode, marker)), math("y", y)),
++      split(ordered(1, itemWithCode, item(y))),
++    )
++    assertUnsplit(ordered(1, item(x, tight(softBreak, text("a ")), y, tight(text(" b")))))
++  }
++
++  private val softBreak = node(NodeType.SoftBreak)
++  private val lineBreak = node(NodeType.LineBreak)
++  private val x = node(NodeType.LatexMathDisplay, text("x"))
++  private val y = node(NodeType.LatexMathDisplay, text("y"))
++  private val marker = item(tight(text("\u200B")))
++
++  private fun node(type: NodeType, vararg children: MarkdownASTNode) =
++    MarkdownASTNode(type, children = children.toList())
++
++  private fun text(content: String) = MarkdownASTNode(NodeType.Text, content = content)
++
++  private fun paragraph(vararg children: MarkdownASTNode) = node(NodeType.Paragraph, *children)
++
++  private fun tight(vararg children: MarkdownASTNode) =
++    paragraph(*children).copy(attributes = mapOf("tight" to "true"))
++
++  private fun item(vararg children: MarkdownASTNode) = node(NodeType.ListItem, *children)
++
++  private fun ordered(start: Int, vararg items: MarkdownASTNode) =
++    node(NodeType.OrderedList, *items).copy(attributes = mapOf("start" to start.toString()))
++
++  private fun split(vararg children: MarkdownASTNode) =
++    splitASTIntoSegments(node(NodeType.Document, *children))
++
++  private fun prose(vararg nodes: MarkdownASTNode) = MarkdownSegment.Text(nodes.toList())
++
++  private fun math(latex: String, node: MarkdownASTNode) = MarkdownSegment.Math(latex, node)
++
++  private fun assertUnsplit(node: MarkdownASTNode) {
++    val segment = split(node).single() as MarkdownSegment.Text
++    assertSame(node, segment.nodes.single())
++  }
++}

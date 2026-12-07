@@ -16,8 +16,11 @@ export function MessagePartError({
   const content = (
     <>
       <View className="flex-row items-center gap-2">
-        <TriangleAlertIcon className="text-error-subtle-foreground" size={15} />
-        <Text className="flex-1 font-semibold text-base text-error-subtle-foreground" selectable>
+        <TriangleAlertIcon className="shrink-0 text-error-subtle-foreground" size={15} />
+        <Text
+          className="min-w-0 flex-1 font-semibold text-base text-error-subtle-foreground"
+          selectable
+        >
           {title}
         </Text>
         {onPress ? (

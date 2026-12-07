@@ -86,7 +86,12 @@ function MessageUsageButton({
         testID="assistant-message-usage"
         variant="ghost"
       >
-        <Text className="min-w-0 shrink text-muted-foreground text-xs tabular-nums">{summary}</Text>
+        <Text
+          className="min-w-0 shrink text-muted-foreground text-xs tabular-nums"
+          numberOfLines={1}
+        >
+          {summary}
+        </Text>
       </Button>
       {isOpen ? renderDetail(() => setIsOpen(false)) : null}
     </>

@@ -111,7 +111,15 @@ export function ChatTranscript({
         surface === 'sheet' ? 'min-h-0 flex-1 bg-transparent' : 'min-h-0 flex-1 bg-chat-background'
       }
     >
-      <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+      {isLoadingMore ? (
+        <View
+          className="absolute right-0 left-0 z-10"
+          pointerEvents="none"
+          style={{ top: contentTopInset }}
+        >
+          <ChatOlderMessagesIndicator isLoading={isLoadingMore} />
+        </View>
+      ) : null}
       {showTranscriptOverlays && historyErrorTitle && !isLoadingMore ? (
         <View
           className="absolute right-0 left-0 z-10 px-4 py-1.5"

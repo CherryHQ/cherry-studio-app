@@ -1,5 +1,9 @@
 import type { useApiClient } from '@/frontend/data';
-import { collectToolCitationSources, type CitationSource } from '@/frontend/utils/messageCitations';
+import {
+  type CitationSource,
+  collectScopedSourceUrlCitations,
+  collectToolCitationSources,
+} from '@/frontend/utils/messageCitations';
 import type { AgentMessageView } from '@/shared/contracts/agent';
 import type {
   AgentSessionMessagePage,
@@ -34,12 +38,20 @@ function toAbortError(signal: AbortSignal): unknown {
 
 function summarizePage(page: AgentSessionMessagePage): CachedCitationPage {
   return {
-    entries: page.items.map((message) => ({
-      id: message.id,
-      sources: collectToolCitationSources(toAgentMessageListItem(message)?.data.parts ?? []).map(
-        ({ id, title, url }) => ({ id, title, ...(url === undefined ? {} : { url }) }),
-      ),
-    })),
+    entries: page.items.map((message) => {
+      const parts = toAgentMessageListItem(message)?.data.parts ?? [];
+      const sources = new Map<string, CitationSource>();
+      for (const source of collectScopedSourceUrlCitations(parts)) sources.set(source.id, source);
+      for (const source of collectToolCitationSources(parts)) sources.set(source.id, source);
+      return {
+        id: message.id,
+        sources: Array.from(sources.values(), ({ id, title, url }) => ({
+          id,
+          title,
+          ...(url === undefined ? {} : { url }),
+        })),
+      };
+    }),
     nextCursor: page.nextCursor,
   };
 }
