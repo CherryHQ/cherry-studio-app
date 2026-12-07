@@ -28,6 +28,11 @@ import {
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import {
+  getSessionWebSearch,
+  setSessionWebSearch,
+  subscribeSessionWebSearch,
+} from '@/frontend/data/utils/sessionWebSearch';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
@@ -48,11 +53,6 @@ import {
 } from './AgentSessionChatClient';
 import { ChatComposers, type ComposerSeed, type PendingChatSend } from './ChatComposers';
 import { localImageResult } from './localImageResult';
-import {
-  getSessionWebSearch,
-  setSessionWebSearch,
-  subscribeSessionWebSearch,
-} from './sessionWebSearch';
 
 type AgentChatSendInput = AgentSubmitMessageInput & {
   agentId?: string;

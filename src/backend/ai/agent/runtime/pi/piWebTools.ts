@@ -108,7 +108,7 @@ export function resolvePiWebToolRoutes(
   let fetch = select('fetch');
   // These native fetch modes require search in the same request, subject to the same approval.
   if (requiresNativeSearchForFetch(native?.dialect) && fetch === 'server') {
-    if (server.search) search = 'server';
+    if (server.search && !(prioritizeSearch && search === 'client')) search = 'server';
     else fetch = client.fetch ? 'client' : 'none';
   }
   if (

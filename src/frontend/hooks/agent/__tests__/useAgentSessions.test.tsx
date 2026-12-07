@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useInfiniteQuery } from '@/frontend/data';
+import { cacheService } from '@/frontend/data/CacheService';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
 import { queryKeys } from '@/frontend/data/queryKeys';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
@@ -15,6 +16,7 @@ let actions: ReturnType<typeof useAgentSessionMutations> | undefined;
 let queryClient: QueryClient;
 let renderer: ReactTestRenderer | undefined;
 
+const WEB_SEARCH_CACHE_KEY = 'chat.minimal_web_search_sessions';
 const sessions = [makeSession('a'), makeSession('b'), makeSession('c')];
 const deleteA = deferred<void>();
 const deleteB = deferred<void>();
@@ -73,6 +75,7 @@ describe('agent Session hooks', () => {
     await act(async () => renderer?.unmount());
     renderer = undefined;
     queryClient.clear();
+    cacheService.setPersist(WEB_SEARCH_CACHE_KEY, {});
   });
 
   it('removes a batch once and reconciles partial failure with the server', async () => {
@@ -94,6 +97,19 @@ describe('agent Session hooks', () => {
 
     expect(readSessionIds()).toEqual(['b', 'c']);
     expect(dataApi.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('prunes web search selections only for successfully deleted Sessions', async () => {
+    const failure = new Error('delete b failed');
+    jest.mocked(dataApi.delete).mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+    cacheService.setPersist(WEB_SEARCH_CACHE_KEY, { a: true, b: true, c: true });
+    persistedSessions = [sessions[1], sessions[2]];
+
+    await act(async () => {
+      await expect(actions?.deleteAgentSessions(['a', 'b'])).rejects.toThrow(failure);
+    });
+
+    expect(cacheService.getPersist(WEB_SEARCH_CACHE_KEY)).toEqual({ b: true, c: true });
   });
 
   it('requests the latest Session again on every mount', async () => {

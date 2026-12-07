@@ -5805,6 +5805,53 @@ describe('Native web tools', () => {
     },
   );
 
+  test('disables implicit Sonar search when compacting a minimal-mode conversation with web search off', async () => {
+    const response = `data: ${JSON.stringify({
+      id: 'chat',
+      object: 'chat.completion.chunk',
+      choices: [
+        {
+          index: 0,
+          delta: { role: 'assistant', content: 'Earlier conversation summary.' },
+          finish_reason: 'stop',
+        },
+      ],
+    })}\n\ndata: [DONE]\n\n`;
+    const state = nativeFixture(
+      [response, response, response],
+      { search: true, fetch: false, functionToolMixing: true, dialect: 'perplexity' },
+      'openai-completions',
+      streamCompletions as PiStreamFn,
+      { id: 'sonar', provider: 'perplexity' },
+    );
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, minimalModeWebSearch: false },
+      });
+      await submitAndWait(runtime, input('earlier'));
+      await submitAndWait(runtime, {
+        ...input('latest'),
+        input: [{ type: 'text', text: 'recent material '.repeat(2_000) }],
+      });
+
+      expect(await runtime.compactContext(lane, new AbortController().signal)).toBe('compacted');
+      expect(state.payloads[2]).toMatchObject({
+        model: 'sonar',
+        disable_search: true,
+        messages: expect.arrayContaining([
+          expect.objectContaining({
+            content: expect.stringContaining('Write a conversation summary'),
+          }),
+        ]),
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test('minimal opt-in with no supported or configured web routes still sends a text request', async () => {
     const state = nativeFixture([sse([...item(0, answer), completed])], {
       search: false,

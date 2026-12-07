@@ -1252,10 +1252,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           beforeCompact: async ({ messages, instructions }, api, context) => {
             const signal = requireSignal(context);
             const failure = 'The conversation could not be summarized.';
+            let suppressImplicitSearch = false;
             try {
               const providerSessionId = await this.requireRuntime().providerSessionId(key, context);
               if (!providerSessionId) return { kind: 'failure', failure };
               const configuration = this.requireConfiguration(key);
+              suppressImplicitSearch = configuration.minimalModeWebSearch !== undefined;
+              if (suppressImplicitSearch) {
+                this.webRequests.set(signal, {
+                  search: 'none',
+                  fetch: 'none',
+                  suppressImplicitSearch: true,
+                });
+              }
               const summary = await summarizePiCompaction(
                 messages,
                 api.models,
@@ -1279,6 +1288,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 kind: 'failure',
                 failure: error instanceof PiCompactionError ? error.message : failure,
               };
+            } finally {
+              if (suppressImplicitSearch) this.webRequests.delete(signal);
             }
           },
         }),

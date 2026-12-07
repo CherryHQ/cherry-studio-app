@@ -220,6 +220,20 @@ describe('Pi web tool selection', () => {
     },
   );
 
+  test.each(['qwen-anthropic', 'dashscope', 'dashscope-responses'] as const)(
+    'keeps client search when prioritized over %s native fetch',
+    (dialect) => {
+      expect(
+        resolvePiWebToolRoutes(
+          { modelTools: 'fallback', clientSearchAvailable: true, clientFetchAvailable: false },
+          { ...native, dialect },
+          tools,
+          true,
+        ),
+      ).toEqual({ search: 'client', fetch: 'none' });
+    },
+  );
+
   test('does not mix native and external web tools on older Gemini', () => {
     expect(
       resolvePiWebToolRoutes(policy, { ...native, fetch: false, functionToolMixing: false }, tools),
