@@ -1,4 +1,5 @@
 import type { RuntimeTool, RuntimeWebTools } from '../types';
+import { WEB_FAILURE_GROUP } from '../webFailureGroup';
 
 /** The wire protocol of a provider's native web tools: request shape, metadata and replay. */
 export type PiWebDialect =
@@ -24,16 +25,22 @@ export type PiNativeWebTools = {
   functionToolMixing: boolean;
   /** Absent when the endpoint has no reviewed adapter; the tools are then never offered. */
   dialect?: PiWebDialect;
+  failureGroup?: string;
 };
 
 type WebToolRoute = 'client' | 'server' | 'none';
-export type PiWebToolRoutes = { search: WebToolRoute; fetch: WebToolRoute };
+type WebToolCapability = 'search' | 'fetch';
+export type PiWebToolRoutes = {
+  search: WebToolRoute;
+  fetch: WebToolRoute;
+  nativeFailureGroup?: string;
+};
 
 const WEB_TOOL_NAMES = { search: 'web_search', fetch: 'web_fetch' } as const;
-/** The failure group of the external web tools; a failed native lookup stops the same group. */
-export const PI_WEB_FAILURE_GROUP = 'web';
+/** Conservative fallback for a native endpoint of unknown identity. */
+export const PI_WEB_FAILURE_GROUP = WEB_FAILURE_GROUP;
 
-function isPiWebTool(tool: RuntimeTool, capability: keyof PiWebToolRoutes): boolean {
+function isPiWebTool(tool: RuntimeTool, capability: WebToolCapability): boolean {
   return tool.ref.source === 'builtin' && tool.ref.capabilityId === WEB_TOOL_NAMES[capability];
 }
 
@@ -79,7 +86,7 @@ export function resolvePiWebToolRoutes(
     server.search = false;
     server.fetch = false;
   }
-  const select = (capability: keyof PiWebToolRoutes): WebToolRoute =>
+  const select = (capability: WebToolCapability): WebToolRoute =>
     policy.modelTools === 'preferred'
       ? server[capability]
         ? 'server'
@@ -110,7 +117,13 @@ export function resolvePiWebToolRoutes(
     search = useServer ? (server.search ? 'server' : 'none') : client.search ? 'client' : 'none';
     fetch = useServer ? (server.fetch ? 'server' : 'none') : client.fetch ? 'client' : 'none';
   }
-  return { search, fetch };
+  return {
+    search,
+    fetch,
+    ...((search === 'server' || fetch === 'server') && native?.failureGroup !== undefined
+      ? { nativeFailureGroup: native.failureGroup }
+      : {}),
+  };
 }
 
 export function selectPiClientTools(

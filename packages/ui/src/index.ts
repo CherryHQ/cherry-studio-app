@@ -135,6 +135,7 @@ export type {
   CodeBlockProps,
   ComposerActionProps,
   ComposerCollapsibleProps,
+  ComposerDockInlineLayout,
   ComposerDockProps,
   ComposerInputHandle,
   ComposerInputProps,

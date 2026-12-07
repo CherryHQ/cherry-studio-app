@@ -35,6 +35,9 @@ export default function AgentsStackLayout() {
           // Wide-window search is a content row; the header must reserve its own space.
           headerTransparent: isLiquidGlassAvailable && !isFormContentConstrained,
           headerTintColor: foregroundColor,
+          scrollEdgeEffects: isLiquidGlassAvailable
+            ? ({ top: isFormContentConstrained ? 'automatic' : 'soft', bottom: 'soft' } as const)
+            : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >

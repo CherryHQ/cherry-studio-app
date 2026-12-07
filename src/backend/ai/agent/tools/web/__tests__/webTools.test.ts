@@ -1,9 +1,48 @@
+import { WebSearchTransportError } from '@cherrystudio/web-search';
+import { AxiosError } from 'axios';
+
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { HttpError } from '@/backend/services/http';
+import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
+import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
+import { mobileWebSearchTransport } from '@/backend/services/webSearch/transport';
 import { WebSearchConfigError } from '@/backend/services/webSearch/WebSearchConfigError';
+import {
+  WebSearchService,
+  WebSearchServiceDriftError,
+} from '@/backend/services/webSearch/WebSearchService';
+import {
+  PreferenceDefaults,
+  type PreferenceKeyType,
+  type PreferenceSchema,
+} from '@/shared/data/preference';
 import type { WebSearchFetchUrlsRequest } from '@/shared/data/types/webSearch';
 
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../../../runtime';
 import { createWebTools } from '../webTools';
+
+jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
+  downloadWebPage: jest.fn(),
+}));
+jest.mock('@/backend/services/webSearch/transport', () => ({
+  mobileWebSearchTransport: { request: jest.fn() },
+}));
+
+const exaIdentity = { kind: 'remote', providerId: 'exa-mcp', isOfficialDirect: true } as const;
+const jinaIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+const localIdentity = { kind: 'local', providerId: 'fetch' } as const;
+const scopedNote = 'Stop using the failed web service for this turn.';
+const globalNote = 'Stop web lookups for this turn.';
+
+function localWebSearch() {
+  const values: Partial<PreferenceSchema> = {
+    ...PreferenceDefaults,
+    'chat.web_search.default_fetch_urls_provider': 'fetch',
+  };
+  return new WebSearchService({
+    get: async (key: PreferenceKeyType) => values[key],
+  } as PreferenceService);
+}
 
 const RESPONSE = {
   query: 'cherry studio',
@@ -11,6 +50,227 @@ const RESPONSE = {
 };
 
 describe('createWebTools', () => {
+  test('assigns distinct service groups for official direct and local identities and forwards frozen providerId + expectedServiceIdentity', async () => {
+    const webSearch = createWebSearch({
+      searchKeywords: async () => {
+        throw new HttpError('rate limited', { kind: 'http', status: 429 });
+      },
+    });
+    for (const [identity, group] of [
+      [jinaIdentity, 'web:jina'],
+      [localIdentity, 'web:local'],
+      [{ ...exaIdentity, providerId: 'exa' } as const, 'web:exa'],
+    ] as const) {
+      const [search, fetch] = createWebTools({
+        webSearch,
+        serviceIdentities: {
+          searchKeywords: exaIdentity,
+          fetchUrls: identity,
+        },
+      });
+      expect(search.failureGroup).toBe('web:exa');
+      expect(fetch.failureGroup).toBe(group);
+      const result = await execute(search, { query: 'query' });
+      expect(result.failure?.failureGroup).toBeUndefined();
+      const expectedNote = group === 'web:exa' ? globalNote : scopedNote;
+      expect(result.value).toMatchObject({ message: expect.stringContaining(expectedNote) });
+      if (group === 'web:exa') {
+        expect((result.value as { message: string }).message).not.toContain(scopedNote);
+      }
+      expect(webSearch.searchKeywords).toHaveBeenLastCalledWith(
+        { keywords: ['query'], providerId: 'exa-mcp' },
+        { signal: expect.any(AbortSignal), expectedServiceIdentity: exaIdentity },
+      );
+      await execute(fetch, { urls: ['https://example.com/a'] });
+      expect(webSearch.fetchUrls).toHaveBeenLastCalledWith(
+        { urls: ['https://example.com/a'], providerId: identity.providerId },
+        { signal: expect.any(AbortSignal), expectedServiceIdentity: identity },
+      );
+    }
+    const [search, fetch] = createWebTools({
+      webSearch,
+      serviceIdentities: {
+        searchKeywords: { ...exaIdentity, isOfficialDirect: false },
+        fetchUrls: { ...jinaIdentity, isOfficialDirect: false },
+      },
+    });
+    expect([search.failureGroup, fetch.failureGroup]).toEqual(['web', 'web']);
+    const result = await execute(search, { query: 'query' });
+    expect(result.value).toMatchObject({ message: expect.stringContaining(globalNote) });
+    expect(webSearch.searchKeywords).toHaveBeenLastCalledWith(
+      { keywords: ['query'], providerId: 'exa-mcp' },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  test('rethrows WebSearchServiceDriftError instead of recording a web lookup failure', async () => {
+    const webSearch = createWebSearch({
+      searchKeywords: async () => {
+        throw new WebSearchServiceDriftError();
+      },
+    });
+    await expect(execute(toolNamed(webSearch, 'web_search'), { query: 'query' })).rejects.toThrow(
+      WebSearchServiceDriftError,
+    );
+  });
+
+  test.each([
+    [
+      'keeps identifiable local fetch connection reset scoped to web:local',
+      new AxiosError('socket hang up', 'ECONNRESET'),
+      undefined,
+      scopedNote,
+    ],
+    [
+      'escalates platform-folded generic NETWORK_ERROR on local fetch to global web',
+      new AxiosError('Network Error', AxiosError.ERR_NETWORK),
+      'web',
+      globalNote,
+    ],
+  ] as const)('%s', async (_name, error, group, note) => {
+    jest.mocked(downloadWebPage).mockRejectedValueOnce(mapAxiosError(error));
+    const [, fetch] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { fetchUrls: localIdentity },
+    });
+    const result = await execute(fetch, { urls: ['https://example.com/a'] });
+    expect(result.failure?.failureGroup).toBe(group);
+    expect(result.value).toMatchObject({ message: expect.stringContaining(note), status: 'error' });
+    if (!group)
+      expect((result.value as { message: string }).message).not.toContain(
+        'check their network connection',
+      );
+  });
+
+  test('escalates remote transport network error to global web through the real WebSearchService chain', async () => {
+    jest
+      .mocked(mobileWebSearchTransport.request)
+      .mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
+    const [search] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { searchKeywords: exaIdentity },
+    });
+    const result = await execute(search, { query: 'query' });
+    expect(result.failure?.failureGroup).toBe('web');
+    expect(result.value).toMatchObject({
+      failures: [{ kind: 'network', code: 'network_error' }],
+      message: expect.stringContaining(globalNote),
+    });
+  });
+
+  test('keeps remote transport peer connection reset scoped through the real WebSearchService chain', async () => {
+    jest.mocked(mobileWebSearchTransport.request).mockRejectedValueOnce(
+      new WebSearchTransportError('network', 'Web search transport failed (network)', {
+        cause: mapAxiosError(new AxiosError('socket hang up', 'ECONNRESET')),
+      }),
+    );
+    const [search] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    const result = await execute(search, { query: 'query' });
+    expect(result.failure?.failureGroup).toBeUndefined();
+    expect(result.value).toMatchObject({
+      failures: [{ kind: 'network', code: 'CONNECTION_RESET' }],
+      message: expect.stringContaining(scopedNote),
+    });
+    expect((result.value as { message: string }).message).not.toContain(
+      'check their network connection',
+    );
+  });
+
+  test.each([
+    [
+      'escalates Fake-IP proxy failure to global web even when another URL in the same batch succeeded',
+      new Error('Unsafe remote url: DNS resolved to local or private address 198.18.0.1'),
+      'web',
+      globalNote,
+    ],
+    [
+      'does not escalate generic network error when another URL in the same batch succeeded',
+      mapAxiosError(new AxiosError('Network Error', AxiosError.ERR_NETWORK)),
+      undefined,
+      scopedNote,
+    ],
+  ] as const)('%s', async (_name, error, group, note) => {
+    jest
+      .mocked(downloadWebPage)
+      .mockResolvedValueOnce({
+        url: 'https://example.com/a',
+        content: 'Readable page',
+        isHtml: false,
+      })
+      .mockRejectedValueOnce(error);
+    const [, fetch] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { fetchUrls: localIdentity },
+    });
+    const result = await execute(fetch, {
+      urls: ['https://example.com/a', 'https://example.com/b'],
+    });
+    expect(result.failure?.failureGroup).toBe(group);
+    expect(result.value).toMatchObject({
+      status: 'partial',
+      results: [{ url: 'https://example.com/a', content: 'Readable page' }],
+      message: expect.stringContaining(note),
+    });
+    if (!group) {
+      const { message } = result.value as { message: string };
+      expect(message).not.toContain('check their network connection');
+      expect(message).not.toContain('current network environment');
+    }
+  });
+
+  test('does not escalate an HTTP 429 to global web when the search query contains Fake-IP diagnostic text', async () => {
+    const webSearch = createWebSearch({
+      searchKeywords: async () => {
+        throw new HttpError('rate limited', { kind: 'http', status: 429 });
+      },
+    });
+    const [search] = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity },
+    });
+    const result = await execute(search, {
+      query: 'Unsafe remote url: DNS resolved to local or private address 198.18.0.1',
+    });
+    expect(result.failure?.failureGroup).toBeUndefined();
+    const { message } = result.value as { message: string };
+    expect(message).toContain(scopedNote);
+    expect(message).not.toContain('check their network connection');
+    expect(message).not.toContain('current network environment');
+  });
+
+  test('escalates Fake-IP failure even when a long URL truncates the display error text', async () => {
+    jest
+      .mocked(downloadWebPage)
+      .mockResolvedValueOnce({
+        url: 'https://example.com/a',
+        content: 'Readable page',
+        isHtml: false,
+      })
+      .mockRejectedValueOnce(
+        new Error('Unsafe remote url: DNS resolved to local or private address 198.18.0.1'),
+      );
+    const [, fetch] = createWebTools({
+      webSearch: localWebSearch(),
+      serviceIdentities: { fetchUrls: localIdentity },
+    });
+    const result = await execute(fetch, {
+      urls: ['https://example.com/a', 'https://example.com/b/' + 'a'.repeat(2_050)],
+    });
+    const { error, message } = result.value as { error: string; message: string };
+    expect(error).toHaveLength('fetch: '.length + 2_000);
+    expect(error).not.toContain('198.18.0.1');
+    expect(result.value).toMatchObject({
+      status: 'partial',
+      results: [{ url: 'https://example.com/a', content: 'Readable page' }],
+    });
+    expect(result.failure?.failureGroup).toBe('web');
+    expect(message).toContain('check their network connection');
+    expect(message).toContain(globalNote);
+  });
+
   test('returns citable results the renderer and the model both read', async () => {
     const webSearch = createWebSearch({ searchKeywords: async () => RESPONSE });
 

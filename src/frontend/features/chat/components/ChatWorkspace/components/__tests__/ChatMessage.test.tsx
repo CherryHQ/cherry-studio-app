@@ -463,6 +463,37 @@ describe('ChatMessage', () => {
     expect(disclaimers).toHaveLength(1);
     expect(disclaimers[0].props.children).toBe('chat.input.disclaimer');
   });
+
+  test('allows the assistant usage summary to wrap onto a second line on narrow screens', () => {
+    act(() => {
+      renderer = create(
+        <ChatMessage
+          assistantPresentation={{ name: 'Assistant' }}
+          isMessageActionsEnabled
+          shouldShowTimestamp
+          message={createMessage('success')}
+          renderUsage={() => '42 Tokens'}
+        />,
+      );
+    });
+
+    const footerRows = renderer!.root.findAll(
+      (node) =>
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('flex-wrap') &&
+        node.props.className.includes('justify-between'),
+    );
+    expect(footerRows.length).toBeGreaterThanOrEqual(1);
+
+    const usageSlots = renderer!.root.findAll(
+      (node) =>
+        node.props.className === 'max-w-full' &&
+        Array.isArray(node.children) &&
+        node.children.includes('42 Tokens'),
+    );
+    expect(usageSlots.length).toBeGreaterThanOrEqual(1);
+    expect(usageSlots.every((slot) => !String(slot.props.className).includes('flex-1'))).toBe(true);
+  });
 });
 
 function renderMessage(

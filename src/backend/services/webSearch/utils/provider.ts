@@ -1,4 +1,12 @@
-import type { WebSearchCapability, WebSearchProvider } from '@/shared/data/types/webSearch';
+import { JINA_MIRROR_HOSTS } from '@cherrystudio/web-search/providers/jina';
+
+import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
+import { WEB_SEARCH_PROVIDER_PRESET_MAP } from '@/shared/data/presets/webSearchProviders';
+import type {
+  WebSearchCapability,
+  WebSearchProvider,
+  WebSearchProviderId,
+} from '@/shared/data/types/webSearch';
 
 import { WebSearchConfigError } from '../WebSearchConfigError';
 
@@ -33,6 +41,59 @@ export function resolveProviderApiHost(
   }
 
   return host;
+}
+
+export type WebSearchServiceIdentity =
+  | { kind: 'local'; providerId: 'fetch' }
+  | {
+      kind: 'remote';
+      providerId: Exclude<WebSearchProviderId, 'fetch'>;
+      isOfficialDirect: boolean;
+      credentialsProviderId?: string;
+    };
+
+export function resolveWebSearchServiceIdentity(
+  provider: WebSearchProvider,
+  capability: WebSearchCapability,
+): WebSearchServiceIdentity {
+  if (provider.id === 'fetch') {
+    if (!provider.capabilities.some((item) => item.feature === capability)) {
+      throw new WebSearchConfigError(
+        'capability_unsupported',
+        `Local fetch does not support ${capability}`,
+      );
+    }
+    return { kind: 'local', providerId: 'fetch' };
+  }
+  const apiHost = resolveProviderApiHost(provider, capability);
+  const presetApiHost = WEB_SEARCH_PROVIDER_PRESET_MAP[provider.id].capabilities.find(
+    (item) => item.feature === capability,
+  )?.apiHost;
+  const preset = normalizeKnownEndpointUrl(presetApiHost ?? '');
+  const mirror = provider.id === 'jina' && preset ? JINA_MIRROR_HOSTS[preset] : undefined;
+  const actual = normalizeKnownEndpointUrl(apiHost);
+  return {
+    kind: 'remote',
+    providerId: provider.id,
+    isOfficialDirect:
+      actual !== null && (actual === preset || actual === normalizeKnownEndpointUrl(mirror ?? '')),
+    ...(provider.credentialsProviderId
+      ? { credentialsProviderId: provider.credentialsProviderId }
+      : {}),
+  };
+}
+
+export function isSameWebSearchServiceIdentity(
+  a: WebSearchServiceIdentity,
+  b: WebSearchServiceIdentity,
+): boolean {
+  if (a.kind !== b.kind || a.providerId !== b.providerId) return false;
+  return (
+    a.kind === 'local' ||
+    (b.kind === 'remote' &&
+      a.isOfficialDirect === b.isOfficialDirect &&
+      a.credentialsProviderId === b.credentialsProviderId)
+  );
 }
 
 /**
