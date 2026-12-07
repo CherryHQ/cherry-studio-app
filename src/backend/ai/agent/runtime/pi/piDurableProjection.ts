@@ -723,6 +723,7 @@ export function projectPiTurn(options: {
         id: `pi:${entry.id}:mcp-result`,
         type: 'tool',
         toolCallId: entry.data.callId,
+        parentToolCallId: entry.data.parentCallId,
         toolRef: entry.data.ref,
         providerName: entry.data.providerName,
         displayName: entry.data.displayName,

@@ -3459,6 +3459,29 @@ describe('durable tool diagnostics', () => {
 });
 
 describe('Cherry-owned transcript and disposable execution recovery', () => {
+  const runJs = {
+    id: 'pi:41:block:0',
+    type: 'tool',
+    toolCallId: 'call_00_run|fc_run',
+    toolRef: { source: 'builtin', capabilityId: 'run_js' },
+    providerName: 'run_js',
+    displayName: 'Run JavaScript',
+    state: 'output-available',
+    input: { code: 'return "found";' },
+    output: { value: 'found', artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+  const nestedSearch = {
+    id: 'pi:42:mcp-result',
+    type: 'tool',
+    toolCallId: `${runJs.toolCallId}/c1`,
+    toolRef: { source: 'mcp', serverId: 'server-1', rawToolName: 'search' },
+    providerName: 'search',
+    displayName: 'Search',
+    state: 'output-available',
+    input: { query: 'example' },
+    output: { value: { items: ['found'] }, artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+
   const usageReceipt = {
     requestId: 'usage-receipt',
     usage: { inputTokens: 1 },
@@ -5795,6 +5818,81 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test.each([
+    { parentStatus: 'interrupted', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: false },
+  ])(
+    'retries a failed answer with a $parentStatus run_js (explicit receipt parent: $explicitParent)',
+    async ({ parentStatus, explicitParent }) => {
+      const state = fixture();
+      const original = await state.reserve('failed');
+      const parent =
+        parentStatus === 'completed'
+          ? runJs
+          : {
+              ...runJs,
+              state: 'interrupted' as const,
+              input: undefined,
+              output: {
+                value: { status: 'interrupted', reason: 'The app stopped.' },
+                artifacts: [],
+              },
+            };
+      const nested = explicitParent
+        ? { ...nestedSearch, parentToolCallId: runJs.toolCallId }
+        : nestedSearch;
+      state.emit({
+        ...original,
+        parts: [
+          parent,
+          { id: 'partial-answer', type: 'text', text: 'Unfinished answer', state: 'done' },
+          nested,
+        ],
+        error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+      });
+      const submit = jest.spyOn(state.conversations, 'submit');
+      await state.host.initialize();
+      try {
+        const saved = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        expect(saved?.parts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: nested.id, type: 'dynamic-tool' }),
+          ]),
+        );
+
+        await state.host.retryMessage({
+          sessionId: state.sessionId,
+          messageId: original.assistantMessageId,
+        });
+
+        const request = submit.mock.lastCall![1];
+        const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        if (parentStatus === 'completed') {
+          expect(retried?.parts).toMatchObject([
+            { toolCallId: parent.toolCallId, type: 'dynamic-tool' },
+            {
+              toolCallId: nested.toolCallId,
+              type: 'dynamic-tool',
+              ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
+            },
+          ]);
+          expect(request.metadata.retainedParts).toEqual(retried?.parts);
+          expect(request.resume).toMatchObject([
+            { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
+            { type: 'tool-result', toolCallId: parent.toolCallId },
+          ]);
+        } else {
+          expect(retried?.parts).toEqual([]);
+          expect(request.metadata.retainedParts).toBeUndefined();
+          expect(request.resume).toBeUndefined();
+        }
+      } finally {
+        await state.host.close();
+      }
+    },
+  );
+
   test('regenerating a completed answer adds a selected sibling in the same Session', async () => {
     const state = fixture();
     const original = await state.reserve('completed');
@@ -6642,6 +6740,58 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       const history = JSON.stringify(seed.history?.history);
       expect(history).toContain('Sibling');
       expect(history).not.toContain('"Answer"');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('rebuilds after deleting a turn without replaying saved Code Mode receipts', async () => {
+    const state = fixture();
+    const codeMode = await state.reserve('completed');
+    state.emit({ ...codeMode, parts: [runJs, nestedSearch] });
+    const ensure = jest.spyOn(state.conversations, 'ensureConversation');
+    await state.host.initialize();
+    try {
+      const next = await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Delete this question' }],
+      });
+      const nextTurn = state.copies.get(state.sessionId)!.turns.at(-1)!;
+      state.emit({ ...nextTurn, status: 'completed', answerBoundary: 'pi:3' });
+      await state.host.quiesce();
+
+      await state.host.deleteTurn({ sessionId: state.sessionId, turnId: next.turnId });
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue using the saved result' }],
+      });
+
+      const saved = await state.store.getMessage(state.sessionId, codeMode.assistantMessageId);
+      expect(saved?.parts).toMatchObject([
+        { id: runJs.id, type: 'dynamic-tool', state: 'output-available' },
+        { id: nestedSearch.id, type: 'dynamic-tool', state: 'output-available' },
+      ]);
+      expect(await state.store.getMessage(state.sessionId, nextTurn.assistantMessageId)).toBeNull();
+      const seed = ensure.mock.lastCall![0];
+      expect(seed.history?.history).toMatchObject([
+        {
+          turnId: codeMode.identity.turnId,
+          messages: [
+            { role: 'user', parts: [{ type: 'text', text: 'Question' }] },
+            {
+              role: 'assistant',
+              parts: [
+                { type: 'tool-call', toolCallId: runJs.toolCallId, providerName: 'run_js' },
+                { type: 'tool-result', toolCallId: runJs.toolCallId },
+              ],
+            },
+          ],
+        },
+      ]);
     } finally {
       await state.host.close();
     }

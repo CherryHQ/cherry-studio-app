@@ -16,6 +16,8 @@ import type { Model } from '@/shared/data/types/model';
 const ANTHROPIC_THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01';
 const ANTHROPIC_THINKING_BINDING_MODEL =
   /^claude-(?:(?:opus|sonnet|haiku)-5-5|(?:fable|mythos)-5-[12])(?:-\d{8})?$/;
+// These Pi Responses providers support replaying both the call ID and the item ID.
+const OPENAI_TOOL_CALL_PROVIDERS = new Set(['openai', 'openai-codex', 'opencode']);
 
 type CompatibilityModel = Pick<PiModel<Api>, 'api' | 'baseUrl' | 'id' | 'provider'>;
 
@@ -27,17 +29,21 @@ export function applyPiContextCompatibility(
 ): TranscriptContext {
   if (model.api !== 'openai-responses') return context;
 
+  const compatible = OPENAI_TOOL_CALL_PROVIDERS.has(model.provider)
+    ? context
+    : normalizeRebuiltResponsesToolIds(context);
   const stripThinking = isHuggingFace(model, providerId);
   const reorderTools =
     isDeepSeekModel(catalogModel) ||
     VENDOR_PATTERNS.deepseek.test(getLowerBaseModelName(model.id ?? ''));
-  if (!stripThinking && !reorderTools) return context;
+  if (!stripThinking && !reorderTools) return compatible;
 
-  const messages = context.messages.map((message, index, history) => {
+  const messages = compatible.messages.map((message, index, history) => {
     if (message.role !== 'assistant') return message;
-    let content = stripThinking
-      ? message.content.filter((part) => part.type !== 'thinking')
-      : message.content;
+    let content =
+      stripThinking && message.content.some((part) => part.type === 'thinking')
+        ? message.content.filter((part) => part.type !== 'thinking')
+        : message.content;
     if (reorderTools && history[index + 1]?.role === 'toolResult') {
       const resultIds = new Set<string>();
       for (let next = index + 1; next < history.length; next++) {
@@ -48,6 +54,54 @@ export function applyPiContextCompatibility(
       content = orderDeepSeekToolCalls(content, resultIds);
     }
     return content === message.content ? message : { ...message, content };
+  });
+  return messages.every((message, index) => message === compatible.messages[index])
+    ? compatible
+    : { ...compatible, messages };
+}
+
+function normalizeRebuiltResponsesToolIds(context: TranscriptContext): TranscriptContext {
+  // Pi treats rebuilt "cherry" messages as foreign model output and would sanitize
+  // the whole composite ID. The Responses renderer uses only the prefix for these providers.
+  const originalsByCallId = new Map<string, string | null>();
+  const rewrites = new Map<string, string>();
+  for (const message of context.messages) {
+    if (message.role !== 'assistant') continue;
+    for (const part of message.content) {
+      if (part.type !== 'toolCall') continue;
+      const separator = part.id.indexOf('|');
+      const callId = separator < 0 ? part.id : part.id.slice(0, separator);
+      if (!callId) continue;
+
+      // Reserve prefixes from live calls and bare IDs as well as rebuilt calls.
+      const original = originalsByCallId.get(callId);
+      originalsByCallId.set(
+        callId,
+        original === undefined || original === part.id ? part.id : null,
+      );
+      if (separator > 0 && message.api === 'cherry') rewrites.set(part.id, callId);
+    }
+  }
+  for (const [id, callId] of rewrites) {
+    if (originalsByCallId.get(callId) !== id) rewrites.delete(id);
+  }
+  if (rewrites.size === 0) return context;
+
+  const messages = context.messages.map((message) => {
+    if (message.role === 'toolResult') {
+      const callId = rewrites.get(message.toolCallId);
+      return callId === undefined ? message : { ...message, toolCallId: callId };
+    }
+    if (message.role !== 'assistant' || message.api !== 'cherry') return message;
+    let changed = false;
+    const content = message.content.map((part) => {
+      if (part.type !== 'toolCall') return part;
+      const callId = rewrites.get(part.id);
+      if (callId === undefined) return part;
+      changed = true;
+      return { ...part, id: callId };
+    });
+    return changed ? { ...message, content } : message;
   });
   return { ...context, messages };
 }

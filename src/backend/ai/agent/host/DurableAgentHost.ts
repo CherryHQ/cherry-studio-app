@@ -125,6 +125,7 @@ import {
   type TurnPreparationDependencies,
 } from './turnPreparation';
 import {
+  collectNestedToolParents,
   runtimeUserText,
   toRuntimeHistory,
   toRuntimeInputParts,
@@ -2044,21 +2045,34 @@ export class DurableAgentHost implements AgentProtocol {
       const plan = await prepareTurn(this.preparation, retry, signal, assistant.id, {
         through: parent,
       });
-      const lastTool = assistant.parts.findLastIndex(
-        (part) =>
-          part.type === 'dynamic-tool' && part.input !== undefined && part.output !== undefined,
-      );
+      const nestedToolParents = collectNestedToolParents(assistant.parts);
+      const retainedToolCallIds = new Set<string>();
+      let lastTool = -1;
+      for (const [index, part] of assistant.parts.entries()) {
+        if (
+          part.type === 'dynamic-tool' &&
+          !nestedToolParents.has(part.id) &&
+          part.input !== undefined &&
+          part.output !== undefined
+        ) {
+          lastTool = index;
+          retainedToolCallIds.add(part.toolCallId);
+        }
+      }
       const retained =
         lastTool < 0
           ? []
-          : assistant.parts
-              .slice(0, lastTool + 1)
-              .filter(
-                (part) =>
-                  part.type !== 'data-error' &&
-                  (part.type !== 'dynamic-tool' ||
-                    (part.input !== undefined && part.output !== undefined)),
-              );
+          : assistant.parts.filter((part, index) => {
+              if (part.type !== 'dynamic-tool') {
+                return index <= lastTool && part.type !== 'data-error';
+              }
+              const parent = nestedToolParents.get(part.id);
+              if (parent !== undefined) {
+                // Display receipts can follow the last completed top-level tool.
+                return parent !== null && retainedToolCallIds.has(parent);
+              }
+              return part.input !== undefined && part.output !== undefined;
+            });
       if (retained.length) {
         plan.history.push(user, { ...assistant, parts: retained });
         plan.retry = { resumeParts: retained };
@@ -4447,9 +4461,11 @@ function isRedactedReasoningPart(part: AgentMessagePart): boolean {
 }
 
 function hasTurnStateMutationTool(parts: readonly AgentMessagePart[]): boolean {
+  const nestedToolParents = collectNestedToolParents(parts);
   return parts.some(
     (part) =>
       part.type === 'dynamic-tool' &&
+      !nestedToolParents.has(part.id) &&
       part.state === 'output-available' &&
       part.toolRef.source === 'builtin' &&
       (part.toolRef.capabilityId === 'load_skill' ||

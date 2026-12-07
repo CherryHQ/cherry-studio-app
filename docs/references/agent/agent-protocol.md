@@ -250,6 +250,7 @@ type AgentMessagePart =
       id: string
       type: 'dynamic-tool'
       toolCallId: string
+      parentToolCallId?: string
       toolRef: AgentMessageToolRef
       toolName: string
       title: string
@@ -348,6 +349,11 @@ a paired normalized `RuntimeToolResult` JSON projection. A built-in result may r
 in the system context; runtime-only instruction contribution metadata is not a protocol field.
 Optional MCP `modelContent`, host-issued `mcpApp` linkage, and `mcpSource` resource fingerprints
 survive persistence; these grant no authority without current connection and Agent checks.
+A non-empty `parentToolCallId` marks a display-only nested receipt, such as a Code Mode MCP result.
+The Host excludes these receipts and their model attachments from history replay and retry requests.
+On retry, the transcript retains a receipt only when its top-level parent call is retained.
+For older transcripts, the Host recognizes Pi's `pi:<entryId>:mcp-result` part IDs and
+`<parentToolCallId>/cN` call IDs with a top-level parent in the same message.
 No finalized message contains a tool left
 in `input-streaming`, `input-available`, `awaiting-approval`, or `running`. A failed catalog dispatch
 persists only its requested target name and normalized error, never unresolved parameters.
