@@ -93,6 +93,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: ({ children, ...props }: { children?: React.ReactNode }) =>
       React.createElement(Pressable, props, children),
     Spinner: (props: object) => React.createElement('Spinner', props),
+    Surface: ({ children, ...props }: { children?: React.ReactNode }) =>
+      React.createElement(View, props, children),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
 });

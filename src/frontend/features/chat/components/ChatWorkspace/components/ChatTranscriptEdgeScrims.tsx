@@ -1,4 +1,3 @@
-import { ProgressiveBlur } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -38,7 +37,6 @@ export function ChatTranscriptEdgeScrims({
   const { backgroundColor: resolvedClear } = useResolveClassNames('bg-chat-background/0');
   const midBackground = typeof resolvedMid === 'string' ? resolvedMid : background;
   const clearBackground = typeof resolvedClear === 'string' ? resolvedClear : 'transparent';
-  const useIosProgressiveBlur = Platform.OS === 'ios' && isLiquidGlassAvailable;
 
   // Keep the status bar and floating header pill row solidly veiled, then dissolve
   // across the breathing room above the first message so no hard horizontal edge appears.
@@ -72,6 +70,12 @@ export function ChatTranscriptEdgeScrims({
     };
   }, [bottomAccessoryHeight]);
 
+  // On iOS 26+ Liquid Glass, native UIScrollEdgeEffect and floating glass chrome handle edge
+  // legibility directly without synthetic gradient/progressive-blur overlays.
+  if (Platform.OS === 'ios' && isLiquidGlassAvailable) {
+    return null;
+  }
+
   return (
     <>
       {topScrimHeight > 0 ? (
@@ -80,7 +84,6 @@ export function ChatTranscriptEdgeScrims({
           style={[styles.topScrim, { height: topScrimHeight }]}
           testID="chat-transcript-top-scrim"
         >
-          {useIosProgressiveBlur ? <ProgressiveBlur edge="top" /> : null}
           <LinearGradient
             colors={topColors}
             end={TOP_SCRIM_GRADIENT_END}
@@ -98,7 +101,6 @@ export function ChatTranscriptEdgeScrims({
           testID="chat-transcript-bottom-scrim"
         >
           <View pointerEvents="none" style={styles.bottomFadeBand}>
-            {useIosProgressiveBlur ? <ProgressiveBlur edge="bottom" /> : null}
             <LinearGradient
               colors={bottomColors}
               end={TOP_SCRIM_GRADIENT_END}

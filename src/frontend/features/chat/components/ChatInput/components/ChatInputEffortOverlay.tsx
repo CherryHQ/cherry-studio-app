@@ -1,4 +1,9 @@
-import { Portal, TextAnimation, type TextAnimationDirection } from '@cherrystudio/ui/components';
+import {
+  Portal,
+  Surface,
+  TextAnimation,
+  type TextAnimationDirection,
+} from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -313,28 +318,35 @@ export function ChatInputEffortOverlay({
       />
 
       <Animated.View
-        className="rounded-full bg-popover"
+        className="rounded-full"
         style={[sliderContainerStyle, { shadowColor: scrimColor }, sliderStyle]}
         testID="chat-input-effort-slider"
       >
-        <View className="absolute inset-0 items-center justify-center overflow-hidden rounded-full">
-          {/* Fixed at the resting size so the morph clips the track instead of re-laying it out every frame. */}
-          <Animated.View
-            className="justify-center"
-            style={[
-              { height: layout.sliderFrame.height, width: layout.sliderFrame.width },
-              sliderContentStyle,
-            ]}
-          >
-            <EffortSlider
-              accessibilityLabel={t('chat.reasoning.title')}
-              onChange={handleChange}
-              options={options}
-              testID="chat-input-effort-slider-control"
-              value={reasoningEffort}
-            />
-          </Animated.View>
-        </View>
+        <Surface
+          className="absolute inset-0 bg-popover"
+          shape="pill"
+          style={StyleSheet.absoluteFill}
+          tone="popover"
+        >
+          <View className="absolute inset-0 items-center justify-center overflow-hidden rounded-full">
+            {/* Fixed at the resting size so the morph clips the track instead of re-laying it out every frame. */}
+            <Animated.View
+              className="justify-center"
+              style={[
+                { height: layout.sliderFrame.height, width: layout.sliderFrame.width },
+                sliderContentStyle,
+              ]}
+            >
+              <EffortSlider
+                accessibilityLabel={t('chat.reasoning.title')}
+                onChange={handleChange}
+                options={options}
+                testID="chat-input-effort-slider-control"
+                value={reasoningEffort}
+              />
+            </Animated.View>
+          </View>
+        </Surface>
       </Animated.View>
 
       <Animated.View
@@ -378,6 +390,7 @@ export function ChatInputEffortOverlay({
         accessibilityElementsHidden={Boolean(layout)}
         collapsable={false}
         importantForAccessibility={layout ? 'no-hide-descendants' : 'auto'}
+        pointerEvents="box-none"
         testID="chat-input-effort-morph"
       >
         {children(gauge)}
