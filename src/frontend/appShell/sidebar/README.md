@@ -102,8 +102,11 @@ their content callback places only row content and rails inside it. Native menu 
 use the visible row bounds, including at deep offsets.
 Selection uses the existing whole-row surface, with no additional selected label or branch count.
 Every Agent group starts collapsed, including the current chat's. Tapping an Agent's header toggles
-its conversations without navigating; multiple groups can stay open. Only expanded groups query
-Sessions by their Agent id, show ten initially, and own independent "Load more" actions.
+its conversations without navigating; multiple groups can stay open. When expanded in the sidebar,
+the group opens with a "New chat" action row aligned to the Agent's text column and dispatched by
+conversation source (`local` or `desktop`) through `createNewConversationHref` and
+`SidebarActions.startNewConversation`, followed by that Agent's sessions (queried only while
+expanded, showing ten initially, with independent "Load more" actions).
 Conversation rows share selection and navigation; status, rename and deletion are supplied by the
 source preview contract. Local previews retain these capabilities without opening transcripts.
 Status consumes space only while present: progress uses a spinner, failure an alert icon, and

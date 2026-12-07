@@ -24,7 +24,12 @@ export {
 } from './remoteChatRoute';
 export { OpenRemoteSessionSheetContext, type RemoteSessionSheetTarget } from './remoteSessionSheet';
 
-export { conversationHref, useConversationTarget } from './conversationRoute';
+export {
+  conversationHref,
+  createNewConversationHref,
+  type NewConversationTarget,
+  useConversationTarget,
+} from './conversationRoute';
 export {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,

@@ -1980,6 +1980,7 @@
   "session.list.loadFailed": "Oturumlar yüklenemedi.",
   "session.list.loadMore": "Daha fazla yükle",
   "session.list.loading": "Oturumlar yükleniyor...",
+  "session.list.newChat": "Yeni sohbet",
   "session.list.title": "Oturumlar",
   "session.list.untitled": "Yeni oturum",
   "session.list.viewAll": "Tümünü görüntüle",

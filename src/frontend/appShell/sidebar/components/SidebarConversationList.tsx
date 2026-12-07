@@ -55,6 +55,7 @@ import { appSidebar } from '@/frontend/utils/constants';
 import { useSidebarActions } from '../context';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import { SidebarAgentNewChatRow } from './SidebarAgentNewChatRow';
 import {
   type RenderSidebarViewport,
   useSidebarBranchLayoutRefresh,
@@ -329,16 +330,41 @@ function SidebarAgentGroup({
       <SidebarDisclosureExpanded value={expanded}>
         <DisclosureContent onAnimatingChange={setBranchTransition}>
           {expanded ? (
-            <SidebarSessions
-              agentRef={agent.ref}
-              agentId={agent.id}
-              onSelect={onSelect}
-              showLoading={showLoading}
-            />
+            <>
+              {!onSelect ? (
+                <View className="px-2">
+                  <SidebarAgentNewChatItem agent={agent} />
+                </View>
+              ) : null}
+              <SidebarSessions
+                agentRef={agent.ref}
+                agentId={agent.id}
+                onSelect={onSelect}
+                showLoading={showLoading}
+              />
+            </>
           ) : null}
         </DisclosureContent>
       </SidebarDisclosureExpanded>
     </View>
+  );
+}
+
+function SidebarAgentNewChatItem({ agent }: { agent: AgentSummary }) {
+  const { t } = useTranslation();
+  const source = useConversationSource();
+  const { startNewConversation } = useSidebarActions('Sidebar agent new chat');
+  const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
+
+  return (
+    <SidebarAgentNewChatRow
+      accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
+      disabled={disabled}
+      label={t('session.list.newChat')}
+      leading={<SidebarAgentIconSlot />}
+      onPress={() => startNewConversation({ source: source.ref, agentId: agent.id })}
+      testID={`sidebar-agent-new-chat-${agent.id}`}
+    />
   );
 }
 

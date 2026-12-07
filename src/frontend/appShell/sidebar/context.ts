@@ -1,10 +1,13 @@
 import type { Href } from 'expo-router';
 import { createContext, use } from 'react';
 
+import type { NewConversationTarget } from '@/frontend/appShell/navigation/chat';
+
 export type SidebarActions = {
   /** Closes an overlay and brings the chat back in front of any page beside the sidebar. */
   closeDrawer: () => void;
   navigateToSession: (href: Href, event?: { preventDefault?: () => void }) => void;
+  startNewConversation: (target: NewConversationTarget) => void;
   /** Closes an overlay without changing the page and waits for its closing transition. */
   prepareExternalNavigation: (signal: AbortSignal) => Promise<boolean>;
   /** Brings the chat back in front of any page beside the sidebar, leaving an overlay open. */

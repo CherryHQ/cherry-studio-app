@@ -2018,6 +2018,7 @@
   "session.list.loadFailed": "Не удалось загрузить сеансы.",
   "session.list.loadMore": "Загрузить ещё",
   "session.list.loading": "Загрузка сеансов...",
+  "session.list.newChat": "Новый чат",
   "session.list.title": "Сессии",
   "session.list.untitled": "Новая сессия",
   "session.list.viewAll": "Посмотреть все",

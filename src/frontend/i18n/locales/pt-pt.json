@@ -1999,6 +1999,7 @@
   "session.list.loadFailed": "As sessões não puderam ser carregadas.",
   "session.list.loadMore": "Carregar mais",
   "session.list.loading": "A carregar sessões...",
+  "session.list.newChat": "Novo chat",
   "session.list.title": "Sessões",
   "session.list.untitled": "Nova sessão",
   "session.list.viewAll": "Ver tudo",
