@@ -1,5 +1,5 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
-import { ContextMenu, type MenuItem } from '@cherrystudio/ui/components';
+import { ContextMenu, type MenuItem, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -52,21 +52,32 @@ function MoreModuleCardBody({ id, label }: { id: MoreModuleId; label: string }) 
   );
 }
 
-function NativeMoreModuleCard({ id, onPress }: { id: MoreModuleId; onPress: () => void }) {
+function NativeMoreModuleCard({
+  id,
+  isDockFull,
+  onPress,
+}: {
+  id: MoreModuleId;
+  isDockFull: boolean;
+  onPress: () => void;
+}) {
   const { t } = useTranslation();
   const label = t(getNavTitleKey(id));
   const { pinTabToDock } = useNavigationShellActions();
   const menuItems = useMemo<MenuItem[]>(
-    () => [
-      {
-        id: 'pin',
-        label: t('navigation.pinToDock'),
-        onPress: () => {
-          pinTabToDock(id);
-        },
-      },
-    ],
-    [id, pinTabToDock, t],
+    () =>
+      isDockFull
+        ? []
+        : [
+            {
+              id: 'pin',
+              label: t('navigation.pinToDock'),
+              onPress: () => {
+                pinTabToDock(id);
+              },
+            },
+          ],
+    [id, isDockFull, pinTabToDock, t],
   );
 
   return (
@@ -164,67 +175,76 @@ export function MoreScreen() {
   return (
     <View className="bg-background flex-1">
       <RouteHeader rightActions={rightActions} title={t('common.more')} />
-      <ScrollView
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingBottom: isNativeCompactTabBar ? 24 : insets.bottom + dockClearance + 24,
-          paddingLeft: insets.left + 16,
-          paddingRight: insets.right + 16,
-          paddingTop: 12,
-        }}
-        contentInsetAdjustmentBehavior="automatic"
-        scrollEnabled={isNativeCompactTabBar || (!dragState && !armedCardId)}
-        showsVerticalScrollIndicator={false}
-      >
-        <View className="mx-auto w-full max-w-[720px] pb-2">
-          {modules.length === 0 ? (
-            <View className="flex-1 items-center justify-center py-16">
-              <Text className="text-muted-foreground text-center text-sm leading-6">
-                {t('navigation.moreEmpty')}
+      <ScrollInteractionBoundary>
+        {(scrollHandlers) => (
+          <ScrollView
+            {...scrollHandlers}
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingBottom: isNativeCompactTabBar ? 24 : insets.bottom + dockClearance + 24,
+              paddingLeft: insets.left + 16,
+              paddingRight: insets.right + 16,
+              paddingTop: 12,
+            }}
+            contentInsetAdjustmentBehavior="automatic"
+            scrollEnabled={isNativeCompactTabBar || (!dragState && !armedCardId)}
+            showsVerticalScrollIndicator={false}
+          >
+            <View className="mx-auto w-full max-w-[720px] pb-2">
+              {modules.length === 0 ? (
+                <View className="flex-1 items-center justify-center py-16">
+                  <Text className="text-muted-foreground text-center text-sm leading-6">
+                    {t('navigation.moreEmpty')}
+                  </Text>
+                </View>
+              ) : (
+                <View className="gap-3">
+                  {rows.map((row) => (
+                    <View key={row.join('-')} className="flex-row gap-3">
+                      {row.map((id) => {
+                        const openModule = () => router.push(getNavHref(id) as Href);
+                        return (
+                          <View key={id} className="flex-1">
+                            {isNativeCompactTabBar ? (
+                              <NativeMoreModuleCard
+                                id={id}
+                                isDockFull={isDockFull}
+                                onPress={openModule}
+                              />
+                            ) : (
+                              <DraggableMoreModuleCard
+                                id={id}
+                                isArmed={armedCardId === id}
+                                isDragged={dragState?.source === 'more' && dragState.id === id}
+                                onArmedChange={handleCardArmedChange}
+                                onPress={openModule}
+                              />
+                            )}
+                          </View>
+                        );
+                      })}
+                      {row.length < columns
+                        ? ([0, 1] as const)
+                            .slice(0, columns - row.length)
+                            .map((slot) => (
+                              <View key={`${row.join('-')}-spacer-${slot}`} className="flex-1" />
+                            ))
+                        : null}
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <Text
+                className="text-muted-foreground mt-6 text-center text-xs leading-5"
+                testID="more-pin-hint"
+              >
+                {hint}
               </Text>
             </View>
-          ) : (
-            <View className="gap-3">
-              {rows.map((row) => (
-                <View key={row.join('-')} className="flex-row gap-3">
-                  {row.map((id) => {
-                    const openModule = () => router.push(getNavHref(id) as Href);
-                    return (
-                      <View key={id} className="flex-1">
-                        {isNativeCompactTabBar ? (
-                          <NativeMoreModuleCard id={id} onPress={openModule} />
-                        ) : (
-                          <DraggableMoreModuleCard
-                            id={id}
-                            isArmed={armedCardId === id}
-                            isDragged={dragState?.source === 'more' && dragState.id === id}
-                            onArmedChange={handleCardArmedChange}
-                            onPress={openModule}
-                          />
-                        )}
-                      </View>
-                    );
-                  })}
-                  {row.length < columns
-                    ? ([0, 1] as const)
-                        .slice(0, columns - row.length)
-                        .map((slot) => (
-                          <View key={`${row.join('-')}-spacer-${slot}`} className="flex-1" />
-                        ))
-                    : null}
-                </View>
-              ))}
-            </View>
-          )}
-
-          <Text
-            className="text-muted-foreground mt-6 text-center text-xs leading-5"
-            testID="more-pin-hint"
-          >
-            {hint}
-          </Text>
-        </View>
-      </ScrollView>
+          </ScrollView>
+        )}
+      </ScrollInteractionBoundary>
     </View>
   );
 }

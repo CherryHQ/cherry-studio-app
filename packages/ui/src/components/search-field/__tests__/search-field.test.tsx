@@ -84,7 +84,7 @@ describe('SearchField', () => {
     });
     // The group draws the capsule, so its whole surface is the field.
     expect(renderer!.root.findByProps({ testID: 'group' }).props.className).toBe(
-      'min-h-10 rounded-full border border-border bg-field',
+      'min-h-10 rounded-full border border-border-strong bg-field dark:border-border',
     );
     expect(input.props.className).not.toContain('text-[16px]');
     expect(input.props.style).toEqual({

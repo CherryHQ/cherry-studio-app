@@ -17,6 +17,7 @@ import type {
 } from '../message-part.types';
 import { MessagePartCollapsible } from './message-part-collapsible';
 import { MessagePartStatus, MessagePartStatusDensityScope } from './message-part-status';
+import { MessagePartStreamingContext } from './message-part-streaming-context';
 
 const SOURCE_LIST_DETAIL_SIZES = ['large'] as const;
 const TOOL_DETAIL_SIZES = ['compact', 'large'] as const;
@@ -60,7 +61,7 @@ export function MessagePartProcess({
         </Text>
         {statusText ? (
           <>
-            <Text accessible={false} className={`text-xs ${colorClassName}`}>
+            <Text accessible={false} className={`shrink-0 text-xs ${colorClassName}`}>
               ·
             </Text>
             <Text className={`shrink-0 text-xs tabular-nums ${colorClassName}`} numberOfLines={1}>
@@ -180,7 +181,7 @@ export function MessagePartToolGroup({
         ) : null}
       </MessagePartStatus>
       <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-steps`}>
-        {children}
+        <MessagePartStreamingContext value={isRunning}>{children}</MessagePartStreamingContext>
       </MessagePartCollapsible>
     </View>
   );
@@ -255,7 +256,7 @@ export function MessagePartSummary({
           source={imageSource}
         />
       ) : Icon ? (
-        <Icon className={`size-4 ${colorClassName}`} />
+        <Icon className={`size-4 shrink-0 ${colorClassName}`} />
       ) : null}
       <View className="min-w-0 shrink">
         {isRunning && titleAnimation === 'shimmer' ? (

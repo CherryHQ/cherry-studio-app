@@ -557,4 +557,127 @@ describe('DesktopSession', () => {
     expect(session.currentAuthorization).toEqual({ grants });
     session.close();
   });
+
+  it('prevents 1 Hz refresh storms when the phone clock is far ahead of Desktop', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    try {
+      const grants = [{ domain: 'agent', grantId: 'g1' }];
+      let refreshes = 0;
+      const channel = fakeChannel({
+        ...hello,
+        'connection.ping': ({ nonce }: any) => ({
+          nonce,
+          serverTime: new Date(Date.now() - 15 * 60_000).toISOString(),
+        }),
+        'connection.authenticate': (params) => ({
+          ...(params as object),
+          authorization: { grants },
+          accessToken: 'token-1',
+          // Desktop wall clock is 15 min behind phone clock -> expiresAt appears 5 min in the past!
+          expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        }),
+        'connection.refresh': () => {
+          refreshes++;
+          return {
+            authorization: { grants },
+            accessToken: `token-${refreshes + 1}`,
+            expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+          };
+        },
+      });
+      const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
+      await session.authenticate('device-1');
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(refreshes).toBe(0);
+      await jest.advanceTimersByTimeAsync(530_000);
+      expect(refreshes).toBe(1);
+      session.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('still refreshes before Desktop expiry when the phone clock lags behind Desktop', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    try {
+      const grants = [{ domain: 'agent', grantId: 'g1' }];
+      let refreshes = 0;
+      const channel = fakeChannel({
+        ...hello,
+        'connection.ping': ({ nonce }: any) => ({
+          nonce,
+          serverTime: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }),
+        'connection.authenticate': (params) => ({
+          ...(params as object),
+          authorization: { grants },
+          accessToken: 'token-1',
+          // Phone clock lags 5 min behind Desktop -> expiresAt appears 15 min in the future!
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        }),
+        'connection.refresh': () => {
+          refreshes++;
+          return {
+            authorization: { grants },
+            accessToken: `token-${refreshes + 1}`,
+            expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+          };
+        },
+      });
+      const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
+      await session.authenticate('device-1');
+      await jest.advanceTimersByTimeAsync(540_000);
+      expect(refreshes).toBe(1);
+      session.close();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('probes half-open sockets quickly and proactively refreshes after OS sleep on refreshIfNeeded', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    try {
+      const grants = [{ domain: 'agent', grantId: 'g1' }];
+      let refreshes = 0;
+      let dropPings = false;
+      const channel = fakeChannel({
+        ...hello,
+        'connection.ping': ({ nonce }: any) =>
+          dropPings ? NO_REPLY : { nonce, serverTime: new Date().toISOString() },
+        'connection.authenticate': (params) => ({
+          ...(params as object),
+          authorization: { grants },
+          accessToken: 'token-1',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+        'connection.refresh': () => {
+          refreshes++;
+          return {
+            authorization: { grants },
+            accessToken: `token-${refreshes + 1}`,
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          };
+        },
+      });
+      const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
+      await session.authenticate('device-1');
+
+      // Simulate OS sleep advancing wall clock past refresh threshold without firing timer.
+      jest.setSystemTime(Date.now() + 550_000);
+      await Promise.all([session.refreshIfNeeded(), session.refreshIfNeeded()]);
+      expect(refreshes).toBe(1);
+
+      // Healthy probe keeps socket open; black-holed probe closes socket within 3s (not 80s).
+      await expect(session.probe(3_000)).resolves.toBe(true);
+      expect(session.isOpen).toBe(true);
+
+      dropPings = true;
+      const deadProbe = session.probe(3_000);
+      await jest.advanceTimersByTimeAsync(3_000);
+      await expect(deadProbe).resolves.toBe(false);
+      expect(session.isOpen).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

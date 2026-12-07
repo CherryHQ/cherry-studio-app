@@ -110,7 +110,7 @@ export class CacheService {
    * @returns Cached value or undefined if not found or expired
    */
   get<K extends UseCacheKey>(key: K): InferUseCacheValue<K> | undefined {
-    return this.getInternal(key);
+    return this.getInternal<InferUseCacheValue<K>>(key);
   }
 
   /**
@@ -128,10 +128,10 @@ export class CacheService {
    * @returns Cached value or undefined if not found or expired
    */
   getCasual<T>(key: Exclude<string, UseCacheKey>): T | undefined {
-    return this.getInternal(key);
+    return this.getInternal<T>(key);
   }
 
-  private getInternal(key: string): any {
+  private getInternal<T>(key: string): T | undefined {
     const entry = this.memoryCache.get(key);
     if (entry === undefined) {
       return undefined;
@@ -142,7 +142,7 @@ export class CacheService {
       return undefined;
     }
 
-    return entry.value;
+    return entry.value as T;
   }
 
   /**
@@ -170,7 +170,7 @@ export class CacheService {
     this.setInternal(key, value, ttl);
   }
 
-  private setInternal(key: string, value: any, ttl?: number): void {
+  private setInternal(key: string, value: unknown, ttl?: number): void {
     const existingEntry = this.memoryCache.get(key);
     const expireAt = ttl ? Date.now() + ttl : undefined;
     const unchanged = existingEntry !== undefined && deepEqual(existingEntry.value, value);
@@ -418,13 +418,13 @@ export class CacheService {
   private notifySubscribers(key: string): void {
     const keySubscribers = this.subscribers.get(key);
     if (keySubscribers) {
-      keySubscribers.forEach((callback) => {
+      for (const callback of [...keySubscribers]) {
         try {
           callback();
         } catch (error) {
           logger.error(`Subscriber callback error for key ${key}`, error as Error);
         }
-      });
+      }
     }
   }
 
@@ -648,7 +648,7 @@ export class CacheService {
  * Estimate memory size of a value in bytes using JSON serialization.
  * Rough estimate (UTF-16 code units ≈ bytes for ASCII-dominant JSON).
  */
-function estimateSize(value: any): number {
+function estimateSize(value: unknown): number {
   try {
     return JSON.stringify(value)?.length ?? 0;
   } catch {

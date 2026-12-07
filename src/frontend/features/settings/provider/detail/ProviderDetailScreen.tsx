@@ -199,7 +199,24 @@ function ProviderDetailSettings({
     ],
   );
   if (providerQuery.isError) {
-    return <Redirect href="/settings/provider" />;
+    return (
+      <>
+        <RouteHeader
+          onBack={requestClose}
+          title={providerName ?? t('settings.provider.tabs.configuration')}
+        />
+        <View className="flex-1 justify-center px-6">
+          <ContentState.Error
+            description={t('settings.provider.detail.loadFailedDescription')}
+            primaryAction={{
+              children: t('common.retry'),
+              onPress: () => void providerQuery.refetch(),
+            }}
+            title={t('settings.provider.detail.loadFailed')}
+          />
+        </View>
+      </>
+    );
   }
 
   // Everything below renders the same tree whether or not the data has landed:

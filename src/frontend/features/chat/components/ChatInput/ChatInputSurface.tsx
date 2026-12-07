@@ -131,6 +131,7 @@ function ChatInputLayout({
   const { isEditing } = useComposerPresentationState();
   const hasSendableContent = useComposerHasSendableContent();
   const hasFollowUp = onStop !== undefined && hasSendableContent;
+  const showFollowUpStop = streaming && hasFollowUp && onStop !== undefined;
   const send = (
     <Composer.Send
       testID={streaming && !hasFollowUp ? 'chat-composer-stop' : 'chat-composer-send'}
@@ -148,7 +149,7 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={1}
+      restingTrailingActionCount={showFollowUpStop ? 2 : 1}
       attachmentMode={attachmentMode}
       fieldStyle={fieldStyle}
       onLinkPress={onLinkPress}
@@ -157,10 +158,14 @@ function ChatInputLayout({
       submitOnReturn={submitOnReturn}
       testID="chat-composer"
     >
-      {leadingAction ?? <View className="w-8" />}
+      {leadingAction ?? <View className="w-8 shrink-0" />}
       {status ?? <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>}
-      {streaming && hasFollowUp && onStop ? (
-        <Composer.EditorSecondary>
+      <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
+        {trailingAction ? (
+          <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
+        ) : null}
+        {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
+        {showFollowUpStop ? (
           <Composer.Action
             accessibilityLabel={t('chat.input.action.stopGenerating')}
             className="bg-transparent"
@@ -169,13 +174,7 @@ function ChatInputLayout({
           >
             <PauseIcon className="size-6 text-foreground" />
           </Composer.Action>
-        </Composer.EditorSecondary>
-      ) : null}
-      <View className="ml-auto flex-row items-center gap-1.5" pointerEvents="box-none">
-        {trailingAction ? (
-          <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
         ) : null}
-        {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
         {renderPrimary ? renderPrimary(send) : send}
       </View>
     </ComposerEditor>

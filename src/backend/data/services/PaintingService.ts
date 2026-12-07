@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, lt, or, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
+import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   type CreationBoardRow,
   creationBoardTable,
@@ -15,12 +16,14 @@ import type { FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId, isUniqueModelId } from '@/shared/data/types/model';
 import {
   type CreationAnnotationSnapshot,
+  CreationAnnotationSnapshotSchema,
   type CreationKind,
   type CreationMediaSlots,
   PAINTING_BOARD_RECENT_LIMIT,
   type Painting,
   type PaintingBoard,
   type PaintingBoardSummary,
+  type PaintingFiles,
   type UpdatePaintingBoardDto,
 } from '@/shared/data/types/painting';
 
@@ -32,6 +35,19 @@ const maxLimit = 100;
 const boardTitleLength = 40;
 
 type BoardCursor = { id: string; updatedAt: number };
+type RawCreationRow = Omit<CreationRow, 'annotations' | 'files' | 'params'> & {
+  annotations: CreationAnnotationSnapshot | string | null;
+  files: PaintingFiles | string | null;
+  params: Record<string, unknown> | string | null;
+};
+
+const boardSelection = sqliteSelection(getTableColumns(creationBoardTable));
+const creationSelection = sqliteSelection(getTableColumns(creationTable));
+const creationColumns = sql.join(
+  Object.keys(getTableColumns(creationTable)).map((key) => sql.identifier(key)),
+  sql`, `,
+);
+const validCreationOutputsSql = sql`json_valid(${creationTable.files}) AND json_type(${creationTable.files}, '$.output') = 'array'`;
 
 export interface CreatePaintingInput {
   annotations?: CreationAnnotationSnapshot | null;
@@ -62,10 +78,6 @@ export class PaintingService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   /**
    * The gallery lists boards, most recently touched first. Each summary carries
    * the board's newest receipts — output-less ones included, since a running
@@ -74,7 +86,11 @@ export class PaintingService {
   async listBoardsByCursor(
     params: { cursor?: string; limit?: number } = {},
   ): Promise<CursorPaginationResponse<PaintingBoardSummary>> {
-    const limit = Math.min(Math.max(params.limit ?? defaultLimit, 1), maxLimit);
+    const requestedLimit =
+      typeof params.limit === 'number' && Number.isFinite(params.limit)
+        ? Math.trunc(params.limit)
+        : defaultLimit;
+    const limit = Math.min(Math.max(requestedLimit, 1), maxLimit);
     const cursor = params.cursor ? decodeBoardCursor(params.cursor) : undefined;
     const afterCursor = cursor
       ? or(
@@ -86,73 +102,93 @@ export class PaintingService {
         )
       : undefined;
 
-    const rows = await this.db
-      .select()
-      .from(creationBoardTable)
-      .where(afterCursor)
-      .orderBy(desc(creationBoardTable.updatedAt), desc(creationBoardTable.id))
-      .limit(limit + 1);
-    const pageRows = rows.slice(0, limit);
-    const last = pageRows.at(-1);
-    const boardIds = pageRows.map((row) => row.id);
-    const counts = new Map<string, { images: number; paintings: number }>();
-    const recent = new Map<string, Painting[]>();
+    return this.dbService.withRead(async (sqlite) => {
+      const rows = await readSqliteRows<CreationBoardRow>(
+        sqlite,
+        sql`SELECT ${boardSelection} FROM ${creationBoardTable}
+            ${afterCursor ? sql`WHERE ${afterCursor}` : sql.empty()}
+            ORDER BY ${creationBoardTable.updatedAt} DESC, ${creationBoardTable.id} DESC
+            LIMIT ${limit + 1}`,
+      );
+      const pageRows = rows.slice(0, limit);
+      const last = pageRows.at(-1);
+      const boardIds = pageRows.map((row) => row.id);
+      const counts = new Map<string, { images: number; paintings: number }>();
+      const recent = new Map<string, Painting[]>();
 
-    if (boardIds.length > 0) {
-      const countRows = await this.db
-        .select({
-          boardId: creationTable.boardId,
-          images: sql<number>`coalesce(sum(json_array_length(${creationTable.files}, '$.output')), 0)`,
-          paintings: sql<number>`count(*)`,
-        })
-        .from(creationTable)
-        .where(inArray(creationTable.boardId, boardIds))
-        .groupBy(creationTable.boardId);
-      for (const row of countRows) {
-        counts.set(row.boardId, { images: Number(row.images), paintings: Number(row.paintings) });
-      }
-
-      const ranked = this.db
-        .select({
-          ...getTableColumns(creationTable),
-          rank: sql<number>`row_number() over (partition by ${creationTable.boardId} order by ${creationTable.createdAt} desc, ${creationTable.id} desc)`.as(
-            'rank',
+      if (boardIds.length > 0) {
+        const [countRows, recentRows] = await Promise.all([
+          readSqliteRows<{ boardId: string; images: number; paintings: number }>(
+            sqlite,
+            sql`SELECT
+                  ${creationTable.boardId} AS boardId,
+                  coalesce(sum(
+                    CASE
+                      WHEN ${validCreationOutputsSql}
+                      THEN json_array_length(${creationTable.files}, '$.output')
+                      ELSE 0
+                    END
+                  ), 0) AS images,
+                  count(*) AS paintings
+                FROM ${creationTable}
+                WHERE ${inArray(creationTable.boardId, boardIds)}
+                GROUP BY ${creationTable.boardId}`,
           ),
-        })
-        .from(creationTable)
-        .where(inArray(creationTable.boardId, boardIds))
-        .as('ranked');
-      const recentRows = await this.db
-        .select()
-        .from(ranked)
-        .where(lte(ranked.rank, PAINTING_BOARD_RECENT_LIMIT))
-        .orderBy(asc(ranked.boardId), asc(ranked.rank));
-      for (const { rank: _rank, ...row } of recentRows) {
-        const paintings = recent.get(row.boardId) ?? [];
-        paintings.push(rowToPainting(row));
-        recent.set(row.boardId, paintings);
-      }
-    }
+          readSqliteRows<RawCreationRow>(
+            sqlite,
+            sql`SELECT ${creationColumns}
+                FROM (
+                  SELECT
+                    ${creationSelection},
+                    row_number() OVER (
+                      PARTITION BY ${creationTable.boardId}
+                      ORDER BY ${creationTable.createdAt} DESC, ${creationTable.id} DESC
+                    ) AS rank
+                  FROM ${creationTable}
+                  WHERE ${inArray(creationTable.boardId, boardIds)}
+                )
+                WHERE rank <= ${PAINTING_BOARD_RECENT_LIMIT}
+                ORDER BY boardId ASC, rank ASC`,
+          ),
+        ]);
 
-    return {
-      items: pageRows.map((row) => ({
-        board: rowToBoard(row),
-        imageCount: counts.get(row.id)?.images ?? 0,
-        paintingCount: counts.get(row.id)?.paintings ?? 0,
-        recentPaintings: recent.get(row.id) ?? [],
-      })),
-      ...(rows.length > limit && last
-        ? { nextCursor: encodeBoardCursor({ id: last.id, updatedAt: last.updatedAt }) }
-        : {}),
-    };
+        for (const row of countRows) {
+          counts.set(row.boardId, {
+            images: Number(row.images) || 0,
+            paintings: Number(row.paintings) || 0,
+          });
+        }
+
+        for (const row of recentRows) {
+          const paintings = recent.get(row.boardId) ?? [];
+          paintings.push(rowToPainting(row));
+          recent.set(row.boardId, paintings);
+        }
+      }
+
+      return {
+        items: pageRows.map((row) => ({
+          board: rowToBoard(row),
+          imageCount: counts.get(row.id)?.images ?? 0,
+          paintingCount: counts.get(row.id)?.paintings ?? 0,
+          recentPaintings: recent.get(row.id) ?? [],
+        })),
+        ...(rows.length > limit && last
+          ? { nextCursor: encodeBoardCursor({ id: last.id, updatedAt: last.updatedAt }) }
+          : {}),
+      };
+    });
   }
 
   async getById(id: string): Promise<Painting> {
-    const [row] = await this.db
-      .select()
-      .from(creationTable)
-      .where(eq(creationTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawCreationRow>(
+        sqlite,
+        sql`SELECT ${creationSelection} FROM ${creationTable}
+            WHERE ${eq(creationTable.id, id)}
+            LIMIT 1`,
+      ),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('Painting', id);
     }
@@ -232,7 +268,7 @@ export class PaintingService {
       throw DataApiErrorFactory.notFound('Painting', id);
     }
 
-    if (row.files.output.length > 0) {
+    if (parsePaintingFiles(row.files).output.length > 0) {
       // Reuse would drop finished images on the floor. Callers are meant to
       // gate on the interrupted state (zero outputs); getting here means the
       // caller mistook a finished painting for one worth retrying.
@@ -301,7 +337,7 @@ export class PaintingService {
       const [updated] = await tx
         .update(creationTable)
         .set({
-          files: { ...painting.files, output: outputs },
+          files: { ...parsePaintingFiles(painting.files), output: outputs },
           status: 'succeeded',
           updatedAt: Date.now(),
         })
@@ -325,7 +361,7 @@ export class PaintingService {
         .where(
           and(
             eq(creationTable.id, id),
-            sql`json_array_length(${creationTable.files}, '$.output') = 0`,
+            sql`CASE WHEN ${validCreationOutputsSql} THEN json_array_length(${creationTable.files}, '$.output') ELSE 0 END = 0`,
           ),
         );
     });
@@ -366,22 +402,30 @@ export class PaintingService {
 
   /** The creation whose outputs include this file; null when none produced it. */
   async findByOutputFile(fileEntryId: string): Promise<Painting | null> {
-    const [row] = await this.db
-      .select()
-      .from(creationTable)
-      .where(
-        sql`EXISTS (SELECT 1 FROM json_each(${creationTable.files}, '$.output') WHERE value = ${fileEntryId})`,
-      )
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawCreationRow>(
+        sqlite,
+        sql`SELECT ${creationSelection} FROM ${creationTable}
+            WHERE ${validCreationOutputsSql}
+              AND EXISTS (
+                SELECT 1 FROM json_each(${creationTable.files}, '$.output')
+                WHERE value = ${fileEntryId}
+              )
+            LIMIT 1`,
+      ),
+    );
     return row ? rowToPainting(row) : null;
   }
 
   async getBoard(id: string): Promise<PaintingBoard> {
-    const [row] = await this.db
-      .select()
-      .from(creationBoardTable)
-      .where(eq(creationBoardTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<CreationBoardRow>(
+        sqlite,
+        sql`SELECT ${boardSelection} FROM ${creationBoardTable}
+            WHERE ${eq(creationBoardTable.id, id)}
+            LIMIT 1`,
+      ),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('PaintingBoard', id);
     }
@@ -390,11 +434,14 @@ export class PaintingService {
 
   /** Oldest first: generation order is the board's reading order. */
   async listByBoard(boardId: string): Promise<Painting[]> {
-    const rows = await this.db
-      .select()
-      .from(creationTable)
-      .where(eq(creationTable.boardId, boardId))
-      .orderBy(asc(creationTable.createdAt), asc(creationTable.id));
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<RawCreationRow>(
+        sqlite,
+        sql`SELECT ${creationSelection} FROM ${creationTable}
+            WHERE ${eq(creationTable.boardId, boardId)}
+            ORDER BY ${creationTable.createdAt} ASC, ${creationTable.id} ASC`,
+      ),
+    );
     return rows.map(rowToPainting);
   }
 
@@ -459,14 +506,25 @@ function normalizeBrief(brief: string | null | undefined, prompt: string): strin
 }
 
 function normalizeMediaSlots(slots?: CreationMediaSlots): CreationMediaSlots | undefined {
-  if (!slots) {
+  if (!slots || typeof slots !== 'object' || Array.isArray(slots)) {
     return undefined;
   }
-  const normalized: CreationMediaSlots = {
-    ...(slots.firstFrame ? { firstFrame: slots.firstFrame } : {}),
-    ...(slots.lastFrame ? { lastFrame: slots.lastFrame } : {}),
+  const candidate = slots as { firstFrame?: unknown; lastFrame?: unknown };
+  const firstFrame =
+    typeof candidate.firstFrame === 'string' && candidate.firstFrame.length > 0
+      ? candidate.firstFrame
+      : undefined;
+  const lastFrame =
+    typeof candidate.lastFrame === 'string' && candidate.lastFrame.length > 0
+      ? candidate.lastFrame
+      : undefined;
+  if (!firstFrame && !lastFrame) {
+    return undefined;
+  }
+  return {
+    ...(firstFrame ? { firstFrame } : {}),
+    ...(lastFrame ? { lastFrame } : {}),
   };
-  return normalized.firstFrame || normalized.lastFrame ? normalized : undefined;
 }
 
 async function validateFilesAndSlotsTx(
@@ -511,37 +569,94 @@ function normalizeModelId(providerId: string, modelId: string | null | undefined
   return isUniqueModelId(modelId) ? modelId : createUniqueModelId(providerId, modelId);
 }
 
-function rowToBoard(row: CreationBoardRow): PaintingBoard {
+function safeTimestampToISO(value: Date | number): string {
+  const numeric = value instanceof Date ? value.getTime() : value;
+  return Number.isFinite(numeric) ? timestampToISO(numeric) : timestampToISO(0);
+}
+
+function parseJsonObject(raw: unknown): Record<string, unknown> | null {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function parseFileIdList(value: unknown): FileEntryId[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is FileEntryId => typeof item === 'string');
+}
+
+function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): PaintingFiles {
+  const candidate = parseJsonObject(raw);
+  if (!candidate) {
+    return { input: [], output: [] };
+  }
+  const slots = normalizeMediaSlots(candidate.slots as CreationMediaSlots | undefined);
   return {
-    createdAt: timestampToISO(row.createdAt),
-    focusPaintingId: row.focusCreationId,
-    id: row.id,
-    title: row.title,
-    updatedAt: timestampToISO(row.updatedAt),
+    input: parseFileIdList(candidate.input),
+    output: parseFileIdList(candidate.output),
+    ...(slots ? { slots } : {}),
   };
 }
 
-function rowToPainting(row: CreationRow): Painting {
+function parseCreationParams(
+  raw: Record<string, unknown> | string | null | undefined,
+): Record<string, unknown> {
+  return parseJsonObject(raw) ?? {};
+}
+
+function parseCreationAnnotations(
+  raw: CreationAnnotationSnapshot | string | null | undefined,
+): CreationAnnotationSnapshot | null {
+  const candidate = parseJsonObject(raw);
+  if (!candidate) {
+    return null;
+  }
+  const parsed = CreationAnnotationSnapshotSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+function rowToBoard(row: CreationBoardRow): PaintingBoard {
   return {
-    annotations: row.annotations ?? null,
+    createdAt: safeTimestampToISO(row.createdAt),
+    focusPaintingId: row.focusCreationId,
+    id: row.id,
+    title: row.title,
+    updatedAt: safeTimestampToISO(row.updatedAt),
+  };
+}
+
+function rowToPainting(row: RawCreationRow): Painting {
+  return {
+    annotations: parseCreationAnnotations(row.annotations),
     boardId: row.boardId,
     brief: row.brief,
     canvasW: row.canvasW ?? null,
     canvasX: row.canvasX ?? null,
     canvasY: row.canvasY ?? null,
-    createdAt: timestampToISO(row.createdAt),
-    files: row.files,
+    createdAt: safeTimestampToISO(row.createdAt),
+    files: parsePaintingFiles(row.files),
     groupId: row.groupId ?? null,
     id: row.id,
     kind: row.kind,
     mode: row.mode ?? null,
     modelId: row.modelId,
     orderKey: row.orderKey,
-    params: row.params ?? {},
+    params: parseCreationParams(row.params),
     prompt: row.prompt,
     providerId: row.providerId,
     status: row.status ?? null,
-    updatedAt: timestampToISO(row.updatedAt),
+    updatedAt: safeTimestampToISO(row.updatedAt),
   };
 }
 

@@ -99,7 +99,9 @@ export function DeviceConnectionDetailScreen() {
     return (
       <StateScreen title={t('settings.deviceConnections.title')}>
         <ContentState.Error
-          description={error?.message}
+          description={
+            error ? desktopConnectionErrorMessage(error, t, { detail: 'summary' }) : undefined
+          }
           primaryAction={{
             children: t('settings.deviceConnections.retry'),
             onPress: () => void refetch(),
@@ -129,8 +131,8 @@ export function DeviceConnectionDetailScreen() {
             <Text
               className={
                 connection.alias === null
-                  ? 'shrink text-muted-foreground'
-                  : 'shrink text-foreground'
+                  ? 'min-w-0 shrink text-right text-muted-foreground'
+                  : 'min-w-0 shrink text-right text-foreground'
               }
               numberOfLines={1}
             >
@@ -141,7 +143,7 @@ export function DeviceConnectionDetailScreen() {
         <Section.Item
           label={t('settings.deviceConnections.capabilities.label')}
           trailing={
-            <Text className="text-muted-foreground">
+            <Text className="min-w-0 shrink text-right text-muted-foreground" numberOfLines={1}>
               {describeCapabilities(connection.capabilities, t)}
             </Text>
           }
@@ -152,9 +154,10 @@ export function DeviceConnectionDetailScreen() {
             <Text
               className={
                 connection.status === 'paired'
-                  ? 'text-success-subtle-foreground'
-                  : 'text-destructive'
+                  ? 'min-w-0 shrink text-right text-success-subtle-foreground'
+                  : 'min-w-0 shrink text-right text-destructive'
               }
+              numberOfLines={1}
             >
               {t(`settings.deviceConnections.status.${connection.status}`)}
             </Text>
@@ -248,7 +251,7 @@ function UuRemoteBindingItem({ connectionId }: { connectionId: string }) {
       onPress={() => remoteDesktop.bind({ page: 'device', connectionId })}
       showChevron
       trailing={
-        <Text className="text-muted-foreground" numberOfLines={1}>
+        <Text className="min-w-0 shrink text-right text-muted-foreground" numberOfLines={1}>
           {status}
         </Text>
       }

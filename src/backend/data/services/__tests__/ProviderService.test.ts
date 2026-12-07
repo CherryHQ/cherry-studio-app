@@ -456,6 +456,7 @@ async function createReadService(
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
+      withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback(db),
     } as unknown as DbService,
   });
   return new ProviderService();
@@ -466,6 +467,7 @@ async function createService(tx: object): Promise<ProviderService> {
     CacheService: createCacheService(),
     DbService: {
       getDb: () => ({}),
+      withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback({}),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) => callback(tx),
     } as unknown as DbService,
   });
@@ -496,6 +498,7 @@ async function createRotationService(
     CacheService: cacheService,
     DbService: {
       getDb: () => db,
+      withReadDb: async <T>(callback: (database: typeof db) => Promise<T>) => callback(db),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) =>
         callback(writeTransaction ?? {}),
     } as unknown as DbService,

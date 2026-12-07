@@ -261,6 +261,18 @@ describe('planChangedChecks', () => {
     });
   });
 
+  it('includes packages/ui/src source files in expoLintFiles while skipping ignored generated icons', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/ui/src/components/button/button.tsx', exists: true },
+      { path: 'packages/ui/src/icons-webp/general/index.ts', exists: true },
+    ]);
+
+    expect(plan.lint.mode).toBe('incremental');
+    expect(plan.lint.oxlintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+    expect(plan.lint.expoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+    expect(plan.lint.todoLintFiles).toEqual(['packages/ui/src/components/button/button.tsx']);
+  });
+
   it('maps specific patches to their guard suites without triggering full tests', () => {
     const screensPlan = planChangedChecks([
       { path: 'patches/react-native-screens@4.30.1.patch', exists: true },

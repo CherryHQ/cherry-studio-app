@@ -1,7 +1,10 @@
+import type { TFunction } from 'i18next';
+
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 
 import {
+  formatReplyDuration,
   getMessageDurationMs,
   getMessageTokenUsage,
   getMessageUsageDetails,
@@ -211,5 +214,61 @@ describe('messageUsage', () => {
         CHAT_MODEL,
       ).endToEndTokensPerSecond,
     ).toBeUndefined();
+  });
+
+  test('formats short, minute, and hour reply durations cleanly without raw 3-decimal floats', () => {
+    const enT = ((key: string, params?: Record<string, string>) => {
+      switch (key) {
+        case 'chat.messageUsage.durationSeconds':
+          return `${params?.seconds}s`;
+        case 'chat.messageUsage.durationMinutes':
+          return `${params?.minutes}m`;
+        case 'chat.messageUsage.durationMinutesSeconds':
+          return `${params?.minutes}m ${params?.seconds}s`;
+        case 'chat.messageUsage.durationHours':
+          return `${params?.hours}h`;
+        case 'chat.messageUsage.durationHoursMinutes':
+          return `${params?.hours}h ${params?.minutes}m`;
+        default:
+          return key;
+      }
+    }) as unknown as TFunction;
+
+    const zhT = ((key: string, params?: Record<string, string>) => {
+      switch (key) {
+        case 'chat.messageUsage.durationSeconds':
+          return `${params?.seconds}秒`;
+        case 'chat.messageUsage.durationMinutes':
+          return `${params?.minutes}分`;
+        case 'chat.messageUsage.durationMinutesSeconds':
+          return `${params?.minutes}分${params?.seconds}秒`;
+        case 'chat.messageUsage.durationHours':
+          return `${params?.hours}小时`;
+        case 'chat.messageUsage.durationHoursMinutes':
+          return `${params?.hours}小时${params?.minutes}分`;
+        default:
+          return key;
+      }
+    }) as unknown as TFunction;
+
+    expect(formatReplyDuration(undefined, 'en-US', enT)).toBeUndefined();
+    expect(formatReplyDuration(-10, 'en-US', enT)).toBeUndefined();
+    expect(formatReplyDuration(Number.NaN, 'en-US', enT)).toBeUndefined();
+
+    expect(formatReplyDuration(0, 'en-US', enT)).toBe('0s');
+    expect(formatReplyDuration(450, 'en-US', enT)).toBe('0.5s');
+    expect(formatReplyDuration(7_000, 'en-US', enT)).toBe('7s');
+    expect(formatReplyDuration(7_371, 'en-US', enT)).toBe('7.4s');
+    expect(formatReplyDuration(7_371, 'zh-CN', zhT)).toBe('7.4秒');
+
+    // Boundary: 59.95s rounds into 1m instead of emitting 60s.
+    expect(formatReplyDuration(59_950, 'en-US', enT)).toBe('1m');
+    expect(formatReplyDuration(60_000, 'zh-CN', zhT)).toBe('1分');
+    expect(formatReplyDuration(395_802, 'en-US', enT)).toBe('6m 36s');
+    expect(formatReplyDuration(395_802, 'zh-CN', zhT)).toBe('6分36秒');
+
+    expect(formatReplyDuration(3_599_500, 'en-US', enT)).toBe('1h');
+    expect(formatReplyDuration(3_900_000, 'en-US', enT)).toBe('1h 5m');
+    expect(formatReplyDuration(3_900_000, 'zh-CN', zhT)).toBe('1小时5分');
   });
 });

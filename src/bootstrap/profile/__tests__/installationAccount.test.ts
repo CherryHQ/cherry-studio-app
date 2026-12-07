@@ -16,6 +16,7 @@ const mockSetSecureItem = jest.fn(async (key: string, value: string) => {
   mockStore.set(key, value);
 });
 const mockError = jest.fn();
+const mockOpenAuthBrowserSession = jest.fn();
 let mockScheme: string | undefined;
 let mockOrigin: unknown;
 let mockActive: { identity: null | { issuer: string } } = { identity: null };
@@ -39,7 +40,10 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: mockSetSecureItem,
   getItemAsync: mockReadSecureItem,
 }));
-jest.mock('expo-web-browser', () => ({}));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({
+  openAuthBrowserSession: (url: string, redirectUrl?: string | null, options?: unknown) =>
+    mockOpenAuthBrowserSession(url, redirectUrl, options),
+}));
 jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({
     getBoolean: (key: string) => mockMmkv.get(key),

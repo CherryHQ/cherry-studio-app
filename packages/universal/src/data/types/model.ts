@@ -115,12 +115,17 @@ const NumericRangeSchema = z.object({
   max: z.number(),
 });
 
+const SamplingParameterSupportSchema = z.object({
+  supported: z.boolean(),
+  range: NumericRangeSchema.optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+});
+
 export const ParameterSupportDbSchema = z.object({
-  temperature: z
-    .object({ supported: z.boolean(), range: NumericRangeSchema.optional() })
-    .optional(),
-  topP: z.object({ supported: z.boolean(), range: NumericRangeSchema.optional() }).optional(),
-  topK: z.object({ supported: z.boolean(), range: NumericRangeSchema.optional() }).optional(),
+  temperature: SamplingParameterSupportSchema.optional(),
+  topP: SamplingParameterSupportSchema.optional(),
+  topK: SamplingParameterSupportSchema.optional(),
   frequencyPenalty: z.boolean().optional(),
   presencePenalty: z.boolean().optional(),
   maxTokens: z.boolean().optional(),
@@ -254,31 +259,11 @@ export type RuntimeReasoning = z.infer<typeof RuntimeReasoningSchema>;
 
 export type ParameterSupport = z.infer<typeof ParameterSupportDbSchema>;
 
-/** Runtime form: strict parameter support with more fields (not derivable from DB form — different shape) */
+/** Runtime support retains catalog ranges and legacy flat bounds. */
 export const RuntimeParameterSupportSchema = z.object({
-  temperature: z
-    .object({
-      supported: z.boolean(),
-      min: z.number(),
-      max: z.number(),
-      default: z.number().optional(),
-    })
-    .optional(),
-  topP: z
-    .object({
-      supported: z.boolean(),
-      min: z.number(),
-      max: z.number(),
-      default: z.number().optional(),
-    })
-    .optional(),
-  topK: z
-    .object({
-      supported: z.boolean(),
-      min: z.number(),
-      max: z.number(),
-    })
-    .optional(),
+  temperature: SamplingParameterSupportSchema.extend({ default: z.number().optional() }).optional(),
+  topP: SamplingParameterSupportSchema.extend({ default: z.number().optional() }).optional(),
+  topK: SamplingParameterSupportSchema.extend({ default: z.number().optional() }).optional(),
   frequencyPenalty: z.boolean().optional(),
   presencePenalty: z.boolean().optional(),
   maxTokens: z.boolean(),

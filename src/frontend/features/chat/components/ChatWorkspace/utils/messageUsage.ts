@@ -1,9 +1,60 @@
+import type { TFunction } from 'i18next';
+
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 import type { MessageRuntimeTiming, MessageStats } from '@/shared/data/types/message';
 import type { Model } from '@/shared/data/types/model';
 
 function knownCount(value: number | null | undefined): number | undefined {
   return value != null && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * Formats an elapsed reply duration without relying on `Intl.NumberFormat`'s `style: 'unit'`,
+ * which Hermes on iOS ignores `maximumFractionDigits` for (rendering raw floats like `395.802秒`).
+ *
+ * - `< 60s`: up to 1 decimal place (e.g. `7.4s`, `7s`)
+ * - `1m–59m`: localized minutes + seconds (e.g. `6m 36s`, `1m`)
+ * - `>= 1h`: localized hours + minutes (e.g. `1h 5m`, `2h`)
+ */
+export function formatReplyDuration(
+  durationMs: number | undefined,
+  locale: string | undefined,
+  t: TFunction,
+): string | undefined {
+  const validMs = knownCount(durationMs);
+  if (validMs === undefined) return undefined;
+
+  const roundedTenths = Math.round(validMs / 100);
+  if (roundedTenths < 600) {
+    const seconds = roundedTenths / 10;
+    const formattedSeconds = new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 1,
+    }).format(seconds);
+    return t('chat.messageUsage.durationSeconds', { seconds: formattedSeconds });
+  }
+
+  const totalSeconds = Math.round(validMs / 1000);
+  const integerFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  if (totalSeconds < 3600) {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return seconds === 0
+      ? t('chat.messageUsage.durationMinutes', { minutes: integerFormat.format(minutes) })
+      : t('chat.messageUsage.durationMinutesSeconds', {
+          minutes: integerFormat.format(minutes),
+          seconds: integerFormat.format(seconds),
+        });
+  }
+
+  const totalMinutes = Math.round(totalSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0
+    ? t('chat.messageUsage.durationHours', { hours: integerFormat.format(hours) })
+    : t('chat.messageUsage.durationHoursMinutes', {
+        hours: integerFormat.format(hours),
+        minutes: integerFormat.format(minutes),
+      });
 }
 
 export function getMessageTokenUsage(stats: MessageStats | undefined) {

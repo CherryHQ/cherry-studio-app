@@ -197,7 +197,6 @@ function useMarkdownTheme() {
       primary,
       secondary,
       theme,
-      styleCache: new Map<string, MarkdownStyle>(),
     }),
     [
       background,
@@ -219,6 +218,10 @@ function useMarkdownTheme() {
 
 type MarkdownTheme = ReturnType<typeof useMarkdownTheme>;
 const MarkdownThemeContext = createContext<MarkdownTheme | null>(null);
+// Keyed by the immutable MarkdownTheme snapshot rather than stored on it: React Compiler hoists
+// zero-arg `new Map()` inside `useMemo` to a permanent slot, which would reuse stale dark/light
+// styles across theme switches.
+const markdownStyleCache = new WeakMap<MarkdownTheme, Map<string, MarkdownStyle>>();
 
 export function MarkdownStyleProvider({ children }: PropsWithChildren) {
   const theme = useMarkdownTheme();
@@ -245,8 +248,12 @@ function getMarkdownStyle(
     primary,
     secondary,
     theme,
-    styleCache,
   } = sharedTheme;
+  let styleCache = markdownStyleCache.get(sharedTheme);
+  if (!styleCache) {
+    styleCache = new Map();
+    markdownStyleCache.set(sharedTheme, styleCache);
+  }
   const key = `${fontSizeStep}|${citationLinkPrefix ?? ''}|${externalCodeBlockControls ? '1' : '0'}`;
   const cached = styleCache.get(key);
   if (cached) return cached;
@@ -408,9 +415,11 @@ function ThemedMarkdownContent({
     [isStreaming, normalizedMarkdown, renderMermaid],
   );
 
+  // Remount native markdown views when the active theme changes so already-mounted
+  // conversations never retain stale dark/light foreground colors in cached segments.
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
-      key={key}
+      key={`${sharedTheme.theme}:${key}`}
       allowTrailingMargin={false}
       contextMenuItems={contextMenuItems}
       flavor="github"

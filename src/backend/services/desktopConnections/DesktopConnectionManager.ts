@@ -1,6 +1,7 @@
 import {
   directEndpointUrl,
   type DirectEndpoint,
+  type RelayEndpoint,
   type RemoteAuthorization,
 } from '@cherrystudio/remote-protocol';
 import { loggerService } from '@logger';
@@ -18,6 +19,8 @@ import {
 } from '@/backend/core/lifecycle';
 import type { DesktopConnectionRow } from '@/backend/data/db/schemas';
 import { desktopConnectionName } from '@/backend/data/services/desktopConnectionName';
+import type { RelayGrantProvider } from '@/backend/services/cloud';
+import { isRelayAdmissionReason, RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import type { DesktopConnectionFailure } from '@/shared/data/api/schemas/desktopConnections';
 
 import type {
@@ -35,6 +38,7 @@ import { DesktopDiscovery } from './DesktopDiscovery';
 import { DesktopEndpointResolver } from './DesktopEndpointResolver';
 import { DesktopSession } from './DesktopSession';
 import { loadDeviceIdentity } from './deviceIdentity';
+import { openDesktopRelayStream } from './relayConnection';
 import { DesktopUnreachableError, RemoteFailureError, WebSocketOpeningError } from './remoteErrors';
 import { openWebSocketStream } from './remoteSocket';
 
@@ -64,6 +68,8 @@ type ConnectionEntry = {
   revoked: Set<string>;
   connectionToken?: string;
   disconnected?: boolean;
+  relayAdmissionBlocked?: boolean;
+  relayAdmissionFailed?: boolean;
 };
 
 class DesktopAuthorizationError extends RemoteFailureError {}
@@ -72,6 +78,7 @@ const logger = loggerService.withContext('DesktopConnectionManager');
 const IDLE_GRACE_MS = 3000;
 const SIDEBAR_PREWARM_MS = 8000;
 const BACKGROUND_UNREACHABLE_MS = 60_000;
+const RELAY_ADMISSION_DISCOVERY_GRACE_MS = 2_000;
 const fingerprint = (row: DesktopConnectionRow) =>
   JSON.stringify([row.desktopIdentity, row.deviceId]);
 const scopeFor = (row: DesktopConnectionRow, domain: DesktopDomain, grantId: string) =>
@@ -96,12 +103,16 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private readonly resolver = new DesktopEndpointResolver();
   private readonly discovery = new DesktopDiscovery((event) => this.resolver.accept(event));
   private store?: DesktopConnectionStore;
+  private getRelayGrant?: RelayGrantProvider;
+  private stopRelayAccess?: () => void;
+  private relayAccessRevision = 0;
   private readonly entries = new Map<string, ConnectionEntry>();
   private readonly work = new Set<Promise<unknown>>();
   private readonly temporary = new Map<DesktopSession, AbortController>();
   private readonly temporaryDials = new Set<AbortController>();
   private stopped = false;
   private foreground = AppState.currentState === 'active';
+  private suppressNetworkProbe = false;
   private persistentConnectionsEnabled = false;
   private intents?: DesktopConnectionIntentStore;
   private readonly connectionListeners = new Set<() => void>();
@@ -109,6 +120,23 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   configure(store: DesktopConnectionStore, intents?: DesktopConnectionIntentStore) {
     this.store = store;
     this.intents = intents;
+  }
+
+  configureRelayGrantProvider(
+    provider: RelayGrantProvider,
+    subscribe: (listener: () => void) => () => void,
+  ): void {
+    this.getRelayGrant = (audience, rejectedGrant) => {
+      // Keep Cloud lazy for direct-only connections, including startup at Phase.Gate.
+      this.stopRelayAccess ??= subscribe(() => {
+        this.relayAccessRevision++;
+        for (const [id, entry] of this.entries) {
+          if (entry.relayAdmissionBlocked) this.ensureConnected(id, entry);
+          else if (entry.relayAdmissionFailed) entry.dial?.abort();
+        }
+      });
+      return provider(audience, rejectedGrant);
+    };
   }
 
   /** Android's connection notification owns this demand independently of page/task leases. */
@@ -167,6 +195,22 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     this.publishConnections();
   }
 
+  /** Platform background interruption: suspends persistent transport without recording user disconnect. */
+  suspendPersistent(id: string): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    entry.connectionToken = undefined;
+    if (!this.foreground) entry.backgroundExpired = true;
+    if (this.canConnect(entry)) {
+      if (!this.hasDemand(entry)) this.close(entry);
+    } else {
+      this.close(entry);
+      for (const lease of entry.leases) this.update(lease, { status: 'suspended' });
+    }
+    this.refreshDiscoveryActivity();
+    this.publishConnections();
+  }
+
   reconnect(id: string): void {
     this.assertAvailable();
     this.intents?.setDisconnected(id, false);
@@ -205,16 +249,26 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     // Construction precedes database initialization; a foreground transition may happen meanwhile.
     onAppState(AppState.currentState);
     this.registerDisposable(
-      this.resolver.subscribe((changed) => {
+      this.resolver.subscribe((changed, identity) => {
         for (const [id, entry] of this.entries) {
-          if (entry.session?.isOpen) continue;
+          if (entry.session?.isOpen) {
+            if (changed && !this.suppressNetworkProbe && this.canConnect(entry)) {
+              entry.retry = 0;
+              void entry.session.probe?.();
+            }
+            continue;
+          }
           if (changed) {
+            entry.retry = 0;
             entry.dial?.abort();
             void entry.pending
               ?.finally(() => this.ensureConnected(id, entry))
               .catch(() => undefined);
           }
-          if (!entry.pending) this.ensureConnected(id, entry);
+          if (!entry.pending) {
+            const matchesService = identity !== undefined && identity === entry.row.desktopIdentity;
+            if (changed || matchesService) this.ensureConnected(id, entry);
+          }
         }
       }),
     );
@@ -369,7 +423,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               [state.status],
               state.reason === 'no-location' ||
                 state.reason === 'discovery-unavailable' ||
-                state.reason === 'unsupported-version'
+                state.reason === 'unsupported-version' ||
+                isRelayAdmissionReason(state.reason)
                 ? state.reason
                 : 'unreachable',
               retained.connectionFailures,
@@ -399,7 +454,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
                       [lease.state.status],
                       lease.state.reason === 'no-location' ||
                         lease.state.reason === 'discovery-unavailable' ||
-                        lease.state.reason === 'unsupported-version'
+                        lease.state.reason === 'unsupported-version' ||
+                        isRelayAdmissionReason(lease.state.reason)
                         ? lease.state.reason
                         : 'unreachable',
                       retained.connectionFailures,
@@ -423,7 +479,13 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
   /** Pairing channels are also registered with app lifetime, including a dial still in flight. */
   connectTemporary(target: DesktopConnectionTarget, signal: AbortSignal): Promise<DesktopSession> {
-    return this.openTemporary(target.endpoints, target.desktopIdentity, signal);
+    return this.openTemporary(
+      target.endpoints,
+      target.desktopIdentity,
+      signal,
+      undefined,
+      target.relay,
+    );
   }
 
   /** Checks only the requested route, without reusing or replacing a retained channel. */
@@ -469,10 +531,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         snapshot.endpoints,
         row,
         syncSignal,
+        snapshot.relay,
       );
       const entry = this.entries.get(row.id);
       if (entry && fingerprint(entry.row) === fingerprint(row))
-        entry.row = { ...entry.row, learnedEndpoints };
+        entry.row = {
+          ...entry.row,
+          learnedEndpoints,
+          ...(snapshot.relay !== undefined ? { relay: snapshot.relay } : {}),
+        };
     } catch (error) {
       if (!signal.aborted) logger.warn('Could not sync desktop addresses', { error });
     }
@@ -511,6 +578,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     desktopIdentity: string,
     signal: AbortSignal,
     deviceId?: string,
+    relay?: RelayEndpoint | null,
   ): Promise<DesktopSession> {
     this.assertAvailable();
     if (!this.foreground) throw new DesktopUnreachableError(['suspended']);
@@ -523,7 +591,14 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     try {
       this.refreshDiscoveryActivity();
       session = await this.track(
-        this.connectCandidates(() => endpoints, desktopIdentity, controller.signal, deviceId),
+        this.connectCandidates(
+          () => endpoints,
+          desktopIdentity,
+          controller.signal,
+          deviceId,
+          undefined,
+          relay,
+        ),
       );
       controller.signal.throwIfAborted();
       const connected = session;
@@ -603,7 +678,14 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   private setForeground(foreground: boolean) {
     const returning = foreground && !this.foreground;
     this.foreground = foreground;
-    if (!foreground) this.resolver.accept({ type: 'network' });
+    if (!foreground) {
+      this.suppressNetworkProbe = true;
+      try {
+        this.resolver.accept({ type: 'network' });
+      } finally {
+        this.suppressNetworkProbe = false;
+      }
+    }
     this.refreshDiscoveryActivity();
     if (!foreground) {
       for (const controller of this.temporaryDials) controller.abort();
@@ -613,9 +695,28 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       }
     }
     for (const [id, entry] of this.entries) {
-      if (foreground) entry.backgroundExpired = false;
+      if (foreground) {
+        entry.backgroundExpired = false;
+        if (
+          this.persistentConnectionsEnabled &&
+          !entry.disconnected &&
+          [...entry.leases].some(
+            (lease) =>
+              lease.domain === 'agent' &&
+              lease.purpose === 'active' &&
+              !lease.controller.signal.aborted,
+          )
+        )
+          entry.connectionToken ??= randomUUID();
+      }
       // Hidden redials must not delay the first foreground retry.
-      if (returning) entry.retry = 0;
+      if (returning) {
+        entry.retry = 0;
+        if (entry.session?.isOpen) {
+          void entry.session.probe?.();
+          void entry.session.refreshIfNeeded?.();
+        }
+      }
       this.reconcileVisibility(id, entry);
     }
   }
@@ -675,11 +776,25 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     clearTimeout(entry.retryTimer);
     const controller = new AbortController();
     entry.dial = controller;
-    for (const lease of entry.leases)
-      this.update(lease, { status: 'connecting', reason: lease.state.reason });
+    entry.relayAdmissionBlocked = false;
+    entry.relayAdmissionFailed = false;
+    const relayAccessRevision = this.relayAccessRevision;
+    for (const lease of entry.leases) {
+      const retainedReason =
+        lease.state.reason &&
+        lease.state.reason !== 'disconnected' &&
+        !isRelayAdmissionReason(lease.state.reason)
+          ? lease.state.reason
+          : undefined;
+      this.update(lease, {
+        status: 'connecting',
+        ...(retainedReason ? { reason: retainedReason } : {}),
+      });
+    }
     const promise = this.track(
       Promise.resolve().then(async () => {
         let session: DesktopSession | undefined;
+        let retry = true;
         try {
           const latest = await this.store!.getRow(id);
           controller.signal.throwIfAborted();
@@ -691,6 +806,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
             ...entry.row,
             configuredEndpoints: latest.configuredEndpoints,
             learnedEndpoints: latest.learnedEndpoints,
+            relay: latest.relay,
           };
           this.refreshDiscoveryActivity();
           const stopBrowsing = this.discovery.browse();
@@ -705,6 +821,10 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               controller.signal,
               entry.row.deviceId,
               id,
+              entry.row.relay,
+              () => {
+                entry.relayAdmissionFailed = true;
+              },
             );
           } finally {
             stopBrowsing();
@@ -721,7 +841,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
           entry.retry = 0;
           session.onAuthorization((next) => {
             this.updateAuthorization(entry, () =>
-              this.installAuthorization(id, entry, next, controller.signal),
+              this.installAuthorization(id, entry, next, controller.signal, true),
             ).catch(() => session?.close());
           });
           for (const lease of entry.leases) this.update(lease, { status: 'ready' });
@@ -758,20 +878,34 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
             } else {
               entry.connectionFailures =
                 error instanceof DesktopUnreachableError ? error.connectionFailures : undefined;
+              const reason =
+                error instanceof DesktopUnreachableError || error instanceof RelayAdmissionError
+                  ? error.reason
+                  : 'unreachable';
+              entry.relayAdmissionBlocked = error instanceof RelayAdmissionError;
+              retry = !(error instanceof RelayAdmissionError) || error.retryable;
               logger.debug('Desktop connection unavailable', {
                 connectionId: id,
-                reason: error instanceof DesktopUnreachableError ? error.reason : 'unreachable',
+                reason,
               });
               for (const lease of entry.leases)
                 this.update(lease, {
                   status: this.canConnect(entry) ? 'offline' : 'suspended',
-                  reason: error instanceof DesktopUnreachableError ? error.reason : 'unreachable',
+                  reason,
                 });
             }
           }
         } finally {
           if (entry.pending === promise) entry.pending = undefined;
-          this.scheduleReconnect(id, entry);
+          const hadRelayAdmissionFailure = entry.relayAdmissionFailed;
+          entry.relayAdmissionFailed = false;
+          // A sign-in may finish while this round is still waiting for LAN discovery.
+          if (
+            (entry.relayAdmissionBlocked || hadRelayAdmissionFailure) &&
+            relayAccessRevision !== this.relayAccessRevision
+          )
+            this.ensureConnected(id, entry);
+          else if (retry) this.scheduleReconnect(id, entry);
           this.publishConnections();
         }
       }),
@@ -784,6 +918,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     entry: ConnectionEntry,
     authorization: RemoteAuthorization,
     signal: AbortSignal,
+    isRefresh = false,
   ) {
     signal.throwIfAborted();
     if (this.entries.get(id) !== entry) return;
@@ -804,9 +939,15 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         this.retire(lease, 'not-authorized');
     }
     this.refreshDiscoveryActivity();
-    await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
-    signal.throwIfAborted();
-    if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
+    const unchanged =
+      isRefresh &&
+      entry.row.status === 'paired' &&
+      JSON.stringify(entry.row.grants) === JSON.stringify(grants);
+    if (!unchanged) {
+      await this.store!.updateStatus(id, { grants, status: 'paired' }, signal, entry.row);
+      signal.throwIfAborted();
+      if (this.entries.get(id) === entry) entry.row = { ...entry.row, grants };
+    }
     if (!this.hasDemand(entry)) this.close(entry);
   }
   private scheduleReconnect(id: string, entry: ConnectionEntry) {
@@ -821,6 +962,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
       return;
     clearTimeout(entry.retryTimer);
     if (
+      !entry.row.relay &&
       !this.resolver.discoveryAvailable &&
       !this.resolver.candidates(id, entry.row.desktopIdentity, [
         ...entry.row.configuredEndpoints,
@@ -908,6 +1050,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     signal: AbortSignal,
     deviceId?: string,
     id?: string,
+    relay?: RelayEndpoint | null,
+    onRelayAdmissionError?: () => void,
   ): Promise<DesktopSession> {
     const identity = await loadDeviceIdentity();
     signal.throwIfAborted();
@@ -915,7 +1059,16 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     const cancel = () => round.abort(signal.reason);
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
-    const deadline = setTimeout(() => round.abort(new Error('Connection round timed out')), 15_000);
+    const roundMs = 15_000;
+    const roundEndsAt = Date.now() + roundMs;
+    const deadline = setTimeout(
+      () => round.abort(new Error('Connection round timed out')),
+      roundMs,
+    );
+    let admissionWaitEndsAt: number | undefined;
+    const directDeadline = Date.now() + 5000;
+    let relayAttempted = false;
+    let relayAdmissionError: RelayAdmissionError | undefined;
     const attempted = new Set<string>();
     const failures: string[] = [];
     const connectionFailures: DesktopConnectionFailure[] = [];
@@ -923,14 +1076,23 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     try {
       for (;;) {
         round.signal.throwIfAborted();
-        if (attempted.size >= 32) throw new DesktopUnreachableError(failures);
-        const endpoint = candidates().find(
-          (endpoint) => !attempted.has(directEndpointUrl(endpoint)),
-        );
-        if (!endpoint) {
-          if (!id || !this.resolver.discoveryAvailable) throw new DesktopUnreachableError(failures);
+        const endpoint =
+          attempted.size < 32 && (!relay || relayAttempted || Date.now() < directDeadline)
+            ? candidates().find((endpoint) => !attempted.has(directEndpointUrl(endpoint)))
+            : undefined;
+        const useRelay = !endpoint && relay && !relayAttempted ? relay : undefined;
+        if (useRelay) relayAttempted = true;
+        if (!endpoint && !useRelay) {
+          if (attempted.size >= 32 || !id || !this.resolver.discoveryAvailable)
+            throw new DesktopUnreachableError(failures);
+          const waitRemainingMs =
+            admissionWaitEndsAt === undefined ? undefined : admissionWaitEndsAt - Date.now();
+          if (waitRemainingMs !== undefined && waitRemainingMs <= 0)
+            throw relayAdmissionError ?? new DesktopUnreachableError(failures);
           await new Promise<void>((resolve, reject) => {
+            let waitTimer: ReturnType<typeof setTimeout> | undefined;
             const cleanup = () => {
+              clearTimeout(waitTimer);
               unsubscribe();
               round.signal.removeEventListener('abort', abort);
             };
@@ -942,13 +1104,19 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
               cleanup();
               reject(round.signal.reason);
             };
+            if (waitRemainingMs !== undefined) {
+              waitTimer = setTimeout(() => {
+                cleanup();
+                reject(relayAdmissionError ?? new DesktopUnreachableError(failures));
+              }, waitRemainingMs);
+            }
             round.signal.addEventListener('abort', abort, { once: true });
             if (round.signal.aborted) abort();
           });
           continue;
         }
-        const url = directEndpointUrl(endpoint);
-        attempted.add(url);
+        const url = endpoint ? directEndpointUrl(endpoint) : useRelay!.origin;
+        if (endpoint) attempted.add(url);
         const attempt = new AbortController();
         const abort = () => attempt.abort(round.signal.reason);
         round.signal.addEventListener('abort', abort, { once: true });
@@ -962,12 +1130,25 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
         };
         attempt.signal.addEventListener('abort', dispose, { once: true });
         try {
-          stream = await openWebSocketStream(url, attempt.signal);
+          if (relay && endpoint && !relayAttempted)
+            timer = setTimeout(
+              () => attempt.abort(new Error('Direct connection phase timed out')),
+              Math.max(1, directDeadline - Date.now()),
+            );
+          stream = useRelay
+            ? await openDesktopRelayStream(useRelay, attempt.signal, this.getRelayGrant)
+            : await openWebSocketStream(url, attempt.signal);
           attempt.signal.throwIfAborted();
-          timer = setTimeout(() => attempt.abort(new Error('Desktop handshake timed out')), 6000);
+          clearTimeout(timer);
+          timer = setTimeout(
+            () => attempt.abort(new Error('Desktop handshake timed out')),
+            relay && endpoint && !relayAttempted
+              ? Math.max(1, Math.min(6000, directDeadline - Date.now()))
+              : 6000,
+          );
           session = await DesktopSession.connect({
             stream,
-            address: endpoint.host,
+            address: endpoint?.host ?? useRelay!.origin,
             desktopIdentity,
             identity,
             signal: attempt.signal,
@@ -983,19 +1164,40 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
             }
           }
           attempt.signal.throwIfAborted();
-          if (id) this.resolver.succeeded(id, endpoint);
+          clearTimeout(timer);
+          if (useRelay && deviceId && session.connectionP2PVersion === 1) {
+            const { preferP2p } = await import('./p2pConnection');
+            session = await preferP2p(
+              session,
+              desktopIdentity,
+              deviceId,
+              identity,
+              roundEndsAt - Date.now(),
+              attempt.signal,
+            );
+            attempt.signal.throwIfAborted();
+          }
+          if (id && endpoint) this.resolver.succeeded(id, endpoint);
           success = true;
           return session;
         } catch (error) {
           if (error instanceof DesktopAuthorizationError) throw error;
+          if (error instanceof RelayAdmissionError) {
+            relayAdmissionError = error;
+            onRelayAdmissionError?.();
+            if (!error.retryable && admissionWaitEndsAt === undefined) {
+              admissionWaitEndsAt = Date.now() + RELAY_ADMISSION_DISCOVERY_GRACE_MS;
+            }
+          }
           if (!round.signal.aborted) {
-            if (id) this.resolver.failed(id, endpoint);
+            if (id && endpoint) this.resolver.failed(id, endpoint);
             logger.debug('Desktop endpoint failed', {
-              host: endpoint.host,
-              port: endpoint.port,
-              security: endpoint.security,
+              transport: endpoint ? 'direct' : 'relay',
+              host: endpoint?.host,
+              port: endpoint?.port,
+              security: endpoint?.security,
               reason:
-                error instanceof RemoteFailureError
+                error instanceof RemoteFailureError || error instanceof RelayAdmissionError
                   ? error.reason
                   : error instanceof Error
                     ? error.name
@@ -1019,6 +1221,7 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof DesktopAuthorizationError) throw error;
+      if (relayAdmissionError) throw relayAdmissionError;
       throw new DesktopUnreachableError(
         failures,
         incompatible
@@ -1037,6 +1240,8 @@ export class DesktopConnectionManager extends BaseService implements DesktopConn
   }
   protected override async onStop() {
     this.stopped = true;
+    this.stopRelayAccess?.();
+    this.stopRelayAccess = undefined;
     this.discovery.setActive(false);
     for (const id of this.entries.keys()) this.invalidate(id);
     for (const controller of this.temporaryDials) controller.abort();

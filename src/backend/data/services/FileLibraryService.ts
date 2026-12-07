@@ -73,22 +73,24 @@ export class FileLibraryService {
   private get dbService() {
     return this.hostDbService ?? application.get('DbService');
   }
-  private get db() {
-    return this.dbService.getDb();
-  }
 
   async folders(): Promise<FileFolder[]> {
-    return (
-      await this.db
+    const rows = await this.dbService.withReadDb((db) =>
+      db
         .select()
         .from(fileFolderTable)
         .where(isNull(fileFolderTable.deletedAt))
-        .orderBy(fileFolderTable.nameKey)
-    ).map(folderView);
+        .orderBy(fileFolderTable.nameKey),
+    );
+    return rows.map(folderView);
   }
 
   async folder(id: string): Promise<FileFolder | null> {
-    const [row] = await this.db.select().from(fileFolderTable).where(eq(fileFolderTable.id, id));
+    return this.dbService.withReadDb((db) => this.folderWithDb(db, id));
+  }
+
+  private async folderWithDb(db: Database, id: string): Promise<FileFolder | null> {
+    const [row] = await db.select().from(fileFolderTable).where(eq(fileFolderTable.id, id));
     return row ? folderView(row) : null;
   }
 
@@ -107,8 +109,12 @@ export class FileLibraryService {
       major: 'desc',
       tie: 'desc',
     });
-    if (query.folderId) await requireActiveFolder(this.db, query.folderId);
-    if (query.workspaceId) await requireActiveFolder(this.db, query.workspaceId);
+    if (query.folderId || query.workspaceId) {
+      await this.dbService.withReadDb(async (db) => {
+        if (query.folderId) await requireActiveFolder(db, query.folderId);
+        if (query.workspaceId) await requireActiveFolder(db, query.workspaceId);
+      });
+    }
     const where = and(
       isNull(libraryFileTable.deletedAt),
       isNull(fileEntryTable.deletedAt),
@@ -148,39 +154,43 @@ export class FileLibraryService {
   }
 
   async fileForEntry(id: string): Promise<LibraryFileRow | null> {
-    const [row] = await this.db
-      .select({ file: libraryFileTable })
-      .from(fileEntryTable)
-      .innerJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
-      .where(
-        and(
-          eq(fileEntryTable.id, id),
-          isNull(fileEntryTable.deletedAt),
-          isNull(libraryFileTable.deletedAt),
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ file: libraryFileTable })
+        .from(fileEntryTable)
+        .innerJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
+        .where(
+          and(
+            eq(fileEntryTable.id, id),
+            isNull(fileEntryTable.deletedAt),
+            isNull(libraryFileTable.deletedAt),
+          ),
         ),
-      );
+    );
     return row?.file ?? null;
   }
 
   /** Look up the stable logical identity, independently of its current version. */
   file(id: string): Promise<LibraryFileRow> {
-    return this.requireFile(this.db, id);
+    return this.dbService.withReadDb((db) => this.requireFile(db, id));
   }
 
   async history(id: string): Promise<FileEntry[]> {
-    const file = await this.requireFile(this.db, id);
-    await requireActiveFolder(this.db, file.folderId);
-    return (
-      await this.db
-        .select()
-        .from(fileEntryTable)
-        .where(and(eq(fileEntryTable.libraryFileId, id), isNull(fileEntryTable.deletedAt)))
-        .orderBy(
-          desc(sql`${fileEntryTable.id} = ${file.currentEntryId}`),
-          desc(fileEntryTable.createdAt),
-          desc(fileEntryTable.id),
-        )
-    ).map(rowToFileEntry);
+    return this.dbService.withReadDb(async (db) => {
+      const file = await this.requireFile(db, id);
+      await requireActiveFolder(db, file.folderId);
+      return (
+        await db
+          .select()
+          .from(fileEntryTable)
+          .where(and(eq(fileEntryTable.libraryFileId, id), isNull(fileEntryTable.deletedAt)))
+          .orderBy(
+            desc(sql`${fileEntryTable.id} = ${file.currentEntryId}`),
+            desc(fileEntryTable.createdAt),
+            desc(fileEntryTable.id),
+          )
+      ).map(rowToFileEntry);
+    });
   }
 
   async createFolder(
@@ -359,18 +369,27 @@ export class FileLibraryService {
   }
 
   async workspace(sessionId: string): Promise<FileFolder | null> {
-    const folder = await this.workspaceBinding(sessionId);
-    if (folder) await requireActiveFolder(this.db, folder.id);
-    return folder;
+    return this.dbService.withReadDb(async (db) => {
+      const folder = await this.workspaceBindingWithDb(db, sessionId);
+      if (folder) await requireActiveFolder(db, folder.id);
+      return folder;
+    });
   }
 
   async workspaceBinding(sessionId: string): Promise<FileFolder | null> {
-    const [session] = await this.db
+    return this.dbService.withReadDb((db) => this.workspaceBindingWithDb(db, sessionId));
+  }
+
+  private async workspaceBindingWithDb(
+    db: Database,
+    sessionId: string,
+  ): Promise<FileFolder | null> {
+    const [session] = await db
       .select({ folderId: agentSessionTable.workspaceFolderId })
       .from(agentSessionTable)
       .where(eq(agentSessionTable.id, sessionId));
     if (!session?.folderId) return null;
-    return this.folder(session.folderId);
+    return this.folderWithDb(db, session.folderId);
   }
 
   async bindWorkspace(sessionId: string, folderId: string | null): Promise<FileFolder | null> {
@@ -393,7 +412,7 @@ export class FileLibraryService {
   async contains(folderId: string, entryId: string): Promise<boolean> {
     const file = await this.fileForEntry(entryId);
     if (!file?.folderId) return false;
-    await requireActiveFolder(this.db, folderId);
+    await this.dbService.withReadDb((db) => requireActiveFolder(db, folderId));
     const descendants = await this.dbService.withRead((sqlite) =>
       this.descendants(sqlite, folderId, true),
     );
@@ -401,10 +420,18 @@ export class FileLibraryService {
   }
 
   async resolveDirectory(workspaceId: string, path: string): Promise<FileFolder> {
-    await requireActiveFolder(this.db, workspaceId);
-    let folder = (await this.folder(workspaceId))!;
+    return this.dbService.withReadDb((db) => this.resolveDirectoryWithDb(db, workspaceId, path));
+  }
+
+  private async resolveDirectoryWithDb(
+    db: Database,
+    workspaceId: string,
+    path: string,
+  ): Promise<FileFolder> {
+    await requireActiveFolder(db, workspaceId);
+    let folder = (await this.folderWithDb(db, workspaceId))!;
     for (const name of workspacePathSegments(path)) {
-      const [child] = await this.db
+      const [child] = await db
         .select()
         .from(fileFolderTable)
         .where(
@@ -428,18 +455,20 @@ export class FileLibraryService {
     const name = segments.pop();
     if (!name)
       throw DataApiErrorFactory.invalidOperation('resolvePath', 'A file path is required.');
-    const folder = await this.resolveDirectory(workspaceId, segments.join('/'));
-    const [file] = await this.db
-      .select()
-      .from(libraryFileTable)
-      .where(
-        and(
-          eq(libraryFileTable.folderId, folder.id),
-          eq(libraryFileTable.nameKey, fileNameKey(name)),
-          isNull(libraryFileTable.deletedAt),
-        ),
-      );
-    return { folderId: folder.id, name, file: file ?? null };
+    return this.dbService.withReadDb(async (db) => {
+      const folder = await this.resolveDirectoryWithDb(db, workspaceId, segments.join('/'));
+      const [file] = await db
+        .select()
+        .from(libraryFileTable)
+        .where(
+          and(
+            eq(libraryFileTable.folderId, folder.id),
+            eq(libraryFileTable.nameKey, fileNameKey(name)),
+            isNull(libraryFileTable.deletedAt),
+          ),
+        );
+      return { folderId: folder.id, name, file: file ?? null };
+    });
   }
 
   /** Trash the logical file that owns this version, with all its versions. */

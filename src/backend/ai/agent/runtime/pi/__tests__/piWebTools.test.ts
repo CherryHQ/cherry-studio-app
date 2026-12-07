@@ -113,6 +113,24 @@ describe('Pi web tool selection', () => {
     ).toEqual({ search: 'server', fetch: 'client' });
   });
 
+  test('falls back to the authorized client or no search for an incompatible effort', () => {
+    const unsupported = {
+      ...native,
+      search: false,
+      fetch: false,
+      dialect: 'openai-responses' as const,
+    };
+    for (const clientSearchAvailable of [true, false]) {
+      const routes = resolvePiWebToolRoutes(
+        { ...policy, clientSearchAvailable },
+        unsupported,
+        tools,
+      );
+      expect(routes.search).toBe(clientSearchAvailable ? 'client' : 'none');
+    }
+    expect(resolvePiWebToolRoutes(policy, unsupported, []).search).toBe('none');
+  });
+
   test('keeps unsupported endpoints external and never enables native tools without Host policy', () => {
     expect(resolvePiWebToolRoutes(policy, undefined, tools)).toEqual({
       search: 'client',
@@ -147,26 +165,29 @@ describe('Pi web tool selection', () => {
     expect(routes).toEqual({ search: 'client', fetch: 'client' });
   });
 
-  test('pairs Qwen Anthropic fetch with search while respecting approvals and denies', () => {
-    const qwen = { ...native, dialect: 'qwen-anthropic' as const };
-    const preferClient = {
-      ...policy,
-      modelTools: 'fallback' as const,
-      clientFetchAvailable: false,
-    };
-    expect(resolvePiWebToolRoutes(preferClient, qwen, tools)).toEqual({
-      search: 'server',
-      fetch: 'server',
-    });
-    for (const approval of ['ask', 'deny'] as const) {
-      const guarded = [tool('web_search', approval), tool('web_fetch')];
-      expect(resolvePiWebToolRoutes(policy, qwen, guarded)).toEqual({
-        search: approval === 'ask' ? 'client' : 'none',
-        fetch: 'client',
+  test.each(['qwen-anthropic', 'dashscope', 'dashscope-responses'] as const)(
+    'pairs %s fetch with search while respecting approvals and denies',
+    (dialect) => {
+      const qwen = { ...native, dialect };
+      const preferClient = {
+        ...policy,
+        modelTools: 'fallback' as const,
+        clientFetchAvailable: false,
+      };
+      expect(resolvePiWebToolRoutes(preferClient, qwen, tools)).toEqual({
+        search: 'server',
+        fetch: 'server',
       });
-      expect(resolvePiWebToolRoutes(preferClient, qwen, guarded).fetch).toBe('none');
-    }
-  });
+      for (const approval of ['ask', 'deny'] as const) {
+        const guarded = [tool('web_search', approval), tool('web_fetch')];
+        expect(resolvePiWebToolRoutes(policy, qwen, guarded)).toEqual({
+          search: approval === 'ask' ? 'client' : 'none',
+          fetch: 'client',
+        });
+        expect(resolvePiWebToolRoutes(preferClient, qwen, guarded).fetch).toBe('none');
+      }
+    },
+  );
 
   test('does not mix native and external web tools on older Gemini', () => {
     expect(
@@ -301,6 +322,40 @@ describe('native request adapters', () => {
     });
     const sonar = { model: 'sonar' };
     expect(applyPiWebTools(sonar, 'perplexity', search)).toBe(sonar);
+  });
+
+  test('uses agent_max for DashScope Chat fetch and keeps tools available for functions', () => {
+    const body = { model: 'qwen3-max', tools: functions };
+    const request = applyPiWebTools(body, 'dashscope', routes);
+    expect(request).toEqual({
+      ...body,
+      enable_search: true,
+      search_options: { enable_source: true, search_strategy: 'agent_max' },
+    });
+    expect(applyPiWebTools(body, 'dashscope', { search: 'none', fetch: 'server' })).toBe(body);
+  });
+
+  test('uses bare DashScope Responses tools and pairs extraction with authorized search', () => {
+    const body = { tools: functions, reasoning: { effort: 'high' } };
+    expect(applyPiWebTools(body, 'dashscope-responses', routes)).toEqual({
+      ...body,
+      tools: [...functions, { type: 'web_search' }, { type: 'web_extractor' }],
+    });
+    expect(
+      applyPiWebTools(body, 'dashscope-responses', { search: 'server', fetch: 'client' }),
+    ).toEqual({
+      ...body,
+      tools: [...functions, { type: 'web_search' }],
+    });
+    expect(applyPiWebTools(body, 'dashscope-responses', { search: 'none', fetch: 'server' })).toBe(
+      body,
+    );
+    expect(
+      isPiNativeWebActivity({
+        type: 'response.output_item.added',
+        item: { type: 'web_extractor_call' },
+      }),
+    ).toBe(true);
   });
 
   test('Qwen Anthropic adds its system identifier without changing cached prompt blocks', () => {

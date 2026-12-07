@@ -20,7 +20,11 @@ import {
   type SubmissionId,
   type TaskId,
 } from '@earendil-works/pi-durable';
-import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import {
+  applySqliteMigrations,
+  SQLITE_MIGRATIONS,
+  SqliteStorage,
+} from '@earendil-works/pi-durable/storage/sqlite';
 import { commitWrites, registerStorageConformance } from '@earendil-works/pi-durable/testing';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
@@ -185,6 +189,94 @@ async function scanAllPages(
   } while (cursor !== undefined);
   return collected;
 }
+
+describe('SqliteStorage schema v2 to v3 migration', () => {
+  const v2Migrations = SQLITE_MIGRATIONS.slice(0, 2);
+
+  test('reads migrated task kinds, request IDs, and singleton and keyed document addresses', async () => {
+    const raw = new DatabaseSync(':memory:');
+    const tracked = createTrackedSqlite(raw, 1024);
+    await applySqliteMigrations(tracked.db, v2Migrations);
+    expect(raw.prepare('SELECT version FROM durable_schema').get()).toEqual({ version: 2 });
+    raw.exec(`
+      INSERT INTO conversations (id, record) VALUES (2, '{"id":2,"ownership":{"kind":"ownerless"}}');
+      INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record)
+        VALUES (3, 2, '"pi.tool"', 'pending', 0, 0,
+          '{"id":3,"conversationId":2,"kind":"pi.tool","version":1,"input":null,"background":false,"abortRequested":false,"state":{"status":"pending","checkpoint":null}}');
+      INSERT INTO submissions (id, conversation_id, request_id, status, record)
+        VALUES (4, 2, '"req-1"', 'queued',
+          '{"id":4,"conversationId":2,"requestId":"req-1","type":"input","status":"queued"}');
+      INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, record)
+        VALUES (5, '"cherry.session"', 0, '""', 'session', 0, 1,
+            '{"id":5,"kind":"cherry.session","scope":{"kind":"session"},"createdAt":1}'),
+          (6, '"cherry.session"', 1, '"key-1"', 'session', 0, 1,
+            '{"id":6,"kind":"cherry.session","key":"key-1","scope":{"kind":"session"},"createdAt":1}');
+    `);
+
+    const storage = await SqliteStorage.open(tracked.db);
+    try {
+      expect(raw.prepare('SELECT version FROM durable_schema').get()).toEqual({ version: 3 });
+
+      const conversationId = 2 as ConversationId;
+      await expect(
+        storage.submissionByRequest(conversationId, 'req-1', BACKGROUND_CONTEXT),
+      ).resolves.toMatchObject({ id: 4, requestId: 'req-1' });
+      const tasks = await storage.scanTasks(
+        { conversationId, kind: 'pi.tool' },
+        2,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      expect(tasks.items.map((task) => task.id)).toEqual([3]);
+
+      const address = { kind: 'cherry.session', scope: { kind: 'session' as const } };
+      const documents = await storage.scanDocuments(
+        { ...address, at: 'current' },
+        2,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      expect(documents.items.map((document) => document.id)).toEqual([5, 6]);
+      await expect(storage.findDocument(address, 'current', BACKGROUND_CONTEXT)).resolves.toEqual(
+        documents.items[0],
+      );
+      await expect(
+        storage.findDocument({ ...address, key: 'key-1' }, 'current', BACKGROUND_CONTEXT),
+      ).resolves.toEqual(documents.items[1]);
+    } finally {
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+  });
+
+  test.each([
+    { label: 'a lone surrogate', requestId: '\ud800' },
+    { label: 'a NUL', requestId: 'req\u0000-1' },
+  ])('rejects $label in an indexed string and rolls back the migration', async ({ requestId }) => {
+    const raw = new DatabaseSync(':memory:');
+    const tracked = createTrackedSqlite(raw, 1024);
+    const encodedRequestId = JSON.stringify(requestId);
+    await applySqliteMigrations(tracked.db, v2Migrations);
+    raw
+      .prepare(
+        "INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (3, 2, ?, 'queued', '{}')",
+      )
+      .run(encodedRequestId);
+    // Leave the in-memory database open once so the failed open's rollback can be inspected.
+    const close = jest.spyOn(tracked.db, 'close').mockResolvedValueOnce(undefined);
+    try {
+      await expect(SqliteStorage.open(tracked.db)).rejects.toThrow(
+        'an indexed string holds a lone surrogate or NUL, which plain text cannot keep',
+      );
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(raw.prepare('SELECT version FROM durable_schema').get()).toEqual({ version: 2 });
+      expect(raw.prepare('SELECT request_id FROM submissions').get()).toEqual({
+        request_id: encodedRequestId,
+      });
+    } finally {
+      await tracked.db.close();
+    }
+  });
+});
 
 describe('SqliteStorage payload byte budget', () => {
   test('isolates an oversized conversation read within a shared Harness', async () => {

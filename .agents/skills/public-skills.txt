@@ -8,7 +8,6 @@ eas-update-insights
 expo-cicd-workflows
 expo-deployment
 expo-dev-client
-expo-tailwind-setup
 gh-stack
 improve-react
 legend-list-best-practices

@@ -36,7 +36,7 @@ const REQUEST_PARAMETERS = new Set([
 
 const RESPONSES_REQUEST_PREFIX = 'gen_ai.request.';
 const RESPONSES_REQUEST_ENUMS = new Map<string, readonly string[]>([
-  ['reasoning.effort', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']],
+  ['reasoning.effort', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']],
   ['reasoning.summary', ['auto', 'concise', 'detailed']],
   ['text.verbosity', ['low', 'medium', 'high']],
   ['text.format.type', ['text', 'json_object', 'json_schema']],

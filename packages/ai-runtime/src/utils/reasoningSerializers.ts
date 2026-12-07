@@ -48,6 +48,21 @@ const OMIT: ResolvedReasoningInvocation = {
   emissions: [],
 };
 
+/** Degrade a saved `auto` selection to the provider default when the model does not offer it. */
+export function normalizeRequestedSelection(
+  selection: CanonicalReasoningSelection,
+  model: Model,
+): CanonicalReasoningSelection {
+  if (selection !== 'auto') return selection;
+  return (model.reasoning?.selectableEfforts ?? []).includes(selection) ? selection : 'default';
+}
+
+function declaredEfforts(model: Model) {
+  return (model.reasoning?.selectableEfforts ?? []).filter(
+    (effort) => effort !== 'none' && effort !== 'auto',
+  );
+}
+
 function resolveSelection(
   selection: ResolveReasoningInvocationInput['selection'],
   model: Model,
@@ -58,10 +73,7 @@ function resolveSelection(
     return selectable.includes(selection) ? selection : undefined;
   }
 
-  const declared = selectable.filter(
-    (effort): effort is Exclude<ReasoningEffort, 'none' | 'auto' | 'ultra'> =>
-      effort !== 'none' && effort !== 'auto' && effort !== 'ultra',
-  );
+  const declared = declaredEfforts(model);
   // `selectableEfforts` is the model's UI vocabulary. A cross-dialect request can still carry
   // canonical `auto`; let the wire profile map it when the target has adjustable effort tiers.
   if (selection === 'auto') {
@@ -86,9 +98,19 @@ function resolveMode(
 function resolveModeEffort(
   selection: CanonicalReasoningSelection,
   mode: ReasoningWireMode,
+  model: Model,
 ): ReasoningEffort | undefined {
   if (selection === 'default' || selection === 'none') return undefined;
-  return mode.effortMap?.[selection] ?? selection;
+  const mapped = mode.effortMap?.[selection] ?? selection;
+  if (selection !== 'auto') return mapped;
+
+  const tier = mapped === 'auto' ? model.reasoning?.defaultEffort : mapped;
+  if (tier === undefined || tier === 'auto') return undefined;
+
+  const nearest = nearestThinkingOption(tier, declaredEfforts(model));
+  if (nearest === undefined || nearest === 'default') return tier;
+  const translated = mode.effortMap?.[nearest] ?? nearest;
+  return translated === 'auto' ? undefined : translated;
 }
 
 function resolveModeBudget(
@@ -131,7 +153,7 @@ export function resolveReasoningInvocation(
   const mode = resolveMode(selection, input.profile);
   if (!mode) return { ...OMIT, selection };
 
-  const effort = resolveModeEffort(selection, mode);
+  const effort = resolveModeEffort(selection, mode, input.model);
   const budgetTokens =
     'budget' in mode
       ? resolveModeBudget(selection, input.model, mode.budget, input.maxTokens)

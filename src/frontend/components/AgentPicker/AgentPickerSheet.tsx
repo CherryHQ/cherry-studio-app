@@ -205,7 +205,12 @@ function AgentPickerRowView({
         />
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="min-w-0 flex-row items-center gap-2">
-            <Text className="shrink font-semibold text-base text-foreground">{agent.name}</Text>
+            <Text
+              className="min-w-0 shrink font-semibold text-base text-foreground"
+              numberOfLines={1}
+            >
+              {agent.name}
+            </Text>
             <ManagedMark />
           </View>
           {agent.modelName || agent.configuration !== 'unknown' ? (
@@ -220,7 +225,7 @@ function AgentPickerRowView({
         <Pressable
           accessibilityLabel={`${t('common.edit')}: ${agent.name}`}
           accessibilityRole="button"
-          className="size-10 items-center justify-center rounded-full active:bg-secondary"
+          className="size-10 shrink-0 items-center justify-center rounded-full active:bg-secondary"
           hitSlop={4}
           onPress={() => onEdit(agent.id)}
         >

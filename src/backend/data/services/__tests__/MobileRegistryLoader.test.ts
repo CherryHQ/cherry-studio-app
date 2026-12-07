@@ -133,9 +133,9 @@ describe('MobileRegistryLoader', () => {
     expect(loader.findModel('tiered')).toBeNull();
   });
 
-  it('reads GPT-6.1 Sol from v3 despite unknown vocabulary and incompatible sibling entries', () => {
+  it('keeps supported models and endpoint contracts while rejecting invalid siblings', () => {
     const loader = new MobileRegistryLoader();
-    const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+    const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
     loader.installRemoteSnapshot(
       loader.parseRemoteSnapshot({
         models: {
@@ -155,8 +155,8 @@ describe('MobileRegistryLoader', () => {
             },
             { id: 'incompatible' },
             {
-              id: 'unsupported-dialect',
-              name: 'Unsupported',
+              id: 'claude-sonnet-5-5',
+              name: 'Claude Sonnet 5.5',
               reasoning: { wireDialect: 'adaptive-between-tools' },
             },
           ],
@@ -170,12 +170,21 @@ describe('MobileRegistryLoader', () => {
               capabilities: { add: ['future-capability', 'function-call'] },
             },
             { providerId: 'broken' },
+            {
+              providerId: 'anthropic',
+              modelId: 'claude-sonnet-5-5',
+              reasoningContracts: {
+                'anthropic-messages': { support: { wireDialect: 'adaptive-between-tools' } },
+              },
+            },
           ],
         },
       }),
     );
     expect(loader.findModel('incompatible')).toBeNull();
-    expect(loader.findModel('unsupported-dialect')).toBeNull();
+    expect(loader.findModel('claude-sonnet-5-5')?.reasoning?.wireDialect).toBe(
+      'adaptive-between-tools',
+    );
     expect(loader.findModel('gpt-6.1-sol')).toMatchObject({
       capabilities: ['reasoning'],
       reasoning: {
@@ -183,7 +192,10 @@ describe('MobileRegistryLoader', () => {
         supportedEfforts: efforts,
       },
     });
-    expect(loader.loadProviderModels()).toHaveLength(1);
+    expect(loader.loadProviderModels()).toHaveLength(2);
+    expect(loader.findOverride('anthropic', 'claude-sonnet-5-5')?.reasoningContracts).toEqual({
+      'anthropic-messages': { support: { wireDialect: 'adaptive-between-tools' } },
+    });
     expect(loader.findOverride('custom', 'gpt-6.1-sol')?.capabilities?.add).toEqual([
       'function-call',
     ]);

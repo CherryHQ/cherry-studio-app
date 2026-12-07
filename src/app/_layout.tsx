@@ -34,6 +34,7 @@ import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { headerScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
 import { getRootHeaderStyle, NavigationThemeProvider } from '@/frontend/appShell/navigation';
+import { AppStatusBar } from '@/frontend/appShell/navigationShell';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
 import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
@@ -81,6 +82,7 @@ function RootLayout() {
                           {/* Inside the reporter so a failed first render still lays out and ends startup. */}
                           <AppErrorBoundary>
                             <NavigationThemeProvider>
+                              <AppStatusBar />
                               <OrganizationLockAppearance>
                                 <AppAlertProvider>
                                   <BottomSheetProvider>
@@ -239,6 +241,7 @@ function RootStack() {
         })}
       />
       <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/private-callback/[state]" options={{ headerShown: false }} />
       <Stack.Screen name="home" options={{ headerShown: false }} />
       <Stack.Screen
         name="search"

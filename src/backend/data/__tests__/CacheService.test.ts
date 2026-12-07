@@ -137,6 +137,35 @@ describe('backend CacheService', () => {
     expect(first.getPersist(PERSIST_KEY)).toBe(9);
     expect(second.getPersist(PERSIST_KEY)).toBe(0);
   });
+
+  test('skips redundant storage writes on unchanged setPersist values and retries after storage errors', async () => {
+    const storage = createInMemoryBackendCacheStorage();
+    const setSpy = jest.spyOn(storage, 'set');
+    const deleteSpy = jest.spyOn(storage, 'delete');
+    const service = await createService(storage);
+
+    service.setPersist(PERSIST_KEY, 0);
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    service.setPersist(PERSIST_KEY, 12);
+    expect(setSpy).toHaveBeenCalledTimes(1);
+
+    service.setPersist(PERSIST_KEY, 12);
+    expect(setSpy).toHaveBeenCalledTimes(1);
+
+    // If a write fails, a subsequent same-value call retries persistence.
+    setSpy.mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    service.setPersist(PERSIST_KEY, 99);
+    expect(setSpy).toHaveBeenCalledTimes(2);
+    expect(mockLoggerError).toHaveBeenCalledTimes(1);
+
+    service.setPersist(PERSIST_KEY, 99);
+    expect(setSpy).toHaveBeenCalledTimes(3);
+    expect(storage.getString(PERSIST_KEY)).toBe('99');
+  });
 });
 
 async function createService(

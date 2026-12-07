@@ -90,6 +90,29 @@ describe('CacheService memory tier', () => {
     expect(healthy).toHaveBeenCalledTimes(1);
   });
 
+  test('subscriber unsubscribe and resubscribe during notification iterates a stable snapshot', () => {
+    let calls = 0;
+    let unsubscribe = () => {};
+    const resubscribing = jest.fn(() => {
+      calls += 1;
+      unsubscribe();
+      unsubscribe = service.subscribe(MEMORY_KEY, resubscribing);
+    });
+    const sibling = jest.fn();
+
+    unsubscribe = service.subscribe(MEMORY_KEY, resubscribing);
+    service.subscribe(MEMORY_KEY, sibling);
+
+    service.set(MEMORY_KEY, 'key-1');
+    expect(calls).toBe(1);
+    expect(resubscribing).toHaveBeenCalledTimes(1);
+    expect(sibling).toHaveBeenCalledTimes(1);
+
+    service.set(MEMORY_KEY, 'key-2');
+    expect(calls).toBe(2);
+    expect(sibling).toHaveBeenCalledTimes(2);
+  });
+
   test('bounds scroll anchors to 100 and notifies subscribers after eviction', () => {
     const oldest = 'chat.scroll_anchor.0';
     service.set(MEMORY_KEY, 'other template');

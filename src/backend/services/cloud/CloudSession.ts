@@ -1,8 +1,11 @@
+import { loggerService } from '@logger';
 import * as z from 'zod';
 
 import { createHttpClient, type HttpClient, isHttpError } from '@/backend/services/http';
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
 import { CloudAccessError, CloudAccountSchema } from '@/shared/contracts/cloud';
+import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import { cloudSignatureHeaders, type CloudDevice } from './cloudDevice';
 import {
@@ -10,6 +13,14 @@ import {
   cloudRetryDeadline,
   readCloudGatewayCode,
 } from './cloudGatewayError';
+import {
+  officialRelayCloudOrigin,
+  readOfficialRelayGrant,
+  relayGrantFailure,
+  type OfficialRelayGrant,
+} from './officialRelayGrant';
+
+const logger = loggerService.withContext('CloudSession');
 
 const TokenSetSchema = z.object({
   access_token: z.string().min(1),
@@ -26,6 +37,7 @@ export interface CloudIdentity {
 }
 export interface CloudIdentitySource {
   getIdentity(): CloudIdentity | null;
+  isRestoring?(): boolean;
   getTokens(key: string): Promise<{ accessToken: string; idToken: string }>;
   getGuestCatalogOrigin?(signal: AbortSignal): Promise<string>;
   refreshServices?(key: string, signal: AbortSignal): Promise<void>;
@@ -38,6 +50,8 @@ export class CloudSession {
   private entering: Promise<Tokens> | undefined;
   private readonly http: HttpClient;
   private readonly retryUntil = new Map<string, number>();
+  private relayGrant: ReturnType<typeof readOfficialRelayGrant> | undefined;
+  private pendingRelayGrant: Promise<ReturnType<typeof readOfficialRelayGrant>> | undefined;
 
   constructor(
     readonly origin: string,
@@ -47,6 +61,14 @@ export class CloudSession {
     private readonly version: string,
     readonly signal: AbortSignal,
   ) {
+    this.signal.addEventListener(
+      'abort',
+      () => {
+        this.relayGrant = undefined;
+        this.pendingRelayGrant = undefined;
+      },
+      { once: true },
+    );
     this.http = createHttpClient({
       serviceName: 'CloudSession',
       operation: 'cloud.session',
@@ -73,6 +95,39 @@ export class CloudSession {
 
   async postEmpty(path: string): Promise<unknown> {
     return this.requestWithoutBody('POST', path);
+  }
+
+  async getRelayGrant(audience: string, rejectedGrant?: string): Promise<OfficialRelayGrant> {
+    this.assertCurrent();
+    if (officialRelayCloudOrigin(audience) !== this.origin)
+      throw new RelayAdmissionError('relay-region-mismatch');
+    if (rejectedGrant !== undefined && this.relayGrant?.value === rejectedGrant)
+      this.relayGrant = undefined;
+    if (this.relayGrant && this.relayGrant.expiresAt > Date.now() + 15_000)
+      return { value: this.relayGrant.value, signal: this.signal };
+
+    this.pendingRelayGrant ??= this.postEmpty('/api/v1/relay/grants')
+      .then((response) => {
+        this.assertCurrent();
+        return (this.relayGrant = readOfficialRelayGrant(response, audience));
+      })
+      .catch((error: unknown) => {
+        this.assertCurrent();
+        if (isHttpError(error) && error.status && error.status >= 500) {
+          logger.warn('Relay grant service unavailable', {
+            status: error.status,
+            requestId: diagnosticIdentifier(error.requestId),
+          });
+        }
+        throw relayGrantFailure(error);
+      })
+      .finally(() => {
+        this.pendingRelayGrant = undefined;
+      });
+
+    const grant = await this.pendingRelayGrant;
+    this.assertCurrent();
+    return { value: grant.value, signal: this.signal };
   }
 
   private async requestWithoutBody(method: 'GET' | 'POST', path: string): Promise<unknown> {

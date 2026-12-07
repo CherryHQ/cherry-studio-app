@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
@@ -27,6 +27,7 @@ describe('PaintingService integration', () => {
   let sqlite: DatabaseSync;
   let service: PaintingService;
   let database: Database;
+  let withReadSpy: jest.Mock;
 
   beforeEach(async () => {
     sqlite = new DatabaseSync(':memory:');
@@ -49,8 +50,17 @@ describe('PaintingService integration', () => {
       undefined as never,
       { casing: 'snake_case', schema },
     ) as unknown as Database;
+    const sqliteReader = {
+      getAllAsync: async (querySql: string, params: SQLInputValue[]) =>
+        sqlite.prepare(querySql).all(...params),
+    };
+    withReadSpy = jest.fn(async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+      callback(sqliteReader),
+    );
     const dbService = {
       getDb: () => database,
+      getSqlite: () => sqliteReader,
+      withRead: withReadSpy,
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -121,6 +131,76 @@ describe('PaintingService integration', () => {
     await expect(service.listBoardsByCursor({ cursor: 'not-json' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
+  });
+
+  it('routes board gallery reads through DbService.withRead and handles empty or malformed painting files', async () => {
+    await expect(service.listBoardsByCursor()).resolves.toEqual({ items: [] });
+    expect(withReadSpy).toHaveBeenCalledTimes(1);
+
+    // Insert a board with no creations, corrupt files/params/annotations JSON, and valid slots/recipe rows.
+    sqlite
+      .prepare(
+        `INSERT INTO creation_board (id, title, created_at, updated_at)
+         VALUES ('board-empty', 'Empty', 10, 40),
+                ('board-corrupt', 'Corrupt', 10, 30),
+                ('board-legacy', 'Legacy', 10, 20),
+                ('board-rich', 'Rich', 10, 10)`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `INSERT INTO creation
+         (id, board_id, kind, provider_id, model_id, mode, prompt, params, annotations, order_key, created_at, updated_at, files)
+         VALUES
+           ('p-corrupt', 'board-corrupt', 'image', 'provider', 'provider::model', NULL, 'p', 'not-json', '["bad"]', 'a0', 1, 1, 'not-valid-json'),
+           ('p-legacy-array', 'board-legacy', 'image', 'provider', 'provider::model', NULL, 'p', '[]', '{"wrong":1}', 'a1', 2, 2, '["old"]'),
+           ('p-legacy-null', 'board-legacy', 'image', 'provider', 'provider::model', NULL, 'p', '{}', NULL, 'a2', 3, 3, '{"input":null,"output":null}'),
+           ('p-rich', 'board-rich', 'video', 'provider', 'provider::video', 'generate', 'animate', '{"duration":"5s"}', '{"generalDraft":"Edit","items":[{"id":1,"text":"Hat","x":0.5,"y":0.4}]}', 'a3', 4, 4, '{"input":["in-1"],"output":["rich-out"],"slots":{"firstFrame":"in-1"}}')`,
+      )
+      .run();
+
+    const page = await service.listBoardsByCursor({ limit: 10 });
+    expect(page.items.map((item) => item.board.id)).toEqual([
+      'board-empty',
+      'board-corrupt',
+      'board-legacy',
+      'board-rich',
+    ]);
+    expect(page.items[0]).toMatchObject({ imageCount: 0, paintingCount: 0, recentPaintings: [] });
+    expect(page.items[1]).toMatchObject({ imageCount: 0, paintingCount: 1 });
+    expect(page.items[1].recentPaintings[0]).toMatchObject({
+      annotations: null,
+      files: { input: [], output: [] },
+      params: {},
+    });
+    expect(page.items[2]).toMatchObject({ imageCount: 0, paintingCount: 2 });
+    expect(page.items[2].recentPaintings.map((p) => p.files)).toEqual([
+      { input: [], output: [] },
+      { input: [], output: [] },
+    ]);
+    expect(page.items[2].recentPaintings[1]).toMatchObject({
+      annotations: null,
+      params: {},
+    });
+    expect(page.items[3]).toMatchObject({ imageCount: 1, paintingCount: 1 });
+    expect(page.items[3].recentPaintings[0]).toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: ['in-1'], output: ['rich-out'], slots: { firstFrame: 'in-1' } },
+      kind: 'video',
+      mode: 'generate',
+      params: { duration: '5s' },
+    });
+
+    // Malformed rows must not break output-file lookups or board/item reads either.
+    await expect(service.findByOutputFile('rich-out')).resolves.toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: ['in-1'], output: ['rich-out'], slots: { firstFrame: 'in-1' } },
+      id: 'p-rich',
+      params: { duration: '5s' },
+    });
+    await expect(service.getById('p-rich')).resolves.toMatchObject({ id: 'p-rich' });
+    await expect(service.listByBoard('board-corrupt')).resolves.toHaveLength(1);
+    expect(withReadSpy).toHaveBeenCalledTimes(5);
   });
 
   it('attaches generated outputs atomically without changing the original receipt', async () => {
